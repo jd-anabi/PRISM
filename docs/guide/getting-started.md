@@ -167,7 +167,7 @@ changed from the usual, kept from last time, "from plan NAME", or changed from t
 
 1. **Model and options.** Choose the model and the experiment its posterior is trained for, then
    press **Apply model and options**. The list holds the models a training on sets of recordings
-   trains; the built-in models are trained by today's design, from the command line. Under "Rarely
+   trains; the built-in models are trained by today's design, which PRISM no longer trains. Under "Rarely
    changed" stand what each recording is read by (the statistic sets and the learned part, the two
    together at every launch) and the units. Applying while records are in use asks first, because it
    starts a new session. The **Plan** row fills every step's settings from a plan
@@ -270,8 +270,7 @@ press), then makes the next pass at once with the settings the training was star
 trainings after it follow. An average whose first trainings finished and whose next had not begun is
 listed too ("Training 1 of 3 of 'tier1_avg' finished; 2 to come"), with **Continue**, which trains
 the rest and writes the average; an average a narrowing round began is continued as that round. A
-kept training of today's design is listed with **Delete** alone: the window no longer trains it, and
-the command line's training resumes it.
+kept training of today's design is listed on no step: Records lists it and deletes it.
 A narrowing round is kept after every pass the same way: one stopped, failed or cut off is listed on
 the Narrowing round step under what is in use, by which training of how many of its round it is and
 the pass it holds, with what it trains around (the posterior it was narrowed from and its
@@ -282,9 +281,8 @@ drawn in, from the settings its record holds; the region is never drawn again. A
 whose first trainings finished is listed there too, with **Continue**. A kept round whose posterior,
 prior or observation is no longer in Records is listed with the reason and **Delete** only; it is not
 Home's next step, and its past view offers no button and says why and where it can be deleted. A
-kept narrowing round of today's design is listed on the Training step with **Delete** alone, as a
-kept training of today's design is. The Training step lists no narrowing round on sets of
-recordings.
+kept narrowing round of today's design is listed on no step either. The Training step lists no
+narrowing round on sets of recordings.
 
 A short training (one training to average, a few minutes for it) gives a posterior that shows the
 chain working and nothing more: at that size neither the posterior nor its checks mean anything. The

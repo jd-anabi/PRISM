@@ -27,7 +27,7 @@ Each decision, with its reason.
 recordings: a model of your own that runs at its entry points and holds an experiment in its
 folder of experiments
 ([Supported models](window.md#supported-models)). The built-in models are trained by today's design,
-from the command line alone.
+which PRISM no longer trains.
 
 **The tier-1 box, `master_tier1.txt`, from the typed model's own folder of bounds files.** The master
 box samples the gating-spring energy twice, and nothing holds the two samples to agree, so the bath

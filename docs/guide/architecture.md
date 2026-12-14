@@ -499,17 +499,18 @@ when it holds nothing but a docstring.
 - `panels/inference/config_tab.py`: step 1, Model and options: the model, its options, the units
   (the model's file, units typed, or a units file of any folder) and the plan row.
 - `panels/inference/prior_tab.py`: step 2, Prior, in two views (a saved prior; a new one), which builds
-  the configuration as it reads and dispatches `build_prior`; for a typed model it lists the model's
-  own bounds files, builds its prior on its own kernel (`set_prior.build_set_prior`) and reads the
-  prior in use, built or saved, by `set_records.load_training_prior`, a saved one an earlier PRISM made
-  said so and not loaded (`core.artifacts.earlier`), importing the set path only as such a build or
-  load runs.
+  the configuration as it reads; for a typed model it lists the model's own bounds files, builds its
+  prior on its own kernel (`set_prior.build_set_prior`) and reads the prior in use, built or saved, by
+  `set_records.load_training_prior`, a saved one an earlier PRISM made said so and not loaded
+  (`core.artifacts.earlier`), importing the set path only as such a build or load runs. For a built-in
+  model, of today's design, it says so and builds and loads nothing.
 - `panels/inference/posterior_tab.py`: step 3, Training, in two views (a training; a saved
   posterior): the form of an averaged training on sets of recordings, which dispatches
   `set_average.train_averaged_sets`, the list of kept trainings and of averages to continue, the
   table of the model's set posteriors with what the pass rule said of each, the load of one by
   `set_records.load_set_posterior`, and the average of saved trainings (`set_average.average_sets`),
-  importing the set path only as such a run starts.
+  importing the set path only as such a run starts. For a built-in model, of today's design, it says
+  so and trains and loads nothing.
 - `panels/inference/validate_tab.py`: step 4, Checks (`ValidatePanel`), the checks of a posterior
   trained on sets of recordings: the pass rule's headline over a block for each of its three designs
   (side by side while the width holds them, one above another when it does not; a narrowed
@@ -574,28 +575,24 @@ when it holds nothing but a docstring.
   beside the main button, where a field's value came from, how long something takes, and the words
   of each step's facts. A fact that blocks and a marker that says it does not agree are refused as
   the fact is made.
-- `check_catalogue.py`: what each check is, as values (today's twelve, which the window no longer
-  runs, and the eight of a set posterior): its key and place, its name and sentence, its group and
-  role, the words of its buttons and the kind of record it writes. It and the next two import no toolkit, no torch and no engine setting.
+- `check_catalogue.py`: what each check of a set posterior is, as values: its key and place, its
+  name and sentence, its group and role, the words of its buttons and the kind of record it writes. It and the next two import no toolkit, no torch and no engine setting.
 - `check_lineage.py`: which records count for what is in use (matched by id, never by name; the
   newest that counts decides), the state each check's row of a set posterior reads and the headline
   over its designs; with the one reading of the disk the screen makes.
-- `check_readings.py`: how a check's record is read: the state each deciding check's record reads,
-  by the rules each is judged by (the engine decides the frequency band and the calibration; the
-  others are judged here, each number a named constant), the comparison of the share of unusable
-  driven recordings a training's set holds with the audit, and the sentence and table of each
-  check's result; and of a set posterior's: each design's figures and each section of its result
-  page.
+- `check_readings.py`: how a check's record is read: the comparison of the share of unusable driven
+  recordings a training's simulation set holds with the audit of its prior, which a run's page still
+  reads, by rules that live here, each number a named constant; the marker each state is drawn with;
+  and of a set posterior's checks: each design's figures of the pass rule, the records of the checks
+  that inform, and what a stop of the pass rule or of the card test keeps.
 - `set_readings.py`: how the Training step reads a posterior trained on sets of recordings, with no
   toolkit and no torch: its kind (one training, an average of several, narrowed), the experiment it
   was trained for, its place in an average, the window's built-in sizes of a training, and what the
   pass rule's newest records at full size say of it at each design (a narrowed posterior's round
   design alone decides).
-- `check_scratch.py`: the temporary store of the checks that keep nothing but a result (today's
-  timing of a short fit, and the card test of sets of recordings), made for the one
-  run and removed however it ends, so
-  that the process's store is never swapped and nothing either check makes reaches the records in
-  use.
+- `check_scratch.py`: the temporary store of the card test of sets of recordings, the check that
+  keeps nothing but its result, made for the one run and removed however it ends, so that the
+  process's store is never swapped and nothing the test makes reaches the records in use.
 - `plans.py`: plans in the window: a model's plans listed, one read with the two checks its reader
   cannot make (the bounds file is in the model's folder, the units resolve), one saved, the forms of
   every step filled from one, and the origin of each field's value. The folder is handed in, so a
@@ -606,11 +603,10 @@ when it holds nothing but a docstring.
 - `memory_limit.py`: the memory limit and the keep-awake wish, each stored under this computer's
   name; the one module that assigns `config.SIM_VRAM_CEILING_GIB`, and the planner's own answer to
   what is in force.
-- `continuing.py`: what a reopened window can offer, from the run history and the kept trainings,
-  with no toolkit, no engine and no reading of its own: Resume for a kept training on sets of
-  recordings, named by which training of how many it is, Continue for an average begun and not
-  finished, a kept training or a kept narrowing round of today's design with Delete alone; and Resume
-  for a kept narrowing round on sets of recordings, with a sentence of what it trains around, or,
+- `continuing.py`: what a reopened window can offer, from the run history and the kept trainings on
+  sets of recordings, with no toolkit, no engine and no reading of its own: Resume for a kept training
+  on sets of recordings, named by which training of how many it is, Continue for an average begun and
+  not finished; and Resume for a kept narrowing round on sets of recordings, with a sentence of what it trains around, or,
   when a record it names is gone, the reason in its place (`records_gone` in
   `panels/inference/resume.py`), which the Narrowing round step lists. No run history offers
   anything to continue: a training on sets of recordings keeps no simulation set.
@@ -692,7 +688,6 @@ when it holds nothing but a docstring.
 - `widgets/refusal_box.py`: the one "Check your inputs" box.
 - `widgets/param_grid.py`: grids for typing bounds and cell values.
 - `widgets/labeled_inputs.py`: the typed numeric fields and file pickers.
-- `widgets/source_toggle.py`: a switch between a file and typed values.
 - `widgets/help_badge.py`: the "?" badge beside a setting.
 - `widgets/field_row.py`: labelled fields in one row.
 - `widgets/forms.py`: the one place a form layout is built.
@@ -823,9 +818,9 @@ nothing else does (`test_the_public_entries_carry_public_entry_and_nothing_else_
 its defaults by name (`from .config import TRAINING_NUM_RUNS, ...`), which binds each one in its
 own namespace when the module is first imported. Assigning `core.config.TRAINING_NUM_RUNS` later
 changes nothing the stage reads, and the run uses the default without a word. So the front ends pass
-every setting to the stage, some by keyword and some by position (the window's Prior tab
-(`core/gui/panels/inference/prior_tab.py`) loads a saved prior by
-`orchestrator.build_prior(cfg, ref, False, ...)`). The window assigns two module
+every setting to the stage, some by keyword and some by position (the window's Prior step
+(`core/gui/panels/inference/prior_tab.py`) hands `set_prior.build_set_prior` each of its seven
+settings by keyword). The window assigns two module
 constants, and both
 are read through the module at the moment of use: `config.QUIET_SEGMENT_BAR`, which silences the
 per-segment progress bar, and `config.SIM_VRAM_CEILING_GIB`, the memory ceiling of
@@ -1020,8 +1015,7 @@ is how the store is built, in `core/artifacts/`.
     the state of every generator the next pass draws from, so that a resume makes the next pass at
     once and reads nothing back. Today's lists of kept trainings skip it (`fit_state.kept_fits`, and
     through it `matching_kept_fits` and `kept_fit`), and `set_fit_state.kept_set_fits` lists it, which
-    the Training step's list of kept trainings reads beside today's
-    ([The set trainer](#the-set-trainer)).
+    the Training step's list of kept trainings reads ([The set trainer](#the-set-trainer)).
 - **Loading** refuses these mismatches: the manifest's checks run before the payload is read, and
   the payload's own checks after it.
   - `load_prior`: the model, the ND parameter set and its order, the ND box and the log-box mask; then

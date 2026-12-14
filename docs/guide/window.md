@@ -10,9 +10,10 @@ walks through the steps once, in order.
 
 The window trains, checks, infers and narrows on sets of recordings
 ([An averaged set posterior](science.md#an-averaged-set-posterior)). Today's design, the built-in
-models' chain with its simulation sets, its Fisher rotation and its twelve checks, is the command
-line's alone ([The command-line tool](command-line.md)): the window lists a kept training or round
-of today's design to be deleted only, and Records reads its records as it reads any.
+models' chain with its simulation sets, its Fisher rotation and its twelve checks, is no longer
+trained or run by PRISM ([Commands that are gone](command-line.md#commands-that-are-gone)): no step
+lists a kept training or round of today's design, and Records reads its records, and deletes them,
+as it does any.
 
 ## Screens
 
@@ -285,10 +286,8 @@ by its place in it.
   of 3 of 'tier1_avg', stopped after pass 41", with **Resume** and **Delete**, and each average begun
   and not finished, "Training 1 of 3 of 'tier1_avg' finished; 2 to come", with **Continue**; Home
   offers the same. A kept training this window is training reads "Running: a run of this window is
-  training it." A kept training of today's design, a narrowing round's among them, is listed here
-  with **Delete** alone: "It is a training of today's design, which the window no longer trains; the
-  command line's training resumes it."
-  ([Kept trainings](command-line.md#training-cache-flags)).
+  training it." A kept training of today's design, a narrowing round's among them, is not listed:
+  Records lists it and deletes it.
 - **A kept narrowing round** is listed on the Narrowing round step's "Kept narrowing rounds", with
   **Resume** and **Delete**, and a round of an average stopped between two trainings with
   **Continue**; Home's "Open Narrowing round" leads there, and the round's past view offers **Resume
@@ -351,7 +350,7 @@ Not every part accepts every model.
 
 | part | built-in models | models of your own | on the command line |
 |---|---|---|---|
-| Parameter inference | none on step 1's list, which says "The built-in models, Nadrowski, Hopf and BP, are trained by today's design, from the command line" | only one a training on sets of recordings trains (`core.SBI.set_models.trainable_models`): one that runs at its entry points (today the typed 3D model) and has an experiment file at the top of its folder of experiments; a model no registry holds is refused. With none, step 1 says so | `train`, `validate`, `infer`, `tsnpe`, `smoke`, `sbc`, `identifiability`, `ablation` and `probes` take all three built-in models and a model of your own that declares no entry point and has at least one non-dimensional parameter (`core.registry.is_sbi_user_model`); `prior` and the `sets` family take a model of your own whose drives enter at its entry points ([prior](command-line.md#prior), [sets](command-line.md#sets)) |
+| Parameter inference | none on step 1's list, which says "The built-in models, Nadrowski, Hopf and BP, are trained by today's design, which PRISM no longer trains" | only one a training on sets of recordings trains (`core.SBI.set_models.trainable_models`): one that runs at its entry points (today the typed 3D model) and has an experiment file at the top of its folder of experiments; a model no registry holds is refused. With none, step 1 says so | `prior` and the `sets` family take a model of your own whose drives enter at its entry points ([prior](command-line.md#prior), [sets](command-line.md#sets)); the commands of today's design, which took the built-in models, are gone ([Commands that are gone](command-line.md#commands-that-are-gone)) |
 | Records | all | all | `artifacts` |
 | Your own models | none | all, each with **Edit** and **Delete**; **Edit** opens a model that uses random starts, named intermediates, entry points or constants read-only | none |
 
