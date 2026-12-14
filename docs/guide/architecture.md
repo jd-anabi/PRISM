@@ -128,8 +128,6 @@ when it holds nothing but a docstring.
   processes, its wall time and a failed save (`KeptFit`). Its session (`FitSession`) is the one a
   trainer on sets of recordings keeps its fits through, with that design's identity and its own lines
   of a resume and of a stop before the first pass; `set_fit_state.py` lists the kept trainings.
-- `run_guards.py`: two checks before the spend, a posterior against a prior it was not trained with and a
-  model of one's own whose bounds file lists its parameters in another order than its definition.
 - `prior_parts.py`: what the store puts a saved prior back together from (the rescale block's prior,
   the drive's prior and `ProductPrior`), the prior's fingerprint (`gmm_fingerprint`), a model's log
   box (`log_params_for`) and the drive block's width with chi off (`expected_forcing_dim`); it imports
@@ -281,15 +279,10 @@ when it holds nothing but a docstring.
 - `Priors/prior.py`: `Prior`, the stability-screened prior: a global census of the box, a random
   walk inside the box that densifies it (`_walk`, shared by every model), HDBSCAN, then a Gaussian
   mixture (`construct_prior`).
-- `Priors/nadrowski_prior.py`: the Nadrowski model's census, and the simulation its walk tests each
-  step with.
-- `Priors/hopf_prior.py`: the Hopf model's census and walk simulation.
-- `Priors/bp_prior.py`: the BP model's census and walk simulation.
-- `Priors/user_prior.py`: the same sweep and walk for a model of one's own (`UserPrior`), which
+- `Priors/user_prior.py`: the sweep and walk for a model of one's own (`UserPrior`), which
   simulates nothing itself: each candidate is judged by the screen it is handed (`finite`), its
   columns put in the model's own order by name when the box lists them in another; and
-  `drawn_inits`, a user model's starts wherever one is made: each a number, or drawn from its range
-  where and as the built-ins draw theirs.
+  `drawn_inits`, a user model's starts wherever one is made: each a number, or drawn from its range.
 - `Priors/log_uniform.py`: a log-uniform distribution that sbi's `MultipleIndependent` can move
   between devices.
 - `Priors/Scaling Priors/scaling_prior.py`: the rescale block's prior, uniform or log-uniform per

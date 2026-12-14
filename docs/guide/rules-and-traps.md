@@ -604,9 +604,11 @@ The rules themselves are in
   positional binding after it. Guard:
   `core.Models.user_model._identifiers`.
 - **`E` is an ordinary parameter; `pi` is the only constant.** Guard: `user_model._CONSTANTS`.
-- **The model's parameter order must equal its bounds file's.** Otherwise every value binds to the
-  wrong parameter with no error. Guard: `core.SBI.run_guards._assert_user_model_in_sync` refuses a
-  drifted file.
+- **A typed model's parameters are bound by name, never by place.** A bounds file may list them in
+  any order: the prior screens each candidate with its columns put in the model's own order by name
+  (`UserPrior.columns`), and the set path hands the simulation each parameter by its name
+  (`core.SBI.set_training.to_typed`). Guard:
+  `core.SBI.set_prior.build_set_prior`, which refuses a box that does not name the model's parameters.
 - **A save commits with its JSON.** The registry knows a model by its JSON alone, so a save that
   failed part-way must never leave a JSON behind. Guard: `core.Helpers.model_store.save_user_model`
   writes the bounds, cell and units files first and the JSON last.
@@ -725,9 +727,9 @@ The rules themselves are in
   by `tests/test_user_models.py::test_the_builder_opens_a_model_that_uses_version_4_parts_read_only`,
   `::test_a_random_start_opens_the_builder_read_only` and
   `::test_the_builder_opens_a_version_4_file_without_those_parts_for_editing`.
-- **A drawn start is drawn where and as the built-ins draw theirs, and a start that is a number
-  draws nothing.** Drawn from another stream, or one variable at a time, a model that declares the
-  built-in's rule would start otherwise than the built-in under the same seed; and a model whose
+- **A drawn start is drawn in one call for the variables that share a form and a range, and a start
+  that is a number draws nothing.** Drawn from another stream, or one variable at a time, a model
+  would start otherwise under the same seed than the records made before; and a model whose
   starts are all numbers that drew anything would move every draw after it, so that its runs were
   no longer what they were. Guard: `core.SBI.Priors.user_prior.drawn_inits`, which every place a
   start is made calls with the stream given there (numpy's global stream in the prior's sweep and

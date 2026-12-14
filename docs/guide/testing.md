@@ -792,12 +792,6 @@ and the session guards).
   - `tests/test_record_clock.py::test_every_simulation_in_core_hands_gen_obs_a_clock_or_a_step`: every
     `gen_obs` call under `core/` names the run's record clock or its step
     ([The record clock](architecture.md#the-record-clock));
-  - `tests/test_user_sbi.py::test_each_built_in_model_takes_the_step_its_noise_admits_and_the_screen_the_plain_one`
-    (in part): every call of the simulator under `core/` hands it a plan, but the prior's stability
-    screens, which keep the plain step
-    ([The solver, CUDA graphs and reproducibility](architecture.md#the-solver-cuda-graphs-and-reproducibility)),
-    and the calls of the fused simulator's kernels (`fused.simulate`, `cpu_kernel.simulate`), which
-    count their own memory and take no plan, the trainer's simulation call holding one of them;
   - `tests/test_recordings.py::test_only_the_recordings_path_reaches_the_drives_of_an_experiment`:
     under `core/`, the files that import `core.drives`, directly or through other files that do, are
     exactly `core/SBI/recordings.py`, the trainer's simulation call `core/SBI/training_rows.py`, the

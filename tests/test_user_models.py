@@ -2084,38 +2084,6 @@ def test_model_store_rejects_unusable_values_and_names():
     assert not config.model_file("UMTESTVAL").exists()   # nothing persisted by the refusals
 
 
-def test_stale_bounds_file_is_detected():
-    """A hand-edited JSON whose param discovery order no longer matches the emitted Bounds file must
-    raise a clear out-of-sync error instead of silently mis-binding values by position."""
-    import json as _json
-    from core import cli
-    from core.SBI import run_guards
-    name = "UMTESTSYNC"
-    doc = {"schema_version": 1, "name": name,
-           "variables": [{"name": "x", "drift": "mu*x - nu*x^3", "D": "d0", "init": 0.1,
-                          "forcing": None}],
-           "params": {"mu": 2.0, "nu": 5.0, "d0": 0.01},
-           "rescale": {"x_scale": 10.0, "t_scale": 0.01}}
-    try:
-        model_store.save_user_model(doc)
-        json_path = config.model_file(name)
-        stale = _json.loads(json_path.read_text(encoding="utf-8"))
-        stale["variables"][0]["drift"] = "-nu*x^3 + mu*x"          # same math, swapped discovery order
-        json_path.write_text(_json.dumps(stale), encoding="utf-8")
-        registry.load_user_models()
-        cfg = cli.make_sim_config(name, list(registry.get(name).labels), registry.state_dep_drift(name),
-                                  str(config.bounds_folder(name.lower()) / "default.txt"))
-        try:
-            run_guards._assert_user_model_in_sync(cfg)
-        except ValueError as e:
-            assert "out of sync" in str(e), e
-        else:
-            raise AssertionError("stale bounds file not detected")
-    finally:
-        _remove_user_model(name)
-        registry.load_user_models()
-
-
 def test_registry_load_collects_errors_without_raising(tmp_path, monkeypatch):
     """One valid + one corrupt file: the valid one registers, the corrupt one lands in load_errors --
     a bad file must never brick startup. Both are written into a folder of models of this test's own, the corrupt one

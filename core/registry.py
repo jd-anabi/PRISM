@@ -13,8 +13,6 @@ start is drawn from at random (``core.SBI.Priors.user_prior.drawn_inits``).
 from dataclasses import dataclass, field
 from pathlib import Path
 
-import torch
-
 from core import config
 
 
@@ -130,17 +128,3 @@ def load_user_models() -> None:
             ))
         except Exception as e:                                  # noqa: BLE001 -- one bad file must not
             load_errors.append((Path(path), str(e)))            # brick startup
-
-
-def make_user_simulator(spec: ModelSpec, params: torch.Tensor, force: torch.Tensor,
-                        inits: torch.Tensor, t: torch.Tensor, *, freqs_per_batch: int = 1,
-                        segs: int = 1, batch_size: int = 1,
-                        device: torch.device = torch.device('cpu')):
-    """Construct a UserSimulator for a registered user-model spec (lazy import keeps registry light).
-    ``freqs_per_batch`` packs several drive frequencies into one simulator call; it defaults to 1, and
-    no caller packs any now."""
-    from core.Simulator.user_simulator import UserSimulator
-    if spec.compiled is None:
-        raise RuntimeError(f"User model '{spec.name}' has no compiled definition.")
-    return UserSimulator(spec.compiled, params, force, inits, t, freqs_per_batch=freqs_per_batch,
-                         segs=segs, batch_size=batch_size, device=device)

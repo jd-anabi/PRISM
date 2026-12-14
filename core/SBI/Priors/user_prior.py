@@ -1,12 +1,10 @@
 """Stability-screened prior for models of one's own, and their starts.
 
-The three built-in priors (nadrowski/hopf/bp) are ~95% identical: only the concrete Simulator class,
-the initial-condition shape, and the force-channel count differ. This ONE generic prior parametrizes
-the sweep and the walk over a registry.ModelSpec and a SCREEN handed to it, reusing
-``prior.Prior.construct_prior`` (the model-agnostic Sobol stability screen -> HDBSCAN cluster -> GMM
-fit -> box bijection) unchanged.
+ONE generic prior parametrizes the sweep and the walk over a registry.ModelSpec and a SCREEN handed to
+it, reusing ``prior.Prior.construct_prior`` (the model-agnostic Sobol stability screen -> HDBSCAN
+cluster -> GMM fit -> box bijection) unchanged.
 
-Differences from the built-ins, by design:
+By design:
   * It simulates nothing itself. Each candidate is judged by the screen it is given
     (``UserPrior.finite``): a callable taking the candidates' parameters in the model's own order, their
     starts, the screen's grid and its segment count, and saying for each whether its first variable
@@ -17,16 +15,15 @@ Differences from the built-ins, by design:
   * Initial conditions are the model's DECLARED starts, not a fixed ``randint(0, 10)`` -- a
     nondimensional user model can live on a unit scale that random 0..9 inits would blow straight past
     the divergence guard. A start declared as a number is broadcast across the batch; one declared as a
-    range is drawn for each batch member from numpy's global RNG, where and as the built-ins draw theirs
-    (``drawn_inits``). A model whose starts are all numbers screens every batch member from the same
-    start, so with less diversity of starts; acceptable because stability is a parameter property and
-    the transient washes the start out, except where the dynamics are slow enough to keep it.
-  * The dead ``BoxUniform`` list and the (never-taken) ``steady`` branch from the built-ins are dropped.
+    range is drawn for each batch member from numpy's global RNG (``drawn_inits``). A model whose starts
+    are all numbers screens every batch member from the same start, so with less diversity of starts;
+    acceptable because stability is a parameter property and the transient washes the start out, except
+    where the dynamics are slow enough to keep it.
 
 ``_local_map`` implements the base's abstract INSTANCE method, reading ``self.spec`` and
-``self.sweep_device``; ``construct_prior`` calls it as ``self._local_map(...)``. Like the built-ins, it
-hands its screen to the base's shared walk (``prior.Prior._walk``), which returns the kept points
-sorted, so a user model's prior is reproducible from its points as a built-in's is.
+``self.sweep_device``; ``construct_prior`` calls it as ``self._local_map(...)``. It hands its screen to
+the base's shared walk (``prior.Prior._walk``), which returns the kept points sorted, so a user model's
+prior is reproducible from its points.
 """
 
 import numpy as np
@@ -51,14 +48,13 @@ def drawn_inits(spec, n: int, rng, *, dtype: torch.dtype = torch.float32,
                 device: torch.device = torch.device("cpu")) -> torch.Tensor:
     """The starts of ``n`` simulations of the user model ``spec``, an ``(n, n_vars)`` tensor in ``dtype`` on ``device``:
     each start declared as a number broadcast, and each declared as a range drawn for each of the ``n`` from ``rng`` --
-    numpy's global RNG (the ``numpy.random`` module) or a ``numpy.random.RandomState``, whichever the built-ins' code
-    draws from in the caller's place. Torch's generator is never drawn from.
+    numpy's global RNG (the ``numpy.random`` module) or a ``numpy.random.RandomState``, whichever the caller draws
+    from. Torch's generator is never drawn from.
 
     Variables whose starts share one form and one range are drawn together, in variable order, in one call, and the
-    groups in the order of their first variable. That is how the built-in Nadrowski model draws its two positions,
-    ``randint(0, 10, size=(n, 2))``, so a model declaring x and xa each a whole number from 0 to 9 and c at 0 starts,
-    under one numpy seed, exactly as the built-in does: a whole draw from lo to hi is ``randint(lo, hi + 1)``, and a
-    uniform one ``uniform(lo, hi)``.
+    groups in the order of their first variable: a model declaring x and xa each a whole number from 0 to 9 and c at 0
+    draws its two positions as ``randint(0, 10, size=(n, 2))``. A whole draw from lo to hi is ``randint(lo, hi + 1)``,
+    and a uniform one ``uniform(lo, hi)``.
 
     A model whose starts are all numbers draws nothing: ``rng`` is never called, and the starts are what every place
     made before a start could be drawn, the declared ones in single precision (``declared_inits``) moved to ``dtype``
@@ -140,8 +136,8 @@ class UserPrior(prior.Prior):
         unit_samples = engine.draw(batch_size).to(dtype=self.dtype, device=self.device)
         thetas = lows + unit_samples * (highs - lows)
 
-        # Drawn once for the sweep, after the Sobol points, from numpy's global RNG: where and as
-        # nadrowski_prior draws its own, so every round of the sweep screens from the same starts.
+        # Drawn once for the sweep, after the Sobol points, from numpy's global RNG, so every round of
+        # the sweep screens from the same starts.
         inits_tensor = drawn_inits(self.spec, curr_batch_size, np.random, dtype=self.dtype, device=self.device)
         self._screening = (inits_tensor, t, segs)
 
@@ -173,7 +169,7 @@ class UserPrior(prior.Prior):
         dtype, device = self.dtype, self.sweep_device
         t = t.to(dtype=dtype, device=device)
 
-        # Drawn anew for the walk, once, from numpy's global RNG, as nadrowski_prior draws its own.
+        # Drawn anew for the walk, once, from numpy's global RNG.
         self._screening = (drawn_inits(self.spec, batch_size, np.random, dtype=dtype, device=device), t, segs)
         try:
             return self._walk(stable_params, prior_bounds, batch_size, n_params, n_max, step, self.finite)

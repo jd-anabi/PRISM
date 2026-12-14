@@ -366,6 +366,5 @@ def test_the_prior_of_a_model_of_ones_own_holds_no_simulator():
     named |= {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
     imported = {alias.name for node in ast.walk(tree) if isinstance(node, (ast.Import, ast.ImportFrom))
                 for alias in node.names}
-    assert not named & {"make_user_simulator", "fused", "cpu_kernel"}, named & {"make_user_simulator", "fused",
-                                                                               "cpu_kernel"}
+    assert not named & {"fused", "cpu_kernel"}, named & {"fused", "cpu_kernel"}
     assert "registry" not in imported

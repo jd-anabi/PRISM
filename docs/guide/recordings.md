@@ -599,13 +599,10 @@ The rules the builder keeps (`core.Models.user_model.parse_user_model`,
 - **The parameter order is part of the model.** Parameters are ordered by first appearance: the
   first variable's equation, then its noise, then the next variable's, and, in a model file with
   named intermediates, then the intermediates' expressions, in their order. The builder writes the
-  bounds file's non-dimensional section in that order, and the simulator binds values to parameters
-  by position, so a bounds file in another order would run every simulation with its values in the
-  wrong places, and no error. Never reorder that section by hand. The prior stage and `probes mask`
-  refuse a bounds file whose order has drifted from the model's
-  (`core.SBI.run_guards._assert_user_model_in_sync`); saving the model again in the builder rewrites
-  it, and a model the builder opens read-only has no save there, so its bounds file is put back in
-  the model's order by hand.
+  bounds file's non-dimensional section in that order. A typed model's prior, its training and its
+  checks read a bounds file's parameters by name, whatever their order, and hand the kernel each in
+  the model's order (`UserPrior.columns`, `core.SBI.set_training.to_typed`); the prior is recorded
+  in the file's own order.
 - **A save is committed by its JSON.** The three text files are written first and the JSON last.
   PRISM knows a model by its JSON alone, so a save that fails part-way leaves at most stray text
   files, which the next save overwrites, and never a model with a file missing. Deleting a model
@@ -683,15 +680,14 @@ PRISM ([below](#the-typed-3d-hair-bundle-model)),
   scale. A whole range takes whole numbers from −2147483648 to 2147483647, the whole numbers numpy
   draws a start from on every computer (its draw is 32 bits wide on Windows), `lo` at most `hi`, and
   a uniform one finite numbers, `lo` below `hi`; any other start is refused when the file is read,
-  the variable and the key named. Each place a start is made draws it where and as the built-in
-  models draw theirs (`core.SBI.Priors.user_prior.drawn_inits`): training once, one start for each
+  the variable and the key named. Each place a start is made draws it through
+  `core.SBI.Priors.user_prior.drawn_inits`: training once, one start for each
   row of a batch, which every batch of the training reuses; the prior's stability sweep and its
   walk, each once, one start for each member of its batch; those three from numpy's global random
   stream, which a seeded run seeds with torch's; and the Fisher rotation and an observation with no
   cell, one row, from a numpy stream of their own seeded at 0, which leaves the global one where it
-  was. Variables that share one form and one range are drawn together, in variable order, as the
-  built-in draws its two positions, so a model that declares the built-in's rule starts, under one
-  seed, exactly as the built-in does. A model whose
+  was. Variables that share one form and one range are drawn together, in variable order, in one
+  call. A model whose
   starts are all numbers draws nothing: it starts where it always did, and every draw after its starts
   is as it was. An older file's starts are numbers. The first cell file a save writes starts a drawn
   variable at its range's `lo`, since a cell is one preparation, with one start.
