@@ -685,16 +685,18 @@ def _held(block, keys):
 
 def _experiment_differs(m, experiment) -> "str | None":
     """The experiment the record ``m`` says its training was trained on, beside ``experiment``, in words, when the two
-    differ: in the name, or in the file, by the digest the record holds of the file kept beside it and by the frame
-    interval, the channels and the family its conditioning holds; None when they do not."""
+    differ: in the name ("the experiment 'a', and 'b' is given"), or, the name the same, in the file, by the digest the
+    record holds of the file kept beside it and by the frame interval, the channels and the family its conditioning
+    holds ("the experiment 'a' as its file was then, and its file has changed since"); None when they do not."""
     held = (m.body.get("conditioning") or {}).get("experiment") or {}
     text = experiments.experiment_text(experiment)
     document = json.loads(text)
     digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
-    if (held.get("name") != experiment.name or m.payloads.get(set_records.EXPERIMENT_FILE) != digest
+    if held.get("name") != experiment.name:
+        return f"the experiment '{held.get('name')}', and '{experiment.name}' is given"
+    if (m.payloads.get(set_records.EXPERIMENT_FILE) != digest
             or any(held.get(key) != document.get(key) for key in ("frame_interval", "channels", "family"))):
-        return (f"the experiment '{held.get('name')}' as its file was then, and '{experiment.name}' as its file is now "
-                f"is given")
+        return f"the experiment '{held.get('name')}' as its file was then, and its file has changed since"
     return None
 
 

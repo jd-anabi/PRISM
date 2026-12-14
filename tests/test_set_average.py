@@ -1163,19 +1163,23 @@ def test_a_resume_with_a_renamed_experiment_is_refused_before_any_training(cfg, 
     """A kept training of the second of three resumed with its experiment renamed, or with its file changed under the
     same name, is refused under the kept training before anything is trained or averaged, naming the training finished
     before it: that one was trained on the experiment as its file then was, and an average holds trainings of one
-    experiment alone."""
+    experiment alone. The refusal says what differs: the name, the experiment's then and the one given, or, the name
+    the same, that its file has changed since."""
     store, prior, experiment, first, place = _stopped_in_the_second(cfg, tmp_path, monkeypatch)
     kept = _kept_place(place, seed=5, name="avg_2")
     monkeypatch.setattr(set_fit_state, "kept_set_fit", lambda _store, ref: kept if ref == _KEPT else _spent())
     trainer = _Trainer(cfg, experiment)
     monkeypatch.setattr(set_training, "trained_posterior", trainer)
     monkeypatch.setattr(set_average, "average_sets", _spent)
-    for given in (replace(experiment, name="renamed"),
-                  replace(experiment, about="the same name, its file changed since")):
+    for given, differs in ((replace(experiment, name="renamed"), f"the experiment '{experiment.name}', and 'renamed' is "
+                                                                 f"given: "),
+                           (replace(experiment, about="the same name, its file changed since"),
+                            f"the experiment '{experiment.name}' as its file was then, and its file has changed since: ")):
         with pytest.raises(Refusal) as refused:
             set_average.train_averaged_sets(cfg, prior, given, trainings=3, resume_fit=_KEPT, store=store)
         said = str(refused.value)
-        assert refused.value.field == "resume_fit" and "experiment" in said and first in said, said
+        assert refused.value.field == "resume_fit" and f"the training {first} finished before it was trained on " \
+                                                       f"{differs}" in said, said
         assert trainer.calls == []
     with pytest.raises(_Spent):
         set_average.train_averaged_sets(cfg, prior, experiment, trainings=3, resume_fit=_KEPT, store=store)
