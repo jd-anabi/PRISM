@@ -996,14 +996,15 @@ is how the store is built, in `core/artifacts/`.
     `running.lock`, held while a process trains it and let go by the system when that process dies, says
     it is running.
   - It is resumed by its id (`build_posterior(resume_fit=...)`), on its own record's settings; since
-    the command line's `train` went, neither front end resumes one, and the window lists one with
-    Delete alone. Before anything is read, the lock must be free and the identity unchanged: a difference in
-    a setting the call gives is refused naming it, one in the code, a constant, a library or the
-    simulation set is refused naming what changed. Once the rows are read back, the restore rebuilds the
-    split from the generator state kept when the fit began and the network from the training rows, and
-    compares the validation rows, the network's shape and its fitted standardisers with the kept ones;
-    a kept training that fails is marked as one that cannot be resumed, and nothing else of it changes.
-    The resumed fit saves into the same record, which is removed once its posterior is written.
+    the command line's `train` went, neither front end resumes one, and it is listed on no step:
+    Records lists it and deletes it. Before anything is read, the lock must be free and the identity
+    unchanged: a difference in a setting the call gives is refused naming it, one in the code, a
+    constant, a library or the simulation set is refused naming what changed. Once the rows are read
+    back, the restore rebuilds the split from the generator state kept when the fit began and the
+    network from the training rows, and compares the validation rows, the network's shape and its
+    fitted standardisers with the kept ones; a kept training that fails is marked as one that cannot be
+    resumed, and nothing else of it changes. The resumed fit saves into the same record, which is
+    removed once its posterior is written.
   - A set training's kept fit (`core.SBI.set_fit_state`) is a record of the same kind and layout,
     saved through the same session after every pass whatever its settings, since its rows are drawn
     fresh every batch and no simulation set holds them; its one parent is its prior. Its identity

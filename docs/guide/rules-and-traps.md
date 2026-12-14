@@ -567,7 +567,8 @@ What the window remembers, and why, is in
   of recordings resumes only while its prior, its experiment's family, its statistic sets, the
   model's file, the units file, its settings, the code that trains the network, the libraries, the
   card's kernel sources and NVRTC's version are what it was trained with; a kept training of today's
-  design is listed with Delete alone, since the window no longer trains that design. Guard:
+  design is listed on no step, since the window no longer trains that design: Records lists it and
+  deletes it. Guard:
   `core.gui.panels.inference.resume.set_resume_problems` (and `set_round_problems` for a kept round)
   is asked before anything is read, and a kept training that cannot resume says why on its row and
   offers only Delete. Pinned by
