@@ -101,7 +101,12 @@ there, then run the final review, the gates and the records.
    - The controller's checks: the kernel digests; the numbers SAME; the count collected; the import graph.
    - The completion line in the ledger.
 3. The three-reader final review, its one fix wave and the wave's re-read.
-4. The gates on the final head (the first prompt's "The gates"; Task 13 writes the new card gate). Then the records:
+4. The gate on the final head: the fast gate alone, in one process, in the background, logged, the computer kept
+   awake. On 14 December the owner dropped the rest of the first prompt's "The gates" ("Yes, drop them"): the
+   kernel's and the set path's card tests alone repeat the card tests the fast gate runs; the new card smoke gate
+   repeats card tests already in the fast gate, its one new part (a training cut off like a power cut) being Task 13's
+   drill test; the full-size slow test is not written (`W/plan-amendments.md`, "Task 13" and "At the stage's end";
+   Ruling S4-56). Then the records:
    STATE (correct the "Pushed" line), memory, the owner's report, the `CLAUDE.md` proposals (the owner's yes, each
    change in its own commit), and phase 5's prompt if the owner asks for it.
 
