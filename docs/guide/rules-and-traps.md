@@ -803,15 +803,12 @@ how its recordings are simulated in
   `tests/test_recordings.py::test_a_channel_scale_the_box_lacks_is_refused`.
 - **A measurement noise of 0 draws nothing, and no noise is below 0.** A noise of 0 that drew would
   move the noise of every channel drawn after it, and a noise drawn from torch's global generator
-  would move every simulation after it. Guard: on today's simulator, `recordings._channel` adds a
-  channel's noise only when it is above 0, from the noise's own generator
-  (`recordings._noise_generator`, seeded with the caller's `noise_seed`), never torch's global one,
-  so a channel of noise 0 is the noiseless one, bit for bit, and a noise above 0 leaves the
-  simulations' draws as they were; on a kernel, the kernel draws it from a stream of its own, keyed
-  by `noise_seed` ([The fused simulator](#the-fused-simulator), below); and `read_experiment`
+  would move every simulation after it. Guard: the kernel draws it from a stream of its own, keyed
+  by `noise_seed` ([The fused simulator](#the-fused-simulator), below), so a noise above 0 never
+  moves the dynamics; and `read_experiment`
   refuses (field `experiment`) a noise that is not a finite number at least 0, naming the channel's
   `noise` by its place. The seed is 0 unless given, so calls left on it draw the same noise. Pinned
-  by `tests/test_recordings.py::test_noise_of_zero_draws_nothing` and
+  by `tests/test_recordings.py::test_the_measurement_noise_is_keyed_by_its_own_seed` and
   `tests/test_experiments.py::test_every_problem_is_named_by_its_place` (its negative and NaN
   noises).
 - **An onset lies inside every recording of its condition, and a growing exponential is bounded.**

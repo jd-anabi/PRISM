@@ -1489,83 +1489,55 @@ does.
 - **The engine** is one of `recordings.ENGINES`. `"auto"`, the default, is the fused simulator's
   kernel on the card when `device` is a CUDA device and its copy on the processor for any other
   device ([The fused simulator](#the-fused-simulator)); `"card"` and `"processor"` name one of the
-  two; and `"today"` is today's simulator, through `pipeline.gen_obs` on the record clock, which
-  runs only when it is asked for by name: no failure falls back to it. The
-  kernels simulate in single precision alone, and their recordings are moved to the device asked
-  for. An engine none of the four, a `dtype` other than `torch.float32` on a kernel, and a `seed` on
-  today's simulator, which draws from torch's global generators and has no key a seed could make,
-  are each a `ValueError`, a caller's mistake. Each recording names the simulator that made it
-  (`SimulatedRecording.simulator`): `fused.SIMULATOR_VERSION`, `"fused/1"`, on either kernel, and
-  `"today"` on today's.
+  two. The kernels simulate in single precision alone, and their recordings are moved to the device
+  asked for. An engine none of the three and a `dtype` other than `torch.float32` are each a
+  `ValueError`, a caller's mistake. Each recording names the simulator that made it
+  (`SimulatedRecording.simulator`): `fused.SIMULATOR_VERSION`, `"fused/1"`.
 - **Each recording on a record clock of its own** ([The record clock](#the-record-clock)) at its own
   length. Its frames are its length over the frame interval, rounded, since a length that is a whole
   number of frames often divides to just under it (0.043 s over 1 ms). The fine step and the
   settling are worked out as `SimConfig.dt_nd_min` and `SimConfig.steady_idx` work out theirs, from
   the experiment's frame interval in the cell's time unit and the box's longest time scale
-  (`t_scale_hi`). One row runs on `clock.frame_clock`, so that one spontaneous recording of one row
-  on today's simulator is the trace `orchestrator.generate_observations` simulates of the same cell
-  at the same count of frames, bit for bit
-  (`tests/test_recordings.py::test_one_spontaneous_recording_is_today_s_observation`): on the CPU,
-  and on the card when both start in the same state of the solver's graph cache
-  ([The solver, CUDA graphs and reproducibility](#the-solver-cuda-graphs-and-reproducibility)).
-  `generate_observations` counts its frames by truncation where this path rounds, and divides the
-  length by the frame interval after putting both in the cell's time unit and over the cell's time
-  scale, so whether a length falls just under a whole number of frames there depends on the cell;
-  where it does, its observation holds one frame fewer. More rows run on `clock.rows_clock`, each at
-  its own time scale, as the predictive check runs them. Today's simulator simulates the recordings
-  one at a time, in the design's order. On a kernel the recordings that share a count of frames share
-  a clock and are simulated in one launch, each row's recordings together, in the design's order, and
-  recordings of another length are launched apart, in the order the design first names their length.
-- **Two drives, one for the simulator and one for the record.** On today's simulator the simulator is
-  handed the non-dimensional drive: `forcing.zero_force`, as wide as the model reads one, for a
-  spontaneous recording, and for a driven one its condition's components put into the cell's units
-  (`drives.component_in_cell_units`) and built at the entry points by `drives.entry_drive` at the
-  clock's drive times, through the settling. For a tone at the same settings, on a box that declares
-  neither `t_offset` nor `f_offset`, it is the drive the forced mode builds (bit for bit on the
-  master box, `tests/test_recordings.py::test_a_driven_recording_takes_today_s_forced_drive`); a box
-  that declares either is refused for a driven recording. On a kernel the same components, in the
-  cell's units, are packed for it (`fused.pack_drive`), each entry point's scale read as
-  `drives.entry_drive` reads it, and evaluated inside it at every fine step, a tone's phase formed
-  exactly; a spontaneous recording evaluates no drive. A `SimulatedRecording` holds the drive at its
-  frames, in each entry point's own unit, newtons for a force, and 0 for a spontaneous recording: on
-  today's simulator its condition as the file gives it, evaluated by `drives.carrier` in physical
-  units at the frames' times, in seconds from the first frame; on a kernel the drive the kernel read
-  at each frame, each entry point's sum over its scale, times that scale and put back into the entry
-  point's unit, in double and rounded once. Neither engine reads a box's `t_offset` or `f_offset`,
-  which the forced mode applies to its drive
+  (`t_scale_hi`). One row runs on `clock.frame_clock`, as an observation of one cell runs (pinned by
+  `tests/test_recordings.py::test_each_recording_has_its_own_length`). More rows run on
+  `clock.rows_clock`, each at its own time scale, as the predictive check runs them. The recordings
+  that share a count of frames share a clock and are simulated in one launch, each row's recordings
+  together, in the design's order, and recordings of another length are launched apart, in the order
+  the design first names their length.
+- **The drive.** A driven recording's condition's components, put into the cell's units
+  (`drives.component_in_cell_units`), are packed for the kernel (`fused.pack_drive`), each entry
+  point's scale read as `drives.entry_drive` reads it, and evaluated inside it at every fine step, a
+  tone's phase formed exactly; a spontaneous recording evaluates no drive. A box that declares
+  `t_offset` or `f_offset` is refused for a driven recording. A `SimulatedRecording` holds the drive
+  at its frames, in each entry point's own unit, newtons for a force, and 0 for a spontaneous
+  recording: the drive the kernel read at each frame, each entry point's sum over its scale, times
+  that scale and put back into the entry point's unit, in double and rounded once. Neither kernel
+  reads a box's `t_offset` or `f_offset`, which the forced mode applies to its drive
   ([Experiments and their recordings](rules-and-traps.md#experiments-and-their-recordings)).
-- **The channels.** On today's simulator every variable is kept (`var_idx=None`, which the memory
-  planner counts as one row per variable), and each channel's expression is evaluated on the frames
-  (`user_model.compile_channel`), times its scale, plus its offset, by `helpers.rescale`, then its
-  noise is added. Each of the three makes a new tensor, since a channel of one variable is a view of
-  the kept states and one of a parameter a view of the parameters. On a kernel each channel is
-  computed inside it at every frame, times its row's scale plus its row's offset, taken from the box
-  as today's arithmetic takes them (`recordings.channel_columns`), then its noise is added. A
+- **The channels.** Each channel is computed inside the kernel at every frame, times its row's scale
+  plus its row's offset, taken from the box as today's arithmetic takes them
+  (`recordings.channel_columns`), then its noise is added. A
   recording's channels are `(rows, channels, frames)`, each in its unit, its scale's, which the box
   holds in the cell's units; its drive is `(rows, entry points, frames)`.
-- **The order of random draws.** On today's simulator, recording by recording, in the design's
-  order: its starts, unless `inits` gives every recording's (`user_prior.drawn_inits`, from the
-  numpy generator `rng`, numpy's global one when none is given, as training draws its starts); then
-  its simulation, from torch's global generator; then its noise, channel by channel, from one
-  `torch.Generator` for the whole call, seeded with `noise_seed`, which each recording's and each
-  channel's noise draws on from where the last left it. On a kernel, once the kernel is built and
-  test-launched, which draws nothing: every recording's starts, in the same order from the same
-  generator; then the call's key, made from `seed` (`fused.key_from_seed`), a fixed set, or without
+- **The order of random draws.** Once the kernel is built and test-launched, which draws nothing:
+  every recording's starts, recording by recording in the design's order, unless `inits` gives every
+  recording's (`user_prior.drawn_inits`, from the numpy generator `rng`, numpy's global one when none
+  is given, as training draws its starts); then the call's key, made from `seed` (`fused.key_from_seed`), a fixed set, or without
   one drawn from torch's processor generator (`fused.draw_key`). Each recording's dynamics draw from
   that key at counters of their own, and its measurement noise from a key of its own made from
   `noise_seed`, so that the noise never moves the dynamics; and every launch of a call draws at
   global indices none of the call's earlier launches took, so that no two recordings of a call draw
-  the same normals ([The fused simulator](#the-fused-simulator)). On either engine a noise of 0 draws
-  nothing, and a noise above 0 leaves the simulations' draws as they would be without it.
+  the same normals ([The fused simulator](#the-fused-simulator)). A noise of 0 draws nothing, and a
+  noise above 0 leaves the simulations' draws as they would be without it.
   `noise_seed` is 0 unless given, so every call left on it draws the same measurement noise at the
-  same places; and on a kernel two calls with one `seed` from the same starts give the same
+  same places; and two calls with one `seed` from the same starts give the same
   recordings, bit for bit (`tests/test_recordings.py::test_a_seed_fixes_the_recordings`), so a
   `seed` fixes a set only with its starts fixed too (`inits`, or a seeded `rng`) and its
   `noise_seed`. A call takes no `row0`: every call's launches take their global indices from 0, so
   two calls under one `seed` draw the same normals at the same places, and a seeded set is one call,
   or parts under seeds of their own. A call returns the recordings alone, with no final states
   (`fused.simulate`'s `Result.final` holds a kernel's).
-- **What is refused, before anything is simulated**, in this order, on every engine: a condition
+- **What is refused, before anything is simulated**, in this order, on either engine: a condition
   with a component on an entry point the model does not declare, and any condition for a model that
   declares none, whose drive is the one channel per variable that chi mode fills (field
   `experiment`, naming the condition, the entry point and the model); a channel's expression that
@@ -1578,7 +1550,7 @@ does.
   column; a scale the box gives neither way, a derived scale's input declared in another unit than
   the cell's, a scale that is not a finite number above 0 in some row), the drive of each condition
   the design records being built once, at a single time, before the first recording is simulated.
-  Then, on a kernel, before anything is spent or drawn: a recording whose fine steps reach
+  Then, before anything is spent or drawn: a recording whose fine steps reach
   `fused.MAX_FINE_STEPS`, 2^24, on either side of its first frame, whichever recording of the
   design it is (field `experiment`); a call past the memory budget, counted whole, an out-of-memory
   error; and a kernel that cannot be built and test-launched; each below. A recording handed in
@@ -1641,8 +1613,7 @@ does.
   - The processor's copy that cannot be built or test-launched (Zig's C compiler missing or refusing
     its source, its library not loading, its test-launch failing) is refused under the model,
     saying why, and naming the card's failure too when it came after one, with no warning record
-    that the copy ran (`::test_a_processor_copy_that_cannot_be_built_is_refused`). Nothing falls
-    back to today's simulator.
+    that the copy ran (`::test_a_processor_copy_that_cannot_be_built_is_refused`).
   - A constant the printer refuses is no failure of a kernel's: it is refused as the printer refuses
     it, on either target, under the model, or under the experiment in a recorded channel, before
     anything is compiled

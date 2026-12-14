@@ -1,5 +1,5 @@
 """An observation's recordings: what an experiment records of a model of one's own, simulated by the fused simulator, on
-the card or on the processor, or by today's simulator.
+the card or on the processor.
 
 An experiment (core/experiments.py) says what is recorded of a cell, its channels; under which drives, its conditions;
 and in which recordings, each a condition (none, for a spontaneous recording) and a length. ``simulate_recordings``
@@ -8,10 +8,9 @@ own (core/SBI/clock.py), at its own length, driven by its own condition. It writ
 
 THE ENGINE. ``engine`` names what simulates: "card", the fused simulator's kernel on the card (core/Solvers/fused.py),
 one thread a recording, generated from the model and compiled at run time; "processor", the same kernel compiled for the
-processor (core/Solvers/cpu_kernel.py); "auto", the default, the card's kernel on a CUDA device and the processor's copy
-on any other; and "today", today's simulator (``pipeline.gen_obs``), which runs only when asked for by name: nothing
-falls back to it. The kernels simulate in single precision alone, and their recordings are moved to the device asked
-for. Each recording names the simulator that made it: ``fused.SIMULATOR_VERSION`` on either kernel, "today" on today's.
+processor (core/Solvers/cpu_kernel.py); and "auto", the default, the card's kernel on a CUDA device and the processor's
+copy on any other. The kernels simulate in single precision alone, and their recordings are moved to the device asked
+for. Each recording names the simulator that made it, ``fused.SIMULATOR_VERSION``.
 
 ONE RECORDING. Its frames are its length over the experiment's frame interval, both in seconds, rounded: a length that
 is a whole number of frames often divides to just under that number (0.043 s over 1 ms is 42.99...). The fine step and
@@ -22,27 +21,18 @@ observation runs, so that it is that observation; more rows run on the clock of 
 each row at its own time scale, as the predictive check runs them. A driven recording is driven by its condition's
 components, converted into the cell's units, at the model's entry points (core/drives.py), each entry point's sum
 divided by its scale, so that a tone runs through the settling, its phase counted at the first kept frame, as today's
-forced drive does. On today's simulator each recording is one simulation of every row through ``pipeline.gen_obs``, its
-drive built at the clock's drive times (``drives.entry_drive``), a spontaneous one's a zero drive as wide as the model
-reads one (``forcing.zero_force``). On a kernel the drive is evaluated in the kernel at every fine step from each
-recording's packed components (``fused.pack_drive``), a tone's phase formed exactly, and a spontaneous recording
-evaluates none.
+forced drive does. The drive is evaluated in the kernel at every fine step from each recording's packed components
+(``fused.pack_drive``), a tone's phase formed exactly, and a spontaneous recording evaluates none.
 
-THE CHANNELS. On today's simulator every variable is kept (``var_idx=None``, which the memory planner counts as one row
-per variable), and the frames of all of them are taken. Each channel's expression is evaluated on those frames
-(``compile_channel``), times its scale, plus its offset, by today's arithmetic (``helpers.rescale``), plus its
-measurement noise, white and Gaussian, one draw per frame. Each of the three makes a new tensor, never writing into the
-last: a channel of one variable is a view of the kept states, and one of a parameter a view of the parameters. On a
-kernel each channel is computed in the kernel at every frame, times its row's scale plus its row's offset, taken from
-the box as today's arithmetic takes them, plus its measurement noise, white and Gaussian, one draw per frame.
+THE CHANNELS. Each channel is computed in the kernel at every frame, times its row's scale plus its row's offset, taken
+from the box as today's arithmetic takes them, plus its measurement noise, white and Gaussian, one draw per frame.
 
 WHAT EACH RECORDING RETURNS: its condition's name (None for a spontaneous recording), its length and the frame interval,
 in seconds; its channels, ``(rows, channels, frames)``, in their units, a channel's scale's, which a box holds in the
 cell's units; its drive at the frames, ``(rows, entry points, frames)``, in each entry point's own unit, the unit the
-experiment gives a component's amplitude in (newtons for a force, a length per time on the default scale): on today's
-simulator evaluated from its condition at the frames' times, counted from the first; on a kernel the drive the kernel
-read at each frame, each entry point's sum over its scale, times that scale and put back into the entry point's unit;
-and the name of the simulator that made it.
+experiment gives a component's amplitude in (newtons for a force, a length per time on the default scale): the drive
+the kernel read at each frame, each entry point's sum over its scale, times that scale and put back into the entry
+point's unit; and the name of the simulator that made it.
 
 ON A KERNEL, the recordings that share a count of frames share a clock and are simulated in one launch, each row's
 recordings together, in the design's order; recordings of another length are launched apart, in the order the design
@@ -66,18 +56,14 @@ simulate fewer rows; any other failure of a launch, once the kernel was built an
 
 THE ORDER OF RANDOM DRAWS. The starts, unless the caller gives them, recording by recording in the design's order, each
 recording's for every row (``user_prior.drawn_inits``, from the numpy generator given, numpy's global one by default,
-as training draws its starts), on either engine. On today's simulator each recording is simulated right after its
-starts are drawn, from torch's global generator, as today, and its measurement noise is drawn after it, channel by
-channel, from one generator of the call's own, seeded at ``noise_seed``, which the simulations never draw from. On a
-kernel every start is drawn once the kernel is built and test-launched, which draws nothing; then the call's key, made
-from ``seed`` (``fused.key_from_seed``), a fixed set, or without one drawn from torch's processor generator
-(``fused.draw_key``). Each recording's dynamics draw from that key at counters of its own, the fine step and its global
-index, and its measurement noise from the key ``noise_seed`` makes, at the frame and its global index, so that the
-noise never moves the dynamics. On either engine a noise of 0 draws nothing, and a noise above 0 leaves the
-simulations' draws as they would be without it. On a kernel every call's launches take their global indices from 0, so
-two calls under one seed draw the same normals at the same places: a seeded set is one call, or parts under seeds of
-their own. And on either engine ``noise_seed`` is 0 unless given, so every call left at it draws the same measurement
-noise at the same places.
+as training draws its starts), on either kernel. Every start is drawn once the kernel is built and test-launched, which
+draws nothing; then the call's key, made from ``seed`` (``fused.key_from_seed``), a fixed set, or without one drawn from
+torch's processor generator (``fused.draw_key``). Each recording's dynamics draw from that key at counters of its own,
+the fine step and its global index, and its measurement noise from the key ``noise_seed`` makes, at the frame and its
+global index, so that the noise never moves the dynamics. A noise of 0 draws nothing, and a noise above 0 leaves the
+simulations' draws as they would be without it. Every call's launches take their global indices from 0, so two calls
+under one seed draw the same normals at the same places: a seeded set is one call, or parts under seeds of their own.
+And ``noise_seed`` is 0 unless given, so every call left at it draws the same measurement noise at the same places.
 
 WHAT IS REFUSED, BEFORE ANYTHING IS SIMULATED. A condition on an entry point the model does not declare, and any
 condition for a model that declares none, whose drive is the one channel per variable that chi mode fills: under the
@@ -121,11 +107,11 @@ from dataclasses import dataclass
 import numpy as np
 import torch
 
-from core import config, drives, experiments, forcing
-from core.Helpers import helpers, units
+from core import config, drives, experiments
+from core.Helpers import units
 from core.Models import user_model
 from core.refusals import Refusal
-from core.SBI import clock, memory, pipeline
+from core.SBI import clock, memory
 from core.SBI.Priors.user_prior import drawn_inits
 from core.Solvers import cpu_kernel, fused
 from core.Solvers.fused import SimulationError
@@ -133,9 +119,7 @@ from core.Solvers.fused import SimulationError
 log = logging.getLogger(__name__)
 
 #: The engines ``simulate_recordings`` takes, its default first.
-ENGINES = ("auto", "card", "processor", "today")
-#: The simulator a recording of today's simulator names.
-TODAY = "today"
+ENGINES = ("auto", "card", "processor")
 
 # What building or test-launching a kernel raises when it cannot be done: NVRTC's error and the processor compiler's
 # (both RuntimeErrors), the driver's and torch's, an out-of-memory error among them, and a library that cannot be
@@ -151,7 +135,7 @@ class SimulatedRecording:
     """One simulated recording of an observation: the name of its ``condition``, None for a spontaneous one; its
     ``length`` and the ``frame_interval``, in seconds; its ``channels``, ``(rows, channels, frames)``, in their units;
     its ``drive`` at the frames, ``(rows, entry points, frames)``, in each entry point's unit; and the ``simulator``
-    that made it, ``fused.SIMULATOR_VERSION`` on either kernel and ``TODAY`` on today's simulator."""
+    that made it, ``fused.SIMULATOR_VERSION``."""
     condition: str | None
     length: float
     frame_interval: float
@@ -176,11 +160,11 @@ def simulate_recordings(spec, experiment, nd, nd_idx, rescale, rescale_idx, *, r
     longest time scale, in the cell's time unit. The recordings are returned on ``device``, in ``dtype``.
 
     ``engine`` is one of ``ENGINES``, as the module says: "auto" (the card's kernel on a CUDA device, the processor's
-    copy on any other), "card", "processor" or "today". On a kernel ``fallback`` lets a call whose card's kernel cannot
-    be built or test-launched run on the processor's copy, and ``seed`` makes the dynamics' key, a fixed set
+    copy on any other), "card" or "processor". ``fallback`` lets a call whose card's kernel cannot be built or
+    test-launched run on the processor's copy, and ``seed`` makes the dynamics' key, a fixed set
     (``fused.key_from_seed``); without it the key is drawn from torch's processor generator.
 
-    What fixes a set, and what a call returns. On a kernel ``seed`` fixes a set of recordings only with its starts
+    What fixes a set, and what a call returns. ``seed`` fixes a set of recordings only with its starts
     fixed too (``inits``, or a seeded ``rng``) and its ``noise_seed``, which is 0 unless given, so that every call left
     at it draws the same measurement noise at the same places. Every call's launches take their recordings' global
     indices from 0, so two calls under one seed draw the same normals at the same places: a seeded set is simulated in
@@ -189,26 +173,27 @@ def simulate_recordings(spec, experiment, nd, nd_idx, rescale, rescale_idx, *, r
     within the learned cap and the memory limit, which are the card's: a cap the card learned, or the operator's
     limit, lowers a processor call's budget too.
 
-    Everything the model, the box or the units cannot take is refused before anything is simulated, and on a kernel a
+    Everything the model, the box or the units cannot take is refused before anything is simulated, and so are a
     recording past the fine-step guard and a kernel that cannot be built or test-launched, as the module says. A
     ValueError, a caller's mistake rather than a refusal, for a ``spec`` that is not a model of one's own, an engine
-    none of ``ENGINES``, a ``dtype`` other than single precision on a kernel, a ``seed`` on today's simulator,
-    parameters or starts of the wrong shape, or a recording that names no condition of the experiment or holds no whole
-    number of frames. On a kernel, a call whose whole peak, counted before anything is built or drawn, passes the
-    memory budget raises an out-of-memory error naming the rows that fit, as the module says, and is never split; an
-    out-of-memory error in the card's test launch or in a launch, and a ValueError from a launch, reach the caller as
-    they were raised, and any other failure of a launch raises ``SimulationError``."""
+    none of ``ENGINES``, a ``dtype`` other than single precision, parameters or starts of the wrong shape, or a
+    recording that names no condition of the experiment or holds no whole number of frames. A call whose whole peak,
+    counted before anything is built or drawn, passes the memory budget raises an out-of-memory error naming the rows
+    that fit, as the module says, and is never split; an out-of-memory error in the card's test launch or in a launch,
+    and a ValueError from a launch, reach the caller as they were raised, and any other failure of a launch raises
+    ``SimulationError``."""
     compiled = getattr(spec, "compiled", None)
     if not getattr(spec, "is_user_model", False) or compiled is None:
         raise ValueError(f"The recordings of an experiment are simulated for a model of one's own, compiled from its "
                          f"model file; {getattr(spec, 'name', spec)!r} is not one.")
     model, device = spec.name, torch.device(device)
-    _check_engine(engine, dtype, seed)
+    _check_engine(engine, dtype)
     design = experiment.recordings if recordings is None else tuple(recordings)
 
     # What the model, the box and the units cannot take, in that order, before any tensor is built.
     refuse_conditions(compiled, model, experiment.conditions)
-    channel_fns = [user_model.compile_channel(compiled, channel.name, channel.expr) for channel in experiment.channels]
+    for channel in experiment.channels:                 # each channel's expression, refused here when it cannot be read
+        user_model.compile_channel(compiled, channel.name, channel.expr)
     refuse_channel_parameters(experiment.channels, rescale_idx)
     s_to_cell = units.to_cell(1.0, "s", tokens)
     entries = {entry.name: entry for entry in compiled.entry_points}
@@ -239,40 +224,9 @@ def simulate_recordings(spec, experiment, nd, nd_idx, rescale, rescale_idx, *, r
 
     clocks = {n_frames: _clock(dt_exp, t_scales, n_frames, dt_nd_min, steady_idx) for n_frames in dict.fromkeys(counts)}
     draws = np.random if rng is None else rng
-    if engine == TODAY:
-        noise = _noise_generator(noise_seed, device)
-        simulated = []
-        for recording, n_frames in zip(design, counts):
-            starts = drawn_inits(spec, rows, draws, dtype=dtype, device=device) if inits is None else inits
-            clk = clocks[n_frames]
-            if recording.condition is None:
-                force = forcing.zero_force(rows, compiled.n_drive_channels, clk.n_fine, dtype, device)
-            else:
-                force = drives.entry_drive(compiled, in_cell[recording.condition], nd, nd_idx, rescale, rescale_idx,
-                                           constants, clk.drive_times(dtype, device), tokens=tokens)
-            trajectory = pipeline.gen_obs(model=model, params=nd, t=clk.grid(dtype, device), inits=starts, force=force,
-                                          n_segs=clk.n_segments, steady_idx=clk.n_transient,
-                                          state_dep_drift=spec.state_dep_drift, batch_size=rows, var_idx=None,
-                                          dtype=dtype, device=device, clock=clk)
-            del force
-            # gen_obs returns (variables, rows, points past the settling); the channels read (rows, variables, frames).
-            # The frames are copied, so that the points between them are let go before the channels are made.
-            states = clk.frames(trajectory).permute(1, 0, 2).contiguous()
-            del trajectory
-            channels = torch.stack([_channel(fn, channel, states, nd, rescale, rescale_idx, noise)
-                                    for fn, channel in zip(channel_fns, experiment.channels)], dim=1)
-            # The channels are new tensors (helpers.rescale, torch.stack), so the kept states are let go now, rather
-            # than held through the next recording's simulation.
-            del states
-            drive = drive_at_frames(compiled, physical.get(recording.condition, ()), rows, n_frames,
-                                    experiment.frame_interval, dtype, device)
-            simulated.append(SimulatedRecording(recording.condition, recording.length, experiment.frame_interval,
-                                                channels, drive, TODAY))
-        return simulated
-
-    # On a kernel: every recording within the fine-step guard, then the whole call counted against the memory budget,
-    # and the kernel built and test-launched for each launch, before anything is spent or drawn. A launch for each count
-    # of frames, its recordings in the design's order.
+    # Every recording within the fine-step guard, then the whole call counted against the memory budget, and the kernel
+    # built and test-launched for each launch, before anything is spent or drawn. A launch for each count of frames, its
+    # recordings in the design's order.
     for clk in clocks.values():
         fused.refuse_past_the_guard(clk)
     launches: dict[int, list[int]] = {}
@@ -319,19 +273,14 @@ def simulate_recordings(spec, experiment, nd, nd_idx, rescale, rescale_idx, *, r
     return simulated
 
 
-def _check_engine(engine: str, dtype: torch.dtype, seed) -> None:
-    """A ValueError, a caller's mistake, for an engine none of ``ENGINES``; for a ``dtype`` other than single precision
-    on a kernel, which simulates in single precision alone; and for a ``seed`` on today's simulator, which draws its
-    noise from torch's global generators and has no key for a seed to make."""
+def _check_engine(engine: str, dtype: torch.dtype) -> None:
+    """A ValueError, a caller's mistake, for an engine none of ``ENGINES``, and for a ``dtype`` other than single
+    precision, which the kernels alone simulate in."""
     if engine not in ENGINES:
         raise ValueError(f"The engine is one of {', '.join(repr(name) for name in ENGINES)}; got {engine!r}.")
-    if engine == TODAY:
-        if seed is not None:
-            raise ValueError("Today's simulator draws its noise from torch's global generators and takes no seed: seed "
-                             "those generators to fix its recordings (core.rng.seeded).")
-    elif dtype != torch.float32:
+    if dtype != torch.float32:
         raise ValueError(f"The fused simulator's kernels simulate in single precision alone, so they take dtype "
-                         f"torch.float32; got {dtype}. Today's simulator, engine 'today', simulates in {dtype}.")
+                         f"torch.float32; got {dtype}.")
 
 
 def refuse_conditions(compiled, model: str, conditions) -> None:
@@ -423,40 +372,13 @@ def _clock(dt_exp: float, t_scales: torch.Tensor, n_frames: int, dt_nd_min: floa
     return clock.rows_clock(dt_exp, t_scales.double().cpu(), n_frames, dt_nd_min, steady_idx, config.CHUNK_LEN)
 
 
-def _noise_generator(seed: int, device: torch.device) -> torch.Generator:
-    """The measurement noise's own generator on today's simulator, on ``device``, seeded at ``seed``. The simulations
-    draw from torch's global one, which the noise therefore never moves."""
-    return torch.Generator(device=device).manual_seed(int(seed))
-
-
-def _column(rescale: torch.Tensor, rescale_idx: dict, name: str) -> torch.Tensor:
-    """The box's dimensional parameter ``name`` as a column, ``(rows, 1)``, its row's value at every frame."""
-    return rescale[:, rescale_idx[name]].unsqueeze(1)
-
-
-def _channel(fn, channel, states, params, rescale, rescale_idx, noise) -> torch.Tensor:
-    """One channel's frames on today's simulator, ``(rows, frames)``: its expression over the kept ``states`` and the
-    parameters, times its scale (1 when it has none), plus its offset (a number, or a column of the box), by
-    ``helpers.rescale``, today's arithmetic, plus its measurement noise, drawn from ``noise`` only when the noise is
-    above 0. Each step makes a new tensor, so that neither the states nor the parameters, of which the expression's
-    value may be a view, are written into."""
-    value = fn(states, params)
-    scale = 1.0 if channel.scale is None else _column(rescale, rescale_idx, channel.scale)
-    offset = _column(rescale, rescale_idx, channel.offset) if isinstance(channel.offset, str) else channel.offset
-    value = helpers.rescale(value, scale, offset)
-    if channel.noise > 0:
-        value = value + channel.noise * torch.randn(value.shape, generator=noise, dtype=value.dtype,
-                                                    device=value.device)
-    return value
-
-
 def drive_at_frames(compiled, components, rows: int, n_frames: int, frame_interval: float, dtype,
                     device) -> torch.Tensor:
-    """A recording's drive at its frames on today's simulator, ``(rows, entry points, frames)``: at each entry point the
-    sum of its ``components``, in their order, each evaluated in the experiment's physical units (``drives.carrier``)
-    at the frames' times in seconds, counted from the first frame, so in the unit the experiment gives the entry
-    point's amplitudes in. An entry point no component drives, and every entry point of a spontaneous recording, reads
-    0."""
+    """A recording's drive at its frames, ``(rows, entry points, frames)``, evaluated outside a kernel: at each entry
+    point the sum of its ``components``, in their order, each evaluated in the experiment's physical units
+    (``drives.carrier``) at the frames' times in seconds, counted from the first frame, so in the unit the experiment
+    gives the entry point's amplitudes in. An entry point no component drives, and every entry point of a spontaneous
+    recording, reads 0."""
     drive = torch.zeros((rows, len(compiled.entry_points), n_frames), dtype=dtype, device=device)
     if not components:
         return drive

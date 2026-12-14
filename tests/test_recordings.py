@@ -1,23 +1,7 @@
 """An observation's recordings, simulated for a model of one's own from an experiment (core/SBI/recordings.py), and the
 memory planner's count of a long settling.
 
-WHAT THESE LOCK DOWN, on today's simulator, asked for by name
-    * One spontaneous recording of one row is today's simulated observation, bit for bit: the observation that
-      orchestrator.generate_observations itself makes of the cell, from a simulation on the same record clock.
-    * A driven recording hands the simulator today's forced drive for its condition's settings, bit for bit, the drive
-      generate_observations hands its forced run, and traces that run; its drive at the frames is its condition's, in
-      the entry point's unit, newtons. A drive of a step and a tone is handed as it is returned: at the frames, times
-      the entry point's scale, the one is the other.
-    * Each recording has its own length, and so its own count of frames, found by rounding.
-    * A measurement noise of 0 draws nothing and leaves every channel as the noiseless path makes it, bit for bit; a
-      noise above 0 is white and Gaussian, of that standard deviation, drawn from one generator of its own for the
-      call, so that each recording's noise is its own and the simulations draw as they would without it. The channels
-      are made out of place: the kept states and the parameters are as they were after them.
-    * Each recording draws its own starts, in order, unless starts are given, and then every recording starts there.
-    * Many rows run on the clock of a step per row, in one simulation of them all, each at its own time scale, with one
-      count of frames.
-
-ON EVERY ENGINE, the default among them
+ON EITHER ENGINE, the default among them
     * What the model, its box or its units cannot take is refused before anything is simulated: a condition on an entry
       point the model does not declare, or any condition for a model that declares none, under the experiment, naming
       the condition, the entry point and the model; a channel scaled or offset by a parameter the box does not declare,
@@ -25,23 +9,22 @@ ON EVERY ENGINE, the default among them
       cannot express a setting; a drive whose scale the box gives neither way; a box that declares t_offset or
       f_offset, which the forced mode applies to its drive and an experiment's drive never reads, for a design that
       drives a recording, under the bounds, naming the column; and a settling too long to simulate. Nothing is
-      simulated or built first, on today's simulator or on a kernel.
-    * The card's kernel, the processor's copy and today's simulator give each recording the same shapes and its own
-      count of frames, its drive at the frames in the entry point's unit, and the name of the simulator that made it.
-      An engine none of the four, double precision asked of a kernel and a seed asked of today's simulator are a
-      caller's mistakes.
+      simulated or built first.
+    * Each recording has its own length, and so its own count of frames, found by rounding.
+    * The card's kernel and the processor's copy give each recording the same shapes and its own count of frames, its
+      drive at the frames in the entry point's unit, and the name of the simulator that made it. An engine none of the
+      three (today's simulator's name among them) and double precision asked of a kernel are a caller's mistakes.
 
 ON THE KERNELS
-    * The card's kernel records what today's simulator records, in law, and so does the processor's copy against the
-      card's: the typed 3D model at three parameter sets, spontaneous and at the tone, statistic by statistic, the
-      card's side on the card's kernel, with no fallback.
+    * The processor's copy records what the card's kernel records, in law: the typed 3D model at three parameter sets,
+      spontaneous and at the tone, statistic by statistic, the card's side on the card's kernel, with no fallback.
     * The default engine is the card's kernel on a CUDA device and the processor's copy on any other, and a kernel's
       recordings are on the device asked for.
     * A kernel takes the step today's simulator takes for its model: the corrected step, unless a variable's noise
       names that variable.
     * Each row is put on its own time scale and recorded at its own channel scales and offsets, from the box; a launch
       that mixes a tone and a spontaneous recording is read slot by slot.
-    * The starts are drawn as on today's simulator, recording by recording in the design's order, and each recording
+    * The starts are drawn recording by recording in the design's order, unless starts are given, and each recording
       starts at its own.
     * A seed fixes the recordings, bit for bit; the measurement noise is keyed by its own seed, never moves the
       dynamics and is normal in shape; recordings of different lengths are launched apart, at global indices that do
@@ -77,13 +60,12 @@ AND ELSEWHERE
       fused simulator's reference, the plain stepping, reads another module's private name, but today's training
       module's helpers.
 
-Nothing here writes a file but today's observations, which generate_observations writes into a store of the test's own,
-and the processor's copy of the kernel, which writes its sources, its libraries and Zig's caches into a folder of the
-process's own under the temporary folder, removed as the process exits. The models of one's own are registered from
-their files, as the window registers them, and the models written here are registered in memory; each is taken out
-again. Where what is simulated does not matter, a stand-in for gen_obs simulates nothing, and the tests stay fast. The
-tests that run the card's kernel are marked for the card; the processor's copy runs everywhere, its first compile in a
-process building Zig's C library for the processor, which takes several seconds.
+Nothing here writes a file but the processor's copy of the kernel, which writes its sources, its libraries and Zig's
+caches into a folder of the process's own under the temporary folder, removed as the process exits. The models of one's
+own are registered from their files, as the window registers them, and the models written here are registered in
+memory; each is taken out again. The tests that run the card's kernel are marked for the card; the processor's copy
+runs everywhere, its first compile in a process building Zig's C library for the processor, which takes several
+seconds.
 """
 import ast
 import contextlib
@@ -93,19 +75,16 @@ import math
 import re
 from dataclasses import replace
 from pathlib import Path
-from types import SimpleNamespace
 
 import numpy as np
 import pytest
 import torch
 from scipy import signal, stats
 
-from core import cli, config, forcing, orchestrator, registry
+from core import cli, config, forcing, registry
 from core.experiments import Channel, ComponentSpec, Condition, Recording, read_experiment
-from core.Helpers import file_manager, helpers, model_store, units
-from core.Models import user_model
+from core.Helpers import file_manager, model_store
 from core.refusals import Refusal
-from core.rng import seeded
 from core.SBI import clock, memory, pipeline, recordings
 from core.SBI.Priors.user_prior import drawn_inits
 from core.Solvers import cpu_kernel, fused, nvrtc
@@ -117,7 +96,6 @@ _NAME = "HAIRBUNDLEGATINGSPRING3D"
 _TEST_MODELS = ("shm", "shm2")
 _CPU, _CARD = torch.device("cpu"), torch.device("cuda")
 _F32, _F64 = torch.float32, torch.float64
-_SEED = 20261126                              # the seed of torch's and numpy's streams wherever a seed is set
 
 
 @pytest.fixture(scope="module")
@@ -173,60 +151,15 @@ def _run(spec, experiment, cfg, **given):
     return recordings.simulate_recordings(spec, experiment, nd, cfg.nd_idx, rescale, rescale_idx, **kwargs)
 
 
-def _closed(title, figure):
-    """A figure sink that closes each figure it is handed, so that none is left open."""
-    import matplotlib.pyplot as plt
-    plt.close(figure)
-
-
-def _today(cfg, seconds: float, store):
-    """Today's simulated observation of ``seconds`` of the loaded cell: made by orchestrator.generate_observations
-    itself, written to ``store``, a store of the test's own, and read back. Its trace is (1, frames)."""
-    cfg.T_obs = seconds * cfg.get_unit_conversion_factor("s")
-    return orchestrator.generate_observations(cfg, fig_sink=_closed, store=store)
-
-
-def _spied(monkeypatch) -> list:
-    """A pass-through spy on ``pipeline.gen_obs``: every simulation runs as it would, and the list returned keeps, in
-    order, what each was handed and made: its drive, its clock, the variable it keeps, and its frames, (variables kept,
-    rows, frames)."""
-    real, made = pipeline.gen_obs, []
-
-    def gen_obs(**kwargs):
-        out = real(**kwargs)
-        made.append(SimpleNamespace(force=kwargs["force"], clock=kwargs["clock"], var_idx=kwargs["var_idx"],
-                                    frames=kwargs["clock"].frames(out)))
-        return out
-
-    monkeypatch.setattr(pipeline, "gen_obs", gen_obs)
-    return made
-
-
-def _stand_in(seen: list):
-    """A stand-in for ``pipeline.gen_obs`` that simulates nothing. It checks what it is handed against its clock, as
-    gen_obs does, and returns every variable past the settling, (variables, rows, points), drawn from torch's global
-    stream, as a simulation draws from it. What it was handed, and a copy of what it returned, are kept in ``seen``."""
-    def gen_obs(*, model, params, t, inits, force, n_segs, steady_idx, state_dep_drift, batch_size, var_idx, dtype,
-                device, clock):
-        assert var_idx is None and clock is not None
-        assert (t.shape[0], steady_idx, n_segs) == (clock.n_fine, clock.n_transient, clock.n_segments)
-        assert params.shape[0] == inits.shape[0] == batch_size and force.shape[-1] == clock.n_fine
-        out = torch.randn((inits.shape[-1], batch_size, clock.n_fine - clock.n_transient), dtype=dtype, device=device)
-        seen.append(SimpleNamespace(model=model, inits=inits, force=force, clock=clock, out=out.clone()))
-        return out
-    return gen_obs
-
-
 def _never(*args, **kwargs):
     """A stand-in that fails the test: nothing may be simulated, nor a kernel built, before a refusal."""
     pytest.fail("a recording was simulated, or a kernel built, before the refusal")
 
 
 def _nothing_simulated(monkeypatch) -> None:
-    """Nothing may be simulated on any engine, nor a kernel built: today's gen_obs, and each kernel's build and
-    simulate, fail the test."""
-    for module, name in ((pipeline, "gen_obs"), (fused, "build"), (fused, "simulate"), (cpu_kernel, "build"),
-                         (cpu_kernel, "simulate")):
+    """Nothing may be simulated on either engine, nor a kernel built: each kernel's build and simulate fail the
+    test."""
+    for module, name in ((fused, "build"), (fused, "simulate"), (cpu_kernel, "build"), (cpu_kernel, "simulate")):
         monkeypatch.setattr(module, name, _never)
 
 
@@ -325,204 +258,30 @@ def _rate_model():
         yield spec
 
 
-def test_one_spontaneous_recording_is_today_s_observation(typed, store, monkeypatch):
-    """For the typed model at the master_spont cell's values, on its box, one spontaneous recording of 4.5 s and one
-    row, on today's simulator, asked for by name, under one torch seed, records x at x_scale as today's simulated
-    observation does, bit for bit: the observation orchestrator.generate_observations itself makes of the cell, written
-    to a store of the test's own and read back. A pass-through spy on gen_obs keeps each simulation: today's one
-    simulation keeps the first variable and the path's every variable, on the same record clock, and the first
-    variable's frames are the same to the bit; the path then evaluates the channel on the frames, so the channel is
-    today's observation only if its rescale is today's as well. Its drive at the frames is 0, and it names today's
-    simulator as the one that made it."""
-    cfg = _config("master_spont.txt", "master_spont.txt")
-    made = _spied(monkeypatch)
-    with seeded(_SEED, _CPU):
-        today = _today(cfg, 4.5, store)
-    with seeded(_SEED, _CPU):
-        (got,) = _run(typed, _acceptance(), cfg, recordings=(Recording(None, 4.5),), engine="today")
-    observed, path = made
-    assert (observed.var_idx, path.var_idx) == (0, None) and observed.clock == path.clock
-    assert torch.equal(observed.frames[0], path.frames[0])
-    assert (got.condition, got.length, got.frame_interval, got.simulator) == (None, 4.5, 0.001, "today")
-    assert got.channels.shape == (1, 1, 4500) and got.channels.dtype == _F32 and today.obs_data.shape == (1, 4500)
-    assert torch.equal(got.channels[:, 0], today.obs_data)
-    assert got.drive.shape == (1, 1, 4500) and not bool(got.drive.any())
-
-
-def test_a_driven_recording_takes_today_s_forced_drive(typed, store, monkeypatch):
-    """The acceptance experiment's tone, 2 pN at 31.64 Hz, is the master_entrained cell's drive in physical units. For
-    one tone recording of 0.2 s at that cell's values, on the master box, on today's simulator, asked for by name, the
-    drive handed to the simulator is today's forced drive for those settings, bit for bit: the drive
-    orchestrator.generate_observations itself hands its forced run of the cell, on the same record clock, its times
-    running through the settling, as a pass-through spy on gen_obs keeps both. Under one torch seed the recorded x is
-    that forced run, bit for bit: today's observation, written to a store of the test's own and read back. And the
-    recording's drive at the frames is the tone in newtons, 2e-12 * sin(2 pi 31.64 t), t counted in seconds from the
-    first frame."""
-    cfg = _config("master.txt", "master_entrained.txt")
-    acceptance = _acceptance()
-    (tone,) = acceptance.conditions
-    assert tone.components[0].settings == {"amp": 2e-12, "freq": 31.64, "phase": 0.0, "offset": 0.0}
-    assert {name: value for name, (value, _limits) in cfg.force_params_dict.items()} == {
-        "amp": 2.0, "freq": 0.03164, "phase": 0.0, "offset": 0.0}
-    made = _spied(monkeypatch)
-    with seeded(_SEED, _CPU):
-        today = _today(cfg, 0.2, store)
-    with seeded(_SEED, _CPU):
-        (got,) = _run(typed, acceptance, cfg, recordings=(Recording("tone", 0.2),), engine="today")
-    forced, spontaneous, path = made                     # today's forced run first, then its spontaneous one
-    assert bool(forced.force.any()) and not bool(spontaneous.force.any())
-    assert path.force.shape == forced.force.shape and path.force.dtype == forced.force.dtype == _F32
-    assert torch.equal(path.force, forced.force) and path.clock == forced.clock
-    assert got.condition == "tone" and got.channels.shape == (1, 1, 200) and today.obs_data.shape == (1, 200)
-    assert torch.equal(got.channels[:, 0], today.obs_data)
-
-    times = torch.arange(200, dtype=_F64) * 0.001
-    assert got.drive.shape == (1, 1, 200) and got.drive.dtype == _F32
-    torch.testing.assert_close(got.drive[0, 0].double(), 2e-12 * torch.sin(2 * math.pi * 31.64 * times),
-                               rtol=1e-5, atol=2e-17)
-    assert float(got.drive.abs().max()) > 1.9e-12
-
-
-def test_a_drive_of_a_step_and_a_tone_is_handed_as_it_is_returned(typed, monkeypatch):
-    """On today's simulator, asked for by name, the simulator's drive and the recording's own are built apart: the one
-    in the cell's units on the clock's drive times, divided by the entry point's scale (drives.entry_drive), the other
-    in physical units at the frames' times in seconds (recordings.drive_at_frames). For a condition of two components
-    on F, a step of -1.5 pN from 30.5 ms on, between two frames, and the acceptance experiment's tone, 2 pN at 31.64
-    Hz, over 0.1 s, the drive handed to the simulator, read at the frames and times F's scale, the box's f_scale, is the
-    drive the recording returns, put into the cell's piconewtons, to float rounding; and the drive returned is the step
-    and the tone summed, in newtons. (A kernel's drive at the frames is the one the kernel read, which
-    test_each_engine_gives_the_same_shapes_and_frames checks against the tone itself.)"""
-    seen = []
-    monkeypatch.setattr(pipeline, "gen_obs", _stand_in(seen))
-    cfg = _config("master.txt", "master_entrained.txt")
-    acceptance = _acceptance()
-    tone = acceptance.conditions[0].components[0]
-    step = ComponentSpec("step", "F", {"amp": -1.5e-12, "onset": 0.0305})
-    both = replace(acceptance, conditions=(Condition("both", (step, tone)),))
-    (got,) = _run(typed, both, cfg, recordings=(Recording("both", 0.1),), engine="today")
-    (simulated,) = seen
-    handed = simulated.clock.frames(simulated.force[..., simulated.clock.n_transient:])
-    f_scale = _cell_rescale(cfg)[:, cfg.rescale_idx["f_scale"]].reshape(1, 1, 1)
-    in_the_cell = got.drive * units.to_cell(1.0, "N", cfg.units_dict)        # newtons put into piconewtons
-    assert handed.shape == got.drive.shape == (1, 1, 100)
-    torch.testing.assert_close(handed * f_scale, in_the_cell, rtol=1e-5, atol=2e-5)
-
-    times = torch.arange(100, dtype=_F64) * 0.001
-    want = -1.5e-12 * (times >= 0.0305).double() + 2e-12 * torch.sin(2 * math.pi * 31.64 * times)
-    torch.testing.assert_close(got.drive[0, 0].double(), want, rtol=1e-5, atol=2e-17)
-
-
 def test_each_recording_has_its_own_length(typed, monkeypatch):
     """A design of recordings of 2.0, 3.5 and 1.0 s gives 2000, 3500 and 1000 frames of 1 ms, in the design's order:
     each recording on a clock of its own length, its channels and its drive at the frames as long, each with its
     condition, its length and the frame interval. The frames are counted by rounding: 0.043 s over 1 ms divides to just
-    under 43 and holds 43 frames. A length between two frames is a caller's mistake, not a refusal. On today's
-    simulator, asked for by name, whose gen_obs a stand-in replaces here, so that each recording's clock is seen and
-    nothing is simulated."""
-    seen = []
-    monkeypatch.setattr(pipeline, "gen_obs", _stand_in(seen))
+    under 43 and holds 43 frames. A length between two frames is a caller's mistake, not a refusal. On the processor's
+    copy, whose launches a spy sees, so that each recording's clock is seen: the two spontaneous recordings of other
+    lengths are launched apart, each on a clock of its own count of frames."""
+    launches = _launches(monkeypatch, 1)
     cfg = _config("master.txt", "master_entrained.txt")
     design = (Recording(None, 2.0), Recording("tone", 3.5), Recording(None, 1.0))
-    got = _run(typed, _acceptance(), cfg, recordings=design, engine="today")
+    got = _run(typed, _acceptance(), cfg, recordings=design, engine="processor", seed=1)
     assert [(r.condition, r.length, r.frame_interval) for r in got] == [(None, 2.0, 0.001), ("tone", 3.5, 0.001),
                                                                        (None, 1.0, 0.001)]
     assert [tuple(r.channels.shape) for r in got] == [(1, 1, 2000), (1, 1, 3500), (1, 1, 1000)]
     assert [tuple(r.drive.shape) for r in got] == [(1, 1, 2000), (1, 1, 3500), (1, 1, 1000)]
-    assert [s.clock.n_points for s in seen] == [2000, 3500, 1000]
+    assert [launch["clk"].n_points for launch in launches] == [2000, 3500, 1000]
     assert not bool(got[0].drive.any()) and bool(got[1].drive.any()) and not bool(got[2].drive.any())
 
     assert 0.043 / 0.001 < 43
-    (short,) = _run(typed, _acceptance(), cfg, recordings=(Recording(None, 0.043),), engine="today")
-    assert short.channels.shape == (1, 1, 43) and seen[-1].clock.n_points == 43
+    (short,) = _run(typed, _acceptance(), cfg, recordings=(Recording(None, 0.043),), engine="processor", seed=1)
+    assert short.channels.shape == (1, 1, 43) and launches[-1]["clk"].n_points == 43
     with pytest.raises(ValueError) as between:
         _run(typed, _acceptance(), cfg, recordings=(Recording(None, 0.0435),))
     assert not isinstance(between.value, Refusal)
-
-
-def test_noise_of_zero_draws_nothing(typed, monkeypatch):
-    """With a measurement noise of 0, the channel is the noiseless one, x_scale * x + 0 at the frames of what was
-    simulated, bit for bit, and the noise's own generator is left as it was seeded. With a noise of 2.0 nm, the
-    difference from the noiseless channel has a standard deviation within 3% of 2.0 and a mean near 0 over each
-    recording's 3500 frames, and the simulations' own draws are unchanged: under one torch seed, the second recording
-    is simulated from the same draws as without the noise, and torch's stream ends where it did. And each recording's
-    noise is its own: the two recordings' noises differ, and are uncorrelated, drawn on from the one generator of the
-    call, never from its seed again. On today's simulator, asked for by name, whose noise generator this is; a kernel
-    draws its measurement noise in the kernel, from a stream of its own (core/Solvers/fused.py and its suite)."""
-    seen, made = [], []
-    monkeypatch.setattr(pipeline, "gen_obs", _stand_in(seen))
-    real = recordings._noise_generator
-
-    def keep(seed, device):
-        made.append(real(seed, device))
-        return made[-1]
-
-    monkeypatch.setattr(recordings, "_noise_generator", keep)
-    cfg = _config("master_spont.txt", "master_spont.txt")
-    acceptance = _acceptance()
-    design = (Recording(None, 3.5), Recording(None, 3.5))
-    runs, ends = {}, {}
-    for noise in (0.0, 2.0):
-        experiment = replace(acceptance, channels=(replace(acceptance.channels[0], noise=noise),))
-        with seeded(_SEED, _CPU):
-            runs[noise] = _run(typed, experiment, cfg, recordings=design, noise_seed=7, engine="today")
-            ends[noise] = torch.get_rng_state()
-    quiet, noisy = runs[0.0], runs[2.0]
-    assert len(seen) == 4 and len(made) == 2 and all(generator.initial_seed() == 7 for generator in made)
-
-    x_scale = _cell_rescale(cfg)[:, :1]
-    for recording, simulated in zip(quiet, seen[:2]):
-        assert torch.equal(recording.channels[:, 0], helpers.rescale(simulated.clock.frames(simulated.out)[0], x_scale,
-                                                                       0.0))
-    assert torch.equal(made[0].get_state(), torch.Generator().manual_seed(7).get_state()), "a noise of 0 drew"
-
-    assert all(torch.equal(a.out, b.out) for a, b in zip(seen[:2], seen[2:])), "the noise moved the simulations' draws"
-    assert torch.equal(ends[0.0], ends[2.0])
-    for q, n in zip(quiet, noisy):
-        difference = (n.channels - q.channels)[0, 0].double()
-        assert difference.numel() == 3500
-        assert abs(float(difference.std()) - 2.0) < 0.03 * 2.0, float(difference.std())
-        assert abs(float(difference.mean())) < 0.15, float(difference.mean())
-    assert not torch.equal(made[1].get_state(), torch.Generator().manual_seed(7).get_state())
-    # Each recording's noise, read back as the noisy channel less the noiseless one, so to float rounding.
-    first, second = ((n.channels - q.channels)[0, 0].double() for q, n in zip(quiet, noisy))
-    assert not torch.allclose(first, second, rtol=0.0, atol=1e-3), "each recording's noise was drawn again from the seed"
-    assert abs(float(torch.corrcoef(torch.stack([first, second]))[0, 1])) < 0.1
-
-
-def test_the_channels_leave_the_kept_states_and_the_parameters_as_they_were(typed, monkeypatch):
-    """A channel of one variable is a view of the kept states, and one of a parameter a view of the parameters, so each
-    channel's scale, offset and noise are applied out of place: over three rows and two recordings, one of them driven,
-    with a channel of x at x_scale offset by 1.5 with noise, one of the parameter k at x_scale offset by t_scale with
-    noise, and one of xa as it is, every state and parameter a channel is handed is as it was once the channels are
-    made. The channel of xa is the frames of xa, bit for bit: gen_obs returns (variables, rows, points) and a channel
-    reads (rows, variables, frames), and with three rows, as many as the model's variables, the channel's own check of
-    its shape cannot tell the two orders apart, so only this equality pins the reordering. On today's simulator, asked
-    for by name, which makes the channels out of the kept states; a kernel computes them in the kernel."""
-    seen, handed = [], []
-    monkeypatch.setattr(pipeline, "gen_obs", _stand_in(seen))
-    real = user_model.compile_channel
-
-    def compile_spy(compiled, name, expr):
-        fn = real(compiled, name, expr)
-
-        def channel(states, params):
-            handed.append((states, states.clone(), params, params.clone()))
-            return fn(states, params)
-        return channel
-
-    monkeypatch.setattr(user_model, "compile_channel", compile_spy)
-    cfg = _config("master.txt", "master_entrained.txt")
-    channels = (Channel("x", "x", "x_scale", 1.5, 2.0), Channel("k", "k", "x_scale", "t_scale", 2.0),
-                Channel("xa", "xa"))
-    rows = 3
-    got = _run(typed, replace(_acceptance(), channels=channels), cfg,
-               recordings=(Recording(None, 0.05), Recording("tone", 0.05)), nd=cfg.params_tensor.expand(rows, -1),
-               rescale=_cell_rescale(cfg).expand(rows, -1), inits=cfg.inits_tensor.expand(rows, -1), engine="today")
-    assert len(handed) == 6 and [tuple(r.channels.shape) for r in got] == [(rows, 3, 50), (rows, 3, 50)]
-    for states, states_before, params, params_before in handed:
-        assert torch.equal(states, states_before) and torch.equal(params, params_before)
-    for recording, simulated in zip(got, seen):
-        assert torch.equal(recording.channels[:, 2], simulated.clock.frames(simulated.out)[1])
 
 
 def test_a_condition_the_model_cannot_take_is_refused(typed, monkeypatch):
@@ -611,95 +370,15 @@ def test_what_the_box_or_the_units_cannot_take_is_refused_before_anything_is_sim
         assert all(word in refused.value.message for word in named), refused.value.message
 
 
-def test_starts_are_drawn_per_recording(typed, monkeypatch):
-    """Without starts, each recording draws its own, in the design's order: under one RandomState, the first recording
-    starts at the first draw of drawn_inits for its four rows and the second at the second, and so on; with no generator
-    given, they are drawn from numpy's global stream. With starts given, every recording starts there, and nothing is
-    drawn. On today's simulator, asked for by name, whose gen_obs a stand-in replaces here, so that each recording's
-    starts are seen and nothing is simulated; the kernels' are test_the_kernel_starts_each_recording_at_its_own."""
-    seen = []
-    monkeypatch.setattr(pipeline, "gen_obs", _stand_in(seen))
-    cfg = _config("master.txt", "master_entrained.txt")
-    rows, acceptance = 4, _acceptance()
-    design = (Recording(None, 0.1), Recording("tone", 0.1), Recording(None, 0.1))
-    box = dict(nd=cfg.params_tensor.expand(rows, -1), rescale=_cell_rescale(cfg).expand(rows, -1), engine="today")
-
-    _run(typed, acceptance, cfg, recordings=design, inits=None, rng=np.random.RandomState(3), **box)
-    generator = np.random.RandomState(3)
-    want = [drawn_inits(typed, rows, generator) for _recording in design]
-    assert len(seen) == len(design) and all(torch.equal(s.inits, w) for s, w in zip(seen, want))
-    assert not torch.equal(want[0], want[1]) and not torch.equal(want[1], want[2])
-
-    seen.clear()
-    with seeded(_SEED, _CPU):
-        _run(typed, acceptance, cfg, recordings=design, inits=None, **box)
-    with seeded(_SEED, _CPU):
-        want = [drawn_inits(typed, rows, np.random) for _recording in design]
-    assert all(torch.equal(s.inits, w) for s, w in zip(seen, want))
-
-    seen.clear()
-    given = torch.tensor([[0.5, -1.0, 0.2], [1.0, 2.0, 0.4], [-3.0, 0.0, 0.6], [2.5, 1.5, 0.8]])
-    generator = np.random.RandomState(3)
-    held = generator.get_state()
-    _run(typed, acceptance, cfg, recordings=design, inits=given, rng=generator, **box)
-    now = generator.get_state()
-    assert np.array_equal(now[1], held[1]) and now[2:] == held[2:], "starts were drawn though they were given"
-    assert len(seen) == len(design) and all(torch.equal(s.inits, given) for s in seen)
-
-
-def test_many_rows_run_on_the_per_row_clock(monkeypatch):
-    """Three rows at time scales of 2, 3.73 and 20 ms run on the clock of a step per row, its one stride from the
-    shortest time scale: their channels have one count of frames, each recording's own, and each row's first recording
-    is its own one-row run's, on the clock of one step, to 1e-5. The model, written here and registered in memory, has a
-    constant drift and no noise, so its trace is exact on either clock: x grows at its rate through the settling's 100
-    units of its own time and then by 1/t_scale of them per 1 ms frame, so each row runs at its own time scale. Since
-    rows run one at a time on clocks of one step would give the same numbers, a pass-through spy on gen_obs keeps each
-    simulation's rows and clock: each recording of the three rows is one simulation of all three, on a clock with a
-    step per row, and each row alone one simulation of its own, on a clock of one step. On today's simulator, asked for
-    by name, in double precision, which the kernels do not compute in; theirs is
-    test_a_kernel_puts_each_row_on_its_own_time_scale_scale_and_offset."""
-    real, simulated = pipeline.gen_obs, []
-
-    def spy(**kwargs):
-        simulated.append((kwargs["params"].shape[0], kwargs["batch_size"], kwargs["clock"].per_row))
-        return real(**kwargs)
-
-    monkeypatch.setattr(pipeline, "gen_obs", spy)
-    t_scales = (2.0, 3.73, 20.0)
-    nd = torch.full((3, 1), 0.01, dtype=_F64)
-    rescale = torch.tensor([[62.14, t_scale] for t_scale in t_scales], dtype=_F64)
-    inits = torch.zeros((3, 1), dtype=_F64)
-    box = dict(nd_idx={"rate": 0}, rescale_idx={"x_scale": 0, "t_scale": 1}, tokens=("nm", "ms"), t_scale_hi=20.0,
-               dtype=_F64, engine="today")
-    with _rate_model() as spec:
-        experiment = replace(_acceptance(), model=spec.name, conditions=(), recordings=(Recording(None, 0.2),
-                                                                                    Recording(None, 0.1)))
-        with seeded(_SEED, _CPU):
-            together = recordings.simulate_recordings(spec, experiment, nd=nd, rescale=rescale, inits=inits, **box)
-            alone = [recordings.simulate_recordings(spec, experiment, nd=nd[r:r + 1], rescale=rescale[r:r + 1],
-                                                    inits=inits[r:r + 1], recordings=experiment.recordings[:1],
-                                                    **box)[0]
-                     for r in range(3)]
-    assert simulated == [(3, 3, True), (3, 3, True), (1, 1, False), (1, 1, False), (1, 1, False)], simulated
-    assert [tuple(r.channels.shape) for r in together] == [(3, 1, 200), (3, 1, 100)]
-    assert [tuple(r.drive.shape) for r in together] == [(3, 0, 200), (3, 0, 100)]
-    frames = torch.arange(200, dtype=_F64)
-    for row, (one, t_scale) in enumerate(zip(alone, t_scales)):
-        assert one.channels.shape == (1, 1, 200)
-        torch.testing.assert_close(together[0].channels[row], one.channels[0], rtol=1e-5, atol=1e-5)
-        torch.testing.assert_close(one.channels[0, 0], 62.14 * 0.01 * (100.0 + frames / t_scale), rtol=1e-9, atol=1e-9)
-
-
 # ── the engines ───────────────────────────────────────────────────────────────────────────────────────────────────────
 @pytest.mark.parametrize("engine, simulator", [pytest.param("card", "fused/1", marks=pytest.mark.gpu),
-                                               ("processor", "fused/1"), ("today", "today")])
+                                               ("processor", "fused/1")])
 def test_each_engine_gives_the_same_shapes_and_frames(typed, monkeypatch, engine, simulator):
-    """The card's kernel, the processor's copy and today's simulator each give three rows' recordings of the tone for
-    0.2 s, of nothing for 0.2 s and of the tone again for 0.15 s the same shapes, in the design's order, single
-    precision on the device asked for, the processor's here, wherever they were simulated: channels (rows, channels,
-    frames) and a drive (rows, entry points, frames) of each recording's own count of frames. Each recording names the
-    simulator that made it, fused/1 on either kernel and today on today's. The drive at the frames is in the entry
-    point's unit, newtons, on every engine: the tone, 2e-12 sin(2 pi 31.64 t) at the frames' times t, counted from the
+    """The card's kernel and the processor's copy each give three rows' recordings of the tone for 0.2 s, of nothing
+    for 0.2 s and of the tone again for 0.15 s the same shapes, in the design's order, single precision on the device
+    asked for, the processor's here, wherever they were simulated: channels (rows, channels, frames) and a drive (rows,
+    entry points, frames) of each recording's own count of frames. Each recording names the simulator that made it,
+    fused/1. The drive at the frames is in the entry point's unit, newtons, on either engine: the tone, 2e-12 sin(2 pi 31.64 t) at the frames' times t, counted from the
     first, and 0 through the spontaneous recording, which a kernel simulates in one launch with the first tone, so that
     each slot of that launch is read from its own place in the launch's output. With no fallback, each kernel's
     recordings are its own: its simulate is seen to make the call's two launches."""
@@ -752,7 +431,7 @@ def test_a_constant_the_printer_refuses_is_refused_before_anything_is_simulated(
     the experiment, which holds the channels, the sentence naming the channel, before anything is simulated or drawn:
     the printer that writes every kernel, the card's and the processor's copy, refuses it before anything is compiled,
     and the refusal reaches the caller as the printer made it."""
-    for module, name in ((pipeline, "gen_obs"), (fused, "simulate"), (cpu_kernel, "simulate")):
+    for module, name in ((fused, "simulate"), (cpu_kernel, "simulate")):
         monkeypatch.setattr(module, name, _never)
     generator = np.random.RandomState(3)
     held = generator.get_state()
@@ -766,13 +445,13 @@ def test_a_constant_the_printer_refuses_is_refused_before_anything_is_simulated(
 
 
 def test_what_the_engines_cannot_take_is_a_caller_s_mistake(typed, monkeypatch):
-    """A ValueError, not a refusal, before anything is simulated or built: an engine none of auto, card, processor and
-    today; double precision asked of a kernel, which simulates in single precision alone; and a seed asked of today's
-    simulator, which draws its noise from torch's global generators and has no key a seed could make."""
+    """A ValueError, not a refusal, before anything is simulated or built: an engine none of auto, card and processor,
+    today's simulator's name among them, and double precision asked of a kernel, which simulates in single precision
+    alone."""
     _nothing_simulated(monkeypatch)
     cfg = _config("master.txt", "master_entrained.txt")
-    for given in ({"engine": "gpu"}, {"engine": "auto", "dtype": _F64}, {"engine": "processor", "dtype": _F64},
-                  {"engine": "today", "seed": 7}):
+    for given in ({"engine": "gpu"}, {"engine": "today"}, {"engine": "auto", "dtype": _F64},
+                  {"engine": "processor", "dtype": _F64}):
         with pytest.raises(ValueError) as mistake:
             _run(typed, _acceptance(), cfg, recordings=(Recording(None, 0.05),), **given)
         assert not isinstance(mistake.value, Refusal), given
@@ -832,7 +511,7 @@ def test_a_kernel_puts_each_row_on_its_own_time_scale_scale_and_offset(monkeypat
 
 
 def test_the_kernel_starts_each_recording_at_its_own(typed, monkeypatch):
-    """On the processor's copy, as on today's simulator: without starts, each recording of the design draws its own for
+    """On the processor's copy: without starts, each recording of the design draws its own for
     its four rows, in the design's order, from the numpy generator given, and is simulated from them, the three
     recordings of 0.1 s in one launch, each row's recordings together; with starts given, every recording starts there
     and nothing is drawn, by the test-launch either."""
@@ -977,7 +656,7 @@ def test_a_card_kernel_that_cannot_be_built_refuses_without_fallback(typed, monk
     NVRTC refuses its source, because the scan of its PTX finds double precision or because its test-launch fails, is
     refused under the model before anything is simulated or drawn, the processor's copy not even built, the sentence
     naming the card's kernel and why."""
-    for module, name in ((pipeline, "gen_obs"), (fused, "simulate"), (cpu_kernel, "build"), (cpu_kernel, "simulate")):
+    for module, name in ((fused, "simulate"), (cpu_kernel, "build"), (cpu_kernel, "simulate")):
         monkeypatch.setattr(module, name, _never)
     reason = _card_fails(monkeypatch, at=at)             # at "launch", the card's every launch fails, not _never
     generator = np.random.RandomState(3)
@@ -1033,7 +712,7 @@ def test_an_out_of_memory_error_in_the_test_launch_is_an_out_of_memory_error(typ
     cannot run its kernel: with the fallback and without it, the call raises it as it is, for its caller to simulate
     fewer rows, as it raises an out-of-memory error from a launch: no refusal, no warning, and the processor's copy not
     even built."""
-    for module, name in ((pipeline, "gen_obs"), (cpu_kernel, "build"), (cpu_kernel, "simulate")):
+    for module, name in ((cpu_kernel, "build"), (cpu_kernel, "simulate")):
         monkeypatch.setattr(module, name, _never)
 
     def short(kernel, **kwargs):
@@ -1056,8 +735,7 @@ def test_an_out_of_memory_error_reading_the_card_s_memory_is_an_out_of_memory_er
     service (the driver's error, which torch raises as a plain RuntimeError), says that the card is short of memory, not
     that it cannot run its kernel: with the fallback and without it, the call raises it as it was raised, as the
     trainer's call does, for its caller to simulate fewer rows: no refusal, no warning, and nothing built."""
-    for module, name in ((pipeline, "gen_obs"), (fused, "build"), (fused, "simulate"), (cpu_kernel, "build"),
-                         (cpu_kernel, "simulate")):
+    for module, name in ((fused, "build"), (fused, "simulate"), (cpu_kernel, "build"), (cpu_kernel, "simulate")):
         monkeypatch.setattr(module, name, _never)
     short = RuntimeError("CUDA error: out of memory, for the test")
 
@@ -1081,7 +759,7 @@ def test_a_processor_copy_that_cannot_be_built_is_refused(typed, monkeypatch, ca
     with the fallback, whose processor's copy cannot be built and test-launched either, is refused the same way, the
     sentence naming both failures; and the call logs no warning, since the warning that its recordings are simulated on
     the copy is logged only once the copy is built and test-launched."""
-    for module, name in ((pipeline, "gen_obs"), (fused, "simulate"), (cpu_kernel, "simulate")):
+    for module, name in ((fused, "simulate"), (cpu_kernel, "simulate")):
         monkeypatch.setattr(module, name, _never)
     _processor_fails(monkeypatch, "the processor's refusal", at=at)  # at "launch", every launch fails, not _never
     cfg = _config("master.txt", "master_entrained.txt")
@@ -1363,8 +1041,8 @@ def _z(a: np.ndarray, b: np.ndarray, phase: int | None) -> np.ndarray:
 
 
 def _law_figures(spec, monkeypatch) -> dict:
-    """The law check's figures: for each comparison, the card's kernel against today's simulator and the processor's
-    copy against the card's, each parameter set and each condition, the statistics' names and their z. Each side
+    """The law check's figures: the processor's copy against the card's kernel, for each parameter set and each
+    condition, the statistics' names and their z. Each side
     simulates _LAW_ROWS rows of a spontaneous recording and a recording at the acceptance experiment's tone, 2 pN at
     31.64 Hz, each _LAW_SECONDS long, at the master cell's scales (x_scale 62.14 nm, t_scale 3.73 ms, f_scale 10 pN) on
     the master box, its starts drawn by the model's own rule and its noise drawn under a seed of its own, so that the
@@ -1382,15 +1060,12 @@ def _law_figures(spec, monkeypatch) -> dict:
         for name, value in values.items():
             nd[0, cfg.nd_idx[name]] = value
         box = dict(recordings=design, nd=nd.expand(_LAW_ROWS, -1), rescale=rescale, inits=None)
-        with seeded(1000 + k, _CARD):
-            today = _run(spec, acceptance, cfg, rng=np.random.RandomState(1000 + k), device=_CARD, engine="today",
-                         **box)
         card = _run(spec, acceptance, cfg, rng=np.random.RandomState(2000 + k), device=_CARD, engine="card",
                     fallback=False, seed=2000 + k, **box)
         processor = _run(spec, acceptance, cfg, rng=np.random.RandomState(3000 + k), engine="processor",
                          seed=3000 + k, **box)
         statistics = {}
-        for side, made in (("today", today), ("card", card), ("processor", processor)):
+        for side, made in (("card", card), ("processor", processor)):
             x = [recording.channels[:, 0].double().cpu().numpy() for recording in made]
             assert all(np.isfinite(frames).all() for frames in x), (side, k)
             statistics[side] = [_law_statistics(frames, rate, None if recording.condition is None else cycles)
@@ -1398,8 +1073,6 @@ def _law_figures(spec, monkeypatch) -> dict:
         for slot, condition in enumerate(("spontaneous", "tone")):
             names = _law_names(condition == "tone")
             phase = names.index("lock-in phase") if condition == "tone" else None
-            figures[("card against today", k, condition)] = (
-                names, _z(statistics["today"][slot], statistics["card"][slot], phase))
             figures[("processor against card", k, condition)] = (
                 names, _z(statistics["card"][slot], statistics["processor"][slot], phase))
     assert {name: len(calls) for name, calls in launches.items()} == {"card": len(_LAW_SETS),
@@ -1408,15 +1081,14 @@ def _law_figures(spec, monkeypatch) -> dict:
 
 
 @pytest.mark.gpu
-def test_the_kernel_records_what_today_records_in_law(typed, monkeypatch):
-    """The card's kernel records what today's simulator records, in law, and so does the processor's copy against the
-    card's kernel: for the typed 3D model at three parameter sets, 1,024 recordings of 4 s a side, spontaneous and at
-    the tone, each statistic of a recording (the log of its spectrum in 12 bands from 1 to 450 Hz, 5 quantiles, its
-    mean, its spread and, at the tone, its lock-in's amplitude and phase) has the same mean on both sides: the
-    difference of the means over its standard error is below 4.5 in size, 240 statistics in all. The card's side is
-    the card's kernel's, run with no fallback."""
+def test_the_processor_s_copy_records_what_the_card_s_kernel_records_in_law(typed, monkeypatch):
+    """The processor's copy records what the card's kernel records, in law: for the typed 3D model at three parameter
+    sets, 1,024 recordings of 4 s a side, spontaneous and at the tone, each statistic of a recording (the log of its
+    spectrum in 12 bands from 1 to 450 Hz, 5 quantiles, its mean, its spread and, at the tone, its lock-in's amplitude
+    and phase) has the same mean on both sides: the difference of the means over its standard error is below 4.5 in
+    size, 120 statistics in all. The card's side is the card's kernel's, run with no fallback."""
     figures = _law_figures(typed, monkeypatch)
-    assert sum(len(z) for _names, z in figures.values()) == 2 * len(_LAW_SETS) * (19 + 21)
+    assert sum(len(z) for _names, z in figures.values()) == len(_LAW_SETS) * (19 + 21)
     failing = [(key, name, float(value)) for key, (names, z) in figures.items() for name, value in zip(names, z)
                if not abs(value) < _Z_LIMIT]
     assert not failing, failing
@@ -1574,7 +1246,7 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
     files = sorted((REPO / "core").rglob("*.py"))
     assert len(files) >= 100, len(files)
     imported = {path.relative_to(REPO).as_posix(): _imported(path) for path in files}
-    assert _imported(REPO / "core" / "SBI" / "recordings.py") >= {"core.drives", "core.SBI.clock", "core.SBI.pipeline"}
+    assert _imported(REPO / "core" / "SBI" / "recordings.py") >= {"core.drives", "core.SBI.clock", "core.SBI.memory"}
     reach = {"core.drives"}
     while True:
         more = {_module(name) for name, modules in imported.items() if modules & reach} - reach

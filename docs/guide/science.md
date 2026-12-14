@@ -1344,9 +1344,10 @@ computes, set against today's:
   the frames differed from today's simulator's, whose record evaluates the tone at the frames' times
   in single precision, by at most 1.81e-4 of its amplitude, and the processor's copy's from the
   card's by at most 1.08e-7 of it.
-- **The law, against today's.**
-  `tests/test_recordings.py::test_the_kernel_records_what_today_records_in_law`, marked for the
-  card and so run in every fast gate that has one, simulates the typed 3D model at three parameter
+- **The law, against today's.** The comparison below was run against today's simulator while it was
+  there; with today's simulator gone,
+  `tests/test_recordings.py::test_the_processor_s_copy_records_what_the_card_s_kernel_records_in_law`,
+  marked for the card and so run in every fast gate that has one, keeps its second half. It simulates the typed 3D model at three parameter
   sets (the master cell's, and two drawn from the master box that the stability screen keeps):
   1,024 recordings of 4 s a side, spontaneous and at the acceptance experiment's tone, 2 pN at
   31.64 Hz, at the master cell's scales on the master box, each side's starts and noise drawn under
@@ -1354,8 +1355,8 @@ computes, set against today's:
   of its spectrum (Welch's, Hann windows of 1 s overlapping by half) in 12 bands spaced evenly in log
   frequency from 1 to 450 Hz, five quantiles, its mean and its spread, and at the tone the amplitude
   and the phase of its lock-in. For each statistic the difference of the two sides' means over its
-  standard error must be below 4.5 in size, for the card's kernel against today's simulator and for
-  the processor's copy against the card's kernel: 240 statistics. When it was written the largest in
+  standard error must be below 4.5 in size, for the processor's copy against the card's kernel: 120
+  statistics (240 with the card's kernel against today's simulator). When it was written the largest in
   size was 2.67 for the card against today (the log power from 270 to 450 Hz, the first of the two
   drawn sets, spontaneous) and 3.27 for the copy against the card (the log power from 12.7 to
   21.2 Hz, the same set, at the tone). The copy is set against the card on samples of its own
