@@ -1953,7 +1953,7 @@ def test_no_string_of_a_rebuilt_page_names_an_old_tab(tmp_path, monkeypatch, typ
         for node in ast.walk(ast.parse(inspect.getsource(module))):
             if isinstance(node, ast.Constant) and isinstance(node.value, str):
                 held.append((module.__name__, node.value))
-    assert len(held) > 400 and ("core.gui.step_facts", "Start a new training?") in held, len(held)
+    assert len(held) > 400 and ("core.gui.step_facts", "Load a posterior from a narrowing round?") in held, len(held)
     assert [(name, words) for name, words in held if OLD_PLACES.search(words)] == []
 
 
