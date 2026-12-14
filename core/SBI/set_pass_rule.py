@@ -54,8 +54,9 @@ then the rule's verdict.
 ``results.json`` is a copy of the results. A number that is not finite is recorded as None. A seed of None draws one,
 records it and hands it to every check.
 
-Each check's record is written when it finishes, and the rule's once every design is checked: a rule stopped partway
-keeps the checks it finished and writes no record of its own. Every knob is an argument. The command line's
+Each check's record is written when it finishes, a line naming it by its kind and its id as soon as it is, and the
+rule's once every design is checked: a rule stopped partway, or failing at a later design, keeps the checks it finished,
+each named already, and writes no record of its own. Every knob is an argument. The command line's
 ``sets pass-rule`` (core/tool/sets.py) and the window's Checks step reach this module.
 """
 from __future__ import annotations
@@ -255,9 +256,13 @@ def pass_rule_sets(cfg, posterior, *, design: "str | None" = None, observations:
     for experiment, digest in designs:
         calibration = set_calibration.calibrate_sets(cfg, posterior, experiment, observations=count, n_samples=n,
                                                      seed=seed, device=device, note=note, store=store)
+        log.info(f"[sets] the calibration at the design '{experiment.name}' is written as calibration "
+                 f"{calibration.id}.")
         predictive = set_predictive.predictive_check_sets(cfg, posterior, design=experiment,
                                                           observations=predictive_count, seed=seed, device=device,
                                                           note=note, store=store)
+        log.info(f"[sets] the predictive check at the design '{experiment.name}' is written as calibration "
+                 f"{predictive.id}.")
         entry = _entry(experiment.name, digest, calibration, predictive, amortized)
         log.info(_said(label, entry))
         entries.append(entry)

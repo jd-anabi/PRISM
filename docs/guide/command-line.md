@@ -240,8 +240,8 @@ Two more are set rather than read as settings:
     and the same command starts it again;
   - `sets pass-rule`: each check's record is written as the check finishes, and the rule's own only
     once every design is checked, so the checks it finished are kept and its own record is not:
-    `artifacts list calibration` shows them, newest first; the same command runs the rule again,
-    every check with it;
+    the `[sets]` lines above name each as it was written, and `artifacts list calibration` shows
+    them, newest first; the same command runs the rule again, every check with it;
   - `sets step` and `sets input-use`: each check writes its record only once it is whole, so nothing
     was kept, and the same command starts it again;
   - `sets timing`: it keeps no training and writes its record only once it is whole, so nothing was
@@ -798,7 +798,10 @@ not full size (`results.full_size` false), a reading and not a verdict to act on
 `calibration`, unnamed, as `sets sbc` and `sets ppc` write theirs; then the rule's, of the kind
 `diagnostic`, its parents the posterior, the prior it was trained from and every check's record,
 each under its check and its design joined by an underscore (`calibration_bench`,
-`predictive_bench`), so that `artifacts rm` refuses to remove a check the rule names. It prints a
+`predictive_bench`), so that `artifacts rm` refuses to remove a check the rule names. As each
+check's record is written a `[sets]` line names it ("the calibration at the design 'bench' is
+written as calibration `<id>`."), so that a rule that fails at a later design, out of the card's
+memory say, leaves the records written before it named. When the rule ends it prints a
 `[prism] calibration <name>__<id>  <path>` line for each check, in their order, then
 `[prism] diagnostic <name>__<id>  <path>`. Its `diagnostic` is `sets` and its `variant`
 `pass rule`; its settings hold the designs checked, the three sizes and the seed; its results, in

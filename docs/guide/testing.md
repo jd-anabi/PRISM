@@ -350,7 +350,7 @@ and the session guards).
   changing only what reads it, none replaced reading as before, bit for bit, a part that cannot be
   replaced refused, each part's sums over the recordings that read it, and a set chosen twice two
   parts, the second named by its turn, each replaced changing only its own numbers; and, on the card, a batch
-  read as on the processor and steps of training. `tests/test_set_training.py` (92 tests, 12 of them on the card): the set trainer, its kept
+  read as on the processor and steps of training. `tests/test_set_training.py` (94 tests, 12 of them on the card): the set trainer, its kept
   trainings and its posterior's record ([The set trainer](architecture.md#the-set-trainer)), for the
   typed 3D model on its master box and its development family cut to recordings of 1 to 2 s: on the
   card, a training batch of the frames measured fitting its share of the room measured in, and a
@@ -373,7 +373,9 @@ and the session guards).
   range of every pass; the element spread's thresholds fitted on the validation set; a timing's
   estimate running to the first pass that ends past its cap, one at least, the most passes when they
   come first and the cap on a tie, and a timed loss that is not finite recorded as none and warned
-  about; and a set posterior of another format refused by its format; each
+  about; and a set posterior of another format refused by its format; a refusal of a narrowing
+  round's region copied and unpickled whole, its reason and its advice kept; a malformed device
+  name refused under the device by every set stage before anything is built; each
   of the trainer's settings (the rows of a pass and of the validation, the frames of a batch and of a
   call, the passes, the wall-clock budget, a number or a set unknown, nothing left to read) refused
   under its own key before anything runs; a family too short for its readers refused, a family
@@ -442,7 +444,7 @@ and the session guards).
   recording past the fine-step guard, under the cell, naming it. On the card, a
   posterior a tiny training wrote read back there and drawn from for two recordings, every sample
   inside the box; and a cell simulated at a design and read as files are.
-  `tests/test_set_calibration.py` (37 tests, 2 of them on the card): the calibration of a set
+  `tests/test_set_calibration.py` (42 tests, 2 of them on the card): the calibration of a set
   posterior at a design, which the command line's [sets sbc](command-line.md#sets-sbc) runs
   ([Calibration at a design, and the floor](science.md#calibration-at-a-design-and-the-floor)), for
   a set posterior of the typed 3D model's development family cut to recordings of 1 to 2 s, its
@@ -470,8 +472,13 @@ and the session guards).
   and read into one record that says so, an observation unreadable at either step left out of both
   and counted, each reading's in-distribution shares counting the recordings finite at both steps
   alone, each recording's reading naming its observation's row whatever batch read it, and what was
-  drawn again counted at both steps; without it, a calibration as it
-  always was, bit for bit, its reading frozen from a call made before the half step was built; and
+  drawn again counted at both steps, the reading at half the step and its control read as pinned on
+  a small batch; each batch read let go before the next is copied, each batch of draws before the
+  next is drawn, and at half the step the recordings of half the step before those at the step are
+  simulated; the guard a truth is held to the trainer's fine-step guard at the trainer's clock,
+  holding nothing else and finding past it the rows the trainer's draws find; without it, a
+  calibration as it always was, each parameter's ranks in the bins and its floor to the bit, read
+  from a call made before the half step was built; and
   each of the set trainer's three refusals of a narrowing round's region reaching a calibration, at
   either step, under the posterior, its reason kept apart from the advice to raise the level, which
   is left out whatever its words; and a narrowed average, two trainings of one round averaged,
@@ -534,7 +541,7 @@ and the session guards).
   step check of 8 observations at a design of a spontaneous recording and a tone, and an input use
   of 64 rows of each draw; and an input use of an average of it and a second training, 64 rows of each
   draw read by each member.
-  `tests/test_set_pass_rule.py` (9 tests, 2 of them on the card): the pass rule of a set posterior,
+  `tests/test_set_pass_rule.py` (10 tests, 2 of them on the card): the pass rule of a set posterior,
   which the command line's [sets pass-rule](command-line.md#sets-pass-rule) runs
   ([The pass rule](science.md#the-pass-rule)), for a set posterior of the typed 3D model's
   development family, its networks fresh: on the processor, the calibration and the predictive check
@@ -545,7 +552,9 @@ and the session guards).
   only when every design ran, in their order; a rule read at any smaller size not full size; a
   narrowed posterior judged at its round's design alone, built from its region, any design named for
   it refused; each check's record written unnamed from one seed, and the rule's naming them as
-  parents under keys the store will not delete them under; and every refusal before any check runs.
+  parents under keys the store will not delete them under; each check's record named by a line as it
+  is written, so that a rule out of the card's memory at a later design leaves those written named;
+  and every refusal before any check runs.
   On the card, a tiny pass rule of the posterior at the spontaneous pair, 8 observations of 50 draws
   and 2 predictive observations; and a tiny pass rule of a tiny round's narrowed posterior at its
   round's design, at the same sizes.
@@ -596,7 +605,7 @@ and the session guards).
   narrowed at a simulated observation, two passes a member, into a narrowed average of two members,
   read back with the consent; and a round of an average of two tiny trainings stopped between its two
   trainings and continued after the first, on real records, to its narrowed average.
-  `tests/test_set_average.py` (72 tests, 3 of them on the card): the averaged set posterior, which the
+  `tests/test_set_average.py` (73 tests, 3 of them on the card): the averaged set posterior, which the
   command line's [sets average](command-line.md#sets-average) writes
   ([An averaged set posterior](science.md#an-averaged-set-posterior)), for set posteriors of the
   typed 3D model's development family cut to recordings of 1 to 2 s, their networks fresh, each of

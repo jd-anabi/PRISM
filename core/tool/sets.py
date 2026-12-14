@@ -133,8 +133,9 @@ PPC_INTERRUPT_NOTE = ("a predictive check of a set posterior writes its record o
 #: What Ctrl-C leaves behind in the pass rule: the checks it finished, each its own record; its own record none.
 PASS_RULE_INTERRUPT_NOTE = ("the pass rule of a set posterior writes each check's record as the check finishes and its "
                             "own record only once every design is checked, so the checks it finished are kept and the "
-                            "rule's record is not: python -m core artifacts list calibration shows them, newest first. "
-                            "The same command runs the rule again, every check with it.")
+                            "rule's record is not: the [sets] lines above name each as it was written, and python -m "
+                            "core artifacts list calibration shows them, newest first. The same command runs the rule "
+                            "again, every check with it.")
 #: What Ctrl-C leaves behind in a step check: nothing, since its record is written only once it is whole.
 STEP_INTERRUPT_NOTE = ("a step check of a set posterior writes its record only once it is whole, so nothing was kept; "
                        "the same command starts it again.")

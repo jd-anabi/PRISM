@@ -17,7 +17,9 @@ On the processor, the two checks standing in, each writing its record as the che
       named for it is refused under the design before anything is checked;
     * each check writes its record, unnamed, in the order calibration then predictive check, design by design, all from
       one seed; the rule's record names the posterior, its prior and every check's record as its parents, under keys
-      the store knows, so that no check it names is deleted under it; every refusal comes before any check runs.
+      the store knows, so that no check it names is deleted under it; every refusal comes before any check runs;
+    * a line names each check's record as it is written, before the next check runs, so that a rule that runs out of
+      the card's memory at a later design leaves those written named.
 On the card: a tiny pass rule of a fresh posterior at the spontaneous pair, 8 observations of 50 draws each and 2
 predictive observations; and one of a tiny round's narrowed posterior, at the same sizes, judged at its round's design.
 
@@ -25,6 +27,7 @@ Everything is written to a store of the module's own; the models are registered 
 """
 import itertools
 import json
+import logging
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -396,6 +399,50 @@ def test_each_check_writes_its_record_and_the_rule_names_them(cfg, held, monkeyp
                                         predictive_observations=2, store=held.store)
     seeds = {kwargs["seed"] for _check, _design, kwargs in checks.calls}
     assert seeds == {rule.results["seed"]} == {rule.settings["seed"]} and isinstance(rule.results["seed"], int)
+
+
+def test_each_check_record_is_named_as_it_is_written(cfg, held, monkeypatch, caplog):
+    """As each check writes its record, a line names it, its check, its design and its kind and id, before the next
+    check runs: a card that runs out of memory at the last design's predictive check leaves every record written before
+    it named, though the rule writes no record of its own."""
+    checks = _Checks(held).install(monkeypatch)
+    calibrate, check = checks.calibrate, checks.check
+    before = {row.id for row in held.store.list("calibration")}
+    named, order = [], []
+
+    def written():
+        return [row.id for row in held.store.list("calibration") if row.id not in before]
+
+    def said():
+        return " ".join(record.getMessage() for record in caplog.records if record.name == set_pass_rule.__name__)
+
+    def calibrated(cfg_, posterior, design, **kwargs):
+        named.append(all(f"calibration {ref}" in said() for ref in written()))
+        made = calibrate(cfg_, posterior, design, **kwargs)
+        order.append(made.id)
+        return made
+
+    def checked(cfg_, posterior, **kwargs):
+        named.append(all(f"calibration {ref}" in said() for ref in written()))
+        if kwargs["design"].name == set_pass_rule.DESIGNS[-1]:
+            raise torch.cuda.OutOfMemoryError("CUDA out of memory.")
+        made = check(cfg_, posterior, **kwargs)
+        order.append(made.id)
+        return made
+
+    monkeypatch.setattr(set_calibration, "calibrate_sets", calibrated)
+    monkeypatch.setattr(set_predictive, "predictive_check_sets", checked)
+    caplog.set_level(logging.INFO, logger="core")
+    rules = len(held.store.list("diagnostic"))
+    with pytest.raises(torch.cuda.OutOfMemoryError):
+        set_pass_rule.pass_rule_sets(cfg, held.posterior, store=held.store, **_SMALL)
+    assert len(held.store.list("diagnostic")) == rules
+    assert sorted(order) == sorted(written()) and len(order) == 5 and named == [True] * 6, (order, named)
+    lines = said()
+    for (check_words, design), ref in zip(((words, name) for name in set_pass_rule.DESIGNS
+                                           for words in ("calibration", "predictive check")), order):
+        assert f"the {check_words} at the design '{design}' is written as calibration {ref}." in lines, (
+            check_words, design, ref, lines)
 
 
 def test_every_refusal_is_made_before_anything_is_checked(cfg, held, monkeypatch):
