@@ -1,10 +1,8 @@
-"""The checks. Today's twelve, which the Checks step no longer lists and whose records a run's history of today's design
-still names: what each is, how a record of a deciding check is read, and the comparison of a training's unusable driven
-recordings with its prior's audit, which a past run's view reads back; the scratch store of the checks that keep
-nothing. Then the checks of a posterior trained on sets of recordings: what each is, how the pass rule's record decides
-a design and how the informing checks read, the headline over the designs and the summary the chain and Home read, the
-card test in a scratch store; and the Checks step's page, its dispatch of each check, a design's result page and its
-form.
+"""The checks. The comparison of a training's unusable driven recordings with its prior's audit, which a past run's view
+reads back; the scratch store of the card test, which keeps nothing but its result. Then the checks of a posterior
+trained on sets of recordings: what each is, how the pass rule's record decides a design and how the informing checks
+read, the headline over the designs and the summary the chain and Home read, the card test in a scratch store; and the
+Checks step's page, its dispatch of each check, a design's result page and its form.
 
 The rules are pure functions over plain values, handed records as the store writes them, either read back from the
 test's own store or written out here as the engine writes them; the page is read in the inference screen, built off the
@@ -13,7 +11,6 @@ screen, over records written in the test's own store.
 import ast
 import contextlib
 import inspect
-import json
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -24,169 +21,17 @@ import pytest
 
 from core.gui import check_catalogue, check_lineage, check_readings
 from core.gui.check_lineage import RecordRead
-from core.gui.check_readings import Reading
 from core.gui.texts import date_text
 from tests._runs import SCOPE_PROCESS as PROCESS
 from tests._runs import SCOPE_WHOLE as WHOLE
 
 REPO = Path(__file__).resolve().parents[1]
 
-PRIOR, OTHER_PRIOR = "20261001T222935", "20261001T222936"
-POSTERIOR, OTHER_POSTERIOR = "20261003T031200", "20261003T031201"
-SET = "eda5c2a1e468"
-#: The configuration block a record made on the configuration in use holds, the fields the rules compare.
-CONFIG = {"model": "NADROWSKI", "param_keys": ["k", "lam", "f_max", "x_scale", "t_scale", "T"],
-          "nd_lows": [0.01, 0.1, 0.05], "nd_highs": [5.0, 50.0, 30.0], "rescale_lows": [10.0, 1.0, 280.0],
-          "rescale_highs": [100.0, 40.0, 310.0]}
-#: The settings of the frequency response a probe check's record states, as the engine writes them.
-CONFIGURED = {"chi_f0": 0.15, "chi_freq_bounds": [0.03, 0.3], "chi_k_pad": 12, "chi_min_cycles": 2.0,
-              "chi_max_cycles": 64.0, "probe_count": 6}
 
 
 def _at(day, hour=12, minute=0):
     """A local moment of October 2026."""
     return datetime(2026, 10, day, hour, minute).astimezone()
-
-
-# ── the twelve ──
-def test_the_twelve_checks_stand_in_their_order_with_their_words():
-    """Twelve checks in the list's order, each under its key, its number, the name and sentence the window gives it,
-    its group, its role, its button's and its stop button's words, the kind of record it writes and which check record
-    it is; the groups and the roles in their order, the six that decide, and the words once a record exists."""
-    checks = check_catalogue.CHECKS
-    assert [(one.key, one.number) for one in checks] == list(zip(
-        ("band", "audit", "comparison", "calibration", "input_use", "identifiability", "pin_down", "timing",
-         "fixed_number", "card_test", "drive_study", "across_prior"), range(1, 13)))
-    assert [(one.name, one.sentence) for one in checks] == [
-        ("Frequency band", "Can driven recordings across the frequency band, at the set drive amplitude, be measured on "
-                           "this cell without the drive taking over the cell's own oscillation?"),
-        ("Unusable driven recordings: audit", "What share of the driven recordings that training will simulate from "
-                                              "this prior is unusable, and is that share in the expected range?"),
-        ("Unusable driven recordings: simulation set against the audit",
-         "Does the share of unusable driven recordings in the finished simulation set agree with the audit?"),
-        ("Calibration", "Is the posterior honest about its uncertainty?"),
-        ("Use of each part of the input", "Does the network respond to every part of an observation?"),
-        ("Identifiability of the posterior",
-         "Is it on record how strongly the posterior pins down each direction in parameter space?"),
-        ("What the observations can pin down", "At this cell and recording length, which parameters do the "
-                                               "observations pin down, and which move an observation alike?"),
-        ("Timing of a short fit",
-         "How long does one epoch of the fit take on this computer, and so how long should the full fit take?"),
-        ("Calibration repeated at fixed numbers of driven recordings",
-         "Does the rank test still pass when every observation holds the same number of driven recordings?"),
-        ("Card test", "Does every stage run end to end on this graphics card?"),
-        ("Drive study", "How hard can this cell be driven before the drive takes over its own oscillation?"),
-        ("Identifiability across the prior",
-         "Could recordings pin each parameter down at points across the prior, whatever the posterior learned?")]
-    assert [(one.group, one.role) for one in checks] == (
-        [("Before the run", "Decides")] * 2 + [("After simulating", "Decides")] + [("After the fit", "Decides")] * 3
-        + [("Before the run", "Informs")] * 2 + [("After the fit", "Informs")] + [("Tools", "Tool")] * 3)
-    assert [one.button for one in checks] == [
-        "Run the frequency-band check", "Run the audit", "", "Run the calibration", "Run the input-use check",
-        "Run the identifiability check"] + ["Run this check"] * 6
-    assert [one.stop_words for one in checks] == [
-        "Stop this check…", "Stop the audit…", "Stop this check…", "Stop the calibration…"] + ["Stop this check…"] * 8
-    assert [(one.kind, one.diagnostic, one.variant) for one in checks] == [
-        ("diagnostic", "probes", "band"), ("diagnostic", "probes", "mask"), ("", None, None),
-        ("calibration", None, None), ("diagnostic", "ablation", None), ("diagnostic", "identifiability", "rotation"),
-        ("diagnostic", "identifiability", "jacobian"), ("", None, None), ("diagnostic", "sbc", None), ("", None, None),
-        ("diagnostic", "probes", "drive"), ("diagnostic", "identifiability", "laplace")]
-    assert check_catalogue.GROUPS == ("Before the run", "After simulating", "After the fit", "Tools")
-    assert check_catalogue.ROLES == ("Decides", "Informs", "Tool")
-    assert check_catalogue.DECIDING == ("band", "audit", "comparison", "calibration", "input_use", "identifiability")
-    assert check_catalogue.AGAIN_WORDS == "Run again"
-    assert all(check_catalogue.entry(one.key) is one for one in checks)
-    with pytest.raises(KeyError, match="calibrate"):
-        check_catalogue.entry("calibrate")
-
-
-# ── reading a deciding check ──
-_READ_CASES = {
-    "band, both hold": ("band", {}, "Passed"),
-    "band, the band not judged": ("band", {"band_holds": None}, "Look closer"),
-    "band, the drive not judged": ("band", {"drive_holds": None}, "Look closer"),
-    "band, neither judged": ("band", {"band_holds": None, "drive_holds": None}, "Look closer"),
-    "band, the band fails": ("band", {"band_holds": False}, "Failed"),
-    "band, the drive fails": ("band", {"drive_holds": False}, "Failed"),
-    "band, one fails and one not judged": ("band", {"band_holds": False, "drive_holds": None}, "Failed"),
-    "audit at 37.9 per cent": ("audit", {"masked_fraction": 0.379}, "Passed"),
-    "audit 7 points over": ("audit", {"masked_fraction": 0.44}, "Passed"),
-    "audit 7 points under": ("audit", {"masked_fraction": 0.30}, "Passed"),
-    "audit 9 points over": ("audit", {"masked_fraction": 0.46}, "Look closer"),
-    "audit at 47.1 per cent": ("audit", {"masked_fraction": 0.471}, "Look closer"),
-    "audit 10 points under": ("audit", {"masked_fraction": 0.27}, "Look closer"),
-    "audit 11 points over": ("audit", {"masked_fraction": 0.48}, "Look closer"),
-    "audit at 50 per cent": ("audit", {"masked_fraction": 0.50}, "Failed"),
-    "audit 13 points under": ("audit", {"masked_fraction": 0.24}, "Failed"),
-    "audit with non-finite lock-ins": ("audit", {"masked_fraction": 0.379, "nonfinite": 3}, "Look closer"),
-    "audit far and with lock-ins": ("audit", {"masked_fraction": 0.50, "nonfinite": 3}, "Failed"),
-    "audit whose invariants fail": ("audit", {"invariants_hold": False}, "Failed"),
-    "audit whose attribution fails": ("audit", {"attribution_holds": False}, "Failed"),
-    "audit whose cross-check fails": ("audit", {"cross_check_holds": False}, "Failed"),
-    "calibration that passed": ("calibration", {"passed": True}, "Passed"),
-    "calibration that failed": ("calibration", {"passed": False}, "Failed"),
-    "input use, both healthy": ("input_use", {}, "Passed"),
-    "input use, the first named part compressed": ("input_use", {"a1": "compressed"}, "Failed"),
-    "input use, the second named part invisible": (
-        "input_use", {"d3": "*** INVISIBLE -- the whole physical range does nothing ***"}, "Failed"),
-    "input use, the first named part non-finite": (
-        "input_use", {"a1": "NON-FINITE -- this perturbation drove the network to a NaN/Inf output"}, "Failed"),
-    "input use, a third part invisible": ("input_use", {"invisible": 1}, "Look closer"),
-    "input use, a third part non-finite": ("input_use", {"nonfinite": 1}, "Look closer"),
-    "the rotation's directions on record": ("identifiability", {}, "Passed"),
-    "the rotation's directions not kept": ("identifiability", {"eigenvalues": None}, "Failed"),
-    "what the observations pin down": ("pin_down", {}, "Done"),
-    "calibration at a fixed number": ("fixed_number", {}, "Done"),
-    "the drive study": ("drive_study", {}, "Done"),
-    "identifiability across the prior": ("across_prior", {}, "Done"),
-}
-
-
-@pytest.mark.parametrize("check, given, state", list(_READ_CASES.values()), ids=list(_READ_CASES))
-def test_each_deciding_reading_follows_its_rule(check, given, state):
-    """Each deciding check's record reads its state by its rule: the band by its two verdicts, the audit by its share
-    against 37 % (within 8 points fine, beyond 12 failed), its three consistency records and its non-finite lock-ins,
-    the calibration by its verdict, the use of each part of the input by its two named parts and the parts invisible or
-    non-finite, and the identifiability of the posterior by its directions being on record; an informing check's or a
-    tool's record reads "Done". Each record is at its usual size and counts."""
-    from tests._fixtures import check_results
-    assert check_readings.read(check, {"body": check_results(check, **given)}) == Reading(state)
-
-
-def test_a_record_that_cannot_be_read_never_counts_and_raises_nothing():
-    """A record whose deciding field is missing, of another shape or of no true-or-false, reads "Not run yet", says its
-    record cannot be read and does not count; the comparison and the two checks that keep nothing write no record."""
-    from tests._fixtures import check_results
-    unread = Reading("Not run yet", "Its record cannot be read, so it does not count.", counts=False)
-    band, audit = check_results("band"), check_results("audit")
-    sizeless = {key: value for key, value in audit["settings"].items() if key != "run_size"}
-    for check, manifest in (("band", {}), ("band", {"body": None}),
-                            ("band", {"body": {**band, "results": {"band_holds": "yes", "drive_holds": True}}}),
-                            ("audit", {"body": {"settings": {"num_runs": "100"}, "results": {}}}),
-                            ("audit", {"body": {**audit, "settings": sizeless}}),
-                            ("calibration", {"body": {"results": {"n_cal": 2000, "cal_n_scales": 200,
-                                                                  "num_posterior_samples": 1000, "verdict": {}}}}),
-                            ("input_use", {"body": {**check_results("input_use"), "results": {"channels": []}}}),
-                            ("identifiability", {"body": {"results": {"eigenvalues": "none"}}})):
-        assert check_readings.read(check, manifest) == unread, (check, manifest)
-    for check in ("comparison", "timing", "card_test"):
-        with pytest.raises(KeyError):
-            check_readings.read(check, {"body": {}})
-
-
-def test_a_band_made_with_other_thresholds_or_an_audit_at_a_fixed_number_does_not_count():
-    """A frequency-band record judged with thresholds other than the usual ones, or with the phase judged, measured
-    something else, and an audit made at one fixed number of driven recordings is not the reference: neither counts."""
-    from tests._fixtures import check_results
-    band = check_results("band")
-    for name, value in (("cv_max", 0.3), ("snr_min", 2.0), ("sup_min", 0.4), ("peak_window", 0.2), ("phase_max", 0.5)):
-        held = {**band, "settings": {**band["settings"], name: value}}
-        assert check_readings.read("band", {"body": held}) == Reading(
-            "Not run yet", "Run with other thresholds than the usual ones, which does not count.", counts=False), name
-    audit = check_results("audit")
-    fixed = {**audit, "settings": {**audit["settings"], "chi_k_fixed": 4}}
-    assert check_readings.read("audit", {"body": fixed}) == Reading(
-        "Not run yet", "Run at a fixed number of driven recordings, which does not count.", counts=False)
 
 
 # ── the comparison after simulating ──
@@ -253,11 +98,6 @@ def test_an_accepted_difference_reads_passed_with_its_words():
     assert at(5.2, {"at": when}).state == "Failed"
 
 
-def check_readings_part() -> str:
-    from tests._runs import scope_part
-    return scope_part(90)
-
-
 # ── what is read, and how ──
 def test_every_reading_rule_is_a_named_constant_with_its_reason():
     """No number a deciding check is judged by stands bare in a rule: inside the module's functions no number is
@@ -289,29 +129,6 @@ def test_every_reading_rule_is_a_named_constant_with_its_reason():
     assert len(constant) > 20, "the scan found the constants"
 
 
-def test_the_least_sizes_are_the_engines_usual_sizes():
-    """Each least size and threshold a record is judged by is the engine's own usual value: the calibration's datasets
-    and operating points, which the stage takes from the settings when its argument is left at None, and its samples,
-    the frequency band's simulations per point and thresholds, the audit's simulations in each batch, and the
-    input-use check's simulations and points, each the default its stage's argument had when the stage last wrote
-    such a record (the stages are gone, and the window still reads a record an earlier PRISM made)."""
-    from core import config, orchestrator
-    from tests._fixtures import code_only
-    calibration = inspect.signature(orchestrator.validate_calibration.__wrapped__
-                                    if hasattr(orchestrator.validate_calibration, "__wrapped__")
-                                    else orchestrator.validate_calibration).parameters
-    assert (calibration["n_cal"].default, calibration["cal_n_scales"].default) == (None, None)
-    code = code_only(orchestrator.validate_calibration)
-    assert "SBC_N_CAL if n_cal is None else n_cal" in code and "CAL_N_SCALES if cal_n_scales is None" in code
-    assert (check_readings.CALIBRATION_LEAST_DATASETS, check_readings.CALIBRATION_LEAST_POINTS) == (
-        config.SBC_N_CAL, config.CAL_N_SCALES) == (2000, 200)
-    assert check_readings.CALIBRATION_LEAST_SAMPLES == calibration["num_posterior_samples"].default == 1000
-    assert (check_readings.BAND_LEAST_REPEATS, check_readings.BAND_CV_MAX, check_readings.BAND_SNR_MIN,
-            check_readings.BAND_SUP_MIN, check_readings.BAND_PEAK_WINDOW) == (24, 0.2, 3.0, 0.5, 0.1)
-    assert check_readings.AUDIT_LEAST_PER_BATCH == 32
-    assert (check_readings.INPUT_USE_LEAST_ROWS, check_readings.INPUT_USE_LEAST_SWEEP) == (200_000, 33)
-
-
 _FRESH = """
 import importlib
 import sys
@@ -325,14 +142,10 @@ manifest = {"kind": "calibration", "id": "20261003T120000", "created": datetime(
                                  "verdict": {"passed": True}}}}
 records = (check_lineage.RecordRead("x", manifest), check_lineage.RecordRead("y", {}))
 history = ({"word": "Training", "check": {"key": "timing"}, "outcome": "finished", "started": "2026-10-03T12:00:00+00:00"},)
-for key in ("band", "audit", "calibration", "input_use", "identifiability", "pin_down"):
-    check_readings.read(key, {"body": {}})
 for scope in (whole, "part"):
     for fraction in (None, 0.2, 0.3, 0.9):
         check_readings.compare(unusable=1, total=4, scope=scope, audit_fraction=fraction, accepted={"at": "x"})
-check_readings.first_masked("10:00:00 info [chi] masked probes: none counted, " + whole)
 check_lineage.read_records(None)
-check_catalogue.entry("band")
 rule = {"kind": "diagnostic", "id": "20261003T120001", "created": manifest["created"], "parents": {"posterior": "q"},
         "body": {"diagnostic": "sets", "variant": "pass rule",
                  "results": {"full_size": True, "designs": [{"name": "bench", "passes": True}]}}}
@@ -393,7 +206,7 @@ def test_a_drafts_configuration_is_made_for_the_device_handed_and_else_as_before
     assert handed == [None, None, "the card"], handed
 
 
-# ── the two checks that keep nothing but their result ──
+# ── the scratch store of the card test, which keeps nothing but its result ──
 @pytest.mark.parametrize("ending", ["finished", "failed", "stopped", "refused once", "never goes"])
 def test_the_scratch_folder_is_removed_however_the_check_ends(ending, tmp_path, monkeypatch, caplog):
     """A scratch store is a folder of its own among the computer's temporary files, and goes however its block ends:
@@ -436,105 +249,6 @@ def test_the_scratch_folder_is_removed_however_the_check_ends(ending, tmp_path, 
     else:
         assert not folder.exists() and said == [], said
         assert (len(tries), pauses) == ((2, [check_scratch.RMTREE_PAUSE_S]) if ending == "refused once" else (1, []))
-
-
-def _a_posterior(created="2026-10-08T19:11:14+00:00", epochs=10):
-    """What the training stage hands back, as a short fit reads it: the moment its record was made and its epochs."""
-    return SimpleNamespace(manifest=SimpleNamespace(created=created, body={"training": {"epochs_trained": epochs}}))
-
-
-def _said_at(text, moment) -> None:
-    """``text`` said by the engine's logger as a record made at ``moment``, seconds since the epoch."""
-    import logging
-    logger = logging.getLogger("core")
-    record = logger.makeRecord("core.SBI.pipeline", logging.INFO, __file__, 0, text, (), None)
-    record.created = moment
-    logger.handle(record)
-
-
-@contextlib.contextmanager
-def _a_store_of_its_own(tmp_path, made):
-    """A store standing in for the scratch store, which ``made`` keeps."""
-    from core.artifacts import ArtifactStore
-    store = ArtifactStore(tmp_path / f"scratch_{len(made)}")
-    made.append(store)
-    yield store
-
-
-def test_the_short_fit_hands_build_posterior_exactly_these_arguments(tmp_path, monkeypatch):
-    """A short fit makes one call of the training stage, in the store it is handed: the configuration, the prior in use
-    handed as the object, no record named and a new training; the batches, the simulations per batch and the network as
-    handed, an epoch limit one less than its epochs, its simulations not kept, so that no saved set is read or written
-    and no training is kept as it goes, and the figures' sink; nothing else. It hands back its result alone, with the
-    press that started it, and names no record."""
-    from core import orchestrator
-    from core.gui import check_scratch
-    seen, made = [], []
-    monkeypatch.setattr(orchestrator, "build_posterior", lambda *args, **kwargs: (seen.append((args, kwargs)),
-                                                                                  _a_posterior())[1])
-    cfg, prior, sink = object(), object(), object()
-    fit = check_scratch.short_fit(cfg, prior, num_runs=20, run_size_cap=512, epochs=10, hidden_features=256,
-                                  num_transforms=10, press="a1b2", fig_sink=sink,
-                                  store_factory=lambda: _a_store_of_its_own(tmp_path, made))
-    (args, kwargs), = seen
-    assert args == (cfg, prior, None, True) and args[1] is prior, args
-    assert kwargs == {"store": made[0], "num_runs": 20, "run_size_cap": 512, "hidden_features": 256,
-                      "num_transforms": 10, "max_num_epochs": 9, "checkpoint_every": 0, "resume": "auto",
-                      "fig_sink": sink}, kwargs
-    assert fit.check_result["press"] == "a1b2" and fit.check_result["network"] == [256, 10]
-    assert [getattr(fit, part, None) for part in ("kind", "id", "name")] == [None, None, None]
-
-
-def test_the_short_fits_span_runs_from_the_end_of_generation_to_the_posteriors_created(tmp_path, monkeypatch):
-    """The span runs from the first record that ends the generation of the training's rows (the total of failed
-    simulations, or of unusable driven recordings) to the moment the posterior's record was made; seconds per epoch is
-    the span over the epochs trained, and the median epoch the median of the epochs' own seconds; the simulations are
-    the budget's. A record not made gives no span, and no epoch trained no seconds per epoch: None, and nothing
-    raises."""
-    from core import orchestrator
-    from core.gui import check_scratch
-    from tests._runs import BUDGET, epoch_line, masked_line
-    began = datetime(2026, 10, 8, 19, 10, 0, tzinfo=timezone.utc).timestamp()
-    handed = {}
-
-    def build(*_args, **_kwargs):
-        _said_at(BUDGET, began - 600)
-        _said_at("[patho] run total: 0 pathological of 40,960 simulated trajectories (0.0000%) -- 0 non-finite, 0 "
-                 "exactly constant, 0 over 1e+15", began)
-        _said_at(masked_line(410, 1000, 20, WHOLE), began + 1)
-        for epoch, took in enumerate((7.0, 7.4, 9.0), start=1):
-            _said_at(epoch_line(epoch, took=took), began + 10 * epoch)
-        return handed["posterior"]
-    monkeypatch.setattr(orchestrator, "build_posterior", build)
-
-    def fit(**changed):
-        handed["posterior"] = _a_posterior(**changed)
-        return check_scratch.short_fit(None, None, num_runs=20, run_size_cap=512, epochs=10, hidden_features=256,
-                                       num_transforms=10, store_factory=lambda: _a_store_of_its_own(tmp_path, []))
-    made = fit(created="2026-10-08T19:11:14+00:00", epochs=10).check_result
-    assert made == {"network": [256, 10], "simulations": 20_480_000, "epochs": 10, "span": pytest.approx(74.0),
-                    "per_epoch": pytest.approx(7.4), "median_epoch": 7.4, "press": ""}, made
-    assert fit(created=None, epochs=10).check_result | {"press": ""} == {
-        **made, "span": None, "per_epoch": None}
-    assert fit(created="2026-10-08T19:11:14+00:00", epochs=0).check_result["per_epoch"] is None
-
-
-def _card_run(at, outcome, *, seconds=None, stage=None, stages=None, unusable=None, split=0):
-    """A card test's run as its history holds it."""
-    result = {} if seconds is None else {"seconds": seconds, "stages_run": list(seconds), "unusable": unusable,
-                                         "split": split}
-    return {"id": f"2026100812{at:02d}00-check", "word": "Check", "outcome": outcome, "stage": stage,
-            "started": _at(8, 12, at).isoformat(), "check": {"key": "card_test", "seconds": 340.0,
-                                                             "stages": stages or {}, "result": result}}
-
-
-def test_the_card_tests_sentence_of_its_trainings_share(monkeypatch):
-    """A card test's run says its training's share of unusable driven recordings from the two named numbers it is read
-    against."""
-    run = _card_run(1, "finished", seconds={"prior": 1.0}, unusable=0.412)
-    monkeypatch.setattr(check_readings, "CARD_SAYS_NOTHING_POINTS", 10)
-    assert check_readings.card_words(run)[3][0] == ("Unusable driven recordings in its training: 41.2 %. At this size a "
-                                                   "share within about 10 points of 37 % says nothing either way.")
 
 
 # ── the checks of a posterior trained on sets of recordings ──
@@ -588,8 +302,6 @@ def test_the_checks_are_the_pass_rule_by_design_then_the_informing_checks_and_th
     assert check_readings.FLOOR_DESIGN == set_pass_rule.FLOOR_DESIGN
     assert check_readings.PREDICTIVE_SHARE == set_predictive.PASS_SHARE
     assert check_readings.STEP_ERRORS == set_checks.ERRORS
-    # what the list names stays apart from today's twelve, whose keys three of its rows share
-    assert check_catalogue.entry("input_use").variant is None and len(check_catalogue.CHECKS) == 12
 
 
 def test_a_design_reads_passed_only_from_a_full_size_pass_rule_record_that_says_so(tmp_path):

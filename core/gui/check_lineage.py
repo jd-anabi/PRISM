@@ -58,7 +58,7 @@ class RecordRead:
 
 @dataclass(frozen=True)
 class CheckRow:
-    """One check's row: its ``key``, the ``state`` it reads (one of ``check_readings.STATES``), its state ``line`` as
+    """One check's row: its ``key``, the ``state`` it reads (one of ``check_readings.SET_STATES``), its state ``line`` as
     its page says it, ``when`` the record that decides was made (or the set completed, or the run started; None for
     none), the ``record`` that decides (None for none), the ids of its ``earlier`` records, newest first, and the
     ``reason`` the check cannot run or cannot apply now ("" for none)."""

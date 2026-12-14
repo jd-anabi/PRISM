@@ -2910,7 +2910,7 @@ def test_all_checks_hands_the_keyboard_back_to_the_list(by, tmp_path, monkeypatc
                 if keyboard_on_it or by != "a click":
                     assert QApplication.focusWidget() is view, ("the keyboard did not come back to the list",
                                                                 QApplication.focusWidget())
-                    assert view.currentIndex().row() == page.listing.row_of["calibration"]
+                    assert view.currentIndex().row() == page.listing.row_of[page.detail.key]
                 else:
                     assert QApplication.focusWidget() is not view
         window.hide()

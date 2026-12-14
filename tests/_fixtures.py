@@ -2183,8 +2183,8 @@ LISTED_BESIDE, LISTED_NARROW = 890, 436
 
 def stand_in_list_page(step: str = "checks"):
     """The class of a step page as awkward as the Checks list, built for the step ``step``: in its body, under what is
-    in use, a list of the twelve checks in their four groups, sixteen rows of a ruled table (four columns, or "Check"
-    and "State" while a detail is open), beside a detail of its own once ``open_detail`` opens it: a heading, a warning
+    in use, a list of the eight checks of a set posterior in their two groups, ten rows of a ruled table (four
+    columns, or "Check" and "State" while a detail is open), beside a detail of its own once ``open_detail`` opens it: a heading, a warning
     of two lines, a link before its form, three rows of a form of its own, one of them folded, and the name and note of
     the record its run makes. The detail is the page's child from the start, out of sight until it is opened, as a
     check's page is: a widget kept with no parent until it is opened, built under the application's style sheet and let
@@ -2203,16 +2203,17 @@ def stand_in_list_page(step: str = "checks"):
     from core.gui.widgets.rule_table import Column, RuleTable, StateCell, TextCell
 
     class _Listing(QWidget):
-        """The twelve checks under their groups' headings, whole, or told narrow, the name and the state alone."""
+        """The checks of a set posterior under their groups' headings, whole, or told narrow, the name and the state
+        alone."""
 
         def __init__(self):
             super().__init__()
             whole, narrow, self.headings, self.row_of = [], [], [], {}
-            for group in check_catalogue.GROUPS:
+            for group in check_catalogue.SET_GROUPS:
                 self.headings.append(len(whole))
                 whole.append([TextCell(group, wrap=True), TextCell(""), TextCell(""), TextCell("")])
                 narrow.append([TextCell(group, wrap=True), TextCell("")])
-                for entry in (entry for entry in check_catalogue.CHECKS if entry.group == group):
+                for entry in (entry for entry in check_catalogue.SET_CHECKS if entry.group == group):
                     state = StateCell("warn", LISTED_STATES[entry.number])
                     self.row_of[entry.key] = len(whole)
                     whole.append([TextCell(entry.name, wrap=True), TextCell(entry.role), state,
@@ -2254,10 +2255,11 @@ def stand_in_list_page(step: str = "checks"):
             return True
 
     class _Detail(QWidget):
-        """A check's page as a stand-in, the calibration's: its heading, a warning of two lines, a link that stands before
-        its form, and a form of three rows, one folded, with the name and note of the record its run makes."""
+        """A check's page as a stand-in, the step check's row opened: its heading, a warning of two lines, a link that
+        stands before its form, and a form of three rows, one folded, with the name and note of the record its run
+        makes."""
 
-        key = "calibration"
+        key = "step"
 
         def __init__(self, parent=None):
             super().__init__(parent)
