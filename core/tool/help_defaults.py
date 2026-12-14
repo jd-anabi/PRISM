@@ -14,7 +14,7 @@ Each flag that takes a value is in exactly one of three classes.
 
 WHY A PINNED LITERAL OUTRANKS THE REGISTRY. The registry's default is the one a refusal line prints,
 and a few of its keys are worded for another subcommand: the seed's reads "none: one is drawn and
-recorded", which is what validate does, while the diagnostics seed with 0. A literal
+recorded", which is what the sets family's checks do, while the diagnostics seed with 0. A literal
 pinned here says what THIS subcommand does, and tests/test_tool.py checks each one against the
 signature or constant that owns it.
 
@@ -48,11 +48,8 @@ _CONFIG = {"--bounds": (NONE, None),                       # add_config_flags
            "--chi": (VALUE, "--no-chi"), "--chi-k": (VALUE, None), "--device": (VALUE, None)}
 _CONFIG_NO_CHI = {f: e for f, e in _CONFIG.items() if f not in ("--chi", "--chi-k")}   # chi=False
 _NAMES = {"--name": (NONE, None), "--note": (NONE, None)}
-_TRAINING = _value("--num-runs", "--run-size", "--hidden-features", "--num-transforms",
-                   "--learning-rate", "--stop-after-epochs", "--max-epochs", "--checkpoint-every")
-_FISHER = _value("--fisher-m", "--fisher-dz", "--fisher-points")
 _RESUME = {"--resume": (VALUE, None)}
-_RESUME_FIT = {"--resume-fit": (BEHAVIOUR, "a new training")}            # train, tsnpe and sets train only
+_RESUME_FIT = {"--resume-fit": (BEHAVIOUR, "a new training")}            # sets train only
 _PROBE = {"--m": (VALUE, None), "--m-noise": (VALUE, None), "--rel": (VALUE, None),
           "--min-valid": (VALUE, "0.5"), "--seed": (VALUE, "0")}
 
@@ -60,15 +57,6 @@ _PER_LEAF = {
     "prior": {**_CONFIG_NO_CHI, **_NAMES,
               **_value("--num-iterations", "--sweep-batch", "--max-sets", "--walk-step",
                        "--stability-units", "--min-cluster-size", "--min-samples")},
-    "train": {**_CONFIG, **_NAMES, **_none("--prior"), **_TRAINING, **_FISHER, **_RESUME, **_RESUME_FIT},
-    "validate": {**_CONFIG, **_NAMES, **_none("--posterior"),
-                 **_value("--n-cal", "--cal-n-scales", "--posterior-samples"), "--seed": (VALUE, None)},
-    "infer": {**_CONFIG, **_NAMES,
-              **_none("--posterior", "--cell", "--spont", "--t-obs", "--forced", "--drive",
-                      "--f0-si"),
-              **_value("--n-samples")},
-    "tsnpe": {**_CONFIG, **_NAMES, **_none("--posterior", "--observation"),
-              **_value("--directions", "--level"), **_TRAINING, **_RESUME, **_RESUME_FIT},
     # the family of sets of recordings: the trainer's budget is given in minutes and handed on in seconds, and its
     # frames are measured on the card when not given
     "sets train": {**_CONFIG_NO_CHI, **_NAMES, **_none("--prior", "--experiment"),

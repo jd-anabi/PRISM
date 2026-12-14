@@ -23,12 +23,13 @@ resumed in another kind is refused under it, and ``--chi`` (or ``--no-chi``) is 
 ``experiment``, the experiment file, is ``sets train``'s and ``sets infer``'s ``--experiment``, which
 names one of the model's experiments; ``design``, the experiment whose recordings a set posterior is
 calibrated or checked at, is ``sets sbc``'s and ``sets ppc``'s ``--design``, which names one too.
-One repeatable flag can carry several keys:
-``--forced PATH[@HZ]`` is both the driven recording and a chi probe's, ``--drive NAME=VALUE`` is the
-amplitude, frequency and phase, and ``--recording PATH=CONDITION[@S]`` answers every check of a
-recording an inference from sets of recordings is given: its file, its condition, the count of
-recordings, its length and its frame interval. ``sets train``'s wall-clock budget is given in minutes
-by ``--budget-minutes``, which its handler hands the stage in seconds.
+The keys of today's training and inference that no command takes any more (the training cache's
+cadence, the flow's learning settings, the Fisher rotation's, and the recordings and the drive an
+inference of today's design reads) are ``None`` too: only the window's steps of today's design raise
+them. One repeatable flag can carry several keys: ``--recording PATH=CONDITION[@S]`` answers every
+check of a recording an inference from sets of recordings is given: its file, its condition, the count
+of recordings, its length and its frame interval. ``sets train``'s wall-clock budget is given in
+minutes by ``--budget-minutes``, which its handler hands the stage in seconds.
 """
 
 FLAG: dict[str, str | None] = {
@@ -36,11 +37,11 @@ FLAG: dict[str, str | None] = {
     "t_obs": "--t-obs",
     "num_runs": "--num-runs",
     "run_size_cap": "--run-size",
-    "checkpoint_every": "--checkpoint-every",
+    "checkpoint_every": None,
     "resume": "--resume",
     "new_run": "--new-run",
     "resume_fit": "--resume-fit",
-    # TSNPE
+    # a narrowing round
     "n_directions": "--directions",
     "hpd_level": "--level",
     "observation": "--observation",
@@ -60,17 +61,17 @@ FLAG: dict[str, str | None] = {
     # the flow and the Fisher rotation
     "hidden_features": "--hidden-features",
     "num_transforms": "--num-transforms",
-    "learning_rate": "--learning-rate",
-    "stop_after_epochs": "--stop-after-epochs",
+    "learning_rate": None,
+    "stop_after_epochs": None,
     "max_num_epochs": "--max-epochs",
-    "fisher_m": "--fisher-m",
-    "fisher_dz": "--fisher-dz",
-    "fisher_points": "--fisher-points",
+    "fisher_m": None,
+    "fisher_dz": None,
+    "fisher_points": None,
     # consents and names
     "accept_truncated": "--accept-truncated",
     "accept_other_observation": "--accept-other-observation",
     "name": "--name",
-    # the observation an inference makes: sets infer names it; infer gives it none, so it never refuses one
+    # the observation an inference makes, which sets infer names
     "observation_name": "--observation-name",
     # the artifact browser: `artifacts note <kind> <ref> --note TEXT`. The note text is a FLAG (and
     # not a positional) precisely so this table can name one; the artifact itself is positional.
@@ -79,7 +80,7 @@ FLAG: dict[str, str | None] = {
     # the model builder: a window-only screen, so no option string answers any of these
     "param_value": None, "param_min": None, "param_max": None, "init": None,
     "x_scale": None, "t_scale": None,
-    # --seed: smoke's, validate's, the simulating diagnostics' and sets train's
+    # --seed: smoke's, the simulating diagnostics' and the sets family's
     "seed": "--seed",
     # inputs
     "bounds": "--bounds",
@@ -89,14 +90,14 @@ FLAG: dict[str, str | None] = {
     "device": "--device",
     "prior": "--prior",
     "posterior": "--posterior",
-    # recordings and the drive
-    "recording_spont": "--spont",
-    "recording_forced": "--forced",
-    "recording_probe": "--forced",
-    "drive_amplitude": "--drive",
-    "drive_frequency": "--drive",
-    "drive_phase": "--drive",
-    "chi_f0_si": "--f0-si",
+    # today's recordings and drive: the window's inference of today's design alone reads them
+    "recording_spont": None,
+    "recording_forced": None,
+    "recording_probe": None,
+    "drive_amplitude": None,
+    "drive_frequency": None,
+    "drive_phase": None,
+    "chi_f0_si": None,
     # chi conditioning: one flag; the rest is config.py's
     "chi_n_freqs": "--chi-k",
     "chi_k_pad": None,

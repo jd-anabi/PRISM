@@ -37,8 +37,8 @@ flag's entry here ends with the same clause. The examples are run from the repos
   stdout as the bare message, and warnings and errors go to stderr with the prefix `warning: ` or
   `error: ` (`core.tool.logging_console`); the record the run writes keeps them all in its
   `log.txt`. A library's logging records go to stderr whatever their level
-  (`core.tool._library_record_sink`), but a library's own prints still reach stdout: during `train`,
-  `tsnpe` and `smoke`'s posterior stage, sbi prints its epoch counter and its training summary
+  (`core.tool._library_record_sink`), but a library's own prints still reach stdout: during
+  `smoke`'s posterior stage, sbi prints its epoch counter and its training summary
   there. It prints its convergence line when the early-stop patience ends training, which a run the
   `--max-epochs` ceiling stops rarely does. No log keeps them. A Python warning, such as a
   masked-probe notice or a pre-flight warning about a recording length, prints in Python's own form
@@ -55,7 +55,7 @@ flag's entry here ends with the same clause. The examples are run from the repos
 - **Defaults stay with their stage.** A value flag is forwarded only when it is given
   (`core.tool.config_args.knobs`), so the stage's own default applies: the one `core/config.py` or
   the stage's signature holds, which is the one each entry below states. The exceptions are
-  `validate --seed`, `sets train --seed` and `sets timing --seed`: when none is given the tool draws
+  `sets train --seed` and `sets timing --seed`: when none is given the tool draws
   a seed and passes it, so the record names the seed it ran with (a resumed set training takes its
   own instead). Such a run is therefore not reproduced from its command line alone: the seed it drew
   is recorded in its manifest, to be given back with `--seed`.
@@ -77,8 +77,7 @@ command that takes them. Each command's section lists them again, briefly, with 
 
 ### Configuration flags
 
-Taken by `train`, `validate`, `infer`, `tsnpe`, `sbc`, the three `identifiability` modes, `ablation`
-and `smoke`. The `probes` modes take `--bounds`, `--model` and `--device` only, because each sets its
+Taken by `sbc`, the three `identifiability` modes, `ablation` and `smoke`. The `probes` modes take `--bounds`, `--model` and `--device` only, because each sets its
 own observation mode, and so do `prior`, whose prior is no observation, and the `sets` modes, whose
 recordings are no chi observation, all but `sets smoke`, which takes `--device` alone: its model and
 bounds file are its own. `artifacts` takes none of them.
@@ -114,12 +113,12 @@ bounds file are its own. `artifacts` takes none of them.
 ### Naming flags
 
 Taken by every command that writes a record except `smoke`, whose `--save` names what it builds,
-and `sets smoke`, which names nothing: the five stages, the other `sets` modes, `sbc`, the
+and `sets smoke`, which names nothing: `prior`, the other `sets` modes, `sbc`, the
 `identifiability` modes, `ablation` and the `probes` modes.
 
 - `--name NAME` — names the record the command writes; `''`, the default, leaves it unnamed. A taken
-  name is refused when the stage starts, before anything is spent. `infer` and `sets infer` name
-  only their inference.
+  name is refused when the stage starts, before anything is spent. `sets infer` names only its
+  inference.
   What a name may hold is in
   [The artifact store](getting-started.md#the-artifact-store).
 - `--note TEXT` — free text recorded in the record's manifest; `''`, the default, means no note. It
@@ -129,9 +128,8 @@ and `sets smoke`, which names nothing: the five stages, the other `sets` modes, 
 
 ### Training-cache flags
 
-Taken by `train`, `tsnpe` and `smoke`, the commands that simulate training rows. A training run
-commits its rows to a simulation cache batch by batch (`train` and `tsnpe` every
-`--checkpoint-every` batches, `smoke` only with `--checkpoint`). The cache's directory is named by
+Taken by `smoke`, the command that simulates training rows of today's design. A training run
+commits its rows to a simulation cache batch by batch (`smoke` only with `--checkpoint`). The cache's directory is named by
 the run's identity: the prior's fit, the box, the observation mode, the batch count, the rows per
 batch, the device and more (`core.artifacts.identity.SimulationIdentity`). A later run with the same
 identity finds that cache; the flow's settings are not part of it.
@@ -161,39 +159,21 @@ over it in the cache's folder before resuming; that run then sets those files as
 simulates those batches again, and a later load may refuse the leftovers as overlapping. A cache
 that a resume refuses as holding two shards that overlap names both: move the one that does not fit
 the committed run, with its `th_` twin, into the cache's `uncommitted` folder, as the message says,
-and resume again. On `train` and `smoke`, a rotated
+and resume again. On `smoke`, a rotated
 run's resume reuses the Fisher rotation stored with the cache instead of computing a new one
 ([Randomness and reproducibility](rules-and-traps.md#randomness-and-reproducibility) says why); it
 prints `Reusing the Fisher rotation stored with the training checkpoint (...)` before the resume
-line. A `tsnpe` round never computes a rotation, resumed or not: it prints
-`[tsnpe] basis: reusing the PARENT posterior's rotation ...` instead. So the three Fisher settings
-(`--fisher-m`, `--fisher-dz`, `--fisher-points`) do nothing on a resume, and the posterior's record
+line. So the Fisher settings do nothing on a resume, and the posterior's record
 writes them as null: they are written only when the Fisher ran in that process. The rotation's
 eigenvalues carry over, from the cache's header (`"fisher_eigenvalues"`); a cache written before the
 header kept them still resumes, its log saying so, and the posterior records them as unknown.
 
-**Kept trainings.** On `train` and `tsnpe`, with the cache kept (`--checkpoint-every` above 0), the
-flow's fit is saved too, after every pass, as a kept training: a record of the kind `fit`, which
+**Kept trainings.** With the cache kept (`--checkpoint`), `smoke`'s posterior stage saves the
+flow's fit too, after every pass, as a kept training: a record of the kind `fit`, which
 `artifacts list fit` lists with the posterior it is for, the passes saved and its state. A Ctrl-C, a
 crash or a power cut while the flow trains keeps it at its last saved pass; Ctrl-C prints
-`[fit] the training stopped after pass <n> and is kept as fit <id> (stopped on purpose).` A new
-training whose rows and settings match a kept one names it before its fit, and starts a new one all
-the same. The same command with `--resume-fit <id>` continues the kept training: it takes every
-setting not given from the kept training's own record, the name and the note included, reads the
-cache back without simulating again, and goes on from the last saved pass. Before anything is read,
-a setting given that differs from the kept training's is refused, naming its flag; so is a difference
-in its rows that a flag answers (`--prior`, `--num-runs`, `--run-size`, `--model`, `--device` or
-`--bounds`; a units file that differs is named with no flag, as the tool has none), and so is a
-training kept in the other kind of observation, a frequency response or not, which is named as the
-kind of observation and ends `(--chi)`: give `--chi` or `--no-chi` as it was kept. Any other
-difference in its rows and a change since it was kept in the code that builds or trains the network,
-in a configuration constant that code reads or in the libraries, is refused too, naming what differs
-and ending `(--resume-fit)`: the first is answered by giving the command what the training was kept
-with, the others by nothing while the change stands. A kept narrowing round resumes only through
-`tsnpe`, in its own region: `train --resume-fit` refuses it at once, ending `(--resume-fit)`. Once
-the rows are read back, a kept
-training whose split, network shape or fitted standardisers no longer come out as they were kept is
-refused and marked as one that cannot be resumed, saying why. Once the posterior is written, the kept
+`[fit] the training stopped after pass <n> and is kept as fit <id> (stopped on purpose).` No command
+resumes a kept training of today's design any more. Once the posterior is written, the kept
 training is removed; `artifacts rm fit <id>` removes one by hand, and refuses one a process is
 training. `sets train` keeps its trainings the same way, after every pass, with no simulation cache
 and none of these flags, since it draws its rows fresh every pass; [sets train](#sets-train) says how
@@ -201,24 +181,23 @@ it resumes one.
 
 ### Acceptance flags
 
-A posterior that a narrowing round (`tsnpe`, or `sets round` for a set posterior) trained is valid
-only near the observation its region was drawn around, so the tool refuses to load one unless told
-to, and `infer`, `sets infer` and `sets ppc` refuse to run one on any other observation unless told
-to. These two flags are the only ways past those two refusals: `--accept-truncated` answers the load
+A posterior that a narrowing round (`sets round` for a set posterior, or a round of today's design)
+trained is valid only near the observation its region was drawn around, so the tool refuses to load
+one unless told to, and `sets infer` and `sets ppc` refuse to run one on any other observation unless
+told to. These two flags are the only ways past those two refusals: `--accept-truncated` answers the load
 refusal (`core.artifacts.store.ArtifactStore.load_posterior`, and for a set posterior
 `core.SBI.set_records.load_set_posterior`), and `--accept-other-observation` the other. They map one
 to one onto `core.artifacts.Accept`, and each use is recorded in what the run writes
 ([The artifact store](getting-started.md#the-artifact-store)). A narrowing round drawn from a
-narrowed parent around another observation is refused outright ([tsnpe](#tsnpe),
-[sets round](#sets-round)), and so are recordings of another design than a narrowed set posterior's
-round, whatever is given.
+narrowed parent around another observation is refused outright ([sets round](#sets-round)), and so
+are recordings of another design than a narrowed set posterior's round, whatever is given.
 
-- `--accept-truncated` — load a non-amortized (narrowed) posterior. Taken by `validate`, `infer`,
-  `tsnpe`, `sbc`, `identifiability rotation`, `identifiability laplace` and `ablation`, the commands
+- `--accept-truncated` — load a non-amortized (narrowed) posterior. Taken by
+  `sbc`, `identifiability rotation`, `identifiability laplace` and `ablation`, the commands
   that load one of today's posteriors, by `sets infer`, `sets sbc`, `sets ppc`, `sets pass-rule`,
   `sets step`, `sets input-use` and `sets round`, the modes that load a set posterior, and by
   `sets average`, to average the narrowed trainings of one narrowing round.
-- `--accept-other-observation` — `infer`, `sets infer` and `sets ppc`: run a narrowed posterior on
+- `--accept-other-observation` — `sets infer` and `sets ppc`: run a narrowed posterior on
   an observation other than its region's. A simulated inference always needs it for a narrowed
   posterior: re-simulating a cell draws new noise, so the observation can never be the region's own.
 
@@ -268,12 +247,12 @@ Two more are set rather than read as settings:
   `smoke --stages` entry. argparse prints a usage line, then
   `python -m core [<command>]: error: <message>`. A flag combination that only the built
   configuration can judge is a usage error too (`core.tool.config_args.UsageError`), printed as
-  `prism <subcommand>: usage: <message>`: the recording rules of [infer](#infer), the resume rules
+  `prism <subcommand>: usage: <message>`: the resume rules
   of [smoke](#smoke), and the forms of `--experiment`, `--design`, `--set` and `--recording` in
   [sets](#sets).
 - **1, a refusal.** A refusal prints one line, `prism <subcommand>: refused: <message> (<flag>)`,
   ending with the flag that answers it, for example `(--n-cal)` (`core.tool.fields.FLAG`). A missing
-  or blank `--bounds`, `--cell`, `--spont` or `--forced` file is such a refusal, and names its flag
+  or blank `--bounds` or `--cell` file is such a refusal, and names its flag
   (`core.refusals.require_file`), once the model is known, and so is a line of a bounds file's three
   sections that is not a parameter with its two limits, named by its number, ending `(--bounds)`
   (`core.Helpers.file_manager.parse_bounds_file`). Without `--model`, the model is read from
@@ -284,8 +263,8 @@ Two more are set rather than read as settings:
   flag ends at the message: a record
   reference that resolves to nothing (`--prior`, `--posterior`, `--observation`, or an `artifacts`
   mode's `<ref>`), `--resume require` with no cache to resume, a missing units file (the tool has no
-  units flag), and a rule two settings answer together. The narrowed-parent rule of
-  [tsnpe](#tsnpe) ends `(--observation)`, and the posterior refusals of [ablation](#ablation) and of
+  units flag), and a rule two settings answer together. The posterior refusals of
+  [ablation](#ablation) and of
   [identifiability laplace](#identifiability-laplace) end `(--posterior)`, as do those of
   [sets infer](#sets-infer) and [sets average](#sets-average), a reference that resolves to nothing
   among them. A kept training that cannot be resumed for a reason no setting of the command
@@ -385,290 +364,6 @@ that is not positive, and a `--stability-units` that holds no fine step or more 
 kernel counts exactly. On a box that declares the temperature `T` in place of the force scale it
 refuses, there too, units that name no force unit or no length unit, which the force scale is
 derived with; the line ends at the message, as the tool has no units flag.
-
-**Exit codes** as in [Exit codes](#exit-codes).
-
-## train
-
-Trains an amortized posterior (neural posterior estimation) on a stored prior: it computes the
-Fisher rotation when the configuration rotates (`core.config.REPARAM_ROTATE`, on), simulates the
-training rows batch by batch, and fits the flow.
-
-- `--bounds PATH` — required; see [Configuration flags](#configuration-flags).
-- `--model NAME` — see [Configuration flags](#configuration-flags) (default the model folder the bounds file is in, upper-cased).
-- `--chi` / `--no-chi` — see [Configuration flags](#configuration-flags) (default --no-chi).
-- `--chi-k K` — see [Configuration flags](#configuration-flags); in chi mode it sets the Fisher rotation's probe count, and the posterior's record keeps it (`identifiability rotation` reports it as the probes supplied), while the training rows draw their own (default 6).
-- `--device auto|cpu|cuda` — see [Configuration flags](#configuration-flags) (default auto).
-- `--name NAME` — see [Naming flags](#naming-flags).
-- `--note TEXT` — see [Naming flags](#naming-flags).
-- `--prior REF` — required: the prior to train on, by name or id.
-- `--num-runs N` — training batches to simulate; every row of a batch shares one (t_scale, T_obs) operating point, so this is also the training set's operating-point diversity (default 5000).
-- `--run-size N` — ceiling on simulations per training batch; 0 = the hardware batch (default 0).
-- `--hidden-features N` — flow width per transform (default 128).
-- `--num-transforms N` — flow depth (default 8).
-- `--learning-rate X` — Adam learning rate (default 0.001).
-- `--stop-after-epochs N` — early-stopping patience, in epochs (default 20).
-- `--max-epochs N` — a ceiling on training epochs, handed to sbi. sbi counts epochs from 0, so at most N + 1 run. A run the ceiling stops keeps its last epoch's network, not its best, unless the early-stop patience ran out on that epoch too: sbi restores the best network only when the patience ends training (default no ceiling).
-- `--fisher-m N` — ensemble per latent perturbation for the Fisher rotation (default 48).
-- `--fisher-dz X` — latent central-difference step of the Fisher rotation (default 0.1).
-- `--fisher-points N` — operating points the Fisher rotation is averaged over (default 8).
-- `--checkpoint-every N` — batches between commits of the simulation cache; 0 keeps no cache, so nothing can resume (default 50).
-- `--resume-fit REF` — resume the kept training REF, by the id `artifacts list fit` prints, on its own settings: a setting given must be the one it was trained with; see [Training-cache flags](#training-cache-flags) (default a new training).
-- `--resume auto|require|never` — see [Training-cache flags](#training-cache-flags) (default auto).
-- `--new-run` — see [Training-cache flags](#training-cache-flags).
-
-Which training settings are part of the cache's identity is in
-[Training-cache flags](#training-cache-flags); the window trains no posterior of today's design.
-
-**Writes** a posterior record whose parents are the prior and, with checkpointing on, the simulation
-cache, then prints `[prism] posterior <name>__<id>  <path>`. The cache itself is committed as the
-run goes and keeps no `log.txt`. On the way it prints:
-
-- `[budget] <N> batches x <R> rows = <T> training rows`, always, before anything is simulated;
-- when it starts a new cache, `[checkpoint] writing to <dir> every <n> batches (...)`, with the
-  cache's expected size and the free disk;
-- on a run that resumes nothing, the Fisher rotation's lines
-  (`Computing decorrelating Fisher rotation ...` and the `[fisher]` lines); on a resume, the resume
-  lines of [Training-cache flags](#training-cache-flags) instead;
-- in chi mode, `[chi] masked probes: ...`, the run total of masked probes over the batches its scope
-  names;
-- on a box that declares temperature in place of the force scale, `[tier1]` lines: the force scale
-  it derives over the prior and, in chi mode, the chi drive amplitude that follows from it;
-- with `--checkpoint-every 0`, among its first lines,
-  `[fit] the simulation set is not kept (checkpointing off), so this training is not saved as it goes and cannot be resumed.`;
-- while the flow fits, one record per epoch,
-  `[fit] epoch <n>: training loss <a>, validation loss <b>, took <s> s, epochs since the best <k>`
-  (`core.SBI.fit_state.fit_epoch_line`), which the record's `log.txt` keeps; with the cache kept, each
-  follows its pass's `[fit] saved after pass <n>.`;
-- when the training's loss figure cannot be drawn or saved, a warning that says so and why; the
-  posterior is saved all the same, without that figure, and its `loss.npz` holds the curves;
-- when the cache holds shards an earlier save left uncommitted, the line that sets them aside, which
-  asks nothing of you and deletes nothing, or, on a resume that could not read `state.pt`, a warning
-  instead, answered as [Training-cache flags](#training-cache-flags) says.
-
-**Rules**, each checked before the Fisher step and before any simulation:
-
-- the prior is loaded against `--bounds` and refused on a mismatch in model, ND parameter set or
-  order, ND box or log-box mask;
-- every setting above is refused out of range, naming its flag;
-- a committed cache one setting away is refused unless `--new-run` is given, and one two or more
-  settings away gives a warning only ([Training-cache flags](#training-cache-flags));
-- with `--resume require`, a run with no cache to resume is refused, and with
-  `--checkpoint-every 0` both `--resume require` and `--resume never` are refused, because no cache
-  is read or written;
-- a resume reuses the cache's stored rotation, so `--fisher-m`, `--fisher-dz` and `--fisher-points`
-  have no effect on it, and the record writes them as null;
-- with `--resume-fit`: an id no kept training has, a kept training that cannot be resumed (a running
-  process holds it, its cache is gone, or its code, a constant or a library changed since it was kept,
-  naming which), `--checkpoint-every 0` and `--resume never` are refused, and so is a setting given
-  that differs from the kept training's, naming its flag, or a change in its rows (the prior, the box,
-  the batch count, the kind of observation `(--chi)`). A kept narrowing round is refused at once
-  `(--resume-fit)`: `tsnpe --resume-fit` resumes it. A kept training whose saved header or passes
-  cannot be read at that moment (a
-  file another program holds reads so too) is refused before the cache is read and left as it was, to
-  be tried again; one saved in another format is refused and marked as one that cannot be resumed.
-  After the cache is read back, a kept training whose rows do not give the kept fit is refused, and
-  marked as one that cannot be resumed.
-
-**Exit codes** as in [Exit codes](#exit-codes). After Ctrl-C, if a `[checkpoint]` line said
-batches were saved (`[checkpoint] stopping: saving ...` is the one an interrupt prints), the same
-command with `--resume require` continues from the last saved batch; with checkpointing off, nothing
-simulated is kept. If a `[fit]` line said the training is kept as fit `<id>`, the same command with
-`--resume-fit <id>` continues the fit from its last saved pass.
-
-## validate
-
-Calibrates a posterior without an observation: a calibration set drawn from the posterior's own
-prior and simulated, then the rank-uniformity test (SBC) for every parameter and the joint coverage
-test (TARP), ending on one verdict.
-
-- `--bounds PATH` — required; see [Configuration flags](#configuration-flags).
-- `--model NAME` — see [Configuration flags](#configuration-flags) (default the model folder the bounds file is in, upper-cased).
-- `--chi` / `--no-chi` — see [Configuration flags](#configuration-flags) (default --no-chi).
-- `--chi-k K` — see [Configuration flags](#configuration-flags) (default 6).
-- `--device auto|cpu|cuda` — see [Configuration flags](#configuration-flags) (default auto).
-- `--name NAME` — see [Naming flags](#naming-flags).
-- `--note TEXT` — see [Naming flags](#naming-flags).
-- `--posterior REF` — required: the posterior to calibrate, by name or id; its own training prior is loaded with it.
-- `--n-cal N` — calibration datasets to simulate (default 2000).
-- `--cal-n-scales N` — (t_scale, T_obs) operating points the calibration set is spread over: t_scale's effective sample size, not a speed dial (default 200).
-- `--posterior-samples N` — posterior draws per calibration dataset (default 1000).
-- `--seed N` — the calibration set's random seed, a whole number from 0 up to 2^64 − 1 (default none: one is drawn and recorded).
-- `--accept-truncated` — see [Acceptance flags](#acceptance-flags).
-
-**Writes** a calibration record whose parents are the posterior and its prior. After the `[cfg]`
-lines it prints `[prism] prior: <ref> (the posterior's training prior)`, then the rank tests
-(`SBC uniformity checks:`), the coverage test (`TARP: ...`) and the informativeness estimate, then
-the `[verdict]` record, and last `[prism] calibration <name>__<id>  <path>`. For a narrowed
-posterior the calibration set is drawn from the prior restricted to its region, and the fraction of
-prior draws the region kept is printed.
-
-- The verdict is PASS when every parameter's rank test reaches KS p ≥ 0.05 divided by the number of
-  parameters and the joint coverage test reaches KS p ≥ 0.05. The `[verdict]` record gives the rule,
-  the seed, one row per parameter and the coverage row; the record keeps the same in
-  `results.verdict`. A FAIL is a result: the record is written the same way and the command exits 0.
-  [Reading calibration honestly](science.md#reading-calibration-honestly) says what a verdict can
-  and cannot show.
-- The record keeps the seed in `results.seed` and the acceptances the posterior was loaded under in
-  `results.accepted`.
-- With `--seed`, a calibration set repeats: on one device the same seed draws the same set and
-  reaches the same verdict, bit for bit on the CPU and not bitwise on a CUDA card, where a verdict at
-  its threshold can differ. The stream never replays the one a training run with that seed used.
-- The prior is always the posterior's own, read from its manifest, so `validate` takes no `--prior`.
-
-**Repeating a calibration from its record.** `python -m core artifacts show calibration <ref>`
-prints:
-
-- the posterior under Parents (`parents.posterior`, an id);
-- the calibration's settings under Knobs (`config.n_cal`, `config.cal_n_scales`,
-  `config.num_posterior_samples`, and again in `results`);
-- the seed, under Body, as `results.seed`.
-
-A repeat also needs four things:
-
-- the bounds file the calibration ran with, `inputs.bounds`, printed relative to the inputs root, so
-  put `Resources/` in front of it; a record made before each model's inputs moved into the model's
-  own folder prints `Bounds/<model>/<file>`, which is now `Models/<model>/bounds/<file>`;
-- chi mode, given as `--chi`, when `config.chi_mode` is true;
-- the device the record names, `config.device`, given as `--device`: a seed repeats only on one
-  device, and nothing checks the device;
-- the acceptance `--accept-truncated`, when `results.accepted` lists `truncated`.
-
-```bash
-python -m core validate --bounds Resources/<inputs.bounds> [--chi] --device <config.device> --posterior <parents.posterior> --n-cal <n_cal> --cal-n-scales <cal_n_scales> --posterior-samples <num_posterior_samples> --seed <results.seed> [--accept-truncated]
-```
-
-**Refuses** a taken name; a count below 1; a seed outside its range `(--seed)`; a posterior that
-does not match `--bounds`; and a narrowed posterior without `--accept-truncated`.
-
-**Exit codes** as in [Exit codes](#exit-codes); a FAIL verdict exits 0.
-
-## infer
-
-Runs a posterior on one observation: simulated from a cell's ground truth (`--cell`), or built from
-measured recordings (`--spont` and its companions).
-
-- `--bounds PATH` — required; see [Configuration flags](#configuration-flags).
-- `--model NAME` — see [Configuration flags](#configuration-flags) (default the model folder the bounds file is in, upper-cased).
-- `--chi` / `--no-chi` — see [Configuration flags](#configuration-flags) (default --no-chi).
-- `--chi-k K` — see [Configuration flags](#configuration-flags); in chi mode, the probes a simulated cell is measured at, while recordings bring their own count, one per `--forced` (default 6).
-- `--device auto|cpu|cuda` — see [Configuration flags](#configuration-flags) (default auto).
-- `--name NAME` — names the inference only; see [Naming flags](#naming-flags).
-- `--note TEXT` — see [Naming flags](#naming-flags).
-- `--posterior REF` — required: the posterior to run, by name or id; its own training prior is loaded with it.
-- `--cell PATH` — simulated: the cell file whose ground truth is re-simulated at `--t-obs`. Exactly one of `--cell` and `--spont` is required.
-- `--spont PATH` — experimental: the passive (unforced) recording.
-- `--t-obs S` — required: the observation length in seconds, the recordings' length or the length the cell is re-simulated at.
-- `--forced PATH[@HZ]` — experimental: a driven recording, and in chi mode the frequency in Hz it was driven at; repeatable.
-- `--drive NAME=VALUE` — forced mode: the drive the recording was made at, in SI units; once per forcing parameter the bounds file declares.
-- `--f0-si X` — chi mode: the physical drive amplitude every probe was driven at, in newtons.
-- `--n-samples N` — posterior draws for the corner plot, the posterior predictive check and the summary (default 1000).
-- `--accept-truncated` — see [Acceptance flags](#acceptance-flags).
-- `--accept-other-observation` — see [Acceptance flags](#acceptance-flags).
-
-**Writes** two records, an observation and an inference, and prints one line for each:
-`[prism] observation _unnamed__<id>  <path>`, then `[prism] inference <name>__<id>  <path>`. The
-observation is never named on this path, so refer to it by the `<id>` part of its line, as
-`tsnpe --observation` does; `python -m core artifacts list observation` lists it too. The
-per-parameter summary is logged as `[infer] posterior summary (5 % / median / 95 %):` and kept as
-`results.posterior_summary` (`q05`, `median`, `q95`), with `results.ground_truth` for a simulated
-cell. Pre-flight
-warnings go to stderr: a recording length outside the training range, a cell value the bounds file
-does not declare (ignored), a simulated truth outside the training distribution, and a truth outside
-a narrowed posterior's region.
-
-**Rules** for the recordings, set by the observation mode the bounds file and `--chi` give
-([Observation modes](recordings.md#observation-modes)). They are checked before the posterior loads,
-and each is a usage error. The three mode rules are `core.tool.config_args.recording_set`'s:
-
-- chi mode: at least one `--forced PATH@HZ`, every one with the frequency it was driven at, plus
-  `--f0-si`; `--drive` is not taken. The path is split at its last `@`.
-- spontaneous mode: `--spont` alone; `--forced`, `--drive` and `--f0-si` are not taken.
-- forced mode: exactly one `--forced PATH` without `@HZ`, plus `--drive NAME=VALUE` naming exactly
-  the forcing parameters the bounds file declares; `--f0-si` is not taken.
-
-The fourth is `core.tool.stages._infer`'s: `--cell` excludes `--forced`, `--drive` and `--f0-si`,
-which describe measured recordings. A simulated cell brings its own drive: in forced mode it is
-re-simulated with the drive its cell file states, and in chi mode it is probed at the configured
-multiples of its own peak frequency, and the drive in its cell file is ignored.
-
-[Recording files and drive frequencies](recordings.md#recording-files-and-drive-frequencies) and
-[Recording length](recordings.md#recording-length) say what the recordings must be.
-
-**Refuses** a taken name, a `--t-obs` of 0 or less, an `--n-samples` below 1, a posterior that does
-not match `--bounds`, a narrowed posterior without `--accept-truncated`, and a narrowed posterior run
-on any observation but its region's own without `--accept-other-observation`, which a simulated cell
-always is. Every recording file is checked before any is read, and recordings that build another
-observation than a narrowed posterior's own are refused once they are built, before their
-observation is written.
-
-**Exit codes** as in [Exit codes](#exit-codes).
-
-## tsnpe
-
-One narrowing round (TSNPE): it draws a region around an observation along a parent posterior's
-Fisher directions, then trains a new posterior on the parent's prior restricted to that region. The
-result is valid only near that observation.
-
-- `--bounds PATH` — required; see [Configuration flags](#configuration-flags).
-- `--model NAME` — see [Configuration flags](#configuration-flags) (default the model folder the bounds file is in, upper-cased).
-- `--chi` / `--no-chi` — see [Configuration flags](#configuration-flags) (default --no-chi).
-- `--chi-k K` — see [Configuration flags](#configuration-flags); in chi mode the observation's own probe count replaces it (default 6).
-- `--device auto|cpu|cuda` — see [Configuration flags](#configuration-flags) (default auto).
-- `--name NAME` — see [Naming flags](#naming-flags).
-- `--note TEXT` — see [Naming flags](#naming-flags).
-- `--posterior REF` — required: the parent posterior the region is measured in, by name or id.
-- `--observation REF` — required: the observation the region is drawn around, by name or id; [infer](#infer) prints its id.
-- `--directions N` — directions to truncate: the leading Fisher directions of a rotated posterior, or the leading parameters, in box order, of an unrotated one; the rest keep the full prior width, and a direction whose t_scale loading is above 1/√d, d being the latent width (the number of inferred parameters), is skipped and the next one taken (default 5).
-- `--level X` — HPD level of the region along each truncated direction; below 0.99 warns, because truncation permanently deletes prior support (default 0.999).
-- `--num-runs N` — training batches to simulate for this round (default 5000).
-- `--run-size N` — ceiling on simulations per training batch; 0 = the hardware batch (default 0).
-- `--hidden-features N` — flow width per transform (default 128).
-- `--num-transforms N` — flow depth (default 8).
-- `--learning-rate X` — Adam learning rate (default 0.001).
-- `--stop-after-epochs N` — early-stopping patience, in epochs (default 20).
-- `--max-epochs N` — as for [train](#train) (default no ceiling).
-- `--checkpoint-every N` — batches between commits of the round's simulation cache; 0 keeps no cache (default 50).
-- `--resume-fit REF` — resume the kept narrowing round REF, by the id `artifacts list fit` prints, in the region it was trained in, on its own settings; see [Training-cache flags](#training-cache-flags) (default a new training).
-- `--resume auto|require|never` — see [Training-cache flags](#training-cache-flags) (default auto).
-- `--new-run` — see [Training-cache flags](#training-cache-flags).
-- `--accept-truncated` — see [Acceptance flags](#acceptance-flags); needed when the parent is itself narrowed.
-
-**Writes** a non-amortized posterior (its manifest says `amortized: false`) whose parents are the
-prior, the parent posterior, the observation and, with checkpointing on, the round's own simulation
-cache. The region is part of the cache's identity, so a round never resumes an amortized run's rows.
-It prints `[tsnpe] region from observation <ref>: TruncationRegion(...)`, the basis line, the truth
-lines below, the fraction of prior draws the region accepted and how many training targets lie
-inside it, then `[prism] posterior <name>__<id>  <path>`.
-
-**Rules:**
-
-- A round takes no Fisher flag. It reuses the parent's rotation, carried with the region, and never
-  computes one: the region is measured in the parent's basis and means nothing in another. Its
-  record carries the parent's eigenvalues.
-- A round does not inherit its parent's network size or batch count: `--hidden-features`,
-  `--num-transforms` and `--num-runs` fall back to the defaults above, so pass them to match a parent
-  trained at another size.
-- A `--level` below 0.99 raises a pre-flight warning.
-- A narrowed parent drawn around another observation is refused, and no flag overrides it: a region
-  drawn from it around another observation would sit where its flow extrapolates. Start from an
-  amortized posterior, or draw the round around the parent's own observation. The refusal ends
-  `(--observation)`.
-- Truth containment: when the observation was simulated from a cell, the round logs, for every
-  truncated direction, whether the cell's truth lies inside or outside the region, with the
-  direction's interval, and records the answers in the new posterior's `training.truth_containment`.
-  A truth outside also raises a pre-flight warning. A recording has no truth, and nothing is said.
-- The observation is checked against the configuration's mode and conditioning width when it loads,
-  and the cache rules are those of [train](#train).
-- A kept round resumes with `--resume-fit` in the region read from its record, never drawn again:
-  `--directions` and `--level` are refused beside it, ending with the one given, `(--directions)` or
-  `(--level)`, and `--posterior` and `--observation` must name
-  the parent and the observation it was drawn with. Its other rules are those of [train](#train).
-
-**Refuses**, before any simulation: a taken name; a `--directions` below 1 or above the posterior's
-latent width `(--directions)`; a `--level` not strictly between 0 and 1 `(--level)`; a training
-setting out of range, naming its flag, as [train](#train) does; a parent posterior or an observation
-that does not match `--bounds`; and a narrowed parent without `--accept-truncated`.
 
 **Exit codes** as in [Exit codes](#exit-codes).
 
@@ -907,7 +602,7 @@ cell" it is `--cell` and `--design`, the design one of the pass rule's three.
 - `--experiment NAME` — with `--recording`: the experiment the recordings were made under, by its name; it must record the channel and the frame interval the posterior was trained on.
 - `--recording PATH=CONDITION[@S]` — with `--experiment`, once a recording: its file (a `.npy` of one dimension, or a `.csv` whose last column is read, in the channel's own unit), then `=` and the experiment's condition it was made under (`spontaneous` for none, so an experiment holding a condition of that name is refused: rename it in the experiment's file), then `@` and the seconds between its frames. The condition is read after the last `=`, and the frame interval after the `@` that follows it, so a file's name may hold either.
 - `--frame-interval S` — the seconds between the frames of every recording that gives none after `@`, handed to the inference as its own and checked as a recording's is, its refusal ending `(--frame-interval)` (default none: each recording gives its own after @).
-- `--cell PATH` — with `--design`: the cell file whose values are simulated, as [infer](#infer)'s `--cell` reads one; every parameter of the bounds file must be among them, inside its box, and a value the bounds file does not declare is warned about and left out.
+- `--cell PATH` — with `--design`: the cell file whose values are simulated; every parameter of the bounds file must be among them, inside its box, and a value the bounds file does not declare is warned about and left out.
 - `--design NAME` — with `--cell`: the experiment whose recordings the cell is simulated at, by its name, as `sets sbc` reads one.
 - `--seed N` — with `--cell`: the seed the cell's simulation draws its keys and its starts from; without it the stage draws one and records it, so the run is not reproduced from its command line alone (default none: one is drawn and recorded).
 - `--n-samples N` — the samples drawn from the posterior (default 1000).
@@ -920,7 +615,7 @@ unnamed, `[prism] observation <name>__<id>  <path>`, then `[prism] inference <na
 observation's mode is `sets`, which `artifacts list observation` shows; it holds each recording's
 file and its hash, its condition with its components and their settings, its channel, its frame
 interval, its frames and its length, and the recordings themselves. Today's observation loader
-refuses it by its mode, so `tsnpe --observation` does not take it; `sets ppc --observation` does. The inference holds the samples
+refuses it by its mode; `sets ppc --observation` takes it. The inference holds the samples
 and `results`: each parameter's summary, logged as `[sets] posterior summary (5 % / median / 95 %):`
 and kept as `results.posterior_summary`, and each recording's reading against the recordings the
 posterior was trained on, kept as `results.recordings`. A recording that lies outside them is
@@ -1573,8 +1268,8 @@ again before its ranks and before its check, and ends with
 distribution over the repeats (median, minimum, fraction below 0.05), then the rank-uniformity half
 of the calibration verdict: a repeat passes when every parameter's KS p reaches 0.05 divided by the
 number of parameters. The record keeps each repeat's answer and the fraction that passed in
-`results.rank_verdict`. No joint coverage test runs here: that half of the verdict is
-[validate](#validate)'s.
+`results.rank_verdict`. No joint coverage test runs here: that half of the verdict was today's
+calibration's ([validate](#validate)).
 
 - The stratified protocol: run once with `--chi-k-fixed` at each probe count of interest and once
   pooled, then compare. A pooled SBC over a mixture of counts can be flat while each count is
@@ -1911,7 +1606,7 @@ the command lines and what each must print.
 - `--num-runs N` — training batches to simulate (default 4).
 - `--run-size N` — ceiling on simulations per training batch; the prior sweep keeps the hardware batch (default 32).
 - `--n-cal N` — calibration datasets to simulate (default 40).
-- `--max-epochs N` — as for [train](#train); the default trains six epochs, under the default patience of 20 (default 5).
+- `--max-epochs N` — the epoch ceiling handed to sbi, whose loop counts epochs from 0 and so trains at most N+1; the default trains six epochs, under the default patience of 20 (default 5).
 - `--hidden-features N` — flow width per transform (default 128).
 - `--num-transforms N` — flow depth (default 8).
 - `--checkpoint` — keep a simulation cache, committed every max(1, num_runs // 2) batches. Off unless given, so a second run of one configuration simulates again, which is the path this command exists to exercise.
@@ -2120,6 +1815,34 @@ python -m core probes drive --bounds Resources/Models/nadrowski/bounds/master.tx
 Each writes one diagnostic record; `python -m core artifacts show diagnostic spont_band` prints its
 verdicts and the settings it judged. The bounds file must declare a Forcing section for
 `probes drive`, and this one does. When you are done, delete the scratch folder.
+
+
+## Commands that are gone
+
+The command line once ran the stages of today's design too. These commands are gone; the records
+they wrote stay in the store, which [artifacts](#artifacts) lists, shows and deletes, and the links
+other pages make to them land here.
+
+### train
+
+Trained an amortized posterior of today's design on a stored prior, over a simulation cache it kept.
+[sets train](#sets-train) trains a set posterior in its place.
+
+### validate
+
+Calibrated a posterior of today's design without an observation: SBC, TARP and one verdict.
+[sets sbc](#sets-sbc) calibrates a set posterior at a design, and [sets pass-rule](#sets-pass-rule)
+judges one by the pass rule.
+
+### infer
+
+Ran a posterior of today's design on one observation, simulated from a cell or built from recordings.
+[sets infer](#sets-infer) runs a set posterior on bench recordings or on a cell simulated at a design.
+
+### tsnpe
+
+One narrowing round of today's design: a region around an observation, then a training on the prior
+restricted to it. [sets round](#sets-round) narrows a set posterior.
 
 
 ## Where the old scripts went

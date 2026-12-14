@@ -1239,9 +1239,9 @@ def test_every_field_key_has_a_flag_and_every_key_literal_under_core_is_register
     assert tool_fields.FLAG["seed"] == "--seed"
     assert tool_fields.FLAG["num_posterior_samples"] == "--posterior-samples"    # the tree's spelling
     assert tool_fields.FLAG["hpd_level"] == "--level" and tool_fields.FLAG["n_directions"] == "--directions"
-    assert tool_fields.FLAG["recording_probe"] == tool_fields.FLAG["recording_forced"] == "--forced"
-    assert (tool_fields.FLAG["drive_amplitude"] == tool_fields.FLAG["drive_frequency"]
-            == tool_fields.FLAG["drive_phase"] == "--drive")
+    # today's recordings and drive are read by the window's inference of today's design alone: no command takes them
+    assert {tool_fields.FLAG[key] for key in ("recording_spont", "recording_forced", "recording_probe",
+                                               "drive_amplitude", "drive_frequency", "drive_phase", "chi_f0_si")} == {None}
     assert tool_fields.FLAG["max_num_epochs"] == "--max-epochs" and tool_fields.FLAG["run_size_cap"] == "--run-size"
     # the set trainer's budget is given in minutes on the command line and in seconds to the stage, and one flag
     # carries each recording an inference is given, so it answers every check of a recording
@@ -1257,24 +1257,24 @@ def test_every_field_key_has_a_flag_and_every_key_literal_under_core_is_register
     # the whole table, as one literal
     flags = {
         "t_obs": "--t-obs", "num_runs": "--num-runs", "run_size_cap": "--run-size",
-        "checkpoint_every": "--checkpoint-every", "resume": "--resume", "new_run": "--new-run",
+        "checkpoint_every": None, "resume": "--resume", "new_run": "--new-run",
         "resume_fit": "--resume-fit",
         "n_directions": "--directions", "hpd_level": "--level", "observation": "--observation", "n_cal": "--n-cal",
         "cal_n_scales": "--cal-n-scales", "num_posterior_samples": "--posterior-samples", "n_samples": "--n-samples",
         "num_iterations": "--num-iterations", "sweep_batch": "--sweep-batch", "max_sets": "--max-sets",
         "walk_step": "--walk-step", "stability_units": "--stability-units", "min_cluster_size": "--min-cluster-size",
         "min_samples": "--min-samples", "hidden_features": "--hidden-features", "num_transforms": "--num-transforms",
-        "learning_rate": "--learning-rate", "stop_after_epochs": "--stop-after-epochs",
-        "max_num_epochs": "--max-epochs", "fisher_m": "--fisher-m", "fisher_dz": "--fisher-dz",
-        "fisher_points": "--fisher-points", "accept_truncated": "--accept-truncated",
+        "learning_rate": None, "stop_after_epochs": None,
+        "max_num_epochs": "--max-epochs", "fisher_m": None, "fisher_dz": None,
+        "fisher_points": None, "accept_truncated": "--accept-truncated",
         "accept_other_observation": "--accept-other-observation", "name": "--name",
         "observation_name": "--observation-name",
         "artifact": None, "note": "--note", "param_value": None,
         "param_min": None, "param_max": None, "init": None, "x_scale": None, "t_scale": None,
         "seed": "--seed", "bounds": "--bounds", "cell": "--cell", "units": None, "model": "--model",
-        "device": "--device", "prior": "--prior", "posterior": "--posterior", "recording_spont": "--spont",
-        "recording_forced": "--forced", "recording_probe": "--forced", "drive_amplitude": "--drive",
-        "drive_frequency": "--drive", "drive_phase": "--drive", "chi_f0_si": "--f0-si", "chi_n_freqs": "--chi-k",
+        "device": "--device", "prior": "--prior", "posterior": "--posterior", "recording_spont": None,
+        "recording_forced": None, "recording_probe": None, "drive_amplitude": None,
+        "drive_frequency": None, "drive_phase": None, "chi_f0_si": None, "chi_n_freqs": "--chi-k",
         "chi_k_pad": None, "chi_max_cycles": None, "chi_f0": None, "chi_freq_bounds": None, "repeats": "--repeats",
         "n_points": "--n-points", "n_worst": "--n-worst", "top_n": "--top-n", "m": "--m", "m_noise": "--m-noise",
         "rel": "--rel", "min_valid": "--min-valid", "rows": "--rows", "n_sweep": "--n-sweep",

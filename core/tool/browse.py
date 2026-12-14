@@ -38,8 +38,8 @@ tool's framing prints (core/tool) stay prints and are deliberately outside this 
 it is the result a script reads, not the pipeline's own voice, and it must never reach an
 artifact's log.txt.
 
-HEAVY IMPORTS INSIDE THE HANDLERS, per core/tool/stages.py's rule, so building the parser costs no
-torch import.
+HEAVY IMPORTS INSIDE THE HANDLERS, as in every parser module of this package, so building the parser
+costs no torch import.
 
 AND NOTHING FROM ``core/gui``, EVER -- not even the browser's ``columns_for``, however tempting it is
 to read the column titles from the one place that owns them: importing it would pull PySide6 into
@@ -101,7 +101,7 @@ Reads the artifacts root PRISM_ARTIFACTS names. There is no --store-root and
 there are no configuration flags: a listing must not be able to fail on a
 bounds file it does not need, and --help here costs no torch import. So this
 family cannot tell you whether a posterior matches your bounds file; loading
-it does (python -m core validate --posterior ...).
+it does (python -m core sets infer --posterior ...).
 
 """ + textwrap.fill("<kind> is one of " + ", ".join(KINDS) + "; list and sweep with no kind cover "
                     "all eight.", 79) + """

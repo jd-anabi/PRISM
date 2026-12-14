@@ -73,53 +73,6 @@ def add_name_flags(p) -> None:
                         f"{NOTE_MAX_CHARS} characters ('' = no note)")
 
 
-def add_training_flags(p, *, fisher: bool) -> None:
-    """The training knobs ``train`` and ``tsnpe`` share, each defaulting to None so that only a given
-    one reaches the stage and the stage's own default applies otherwise.
-
-    Defined once here because the two subcommands used to define these flags twice, and ``tsnpe``'s
-    copy carried no help at all. ``tsnpe`` passes ``fisher=False``: a narrowing round reuses its
-    parent's rotation and never computes a Fisher of its own, so a Fisher flag there would be
-    silently ignored. ``smoke`` does not use this helper: its defaults are its own literals, the
-    smoke gate's small sizes, and its ``--checkpoint`` is an on/off switch rather than a count of
-    batches. ``--resume-fit`` names a kept training to resume; the stage takes every setting not given
-    from that training's own record.
-    """
-    p.add_argument("--num-runs", type=int, default=None, metavar="N",
-                   help="training batches to simulate" + default_clause("num_runs"))
-    p.add_argument("--run-size", dest="run_size_cap", type=int, default=None, metavar="N",
-                   help="ceiling on simulations per training batch; 0 = the hardware batch"
-                        + default_clause("run_size_cap"))
-    p.add_argument("--hidden-features", type=int, default=None, metavar="N",
-                   help="flow width per transform" + default_clause("hidden_features"))
-    p.add_argument("--num-transforms", type=int, default=None, metavar="N",
-                   help="flow depth" + default_clause("num_transforms"))
-    p.add_argument("--learning-rate", type=float, default=None, metavar="X",
-                   help="Adam learning rate" + default_clause("learning_rate"))
-    p.add_argument("--stop-after-epochs", type=int, default=None, metavar="N",
-                   help="early-stopping patience, in epochs" + default_clause("stop_after_epochs"))
-    p.add_argument("--max-epochs", dest="max_num_epochs", type=int, default=None, metavar="N",
-                   help="epoch ceiling handed to sbi, whose loop counts epochs from 0 and so trains at "
-                        "most N+1; a run the ceiling stops keeps the last epoch's network, not the best, "
-                        "unless the patience ran out on that epoch too" + default_clause("max_num_epochs"))
-    if fisher:
-        p.add_argument("--fisher-m", type=int, default=None, metavar="N",
-                       help="ensemble per latent perturbation for the Fisher rotation"
-                            + default_clause("fisher_m"))
-        p.add_argument("--fisher-dz", type=float, default=None, metavar="X",
-                       help="latent central-difference step" + default_clause("fisher_dz"))
-        p.add_argument("--fisher-points", type=int, default=None, metavar="N",
-                       help="operating points the Fisher rotation is averaged over"
-                            + default_clause("fisher_points"))
-    p.add_argument("--checkpoint-every", type=int, default=None, metavar="N",
-                   help="batches between checkpoint commits; 0 = no cache, nothing resumable"
-                        + default_clause("checkpoint_every"))
-    p.add_argument("--resume-fit", dest="resume_fit", default=None, metavar="REF",
-                   help="resume the kept training REF (its id, as artifacts list fit prints it) with its own "
-                        "settings: a setting given here must be the one it was trained with, and a narrowing "
-                        "round keeps its region" + default_text("a new training"))
-
-
 def add_resume_flags(p) -> None:
     """``--resume`` and ``--new-run``: the resume policy and the near-miss consent, where a cache one
     setting away is refused before any simulation unless ``--new-run`` is given. Shared verbatim by
@@ -297,75 +250,6 @@ def accept_from(args):
     from core.artifacts import Accept
     return Accept(truncated=args.accept_truncated,
                   other_observation=getattr(args, "accept_other_observation", False))
-
-
-def parse_forced(spec: str):
-    """``"rec.npy@12.5"`` -> ``("rec.npy", 12.5)``; a bare path -> ``(path, None)``.
-
-    Split at the LAST ``@`` so a path that contains one still parses. The frequency is the one the
-    bench actually drove at: the lock-in locks in where it is TOLD, and a lock-in at the wrong
-    frequency decays like a sinc rather than failing.
-    """
-    path, sep, freq = str(spec).rpartition("@")
-    if not sep:
-        return str(spec), None
-    try:
-        return path, float(freq)
-    except ValueError:
-        raise UsageError(f"--forced {spec!r}: {freq!r} is not a drive frequency in Hz. Write "
-                         f"PATH@HZ, e.g. recording.npy@12.5.") from None
-
-
-def recording_set(cfg, args):
-    """The ``RecordingSet`` ``infer --spont`` describes, checked against the mode the bounds file
-    declares. A pure function of ``cfg.observation_mode`` and ``cfg.force_params_dict``, so every
-    refusal here costs nothing and names the flag to fix."""
-    from core.SBI.observations import RecordingSet
-    forced = [parse_forced(s) for s in (args.forced or [])]
-
-    if cfg.observation_mode == "chi":
-        if not forced:
-            raise UsageError("chi mode conditions on a passive recording plus at least one "
-                             "single-tone forced one: pass --forced PATH@HZ.")
-        bare = [p for p, f in forced if f is None]
-        if bare:
-            raise UsageError(f"chi mode: every driven recording must state the frequency (Hz) it was "
-                             f"driven at -- write --forced PATH@HZ. Missing for: {bare}.")
-        if args.f0_si is None:
-            raise UsageError("chi mode needs --f0-si: chi is response/drive, so the lock-in divides "
-                             "by the physical drive amplitude the recordings were made at.")
-        if args.drive:
-            raise UsageError("--drive is a single-drive (forced) setting. chi probes at the "
-                             "frequencies --forced names, so drop it.")
-        return RecordingSet(spont=args.spont, forced=tuple(forced), T_obs_s=args.t_obs_s,
-                            F0_si=args.f0_si)
-
-    if cfg.observation_mode == "spontaneous":
-        if forced or args.drive or args.f0_si is not None:
-            raise UsageError("this bounds file declares no Forcing section, so the observation is a "
-                             "single passive recording: drop --forced, --drive and --f0-si.")
-        return RecordingSet(spont=args.spont, T_obs_s=args.t_obs_s)
-
-    if len(forced) != 1 or forced[0][1] is not None:
-        raise UsageError("forced mode takes exactly one --forced PATH, without @HZ: its drive is the "
-                         "one --drive describes.")
-    if args.f0_si is not None:
-        raise UsageError("--f0-si is a chi setting; in forced mode the amplitude is --drive amp=<N>.")
-    drive = {}
-    for item in (args.drive or []):
-        key, sep, value = str(item).partition("=")
-        if not sep:
-            raise UsageError(f"--drive {item!r}: write NAME=VALUE in SI units, e.g. amp=1e-12.")
-        try:
-            drive[key.strip()] = float(value)
-        except ValueError:
-            raise UsageError(f"--drive {item!r}: {value!r} is not a number.") from None
-    want = set(cfg.force_params_dict)
-    if set(drive) != want:
-        raise UsageError(f"--drive must name exactly the drive this bounds file declares: "
-                         f"{sorted(want)}; got {sorted(drive)}.")
-    return RecordingSet(spont=args.spont, forced=((forced[0][0], None),), T_obs_s=args.t_obs_s,
-                        forcing_params_si=drive)
 
 
 def load_posterior_and_prior(cfg, ref, accept, store):

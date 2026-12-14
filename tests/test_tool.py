@@ -84,12 +84,11 @@ def tool_env(_session_default_store, tmp_path_factory):
 def tool_run(tool_env, _session_default_store):
     """A real prior (``tp``) of today's design, made by today's prior stage on the configuration the tool's flags
     describe (the tool's ``prior`` builds a typed model's prior on its kernel, which today's training does not take),
-    and a real posterior (``tpost``) written BY THE TOOL, at tiny size. ``--checkpoint-every 1`` is explicit: the
-    session default is off (tests/conftest.py).
+    for the checks of today's design that train against it.
 
-    These are the only in-process calls to the real stages that happen OUTSIDE a test body (during
-    module-fixture setup), so the store-survives check is repeated right here, immediately after them,
-    rather than trusting the later function-scoped fixture alone to catch a leak from this setup."""
+    This is the only in-process call to a real stage that happens OUTSIDE a test body (during module-fixture
+    setup), so the store-survives check is repeated right here, immediately after it, rather than trusting the
+    later function-scoped fixture alone to catch a leak from this setup."""
     from core import orchestrator
     from core.artifacts import ArtifactStore, default_store
     from core.tool import config_args
@@ -97,11 +96,8 @@ def tool_run(tool_env, _session_default_store):
     cfg = config_args.make_cfg(SimpleNamespace(model=None, bounds=bounds, device="cpu", chi_mode=None,
                                                chi_n_freqs=None))
     orchestrator.build_prior(cfg, None, True, name="tp", fig_sink=config_args.close_sink, store=ArtifactStore(root))
-    assert main(["train", *_cfg(bounds), "--prior", "tp", "--name", "tpost", "--num-runs", "2",
-                 "--run-size", "8", "--hidden-features", "8", "--num-transforms", "1",
-                 "--stop-after-epochs", "1", "--checkpoint-every", "1"]) == 0
     assert default_store() is _session_default_store, \
-        "tool_run's real stage and its real `main` call left the tool's store as the process default"
+        "tool_run's real stage left the tool's store as the process default"
     return bounds, cell, root
 
 
@@ -184,8 +180,7 @@ def test_every_value_flag_has_a_house_placeholder():
     assert not bad, "value flags without a house placeholder:\n" + "\n".join(bad)
     shown = {(path, a.option_strings[0]): a.metavar
              for path, leaf in _leaves() for a in leaf._actions if a.option_strings}
-    assert shown[("infer", "--f0-si")] == "X", "a force in newtons, not a count"
-    assert shown[("tsnpe", "--level")] == "X"
+    assert shown[("sets round", "--hpd-level")] == "X"
     assert shown[("sbc", "--chi-k-fixed")] == "K", "the chi probe count, as --chi-k shows it"
     assert shown[("smoke", "--stages")] == "STAGE[,STAGE...]"
 
@@ -545,42 +540,6 @@ def test_a_stage_note_that_breaks_the_rule_is_refused_before_the_stage_runs(tool
     # manifest holds the same text whichever command wrote it.
     assert main(["prior", *_cfg(_typed_box()), "--note", "  padded  "]) == 0
     assert rec.calls[-1][1]["note"] == "padded"
-
-
-def test_every_train_flag_reaches_build_posterior_as_a_keyword(tool_env, monkeypatch):
-    from core import orchestrator
-    bounds, cell, root = tool_env
-    loaded_prior = _art(root, "prior")
-    prior_rec, post_rec = _Rec(loaded_prior), _Rec(_art(root, "posterior"))
-    monkeypatch.setattr(orchestrator, "build_prior", prior_rec)
-    monkeypatch.setattr(orchestrator, "build_posterior", post_rec)
-
-    assert main(["train", *_cfg(bounds), "--prior", "tp", "--name", "n2", "--note", "b",
-                 "--num-runs", "3", "--run-size", "8", "--hidden-features", "16",
-                 "--num-transforms", "2", "--learning-rate", "0.001", "--stop-after-epochs", "4",
-                 "--max-epochs", "6", "--fisher-m", "12", "--fisher-dz", "0.05",
-                 "--fisher-points", "2", "--checkpoint-every", "1", "--resume", "require",
-                 "--new-run", "--resume-fit", "kf"]) == 0
-    (_, p_ref, p_new), _ = prior_rec.calls[0]
-    assert p_ref == "tp" and p_new is False, "train LOADS its prior"
-    (cfg, prior, ref, train_new), kw = post_rec.calls[0]
-    assert prior is loaded_prior and ref is None and train_new is True
-    assert set(kw) == {"name", "note", "fig_sink", "store", "new_run", "num_runs", "run_size_cap",
-                       "hidden_features", "num_transforms", "learning_rate", "stop_after_epochs",
-                       "max_num_epochs", "fisher_m", "fisher_dz", "fisher_points",
-                       "checkpoint_every", "resume", "resume_fit"}
-    assert (kw["num_runs"], kw["run_size_cap"]) == (3, 8)
-    assert (kw["hidden_features"], kw["num_transforms"]) == (16, 2)
-    assert (kw["learning_rate"], kw["stop_after_epochs"], kw["max_num_epochs"]) == (0.001, 4, 6)
-    assert (kw["fisher_m"], kw["fisher_dz"], kw["fisher_points"]) == (12, 0.05, 2)
-    assert kw["checkpoint_every"] == 1 and kw["resume"] == "require" and kw["new_run"] is True
-    assert kw["resume_fit"] == "kf"
-
-    post_rec.calls.clear()
-    assert main(["train", *_cfg(bounds), "--prior", "tp"]) == 0
-    kw = post_rec.calls[0][1]
-    assert set(kw) == {"name", "note", "fig_sink", "store", "new_run"}
-    assert kw["new_run"] is False, "a boolean is always passed; a value flag only when it is set"
 
 
 def _sets_train_argv(bounds, *more):
@@ -1623,7 +1582,7 @@ def _refused_lines(err: str) -> list:
 def test_the_sets_family_runs_a_model_of_ones_own_whose_drives_enter_at_entry_points(tool_env, capsys):
     """The typed 3D model declares an entry point, as every model whose folder holds experiments does, and the family
     exists for it: ``sets infer`` and ``sets train`` get past the model to the posterior and the prior they are given,
-    here a reference that names nothing in the store, refused under its own flag. A command of today's design still
+    here a reference that names nothing in the store, refused under its own flag. A check of today's design still
     refuses such a model under the model, in the same words as before."""
     typed = str(config.bounds_folder(_TYPED) / "master.txt")
     for argv, flag in (
@@ -1635,7 +1594,7 @@ def test_the_sets_family_runs_a_model_of_ones_own_whose_drives_enter_at_entry_po
         assert main(argv) == 1, argv
         refused = _refused_lines(capsys.readouterr().err)
         assert len(refused) == 1 and refused[0].endswith(flag) and "'nosuch'" in refused[0], refused
-    for argv in (["train", "--bounds", typed, "--device", "cpu", "--prior", "nosuch"],):
+    for argv in (["sbc", "--bounds", typed, "--device", "cpu", "--posterior", "nosuch"],):
         capsys.readouterr()
         assert main(argv) == 1, argv
         refused = _refused_lines(capsys.readouterr().err)
@@ -1686,8 +1645,8 @@ def test_usage_errors_exit_2(tool_env, capsys):
     assert main(["nosuchcommand"]) == 2
     assert main([]) == 2
     assert main(["prior", "--device", "cpu"]) == 2          # --bounds is required everywhere
-    assert main(["train", *_cfg(bounds)]) == 2              # --prior is required
-    assert main(["validate", "--posterior", "x"]) == 2      # --bounds is required for validate too
+    assert main(["sets", "train", *_cfg(bounds), "--experiment", "development"]) == 2   # --prior is required
+    assert main(["sets", "infer", "--posterior", "x"]) == 2  # --bounds is required for the sets family too
     capsys.readouterr()
     assert main(["--help"]) == 0
     assert "PRISM_ARTIFACTS" in capsys.readouterr().out
@@ -1696,12 +1655,11 @@ def test_usage_errors_exit_2(tool_env, capsys):
 def test_the_help_lists_no_command_the_program_no_longer_has(capsys):
     """PRISM infers a cell's parameters and does nothing else, so the commands of the effective temperature -- its
     measurement, its sweep study and the comparisons of their records -- are neither parsed nor listed: the parser
-    holds the twelve commands below and no other, and the help names none of the three."""
+    holds the commands below and no other, and the help names none of the three."""
     import re
     parser = build_parser()
     commands, = [action.choices for action in parser._actions if isinstance(action, argparse._SubParsersAction)]
-    assert set(commands) == {"prior", "train", "validate", "infer", "tsnpe", "sets", "sbc", "identifiability",
-                             "ablation", "probes", "smoke", "artifacts"}
+    assert set(commands) == {"prior", "sets", "sbc", "identifiability", "ablation", "probes", "smoke", "artifacts"}
     capsys.readouterr()
     assert main(["--help"]) == 0
     said = capsys.readouterr().out
@@ -1711,13 +1669,38 @@ def test_the_help_lists_no_command_the_program_no_longer_has(capsys):
     capsys.readouterr()
 
 
-def test_a_taken_name_is_refused_with_exit_1_and_nothing_written(tool_run, capsys):
+@pytest.mark.parametrize("command", ["train", "validate", "infer", "tsnpe"])
+def test_a_removed_command_is_refused_by_the_parser(command, capsys):
+    """A command of today's design is no command of the tool's: the parser refuses it as it refuses any word it does
+    not know, exit 2, naming the word as no choice of its, before anything is configured, loaded or written, whatever
+    flags follow it."""
+    capsys.readouterr()
+    assert main([command, "--bounds", _typed_box(), "--device", "cpu", "--prior", "p", "--posterior", "q"]) == 2
+    err = capsys.readouterr().err
+    assert f"invalid choice: '{command}'" in err, err
+
+
+def _prior_record(store, name: str, *, gmm: "str | None" = None) -> str:
+    """A prior record in ``store`` named ``name``, its manifest alone (the smallest body its kind allows), as
+    tests/_fixtures.py's browse store writes one; ``gmm`` is the fingerprint of its mixture, when it is given. Its id."""
+    with store.create("prior", None, name=name) as w:
+        w.body = {"gmm": {"n_components": 2, "param_keys": ["k"],
+                          "box": {"nd_lows": [0.0], "nd_highs": [1.0], "log_mask": [False]}},
+                  "sweep": {}, "stability": {"accepted_sets": None, "iterations": 1}}
+        if gmm is not None:
+            w.fingerprints["gmm"] = gmm
+    return w.id
+
+
+def test_a_taken_name_is_refused_with_exit_1_and_nothing_written(tool_env, capsys):
     from core.artifacts import ArtifactStore
-    bounds, cell, root = tool_run
+    bounds, cell, root = tool_env
     store = ArtifactStore(root)
+    if not any(s.name == "taken" for s in store.list("prior")):
+        _prior_record(store, "taken")
     before = [s.id for s in store.list("prior")]
     capsys.readouterr()
-    assert main(["prior", *_cfg(_typed_box()), "--name", "tp"]) == 1
+    assert main(["prior", *_cfg(_typed_box()), "--name", "taken"]) == 1
     err = capsys.readouterr().err
     # A refusal on the tool is ONE line: the message and the flag that answers it. No class name and no
     # [raised at ...] -- those were hedges for a bug disguised as a ValueError, which a dedicated
@@ -1728,134 +1711,6 @@ def test_a_taken_name_is_refused_with_exit_1_and_nothing_written(tool_run, capsy
     assert "already exists" in lines[0] and lines[0].endswith("(--name)"), lines[0]
     assert "((" not in lines[0] and "raised at" not in lines[0] and "StoreError" not in lines[0], lines[0]
     assert [s.id for s in store.list("prior")] == before
-
-
-def test_parse_forced_and_recording_set_rules():
-    """The recording-set rules, as a unit: which recordings each observation mode takes, decided
-    before anything is loaded or spent. The stub configs carry only the two fields the function is
-    allowed to read."""
-    import re
-    from core.tool.config_args import UsageError, parse_forced, recording_set
-
-    assert parse_forced("rec.npy") == ("rec.npy", None)
-    assert parse_forced("rec.npy@12.5") == ("rec.npy", 12.5)
-    assert parse_forced(r"C:\runs\a@b\rec.npy@40") == (r"C:\runs\a@b\rec.npy", 40.0), "split at the LAST @"
-    with pytest.raises(UsageError, match="PATH@HZ"):
-        parse_forced("rec.npy@fast")
-
-    def _args(**over):
-        d = dict(spont="s.npy", forced=None, drive=None, f0_si=None, t_obs_s=2.0)
-        d.update(over)
-        return SimpleNamespace(**d)
-
-    chi = SimpleNamespace(observation_mode="chi", force_params_dict={"amp": None})
-    with pytest.raises(UsageError, match="at least one"):
-        recording_set(chi, _args(f0_si=1e-12))
-    with pytest.raises(UsageError, match="frequency") as exc:
-        recording_set(chi, _args(forced=["a.npy"], f0_si=1e-12))
-    msg = str(exc.value)
-    assert "must state the frequency (Hz) it was driven at" in msg, msg
-    assert not re.search(r"\([A-Z]\d+\)", msg), \
-        f"the refusal carries an internal label in place of its reason: {msg}"
-    with pytest.raises(UsageError, match="--f0-si"):
-        recording_set(chi, _args(forced=["a.npy@10"]))
-    rec = recording_set(chi, _args(forced=["a.npy@10", "b.npy@20"], f0_si=1e-12))
-    assert rec.forced == (("a.npy", 10.0), ("b.npy", 20.0))
-    assert rec.F0_si == 1e-12 and rec.T_obs_s == 2.0 and rec.forcing_params_si is None
-
-    spont = SimpleNamespace(observation_mode="spontaneous", force_params_dict={})
-    assert recording_set(spont, _args()).forced == ()
-    with pytest.raises(UsageError, match="no Forcing section"):
-        recording_set(spont, _args(forced=["a.npy"]))
-
-    forced = SimpleNamespace(observation_mode="forced", force_params_dict={"amp": None, "freq": None})
-    with pytest.raises(UsageError, match="exactly one"):
-        recording_set(forced, _args(drive=["amp=1e-12", "freq=30"]))
-    with pytest.raises(UsageError, match="exactly the drive"):
-        recording_set(forced, _args(forced=["a.npy"], drive=["amp=1e-12"]))
-    with pytest.raises(UsageError, match="NAME=VALUE"):
-        recording_set(forced, _args(forced=["a.npy"], drive=["amp"]))
-    rec = recording_set(forced, _args(forced=["a.npy"], drive=["amp=1e-12", "freq=30"]))
-    assert rec.forced == (("a.npy", None),) and rec.forcing_params_si == {"amp": 1e-12, "freq": 30.0}
-
-
-def test_infer_usage_errors_exit_2(tool_run, capsys):
-    bounds, cell, root = tool_run
-    base = ["infer", *_cfg(bounds), "--posterior", "tpost", "--t-obs", "1.0"]
-    assert main([*base, "--cell", cell, "--spont", "x.npy"]) == 2     # mutually exclusive
-    assert main([*base]) == 2                                        # and one of them is required
-
-    # The recording rules come before the load, PROVED rather than assumed: --posterior names a ref
-    # that does not exist, so the only way this can return 2 (recording_set's UsageError) rather than
-    # 1 (load_posterior_and_prior's StoreError) is if the recording rules are checked BEFORE the load.
-    # Moving recording_set after the load would silently turn this into a 1.
-    bad_ref = ["infer", *_cfg(bounds), "--posterior", "nosuch", "--t-obs", "1.0"]
-    capsys.readouterr()
-    assert main([*bad_ref, "--spont", "x.npy", "--forced", "y.npy"]) == 2
-    err = capsys.readouterr().err
-    assert "usage:" in err and "no Forcing section" in err
-
-    # --cell with any of the experimental-only recording flags: refused before the load too.
-    capsys.readouterr()
-    assert main([*bad_ref, "--cell", cell, "--forced", "y.npy@10", "--f0-si", "1e-12"]) == 2
-    err = capsys.readouterr().err
-    assert "usage:" in err and "--forced" in err and "--f0-si" in err
-
-
-def test_validate_and_simulated_infer(tool_run):
-    """Both load the posterior AND the prior that posterior was trained on -- never a prior the
-    operator names, which build_posterior could only ever refuse."""
-    from core.artifacts import ArtifactStore
-    bounds, cell, root = tool_run
-    store = ArtifactStore(root)
-    assert main(["validate", *_cfg(bounds), "--posterior", "tpost", "--n-cal", "60",
-                 "--name", "tcal"]) == 0
-    assert main(["infer", *_cfg(bounds), "--posterior", "tpost", "--cell", cell,
-                 "--t-obs", "1.0", "--name", "tinf"]) == 0
-    post_id, prior_id = store.get("posterior", "tpost").id, store.get("prior", "tp").id
-    assert store.get("calibration", "tcal").parents == {"posterior": post_id, "prior": prior_id}
-    inf = store.get("inference", "tinf")
-    assert inf.parents["posterior"] == post_id and inf.parents["observation"]
-    assert inf.body["results"]["accepted"] == []
-
-
-def test_validate_takes_a_seed_and_a_failing_verdict_still_exits_zero(tool_run, monkeypatch, capsys):
-    """A failing calibration verdict is a result, not an error: the command prints the verdict, names
-    the seed it ran with, writes the calibration with both in it and exits 0."""
-    from core.artifacts import ArtifactStore
-    from tests._fixtures import stub_calibration_battery
-    bounds, cell, root = tool_run
-    stub_calibration_battery(monkeypatch, ks_pvals=[0.5, 0.5, 0.5, 0.001])   # the test model infers four
-    capsys.readouterr()
-    assert main(["validate", *_cfg(bounds), "--posterior", "tpost", "--seed", "3", "--n-cal", "8",
-                 "--name", "failing_cal"]) == 0
-    out = capsys.readouterr().out
-    assert "[verdict] FAIL" in out and "(calibration seed 3)" in out, out
-    res = ArtifactStore(root).get("calibration", "failing_cal").body["results"]
-    assert res["seed"] == 3 and res["verdict"]["passed"] is False
-
-
-def test_near_miss_is_refused_before_simulation(tool_run, capsys):
-    """A committed cache one setting away is refused before any simulation, on the command line. A
-    second run once silently started a new cache under an identity one field away from the first
-    run's; that is now a refusal with no spend."""
-    from core.artifacts import ArtifactStore
-    bounds, cell, root = tool_run
-    store = ArtifactStore(root)
-    sims = Path(root) / "simulations"
-    sims_before = {p.name for p in sims.iterdir()}
-    posts_before = {s.id for s in store.list("posterior")}
-    capsys.readouterr()
-    assert main(["train", *_cfg(bounds), "--prior", "tp", "--num-runs", "3", "--run-size", "8",
-                 "--hidden-features", "8", "--num-transforms", "1", "--stop-after-epochs", "1",
-                 "--checkpoint-every", "1"]) == 1
-    err = capsys.readouterr().err
-    assert "ONE setting away" in err and "n_runs" in err and "--new-run" in err
-    assert "raised at" not in err, err          # a Refusal: the ladder prints no location for it
-    assert "this run 3" in err and "that cache 2" in err, \
-        "the refusal must name BOTH values, not just the field -- read literally off the message"
-    assert {p.name for p in sims.iterdir()} == sims_before, "a new cache was started anyway"
-    assert {s.id for s in store.list("posterior")} == posts_before
 
 
 def test_an_unsupported_model_is_a_refusal_naming_the_model_flag(tool_env, tmp_path, capsys):
@@ -1886,272 +1741,6 @@ def test_a_bounds_file_names_its_model_from_the_folder_above():
     assert model_from_path(None, str(config.bounds_folder("HOPF") / "cell.txt")) == "HOPF"
     assert model_from_path(None, "C:/elsewhere/shm/x.txt") == "SHM"
     assert model_from_path("hopf", "Models/nadrowski/bounds/master.txt") == "HOPF"
-
-
-def test_train_resume_fit_continues_a_kept_training_and_names_the_flag_of_what_differs(tool_run, monkeypatch,
-                                                                                         capsys):
-    """A training stopped by Ctrl-C while its flow trains is kept, and the interrupt's advice names
-    --resume-fit; resumed with a setting that differs from the kept training's, it is refused naming that
-    setting's flag; resumed with nothing but the kept training, it writes the posterior under the name it
-    was started with, and the kept training is gone. Placed after the near-miss test, which expects no
-    cache but the module's own one setting away from its run. The resume reads back the kept training's
-    six batches: a resume that lost its kept training would fall back on the configured budget of
-    thousands, and fails at once instead of simulating for hours."""
-    from core.artifacts import ArtifactStore
-    from tests._fixtures import guard_batches, stop_after_pass
-    bounds, cell, root = tool_run
-    before = {s.id for s in ArtifactStore(root).list("fit")}
-    argv = ["train", *_cfg(bounds), "--prior", "tp"]
-    capsys.readouterr()
-    with monkeypatch.context() as patch:
-        stop_after_pass(patch, 2, KeyboardInterrupt())
-        assert main([*argv, "--name", "tk", "--num-runs", "6", "--run-size", "8", "--hidden-features", "8",
-                     "--num-transforms", "1", "--stop-after-epochs", "3", "--max-epochs", "8",
-                     "--checkpoint-every", "1", "--new-run"]) == 130
-    said = capsys.readouterr()
-    assert "--resume-fit" in said.err, said.err
-    kept, = [s for s in ArtifactStore(root).list("fit") if s.id not in before]
-    assert f"is kept as fit {kept.id}" in said.out, said.out
-    guard_batches(monkeypatch, 6, exactly=True)                 # the kept training's six batches, read back
-    assert main([*argv, "--resume-fit", kept.id, "--hidden-features", "16"]) == 1
-    err = capsys.readouterr().err
-    refused = [ln for ln in err.splitlines() if ln.startswith("prism train: refused:")]
-    assert len(refused) == 1 and refused[0].endswith("(--hidden-features)"), err
-    assert main([*argv, "--resume-fit", kept.id]) == 0
-    assert "[prism] posterior tk__" in capsys.readouterr().out
-    assert [s for s in ArtifactStore(root).list("fit") if s.id not in before] == []
-
-
-@pytest.fixture(scope="module")
-def tool_round(tool_run, _session_default_store):
-    """One real TSNPE round through the tool: the observation it was drawn around, and ``tround``, a
-    NON-AMORTIZED posterior. Shared by the round's own test and by the refusal test below, because a
-    truncated artifact that the store will actually load has to be made by a real round."""
-    from core.artifacts import ArtifactStore, default_store
-    bounds, cell, root = tool_run
-    store = ArtifactStore(root)
-    assert main(["infer", *_cfg(bounds), "--posterior", "tpost", "--cell", cell,
-                 "--t-obs", "1.0", "--name", "tround_inf"]) == 0
-    obs = store.get("inference", "tround_inf").parents["observation"]
-    # --directions 3: SBITEST's latent is 4 wide (2 ND params + 2 rescale), and tsnpe_round's own
-    # default (truncate.DEFAULT_N_DIRECTIONS = 5) refuses on this tiny model ("5 directions requested
-    # but the latent has 4") -- a real orchestrator guardrail, not a tool bug. 3 leaves one flat
-    # direction, as the guardrail intends.
-    assert main(["tsnpe", *_cfg(bounds), "--posterior", "tpost", "--observation", obs,
-                 "--directions", "3", "--num-runs", "1", "--run-size", "8", "--hidden-features", "8",
-                 "--num-transforms", "1", "--stop-after-epochs", "1", "--checkpoint-every", "1",
-                 "--new-run", "--name", "tround"]) == 0
-    assert default_store() is _session_default_store, \
-        "tool_round's own two real `main` calls left the tool's store as the process default"
-    return bounds, cell, root, obs
-
-
-def test_tsnpe_subcommand_runs_a_round(tool_round):
-    from core.artifacts import ArtifactStore
-    bounds, cell, root, obs = tool_round
-    store = ArtifactStore(root)
-    m = store.get("posterior", "tround")
-    assert m.body["amortized"] is False
-    assert m.body["truncation"]["x_obs_digest"] == store.get("observation", obs).body["x_obs_digest"]
-    assert m.parents["observation"] == obs
-    assert m.parents["parent_posterior"] == store.get("posterior", "tpost").id
-    assert m.parents["prior"] == store.get("prior", "tp").id, "a round records its BASE prior"
-
-
-def test_validate_refuses_a_non_amortized_posterior_without_accept_truncated(tool_round, monkeypatch,
-                                                                             capsys):
-    from core import orchestrator
-    bounds, cell, root, obs = tool_round
-    argv = ["validate", *_cfg(bounds), "--posterior", "tround", "--n-cal", "60"]
-    capsys.readouterr()
-    assert main(argv) == 1
-    err = capsys.readouterr().err
-    # The flag comes from core/tool/fields.py's FLAG table, appended by main's ladder -- the store's
-    # message itself no longer names it (test_artifact_store.py pins that it names no control).
-    lines = [ln for ln in err.splitlines() if ln.startswith("prism validate: refused:")]
-    assert len(lines) == 1, err
-    assert "NOT AMORTIZED" in lines[0] and lines[0].endswith("(--accept-truncated)"), lines[0]
-    assert "raised at" not in lines[0] and "Posterior tab" not in lines[0], lines[0]
-
-    rec = _Rec(_art(root, "calibration"))
-    monkeypatch.setattr(orchestrator, "validate_calibration", rec)
-    assert main([*argv, "--accept-truncated"]) == 0
-    (cfg, posterior, prior), kw = rec.calls[0]
-    assert posterior.posterior.truncation is not None
-    assert posterior.accepted == ["truncated"], "the hatch used is recorded on the wrapper"
-    assert kw["n_cal"] == 60
-
-
-def test_ctrl_c_mid_simulation_keeps_the_committed_batches(tool_run, monkeypatch, capsys):
-    """Ctrl-C is not a refusal and not a bug: what this test actually proves is that the batches the
-    pipeline already committed survive the interrupt, that no half-trained posterior is ever written
-    (posts_before is unchanged after the 130), and that the same command with --resume require
-    continues training from batch 2 rather than restarting."""
-    from core.SBI import pipeline
-    from core.artifacts import ArtifactStore
-    bounds, cell, root = tool_run
-    store = ArtifactStore(root)
-    posts_before = {s.id for s in store.list("posterior")}
-    real, calls = pipeline._rows_with_oom_retry, []
-
-    def _interrupt(fn, lo, hi, **kw):
-        calls.append(1)
-        if len(calls) == 3:
-            raise KeyboardInterrupt
-        return real(fn, lo, hi, **kw)
-
-    monkeypatch.setattr(pipeline, "_rows_with_oom_retry", _interrupt)
-    argv = ["train", *_cfg(bounds), "--prior", "tp", "--num-runs", "4", "--run-size", "8",
-            "--hidden-features", "8", "--num-transforms", "1", "--stop-after-epochs", "1",
-            "--checkpoint-every", "1", "--new-run"]
-    capsys.readouterr()
-    assert main(argv) == 130
-    assert "interrupted" in capsys.readouterr().err
-    assert {s.id for s in store.list("posterior")} == posts_before, "no half-posterior survived"
-    partial = [m for m in (store.get("simulation", s.id) for s in store.list("simulation"))
-               if m.body["complete"] is False]
-    assert len(partial) == 1 and partial[0].body["batches_done"] == 2
-
-    monkeypatch.undo()
-    capsys.readouterr()
-    assert main([*argv, "--resume", "require"]) == 0
-    assert "resuming at batch 2/4" in capsys.readouterr().out
-
-
-def test_the_training_stages_two_refusals_of_a_continuation_end_with_the_resume_flag(tool_run, capsys):
-    """A training told to continue a simulation set it cannot continue is refused before anything is
-    spent: the policy set to 'require' with no set kept at all (checkpointing off), and 'require' where
-    no set of these settings is kept. Either line ends with the flag of the policy, the setting that was
-    moved off its default; the first sentence names the cadence by its keyword. Nothing is written."""
-    from core.artifacts import ArtifactStore
-    bounds, cell, root = tool_run
-    store = ArtifactStore(root)
-    before = ({s.id for s in store.list("simulation")}, {s.id for s in store.list("posterior")})
-    argv = ["train", *_cfg(bounds), "--prior", "tp", "--run-size", "8", "--hidden-features", "8",
-            "--num-transforms", "1", "--stop-after-epochs", "1", "--resume", "require"]
-
-    capsys.readouterr()
-    assert main([*argv, "--num-runs", "2", "--checkpoint-every", "0"]) == 1
-    err = capsys.readouterr().err
-    lines = [ln for ln in err.splitlines() if ln.startswith("prism train: refused:")]
-    assert len(lines) == 1, err
-    assert "resume='require' needs checkpointing on" in lines[0] and "checkpoint_every=0" in lines[0], lines[0]
-    assert lines[0].endswith(" (--resume)"), lines[0]
-
-    assert main([*argv, "--num-runs", "5", "--checkpoint-every", "1"]) == 1
-    err = capsys.readouterr().err
-    assert "prism train: refused: resume='require' but there is no resumable cache at" in err, err
-    assert err.rstrip().endswith(" (--resume)"), err
-    assert "raised at" not in err and "Traceback" not in err, err
-    assert ({s.id for s in store.list("simulation")}, {s.id for s in store.list("posterior")}) == before
-
-
-def test_every_validate_infer_and_tsnpe_flag_reaches_its_stage_as_a_keyword(tool_round, monkeypatch):
-    """A flag's dest IS the stage's keyword name, for the three subcommands the prior and train tests
-    do not cover. Pins the WHOLE keyword mapping each call produces -- ``set(kw) ==`` the exact set, as
-    ``test_every_train_flag_reaches_build_posterior_as_a_keyword`` does -- not a sample of it:
-    ``knobs()`` silently DROPS a dest that no longer matches a flag (a rename like ``--run-size``
-    losing ``dest="run_size_cap"``, or a typo in ``getattr(args, "accept_other_observation", False)``),
-    so checking only a few keys would stay green through that drift; only the exact set catches it.
-
-    Also covers the two recording paths (``--cell`` and ``--spont``) and the accept hatches: what a
-    composition (``simulated_inference``/``experimental_inference``) receives as ``accept=``, and --
-    separately -- what ``load_posterior_and_prior`` itself receives for ``validate``/``tsnpe``, which
-    reach it as the ONLY place they use ``accept`` (their own compositions take no ``accept=`` of their
-    own).
-    """
-    from core.artifacts import Accept
-    from core.SBI.observations import RecordingSet
-    from core import orchestrator
-    from core.tool import stages
-    bounds, cell, root, obs = tool_round
-    v = _Rec(_art(root, "calibration"))
-    i = _Rec((_art(root, "observation"), _art(root, "inference")))
-    e = _Rec((_art(root, "observation"), _art(root, "inference")))
-    t = _Rec(_art(root, "posterior"))
-    monkeypatch.setattr(orchestrator, "validate_calibration", v)
-    monkeypatch.setattr(orchestrator, "simulated_inference", i)
-    monkeypatch.setattr(orchestrator, "experimental_inference", e)
-    monkeypatch.setattr(orchestrator, "tsnpe_round", t)
-
-    # validate: every VALIDATE_KNOBS flag, a distinct value each, and the seed.
-    assert main(["validate", *_cfg(bounds), "--posterior", "tpost", "--n-cal", "7",
-                 "--cal-n-scales", "3", "--posterior-samples", "11", "--seed", "5"]) == 0
-    (_cfg1, _post1, _prior1), kw = v.calls[0]
-    assert set(kw) == {"name", "note", "fig_sink", "store", "n_cal", "cal_n_scales",
-                       "num_posterior_samples", "seed"}
-    assert (kw["n_cal"], kw["cal_n_scales"], kw["num_posterior_samples"]) == (7, 3, 11)
-    assert kw["seed"] == 5
-    # No --seed: the tool draws one and passes it, so the record always names the seed it ran with.
-    assert main(["validate", *_cfg(bounds), "--posterior", "tpost"]) == 0
-    drawn = v.calls[1][1]["seed"]
-    assert type(drawn) is int and 0 <= drawn < 2 ** 31
-
-    # infer --cell: the simulated composition's full keyword set.
-    assert main(["infer", *_cfg(bounds), "--posterior", "tpost", "--cell", cell,
-                 "--t-obs", "2.5", "--n-samples", "13"]) == 0
-    (_c, _p, t_obs), kw = i.calls[0]
-    assert t_obs == 2.5
-    assert set(kw) == {"cell", "prior", "accept", "name", "note", "fig_sink", "store", "n_samples"}
-    assert kw["n_samples"] == 13 and kw["cell"] == cell and kw["accept"] == Accept()
-
-    # infer --spont: the experimental composition's full keyword set, and the RecordingSet SBITEST's
-    # spontaneous mode (no Forcing section, per install_sbitest) actually accepts -- --spont alone, no
-    # --forced/--drive/--f0-si. The path need not exist: nothing before the stub reads it.
-    assert main(["infer", *_cfg(bounds), "--posterior", "tpost", "--spont", "s.npy",
-                 "--t-obs", "3.0", "--n-samples", "17"]) == 0
-    (_c2, _p2, rec), kw = e.calls[0]
-    assert isinstance(rec, RecordingSet) and rec.spont == "s.npy" and rec.T_obs_s == 3.0
-    assert set(kw) == {"accept", "name", "note", "fig_sink", "store", "n_samples"}
-    assert kw["n_samples"] == 17 and kw["accept"] == Accept()
-
-    # infer --cell with both accept flags: the composition sees the Accept they build.
-    i.calls.clear()
-    assert main(["infer", *_cfg(bounds), "--posterior", "tpost", "--cell", cell, "--t-obs", "2.5",
-                 "--accept-truncated", "--accept-other-observation"]) == 0
-    assert i.calls[0][1]["accept"] == Accept(truncated=True, other_observation=True)
-
-    # tsnpe: every TSNPE_KNOBS flag, a distinct value each, plus --new-run.
-    assert main(["tsnpe", *_cfg(bounds), "--posterior", "tpost", "--observation", obs,
-                 "--directions", "2", "--level", "0.99", "--num-runs", "6", "--run-size", "9",
-                 "--hidden-features", "10", "--num-transforms", "3", "--learning-rate", "0.002",
-                 "--stop-after-epochs", "5", "--max-epochs", "3", "--checkpoint-every", "2",
-                 "--resume", "require", "--new-run", "--resume-fit", "kf"]) == 0
-    (_c3, _p3, _pr3, _obs3), kw = t.calls[0]
-    assert set(kw) == {"name", "note", "fig_sink", "store", "new_run", "n_directions", "level",
-                       "num_runs", "run_size_cap", "hidden_features", "num_transforms",
-                       "learning_rate", "stop_after_epochs", "max_num_epochs", "checkpoint_every",
-                       "resume", "resume_fit"}
-    assert (kw["n_directions"], kw["level"]) == (2, 0.99)
-    assert (kw["num_runs"], kw["run_size_cap"]) == (6, 9)
-    assert (kw["hidden_features"], kw["num_transforms"]) == (10, 3)
-    assert (kw["learning_rate"], kw["stop_after_epochs"], kw["max_num_epochs"]) == (0.002, 5, 3)
-    assert kw["checkpoint_every"] == 2 and kw["resume"] == "require" and kw["new_run"] is True
-    assert kw["resume_fit"] == "kf"
-
-    # The accept hatch on validate/tsnpe reaches only load_posterior_and_prior (their own
-    # compositions take no accept= of their own) -- so record what THAT receives, delegating to the
-    # real implementation so the load still succeeds. It is imported into core.tool.stages'
-    # namespace under its own name, so that is what a rename-proof monkeypatch targets.
-    real_load = stages.load_posterior_and_prior
-    load_calls = []
-
-    def _record_load(cfg, ref, accept, store):
-        load_calls.append(accept)
-        return real_load(cfg, ref, accept, store)
-
-    monkeypatch.setattr(stages, "load_posterior_and_prior", _record_load)
-
-    assert main(["validate", *_cfg(bounds), "--posterior", "tpost", "--n-cal", "5",
-                 "--accept-truncated"]) == 0
-    assert load_calls[-1] == Accept(truncated=True)
-
-    assert main(["validate", *_cfg(bounds), "--posterior", "tpost", "--n-cal", "5"]) == 0
-    assert load_calls[-1] == Accept(), "Accept() arrives when the flag is not given"
-
-    assert main(["tsnpe", *_cfg(bounds), "--posterior", "tpost", "--observation", obs,
-                 "--directions", "2", "--accept-truncated"]) == 0
-    assert load_calls[-1] == Accept(truncated=True)
 
 
 def test_the_sbc_subcommand_forwards_every_knob_as_a_keyword(tmp_path, monkeypatch, capsys):
@@ -3799,33 +3388,37 @@ def test_artifacts_rm_offers_no_force_and_deletes_one_artifact(browse_store, cap
         s.get("diagnostic", ids["diagnostic"])
 
 
-def test_artifacts_rm_refuses_an_artifact_something_depends_on(tool_run, capsys):
+def test_artifacts_rm_refuses_an_artifact_something_depends_on(tmp_path, monkeypatch, capsys):
     """The other half of that rule: because no force is offered, an artifact anything depends on
     cannot be deleted AT ALL, and the refusal names every dependent -- in the TOOL's OWN WORDS, never
     the store's raw sentence, which ends "pass force=True to orphan them": a step
     nothing in either front end offers, so it must never reach an operator.
 
-    ``tool_run`` is MODULE-scoped, so every test in this file shares one store, and
-    ``tp`` -- the one prior every SBI test in this module trains against -- accumulates a dependent
-    for every posterior, calibration and cache an EARLIER-running test in this module built against
-    it (``test_validate_and_simulated_infer``'s ``tcal`` among them). A hard-coded "2 artifact(s)"
-    was true only when this test happened to run first, or alone -- so the expected COUNT and the
-    expected IDS are read off ``s.dependents`` itself, which is the one ground truth that holds no
-    matter what the rest of the module has built by the time this runs.
+    The prior ``tp`` has two dependents, one of each kind the store finds: a posterior that names it as
+    its parent, and a simulation set generated against its mixture that names no parent at all. The count
+    and the ids are read off ``s.dependents`` itself, the one ground truth of what depends on it.
 
     Reading the count and the ids off ``s.dependents`` must not drop the assertion on the REASON
     clause: with only the ids checked, deleting ``-- {why}`` from the f-string would leave the suite
     green and the operator without the one sentence that says WHY a training cache blocks a prior's
     delete. So it is pinned here order-independently: every dependent's id is followed by
-    a reason clause, and the reasons are the two the front ends agree on, COUNTED rather than
-    sequenced (which dependent gets which is ``dependents()``'s business, not this test's)."""
-    from core.artifacts import ArtifactStore
+    a reason clause, and each of the two reasons the front ends agree on is given once."""
+    from core.artifacts import ArtifactStore, write_simulation_manifest
+    from core.SBI.training_checkpoint import identity_digest
     from core.tool import browse
-    bounds, cell, root = tool_run
+    root = tmp_path / "A"
+    monkeypatch.setenv("PRISM_ARTIFACTS", str(root))
     s = ArtifactStore(root)
-    before = s.get("prior", "tp").id
+    before = _prior_record(s, "tp", gmm="e" * 16)
+    with s.create("posterior", None, name="tpost") as w:
+        w.body = {"mode": "chi", "conditioning": {"width": 61, "forcing_dim": 12}, "transform": {},
+                  "amortized": True, "truncation": None, "training": {}}
+        w.parents["prior"] = before
+    identity = {"format": "training-rows/2", "prior_fingerprint": "e" * 16, "n_runs": 4, "truncation": None}
+    write_simulation_manifest(s.kind_dir("simulation") / identity_digest(identity), identity, batches_done=1,
+                              complete=False)
     deps = s.dependents("prior", before)
-    assert deps, "tool_run's tp is trained against and always has at least one dependent"
+    assert sorted(kind for kind, _id, _name in deps) == ["posterior", "simulation"], deps
 
     capsys.readouterr()
     assert main(["artifacts", "rm", "prior", "tp"]) == 1
@@ -3835,12 +3428,13 @@ def test_artifacts_rm_refuses_an_artifact_something_depends_on(tool_run, capsys)
     line = lines[0]
     assert "refusing to delete prior tp" in line, line
     assert f"{len(deps)} artifact(s) depend on it" in line, line
+    listed = line.split("depend on it:", 1)[1]     # the prior's own id may be a dependent's too, made the same second
     for dep_kind, dep_id, _dep_name in deps:
-        assert f"[{dep_id}]" in line, (dep_kind, dep_id, line)
-        after = line.split(f"[{dep_id}]", 1)[1].lstrip()
+        assert f"[{dep_id}]" in listed, (dep_kind, dep_id, line)
+        after = listed.split(f"{dep_kind} ", 1)[1].split(f"[{dep_id}]", 1)[1].lstrip()
         assert after.startswith("-- "), (dep_id, after[:120])
     reasons = (browse._FINGERPRINT_DEPENDENT, "it names this prior as a parent")
-    assert sum(line.count(r) for r in reasons) == len(deps), (reasons, line)
+    assert [line.count(r) for r in reasons] == [1, 1], (reasons, line)
     assert line.count(" -- ") == len(deps), line
     assert "Delete those first." in line, line
     assert "force" not in line.lower(), line
@@ -4478,7 +4072,7 @@ def test_the_probes_family_keeps_its_modes_apart_and_its_help_imports_no_torch(t
     mask_bounds = mask._option_string_actions["--bounds"].help
     assert "the prior" in mask_bounds and "posterior" not in mask_bounds, mask_bounds
     assert (band._option_string_actions["--bounds"].help == config_args.BOUNDS_HELP
-            == build_parser().subcommands["train"]._option_string_actions["--bounds"].help)
+            == build_parser().subcommands["sbc"]._option_string_actions["--bounds"].help)
     # drive loads no posterior: its bounds file must declare the Forcing section it suggests values for
     drive_bounds = drive._option_string_actions["--bounds"].help
     assert "Forcing section" in drive_bounds and "posterior" not in drive_bounds, drive_bounds
