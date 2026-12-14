@@ -5,11 +5,11 @@ Checked against commit ff7f5cb7.
 ## Nondimensionalisation
 
 Every model's drift and noise are written in non-dimensional form. The parameters in a bounds
-file's non-dimensional section (`k`, `lam`, `f_max`, `tau` and the rest for Nadrowski) carry no
+file's non-dimensional section (`k`, `lam`, `f_max`, `tau` and the rest for the typed 3D model) carry no
 units, and neither does the simulated trajectory. Physics enters only through the rescale
 parameters of the dimensional section:
 
-- `x_scale` turns the model's displacement into the cell's length unit (nanometres for Nadrowski);
+- `x_scale` turns the model's displacement into the cell's length unit (nanometres for the typed 3D model);
 - `t_scale` turns the model's time into the cell's time unit (milliseconds);
 - `f_scale` turns a force in the cell's unit into the model's.
 

@@ -728,8 +728,9 @@ The rules themselves are in
   (`core.Models.cuda_model`) add each variable's channel after its drift, as they always did. Pinned
   by `tests/test_user_models.py::test_a_model_without_entry_points_keeps_one_drive_channel_per_variable`.
 - **The typed 3D hair-bundle model's files are written by hand.** Its parameters stand in another
-  order than the built-in Nadrowski model's, which it replaced, so a slip would bind a value to the
-  wrong name with no error. No guard in the code: `tests/test_typed_hair_bundle.py` checks its
+  order than the built-in Nadrowski model's, which it replaced, and its files are read by name, so a
+  value written under the wrong name is the slip left, with no error. No guard in the code:
+  `tests/test_typed_hair_bundle.py` checks its
   parameters' names against its master box, and the simulation kernel's suites check its arithmetic
   against the plain stepping.
 

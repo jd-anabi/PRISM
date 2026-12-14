@@ -100,7 +100,6 @@ when it holds nothing but a docstring.
   `bounds`, when it is handed a component. The window does not reach it yet; the command line's
   [sets](command-line.md#sets) family does, through the recordings path (`core.SBI.recordings`) and
   the set modules, and so do the suites.
-- `progress.py`: `SOLVER`, the step counter today's solver publishes; no page reads it.
 
 ### `core/SBI`
 
@@ -316,8 +315,6 @@ when it holds nothing but a docstring.
   processor's cores (`build`, `simulate`), in a folder of the process's own under the system's
   temporary folder; `available` asks whether the compiler runs, and every failure to build or load a
   copy is a `CompileError`.
-- `Models/bp_model.py`: the BP model in full; it has no TorchScript step, so BP runs the plain Python
-  loop on every device.
 - `Models/user_model.py`: a user model: its texts compiled with sympy (`parse_user_model`) into a
   `CompiledUserModel`: the variables' drifts and noise strengths, the named intermediates they read,
   the entry points (`EntryPoint`, each with its unit, its scale and its derived scale, whose

@@ -17,7 +17,7 @@ lower case, which holds every input of that model
 ([Inputs and records](getting-started.md#inputs-and-records)). The bounds, cell and units files share
 one layout: a line that starts with `#` opens a section, and each line under it holds one entry,
 except in the units file, whose one line lists its tokens separated by spaces. The examples are the
-Nadrowski master files.
+typed 3D hair-bundle model's master files (`Resources/Models/hairbundlegatingspring3d/`).
 
 **Bounds files**, `Resources/Models/<model>/bounds/<name>.txt`, say which parameters are inferred, in
 what order, and over what box. This is `master.txt`:
@@ -25,15 +25,15 @@ what order, and over what box. This is `master.txt`:
 ```text
 # Non-dimensional Parameters
 k in (0.01, 5)
-lam in (0.1, 50)
+n in (10, 300)
+beta in (0.5, 100)
 f_max in (0.05, 30)
+s in (0, 3)
+lam in (0.1, 50)
+temp in (0.05, 10)
 tau in (0.0001, 2)
 tau_c in (0.005, 5)
-s in (0, 3)
 delta_E in (0, 30)
-beta in (0.5, 100)
-n in (10, 300)
-temp in (0.05, 10)
 
 # Dimensional Parameters
 x_scale in (10, 100)
@@ -49,9 +49,8 @@ offset in (-50, 50)
 
 - The three section headers are `# Non-dimensional Parameters`, `# Dimensional Parameters` and
   `# Forcing Parameters`, and every entry is a line `name in (lo, hi)`.
-- The first two sections are the inferred parameters. The non-dimensional section binds by
-  position: the simulator hands its values to the model's parameters in the file's order, so the
-  same numbers in another order are another model. The Dimensional section is read by name. The
+- The first two sections are the inferred parameters, each read by its name: the kernel is handed
+  the non-dimensional ones in the model's own order, whatever the file's. The
   order of both is recorded with a posterior, which loads only under a bounds file in the same
   order. Every command of the inference chain prints the order it read on its `[cfg]` lines
   ([Conventions](command-line.md#conventions)).
@@ -87,15 +86,15 @@ c_init = 0.5
 
 # Non-dimensional Parameters
 k = 0.8
-lam = 3.57
+n = 50
+beta = 14.1
 f_max = 1.32
+s = 0.95
+lam = 3.57
+temp = 1.5
 tau = 0.027
 tau_c = 0.268
-s = 0.95
 delta_E = 10
-beta = 14.1
-n = 50
-temp = 1.5
 
 # Dimensional Parameters
 x_scale = 62.14
@@ -119,7 +118,7 @@ offset = 0
 - A cell meant for the tier-1 box gives `T` instead of `f_scale`, as `master_spont_tier1.txt` does.
 
 **Units files**, `Resources/Models/<model>/units.txt`, hold a `# Units` header and the unit tokens.
-This is the Nadrowski one:
+This is the typed 3D model's:
 
 ```text
 # Units
@@ -127,7 +126,7 @@ nm ms pN kHz
 ```
 
 - The tokens declare what the numbers in the model's bounds and cell files, and in your recordings,
-  are written in. Nothing is converted. For Nadrowski, `x_scale = 62.14` is 62.14 nm per model unit
+  are written in. Nothing is converted. For the typed 3D model, `x_scale = 62.14` is 62.14 nm per model unit
   of length, `t_scale = 3.73` is 3.73 ms per model unit of time, and a cell's `freq = 0.03164` is
   0.03164 cycles per millisecond, 31.64 Hz.
 - Tokens are matched to quantities by their dimension, not their order. A time token is required.
@@ -353,13 +352,13 @@ python -m core infer --chi --bounds Resources/Models/nadrowski/bounds/master.txt
   and a mismatch is refused. In chi mode each driven recording may have its own length, and is
   locked in over its whole length up to the lock-in ceiling.
 - **Displacement unit.** The trace is read in the length unit the units file declares, nanometres
-  for Nadrowski: a simulated trace is the model's observable times `x_scale`, in that unit, and a
+  for the typed 3D model: a simulated trace is the model's observable times `x_scale`, in that unit, and a
   recording is compared with it as it stands.
 - **Drive frequencies are given in hertz**, both a chi probe's (`--forced PATH@HZ`, or the frequency
   box of a driven recording's row) and a forced-mode drive's (`--drive freq=`). PRISM converts them into the
   cell's own frequency unit, the reciprocal of its time unit
   (`core.sim_config.SimConfig.freq_si_to_cell`): 31.64 Hz is 0.03164 cycles per millisecond in a
-  Nadrowski cell.
+  cell of the typed 3D model.
 - **Give the frequency you actually drove at**, not the one you aimed for. The lock-in locks where
   it is told, and at a wrong frequency its answer decays like a sinc function of the error: an error
   of a fraction of 1/T_obs spoils the estimate while every number still looks plausible, and nothing
