@@ -40,9 +40,10 @@ def read_offers(store, folder) -> tuple:
     """What a reopened window can offer, read now: the kept trainings on sets of recordings of ``store`` (none read when
     the store lists no kept training of that design), the kept narrowing rounds among them, the averages begun and not
     finished, the run history in ``folder``, each kept training's prior as a sentence names it, and a kept narrowing
-    round's observation and parent posterior the same way, each record read once; a kept training whose records its Resume loads are no longer in
-    Records (``records_gone``, from those same readings) offers no Resume and says why. The one reading of these; its
-    caller never asks while a run is live. What cannot be read offers nothing, and nothing raises."""
+    round's observation and parent posterior the same way, each record read once; a kept training whose records its
+    Resume loads are no longer in Records (``records_gone``, from those same readings) offers no Resume and says why.
+    The one reading of these; its caller never asks while a run is live. What cannot be read offers nothing, and
+    nothing raises."""
     from types import SimpleNamespace
     from ... import record_words
     try:

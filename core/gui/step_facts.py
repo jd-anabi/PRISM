@@ -450,8 +450,8 @@ def prior_facts(*, view: str, needs: bool = False, bounds_error: str = "", bound
     and under the list of saved priors. A build: ``rounds``, ``batch`` and ``stable`` give what
     it costs, ``steps`` the steps each candidate is integrated over when they are known, any of the three None leaves
     the cost out; ``took``, the run history's last build, how long it takes. Then ``attention``, what the configuration
-    in use asks a person to know; ``others_pending``, the sentences of the steps before it whose changes are not applied, which do not
-    block; the name's and the fields' facts; and what the plan in use says."""
+    in use asks a person to know; ``others_pending``, the sentences of the steps before it whose changes are not
+    applied, which do not block; the name's and the fields' facts; and what the plan in use says."""
     facts = [Fact("lock", NEEDS_A_MODEL, NEEDS_A_MODEL_BLOCKS)] if needs else []
     if todays:
         facts.append(Fact("lock", TODAYS_MODEL_TEXT.format(todays), TODAYS_MODEL_BLOCKS))
@@ -791,8 +791,8 @@ def set_posterior_in_use(label: str, kind: str, experiment: str, prior: str) -> 
 
 
 def set_training_facts(*, todays: str = "", needs_prior: bool = False, needs_experiment: bool = False,
-                       experiment_error: str = "", prior: str = "", experiment: str = "", total: str = "", memory: str = "",
-                       uncommitted: Sequence[str] = (), others_pending: Sequence[str] = (),
+                       experiment_error: str = "", prior: str = "", experiment: str = "", total: str = "",
+                       memory: str = "", uncommitted: Sequence[str] = (), others_pending: Sequence[str] = (),
                        name_facts: Sequence[Fact] = (), field_facts: Sequence[Fact] = (),
                        plan_lines: Sequence[Fact] = ()) -> tuple[Fact, ...]:
     """The facts of the third step's averaged training, those that block first. ``todays``: the model step 1 holds, as
