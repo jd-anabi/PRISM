@@ -660,8 +660,6 @@ when it holds nothing but a docstring.
 - `widgets/marker.py`: the state marker, as a widget and as an icon.
 - `widgets/message_row.py`: a message row: a marker and one sentence in the book face.
 - `widgets/rule_table.py`: a table with three ruled lines, and none between its rows or columns.
-- `widgets/list_detail.py`: a list and the detail of one of its items: the list alone, the detail
-  beside it while the page is wide enough for both, or in its place with a link back to the list.
 - `widgets/result_region.py`: what a page says after its run: a verdict, sentences, a ruled table,
   captioned pictures, lines to copy and up to two next-step buttons that carry what the step they
   open is to take. Hidden while it holds nothing.

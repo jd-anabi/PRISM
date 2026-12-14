@@ -833,15 +833,14 @@ and the session guards).
   - `tests/test_docs.py`: every relative link in this guide and the root `README.md` resolves, every
     page opens with its commit stamp, and the command-line page names every subcommand and flag, with
     each default as its `--help` states it.
-- **The two child canaries**, each a test that runs one walk of the window alone in a process of its
-  own and requires that process to end as a test run ends:
-  `tests/test_pages.py::test_the_walk_of_the_whole_list_run_alone_ends_its_process_cleanly` and
+- **The child canary**, a test that runs one walk of the window alone in a process of its own and
+  requires that process to end as a test run ends:
   `tests/test_checks.py::test_the_checks_walk_run_alone_ends_its_process_cleanly`. A check's page
   made with no parent, standing while the program's style sheet was changed and let go after its window,
   once corrupted the process's memory as it ended (the exit code `0xC0000374`). The child sees the
   graphics card as the run that starts it does, and the fault showed only with the card visible: with
-  the card hidden (`CUDA_VISIBLE_DEVICES=-1`) these two pass whether or not the fault is there, so they
-  watch for it only in a run with the card visible, as the recorded fast gate is. Each is a canary of
+  the card hidden (`CUDA_VISIBLE_DEVICES=-1`) it passes whether or not the fault is there, so it
+  watches for it only in a run with the card visible, as the recorded fast gate is. It is a canary of
   that crash and no more: it does not make the crash happen, and the rule that every page a step shows
   in its own place, a design's result page among them, is made inside the step's page is held by the
   test of how the pages are made.

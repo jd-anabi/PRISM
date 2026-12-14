@@ -29,7 +29,6 @@ come back, and back to the main button once its failure has been told.
 """
 from datetime import datetime
 
-import shiboken6
 from PySide6.QtCore import QEvent, QSize, Qt, QTimer
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QPushButton, QStackedWidget, QVBoxLayout, QWidget
 
@@ -64,7 +63,7 @@ _LINE_KINDS = {"info": "info", "warning": "warn", "error": "warn"}
 
 class _Body(QWidget):
     """The scrolling body of a page: it hands the width the scroller tells it to every part it holds that is told a
-    width, the form and a list beside its detail among them. The parts are its own child widgets, read as widgets: a
+    width, the form among them. The parts are its own child widgets, read as widgets: a
     layout's items are never read here, for the wrapper of an item stays registered after its layout has let the item
     go, and the toolkit can later hand that address to the style for a widget."""
 
@@ -157,9 +156,6 @@ class StepPage(RunHost, QWidget):
         self.form = self.controls = Form()
         self.form.edited.connect(self._edited)
         self.form.joined.connect(self._a_stop_joined)
-        self._forms = [self.form]            # every form the page has handed the foot, all of which a run locks
-        self._own_form = self.form           # the page's own, in its body; one handed stands in what it lists
-        self._locked = False                 # a run is live and the page's forms are locked
         body = _Body()
         body.form = self.form
         self._body = QVBoxLayout(body)
@@ -288,15 +284,11 @@ class StepPage(RunHost, QWidget):
         they come to the window, and a page adds its rows after this page is built, so the order is set here, once
         they stand, as a page first comes into sight, and again as a row joins the form, a figure joins the stack or a
         stop joins the result, its table's block among them. A part that is a stop only at times has its place all the
-        same. A control that makes its own fields again after that, as a grid does, calls this when it has. A form the
-        page handed the foot (``use_form``) stands inside what the page lists, a detail's: its stops come right after
-        the stops the page lists before it."""
+        same. A control that makes its own fields again after that, as a grid does, calls this when it has."""
         region, after = self.region_stops(), self.region_after_the_form()
-        own = self.form is self._own_form
-        listed = region if own else [*region, *self.form.stops()]
-        stops = [*self.head.findChildren(QPushButton), *self.run_view.stops(), *([] if after else listed),
+        stops = [*self.head.findChildren(QPushButton), *self.run_view.stops(), *([] if after else region),
                  *self.result.stops(), self.run_view.how_link, *self.figure_stack.stops(), self.next_button,
-                 *(self.form.stops() if own else []), *(listed if after else []), self.scroller,
+                 *self.form.stops(), *(region if after else []), self.scroller,
                  self.foot.facts.scroller, *self.foot.stops()]
         policies = [(stop, stop.focusPolicy()) for stop in stops]
         for stop, policy in policies:
@@ -356,24 +348,6 @@ class StepPage(RunHost, QWidget):
         something. What it carries that the step holds is loaded by the step's own load, after the step's one question
         when something held would be let go; what it carries that picks a row of the form is chosen in that row. Neither
         leaves a choice "Changed, not applied"."""
-
-    def use_form(self, form: Form) -> None:
-        """Hand the foot and the keys ``form``, the one in sight on a page that holds several: what a run locks, what
-        the main button reads and where the keyboard goes, with its edits and its rows heard, once. A run locks every
-        form a page has handed, whichever is in sight; one handed while a run is live is locked as it is handed."""
-        if form is self.form:
-            return
-        for said, heard in ((self.form.edited, self._edited), (self.form.joined, self._a_stop_joined)):
-            said.disconnect(heard)
-        self.form = self.controls = form
-        form.edited.connect(self._edited)
-        form.joined.connect(self._a_stop_joined)
-        if form not in self._forms:
-            self._forms.append(form)
-        form.setEnabled(not self._locked)
-        if self._keys_ordered:
-            self.order_the_keys()
-        self.redraw()
 
     def save_settings(self, qs) -> None:
         """Nothing: what a step remembers is written as it comes into use."""
@@ -676,12 +650,7 @@ class StepPage(RunHost, QWidget):
             self.run_view.how_link.setVisible(False)
 
     def set_controls_enabled(self, enabled: bool) -> None:
-        """A run locks the form and the foot's two buttons, and every form the page has handed the foot; the facts stay
-        readable."""
-        self._locked = not enabled
-        self._forms = [form for form in self._forms if shiboken6.isValid(form)]
-        for form in self._forms:
-            form.setEnabled(enabled)
+        """A run locks the form and the foot's two buttons; the facts stay readable."""
         self.controls.setEnabled(enabled)
         self.foot.set_live(not enabled)
         if enabled:

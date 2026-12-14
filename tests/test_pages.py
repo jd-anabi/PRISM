@@ -1136,11 +1136,6 @@ def _twelve_rows_one_in_error(page) -> None:
     page.table.set_reading(rows[7], "err", TWO_LINES)
 
 
-def _a_detail_open(page) -> None:
-    """The stand-in list with its detail open, beside or in its place as the width says."""
-    page.open_detail()
-
-
 def _on_recordings(page, *, posterior: bool = True) -> None:
     """Inference on your own recordings: a draft of the typed model and its configuration in use, with a posterior on
     sets of recordings trained for its development experiment unless ``posterior`` is False; the observation named."""
@@ -1212,12 +1207,11 @@ def _every_round_fact(page) -> None:
 
 
 #: The pages the foot is held over at the smallest window, by a name: the stand-in, a table of rows on a page of the later
-#: steps, a list with a detail open, the Checks page with every row of its form in error, Inference with twelve
-#: recordings, one in error, and the Narrowing round with every fact it says; each with the class's maker (or the
-#: class), the step it stands on, and what is done to it.
+#: steps, the Checks page with every row of its form in error, Inference with twelve recordings, one in error, and the
+#: Narrowing round with every fact it says; each with the class's maker (or the class), the step it stands on, and what
+#: is done to it.
 FOOT_PAGES = {"the stand-in": (None, "training", None),
               "a table of rows": ("stand_in_table_page", "infer", _twelve_rows_one_in_error),
-              "a list with a detail open": ("stand_in_list_page", "checks", _a_detail_open),
               "the Checks page, every row in error": (ValidatePanel, "checks", the_most_rows_in_error),
               "Inference, twelve recordings, one in error": (InferPanel, "infer", _twelve_recordings_one_in_error),
               "the Narrowing round, every fact it says": (TSNPEPanel, "narrowing", _every_round_fact)}
@@ -1234,9 +1228,9 @@ def test_the_foot_stays_over_nothing_at_the_smallest_window(held, factor, count,
     keeps at least the room of a scrolling part, and is no wider than what shows it, which has no bar to reach the rest.
     Read in the window's own coordinates, and asked of the toolkit at each edge, for a part drawn over another or cut by a
     parent reads right by its edges alone. The facts open in the same region, and their growing moves nothing out of the
-    window. On the stand-in page, on a page with a table of twelve rows, one with a reading in error, on a list with
-    a detail open, on the Checks page with its fold open and every row of its form in error, on Inference with twelve
-    driven recordings, and on the Narrowing round saying every fact it says."""
+    window. On the stand-in page, on a page with a table of twelve rows, one with a reading in error, on the Checks page
+    with its fold open and every row of its form in error, on Inference with twelve driven recordings, and on the
+    Narrowing round saying every fact it says."""
     from tests import _fixtures
     maker, step, shaped = FOOT_PAGES[held]
     with text_size(factor), _the_look(False):
@@ -2753,229 +2747,6 @@ def test_a_parameters_unit_is_its_kinds_in_the_configuration():
         "x_scale": "", "x_offset": "", "odd": ""}
 
 
-def _a_list_page(tmp_path, **kwargs):
-    from tests._fixtures import stand_in_list_page
-    return _a_stand_in(tmp_path, stand_in_list_page(), "checks", **kwargs)
-
-
-@pytest.mark.parametrize("factor", [1.0, 1.5])
-def test_a_list_stands_beside_its_detail_from_a_width_and_in_its_place_below_it(factor, tmp_path):
-    """No detail: the whole list. A detail: beside the list, the list told narrow, from the width the caller names,
-    scaled, the width being the one the page's body hands; below it, in the list's place under "All checks", which brings
-    the whole list back and hands the page's own form back. A window 1400 by 600, low, stands the two side by side, and
-    one 900 by 800, not low, stands the detail in the list's place: the switch reads the width, never the low window. At
-    each width the page's body is no wider than what shows it."""
-    with text_size(factor), _the_look(False):
-        window, page = _a_list_page(tmp_path)
-        split = page.list_detail
-        beside = split.beside_width
-        assert beside == design.scaled(890)
-        assert (split.detail, page.listing.narrowed, split.back.isHidden(), page.listing.isVisibleTo(window)) == (
-            None, False, True, True)
-        page.open_detail()
-        _settle()
-        assert split._width is not None, "the page's body handed the list no width"
-        apart = window.width() - split._width        # what the window holds beside the width its body hands
-        for width, wanted in ((beside - 1, False), (beside, True), (beside + 200, True)):
-            window.resize(width + apart, window.height())
-            _settle()
-            assert split._width == width, ("the body handed another width", factor, width, split._width)
-            assert (split.beside(), page.listing.isHidden(), split.back.isHidden()) == (wanted, not wanted, wanted), (
-                factor, width)
-            assert page.listing.narrowed and not page.detail.isHidden()
-            assert page.listing.width() == page.listing.sizeHint().width() or not wanted, (
-                "beside a detail the list does not stand at the width it asks for", factor, width)
-        page.detail.setMinimumWidth(beside)                # a detail too wide to stand beside the list at this width
-        split.fit(split._width)
-        assert split._width >= beside and not split.beside(), "a detail stood beside the list in less room than both need"
-        page.detail.setMinimumWidth(0)
-        split.fit(split._width)
-        assert split.beside()
-        for size, small, wanted in (((1400, 600), True, True), ((900, 800), False, False)):
-            shown_off_screen(window, design.scaled(size[0]), design.scaled(size[1]))
-            _settle()
-            assert window.shell._small == small, size
-            assert split.beside() == wanted, (factor, size, split._width)
-            assert page.scroller.widget().width() <= page.scroller.viewport().width(), (factor, size)
-        assert not split.back.isHidden() and split.back.text() == "All checks" and page.form is page.detail.form
-        pressed = []
-        split.back_pressed.connect(lambda: pressed.append(1))
-        split.back.click()
-        _settle()
-        assert (pressed, split.detail, page.listing.narrowed, page.listing.isHidden(), split.back.isHidden()) == (
-            [1], None, False, False, True)
-        assert page.form is page.own_form and not page.own_form.isHidden() and page.detail.isHidden()
-        window.hide()
-    from PySide6.QtWidgets import QLabel as _Label
-    from core.gui.widgets.list_detail import ListAndDetail
-
-    class _Listing(QWidget):
-        narrowed = None
-
-        def set_narrow(self, on):
-            self.narrowed = on
-
-    bare = build_part(ListAndDetail, listing=_Listing(), beside_width=10_000)
-    bare.show_detail(_Label("a detail"))
-    bare.fit(500)
-    bare.back.click()
-    assert (bare.detail, bare.listing.narrowed, bare.back.isHidden()) == (None, False, True), (
-        "the way back left the detail, whoever hears it")
-
-
-@pytest.mark.parametrize("factor", [1.0, 1.5])
-def test_the_detail_stands_beside_only_in_the_room_both_need_and_one_width_gives_one_arrangement(factor, tmp_path):
-    """Beside, the list stands at the width it asks for, a detail with a wide preferred width taking only the rest; the
-    detail stands beside only where the width holds the list, the gap and the detail's least width as it would stand
-    there, one pixel less standing it in the list's place; its form, told the room beside, stands in one column where
-    that room is narrower than two need; and the same width gives the same arrangement whether the window grew to it
-    from where the detail stood in the list's place in two columns or shrank to it from where it stood beside, at the
-    caller's width and at one where the detail in the list's place is told enough for two columns."""
-    with text_size(factor), _the_look(False):
-        window, page = _a_list_page(tmp_path, size=(1600, 900))
-        split, detail = page.list_detail, page.detail
-        page.open_detail()
-        _settle()
-        apart = window.width() - split._width
-        gap = design.scaled(design.SIZE["col_gap"])
-
-        def at(width):
-            window.resize(width + apart, window.height())
-            _settle()
-            assert split._width == width, ("the body handed another width", factor, width, split._width)
-            return split.beside()
-
-        wide = QLabel("a sentence of a check's page that asks for more room than it has " * 4)
-        wide.setMinimumWidth(design.scaled(40))        # it asks for a line of its own, and needs little
-        detail.layout().insertWidget(1, wide)
-        _settle()
-        asked = page.listing.sizeHint().width()
-        room = split._width - asked - gap
-        assert detail.sizeHint().width() > room, "the detail asks for no more than the room beside"
-        assert at(split._width) and page.listing.width() == asked, ("beside, the list is not at the width it asks",
-                                                                      page.listing.width(), asked)
-        assert room < design.two_columns_from() and detail.form.columns.stacked(), (
-            "the detail's form, beside, was laid out for more room than it has", room)
-        assert page.scroller.widget().width() <= page.scroller.viewport().width()
-        least = split.beside_width - asked - gap + design.scaled(20)
-        detail.setMinimumWidth(least)
-        need = asked + gap + least
-        assert (at(need - 1), at(need)) == (False, True), ("the room both need, and one pixel less", factor, need)
-        detail.setMinimumWidth(0)
-        for beside_width in (split.beside_width, design.two_columns_from() + design.scaled(100)):
-            split.beside_width = beside_width
-            widths = list(range(beside_width - 6, beside_width + 7, 3))
-            at(beside_width - design.scaled(60))
-            grown = [at(width) for width in widths]
-            at(beside_width + design.scaled(300))
-            shrunk = [at(width) for width in reversed(widths)][::-1]
-            assert grown == shrunk == [width >= beside_width for width in widths], (factor, beside_width, grown, shrunk)
-        window.hide()
-
-
-@pytest.mark.parametrize("by", ["a click", "Enter on its ring"])
-def test_all_checks_hands_the_keyboard_back_to_the_list(by, tmp_path, monkeypatch):
-    """"All checks", pressed with the keyboard on it, by a click or by Enter on its ring, hands the keyboard back to the
-    list, on the row of the check just left, never to the page's foot; pressed with the keyboard elsewhere it leaves the
-    keyboard where it was."""
-    from PySide6.QtTest import QTest
-    from tests._fixtures import stand_in_list_page, whole_program
-    from tests._look_helpers import _arrive
-    monkeypatch.setenv("PRISM_ARTIFACTS", str(tmp_path / "Artifacts"))
-    with whole_program() as (_app, window):
-        controller_on(tmp_path, Clock(at(8, 12, 4)))
-        page = build_step_page(stand_in_list_page(), window=window, step="checks")
-        shown_off_screen(window, 900, 600)
-        window.go_to("inference", "checks")
-        _settle()
-        split = page.list_detail
-        with in_front(window):
-            for keyboard_on_it in (True, False):
-                page.open_detail()
-                _settle()
-                assert not split.beside() and not split.back.isHidden()
-                held = split.back if keyboard_on_it else page.detail.form.rows["n_cal"].widget
-                held.setFocus(Qt.TabFocusReason)
-                _arrive(held, Qt.TabFocusReason)
-                _settle()
-                if by == "a click":
-                    split.back.click()
-                else:
-                    split.back.setFocus(Qt.TabFocusReason)
-                    _arrive(split.back, Qt.TabFocusReason)
-                    QTest.keyClick(split.back, Qt.Key_Return)
-                _settle()
-                view = page.listing.whole.view
-                assert split.detail is None, "the link did not bring the whole list back"
-                if keyboard_on_it or by != "a click":
-                    assert QApplication.focusWidget() is view, ("the keyboard did not come back to the list",
-                                                                QApplication.focusWidget())
-                    assert view.currentIndex().row() == page.listing.row_of[page.detail.key]
-                else:
-                    assert QApplication.focusWidget() is not view
-        window.hide()
-
-
-def test_the_tab_key_takes_a_handed_form_where_it_stands_after_a_run(tmp_path):
-    """After a run of the page's own with a figure, "How the run went" and the figure stand in the body under the list
-    and its detail: the Tab key goes from the list to what the detail holds before its form, through the detail's form,
-    then to the link to the run and the figure, as the page is read."""
-    app = qt_app()
-    window, page = _a_list_page(tmp_path)
-    page.open_detail()
-    _settle()
-    assert page.list_detail.beside()
-    stand_in = StandIn()
-    _start(page, stand_in, provide_fig_sink=True)
-    stand_in.figure("A figure")
-    turn_until(app, lambda: page.figure_stack.count() == 1)
-    stand_in.release()
-    turn_until(app, lambda: not controller().is_live())
-    _settle()
-    assert not page.run_view.how_link.isHidden() and not page.figure_stack.isHidden()
-    form = page.detail.form
-    expected = [page.help_button, page.listing.narrow.view, page.detail.earlier, form.rows["n_cal"].widget,
-                form.rows["cal_n_scales"].widget, form.fold.button, page.detail.names.name, page.detail.names.note,
-                page.run_view.how_link, page.figure_stack.tabBar()]
-    with in_front(window):
-        page.help_button.setFocus(Qt.TabFocusReason)
-        walked = _walked(window, len(expected))
-    assert walked == expected, [type(widget).__name__ for widget in walked]
-    window.hide()
-
-
-@pytest.mark.parametrize("factor", [1.0, 1.5])
-def test_the_list_beside_a_detail_shows_its_two_columns_and_a_state_word_wraps(factor, tmp_path):
-    """Beside a detail the list shows two columns, "Check" and "State", and the longest state, "Waiting for the
-    simulations", stands whole on two lines beside its marker, its row as high as both; never cut. The whole list shows
-    its four columns while no check is open."""
-    from core.gui.widgets.rule_table import _face, _pads, _wrapped
-    with text_size(factor), _the_look(False):
-        window, page = _a_list_page(tmp_path)
-        whole = page.listing.whole.view
-        assert [whole.model().headerData(at, Qt.Horizontal) for at in range(4)] == ["Check", "Role", "State",
-                                                                                     "Last run"]
-        page.open_detail()
-        _settle()
-        assert page.list_detail.beside()
-        view = page.listing.narrow.view
-        assert page.listing.whole.isHidden() and not page.listing.narrow.isHidden()
-        assert [view.model().headerData(at, Qt.Horizontal) for at in range(2)] == ["Check", "State"]
-        row = next(row for row in range(view.model().rowCount())
-                   if getattr(view.model().index(row, 1).data(Qt.UserRole), "word", "") == "Waiting for the simulations")
-        lead, gap = _pads(1, 2)
-        room = view.columnWidth(1) - lead - gap - design.scaled(design.SIZE["marker"]) - design.scaled(
-            design.SIZE["state_gap"])
-        line = design.scaled(design.TYPE["body"][1])
-        layout, lines = _wrapped("Waiting for the simulations", _face("word"), room, line)
-        drawn = " ".join(layout.text()[layout.lineAt(at).textStart():][:layout.lineAt(at).textLength()].strip()
-                         for at in range(lines))
-        assert (lines, drawn) == (2, "Waiting for the simulations"), (factor, room, drawn)
-        assert view.rowHeight(row) >= 2 * line + 2 * design.scaled(design.SIZE["table_pad"])
-        assert view.columnWidth(0) + view.columnWidth(1) <= page.listing.width()
-        window.hide()
-
-
 @pytest.mark.parametrize("step, pending", [
     ("checks", ("model",)), ("checks", ("prior", "training")), ("infer", ("model", "prior", "training", "checks")),
     ("infer", ("infer", "narrowing")), ("narrowing", ("training", "infer")), ("narrowing", ("narrowing", "checks"))])
@@ -3035,10 +2806,10 @@ def test_a_reason_that_waiting_will_not_lift_reads_cannot_start(tmp_path, monkey
     lifts reads "Cannot start yet: …"; a run live says only that it is, whatever blocks. Every stand-in page in its turn;
     a page built later joins with its own blocks."""
     from core.gui import step_facts
-    from tests._fixtures import stand_in_list_page, stand_in_table_page
+    from tests._fixtures import stand_in_table_page
     lifted = ("needs a prior", "needs a model", "the name cannot be used", "a name is needed",
               "a setting cannot be used", "the last start was refused", "no cell file is chosen")
-    for cls, step in ((None, "training"), (stand_in_list_page(), "checks"), (stand_in_table_page(), "infer")):
+    for cls, step in ((None, "training"), (stand_in_table_page(), "infer")):
         window, page = _a_stand_in(tmp_path, cls, step)
         if page.names is not None:
             page.names.name.setText("retrain_3")
@@ -3205,84 +2976,6 @@ def test_the_low_window_keeps_show_all_n_for_a_new_pages_facts(tmp_path):
     window.hide()
 
 
-def test_a_page_hands_its_foot_and_its_keys_to_the_form_in_sight(tmp_path):
-    """A page that holds several forms hands the foot the one in sight: the main button reads that form's facts, the Tab
-    key walks its rows and no longer the first form's, what a run locks is it, and the page hears its edits and no
-    longer the first form's, once however often it is handed; handed back, the first form is all that again. A run locks
-    every form the page has handed, whichever is in sight, one handed during the run among them, and its end frees them;
-    meanwhile the main button is greyed, saying that a run is live. A form handed again after the run's end is free,
-    and a handed form deleted before the next run is passed over by its lock."""
-    from PySide6.QtTest import QTest
-    window, page = _a_list_page(tmp_path)
-    own, detail = page.own_form, page.detail.form
-    own.rows["num_runs"].widget.setText("")
-    page.redraw()
-    assert page.foot.reason.text() == "Cannot start yet: a setting is not a number."
-    drawn = []
-    real = page.redraw
-
-    def counted():
-        drawn.append(1)
-        real()
-
-    page.redraw = counted
-    page.open_detail()
-    page.open_detail()
-    _settle()
-    assert page.form is page.controls is detail and page.foot.main_button.isEnabled()
-    assert page.foot.main_button.text().replace("&", "") == "Run the calibration"
-    drawn.clear()
-    detail.rows["n_cal"].widget.setText("")
-    assert len(drawn) == 1, "an edit of the form in sight was heard more than once"
-    assert page.foot.reason.text() == "Cannot start yet: a setting is not a number."
-    assert not page.foot.main_button.isEnabled()
-    drawn.clear()
-    own.rows["num_runs"].widget.setText("7000")
-    assert drawn == [], "the first form's edits are still heard"
-    detail.rows["n_cal"].widget.setText("2000")
-    with in_front(window):
-        page.help_button.setFocus(Qt.TabFocusReason)
-        walked = []
-        for _ in range(8):
-            QTest.keyClick(QApplication.focusWidget(), Qt.Key_Tab)
-            _settle()
-            walked.append(QApplication.focusWidget())
-    assert detail.rows["n_cal"].widget in walked and own.rows["num_runs"].widget not in walked
-    stand_in = StandIn(word="Other run")
-    start_run(window.part("inference").tsnpe_panel, stand_in)
-    _settle()
-    assert not detail.isEnabled() and not own.isEnabled()
-    assert page.foot.reason.text() == "A run is live. Only one runs at a time." and not page.foot.main_button.isEnabled()
-    page.close_detail()
-    assert page.form is own and not own.isEnabled(), "a form handed back during a run was left editable"
-    fresh = Form()                                         # a form the page hands for the first time during the run
-    fresh.setParent(page)
-    page.use_form(fresh)
-    assert not fresh.isEnabled(), "a form handed first during a run was left editable"
-    page.use_form(own)
-    stand_in.release()
-    turn_until(qt_app(), lambda: not controller().is_live())
-    _settle()
-    assert own.isEnabled() and detail.isEnabled() and fresh.isEnabled()
-    drawn.clear()
-    own.rows["num_runs"].widget.setText("5000")
-    detail.rows["n_cal"].widget.setText("")
-    assert len(drawn) == 1, "after the hand back the page hears the wrong form"
-    page.use_form(fresh)
-    assert fresh.isEnabled(), "a form handed again after the run's end was held locked"
-    page.use_form(own)
-    shiboken6.delete(fresh)                                # a handed form gone before the next run
-    second = StandIn(word="Other run")
-    start_run(window.part("inference").tsnpe_panel, second)
-    _settle()
-    assert not own.isEnabled() and not detail.isEnabled(), "the next run did not lock the forms the page has handed"
-    second.release()
-    turn_until(qt_app(), lambda: not controller().is_live())
-    _settle()
-    assert own.isEnabled() and detail.isEnabled()
-    window.hide()
-
-
 def _item_wrappers() -> set:
     """Where each wrapper the bindings hold of a layout's widget item stands."""
     from PySide6.QtWidgets import QWidgetItem
@@ -3314,23 +3007,16 @@ def _items_in(window) -> set:
     return live
 
 
-@pytest.mark.parametrize("maker", [None, "stand_in_list_page"], ids=["the stand-in", "a list beside its detail"])
-def test_runs_and_resizes_of_a_page_leave_no_wrapper_of_a_layout_item_gone(maker, tmp_path):
+def test_runs_and_resizes_of_a_page_leave_no_wrapper_of_a_layout_item_gone(tmp_path):
     """A page's body and its parts are told their width at every resize, and a run fills and empties them; none of it
     reads the items of a layout. The bindings keep the wrapper of each item read, and one whose item the layout has since
     deleted stands at an address a widget made later may take, which the toolkit then hands to the program's style in
     place of that widget. Counted from a reading taken before the page is built: through resizes across its widths and
     into the low window and out, runs, and a result said, said again and emptied, every wrapper of a layout item made
     stands at an item still there."""
-    from tests import _fixtures
     app = qt_app()
     before = _item_wrappers()
-    if maker is None:
-        window, page, _clock = _a_page(tmp_path)
-    else:
-        window, page = _a_stand_in(tmp_path, getattr(_fixtures, maker)(), "checks")
-        page.open_detail()
-        _settle()
+    window, page, _clock = _a_page(tmp_path)
     for width in range(900, 1700, 40):
         window.resize(width, 820)
         _settle()
@@ -3793,27 +3479,9 @@ def _the_tables_settings(page) -> list:
     return [*page.table.stops(), page.cell.edit, page.cell.browse, *page.grid._fields.values()]
 
 
-def _the_list_or_back(page) -> list:
-    """The heading's button, then the list told narrow beside a detail, or the way back to it above a detail in its
-    place."""
-    return [page.help_button, page.listing.narrow.view if page.list_detail.beside() else page.list_detail.back]
-
-
 #: The stand-in pages of the pieces the later steps are built of, walked as the rebuilt pages are, beside them: each by a
-#: name, with the maker of its class, the step it stands on and its shapes, written as WALKED's are; the controls the
-#: page lists under what is in use stand with the heading's.
+#: name, with the maker of its class, the step it stands on and its shapes, written as WALKED's are.
 STAND_IN_WALKED = {
-    "a list beside its detail": ("stand_in_list_page", "checks", {
-        "the whole list": (lambda page: None, lambda page: [page.help_button, page.listing.whole.view],
-                           lambda page: [page.own_form.rows["num_runs"].widget], lambda page: None, lambda page: [],
-                           lambda page, small: [page.foot.check_again, page.foot.main_button]),
-        "a check open": (_a_detail_open, lambda page: [*_the_list_or_back(page), page.detail.earlier],
-                         lambda page: [page.detail.form.rows["n_cal"].widget,
-                                       page.detail.form.rows["cal_n_scales"].widget],
-                         lambda page: [page.detail.form.rows["learning_rate"].widget],
-                         lambda page: [page.detail.names.name, page.detail.names.note],
-                         lambda page, small: [page.foot.check_again, page.foot.main_button]),
-    }),
     "a table of rows": ("stand_in_table_page", "infer", {
         "two rows typed": (_rows_typed, lambda page: [page.help_button], _the_tables_settings,
                            lambda page: [page.form.rows["n_samples"].widget],
@@ -3890,34 +3558,6 @@ def test_tab_walks_the_page_in_view_at_every_size(size, factor, step, shape, fol
         inside = page.form.fold.stops()[1:]
         assert [stop for stop in walked if stop in inside] == (rows if rows is not None and fold_open else []), (
             "the fold's rows that stand are not the shape's")
-
-
-#: The walk of the whole list at the larger size, the one leg that once ended its process when it was run alone.
-WALKED_ALONE = ("tests/test_pages.py::test_tab_walks_the_page_in_view_at_every_size"
-                "[(1300, 820)-1.0-a list beside its detail-the whole list-fold shut]")
-
-
-def test_the_walk_of_the_whole_list_run_alone_ends_its_process_cleanly(tmp_path):
-    """The walk of the whole list, run alone in a process of its own, ends that process as a test run ends. A check's
-    page made with no parent and never shown, standing while the program's style sheet was changed and put back, and let
-    go after its window, once corrupted the process's memory as the test ended, which a run of the whole file never
-    showed: a check's page is made inside its list's page. The process sees the card as the run that starts it does:
-    with the card hidden, the process of the same fault ended cleanly."""
-    import os
-    import subprocess
-    import sys
-    root = Path(__file__).resolve().parents[1]
-    environment = {**os.environ, "QT_QPA_PLATFORM": "offscreen", "KMP_DUPLICATE_LIB_OK": "TRUE",
-                   "PRISM_ARTIFACTS": str(tmp_path / "Artifacts")}
-    for name in ("PRISM_VRAM_CEILING_GIB", "PYTEST_CURRENT_TEST", "PYTEST_ADDOPTS"):
-        environment.pop(name, None)
-    (tmp_path / "Artifacts").mkdir()
-    child = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", WALKED_ALONE], cwd=root,
-                           env=environment, capture_output=True, text=True, encoding="utf-8", timeout=300)
-    code = child.returncode & 0xFFFFFFFF
-    assert code == 0, (f"the process ended with 0x{code:08X}" + (", a corrupted heap" if code == 0xC0000374 else ""),
-                       child.stdout[-2000:], child.stderr[-2000:])
-    assert "1 passed" in child.stdout, child.stdout[-2000:]
 
 
 @pytest.mark.parametrize("factor", [1.0, 1.5])
