@@ -7768,19 +7768,16 @@ def _the_loads(monkeypatch, store, held, *, release=True, sets=False):
     """The stages of a prior's load and a posterior's load replaced by stand-in runs, each released with the record of
     last time as it would come back, unless ``release`` is False: the test then ends each (``_records_of`` gives
     them). Today's retrain_prior and zz_trained, or with ``sets`` typed_prior and zz_sets, which "Continue with these"
-    loads. The prior's stand-in takes the place of the prior stage and of the load a set training's prior is read by,
-    which the chain of the typed model, a model trained on sets of recordings, runs; the posterior's that of today's
-    load and of the load of a set posterior, which the Training step runs for one. (prior's, posterior's)."""
-    from core import orchestrator
+    loads. The prior's stand-in takes the place of the load a set training's prior is read by, which the chain of the
+    typed model, a model trained on sets of recordings, runs; the posterior's that of the load of a set posterior, which
+    the Training step runs for one: the window loads nothing of today's design. (prior's, posterior's)."""
     from core.SBI import set_records
     prior, posterior = StandIn(word="Prior load"), StandIn(word="Posterior load")
     if release:
         made, trained = _records_of(store, held, sets=sets)
         prior.release(made)
         posterior.release(trained)
-    monkeypatch.setattr(orchestrator, "build_prior", prior)
     monkeypatch.setattr(set_records, "load_training_prior", prior)
-    monkeypatch.setattr(orchestrator, "build_posterior", posterior)
     monkeypatch.setattr(set_records, "load_set_posterior", posterior)
     return prior, posterior
 
@@ -8216,7 +8213,6 @@ def test_continue_with_these_takes_the_prior_the_models_own_kernel_screened(stor
     training takes it, and on to the posterior trained from it. A prior of last time that an earlier PRISM made is
     named by none and loaded by none: one of the model itself unmarked by the kernel's screen, and one the built-in
     model's screen made over its box for a training of the typed model, as the window built one before."""
-    from core import orchestrator
     from core.gui import remembered
     from core.SBI import set_records
     from tests._fixtures import _prior_artifact, set_posterior_record, typed_cfg
@@ -8231,7 +8227,6 @@ def test_continue_with_these_takes_the_prior_the_models_own_kernel_screened(stor
     posterior_load.release(SimpleNamespace(kind="posterior", id=trained, name="zz_own",
                                            manifest=store.get("posterior", trained),
                                            posterior=SimpleNamespace(truncation=None)))
-    monkeypatch.setattr(orchestrator, "build_posterior", posterior_load)
     monkeypatch.setattr(set_records, "load_set_posterior", posterior_load)
     window, home = _home_of_last_time(tmp_path)
     assert "own_prior" in home._next_sentence.plain_text(), home._next_sentence.plain_text()
