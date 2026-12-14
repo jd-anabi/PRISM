@@ -2480,6 +2480,12 @@ _ENDS = {
                                           "second line.", "kind": "other", "reopen": False}}, _at(11, 12, 31), False,
         f"Training failed on Sun 11 Oct, 12:31, in training 2 of 3, after pass 40: The simulation of batch 6151 "
         f"failed. {_SET_KEPT}", _SET_KEPT),
+    # a failure the window was to try again, its tries ended as Windows shut down: the run is said to have failed,
+    # never to have been stopped by Windows, though its history holds the stop's reason
+    "failed, its tries ended when Windows shut down": (
+        {"outcome": "failed", "stop_reason": "Windows shut down", "failure": _OUT_OF_MEMORY}, _at(11, 12, 31), False,
+        f"Training failed on Sun 11 Oct, 12:31, in training 2 of 3, after pass 40: the graphics card ran out of "
+        f"memory. {_SET_KEPT}", _SET_KEPT),
     "failed, the error with no message": (
         {"outcome": "failed", "failure": {"type": "RuntimeError", "message": "", "kind": "other", "reopen": False}},
         _at(11, 12, 31), False,

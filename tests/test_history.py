@@ -121,3 +121,41 @@ def test_a_check_page_of_todays_design_is_listed_and_drawn_with_none_of_that_des
     assert "The calibration cal_dec is saved." in view.sentence.text(), view.sentence.text()
     assert len(said) == 1 and said[0].endswith(f"From the engine: {_TODAYS_CHECK_WARNING}."), said
     assert not any("Failed simulations" in one for one in said), said
+
+
+def test_a_history_is_amended_whole_and_an_amendment_that_cannot_land_changes_nothing(tmp_path, caplog):
+    """``amend`` reads a run's history back, makes the change to a copy of its record and writes the file whole by
+    replace: the record before with the one change and nothing else, handed back, and no temporary file left. A file
+    that is gone, one that is torn, one that holds another run, and a change that raises are each None, nothing written
+    and nothing raised."""
+    import copy
+    from tests._fixtures import write_history
+    folder, run = tmp_path / "runs", "20261003T080000-training"
+    write_history(folder, id=run, word="Training", started="2026-10-03T08:00:00-07:00", outcome="stopped",
+                  fit={"kept_id": "20261003T090000", "passes": 3, "discarded": False})
+    path = folder / f"{run}.json"
+    before = history.read(path)
+
+    def discarded(record):
+        record["fit"]["discarded"] = True
+
+    made = history.amend(folder, run, discarded)
+    on_disk = history.read(path)
+    wanted = copy.deepcopy(before)
+    discarded(wanted)
+    assert on_disk == wanted == made, "the amendment wrote more, or less, than its one change"
+    assert list(folder.glob("*.tmp")) == []
+    (folder / "20261004T080000-training.json").write_text('{"id": "20261004T08', encoding="utf-8")
+    write_history(folder, id="20261005T080000-training", word="Training", started="2026-10-05T08:00:00-07:00",
+                  outcome="finished")
+    (folder / "20261005T080000-training.json").rename(folder / "20261006T080000-training.json")
+
+    def broken(_record):
+        raise KeyError("fit")
+
+    with caplog.at_level(logging.WARNING, logger=history.__name__):
+        for gone, change in (("20261009T080000-training", discarded), ("20261004T080000-training", discarded),
+                             ("20261006T080000-training", discarded), (run, broken)):
+            assert history.amend(folder, gone, change) is None, gone
+    assert history.read(path) == on_disk, "an amendment that could not land changed the file"
+    assert history.read(folder / "20261006T080000-training.json")["id"] == "20261005T080000-training"
