@@ -894,17 +894,19 @@ def calibrate_sets(cfg, posterior, design, *, observations: int = OBSERVATIONS, 
                    for divisor, (representation, readings, _readable) in read.items()}
     results = {"mode": "sets", "check": CHECK, "design": {"name": design.name, "sha256": digest}, "seed": seed}
     if at_half:
+        # The reading at half the step decides; its control at the step is kept beside it.
         results["step_divisor"] = HALF_STEP
-    results.update(readings_at[HALF_STEP if at_half else 1])
-    if at_half:
+        results.update(readings_at[HALF_STEP])
         results["observations"][f"{redrawn_as}_at_the_step"] = int(observed.past_at_the_step)
         control = readings_at[1]
         results["control"] = {"step_divisor": 1, **{key: control[key] for key in ("parameters", "passes", "floor",
                                                                                   "non_finite_draws",
                                                                                   "in_distribution")}}
-    _say_lost(results["non_finite_draws"], " at half the step" if at_half else "")
-    if at_half:
+        _say_lost(results["non_finite_draws"], " at half the step")
         _say_lost(results["control"]["non_finite_draws"], " in the control at the step")
+    else:
+        results.update(readings_at[1])
+        _say_lost(results["non_finite_draws"])
     if any(expected_coverage(n, level) < level for level in LEVELS):
         log.info(f"[sets] at {n:,} draws a calibrated posterior's expected coverage lies under some levels (at 0.95, "
                  f"{expected_coverage(n, 0.95):.4f}): each line there is taken under that expected coverage instead.")
