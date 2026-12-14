@@ -49,16 +49,17 @@ from core.SBI import clock, memory
 from core.Solvers import cpu_kernel, fused, nvrtc
 from tests._kernels import (_CARD, _KNOWN_ANSWERS, _OUTPUTS, _PHILOX, _TONE, _TYPED, POINTWISE, _assert_same, _channels,
                             _check_long_drive, _check_rows_drive, _clock, _conditions, _long_drive, _params, _points,
-                            _reference, _rows_drive, _shared_normals_case, _starts, shipped_models)
+                            _reference, _rows_drive, _shared_normals_case, _starts, kernel_models)
 
 _PROCESSOR = torch.device("cpu")
 
 
 @pytest.fixture(scope="module")
-def specs():
-    """The shipped typed models, registered from their files as the window and the command line register them, and the
-    printer's synthetic model. The models this registered are taken out again when the module ends."""
-    with shipped_models() as found:
+def specs(tmp_path_factory):
+    """The shipped typed model, registered from its file as the window and the command line register it, the small
+    test models written under a folder of the module's own, and the printer's synthetic model. The models this
+    registered are taken out again when the module ends."""
+    with kernel_models(tmp_path_factory.mktemp("small")) as found:
         yield found
 
 
@@ -470,7 +471,7 @@ def test_a_recording_past_the_guard_is_refused_on_the_processor(specs, monkeypat
     count stops counting, is refused under the experiment before anything is launched, and so is a settling as long; a
     recording one step short of it reaches the launch, stood in for here, so that the case costs no run of 16 million
     steps."""
-    kernel = cpu_kernel.build(specs["SHM"].compiled, [("x", "x")], corrected=True)
+    kernel = cpu_kernel.build(specs["SPRINGTEST"].compiled, [("x", "x")], corrected=True)
     monkeypatch.setattr(cpu_kernel, "_launch", _no_launch)
 
     def run(stride: int, n_points: int, n_transient: int):

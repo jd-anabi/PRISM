@@ -1,8 +1,9 @@
 """What the suites of the fused simulator share: the C printer's (test_kernel_printer.py), the card's kernel's
 (test_fused_kernel.py) and the processor's copy's (test_cpu_kernel.py).
 
-The shipped typed models, registered from their files and taken out again (``shipped_models``), and the synthetic model
-typed for the printer's check alone; the points the printed expressions are checked at, on the card or the processor,
+The shipped typed model, registered from its file and taken out again (``shipped_models``), the small test models
+written under a folder of the suite's own beside it (``kernel_models``), and the synthetic model typed for the
+printer's check alone; the points the printed expressions are checked at, on the card or the processor,
 and the reference they are checked against, the plain stepping's evaluation (core/Models/stepping.py) of the forms the
 kernel computes; the typed 3D model's parameters, starts, record clock and recording conditions; the card's short
 integration of a model, on which a kernel's step is checked against the plain stepping; the drives checked against their exact forms, on either target, and those forms; and
@@ -20,9 +21,14 @@ from core import config, drives, registry
 from core.Models import stepping, user_model
 from core.SBI import clock
 from core.Solvers import fused
+from tests._fixtures import SMALL_MODELS, small_models_registered
 
-SHIPPED = ("HAIRBUNDLEGATINGSPRING3D", "SHM", "SHM2")
-POINTWISE = SHIPPED + ("SYNTHETIC",)
+SHIPPED = ("HAIRBUNDLEGATINGSPRING3D",)
+# The small test models of one's own (tests/_fixtures.py), written for the suites alone: one with no parameter, one
+# with two.
+SMALL = SMALL_MODELS
+TYPED_AND_SMALL = SHIPPED + SMALL
+POINTWISE = TYPED_AND_SMALL + ("SYNTHETIC",)
 _TYPED = "HAIRBUNDLEGATINGSPRING3D"
 _CARD = torch.device("cuda")
 _OUTPUTS = ("intermediates", "drift", "D", "g", "channels")
@@ -58,9 +64,8 @@ class _Synthetic:
 
 @contextlib.contextmanager
 def shipped_models():
-    """The shipped typed models, registered from their files as the window and the command line register them (which
-    builds today's compiled steps), by name, and the synthetic model under "SYNTHETIC". The models this registered are
-    taken out again when the block ends: each suite's ``specs`` fixture holds them for its module."""
+    """The shipped typed model, registered from its file as the window and the command line register it, by name, and
+    the synthetic model under "SYNTHETIC". The models this registered are taken out again when the block ends."""
     before = set(registry.user_model_names())
     registry.load_user_models()
     try:
@@ -73,6 +78,15 @@ def shipped_models():
             registry.unregister(name)
 
 
+
+@contextlib.contextmanager
+def kernel_models(root):
+    """``shipped_models``, and the small test models written under ``root`` and registered beside them, by name: each
+    suite's ``specs`` fixture holds them for its module. The models this registered are taken out again when the block
+    ends."""
+    with shipped_models() as found, small_models_registered(root) as small:
+        yield {**found, **{name: registry.get(name) for name in small}}
+
 # ── the printed expressions' points and reference ─────────────────────────────────────────────────────────────────────
 def _box(spec) -> list[tuple[float, float]]:
     """The parameter box of a model, (lo, hi) for each parameter in the compiled order."""
@@ -82,7 +96,8 @@ def _box(spec) -> list[tuple[float, float]]:
     out = []
     for name in spec.compiled.param_names:
         bound = params.get(name)
-        # a version-4 model file holds a box, an older one a bare value: SHM2's box is its bounds file's, 0 to 2
+        # a version-4 model file holds a box, an older one a bare value: the small test model's box is its bounds
+        # file's, 0 to 2
         out.append((float(bound["lo"]), float(bound["hi"])) if isinstance(bound, dict) else (0.0, 2.0))
     return out
 
@@ -210,7 +225,7 @@ def _conditions() -> list:
 def _shared_normals_case(spec, driven: bool, rows: int = 512):
     """The geometry the step is checked on: ``rows`` rows, a settling of 100 steps of 0.025 and then 51 frames 4 steps
     apart (300 fine steps), at a recorded step for each row between 0.015 and 0.02 (its time scale the frame's 0.25 ms
-    over its four steps); the starts drawn for each row, and for SHM2 its two parameters, within its box; unit normals
+    over its four steps); the starts drawn for each row, and for SPRINGTEST2 its two parameters, within its box; unit normals
     for every step; and, ``driven``, two tones and a decaying exponential on the entry point, each row at its own
     scale. Returns the clock, the parameters, the starts, the normals and the drive's pack (None, spontaneous)."""
     compiled = spec.compiled
@@ -219,7 +234,7 @@ def _shared_normals_case(spec, driven: bool, rows: int = 512):
     clk = clock.FrameClock(stride=4, step=step, t_scale=0.0625 / step, n_transient=100, transient_step=0.025,
                            n_points=51, dt_exp=0.25, chunk_len=config.CHUNK_LEN)
     n_vars = len(compiled.var_names)
-    if spec.name == "SHM2":
+    if spec.name == "SPRINGTEST2":
         params = 0.5 + 1.5 * torch.rand((rows, 2), generator=generator, device=_CARD)
     else:
         params = _params(spec, rows)

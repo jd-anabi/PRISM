@@ -13,15 +13,15 @@ ON EITHER ENGINE, the default among them
     * Each recording has its own length, and so its own count of frames, found by rounding.
     * The card's kernel and the processor's copy give each recording the same shapes and its own count of frames, its
       drive at the frames in the entry point's unit, and the name of the simulator that made it. An engine none of the
-      three (today's simulator's name among them) and double precision asked of a kernel are a caller's mistakes.
+      three (the word that named the simulator before the kernel among them) and double precision asked of a kernel
+      are a caller's mistakes.
 
 ON THE KERNELS
     * The processor's copy records what the card's kernel records, in law: the typed 3D model at three parameter sets,
       spontaneous and at the tone, statistic by statistic, the card's side on the card's kernel, with no fallback.
     * The default engine is the card's kernel on a CUDA device and the processor's copy on any other, and a kernel's
       recordings are on the device asked for.
-    * A kernel takes the step today's simulator takes for its model: the corrected step, unless a variable's noise
-      names that variable.
+    * A kernel takes the corrected step, unless a variable's noise names that variable.
     * Each row is put on its own time scale and recorded at its own channel scales and offsets, from the box; a launch
       that mixes a tone and a spontaneous recording is read slot by slot.
     * The starts are drawn recording by recording in the design's order, unless starts are given, and each recording
@@ -47,8 +47,9 @@ AND ELSEWHERE
       steady_idx + 1 rows however long it is, and its recorded part in segments of at most CHUNK_LEN steps, so the
       largest segment the solver holds is whichever of the two is the larger, as the record clock's own plan says. A
       settling of 200,000 steps is counted as 200,001 rows. Every box on disk whose settling fits in a segment is
-      planned exactly as it was, at its shortest and at its longest recording: every shipped box but those of the two
-      test models, SHM and SHM2, which are planned larger.
+      planned exactly as it was, at its shortest and at its longest recording: every shipped box, and every box of a
+      model of one's own whose settling fits; those of the two small test models, whose settling does not, are planned
+      larger.
     * Only the recordings path reaches the drives of an experiment: under core/, only core/SBI/recordings.py, the
       trainer's simulation call and the set simulation call that reuse its helpers (core/SBI/training_rows.py,
       core/SBI/set_simulation.py), the design draws and the fused simulator they run, and the set trainer and its
@@ -91,22 +92,26 @@ from core.Solvers.fused import SimulationError
 
 REPO = Path(__file__).resolve().parents[1]
 _NAME = "HAIRBUNDLEGATINGSPRING3D"
-# The two test models of one's own, whose boxes have time scales in seconds and so a settling of 200,000 steps.
-_TEST_MODELS = ("shm", "shm2")
+# The folders of the two small test models of one's own (tests/_fixtures.py), whose boxes have time scales in seconds
+# and so a settling of 200,000 steps.
+_TEST_MODELS = ("springtest", "springtest2")
 _CPU, _CARD = torch.device("cpu"), torch.device("cuda")
 _F32, _F64 = torch.float32, torch.float64
 
 
 @pytest.fixture(scope="module")
-def models():
-    """Every model of one's own registered from its file, the typed 3D model and the test models SHM and SHM2 among
-    them, as the window and the command line register them. The models this registered are taken out again when the
-    module ends."""
+def models(tmp_path_factory):
+    """Every model of one's own registered from its file, the typed 3D model among them, and the two small test models
+    written under a folder of the module's own and registered beside them, as the window and the command line register
+    a model of one's own; that folder. The models this registered are taken out again when the module ends."""
+    from tests._fixtures import small_models_registered
+    root = tmp_path_factory.mktemp("small")
     before = set(registry.user_model_names())
     registry.load_user_models()
     try:
-        assert {_NAME, "SHM", "SHM2"} <= set(registry.user_model_names()), registry.load_errors
-        yield
+        with small_models_registered(root) as small:
+            assert {_NAME, *small} <= set(registry.user_model_names()), registry.load_errors
+            yield root
     finally:
         for name in set(registry.user_model_names()) - before:
             registry.unregister(name)
@@ -283,11 +288,11 @@ def test_each_recording_has_its_own_length(typed, monkeypatch):
     assert not isinstance(between.value, Refusal)
 
 
-def test_a_condition_the_model_cannot_take_is_refused(typed, monkeypatch):
+def test_a_condition_the_model_cannot_take_is_refused(models, typed, monkeypatch):
     """A condition that drives F_y, an entry point the typed model does not declare, is refused under the experiment
     before anything is simulated or built, on the default engine, the sentence naming the condition, the entry point
-    and the model. So is any condition for a model that declares no entry point, the test model SHM, whose drive is the
-    one channel per variable that chi mode fills: the acceptance experiment's tone, on F."""
+    and the model. So is any condition for a model that declares no entry point, the small test model, whose drive is
+    one channel per variable: the acceptance experiment's tone, on F."""
     _nothing_simulated(monkeypatch)
     acceptance = _acceptance()
     push = Condition("push", (ComponentSpec("sin", "F_y", dict(acceptance.conditions[0].components[0].settings)),))
@@ -297,12 +302,13 @@ def test_a_condition_the_model_cannot_take_is_refused(typed, monkeypatch):
     assert refused.value.field == "experiment"
     assert all(word in refused.value.message for word in ("'push'", "'F_y'", f"'{_NAME}'")), refused.value.message
 
-    shm = registry.get("SHM")
-    assert shm.compiled.implicit_drive
+    small = registry.get("SPRINGTEST")
+    assert small.compiled.implicit_drive
+    monkeypatch.setattr(config, "MODELS_PATH", models)
     with pytest.raises(Refusal) as refused:
-        _run(shm, replace(acceptance, model="SHM"), _config("default.txt", "default.txt", model="SHM"))
+        _run(small, replace(acceptance, model="SPRINGTEST"), _config("default.txt", "default.txt", model="SPRINGTEST"))
     assert refused.value.field == "experiment"
-    assert all(word in refused.value.message for word in ("'tone'", "'F'", "'SHM'")), refused.value.message
+    assert all(word in refused.value.message for word in ("'tone'", "'F'", "'SPRINGTEST'")), refused.value.message
 
 
 def test_a_channel_scale_the_box_lacks_is_refused(typed, monkeypatch):
@@ -445,8 +451,8 @@ def test_a_constant_the_printer_refuses_is_refused_before_anything_is_simulated(
 
 def test_what_the_engines_cannot_take_is_a_caller_s_mistake(typed, monkeypatch):
     """A ValueError, not a refusal, before anything is simulated or built: an engine none of auto, card and processor,
-    today's simulator's name among them, and double precision asked of a kernel, which simulates in single precision
-    alone."""
+    the word that named the simulator before the kernel among them, and double precision asked of a kernel, which
+    simulates in single precision alone."""
     _nothing_simulated(monkeypatch)
     cfg = _config("master.txt", "master_entrained.txt")
     for given in ({"engine": "gpu"}, {"engine": "today"}, {"engine": "auto", "dtype": _F64},
@@ -456,11 +462,11 @@ def test_what_the_engines_cannot_take_is_a_caller_s_mistake(typed, monkeypatch):
         assert not isinstance(mistake.value, Refusal), given
 
 
-def test_the_call_builds_the_step_today_s_simulator_takes(typed, monkeypatch):
-    """A kernel takes the step today's simulator takes for its model: the corrected step, unless some variable's noise
-    names that variable, where averaging the noise over a step would integrate another equation than the one typed.
-    Through calls on the processor's copy, a spy on its build sees the typed 3D model's kernel built on the corrected
-    step, and the kernel of a model whose noise strength is its own variable's square, D = x^2, on the plain one."""
+def test_the_call_builds_the_corrected_step_unless_a_noise_names_its_own_variable(typed, monkeypatch):
+    """A kernel takes the corrected step, unless some variable's noise names that variable, where averaging the noise
+    over a step would integrate another equation than the one typed. Through calls on the processor's copy, a spy on
+    its build sees the typed 3D model's kernel built on the corrected step, and the kernel of a model whose noise
+    strength is its own variable's square, D = x^2, on the plain one."""
     built, real = [], cpu_kernel.build
 
     def build(compiled, channels, *, corrected):
@@ -754,7 +760,7 @@ def test_an_out_of_memory_error_reading_the_card_s_memory_is_an_out_of_memory_er
 def test_a_processor_copy_that_cannot_be_built_is_refused(typed, monkeypatch, caplog, at):
     """A processor's copy that cannot be built and test-launched, because Zig's C compiler refuses its source or because
     its test-launch fails, is refused under the model before anything is simulated, the sentence naming the processor's
-    copy and why; nothing falls to today's simulator. A card's kernel that cannot be built, here for want of a card,
+    copy and why; nothing falls to another simulator. A card's kernel that cannot be built, here for want of a card,
     with the fallback, whose processor's copy cannot be built and test-launched either, is refused the same way, the
     sentence naming both failures; and the call logs no warning, since the warning that its recordings are simulated on
     the copy is logged only once the copy is built and test-launched."""
@@ -827,7 +833,7 @@ def test_every_launch_s_drive_layout_is_test_launched_before_any_launch(typed, m
 
 def test_a_failed_launch_is_the_fused_simulators_own_error():
     """The error a failed launch is raised as lives with the fused simulator, whose kernel calls the recordings make,
-    so the recordings import nothing of today's simulator to raise it."""
+    so the recordings raise it from there."""
     assert fused.SimulationError.__module__ == "core.Solvers.fused" and issubclass(fused.SimulationError, RuntimeError)
     assert recordings.SimulationError is fused.SimulationError
     imported = {node.module for node in ast.walk(ast.parse(inspect.getsource(recordings)))
@@ -970,7 +976,7 @@ def test_a_call_holds_no_more_on_the_card_than_its_count(typed, monkeypatch):
 
 # ── the law ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 # Three parameter sets of the typed 3D model: the master cell's, and two drawn from the master box that the stability
-# screen of the built-in 3D model keeps.
+# screen of the model's built-in twin, which an earlier PRISM shipped, kept.
 _LAW_SETS = (
     {"k": 0.8, "lam": 3.57, "f_max": 1.32, "tau": 0.027, "tau_c": 0.268, "s": 0.95, "delta_E": 10.0, "beta": 14.1,
      "n": 50.0, "temp": 1.5},
@@ -1100,7 +1106,7 @@ def _planned_as_before(batch: int, n_fine: int, steady_idx: int, n_vars: int, n_
     return (n_vars * n_fine + n_ch * n_fine + max(n_vars * seg, n_out * max(0, n_fine - steady_idx))) * batch
 
 
-def test_the_settling_counts_as_one_segment(models):
+def test_the_settling_counts_as_one_segment(models, monkeypatch):
     """The solver integrates a run's settling in one segment of steady_idx + 1 rows, however long it is, and its
     recorded part in segments of at most CHUNK_LEN steps, so the largest segment is whichever is the larger. At a
     settling of 200,000 steps the planner counts that segment as 200,001 rows of every variable, for one variable kept
@@ -1109,22 +1115,22 @@ def test_the_settling_counts_as_one_segment(models):
     Every box on disk with a time scale is planned at its shortest recording (the shortest length at its longest time
     scale) and at its longest (the longest length at its shortest time scale): exactly as it was, the earlier count
     written out here, wherever its settling fits in a segment, steady_idx + 1 at most CHUNK_LEN, and never smaller where
-    it does not. The shipped boxes are among them: every one but those of the test models SHM and SHM2 fits, and those
-    two, whose time scales are in seconds, settle in 200,000 steps and are planned larger. A box a person adds, to the
-    folder of a model the registry knows, is planned by the same rule; one in a folder the registry does not know, or
-    one the bounds reader cannot read, fails the test, as it always has. The boxes of the built-in BP model declare no
-    time scale, so no record clock is ever planned on them."""
+    it does not. The shipped boxes, the typed 3D model's, are among them, and fit; those of the two small test models,
+    written under a folder of the module's own, whose time scales are in seconds, settle in 200,000 steps and are
+    planned larger. A box a person adds, to the folder of a model the registry knows, is planned by the same rule; one in
+    a folder the registry does not know, or one the bounds reader cannot read, fails the test, as it always has. A box
+    that declares no time scale has no record clock planned on it."""
     n_fine, steady, n_vars, n_ch = 260_000, 200_000, 2, 2
     for n_out in (1, n_vars):
         assert memory.peak_sim_elements(1, n_fine, steady, n_vars, n_ch, n_out) > _planned_as_before(
             1, n_fine, steady, n_vars, n_ch, n_out)
 
-    paths = sorted(config.MODELS_PATH.glob("*/bounds/*.txt"))
+    paths = sorted(config.MODELS_PATH.glob("*/bounds/*.txt")) + sorted(models.glob("*/bounds/*.txt"))
     timeless = [p for p in paths if "t_scale" not in file_manager.parse_bounds_file(str(p))[1]]
-    assert "bp" in {p.parent.parent.name for p in timeless}, timeless
     planned = [p for p in paths if p not in timeless]
-    assert {"hairbundlegatingspring3d", "hopf", "nadrowski", *_TEST_MODELS} <= {p.parent.parent.name for p in planned}
+    assert {"hairbundlegatingspring3d", *_TEST_MODELS} <= {p.parent.parent.name for p in planned}
     for path in planned:
+        monkeypatch.setattr(config, "MODELS_PATH", path.parent.parent.parent)     # the units file of the box's model
         model = path.parent.parent.name.upper()
         cfg = cli.make_sim_config(model, config.VALID_LABELS[config.VALID_MODELS.index(model)],
                                   registry.state_dep_drift(model), str(path), hw=config.cpu_device())

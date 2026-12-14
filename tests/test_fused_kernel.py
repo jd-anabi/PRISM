@@ -15,8 +15,8 @@ MEMORY. A call is held whole: one over the memory budget, its packed drive count
 error before anything is allocated, and an allocation that fails is noted in the planner's learned cap.
 
 THE MIXED CLOCK. One launch of the mixed-clock entry, each recording at a stride and a length of its own, gives each
-recording, bit for bit, what today's entry gives it in a launch of its own stride and length at the same global places,
-driven or spontaneous, with measurement noise; and it holds each recording to the fine-step guard before anything is
+recording, bit for bit, what the one-stride entry gives it in a launch of its own stride and length at the same global
+places, driven or spontaneous, with measurement noise; and it holds each recording to the fine-step guard before anything is
 allocated.
 
 THE DRIVE. Each kind of component follows its exact form over a long recording, where today's single-precision tone
@@ -43,19 +43,19 @@ from core.Models import stepping, user_model
 from core.refusals import Refusal
 from core.SBI import clock, memory
 from core.Solvers import fused, nvrtc
-from tests._kernels import (_CARD, _KNOWN_ANSWERS, _PHILOX, _TONE, _TYPED, SHIPPED, _assert_same, _check_long_drive,
+from tests._kernels import (_CARD, _KNOWN_ANSWERS, _PHILOX, _TONE, _TYPED, TYPED_AND_SMALL, _assert_same, _check_long_drive,
                             _check_rows_drive, _clock, _conditions, _long_drive, _params, _rows_drive,
-                            _shared_normals_case, _starts, shipped_models)
+                            _shared_normals_case, _starts, kernel_models)
 
 pytestmark = pytest.mark.gpu
 
 
 @pytest.fixture(scope="module")
-def specs():
-    """The shipped typed models, registered from their files as the window and the command line register them (and the
-    printer's synthetic model with them, which this module does not use). The models this registered are taken out
-    again when the module ends."""
-    with shipped_models() as found:
+def specs(tmp_path_factory):
+    """The shipped typed model, registered from its file as the window and the command line register it, and the small
+    test models written under a folder of the module's own (and the printer's synthetic model with them, which this
+    module does not use). The models this registered are taken out again when the module ends."""
+    with kernel_models(tmp_path_factory.mktemp("small")) as found:
         yield found
 
 
@@ -292,14 +292,14 @@ def test_a_mixed_launch_equals_one_launch_a_stride_and_length_bit_for_bit(specs,
     longest stride first; at each stride and length two spontaneous recordings, two driven by a tone and two by a tone,
     a decaying exponential and a step, each recording at a step, a start, a value of the parameter k, a channel scale
     and offset and a drive scale of its own, with measurement noise on. Each recording's channel, its drive at the
-    frames and its final state are, bit for bit, those today's entry gives it in a launch of its own stride and length,
-    at the same global places. The mixed launch's outputs run over its longest recording's frames, and a recording's
+    frames and its final state are, bit for bit, those the one-stride entry gives it in a launch of its own stride and
+    length, at the same global places. The mixed launch's outputs run over its longest recording's frames, and a recording's
     frames past its own are never written: outputs allocated full of NaN hold NaN there after the launch."""
     spec = specs[_TYPED]
     compiled = spec.compiled
-    today = fused.build(compiled, [("x", "x")], corrected=True)
+    single = fused.build(compiled, [("x", "x")], corrected=True)
     mixed = fused.build(compiled, [("x", "x")], corrected=True, mixed=True)
-    assert mixed.mixed and not today.mixed and mixed.source != today.source
+    assert mixed.mixed and not single.mixed and mixed.source != single.source
     conditions, each, row0 = _conditions(), 2, 5
     runs, strides, frames, t_scales = [], [], [], []
     for n_frames in (64, 40, 17):
@@ -336,7 +336,7 @@ def test_a_mixed_launch_equals_one_launch_a_stride_and_length_bit_for_bit(specs,
         if conditions[slot] is not None:
             pack = fused.pack_drive(compiled, [conditions[slot]], drive_scale[first:stop], run, stop - first, 1)
             packed[first:stop, :, :pack.shape[2]] = pack
-        wanted.append(fused.simulate(today, params=params[first:stop], inits=starts[first:stop], clk=run,
+        wanted.append(fused.simulate(single, params=params[first:stop], inits=starts[first:stop], clk=run,
                                      recordings_per_row=1, drive=pack, channel_scale=channel_scale[first:stop],
                                      channel_offset=channel_offset[first:stop], measurement_noise=noise, key=key,
                                      noise_key=noise_key, row0=row0 + first))
@@ -369,7 +369,7 @@ def test_a_mixed_call_refuses_a_recording_past_the_guard(specs, monkeypatch):
     launched: a recording whose fine steps after its first frame reach 2^24, though the recordings before it stay within
     the guard, refuses the call under the experiment, naming its own steps, and so does a settling as long; a call
     whose recordings each stop one step short of it reaches the launch."""
-    kernel = fused.build(specs["SHM"].compiled, [("x", "x")], corrected=True, mixed=True)
+    kernel = fused.build(specs["SPRINGTEST"].compiled, [("x", "x")], corrected=True, mixed=True)
     monkeypatch.setattr(nvrtc.Function, "__call__", _no_launch)
     budget, read = memory.sim_memory_budget_elements, []
 
@@ -404,7 +404,7 @@ def test_a_mixed_call_refuses_a_recording_past_the_guard(specs, monkeypatch):
 
 
 # ── the step, against the plain stepping ──────────────────────────────────────────────────────────────────────────────
-_STEPPED = [(_TYPED, False), (_TYPED, True), ("SHM", False), ("SHM2", False)]
+_STEPPED = [(_TYPED, False), (_TYPED, True), ("SPRINGTEST", False), ("SPRINGTEST2", False)]
 
 
 def _stepped_frames(compiled, corrected: bool, clk, params, starts, normals, force):
@@ -538,7 +538,7 @@ def test_a_recording_past_the_guard_is_refused(specs, monkeypatch):
     """A recording whose fine steps from its first frame reach 2^24, where the drive's phase stops being exact and a
     single-precision step count stops counting, is refused under the experiment before anything is launched, and so
     is a settling as long; a recording one step short of it reaches the launch."""
-    kernel = fused.build(specs["SHM"].compiled, [("x", "x")], corrected=True)
+    kernel = fused.build(specs["SPRINGTEST"].compiled, [("x", "x")], corrected=True)
     monkeypatch.setattr(nvrtc.Function, "__call__", _no_launch)
 
     def run(stride: int, n_points: int, n_transient: int):
@@ -633,9 +633,9 @@ def test_measurement_noise_is_its_own_stream(specs):
 
 
 @pytest.mark.parametrize("corrected", [False, True])
-@pytest.mark.parametrize("name", SHIPPED)
+@pytest.mark.parametrize("name", TYPED_AND_SMALL)
 def test_the_kernel_carries_no_double_precision_but_nvidias_trigonometry(specs, name, corrected):
-    """Single precision only, as today's simulator computes on the card: the whole kernel of each shipped model, its
+    """Single precision only: the whole kernel of the shipped typed model and of each small test model, its
     noise drawn or read from a buffer, spontaneous and, for a model with an entry point, with one and with three
     components a recording, holds no double-precision instruction but the three inside NVIDIA's own sin, cos and tan."""
     compiled = specs[name].compiled
@@ -746,7 +746,7 @@ def test_pack_drive_refuses_a_condition_the_model_cannot_take(specs):
     """A packed drive is refused, a ValueError, for conditions that are not one per recording slot, a component on an
     entry point the model does not declare (any component, on a model that declares none), a component whose settings
     are not its kind's, and scales that are not one per row and entry point."""
-    typed_model, shm = specs[_TYPED].compiled, specs["SHM"].compiled
+    typed_model, small = specs[_TYPED].compiled, specs["SPRINGTEST"].compiled
     clk, ones = _clock(), torch.ones((2, 1), device=_CARD)
     tone = drives.Component("F", "sin", dict(_TONE))
     with pytest.raises(ValueError):
@@ -754,9 +754,9 @@ def test_pack_drive_refuses_a_condition_the_model_cannot_take(specs):
     with pytest.raises(ValueError):
         fused.pack_drive(typed_model, [[drives.Component("G", "sin", dict(_TONE))]], ones, clk, 2, 1)
     with pytest.raises(ValueError):
-        fused.pack_drive(shm, [[tone]], torch.ones((2, 0), device=_CARD), clk, 2, 1)
+        fused.pack_drive(small, [[tone]], torch.ones((2, 0), device=_CARD), clk, 2, 1)
     with pytest.raises(ValueError):
         fused.pack_drive(typed_model, [[drives.Component("F", "step", dict(_TONE))]], ones, clk, 2, 1)
     with pytest.raises(ValueError):
         fused.pack_drive(typed_model, [[tone]], torch.ones((3, 1), device=_CARD), clk, 2, 1)
-    assert fused.pack_drive(shm, [None], torch.ones((2, 0), device=_CARD), clk, 2, 1).shape[:2] == (2, 0)
+    assert fused.pack_drive(small, [None], torch.ones((2, 0), device=_CARD), clk, 2, 1).shape[:2] == (2, 0)

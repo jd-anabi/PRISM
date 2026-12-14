@@ -1450,11 +1450,10 @@ does.
   count 0.98 MiB).
 - **Built and test-launched before anything is spent.** `recordings._ready` builds the kernel from
   the call's own model and channels (the card's by `recordings.card_kernel`, the card's one
-  preparation, which the trainer's simulation call shares), on the step today's simulator takes for
-  the model (the corrected step unless some variable's noise names that variable,
-  `CompiledUserModel.self_dependent_noise`, which
-  `tests/test_recordings.py::test_the_call_builds_the_step_today_s_simulator_takes` pins with no
-  card), and test-launches it (`recordings.trial_launch`) on two rows of the call's first row's
+  preparation, which the trainer's simulation call shares), on the corrected step unless some
+  variable's noise names that variable (`CompiledUserModel.self_dependent_noise`, which
+  `tests/test_recordings.py::test_the_call_builds_the_corrected_step_unless_a_noise_names_its_own_variable`
+  pins with no card), and test-launches it (`recordings.trial_launch`) on two rows of the call's first row's
   parameters, from starts of 0, every channel at a scale of 1 and an offset of 0 with the call's
   measurement noise, every entry point at a scale of 1, under keys of 0, on a clock of one settling
   step and two frames, once for each launch the call will make, so that each launch's drive layout
@@ -1715,11 +1714,10 @@ reaches it through those.
   that recording's own clock, its stride taken exactly in Python's whole numbers
   (`tests/test_training_rows.py::test_a_time_scale_too_short_for_its_stride_is_refused_as_the_guard_refuses`,
   and the test of that name in `tests/test_set_simulation.py`).
-- **The mixed clock.** `build(..., mixed=True)` compiles a second entry point beside today's, whose
-  source `mixed=False` prints byte for byte as before: one recording a thread, by the same
-  `prism_record`, but each recording's stride and count of frames read from two arrays of whole
-  numbers beside the step it reads today, so that one launch runs recordings of every stride and
-  length. Its clock (`fused.MixedClock`) holds each recording's stride, frames, recorded step (in
+- **The mixed clock.** `build(..., mixed=True)` compiles a second entry point beside the one-stride
+  entry, whose source `mixed=False` prints byte for byte as before: one recording a thread, by the
+  same `prism_record`, but each recording's stride and count of frames read from two arrays of whole
+  numbers beside the step it reads, so that one launch runs recordings of every stride and length. Its clock (`fused.MixedClock`) holds each recording's stride, frames, recorded step (in
   model time) and time scale (in the cell's time unit), and the settling (its steps, of a step in
   model time) and the frame interval (in the cell's time unit) they share; `MixedClock.run(i, j)` is
   the `FrameClock` of recordings that share a stride and a count of frames, the clock their drive is
@@ -1729,7 +1727,8 @@ reaches it through those.
   recording is held to the guard before anything is allocated (`fused.refuse_mixed_past_the_guard`);
   and the call is counted at `peak_elements(n, 1, channels, entry points, longest, variables,
   components=K)` against the budget `simulate` reads. So a recording of a mixed launch is, bit for
-  bit, the one today's entry gives in a launch of its own stride and length at the same global place:
+  bit, the one the one-stride entry gives in a launch of its own stride and length at the same global
+  place:
   its channel, its drive at the frames and its final state
   (`tests/test_fused_kernel.py::test_a_mixed_launch_equals_one_launch_a_stride_and_length_bit_for_bit`,
   three strides by three lengths, spontaneous and driven, with measurement noise, each recording at

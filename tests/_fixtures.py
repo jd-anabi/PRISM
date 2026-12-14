@@ -1513,6 +1513,68 @@ def typed_cfg(bounds: str = "master.txt"):
         return sets_draft().make_config(str(config.bounds_folder(TYPED_MODEL) / bounds), hw=config.cpu_device())
 
 
+# ── small test-only typed models ──────────────────────────────────────────────────────────────────────────────────────
+# Two small models of one's own, typed for the suites alone and written under a test's own folder, never shipped: an
+# undamped oscillator with no parameter, x' = v and v' = -x, and one with two, x' = v and v' = -k/m x, each with no noise,
+# both starts at 1, in version-1 model files (a bare value for each parameter), with their units, bounds and cell files
+# as the program saved such a model, whose time scales are in seconds, so that a run of either settles in 200,000 steps.
+SMALL_MODELS = ("SPRINGTEST", "SPRINGTEST2")
+_SMALL_DRIFT = {"SPRINGTEST": "-x", "SPRINGTEST2": "-k/m * x"}
+_SMALL_PARAMS = {"SPRINGTEST": {}, "SPRINGTEST2": {"k": 1.0, "m": 1.0}}
+
+
+def small_typed_model(root, name: str = "SPRINGTEST") -> str:
+    """The small test model ``name`` (one of ``SMALL_MODELS``) written under ``root`` as a model's folder is laid out,
+    ``<root>/<name in lower case>/``: its model file, its units file, and its bounds and cell files, each
+    ``default.txt``; nothing is registered and nothing under Resources/ is touched. Returns the model's name."""
+    import json
+    if name not in SMALL_MODELS:
+        raise ValueError(f"No small test model is named {name!r}: {SMALL_MODELS}.")
+    params = _SMALL_PARAMS[name]
+    folder = Path(root) / name.lower()
+    (folder / "bounds").mkdir(parents=True, exist_ok=True)
+    (folder / "cells").mkdir(parents=True, exist_ok=True)
+    doc = {"schema_version": 1, "name": name,
+           "variables": [{"name": "x", "drift": "v", "D": "0", "init": 1.0, "forcing": None},
+                         {"name": "v", "drift": _SMALL_DRIFT[name], "D": "0", "init": 1.0, "forcing": None}],
+           "params": dict(params), "rescale": {"x_scale": 1.0, "t_scale": 1.0}}
+    (folder / f"{name}.json").write_text(json.dumps(doc, indent=2), encoding="utf-8")
+    (folder / "units.txt").write_text("# Units\nnm s\n", encoding="utf-8")
+    (folder / "cells" / "default.txt").write_text(
+        "# Non-dimensional Initial Conditions\nx_init = 1.0\nv_init = 1.0\n# Non-dimensional Parameters\n"
+        + "".join(f"{key} = {value}\n" for key, value in params.items())
+        + "# Dimensional Parameters\nx_scale = 1.0\nt_scale = 1.0\n# Forcing Parameters\n", encoding="utf-8")
+    (folder / "bounds" / "default.txt").write_text(
+        "# Non-dimensional Parameters\n" + "".join(f"{key} in (0.0, 2.0)\n" for key in params)
+        + "# Dimensional Parameters\nx_scale in (0.5, 2.0)\nt_scale in (0.5, 2.0)\n# Forcing Parameters\n",
+        encoding="utf-8")
+    return name
+
+
+@contextmanager
+def small_models_registered(root, names=SMALL_MODELS):
+    """Each of the small test models ``names`` written under ``root`` (``small_typed_model``) and registered from its
+    file for the block, as the window registers a model of one's own, the models' folder bound to ``root`` only while
+    the registry reads it; those this registered are taken out again as the block ends, however it ends. Yields the
+    names."""
+    from core import config, registry
+    for name in names:
+        small_typed_model(root, name)
+    before = set(registry.user_model_names())
+    held = config.MODELS_PATH
+    config.MODELS_PATH = Path(root)
+    try:
+        registry.load_user_models()
+    finally:
+        config.MODELS_PATH = held
+    try:
+        assert set(names) <= set(registry.user_model_names()), registry.load_errors
+        yield tuple(names)
+    finally:
+        for name in set(registry.user_model_names()) - before:
+            registry.unregister(name)
+
+
 def set_posterior_record(store, cfg, *, prior: str, experiment: str = USUAL_EXPERIMENT, name: str = "post",
                          prior_model: "str | None" = None, over: "dict | None" = None, parents: "dict | None" = None,
                          **shape):

@@ -7,12 +7,12 @@ single precision is refused under the model (under the experiment in a recorded 
 reaches the printed text.
 
 On the card, the printed text compiled by NVIDIA's runtime compiler, its arithmetic the plain stepping's
-(core/Models/stepping.py): every intermediate, drift, noise strength, noise amplitude and channel of each shipped typed
-model, and of a synthetic model that uses every function and every power of the grammar, evaluated at random points of
+(core/Models/stepping.py): every intermediate, drift, noise strength, noise amplitude and channel of the shipped typed
+model, of each small test model, and of a synthetic model that uses every function and every power of the grammar, evaluated at random points of
 its box (the first at plus and minus zero and at the smallest numbers either side) against the reference, the
 stepping's evaluation of the forms the kernel computes (each number intermediate written into its readers, a noise
-strength that is a number doubled in double), which is checked equal to today's compiled step's own sources. Equal to
-the bit when compiled without contraction into fused multiply-adds, within float32's tolerance with it. The model's own closures, which read an intermediate as its own
+strength that is a number doubled in double). Equal to the bit when compiled without contraction into fused
+multiply-adds, within float32's tolerance with it. The model's own closures, which read an intermediate as its own
 value, agree wherever writing a number in changes no rounding, as in every shipped model; the synthetic model holds a
 place where they part, a number intermediate that joins a run of numbers once written in. Besides: no double precision
 in a model's code but the three instructions inside NVIDIA's own sin, cos and tan; a compile error carrying the
@@ -32,46 +32,17 @@ import torch
 from core.Models import cuda_model, stepping, user_model
 from core.refusals import Refusal
 from core.Solvers import nvrtc
-from tests._kernels import (POINTWISE, SHIPPED, _CARD, _OUTPUTS, _arguments, _channels, _column, _folded, _points,
-                            _reference, shipped_models)
+from tests._kernels import (POINTWISE, TYPED_AND_SMALL, _CARD, _OUTPUTS, _arguments, _channels, _points,
+                            _reference, kernel_models)
 
 
 @pytest.fixture(scope="module")
-def specs():
-    """The shipped typed models, registered from their files as the window and the command line register them, and the
-    synthetic model. The models this registered are taken out again when the module ends."""
-    with shipped_models() as found:
+def specs(tmp_path_factory):
+    """The shipped typed model, registered from its file as the window and the command line register it, the small
+    test models written under a folder of the module's own, and the synthetic model. The models this registered are
+    taken out again when the module ends."""
+    with kernel_models(tmp_path_factory.mktemp("small")) as found:
         yield found
-
-
-def _compiled_step(compiled, states, params, drives) -> dict:
-    """Today's compiled step's own sources (``user_model._step_sources``, from which ``build_compiled_step`` writes the
-    step), evaluated eagerly on the same tensors: each intermediate that keeps a line, by its index; each drift with
-    the drive added after it, or its anchor, as the step writes it; each noise strength; and its amplitude by the
-    step's noise law."""
-    inter_src, drift_src, drift_number, diff_src = user_model._step_sources(compiled)
-    n = states.shape[0]
-    scope = {"torch": torch, "math": math}
-    scope.update({f"x{j}": states[:, j] for j in range(len(compiled.var_names))})
-    scope.update({f"p{k}": params[:, k] for k in range(len(compiled.param_names))})
-    scope.update({f"f{k}": drives[:, k] for k in range(len(compiled.entry_points))})
-    inter = {}
-    for m, src in inter_src:
-        inter[m] = scope[f"i{m}"] = eval(src, scope)
-    zeros = torch.zeros_like(states[:, 0])
-    drift = []
-    for j, (src, number) in enumerate(zip(drift_src, drift_number)):
-        value = eval(src, scope)
-        if compiled.implicit_drive:
-            value = value + drives[:, j]
-        elif number:
-            value = value + zeros
-        drift.append(_column(value, n))
-    strength = [eval(src, scope) for src in diff_src]
-    two_d = [2.0 * d + zeros for d in strength]
-    g = [torch.sqrt(torch.clamp(v, min=0.0)) if compiled.state_dep_noise else torch.sqrt(v) for v in two_d]
-    return {"intermediates": inter, "drift": torch.stack(drift, dim=1),
-            "D": torch.stack([_column(d, n) for d in strength], dim=1), "g": torch.stack(g, dim=1)}
 
 
 def _assert_same_bits(got: torch.Tensor, want: torch.Tensor, what) -> None:
@@ -216,7 +187,7 @@ def test_no_users_name_is_printed(specs):
     """The printer writes each symbol as its slot (x0 for the first variable; p0, f0 and i0 for the first parameter,
     entry point and intermediate), so no name a user typed, which may be any identifier the grammar allows, a word of C
     among them, reaches the compiled text."""
-    for name in SHIPPED:
+    for name in TYPED_AND_SMALL:
         compiled = specs[name].compiled
         source = cuda_model.model_source(compiled, _channels(specs[name]))
         identifiers = set(_IDENTIFIER.findall(_NUMBER.sub(" ", source)))
@@ -265,27 +236,6 @@ def test_printed_expressions_match_the_closures_with_contraction(specs, name):
             scale = w.abs().max().clamp(min=1e-30)
             assert ((v - w).abs() <= 1e-5 * w.abs() + 1e-6 * scale).all(), (
                 key, c, (v - w).abs().max().item(), scale.item())
-
-
-@pytest.mark.gpu
-@pytest.mark.parametrize("name", POINTWISE)
-def test_the_reference_is_the_compiled_steps_own_arithmetic(specs, name):
-    """The reference the printed text is held to, the plain stepping's evaluation, is today's compiled step's
-    arithmetic: its intermediates, drifts, noise strengths and amplitudes are those of the step's own sources evaluated
-    on the same tensors, bit for bit; an intermediate whose value is a number, which keeps no line of the step's, is the float32 of
-    the number the step writes into its readers."""
-    spec = specs[name]
-    compiled = spec.compiled
-    states, params, drives = _points(spec, 4096, seed=1)
-    want = _reference(spec, _channels(spec), states, params, drives)
-    step = _compiled_step(compiled, states, params, drives)
-    numbers = _folded(compiled)
-    n = states.shape[0]
-    for m, inter in enumerate(compiled.intermediate_names):
-        value = step["intermediates"][m] if m in step["intermediates"] else float(numbers[sympy.Symbol(inter)])
-        _assert_same_bits(want["intermediates"][:, m], _column(value, n), inter)
-    for key in ("drift", "D", "g"):
-        _assert_same_bits(want[key], step[key], key)
 
 
 @pytest.mark.gpu
@@ -353,7 +303,7 @@ def _elementwise(body: str) -> bytes:
 
 @pytest.mark.gpu
 def test_no_double_precision_but_nvidias_trigonometry(specs):
-    """Single precision only, as today's simulator computes on the card: a model's code holds no double-precision
+    """Single precision only: a model's code holds no double-precision
     instruction but the three inside NVIDIA's own sin, cos and tan (a conversion from a 64-bit integer, a product by
     that routine's constant and a conversion to float32, on a branch taken only for an argument past about 105,000),
     once for each call; and the scan finds a slip, alone or beside a sine."""

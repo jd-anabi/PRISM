@@ -266,8 +266,10 @@ and the session guards).
   shared normals, a temporary folder, `TEMP` with it, under a path with a space and an accent, the
   folders of ended processes, its memory budget with a packed drive counted, the guard and what it
   would misread, and Zig's failures, each a `CompileError`, a compile past its time stopped at once.
-  The three share `tests/_kernels.py`, beside `tests/_fixtures.py`: the shipped typed models
-  registered from their files and taken out again (`shipped_models`), the synthetic model, the
+  The three share `tests/_kernels.py`, beside `tests/_fixtures.py`: the shipped typed model
+  registered from its file and taken out again (`shipped_models`), with the two small test models
+  of `tests/_fixtures.py` written under a temporary folder and registered beside it
+  (`kernel_models`), the synthetic model, the
   points the printed expressions are checked at and the reference they are checked against, the
   typed 3D model's parameters, starts, record clock and recording conditions, the card's short
   integration on which a kernel's step is checked, the drives checked against their exact forms on
