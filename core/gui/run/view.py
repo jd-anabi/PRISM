@@ -39,7 +39,7 @@ from PySide6.QtGui import (QDesktopServices, QFontMetrics, QKeySequence, QPainte
 from PySide6.QtWidgets import (QApplication, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMenu, QPlainTextEdit,
                                QPushButton, QSizePolicy, QVBoxLayout, QWidget)
 
-from .. import check_readings, continuing, design, fonts, style
+from .. import continuing, design, fonts, style
 from ..reported import reported
 from ..widgets.ask import ask
 from ..widgets.log_pane import LINES_KEPT, LogPane
@@ -1029,11 +1029,7 @@ class RunView(QWidget):
                     and isinstance(stage[1], list) and (stage[2] is None or isinstance(stage[2], str))):
                 stages.append(Stage(stage[0], tuple(str(begins) for begins in stage[1]), stage[2]))
         kept_set = isinstance(record.get("simulation_set"), dict)
-        check = record.get("check") if isinstance(record.get("check"), dict) else {}
-        # a check that keeps nothing says nothing of a training not kept
         facts = {"cadence": 1 if kept_set else 0}
-        if check.get("key") in check_readings.KEEPS_NOTHING:
-            facts["keeps_nothing"] = True
         spec = RunSpec(str(record.get("word") or ""), tuple(place) if isinstance(place, list) and len(place) == 2
                        else None, name=str(record.get("name") or ""), stages=tuple(stages), simulation_set=kept_set,
                        facts=facts)

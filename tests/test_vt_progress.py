@@ -235,10 +235,8 @@ def test_sbi_epoch_counter_becomes_a_progress_row_not_log_spam(monkeypatch):
     """sbi's training loop has NO tqdm bar. Its trainer's training loop prints, on STDOUT:
            print("\\r", f"Training neural network. Epochs trained: {epoch}", end="")
        -- a LEADING '\\r' and no terminator, so it is an overwrite-mode status line. It must reach the run's model
-       as one updating row, which the model reads as the training library's epoch counter, and the run's text as one
-       line, its final value, never stranded (the old reader dropped it with its buffer); the closing line is read
-       as the fit's end."""
-    from core.gui.run import readings
+       as one updating row, and the run's text as one line, its final value, never stranded (the old reader dropped it
+       with its buffer); the closing line is a line of the text."""
 
     def run():
         for epoch in range(1, 6):
@@ -252,8 +250,8 @@ def test_sbi_epoch_counter_becomes_a_progress_row_not_log_spam(monkeypatch):
         f"the epoch counter was appended per-epoch instead of overwriting:\n{lines}"
     assert "Training neural network. Epochs trained: 5" in lines, "the FINAL epoch was stranded and never shown"
     assert "Neural network successfully converged after 5 epochs." in lines
-    assert readings.read("Neural network successfully converged after 5 epochs.", "info").name == "sbi_converged"
-    assert any(fit_counter(rows) is not None for rows in handed), "the epoch counter never reached the model as a row"
+    assert any(row.desc.strip() == "Training neural network. Epochs trained: 5" for rows in handed for row in rows), (
+        "the epoch counter never reached the model as a row")
     assert all(row.pct is None for rows in handed for row in rows), "a status line faked a percentage"
 
 def test_plain_prints_are_not_eaten_by_the_cursor_logic():

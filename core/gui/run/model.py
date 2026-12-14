@@ -113,8 +113,7 @@ class RunSpec:
     by ("model", "observation": the kind of observation, "narrowed", "network": hidden features and transforms), and
     what is known before the run says it ("rotated": False for a training with no rotation; "memory_limit": the graphics
     card's limit in GiB; "memory_source": where that limit was set, as the history keeps it; "computer": this computer's
-    name; "cadence": the batches between two saves of a simulation set the run continues; "keeps_nothing": True for a
-    check that keeps nothing but its result, whose training is never kept and is not said to be; "stop_keeps" and
+    name; "cadence": the batches between two saves of a simulation set the run continues; "stop_keeps" and
     "stop_answer": what a stop of a check keeps and the words of its stop's other answer, where its page knows them to
     differ from every check's (the pass rule's checks write their records as each finishes). ``members``: the
     trainings an averaged training on sets of recordings trains in turn, 0 for any other run."""
@@ -411,10 +410,6 @@ class RunModel:
                 self._begin(fit)
             if not self._counter or self._counter[-1][1] != epochs:
                 self._counter.append((self._clock(), epochs))
-        for row in self._rows:
-            reading = readings.read(row.desc, "info")
-            if reading is not None and reading.name == "sbi_converged":
-                self._take(reading)
 
     def solver(self, steps: int) -> None:
         """The solver's step count now; a count that moved is a sign of life."""
@@ -891,51 +886,8 @@ class RunModel:
         said = self._stages[self._current].said if self._current is not None else None
         if said is not None and name in (said.after, said.until):
             self._saying = name == said.after
-        if name == "budget":
-            self._budget = values
-        elif name == "rotation_begins":
-            self._rotation = "computing"
-        elif name in ("rotation_done", "rotation_reused", "rotation_parent"):
-            self._rotation = {"rotation_done": "done", "rotation_reused": "reused",
-                              "rotation_parent": "parent"}[name]
-            self._close(self._kind_index("rotation"), begin=True)
-            if name == "rotation_reused" and values["complete"]:
-                self._not_needed = True
-        elif name == "simulation_writing":
-            self._folder, self._every = values["dir"], values["every"]
-        elif name == "simulation_resuming":
-            self._folder, self._resumed_at = values["dir"], values["k"]
-            self._not_needed = self._not_needed or values["k"] >= values["n"]
-        elif name == "simulation_complete":
-            self._close(self._kind_index("simulation"))
-        elif name == "fit_epoch":
-            self._record(values)
-        elif name == "sbi_converged":
-            self._fit_ended_after, self._fit_ended_by = values["n"], "patience"
-            self._end_fit()
-        elif name == "patho_batch":
-            self._failed = (values["nonfinite"] + values["constant"] + values["overflow"], values["rows"])
-        elif name == "patho_total":
-            self._failed = (values["bad"], values["rows"])
-        elif name == "mem":
-            self._peak = max(self._peak or 0.0, values["peak"])
-            self._card = values["card"]
-        elif name in ("oom_split_simulation", "oom_split_rows", "batch_failed"):
-            self._memory_trouble = True
-            if name != "batch_failed":
-                self._split.add(values["batch"])
-        elif name in ("fit_saving_off", "fit_not_kept"):
-            self._not_saved = True
-        elif name in ("fit_saved", "fit_resuming"):
+        if name == "fit_saved":
             self._saved, self._save_failed, self._saving_shown = values["passes"], False, True
-            if name == "fit_resuming":
-                since = _SINCE.search(values["progress"])
-                self._resumed_fit = (values["passes"], None if since is None else int(since.group(1)))
-                # The kept training goes on from its kept epoch: an epoch an earlier try of this run recorded past
-                # it, whose save did not hold, is no epoch of the training, and its record goes from the curve and
-                # from the count of the best.
-                self._records = {epoch: record for epoch, record in self._records.items()
-                                 if epoch <= values["passes"]}
         elif name in ("fit_stopped_kept", "fit_stopped_not_saved_here"):
             self._saved, self._saving_shown = values["passes"], True
         elif name == "fit_save_failed":
@@ -1014,19 +966,13 @@ class RunModel:
         """A message, when the line is one: a warning or an error, in the window's own words where its row has
         them and from the engine as written where it has none, or a line of information its row makes one."""
         row = None if reading is None else next(r for r in readings.ROWS if r.name == reading.name)
-        if row is not None and row.name in ("fit_saving_off", "fit_not_kept") and self.spec.facts.get("keeps_nothing"):
-            return                           # a check that keeps nothing keeps no training: there is nothing to say
         if level in ("warning", "error"):
             kind = "err" if level == "error" else "warn"
         elif level == "info" and row is not None and row.message == "information":
             kind = "info"
         else:
             return
-        if reading is not None and reading.name == "chi_batch":
-            key, said = "chi_batch", True            # one message, its count in its sentence: never summed
-            count = 1 + next((m.count for k, m in self._kept if k == key), 0)
-            sentence = readings.sentence(reading, count=count)
-        elif reading is not None and reading.name == "sets_pass":
+        if reading is not None and reading.name == "sets_pass":
             key, said, count = "sets_pass", True, 1   # one message, the newest pass's: its number says how many
             best = self.best_pass()
             sentence = (readings.sentence(reading, given={"best_pass": best}) if best is not None

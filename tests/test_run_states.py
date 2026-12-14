@@ -43,8 +43,6 @@ def _every_stop_is_asked_on_the_windows_thread(monkeypatch):
 
 # a simulation set's folder as the engine names it
 _FOLDER = r"C:\Users\J\PRISM\Artifacts\simulations\_unnamed__20261008T190211"
-# the settings a training batch was simulated at, as the engine names the batch inside a line
-_SETTINGS = "[t_scale=0.8123, T=1.042, n_fine=4096, N_points=2048, rows=2048]"
 # a training's stages, as the training's page hands them to its run
 _TRAINING = (Stage("Rotation", ("rotation_begins",)),
              Stage("Simulation", ("simulation_writing", "simulation_resuming"), SIMULATION_ROW),
@@ -55,58 +53,8 @@ _PARTS = (Stage("Checks"), Stage("Part one", ("part_one",)), Stage("Part two", (
 
 # One line of each row, as the engine writes it.
 _LINES = {
-    "budget": "[budget] 10,000 batches x 2,048 rows = 20,480,000 training rows",
-    "rotation_begins": "Computing decorrelating Fisher rotation (REPARAM_ROTATE=True)...",
-    "rotation_done": "[fisher] eigenvalue spread (best/worst direction): 412",
-    "rotation_reused": "Reusing the Fisher rotation stored with the training checkpoint (236/10000 batches) — NOT "
-                       "recomputing it: the rotation's operating points are not reproducible across processes, so a "
-                       "fresh V would put the reused rows in a different coordinate than the targets stored beside "
-                       "them.",
-    "rotation_parent": "[tsnpe] basis: reusing the PARENT posterior's rotation carried with the region (V 3f9a2c1d); "
-                       "the Fisher is NOT recomputed for a truncated round -- a fresh V would put the box on axes it "
-                       "was never measured on.",
-    "simulation_writing": f"[checkpoint] writing to {_FOLDER} every 50 batches (~10.3 GiB total, 120.5 GiB free)",
-    "simulation_resuming": f"[checkpoint] resuming at batch 236/10000 from {_FOLDER} (reusing the stored rotation V)",
-    "simulation_complete": f"[checkpoint] complete: 10000 batches in {_FOLDER}. Safe to delete once the posterior is "
-                           f"saved; keeping it lets you retrain the flow without re-simulating.",
-    "winsor": "[winsor] clipped 1,234 of 1,003,520,000 summary elements (0.000%) to their per-column 0.5%/99.5% "
-              "percentiles",
-    "fit_epoch": "[fit] epoch 12: training loss -3.41274, validation loss -3.39812, took 3541.2 s, epochs since the "
-                 "best 0",
-    "sbi_converged": "Neural network successfully converged after 131 epochs.",
-    "patho_batch": "[patho] batch 6149: 3 new pathological trajectorie(s) -- 12,000 non-finite, 6,450 exactly "
-                   "constant, 0 over 1e+06 in magnitude, of 12,595,200 simulated",
-    "patho_total": "[patho] run total: 30,720 pathological of 20,480,000 simulated trajectories (0.1500%) -- 20,000 "
-                   "non-finite, 10,720 exactly constant, 0 over 1e+06",
-    "chi_batch": f"UserWarning: training batch 6150/10000 {_SETTINGS}: chi: 9120/22528 probes masked (below 3 drive "
-                 f"cycles, at/above Nyquist, out of band, or a non-finite lock-in).",
-    "chi_total": "[chi] masked probes: 8,212,345 of 20,480,000 (40.1%) over 10000 batches, every committed batch of "
-                 "the simulation cache; per batch 31.2-48.9%, median 40.0%",
-    "chi_none": "[chi] masked probes: none counted, this process only (no simulation cache)",
-    "mem": f"[mem] training batch 1/10000 {_SETTINGS}: peak allocated 10.42 GiB, peak reserved 11.10 GiB, "
-           f"14.68/15.92 GiB reported free (optimistic on Windows), learned cap none",
-    "mem_unavailable": "[mem] after OOM in the simulator: memory statistics unavailable (CUDA error: out of memory)",
-    "oom_split_simulation": f"training batch 6151/10000 {_SETTINGS}: OOM at simulation batch 2048; retrying in chunks "
-                            f"of 1024, 3.71 GiB reported free (optimistic on Windows). Original: CUDA out of memory",
-    "oom_split_rows": f"training batch 6151/10000 {_SETTINGS}: OOM with 2048 rows OUTSIDE the simulator retry; "
-                      f"re-running this batch in halves of 1024. Original: CUDA out of memory",
-    "batch_failed": f"training batch 237/10000 {_SETTINGS}: batch FAILED after both halving retries (1/3), 0.41 GiB "
-                    f"reported free (optimistic on Windows). Waiting 60s and re-running the whole batch. Original: "
-                    f"CUDA out of memory",
-    "stopping": "[checkpoint] stopping: saving 37 completed batches (6100 -> 6137) before unwinding…",
-    "save_put_off": "[checkpoint] deferring the write at batch 6150: no RNG snapshot. The rows are still held and go "
-                    "out at the next boundary.",
-    "fit_saving_off": "[fit] saving is switched off: this training is not saved as it goes and cannot be resumed.",
-    "fit_not_kept": "[fit] the simulation set is not kept (checkpointing off), so this training is not saved as it "
-                    "goes and cannot be resumed.",
-    "fit_listing_failed": "[fit] the kept trainings could not be listed to name the ones that match these settings "
-                          "(JSONDecodeError: Expecting value: line 1 column 1 (char 0)); this run starts a new one.",
-    "fit_matches": "[fit] 2 kept training(s) match these settings and can be resumed: 20261011T121000 (stopped, "
-                   "after pass 62), 20261002T090000 (stopped unexpectedly, after pass 3); this run starts a new one.",
     "fit_resume_fallback": "[fit] the newest saved pass of the kept training 20261011T121000 could not be read; it "
                            "resumes from the pass before it, pass 39.",
-    "fit_resuming": "[fit] resuming the kept training 20261011T121000 after pass 40 (best validation loss -3.412, 2 "
-                    "passes since the best); its simulation set is read back first.",
     "fit_mark_failed": "[fit] could not mark the kept training 20261011T121000 as one that cannot be resumed "
                        "(PermissionError: [WinError 32] The process cannot access the file).",
     "fit_folder_left": r"[fit] could not remove the folder C:\Users\J\PRISM\Artifacts\fits\_unnamed__20261011T121000, "
@@ -117,8 +65,6 @@ _LINES = {
                        "stands at pass 40.",
     "fit_save_failed_nothing_kept": "[fit] the last save failed: OSError: [Errno 28] No space left on device; "
                                     "nothing is kept yet.",
-    "fit_stopped_nothing_kept": "[fit] the training stopped before its fit saved a pass, so no kept training was "
-                                "made; the simulation set keeps the batches it committed.",
     "fit_stopped_not_saved_here": "[fit] the training stopped before it saved a pass in this process; it is kept as "
                                   "fit 20261011T121000, as it was after pass 40.",
     "fit_stopped_kept": "[fit] the training stopped after pass 62 and is kept as fit 20261011T121000 (stopped on "
@@ -129,13 +75,8 @@ _LINES = {
                               "No space left on device).",
     "fit_remove_failed": "[fit] the kept training 20261011T121000 could not be removed after its posterior was "
                          "written ([WinError 32] The process cannot access the file); it can be deleted.",
-    "fit_no_summary": "[fit] this sbi's trainer has no per-pass summary to read, so no line is written per epoch.",
-    "fit_record_skipped": "[fit] an epoch's record could not be written (KeyError: 'epoch_durations_sec'), so the "
-                          "epochs of this training are not all said.",
     "text_file_broken": "The run's text file could not be written (OSError: [Errno 28] No space left on device); the "
                         "full text is still on the page.",
-    "sbc_uniformity": "SBC uniformity checks:",
-    "tarp_atc": "TARP: ATC=0.0123  KS p=0.512",
     "sets_training": "[sets] training a posterior of HAIRBUNDLEGATINGSPRING3D on sets of recordings drawn from the "
                      "family of the experiment 'development': 32,768 rows a pass, 4,096 validation rows, at most 1,000 "
                      "passes, seed 1.",
@@ -169,18 +110,19 @@ def _other_rows(monkeypatch):
 # The engine's lines that begin as the run's lines do and that the window reads as text, each with why: no row of
 # the table reads them, and a warning or an error among them is said from the engine as it stands.
 _TEXT_ONLY = {
-    ("core.orchestrator", "[checkpoint] the stored rotation's eigenvalues come with it"):
-        "what a continued simulation set says of the rotation it carries",
-    ("core.orchestrator", "[checkpoint] this checkpoint stores no rotation eigenvalues"):
-        "the same, for a set written before the eigenvalues were kept",
-    ("core.SBI.pipeline", "[checkpoint] state.pt could not be read"): "a warning said from the engine",
-    ("core.SBI.pipeline", "[checkpoint] moved "): "what a continued set did with files it does not read",
-    ("core.SBI.pipeline", "[checkpoint] no valid RNG snapshot for batch"): "a warning said from the engine",
-    ("core.SBI.pipeline", "[checkpoint] could not save on the way out"): "an error said from the engine",
-    ("core.SBI.training_checkpoint", "[checkpoint] {} other checkpoint(s) exist"): "a warning said from the engine",
     ("core.SBI.fit_state", "[fit] could not write the kept training's log after pass"):
         "a warning said from the engine",
+    ("core.SBI.fit_state", "[fit] epoch {}: training loss"):
+        "the record of an epoch of the training of the design before sets of recordings, which no run writes now",
+    ("core.SBI.fit_state", "[fit] resuming the kept training "):
+        "the resume of a training of that design: a training on sets of recordings says its resume in its own line",
+    ("core.SBI.fit_state", "[fit] the training stopped before its fit saved a pass, so no kept training was made; "
+                           "the simulation set"):
+        "the same, for a stop of a training of that design that kept nothing",
 }
+# The engine's modules of the design before sets of recordings: the run's page reads none of their lines, so the
+# scan of the lines the engine writes passes over them while they are still there.
+_EARLIER_ENGINE = ("core.orchestrator", "core.SBI.pipeline", "core.SBI.train", "core.SBI.training_checkpoint")
 # How the engine's lines the window reads begin.
 _PREFIXES = ("[fit]", "[checkpoint]", "[patho]", "[chi]", "[mem]")
 
@@ -316,40 +258,7 @@ _MESSAGES = {"warning": {"warning"}, "warn": {"warning"}, "error": {"error"}, "i
              "print": {None}}
 # The rows whose line is built before the call that writes it (assigned, or returned by a function), so no call is
 # read for them, each with the message it has: the window's own line of its text file is handed on as a warning.
-_BUILT_FIRST = {"fit_epoch": None, "chi_total": None, "chi_none": None, "mem": None, "mem_unavailable": None,
-                "text_file_broken": "warning"}
-
-
-def _formatted(name):
-    """For a row whose line the engine builds with a function of its own: that function's line, the values it was
-    handed, and the window's literal copy where it keeps one."""
-    if name == "fit_epoch":
-        from core.SBI import fit_state
-        values = {"epoch": 12, "training_loss": -3.41274, "validation_loss": -3.39812, "seconds": 3541.2, "since": 0}
-        return fit_state.fit_epoch_line(12, -3.41274, -3.39812, 3541.2, 0), values, _LINES["fit_epoch"]
-    from core.SBI.pipeline import _BatchProbeLedger
-    if name == "chi_total":
-        scope = ("only the batches this process generated; the cache's first 237 batches were committed without "
-                 "per-batch counts")
-        line = _BatchProbeLedger([(12, 640), (30, 640), (0, 512)], 237).summary_line(scope)
-        return line, {"masked": 42, "total": 1792, "share": 2.3, "batches": 3, "scope": scope, "low": 0.0,
-                      "high": 4.7, "median": 1.9}, None
-    scope = "this process only (no simulation cache)"
-    return _BatchProbeLedger().summary_line(scope), {"scope": scope}, None
-
-
-def _resolve(dotted: str):
-    """The object a dotted path names: the longest module of it imported, the rest read as attributes."""
-    parts = dotted.split(".")
-    for cut in range(len(parts) - 1, 0, -1):
-        try:
-            found = importlib.import_module(".".join(parts[:cut]))
-        except ImportError:
-            continue
-        for name in parts[cut:]:
-            found = getattr(found, name)
-        return found
-    raise AssertionError(f"nothing is named {dotted}")
+_BUILT_FIRST = {"text_file_broken": "warning"}
 
 
 @pytest.mark.parametrize("name", (*readings.NAMES, None), ids=lambda name: name or "every-engine-line")
@@ -357,16 +266,16 @@ def test_every_reading_matches_the_line_the_engine_writes(name):
     """Each row of the window's table is held to the engine: its line's whole shape (its fixed words exactly, a
     number's place one value, from the first character to the last) is a string the module it names writes, read
     off that module's syntax tree, so a line reworded in the engine, or given more words, fails here; its message is
-    what the call that writes the line makes it (a warning, an error, information or none); a line of its form, as
-    the engine writes it, is read by that row and by no other; and a row whose line the engine builds with a
-    function of its own reads that function's line, with the values the function was handed (an epoch's record
-    beside the window's literal copy of it).
+    what the call that writes the line makes it (a warning, an error, information or none); and a line of its form,
+    as the engine writes it, is read by that row and by no other.
 
     And the other way round (the last case): every string under core/ but the window's own folder that begins as
-    the run's lines do ([fit], [checkpoint], [patho], [chi], [mem]), as a call's argument, an assignment or a value
-    returned, is the line of a row of the module that writes it, or is named on this test's short list of lines the
-    window reads as text, each with its reason. So a line added to the engine with neither fails here. The scanner
-    and the matcher are tried on a snippet first, and every entry of the list must still name a line."""
+    the run's lines do ([fit]) or as the lines of the design before sets of recordings did ([checkpoint], [patho],
+    [chi], [mem]), as a call's argument, an assignment or a value returned, is the line of a row of the module that
+    writes it, or is named on this test's short list of lines the window reads as text, each with its reason. So a
+    line added to the engine with neither fails here. The modules of that earlier design are passed over, each still
+    there. The scanner and the matcher are tried on a snippet first, and every entry of the list must still name a
+    line."""
     if name is not None:
         row = next(r for r in readings.ROWS if r.name == name)
         tree = ast.parse(_source(row.module).read_text(encoding="utf-8"))
@@ -382,14 +291,6 @@ def test_every_reading_matches_the_line_the_engine_writes(name):
         reading = readings.read(line, "info")
         assert reading is not None and reading.name == name, (name, reading)
         assert [r.name for r in readings.ROWS if r.pattern.fullmatch(line.strip())] == [name]
-        if row.formatter is not None:
-            assert callable(_resolve(row.formatter)), row.formatter
-            built, given, literal = _formatted(name)
-            if literal is not None:
-                assert built == literal, "the window's copy of the line is no longer the engine's"
-            reading = readings.read(built, "info")
-            assert reading is not None and reading.name == name, built
-            assert reading.values == {**reading.values, **given}, (reading.values, given)
         return
 
     snippet = ast.parse("\n".join([
@@ -413,6 +314,8 @@ def test_every_reading_matches_the_line_the_engine_writes(name):
         if relative.startswith("core/gui/"):
             continue                     # the window writes none of these lines; its table holds their forms
         module = relative.removesuffix(".py").removesuffix("/__init__").replace("/", ".")
+        if module in _EARLIER_ENGINE:
+            continue
         for line, text in _strings(ast.parse(path.read_text(encoding="utf-8"))):
             if not text.lstrip().startswith(_PREFIXES):
                 continue
@@ -428,30 +331,18 @@ def test_every_reading_matches_the_line_the_engine_writes(name):
     for owner, start in _TEXT_ONLY:
         written = [text for _, text in _strings(ast.parse(_source(owner).read_text(encoding="utf-8")))]
         assert any(text.lstrip().startswith(start) for text in written), f"{owner} no longer writes {start!r}"
+    for module in _EARLIER_ENGINE:
+        assert (REPO / (module.replace(".", "/") + ".py")).is_file(), f"{module} is gone: its place here goes too"
 
 
 def test_the_engine_words_the_model_reads_beside_its_table_are_still_the_engines():
-    """Four more copies of the engine's words, read by the model outside its table, are held to the engine as its
-    rows are, off the syntax tree of the module that writes them: the name of a training batch inside a line, from
-    which four rows read their batch; the description of the progress row that counts a training's simulation; the
-    training library's counter of the epochs it has trained, the fit's only sign when the library writes no record
-    per epoch (read from the library's installed source); and the epochs since the best that a resumed training's
-    line gives, from which its end is counted before its first record."""
-    pipeline = ast.parse(_source("core.SBI.pipeline").read_text(encoding="utf-8"))
-    tags = [text for _, text in _strings(pipeline) if text.startswith("training batch {}/{} [")]
-    assert tags, "core.SBI.pipeline no longer names a training batch as the window reads it"
-    for tag in tags:
-        assert re.fullmatch(readings._BATCH_TAG, tag.replace("{}", "7")), tag
-    descriptions = [keyword.value.value for node in ast.walk(pipeline) if isinstance(node, ast.Call)
-                    for keyword in node.keywords if keyword.arg == "desc" and isinstance(keyword.value, ast.Constant)]
-    assert SIMULATION_ROW in descriptions, descriptions
-    library = ast.parse(_source("sbi.inference.trainers.base").read_text(encoding="utf-8"))
-    assert any(model._COUNTER.fullmatch(text.replace("{}", "7")) for _, text in _strings(library)), (
-        "the training library no longer writes its counter of epochs as the window reads it")
-    resuming = next(row.form for row in readings.ROWS if row.name == "fit_resuming")
-    fit_state = ast.parse(_source("core.SBI.fit_state").read_text(encoding="utf-8"))
+    """One more copy of the engine's words, read by the model outside its table, is held to the engine as its rows
+    are, off the syntax tree of the module that writes it: the passes since the best that a resumed training's line
+    gives, from which its end is counted before its first pass."""
+    resuming = next(row.form for row in readings.ROWS if row.name == "sets_resuming")
+    set_fit_state = ast.parse(_source("core.SBI.set_fit_state").read_text(encoding="utf-8"))
     assert any(_holds(text, resuming) and model._SINCE.search(text.replace("{}", "7"))
-               for _, text in _strings(fit_state)), "a resumed training no longer says its epochs since the best so"
+               for _, text in _strings(set_fit_state)), "a resumed training no longer says its passes since the best so"
 
 
 def test_a_line_no_row_matches_is_text_and_never_an_error():
@@ -523,50 +414,30 @@ def _openings(run, now) -> list:
 
 def test_messages_are_the_windows_own_sentences_newest_first_and_the_rest_from_the_engine():
     """A warning or an error is a message, in the window's own words where its row has them, else "From the
-    engine:" and the line as it stands, whatever its logger; two lines of information that say a training is not
-    saved as it goes are messages too. A print never is. Messages that differ only in their numbers are one, with
-    a count, said again as the newest; unusable driven recordings are one message whose sentence counts them, never
-    summed; the newest 50 are kept, newest first, each opening with its kind and when it was said."""
+    engine:" and the line as it stands, whatever its logger. A print never is. Messages that differ only in their
+    numbers are one, with a count, said again as the newest; the newest 50 are kept, newest first, each opening with
+    its kind and when it was said."""
     clock = _Clock(_at(11, 12, 10, 30))
     run = RunModel(_training(), clock=clock)
     for name, said in (
-            ("patho_batch", "Failed simulations: 3 more in batch 6,150."),
-            ("oom_split_simulation", "Batch 6,151 did not fit in the graphics card's memory and was run in smaller "
-                                     "pieces."),
-            ("oom_split_rows", "Batch 6,151 did not fit in the graphics card's memory and was run in smaller pieces."),
-            ("save_put_off", "The save of the simulations at batch 6,150 was put off to the next save."),
             ("fit_save_failed", "The last save of the training failed (OSError: [Errno 28] No space left on device); "
-                                "the kept training stands at epoch 40."),
+                                "the kept training stands at pass 40."),
             ("fit_save_failed_nothing_kept", "The last save of the training failed (OSError: [Errno 28] No space left "
                                              "on device); nothing of it is kept yet."),
             ("fit_folder_left", "A folder of a training that was not kept could not be removed; Records lists it as "
                                 "a leftover to clear."),
-            ("fit_resume_fallback", "The newest saved epoch of the kept training could not be read; it resumes from "
-                                    "the epoch before it, epoch 39."),
-            ("fit_no_summary", "This version of the training library gives no line per epoch, so the fit's epochs, "
-                               "pace and loss are not shown."),
-            ("fit_record_skipped", "An epoch's record could not be read from the training library (KeyError: "
-                                   "'epoch_durations_sec'), so not every epoch is shown."),
+            ("fit_resume_fallback", "The newest saved pass of the kept training could not be read; it resumes from "
+                                    "the pass before it, pass 39."),
             ("text_file_broken", "The run's text file could not be written (OSError: [Errno 28] No space left on "
-                                 "device); the full text is still on the page."),
-            ("chi_batch", "Unusable driven recordings were reported in 1 batch (latest: batch 6,150, 9,120 of "
-                          "22,528).")):
+                                 "device); the full text is still on the page.")):
         fresh = RunModel(_training(), clock=clock)
         _feed(fresh, _LINES[name], level="warning")
         assert [(m.kind, m.sentence, m.count) for m in fresh.messages()] == [("warn", said, 1)], name
     fresh = RunModel(_training(), clock=clock)
-    _feed(fresh, _LINES["batch_failed"], level="error")
+    _feed(fresh, "RuntimeError: CUDA error: an illegal memory access was encountered", level="error")
     assert [(m.kind, m.sentence) for m in fresh.messages()] == [
-        ("err", "Batch 237 failed for lack of graphics-card memory and is being run again after a pause.")]
-    for name, said in (
-            ("fit_saving_off", "This training is not saved as it goes: a stop or a failure during its fit loses the "
-                               "fit."),
-            ("fit_not_kept", "Its simulation set is not kept (checkpointing is off), so this training is not saved as "
-                             "it goes: a stop or a failure during its fit loses the fit.")):
-        fresh = RunModel(_training(), clock=clock)
-        _feed(fresh, _LINES[name])
-        assert [(m.kind, m.sentence) for m in fresh.messages()] == [("info", said)], name
-    for name in ("fit_listing_failed", "fit_mark_failed", "fit_stop_write_failed", "fit_finish_mark_failed",
+        ("err", "From the engine: RuntimeError: CUDA error: an illegal memory access was encountered.")]
+    for name in ("fit_mark_failed", "fit_stop_write_failed", "fit_finish_mark_failed",
                  "fit_remove_failed"):
         assert "pass" not in _LINES[name] and readings.sentence(readings.read(_LINES[name], "warning")) is None
         fresh = RunModel(_training(), clock=clock)
@@ -587,10 +458,7 @@ def test_messages_are_the_windows_own_sentences_newest_first_and_the_rest_from_t
     assert [(m.sentence, m.count, m.when) for m in run.messages()][0] == (
         f"From the engine: {rejection.replace('0.5%', '0.4%').replace('1000', '980')}", 2, clock())
     assert len(run.messages()) == 2, "the newest said again, at the top, counted"
-    _feed(run, _LINES["chi_batch"], _LINES["chi_batch"].replace("6150/", "6152/").replace("9120/", "9000/"),
-          level="warning")
-    assert run.messages()[0].sentence == ("Unusable driven recordings were reported in 2 batches (latest: batch 6,152, "
-                                          "9,000 of 22,528).")
+    _feed(run, _LINES["fit_save_failed_nothing_kept"], level="warning")
     _feed(run, "RuntimeError: CUDA error: an illegal memory access was encountered", level="error")
     assert _openings(run, clock())[:2] == ["Error, Sun 11 Oct, 12:11.", "Attention, Sun 11 Oct, 12:11."]
     assert _openings(run, clock())[-1] == "Attention, Sun 11 Oct, 12:10."
@@ -645,7 +513,7 @@ def test_a_message_that_came_again_says_how_many_times_and_each_message_is_one_p
         "Attention, Sun 11 Oct, 12:14. From the engine: UserWarning: Only 3.2 GiB free where the training checkpoint "
         "needs about 10.3 GiB.",
         "Attention, Sun 11 Oct, 12:13 (4 times). The last save of the training failed (OSError: [Errno 28] No space "
-        "left on device); the kept training stands at epoch 43."], shown
+        "left on device); the kept training stands at pass 43."], shown
     assert (opening("Attention", None, times=2), opening("Error", None, times=1_200)) == (
         "Attention (2 times).", "Error (1,200 times)."), "a count with no date"
     written = [said for _moment, level, said in _entries(tmp_path / "runs" / f"{held.status.run}.txt")
@@ -1030,7 +898,7 @@ def test_every_place_that_starts_a_run_hands_the_controller_a_spec():
             assert (spec.stages, spec.facts) == ((), {"stop_keeps": infer_tab.STOP_KEEPS_TEXT}), kind
         elif spec.word == "Check":
             from core.gui import check_readings
-            facts = {"keeps_nothing": True} if kind in ("timing", "card test") else {}
+            facts = {}
             # what a stop keeps, where it is not every check's: the card test's, and the pass rule's, with its answer
             if kind == "card test":
                 facts["stop_keeps"] = check_readings.CARD_STOP_TEXT
@@ -1134,64 +1002,9 @@ def test_a_step_page_stands_at_the_step_it_is_built_for(tmp_path):
 
 
 def test_the_lines_the_helpers_say_are_the_ones_the_engine_writes():
-    """The engine's lines that the helpers of tests/_runs.py write are held to the engine itself: the training's total of
-    unusable driven recordings, in each of its forms, is the string the engine's own function builds and the run's
-    table reads as the row it names; each scope is the engine's own, its whole line found in the engine's source, so
-    that a scope cut short or an engine that words it otherwise is seen; a calibration's lines and a narrowing
-    round's are the engine's, found in its source or built by its own class, the run total of failed simulations with
-    the engine's own limit on a trajectory's size, and a kept round resumed with the region line it says instead of a
-    new round's, and the run's table reads those it has a row for."""
-    from core import orchestrator
-    from core.SBI import pipeline, summaries
-    from core.SBI.truncate import TruncationRegion
-    from core.gui.run.model import SIMULATION_ROW
-    from tests import _runs
-    pipeline_text = Path(pipeline.__file__).read_text(encoding="utf-8")
-    orchestrator_text = Path(orchestrator.__file__).read_text(encoding="utf-8")
-    counted = pipeline._BatchProbeLedger([(312, 1000), (489, 1000), (400, 1000)])
-    third = _runs.scope_part(7)
-    assert third == ("only the batches this process generated; the cache's first 7 batches were committed without "
-                     "per-batch counts")
-    for scope in (_runs.SCOPE_WHOLE, _runs.SCOPE_PROCESS, third):
-        assert _runs.masked_line(1201, 3000, 3, scope) == counted.summary_line(scope)
-        assert _runs.masked_none(scope) == pipeline._BatchProbeLedger().summary_line(scope)
-    for scope in (_runs.SCOPE_WHOLE, _runs.SCOPE_PROCESS):        # each the engine's whole line, quotes and all
-        assert f'\n            _scope = "{scope}"\n' in pipeline_text, scope
-    assert ('\n            _scope = (f"only the batches this process generated; the cache\'s first '
-            '{_ledger.first_batch} "\n                      f"batches were committed without per-batch counts")\n'
-            ) in pipeline_text
-    total = readings.read(_runs.masked_line(1201, 3000, 3, third), "info")
-    assert total.name == "chi_total"
-    assert (total.values["masked"], total.values["total"], total.values["batches"], total.values["scope"]) == (
-        1201, 3000, 3, third)
-    assert readings.read(_runs.masked_none(_runs.SCOPE_PROCESS), "info").name == "chi_none"
-    with pytest.raises(ValueError):
-        _runs.masked_line(5, 0, 3, _runs.SCOPE_WHOLE)
-
-    frame, patho, sbc, tarp = _runs.CALIBRATION_LINES
-    assert frame.startswith(f"{SIMULATION_ROW}:") and f'desc="{SIMULATION_ROW}"' in pipeline_text
-    assert readings.read(patho, "info").name == "patho_total"
-    assert patho.endswith(f" over {summaries._PATHO_MAG:g}") and " over {_PATHO_MAG:g}" in pipeline_text, patho
-    assert sbc == "SBC uniformity checks:" and f'log.info("{sbc}")' in orchestrator_text
-    assert re.fullmatch(r"TARP: ATC=\S+  KS p=\d\.\d{3}", tarp)
-    assert 'log.info(f"TARP: ATC={atc:.3g}  KS p={tarp_kspval:.3f}")' in orchestrator_text
-
-    region, writing, masked, epoch = _runs.ROUND_LINES
-    shown = TruncationRegion([0, 2], [-1.2, -0.5], [1.1, 0.8], level=0.9)
-    assert region == _runs.region_line() == f"[tsnpe] region from observation obs_1: {shown!r}"
-    assert "[tsnpe] region from observation {observation.name or observation.id}: {region!r}" in orchestrator_text
-    assert _runs.region_line("20261010T120000") == f"[tsnpe] region of the kept training 20261010T120000: {shown!r}"
-    assert "[tsnpe] region of the kept training {kept.id}: {region!r}" in orchestrator_text
-    assert [readings.read(line, "info").name for line in (writing, masked, epoch)] == [
-        "simulation_writing", "chi_total", "fit_epoch"]
-    assert epoch == _runs.epoch_line(1)
-    from core.SBI import fit_state
-    for n, since, took, training, validation in ((1, 0, 3780.0, -3.0, -3.1), (12, 3, 3541.25, -3.41274, -3.398126)):
-        assert _runs.epoch_line(n, since, took, training, validation) == fit_state.fit_epoch_line(
-            n, training, validation, took, since), "the helper's epoch line is not the engine's"
-
-    # an averaged training on sets of recordings: each line the helpers say is read by its row, which is held to the
-    # engine's source, and the words the rows leave to the engine's own reading are the engine's
+    """The engine's lines that the helpers of tests/_runs.py write are held to the engine itself: each line of an
+    averaged training on sets of recordings they say is read by its row, which is held to the engine's source, and the
+    words the rows leave to the engine's own reading are the engine's."""
     from core.SBI import set_average, set_training
     sets_text = Path(set_training.__file__).read_text(encoding="utf-8")
     average_text = Path(set_average.__file__).read_text(encoding="utf-8")

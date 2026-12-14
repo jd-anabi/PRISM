@@ -72,3 +72,52 @@ def test_the_history_passes_over_a_run_page_of_todays_design(tmp_path, caplog):
     path = _written(folder, running, root)
     assert history.close_unseen(folder) == ()
     assert json.loads(path.read_text(encoding="utf-8"))["outcome"] == "running"
+
+
+# A page of a calibration of the design the window checked before it trained on sets of recordings, as the window
+# wrote it on 9 December 2026: its stages begun by lines of that design's engine, which the window no longer reads,
+# and its text file holding a warning of that engine's, which the window once said in its own words.
+_TODAYS_CHECK_PAGE = {
+    "id": "20261209T141500-check", "word": "Check", "name": "Calibration", "place": ["inference", "checks"],
+    "started": "2026-12-09T14:15:00-08:00", "ended": "2026-12-09T15:02:00-08:00", "last_heard": None,
+    "outcome": "finished", "stop_reason": None, "stage": "Saving",
+    "stages": [["Simulating the test datasets", [], "Generating training data"],
+               ["Rank test", ["patho_total"], None], ["Joint coverage test", ["sbc_uniformity"], None],
+               ["Saving", ["tarp_atc"], None]],
+    "acknowledged": True, "tries": [], "plan": None, "settings": None, "stop_keeps": None,
+    "memory_limit": {"gib": 6.0, "source": "setting", "computer": "DESK"}, "simulation_set": None,
+    "health": {"failed": 3, "simulated": 2000, "memory_peak": None, "batches_split": 0, "out_of_memory": False,
+               "comparison": None}, "fit": None,
+    "check": {"key": "calibration", "sizes": {"n_cal": 2000}, "seconds": 2820.0,
+              "stages": {"Simulating the test datasets": 1800.0, "Rank test": 600.0}, "result": {}},
+    "result": {"kind": "calibration", "id": "c1", "name": "cal_dec", "asked": "cal_dec"}, "failure": None,
+    "text": "20261209T141500-check.txt"}
+_TODAYS_CHECK_WARNING = ("[patho] batch 6: 3 new pathological trajectorie(s) -- 3 non-finite, 0 exactly constant, 0 "
+                         "over 1e+06 in magnitude, of 2,000 simulated")
+
+
+def test_a_check_page_of_todays_design_is_listed_and_drawn_with_none_of_that_designs_words(tmp_path):
+    """A check's page of the design the window checked before it trained on sets of recordings is read as any check's:
+    Home lists it among the last runs by its word and name, and the run's page draws it, past, from its two files: its
+    end as its history says it, and the warning of that design's engine in its text file said from the engine as it
+    stands, never in the window's words for it of that time (its failed simulations counted)."""
+    from datetime import datetime
+    from core.gui import main_window
+    from tests._fixtures import build_run_host
+    folder, root = tmp_path / "runs", tmp_path / "Artifacts"
+    path = _written(folder, _TODAYS_CHECK_PAGE, root)
+    text = folder / _TODAYS_CHECK_PAGE["text"]
+    text.write_text("".join(f"2026-12-09 {at} {level} {said}\n" for at, level, said in (
+        ("14:15:01", "info", "Simulating the test datasets"), ("14:20:00", "warning", _TODAYS_CHECK_WARNING),
+        ("14:45:00", "info", "SBC uniformity checks:"))), encoding="utf-8")
+    record = history.read(path)
+    assert record is not None and record["id"] == _TODAYS_CHECK_PAGE["id"]
+    assert [(row.label, row.outcome) for row in main_window._last_runs(folder, str(root))] == [
+        ("Check Calibration", "finished")]
+    view = build_run_host().run_view
+    view.show_past(record, text, clock=lambda: datetime.fromisoformat("2026-12-10T09:00:00-08:00"))
+    said = [row.sentence.plain_text() for row in view.message_rows()]
+    assert view.mode == "past" and view.sentence.text().startswith("Check finished on"), view.sentence.text()
+    assert "The calibration cal_dec is saved." in view.sentence.text(), view.sentence.text()
+    assert len(said) == 1 and said[0].endswith(f"From the engine: {_TODAYS_CHECK_WARNING}."), said
+    assert not any("Failed simulations" in one for one in said), said

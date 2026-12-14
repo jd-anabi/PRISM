@@ -655,7 +655,6 @@ def test_each_row_and_the_all_three_button_dispatch_their_stage(tmp_path, monkey
                 ("Use of each part of the input", {"rows": 8192}), ("Timing of a short fit", {}),
                 ("The card test", {}))]
         assert [spec.kinds for spec in specs[:5]] == [("calibration", "diagnostic")] * 4 + [("diagnostic",)]
-        assert [bool(spec.facts.get("keeps_nothing")) for spec in specs] == [False] * 6 + [True, True]
         assert st.settings().value(remembered.SETS_POSTERIOR_KEY) == posterior.id
     with _checks_of_a_set_posterior(tmp_path / "narrowed", monkeypatch, narrowed=True) as (
             screen, page, cfg, _prior, posterior):
