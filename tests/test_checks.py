@@ -1,5 +1,4 @@
-"""The checks. The comparison of a training's unusable driven recordings with its prior's audit, which a past run's view
-reads back; the scratch store of the card test, which keeps nothing but its result. Then the checks of a posterior
+"""The checks. The scratch store of the card test, which keeps nothing but its result. Then the checks of a posterior
 trained on sets of recordings: what each is, how the pass rule's record decides a design and how the informing checks
 read, the headline over the designs and the summary the chain and Home read, the card test in a scratch store; and the
 Checks step's page, its dispatch of each check, a design's result page and its form.
@@ -22,8 +21,6 @@ import pytest
 from core.gui import check_catalogue, check_lineage, check_readings
 from core.gui.check_lineage import RecordRead
 from core.gui.texts import date_text
-from tests._runs import SCOPE_PROCESS as PROCESS
-from tests._runs import SCOPE_WHOLE as WHOLE
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -32,70 +29,6 @@ REPO = Path(__file__).resolve().parents[1]
 def _at(day, hour=12, minute=0):
     """A local moment of October 2026."""
     return datetime(2026, 10, day, hour, minute).astimezone()
-
-
-# ── the comparison after simulating ──
-_UNUSABLE, _TOTAL = 57_703_562, 143_831_040
-_SHARE = _UNUSABLE / _TOTAL
-
-
-@pytest.mark.parametrize("points, state", [(2.2, "Passed"), (2.99, "Passed"), (3.01, "Look closer"),
-                                           (3.8, "Look closer"), (4.99, "Look closer"), (5.01, "Failed"),
-                                           (5.2, "Failed"), (-3.8, "Look closer"), (-5.2, "Failed")])
-def test_the_comparison_bands_from_the_counts(points, state):
-    """The simulation set's share is taken from its two counts, never from the share rounded to one decimal: within 3
-    points of the audit is fine, up to 5 a reason to look closer, beyond 5 the advice is to stop, on either side."""
-    compared = check_readings.compare(unusable=_UNUSABLE, total=_TOTAL, scope=WHOLE, audit_fraction=_SHARE - points / 100,
-                                      batches=10_000)
-    assert compared.state == state
-    assert compared.difference == pytest.approx(abs(points), abs=1e-9)
-    assert check_readings.compare(unusable=_UNUSABLE, total=_TOTAL, scope=PROCESS, audit_fraction=_SHARE - points / 100,
-                                  batches=10_000).state == state, "the scope of a set that is not kept is the whole set"
-
-
-def test_the_comparisons_sentences_and_messages_are_the_windows():
-    """Each band's sentence for the run's health row and the check, and its message: none within 3 points; to look
-    closer at, the difference; beyond 5, the advice to stop, in the words of a fit saved after every epoch, or of a
-    training that keeps no simulation set. A difference just above a limit is never said as the limit."""
-    def at(points, **more):
-        return check_readings.compare(unusable=_UNUSABLE, total=_TOTAL, scope=WHOLE,
-                                      audit_fraction=_SHARE - points / 100, batches=10_000, **more)
-
-    assert (at(2.2).sentence, at(2.2).message) == (
-        "Unusable driven recordings 40.1 %. The audit read 37.9 %; within 3 points is fine.", "")
-    assert (at(3.8).sentence, at(3.8).message) == (
-        "Unusable driven recordings 40.1 %. The audit read 36.3 %; they differ by 3.8 points; up to 5 is a reason to "
-        "look closer.",
-        "The simulation set and the audit differ by 3.8 points. Look closer before leaving the fit to run: step 4, "
-        "Checks, shows the per-batch figures of both.")
-    assert (at(5.2).sentence, at(5.2).message) == (
-        "Unusable driven recordings 40.1 %. The audit read 34.9 %; they differ by 5.2 points; beyond 5 the advice is to "
-        "stop.",
-        "The advice is to stop the fit and find out why. The fit is saved after every epoch, so a stop keeps it and "
-        "loses at most the epoch in progress; the training can be resumed later.")
-    assert at(5.2, kept_set=False).message == (
-        "The advice is to stop the fit and find out why. This training keeps no simulation set, so a stop loses its "
-        "simulations and its fit.")
-    assert "differ by 3.01 points" in at(3.01).sentence and "differ by 5.01 points" in at(5.01).sentence
-    assert "differ by 3.04 points" in at(3.04).sentence
-
-
-def test_an_accepted_difference_reads_passed_with_its_words():
-    """A difference to look closer at that was accepted reads "Passed", its sentence saying what was accepted and when,
-    with no message; an acceptance with no moment is none, and a difference beyond 5 is never turned by one."""
-    when = datetime(2026, 10, 3, 9, 14).astimezone()
-
-    def at(points, accepted):
-        return check_readings.compare(unusable=_UNUSABLE, total=_TOTAL, scope=WHOLE, audit_fraction=_SHARE - points / 100,
-                                      accepted=accepted)
-
-    for moment in (when, when.isoformat()):
-        taken = at(3.8, {"at": moment})
-        assert (taken.state, taken.sentence, taken.message) == (
-            "Passed", "Unusable driven recordings 40.1 %. The audit read 36.3 %; they differ by 3.8 points; up to 5 is a "
-            "reason to look closer. A difference of 3.8 points was accepted on 3 Oct 2026, 09:14.", ""), moment
-    assert at(3.8, {}).state == at(3.8, {"at": "not a moment"}).state == "Look closer"
-    assert at(5.2, {"at": when}).state == "Failed"
 
 
 # ── what is read, and how ──
@@ -135,16 +68,12 @@ import sys
 importlib.import_module(sys.argv[1])
 from datetime import datetime, timezone
 from core.gui import check_catalogue, check_lineage, check_readings
-whole = check_readings.WHOLE_SET_SCOPES[0]
 manifest = {"kind": "calibration", "id": "20261003T120000", "created": datetime(2026, 10, 3, tzinfo=timezone.utc).isoformat(),
             "parents": {"posterior": "q", "prior": "p"},
             "body": {"results": {"n_cal": 40, "cal_n_scales": 200, "num_posterior_samples": 1000,
                                  "verdict": {"passed": True}}}}
 records = (check_lineage.RecordRead("x", manifest), check_lineage.RecordRead("y", {}))
 history = ({"word": "Training", "check": {"key": "timing"}, "outcome": "finished", "started": "2026-10-03T12:00:00+00:00"},)
-for scope in (whole, "part"):
-    for fraction in (None, 0.2, 0.3, 0.9):
-        check_readings.compare(unusable=1, total=4, scope=scope, audit_fraction=fraction, accepted={"at": "x"})
 check_lineage.read_records(None)
 rule = {"kind": "diagnostic", "id": "20261003T120001", "created": manifest["created"], "parents": {"posterior": "q"},
         "body": {"diagnostic": "sets", "variant": "pass rule",

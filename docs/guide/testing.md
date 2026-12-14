@@ -162,9 +162,8 @@ and the session guards).
   says before it starts, as values) and `tests/test_applied_and_pending.py` (what a step holds against
   what its page shows, the load view, the kept trainings and the kept narrowing rounds, Continue and
   Resume, and the Inference and Narrowing round steps' forms and results). Step 4 has a suite of its
-  own, `tests/test_checks.py`: the comparison of a training's unusable driven recordings with its
-  prior's audit, which a past run's view reads back; the scratch store of the card test; then the
-  checks of a posterior trained on sets of recordings: what each is, how the pass
+  own, `tests/test_checks.py`: the scratch store of the card test; then the checks of a posterior
+  trained on sets of recordings: what each is, how the pass
   rule's record decides a design and how the informing checks read, the headline over the designs and
   the summary the chain and Home read, the card test in a scratch store; and the page: each design's
   block and its result page, the table of the checks that inform, what each press dispatches and

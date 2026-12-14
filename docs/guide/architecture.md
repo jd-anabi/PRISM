@@ -582,11 +582,10 @@ when it holds nothing but a docstring.
 - `check_lineage.py`: which records count for what is in use (matched by id, never by name; the
   newest that counts decides), the state each check's row of a set posterior reads and the headline
   over its designs; with the one reading of the disk the screen makes.
-- `check_readings.py`: how a check's record is read: the comparison of the share of unusable driven
-  recordings a training's simulation set holds with the audit of its prior, which a run's page still
-  reads, by rules that live here, each number a named constant; the marker each state is drawn with;
-  and of a set posterior's checks: each design's figures of the pass rule, the records of the checks
-  that inform, and what a stop of the pass rule or of the card test keeps.
+- `check_readings.py`: how a check's record is read, by rules that live here, each number a named
+  constant: the marker each state is drawn with, and of a set posterior's checks: each design's figures
+  of the pass rule, the records of the checks that inform, and what a stop of the pass rule or of the
+  card test keeps.
 - `set_readings.py`: how the Training step reads a posterior trained on sets of recordings, with no
   toolkit and no torch: its kind (one training, an average of several, narrowed), the experiment it
   was trained for, its place in an average, the window's built-in sizes of a training, and what the

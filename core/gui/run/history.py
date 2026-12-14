@@ -39,12 +39,10 @@ A file holds every name of ``FIELDS``, in that order, None where its run has not
 - ``health``, ``fit``, ``check``, ``result``, ``failure``, ``text``: what the run's page measured, the fit, a
   check's own result, the record the run wrote (its kind, its id, its name and the name it was asked to have, which
   differ when another record took the name while the run was going), how it failed, and its text file's name.
-  ``health`` is ``{"failed", "simulated", "memory_peak", "batches_split", "out_of_memory", "comparison"}`` once any of
-  it is known, else None; a file written before these were kept holds the first two alone. ``failed`` and
-  ``simulated`` count every try of the run, each try counting from nought as the engine does in each of its calls; a
-  file written before they were summed holds its last try's alone. ``comparison``, of
-  ``COMPARISON_FIELDS``, is a training's or a narrowing round's first total of unusable driven recordings against the
-  audit it was handed, with the answers given to it; None for any other run, and before the total.
+  ``health`` is ``{"failed", "simulated", "memory_peak", "batches_split", "out_of_memory"}`` once any of it is known,
+  else None; a file written before these were kept holds the first two alone. ``failed`` and ``simulated`` count every
+  try of the run, each try counting from nought as the engine does in each of its calls; a file written before they
+  were summed holds its last try's alone.
   ``check``, of ``CHECK_FIELDS``, is a check's run's: which check (its key) and at what sizes, as its page handed
   them, how long it took in seconds (None while it runs), the seconds of each stage it began, by the stage's name,
   and the check's own result, names and numbers only; None for a run that is no check's, and in every file written
@@ -100,13 +98,6 @@ TRY_FIELDS = ("started", "ended", "outcome", "failure", "batches_before", "batch
               "epochs_after")
 #: What ``check`` holds.
 CHECK_FIELDS = ("key", "sizes", "seconds", "stages", "result")
-#: What ``health["comparison"]`` holds: the first total of unusable driven recordings (its counts, its scope, its
-#: batches, and the median, the lowest and the highest share of a batch, in per cent), the audit it was compared with
-#: (its id and its share), the difference and the state the comparison read, and the two answers to it, each None until
-#: given: the acceptance of the difference (when, of which audit, the difference accepted) and when the person chose to
-#: keep training. A file written before one of them was kept holds none of it, which is no information.
-COMPARISON_FIELDS = ("unusable", "total", "scope", "batches", "batch_median", "batch_low", "batch_high", "audit",
-                     "audit_fraction", "difference", "state", "accepted", "kept_training")
 #: How many times in all, and how many seconds apart, a rename refused while another program holds the file open is
 #: tried before the refusal is raised.
 REPLACE_TRIES = 5
@@ -460,11 +451,9 @@ def _check(record: dict) -> None:
     """Refuse, before anything is written, a record with no id or with a name the history does not keep."""
     if not record.get("id"):
         raise ValueError("a run's history file needs the run's id")
-    health = record.get("health")
     parts = [("the record", FIELDS, record), ("simulation_set", SET_FIELDS, record.get("simulation_set")),
              ("sets", SETS_FIELDS, record.get("sets")),
-             ("fit", FIT_FIELDS, record.get("fit")), ("check", CHECK_FIELDS, record.get("check")),
-             ("the comparison", COMPARISON_FIELDS, health.get("comparison") if isinstance(health, dict) else None)]
+             ("fit", FIT_FIELDS, record.get("fit")), ("check", CHECK_FIELDS, record.get("check"))]
     parts += [("a try", TRY_FIELDS, one) for one in record.get("tries") or ()]
     for what, kept, held in parts:
         unknown = sorted(set(held) - set(kept)) if isinstance(held, dict) else []

@@ -86,7 +86,7 @@ LEAST_W = 326
 #: name whole. When the name at this room and the buttons do not fit one row, the buttons go to rows of their own.
 NAME_LEAST_W = 160
 #: The marker beside each state word of the health table.
-STATE_MARKERS = {"Fine": "fine", "Look closer": "warn", "Not compared": "warn"}
+STATE_MARKERS = {"Fine": "fine", "Look closer": "warn"}
 _STAMP = "%Y-%m-%d %H:%M:%S"
 #: The line of a run's text file that opens each try after the first, its number any.
 _TRY_BEGINS = re.compile(re.escape(SEPARATOR_TEXT).replace(re.escape("{}"), r"\d+"))
@@ -1029,14 +1029,10 @@ class RunView(QWidget):
             if (isinstance(stage, list) and len(stage) == 3 and isinstance(stage[0], str)
                     and isinstance(stage[1], list) and (stage[2] is None or isinstance(stage[2], str))):
                 stages.append(Stage(stage[0], tuple(str(begins) for begins in stage[1]), stage[2]))
-        health = record.get("health") if isinstance(record.get("health"), dict) else {}
-        compared = health.get("comparison") if isinstance(health.get("comparison"), dict) else {}
         kept_set = isinstance(record.get("simulation_set"), dict)
         check = record.get("check") if isinstance(record.get("check"), dict) else {}
-        # the comparison with the audit as the run made it: the audit it was handed, and the answers its history keeps;
-        # none for a history that kept none; and a check that keeps nothing says nothing of a training not kept
-        facts = ({"audit": {"id": compared.get("audit"), "fraction": compared.get("audit_fraction")},
-                  "cadence": 1 if kept_set else 0} if compared else {"uncompared": True})
+        # a check that keeps nothing says nothing of a training not kept
+        facts = {"cadence": 1 if kept_set else 0}
         if check.get("key") in check_readings.KEEPS_NOTHING:
             facts["keeps_nothing"] = True
         spec = RunSpec(str(record.get("word") or ""), tuple(place) if isinstance(place, list) and len(place) == 2
@@ -1046,10 +1042,6 @@ class RunView(QWidget):
         written = [entries[0][0] if entries else _local_now()]           # the moment of the line read now
         self.begin(spec, text=text, folder=None if text is None else Path(text).parent, clock=clock)
         model = RunModel(spec, clock=lambda: written[0])
-        accepted = compared.get("accepted") if isinstance(compared.get("accepted"), dict) else {}
-        for answer, moment in (("accepted", accepted.get("at")), ("keep_training", compared.get("kept_training"))):
-            if moment:
-                model.answer(answer, moment)
         for moment, level, said in entries:
             written[0] = moment
             if level == "window" and _TRY_BEGINS.fullmatch(said):

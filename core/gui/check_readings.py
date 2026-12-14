@@ -1,58 +1,23 @@
-"""How a check's record is read, as values: the comparison of the share of unusable driven recordings a training's
-simulation set holds with the audit of its prior, which a run's page still reads; the marker each state is drawn with;
-and the checks of a posterior trained on sets of recordings: the figures of each design of the pass rule, the records
-of the checks that inform, and what a stop of the pass rule or of the card test keeps.
+"""How a check's record is read, as values: the marker each state is drawn with, and the checks of a posterior
+trained on sets of recordings: the figures of each design of the pass rule, the records of the checks that inform, and
+what a stop of the pass rule or of the card test keeps.
 
-The comparison and the use of each part of the input are judged by rules that live here, each number a named constant
-with its reason; they are science numbers that live outside the engine.
+The use of each part of the input is judged by rules that live here, each number a named constant with its reason;
+they are science numbers that live outside the engine.
 
-Nothing here imports the toolkit, torch or the engine's settings: only the checks' keys, the window's words for a date
-and a number, beside the standard library.
+Nothing here imports the toolkit, torch or the engine's settings: only the checks' keys and the window's words for a
+duration, beside the standard library.
 """
 import math
-import re
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime
 
 from .check_catalogue import ALL_DESIGNS_KEY, DESIGN_KEY
-from .texts import date_text, duration_text, number_text
+from .texts import duration_text
 
-
-#: How far the simulation set's share may lie from the audit's, in points, and still be fine; and beyond how many points
-#: the advice is to stop the fit. Between the two it is a reason to look closer. The owner's limits.
-COMPARISON_FINE_POINTS = 3.0
-COMPARISON_FAILED_POINTS = 5.0
-#: The scopes of a training's total of unusable driven recordings that cover the whole simulation set: every batch of a
-#: kept set, or a set that is not kept and was simulated whole by the one process. Any other covers part of it.
-WHOLE_SET_SCOPES = ("every committed batch of the simulation cache", "this process only (no simulation cache)")
-#: How a part's scope names the batches that were saved without their counts.
-FIRST_UNCOUNTED = re.compile(r"the cache's first (?P<first>\d[\d,]*) batches")
-#: The most decimals a difference is said to: past this it is said as it rounds.
-MOST_DECIMALS = 6
 
 #: What a record says when its check's deciding field cannot be read.
 UNREADABLE_TEXT = "Its record cannot be read, so it does not count."
-
-#: The comparison's sentences and messages.
-NO_AUDIT_TEXT = ("There is no audit of {} to compare with. The simulation set holds {} % unusable driven recordings. "
-                 "Run the audit in step 4, Checks, when this run has ended.")
-NONE_COUNTED_TEXT = "Not compared: no driven recordings were counted."
-PART_TEXT = "Not compared: the count covers {} batches, not the whole simulation set."
-PART_FIRST_TEXT = ("Not compared: the count covers {} batches, not the whole simulation set; the first {} were saved "
-                   "without their counts.")
-FINE_TEXT = "Unusable driven recordings {} %. The audit read {} %; within 3 points is fine."
-CLOSER_TEXT = ("Unusable driven recordings {} %. The audit read {} %; they differ by {} points; up to 5 is a reason to "
-               "look closer.")
-FAILED_TEXT = ("Unusable driven recordings {} %. The audit read {} %; they differ by {} points; beyond 5 the advice is "
-               "to stop.")
-ACCEPTED_TEXT = "A difference of {} points was accepted on {}."
-CLOSER_MESSAGE = ("The simulation set and the audit differ by {} points. Look closer before leaving the fit to run: "
-                  "step 4, Checks, shows the per-batch figures of both.")
-STOP_KEPT_MESSAGE = ("The advice is to stop the fit and find out why. The fit is saved after every epoch, so a stop "
-                     "keeps it and loses at most the epoch in progress; the training can be resumed later.")
-STOP_NOT_KEPT_MESSAGE = ("The advice is to stop the fit and find out why. This training keeps no simulation set, so a "
-                         "stop loses its simulations and its fit.")
 
 
 @dataclass(frozen=True)
@@ -64,17 +29,6 @@ class Reading:
     counts: bool = True
 
 
-@dataclass(frozen=True)
-class Comparison:
-    """The share of unusable driven recordings in a training's simulation set against its prior's audit: the
-    ``difference`` in points (None when nothing is compared), the ``state`` it reads, the ``sentence`` the run's
-    health row and the check say, and the ``message`` its page says with it ("" for none)."""
-    difference: float | None
-    state: str
-    sentence: str
-    message: str
-
-
 def _real(value) -> float:
     """A real number a record holds; ValueError for anything else."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -82,76 +36,12 @@ def _real(value) -> float:
     return float(value)
 
 
-def _share(fraction: float) -> str:
-    """A share as the comparison says it: per cent, to one decimal."""
-    return f"{fraction * 100:.1f}"
-
-
-def _points(difference: float, limit: float) -> str:
-    """A difference in points as the comparison says it: to one decimal, or as many more as it takes for a difference
-    above ``limit`` not to read as ``limit`` itself."""
-    decimals = 1
-    while float(f"{difference:.{decimals}f}") <= limit < difference and decimals < MOST_DECIMALS:
-        decimals += 1
-    return f"{difference:.{decimals}f}"
-
-
-def _when(moment) -> str:
-    """A moment handed as a time or as its text, in the window's words, in local time; "" for neither."""
-    if isinstance(moment, str):
-        try:
-            moment = datetime.fromisoformat(moment)
-        except ValueError:
-            return ""
-    if not isinstance(moment, datetime):
-        return ""
-    return date_text(moment.astimezone() if moment.tzinfo is not None else moment)
-
-
-def compare(*, unusable: int, total: int, scope: str, audit_fraction: float | None, accepted: Mapping | None = None,
-            batches: int | None = None, prior_words: str = "the prior in use", kept_set: bool = True) -> Comparison:
-    """The simulation set's ``unusable`` of ``total`` driven recordings, over ``batches`` batches and of the ``scope``
-    the engine's total names, against ``audit_fraction``, the audit's share of its prior (``prior_words``, as a
-    sentence names it), None when no audit counts. The difference is taken from the two counts, never the rounded share,
-    in points and unrounded. The first that holds decides: nothing counted; a count of part of the set; no audit; then
-    the bands. ``accepted``, the acceptance of a difference to look closer at (its moment under "at"), turns that band
-    into a pass. ``kept_set`` says whether the training keeps its simulation set, which the advice to stop says. Never
-    raises, and never divides by nought."""
-    if not isinstance(total, int) or isinstance(total, bool) or total <= 0 or not isinstance(unusable, int):
-        return Comparison(None, "Not compared", NONE_COUNTED_TEXT, NONE_COUNTED_TEXT)
-    if scope not in WHOLE_SET_SCOPES:
-        found = FIRST_UNCOUNTED.search(scope) if isinstance(scope, str) else None
-        counted = number_text(batches) if isinstance(batches, int) else "some"
-        sentence = (PART_FIRST_TEXT.format(counted, found["first"]) if found is not None
-                    else PART_TEXT.format(counted))
-        return Comparison(None, "Not compared", sentence, sentence)
-    share = unusable / total
-    if not isinstance(audit_fraction, (int, float)) or isinstance(audit_fraction, bool):
-        sentence = NO_AUDIT_TEXT.format(prior_words, _share(share))
-        return Comparison(None, "Waiting for the audit", sentence, sentence)
-    difference = abs(share - audit_fraction) * 100
-    ours, theirs = _share(share), _share(audit_fraction)
-    if difference <= COMPARISON_FINE_POINTS:
-        return Comparison(difference, "Passed", FINE_TEXT.format(ours, theirs), "")
-    if difference <= COMPARISON_FAILED_POINTS:
-        said = _points(difference, COMPARISON_FINE_POINTS)
-        sentence = CLOSER_TEXT.format(ours, theirs, said)
-        moment = _when(accepted.get("at")) if isinstance(accepted, Mapping) else ""
-        if moment:
-            return Comparison(difference, "Passed", f"{sentence} {ACCEPTED_TEXT.format(said, moment)}", "")
-        return Comparison(difference, "Look closer", sentence, CLOSER_MESSAGE.format(said))
-    said = _points(difference, COMPARISON_FAILED_POINTS)
-    return Comparison(difference, "Failed", FAILED_TEXT.format(ours, theirs, said),
-                      STOP_KEPT_MESSAGE if kept_set else STOP_NOT_KEPT_MESSAGE)
-
-
 # ── what a record says, in the window's words ──
-#: The marker each state is drawn with: waiting or not run yet, running, passed, to look closer at or not compared,
-#: failed, not applying, and an informing check's or a tool's done.
+#: The marker each state is drawn with: waiting or not run yet, running, passed, to look closer at, failed, not
+#: applying, and an informing check's or a tool's done.
 STATE_MARKERS = {"Not run yet": "later", "Running": "now", "Passed": "fine", "Look closer": "warn", "Failed": "err",
                  "Waiting for a prior": "later", "Waiting for a posterior": "later",
-                 "Waiting for the simulations": "later", "Waiting for the audit": "later", "Not compared": "warn",
-                 "Does not apply": "none", "Done": "done"}
+                 "Waiting for the simulations": "later", "Does not apply": "none", "Done": "done"}
 
 
 #: The one-run rule, as a check's run says it.

@@ -1472,15 +1472,12 @@ def test_the_estimate_before_the_first_epoch_reads_the_timing_check(tmp_path):
     assert history.estimate(folder, word="Training", per="epoch", size=size)[0] == 3780.0
 
 
-#: A training's comparison with the audit as its history keeps it, and the acceptance an amendment writes into it.
-_COMPARED = {"unusable": 417, "total": 1000, "scope": "every committed batch of the simulation cache", "batches": 3,
-             "audit": "20261002T081500", "audit_fraction": 0.379, "difference": 3.8, "state": "Look closer",
-             "accepted": None, "kept_training": None}
-_ACCEPTED = {"at": "2026-10-03T09:14:00-07:00", "audit": "20261002T081500", "difference": 3.8}
+#: A training's kept training as its history keeps it; an amendment says it is discarded, as a Discard does.
+_KEPT = {"kept_id": "20261003T090000", "passes": 3, "discarded": False}
 
 
 def _accept(record) -> None:
-    record["health"]["comparison"]["accepted"] = dict(_ACCEPTED)
+    record["fit"]["discarded"] = True
 
 
 def test_the_history_of_an_ended_run_is_amended_through_one_public_call(tmp_path):
@@ -1495,12 +1492,12 @@ def test_the_history_of_an_ended_run_is_amended_through_one_public_call(tmp_path
     held = controller_on(tmp_path, Clock(at(8, 12, 0)))
     folder = tmp_path / "runs"
     write_history(folder, id="20261003T080000-training", word="Training", started=_at(3, 8), outcome="finished",
-                  health={"failed": 0, "simulated": 1000, "comparison": dict(_COMPARED)})
+                  health={"failed": 0, "simulated": 1000}, fit=dict(_KEPT))
     import copy
     before = history.read(folder / "20261003T080000-training.json")
     made = held.amend("20261003T080000-training", _accept)
     on_disk = history.read(folder / "20261003T080000-training.json")
-    assert made["health"]["comparison"]["accepted"] == _ACCEPTED == on_disk["health"]["comparison"]["accepted"]
+    assert (made["fit"]["discarded"], on_disk["fit"]["discarded"]) == (True, True)
     wanted = copy.deepcopy(before)
     _accept(wanted)
     assert on_disk == wanted == made, "the amendment wrote more, or less, than its one change"

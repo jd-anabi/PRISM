@@ -1445,8 +1445,7 @@ class RunController(QObject):
                        "reopen": run.reopen}
         peak, split = model.memory_peak(), model.batches_split()
         lacked = run.outcome == "failed" and run.failure_kind == "out of memory"     # a try's lack is not the run's end
-        compared = _comparison_entry(model, spec.facts.get("audit"))
-        known = failed is not None or peak is not None or split or lacked or compared is not None
+        known = failed is not None or peak is not None or split or lacked
         failed = failed or (None, None)
         done = model.batches_done()
         sets = None
@@ -1488,8 +1487,7 @@ class RunController(QObject):
                     "per_batch": budget.get("rows"), "seconds_per_batch": model.seconds_per_batch()},
                 "sets": sets,
                 "health": None if not known else {"failed": failed[0], "simulated": failed[1], "memory_peak": peak,
-                                                  "batches_split": split, "out_of_memory": lacked,
-                                                  "comparison": compared},
+                                                  "batches_split": split, "out_of_memory": lacked},
                 "fit": fit, "check": _check_entry(spec.check, model, run.ended, run.check_result),
                 "result": None if run.result is None else dict(zip(("kind", "id", "name"), run.result),
                                                                asked=run.asked),
@@ -1512,26 +1510,6 @@ def _check_entry(check, model, ended, result=None) -> dict | None:
     return {"key": check.get("key"), "sizes": check.get("sizes"),
             "seconds": None if ended is None else (ended - model.started).total_seconds(),
             "stages": stages, "result": dict(result) if isinstance(result, dict) else {}}
-
-
-def _comparison_entry(model, audit) -> dict | None:
-    """A training's comparison of its first total of unusable driven recordings with the audit it was handed, as
-    its history keeps it, of history.COMPARISON_FIELDS, names and numbers: the total, the audit, the difference and
-    the state, and the two answers, each None until given (an acceptance with its moment, its audit and the difference
-    accepted; the moment the person chose to keep training). None before the total, and for any other run."""
-    masked, compared = model.masked(), model.comparison()
-    if masked is None or compared is None:
-        return None
-    audit = audit if isinstance(audit, dict) else {}
-    answers = model.answers()
-    accepted = answers.get("accepted")
-    return {"unusable": masked.unusable, "total": masked.total, "scope": masked.scope, "batches": masked.batches,
-            "batch_median": masked.median, "batch_low": masked.low, "batch_high": masked.high, "audit": audit.get("id"),
-            "audit_fraction": audit.get("fraction"), "difference": compared.difference,
-            "state": compared.state,
-            "accepted": None if accepted is None else {"at": accepted, "audit": audit.get("id"),
-                                                        "difference": compared.difference},
-            "kept_training": answers.get("keep_training")}
 
 
 def _discarded(record: dict) -> dict:
