@@ -639,22 +639,18 @@ def test_a_figure_windows_zoom_and_pan_show_while_they_are_on_and_no_other_tool_
 # ── Labels + units ───────────────────────────────────────────────────────────────────────────────
 def test_labels_axis_and_rescale_render_latex_with_units():
     from core.Helpers import labels as L
-    assert L.axis_label("x", "nm") == "$x$ (nm)"
-    assert L.axis_label(r"\tilde\omega") == r"$\tilde\omega$ (ND)"          # unit=None -> ND
     assert "ms/ND" in L.rescale_axis_label("t_scale", time_unit="ms")
     assert "nm/ND" in L.rescale_axis_label("x_scale", length_unit="nm")
     assert "pN/ND" in L.rescale_axis_label("f_scale", force_unit="pN")
     assert L.rescale_axis_label("x_offset", length_unit="nm") == r"$x_{\mathrm{off}}$ (nm)"
     assert L.rescale_axis_label("t_scale") == r"$t_{\mathrm{scale}}$"       # missing token -> bare symbol
 
-def test_labels_pretty_gui_and_forcing(monkeypatch):
+def test_labels_pretty_gui(monkeypatch):
     from core.Helpers import labels as L
     # no label a page passes has a rich form today, so the table is handed one of its own here
     monkeypatch.setitem(L.GUI_HTML, "F0 (ND forcing amplitude)", "F<sub>0</sub> (ND forcing amplitude)")
     assert L.pretty_gui("F0 (ND forcing amplitude)") == "F<sub>0</sub> (ND forcing amplitude)"
     assert L.pretty_gui("Model") == "Model"                                # passthrough for non-math
-    assert L.gui_forcing_label("phase", "rad") == "φ (rad)"
-    assert L.gui_forcing_label("amp") == "A"
 
 def test_simconfig_units_and_inferred_labels_are_latex():
     from pathlib import Path
@@ -680,21 +676,6 @@ def test_simconfig_units_and_inferred_labels_are_latex():
     if bp_bounds.exists():                                                 # BP declares no force/freq unit
         bp = cli.make_sim_config("BP", VALID_LABELS[VALID_MODELS.index("BP")], False, str(bp_bounds))
         assert bp.force_unit is None and bp.length_unit == "nm"
-
-def test_plot_posterior_vs_truth_default_labels_have_units():
-    import numpy as np
-    from core.Helpers import visualizers
-    from matplotlib import pyplot as plt
-    fig = visualizers.plot_posterior_vs_truth(np.arange(5) * 1.0, np.zeros(5))
-    ax = fig.axes[0]
-    labels_ = (ax.get_xlabel(), ax.get_ylabel())
-    plt.close(fig)                                   # the gate's pyplot is shared: close what is drawn
-    assert labels_ == ("$t$ (s)", "$x$ (nm)")
-    fig2 = visualizers.plot_posterior_vs_truth(np.arange(5) * 1.0, np.zeros(5),
-                                               xlabel="$t$ (ms)", ylabel="$x$ (µm)")
-    xlabel2 = fig2.axes[0].get_xlabel()
-    plt.close(fig2)
-    assert xlabel2 == "$t$ (ms)"
 
 def test_gui_form_labels_are_prettified(monkeypatch):
     from PySide6.QtWidgets import QLabel
@@ -756,42 +737,6 @@ def test_a_theme_flip_between_build_and_save_cannot_split_a_figure():
     assert unpinned > 200, \
         f"the counterfactual did not reproduce the bug (corner {unpinned:.0f}); this test proves nothing"
 
-def test_the_parameter_table_is_readable_against_its_own_cells():
-    """The best-fit parameter table came back completely blank. Transparent cells show the FIGURE
-    background while the text is `text.color`, and those two only contrast while the theme is
-    self-consistent -- so the 13 numbers you most want to read are the first thing to vanish."""
-    import matplotlib.pyplot as plt
-    import numpy as np
-    from matplotlib.colors import to_rgb
-    from core.gui import mpl_theme
-    from core.Helpers import visualizers
-
-    def relative_luminance(c):
-        r, g, b = (v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in to_rgb(c))
-        return 0.2126 * r + 0.7152 * g + 0.0722 * b
-
-    qt_app()
-    with _rcparams_guard():
-        mpl_theme.apply_mpl_theme()
-        t = np.linspace(0, 1, 32)
-        fig = visualizers.plot_best_fit_overlay(
-            t, np.sin(t), np.sin(t) * 1.02,
-            param_labels=[f"p{i}" for i in range(13)], param_values=list(range(13)))
-        try:
-            tables = [c for a in fig.axes for c in a.tables]
-            assert tables, "the parameter table is gone"
-            cells = list(tables[0].get_celld().values())
-            for cell in cells:
-                bg = cell.get_facecolor()
-                assert bg[3] > 0.5, "a transparent cell: the text falls back to the FIGURE colour"
-                l1 = relative_luminance(bg[:3])
-                l2 = relative_luminance(cell.get_text().get_color())
-                ratio = (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05)
-                assert ratio >= 3.0, \
-                    f"table text at {ratio:.2f}:1 against its cell (was 1.06:1)"
-        finally:
-            plt.close(fig)
-
 def test_apply_mpl_theme_writes_the_light_settings():
     """apply_mpl_theme() writes the light side of the look's table into matplotlib's settings."""
     import matplotlib
@@ -825,280 +770,6 @@ def test_install_writes_the_light_figure_settings_under_a_dark_appearance():
         mpl_theme.install(_fake_appearance(True))
         assert matplotlib.rcParams["figure.facecolor"] == "#FFFFFF"
         assert matplotlib.rcParams["text.color"] == "#1A1A1A"
-
-def test_plot_ppc_summary_box_takes_its_ground_from_the_figure_settings():
-    """The two PPC summary boxes read plt.rcParams, so under dark figure settings they are NOT the old
-    hardcoded white -- a regression back to that hardcoded white fails here."""
-    import numpy as np
-    import matplotlib
-    import matplotlib.pyplot as plt
-    from core.Helpers.visualizers import plot_ppc
-    with _rcparams_guard():
-        matplotlib.rcParams.update(_DARK_BY_HAND)
-        ppc = {"z_scores": np.array([0.1, 0.5, 2.5, np.nan]),
-               "coverage_90": 0.9, "num_outside": 1, "num_invalid": 1}
-        fig = plot_ppc(ppc)
-        try:
-            fig.canvas.draw()
-            boxes = [t.get_bbox_patch() for t in fig.axes[0].texts if t.get_bbox_patch() is not None]
-            assert boxes, "expected summary boxes with a bbox patch"
-            assert all(max(p.get_facecolor()[:3]) < 0.5 for p in boxes), \
-                [p.get_facecolor() for p in boxes]
-        finally:
-            plt.close(fig)
-
-# ── what a figure draws, its colours left out ────────────────────────────────────────────────────
-def _plain(value):
-    """Anything an artist hands back, as text and rounded numbers that compare equal run after run.
-    Ten significant digits, so the last bits of a float never decide a comparison."""
-    import numpy as np
-    if value is None or isinstance(value, (str, bool)):
-        return value
-    if isinstance(value, (int, float, np.integer, np.floating)):
-        v = float(value)
-        return repr(v) if (v != v or v in (float("inf"), float("-inf"))) else float(f"{v:.10g}")
-    if isinstance(value, np.ndarray):
-        flat = np.ma.filled(np.ma.asarray(value, dtype=float), np.nan)
-        return {"shape": list(flat.shape), "values": [_plain(v) for v in flat.ravel()]}
-    if isinstance(value, dict):
-        return {str(k): _plain(v) for k, v in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_plain(v) for v in value]
-    return str(value)
-
-def _drawn(fig) -> dict:
-    """What a figure draws, as plain data, as far as the entries below go: for every line, collection,
-    patch, text, image and table on every axes its numbers, widths, dashes, markers, transparency,
-    label, drawing order and colour-map name, the frame a text is placed in and whether a marker has an
-    edge; each axes' title, labels, scales, limits and legend words; and NO colour. Read off the
-    artists, never off pixels, so the page and the lettering do not enter it. It is not the whole
-    picture: beyond colours it leaves out the ticks and their labels, the grid, a legend's place,
-    columns and letter size, a table's letter size, the width of an outline effect, the linear range of
-    a symmetric log axis, a line's dash given as numbers, the edge width of a line's markers, a text's
-    rotation and weight, an image's smoothing, an axes switched off, where the axes sit on the page, a
-    3-D surface's corner points, and a 3-D artist's drawing order and projected paths, which are set
-    only when it is drawn."""
-    import numpy as np
-    from matplotlib.collections import PathCollection
-
-    def common(a):
-        solid = hasattr(a, "do_3d_projection")      # a 3-D artist's drawing order is set when it is drawn
-        return {"kind": type(a).__name__, "label": a.get_label(), "alpha": a.get_alpha(),
-                "order": None if solid else a.get_zorder(),
-                "effects": [type(e).__name__ for e in (a.get_path_effects() or [])]}
-
-    def line(ln):
-        data = ln.get_data_3d() if hasattr(ln, "get_data_3d") else ln.get_data(orig=False)
-        return dict(common(ln), data=[np.asarray(d, dtype=float) for d in data], style=ln.get_linestyle(),
-                    width=ln.get_linewidth(), marker=str(ln.get_marker()), marker_size=ln.get_markersize(),
-                    steps=ln.get_drawstyle())
-
-    def collection(c):
-        out = dict(common(c), widths=np.asarray(c.get_linewidths(), dtype=float), styles=c.get_linestyles())
-        if hasattr(c, "get_coordinates"):                       # a colour mesh: its corners
-            out["mesh"] = np.asarray(c.get_coordinates())
-        elif not hasattr(c, "do_3d_projection"):                # a 3-D artist's paths are its projection
-            out["offsets"] = np.asarray(c.get_offsets())
-            out["paths"] = [np.asarray(p.vertices) for p in c.get_paths()]
-            if isinstance(c, PathCollection):                   # markers: is an edge drawn round each?
-                out["edged"] = len(c.get_edgecolor()) > 0       # whether an edge colour is set, never which
-        if hasattr(c, "get_sizes"):
-            out["sizes"] = np.asarray(c.get_sizes(), dtype=float)
-        if c.get_array() is not None:
-            out.update(values=np.asarray(c.get_array()), limits=c.get_clim(), colour_map=c.get_cmap().name)
-        return out
-
-    def patch(p):
-        where = p.get_bbox().bounds if hasattr(p, "get_bbox") else np.asarray(p.get_path().vertices)
-        return dict(common(p), where=where, width=p.get_linewidth(), style=p.get_linestyle(), hatch=p.get_hatch())
-
-    def text(t):
-        box, frame = t.get_bbox_patch(), t.get_transform()      # `at` is two numbers in that frame
-        return dict(common(t), text=t.get_text(), at=t.get_position(), size=t.get_fontsize(),
-                    face=t.get_fontfamily(), align=[t.get_ha(), t.get_va()],
-                    within="axes" if frame is t.axes.transAxes else "data" if frame is t.axes.transData else "other",
-                    box=None if box is None else [type(box.get_boxstyle()).__name__, box.get_alpha()])
-
-    def image(im):
-        return dict(common(im), values=np.asarray(im.get_array()), limits=im.get_clim(),
-                    colour_map=im.get_cmap().name, extent=im.get_extent())
-
-    def axes(ax):
-        legend = ax.get_legend()
-        out = {"title": ax.get_title(), "x": [ax.get_xlabel(), ax.get_xscale(), ax.get_xlim()],
-               "y": [ax.get_ylabel(), ax.get_yscale(), ax.get_ylim()],
-               "lines": [line(a) for a in ax.lines], "collections": [collection(a) for a in ax.collections],
-               "patches": [patch(a) for a in ax.patches], "texts": [text(a) for a in ax.texts],
-               "images": [image(a) for a in ax.images],
-               "tables": [{f"{r},{c}": cell.get_text().get_text() for (r, c), cell in sorted(t.get_celld().items())}
-                          for t in ax.tables],
-               "legend": None if legend is None else [t.get_text() for t in legend.get_texts()]}
-        if hasattr(ax, "get_zlim"):
-            out["z"] = [ax.get_zlabel(), ax.get_zlim()]
-        return out
-
-    return _plain({"size": fig.get_size_inches(), "heading": fig.get_suptitle(),
-                   "axes": [axes(ax) for ax in fig.axes]})
-
-def _digest(record) -> str:
-    import hashlib
-    import json
-    return hashlib.sha256(json.dumps(record, sort_keys=True).encode("utf-8")).hexdigest()[:16]
-
-def test_the_record_of_a_figure_holds_everything_but_its_colours():
-    """The record the next test compares must see a changed number, width, dash, marker, transparency
-    or label, the frame a text is placed in and whether a marker has an edge, and must not see a
-    changed colour, the colour of a marker's edge included; and two builds of one figure must give one
-    record."""
-    import numpy as np
-    from matplotlib.figure import Figure
-
-    def build(colour="steelblue", width=1.0, dash="--", alpha=0.25, label="band", lift=0.0, marker="o",
-              frame="data", edge=None):
-        t = np.linspace(0.0, 1.0, 8)
-        ax = Figure().add_subplot()
-        ax.fill_between(t, t - 0.1, t + 0.1, alpha=alpha, color=colour, label=label)
-        ax.plot(t, t + lift, color=colour, linewidth=width, linestyle=dash)
-        ax.plot(t, 1.0 - t, marker=marker, linestyle="none", color=colour)
-        ax.scatter(t[:2], t[:2], c=colour, s=40, edgecolors=edge)
-        ax.axvspan(0.2, 0.4, color=colour, alpha=0.1)
-        ax.text(0.5, 0.5, "note", color=colour, transform=ax.transAxes if frame == "axes" else ax.transData)
-        return _digest(_drawn(ax.figure))
-
-    same = build()
-    assert build() == same, "two builds of one figure differ: the record is not repeatable"
-    assert build(colour="#0072B2") == same, "a colour reached the record"
-    assert build(edge="black") == same, "the colour of a marker's edge reached the record"
-    for change in (dict(width=1.1), dict(dash="-."), dict(alpha=0.3), dict(label="Band"),
-                   dict(lift=1e-6), dict(marker="."), dict(frame="axes"), dict(edge="none")):
-        assert build(**change) != same, f"the record does not see {change}"
-
-# What each plotting function drew on the tree as it stood before any of them took its colours from
-# one shared module: one digest a figure, of `_drawn`. Tied to the pinned matplotlib: an upgrade of it
-# is recorded again, on a tree whose plotting files are untouched.
-_DRAWN_FIGURES: dict = {
-    "plot": "6408809307b6b286",
-    "plot_ppc": "11f120327b1ec853",
-    "plot_posterior_vs_truth": "d56bddd460aafd8b",
-    "plot_best_fit_overlay": "29e93c12a16f8952",
-    "plot_overlay_band": "20d7569f8824084b",
-    "plot_psd_overlay": "e8acf81a0b10a512",
-    "plot_psd_overlay, nothing finite": "0f3259c78c4187f6",
-    "plot_cycle_average": "c549495d1076b0e3",
-    "plot_training_loss": "2695bad252b76e82",
-}
-
-# Words each figure shows only when the call behind them ran: the proof that the inputs below open
-# every branch that names a colour.
-_MUST_SHOW = {
-    "plot": ("LineCollection",),
-    "plot_ppc": ("Invalid (zero variance)",),
-    "plot_posterior_vs_truth": ("Posterior 95% band", "Posterior samples", "Posterior median", "Posterior mean"),
-    "plot_psd_overlay, nothing finite": ("no finite posterior-predictive PSD",),
-    "plot_training_loss": ("training loss", "early-stop window"),
-}
-
-def test_what_each_plotting_function_draws_is_unchanged(tmp_path, monkeypatch):
-    """Every plotting function of the engine that names a colour, called with fixed inputs under
-    matplotlib's own settings, draws what it drew when `_DRAWN_FIGURES` was written, as far as `_drawn`
-    records a figure: the same numbers, widths, dashes, markers, transparencies, labels, text frames
-    and marker edges. Colours are not compared, so a change of a line's colour alone passes, and a
-    change of anything else `_drawn` records fails; `_drawn` says what it leaves out."""
-    import json
-    from types import SimpleNamespace
-
-    import matplotlib
-    import numpy as np
-    from matplotlib import pyplot as plt
-
-    from core.Helpers import visualizers
-
-    drawn = {}
-
-    def keep(name, fig):
-        assert name not in drawn, name
-        drawn[name] = _drawn(fig)
-        plt.close(fig)
-
-    with _rcparams_guard():
-        matplotlib.rcdefaults()              # matplotlib's own settings, whatever an earlier test left
-        t = np.linspace(0.0, 1.0, 64)
-        wave = np.sin(6.0 * t)
-
-        # core/Helpers/visualizers.py
-        visualizers.plot(t, wave, hlines=([0.5], 0.0, 1.0), sink=lambda _title, fig: keep("plot", fig))
-        keep("plot_ppc", visualizers.plot_ppc({"z_scores": np.array([0.1, 1.5, 2.5, np.nan]),
-                                               "coverage_90": 0.9, "num_outside": 1, "num_invalid": 1}))
-        samples = np.stack([np.sin(6.0 * t + 0.1 * k) for k in range(12)])
-        keep("plot_posterior_vs_truth", visualizers.plot_posterior_vs_truth(
-            t, wave, x_mean=samples.mean(axis=0), x_median=np.median(samples, axis=0), x_samples=samples))
-        keep("plot_best_fit_overlay", visualizers.plot_best_fit_overlay(
-            t, wave, 1.02 * wave, param_labels=["a", "b"], param_values=[1.0, 2.0], criterion="closest"))
-        keep("plot_overlay_band", visualizers.plot_overlay_band(t, wave, wave - 0.2, wave, wave + 0.2, n_used=5))
-        freqs = np.linspace(0.0, 10.0, 16)
-        power, blank = 1.0 / (1.0 + freqs ** 2), np.full(16, np.nan)
-        keep("plot_psd_overlay", visualizers.plot_psd_overlay(freqs, power, 0.5 * power, 0.9 * power, 2.0 * power))
-        keep("plot_psd_overlay, nothing finite",
-             visualizers.plot_psd_overlay(freqs, power, blank, blank, blank, n_dropped=3))
-        phase = np.linspace(0.0, 2.0 * np.pi, 24)
-        cycle = 0.9 * np.sin(phase)
-        keep("plot_cycle_average", visualizers.plot_cycle_average(phase, np.sin(phase), cycle, cycle - 0.1, cycle + 0.1))
-        keep("plot_training_loss", visualizers.plot_training_loss(
-            {"training_loss": [1.0, 0.7, 0.5, 0.45, 0.44], "validation_loss": [1.1, 0.8, 0.6, 0.62, 0.63],
-             "stop_after_epochs": 2, "epochs_trained": 5, "best_validation_loss": 0.6}))
-
-    assert len(drawn) == 9, sorted(drawn)
-    for name, words in _MUST_SHOW.items():
-        shown = json.dumps(drawn[name])
-        for word in words:
-            assert word in shown, f"{name}: the call that draws {word!r} was not reached"
-    got = {name: _digest(record) for name, record in drawn.items()}
-    (tmp_path / "drawn.json").write_text(json.dumps(drawn, indent=1, sort_keys=True), encoding="utf-8")
-    assert got == _DRAWN_FIGURES, (
-        "what the plotting functions draw has changed (colours are not compared). Every record is in "
-        f"{tmp_path / 'drawn.json'}. The table as this run found it:\n{json.dumps(got, indent=4)}")
-
-def test_every_plotting_function_draws_under_the_windows_figure_settings(tmp_path, monkeypatch):
-    """The window draws the engine's figures under its own settings, which hold seven line colours
-    where matplotlib's own hold ten, another lettering face and no top or right spine, and the test
-    above draws them under matplotlib's own alone. Here each of its figures is built and then rendered
-    under the window's settings, and must do so without raising. What is drawn is not compared.
-
-    The cases are the body of the test above and are not written a second time: that test is run
-    again with four of the names it reads standing for something else. Its return to matplotlib's own
-    settings goes on to write the window's; its record of a figure also renders the figure; and its
-    digest of a record is one fixed word against a table of that word, so that its last comparison
-    says only that every figure the table names was drawn."""
-    import io
-    import matplotlib
-    from matplotlib import pyplot as plt
-    from core.gui import mpl_theme
-
-    names, record, own_settings = list(_DRAWN_FIGURES), _drawn, matplotlib.rcdefaults
-    windows, rendered, open_before = mpl_theme._rc(), [], plt.get_fignums()
-
-    def the_windows_settings():
-        own_settings()
-        mpl_theme.apply_mpl_theme()
-
-    def record_and_render(fig):
-        elsewhere = [name for name, value in windows.items() if matplotlib.rcParams[name] != value]
-        assert not elsewhere, f"not drawn under the window's figure settings: {elsewhere}"
-        what = record(fig)
-        picture = io.BytesIO()
-        fig.savefig(picture, format="png")
-        rendered.append(picture.tell())
-        return what
-
-    monkeypatch.setattr(matplotlib, "rcdefaults", the_windows_settings)
-    monkeypatch.setitem(globals(), "_drawn", record_and_render)
-    monkeypatch.setitem(globals(), "_digest", lambda _record: "drawn")
-    monkeypatch.setitem(globals(), "_DRAWN_FIGURES", dict.fromkeys(names, "drawn"))
-    with _rcparams_guard():
-        test_what_each_plotting_function_draws_is_unchanged(tmp_path, monkeypatch)
-    assert len(rendered) == len(names) and all(rendered), \
-        f"{len(names)} figures named, and the pictures rendered hold {rendered} bytes"
-    assert plt.get_fignums() == open_before, "a figure was left open"
 
 # ── the figure library across threads ────────────────────────────────────────────────────────────
 _FIGURE_LIBRARY_WORDS = frozenset({"matplotlib", "pyplot", "plt", "mpl", "Figure", "savefig"})

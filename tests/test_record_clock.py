@@ -139,9 +139,9 @@ def test_the_drive_builder_takes_the_clocks_times():
     fp = torch.tensor([[1.0, 0.05, 0.3, 2.0], [2.0, 0.02, 1.1, -1.0]])
     fidx = {"amp": 0, "freq": 1, "phase": 2, "offset": 3}
     t_nd = torch.linspace(0, 30, 500)
-    old = forcing.build_nondim_sin_force_tensor(fp, t_nd, resc, fidx, ridx)
+    old = forcing.build_nondim_force_tensor(fp, t_nd, resc, fidx, ridx, kind="sin")
     t_dim = helpers.rescale(t_nd.unsqueeze(0), resc[:, 1:2], 0.0)
-    new = forcing.build_nondim_sin_force_tensor(fp, None, resc, fidx, ridx, t_dim=t_dim)
+    new = forcing.build_nondim_force_tensor(fp, None, resc, fidx, ridx, kind="sin", t_dim=t_dim)
     assert torch.equal(old, new)
     hopf = {"x_scale": 0, "t_scale": 1}
     a = forcing.build_nondim_force_tensor(fp, t_nd, resc[:, :2], fidx, hopf)

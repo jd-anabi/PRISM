@@ -436,20 +436,15 @@ def test_refuse_appends_the_default_clause_to_the_callers_sentence_and_binds_the
     assert default_clause("accept_truncated") == ""
 
 
-def test_the_seed_rule_carries_the_field_key_it_is_given():
-    """One seed rule for every seeded run, keyed on the field the caller names: every caller keeps
-    ``seed``, and a key given is the field the refusal names. Both ends of the range refuse under the key
-    given, with that key's default in the sentence."""
+def test_the_seed_rule_refuses_both_ends_under_the_seed():
+    """One seed rule for every seeded run: both ends of the range refuse under the field ``seed``, and a
+    seed inside it comes back as given."""
     from core.rng import SEED_MAX, require_seed
     for bad in (-1, SEED_MAX + 1):
         with pytest.raises(Refusal) as e:
-            require_seed(bad, key="trainings")
-        assert e.value.field == "trainings", (bad, e.value.field)
-        assert str(e.value).rstrip(".").endswith("(default 1)"), str(e.value)
-    with pytest.raises(Refusal) as e:
-        require_seed(-1)
-    assert e.value.field == "seed"
-    assert require_seed(7, key="trainings") == 7
+            require_seed(bad)
+        assert e.value.field == "seed", (bad, e.value.field)
+    assert require_seed(7) == 7 and require_seed(SEED_MAX) == SEED_MAX
 
 
 def test_the_module_is_torch_free_and_imports_only_the_standard_library():

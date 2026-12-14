@@ -1,26 +1,8 @@
-"""The one seeding context ``smoke``, every diagnostic and a seeded calibration run inside.
+"""The one seeding context the set path's seeded stages and ``sets smoke`` run inside (``seeded``), and the one rule
+for a seed a run is handed (``require_seed``).
 
-Here, at the top of ``core``, and not in the package of diagnostics where it started: importing ANY
-submodule of a package runs the package's ``__init__``, and that package's imported the diagnostics
-and through them today's training and sbi's inference modules, which a caller that only seeds a
-run needs none of: under sbi 0.25, which also loaded ``pytensor``, that cost about two seconds and two
-false pytensor "g++" lines on stderr. This module imports only ``contextlib`` and the stdlib-only
-``core.refusals``; torch and numpy are imported when the context is entered, and numpy when
-``calibration_seed`` is called.
-
-Seed ONCE and let the streams run on, exactly as ``smoke`` does. Training and calibration both draw
-their initial conditions from numpy's global RNG and their Sobol (t_scale, T) scramble from torch's,
-and on a TSNPE round -- or with the rotation off -- nothing consumes either stream between a seed and
-the pipeline. Seeding per stage would therefore start draws that must be independent from identical
-states: the calibration set would replay the training strata, and the calibration's operating-point
-count is t_scale's effective SBC sample size. That is why there is a context here and no ``seed``
-argument on any stage but one.
-
-``validate`` with a seed is the one stage that seeds itself. It draws from a stream derived from the
-seed and a fixed calibration tag (``calibration_seed``), so it never starts where a training run
-seeded with the same number started, and its calibration set cannot replay that run's strata. With
-no seed it takes none, and runs on in the caller's streams, so one seed given to a whole chain of
-stages still covers its calibration.
+Here, at the top of ``core``, so that a caller that only seeds a run imports nothing more: this module imports only
+``contextlib`` and the stdlib-only ``core.refusals``; torch and numpy are imported when the context is entered.
 
 It restores what it borrowed, so an in-process ``main(argv)`` never changes the calling process's
 streams -- the tool's tests run in-process, and a leaked seed makes one test's numbers depend on
@@ -38,27 +20,10 @@ from core.refusals import describe, refuse, require_at_least
 #: from inside the block -- that is, after a run has opened its record.
 SEED_MAX = 2 ** 64 - 1
 
-#: The fixed tag a calibration's stream is derived with: the ASCII bytes of "CAL".
-CALIBRATION_TAG = 0x43414C
-
-
-def calibration_seed(seed: int) -> int:
-    """The seed a calibration seeded with ``seed`` actually runs at: one 32-bit word of numpy's
-    ``SeedSequence([seed, CALIBRATION_TAG])``, so it is never ``seed`` itself and a calibration never
-    starts on the stream a training run seeded with ``seed`` started on. The same ``seed`` always
-    gives the same number, from 0 to 2**32 - 1, inside ``SEED_MAX``. numpy is imported here, not at
-    the top, so importing this module stays free of numpy and torch."""
-    import numpy as np
-    return int(np.random.SeedSequence([int(seed), CALIBRATION_TAG]).generate_state(1)[0])
-
-
-def require_seed(seed, *, key: str = "seed") -> int:
+def require_seed(seed) -> int:
     """The one rule for a seed a run is handed: a whole number from 0 to ``SEED_MAX``, refused under
-    the field key ``key`` before anything is spent. A seeded calibration and the probe checks apply it,
-    so neither can disagree with the other; ``--seed`` is
-    ``type=int`` and takes any integer. The key is ``seed`` for every caller but the probe checks,
-    whose seed has its own key because its default is 0 rather than one drawn and recorded -- so the
-    refusal states the default of the seed actually refused.
+    the field key ``seed`` before anything is spent. Every seeded stage of the set path applies it, so
+    none can disagree with another; ``--seed`` is ``type=int`` and takes any integer.
 
     The floor is ``require_at_least``'s, sentence and all: 0 is ``SeedSequence``'s floor, and the
     sweep derives every per-point stream through one. The ceiling is its own sentence through
@@ -67,10 +32,10 @@ def require_seed(seed, *, key: str = "seed") -> int:
     between 0 and 1.84467e+19; got 1.84467e+19"), and ``float(2**64 - 1)`` rounds up to 2**64, so it
     would refuse ``SEED_MAX`` itself.
     """
-    seed = require_at_least(key, seed, 0)
+    seed = require_at_least("seed", seed, 0)
     if seed > SEED_MAX:
-        what = describe(key)
-        refuse(key, f"{what[0].upper()}{what[1:]} must be at most {SEED_MAX}, the largest the "
+        what = describe("seed")
+        refuse("seed", f"{what[0].upper()}{what[1:]} must be at most {SEED_MAX}, the largest the "
                     f"random number generator accepts; got {seed}.")
     return seed
 
@@ -86,7 +51,7 @@ def seeded(seed: int, device):
                    ``fork_rng(devices=[cpu])`` raises -- so it seeds the CPU generator ALONE: under
                    ``torch.manual_seed`` a CPU run left each card's generator
                    pinned at its seed after the block, and two runs at one seed made the next CUDA
-                   draws identical -- the hazard core/SBI/decorrelate.py documents.
+                   draws identical.
     """
     import numpy as np
     import torch

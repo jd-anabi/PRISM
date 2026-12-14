@@ -20,12 +20,12 @@ camera do: a probe's cosine stands at its top there and a forced drive at its dr
 the drive runs at negative times, from the transient's own step, so the cell is in its driven steady state at
 the first frame.
 
-WHAT A ROW HOLDS. A kept trace is ``gen_obs(...)[..., ::s][..., :n_points]`` (gen_obs already drops the
-transient), one frame apart in the cell's time, read with ``dt_exp`` as its true spacing.
+WHAT A ROW HOLDS. A kept trace is the run past the transient taken ``[..., ::s][..., :n_points]``, one frame
+apart in the cell's time, read with ``dt_exp`` as its true spacing.
 
-``RECORD_CLOCK`` names this clock, and the step that integrates it, in a simulation set's identity, so that no set
-simulated on another is ever continued or trained on as one. "frame-exact/1" was this clock with the plain
-Euler-Maruyama step at every step; "frame-exact/2" takes the corrected step, settling included, wherever the model
+``RECORD_CLOCK`` names this clock, and the step that integrates it, in a set training's identity and a set posterior's
+record, so that no training simulated on another is ever continued or read as one. "frame-exact/1" was this clock with
+the plain Euler-Maruyama step at every step; "frame-exact/2" takes the corrected step, settling included, wherever the model
 admits it (``core.Simulator.simulator.Simulator.simulate``).
 """
 from __future__ import annotations
@@ -122,7 +122,7 @@ class FrameClock:
         return t.to(dtype=dtype, device=device)
 
     def grid(self, dtype=torch.float32, device=None) -> torch.Tensor:
-        """The grid handed to gen_obs: the model time for a one-step clock, a length-only grid (zeros) for a
+        """The grid handed to a solver: the model time for a one-step clock, a length-only grid (zeros) for a
         per-row one. The solver reads only its length; the steps come from :meth:`segments`."""
         if self.per_row:
             return torch.zeros(self.n_fine, dtype=dtype, device=device)
@@ -146,7 +146,7 @@ class FrameClock:
         return torch.cat([tr, rec]).to(dtype=dtype, device=device)
 
     def frames(self, x_past_transient: torch.Tensor) -> torch.Tensor:
-        """The kept frames of a trace gen_obs returned (its fine points past the transient)."""
+        """The kept frames of a simulated trace past the transient (its fine points from there)."""
         return x_past_transient[..., ::self.stride][..., :self.n_points]
 
 
@@ -176,29 +176,3 @@ def rows_clock(dt_exp, t_scales, n_points, dt_nd_min, steady_idx, chunk_len, *, 
     return FrameClock(stride=s, step=delta / s, t_scale=ts, n_transient=int(steady_idx) * step_divisor,
                       transient_step=float(dt_nd_min) / step_divisor, n_points=int(n_points), dt_exp=float(dt_exp),
                       chunk_len=int(chunk_len))
-
-
-def shortest_trained_t_scale(dt_exp, T, dt_nd_min, steady_idx, n_fine_max) -> float:
-    """The shortest time scale the schedule's filter admits for a recording of length ``T``: a frame of r
-    finest steps takes ``ceil((1 - 1e-6) r)`` of them, so ``T / dt_exp`` frames fit within ``n_fine_max``
-    while that stride is at most ``q = floor((n_fine_max - steady_idx) / frames)``, which the time scales at
-    or above ``(1 - 1e-6) dt_exp / (q dt_nd_min)`` meet. A recording too long even at one step per frame
-    (``q < 1``) gets the continuous bound, a time scale above every frame's."""
-    frames = max(1, int(T / dt_exp))
-    budget = int(n_fine_max) - int(steady_idx)
-    q = budget // frames
-    if q < 1:
-        return (frames / budget) * (dt_exp / dt_nd_min)
-    return _BELOW_ONE * (dt_exp / dt_nd_min) / q
-
-
-def training_n_fine(dt_exp, t_scales, Ts, dt_nd_min, steady_idx) -> torch.Tensor:
-    """:class:`FrameClock` ``n_fine`` for every (t_scale, T) pair of a schedule, vectorised, in float64 from the
-    schedule's own (float32) values: the arithmetic of the batch loop, which reads each pair back as a Python
-    float, so the schedule's filter and the loop share one."""
-    ts = torch.as_tensor(t_scales).to(torch.float64)
-    T = torch.as_tensor(Ts).to(torch.float64)
-    delta = float(dt_exp) / ts
-    s = torch.clamp(torch.ceil(_BELOW_ONE * (delta / float(dt_nd_min))), min=1)
-    n_points = torch.floor((T / ts) / delta)
-    return (int(steady_idx) + s * n_points).to(torch.long)

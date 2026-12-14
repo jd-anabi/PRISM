@@ -290,8 +290,8 @@ class Solver:
             described was never built. It is built now.
 
             NOT bit-identical to the eager loop, because the noise is drawn inside the captured
-            region and the draw order differs. That is the same licence ``gen_obs`` already takes when
-            it splits a batch. The replay is pinned bitwise against this function's own un-graphed
+            region and the draw order differs. That is the same licence a run takes when it splits a
+            batch. The replay is pinned bitwise against this function's own un-graphed
             loop by ``test_the_cuda_graph_step_matches_the_eager_step_bitwise`` (noise zeroed, so the
             comparison isolates the chunking from the RNG); the compiled step's arithmetic is pinned
             against the eager model's drift and noise by

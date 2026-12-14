@@ -315,8 +315,8 @@ def test_its_drive_on_the_force_scale_box_is_the_built_ins(typed):
             times = clk.drive_times(dtype)
             got = drives.entry_drive(typed.compiled, [component], _columns(nd, mine_cfg.params_dict, dtype),
                                      mine_cfg.nd_idx, rescale, mine_cfg.rescale_idx, constants, times)
-            want = forcing.build_nondim_sin_force_tensor(driving, None, rescale, theirs_cfg.forcing_idx,
-                                                         theirs_cfg.sim_rescale_idx, t_dim=times)
+            want = forcing.build_nondim_force_tensor(driving, None, rescale, theirs_cfg.forcing_idx,
+                                                     theirs_cfg.sim_rescale_idx, kind="sin", t_dim=times)
             assert got.shape == want.shape == (_ROWS, 1, clk.n_fine) and got.dtype == want.dtype == dtype
             assert torch.equal(got, want), (dtype, tuple(times.shape))
             assert float(got.abs().max()) > 0.0
@@ -349,8 +349,8 @@ def test_its_drive_on_the_temperature_box_is_the_built_ins(typed):
         times = clk.drive_times(_F64)
         got = drives.entry_drive(typed.compiled, [component], _columns(nd, mine_cfg.params_dict, _F64), mine_cfg.nd_idx,
                                  rescale, mine_cfg.rescale_idx, constants, times, tokens=mine_cfg.units_dict)
-        want = forcing.build_nondim_sin_force_tensor(driving, None, simulated, theirs_cfg.forcing_idx,
-                                                     theirs_cfg.sim_rescale_idx, t_dim=times)
+        want = forcing.build_nondim_force_tensor(driving, None, simulated, theirs_cfg.forcing_idx,
+                                                 theirs_cfg.sim_rescale_idx, kind="sin", t_dim=times)
         assert got.shape == want.shape == (_ROWS, 1, clk.n_fine)
         torch.testing.assert_close(got, want, rtol=1e-12, atol=0.0)
         assert float(got.abs().max()) > 0.0

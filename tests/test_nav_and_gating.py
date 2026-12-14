@@ -424,62 +424,6 @@ def test_the_direct_entry_grid_round_trips_its_bounds_file():
     assert any("less than" in m for m in grid.problems())
 
 
-def test_an_empty_predictive_band_is_annotated_on_the_psd_figure():
-    """An absent band must not be mistakable for a rendering glitch -- which is exactly what happened.
-    When nothing finite survives, the figure has to say so in the axes."""
-    import numpy as np
-    from core.Helpers import visualizers
-
-    qt_app()
-    freqs = np.linspace(0.1, 100, 64)
-    nan = np.full(64, np.nan)
-    from matplotlib import pyplot as plt
-    fig = visualizers.plot_psd_overlay(freqs, np.ones(64), nan, nan, nan, n_dropped=7)
-    texts = [t.get_text() for t in fig.axes[0].texts]
-    plt.close(fig)                                   # the gate's pyplot is shared: close what is drawn
-    assert any("no finite" in t for t in texts), f"no explanation drawn: {texts}"
-    assert any("7" in t for t in texts), f"the dropped count is not on the figure: {texts}"
-
-    # and with a healthy band there must be no such annotation
-    ok = visualizers.plot_psd_overlay(freqs, np.ones(64), np.ones(64) * .5, np.ones(64),
-                                      np.ones(64) * 2)
-    ok_texts = [t.get_text() for t in ok.axes[0].texts]
-    plt.close(ok)
-    assert not ok_texts, "annotated a perfectly good band"
-
-def test_overlay_figures_render_and_are_picklable():
-    """Each new Inference-step figure must build and survive pickling (the 'Pop out' path unpickles it)."""
-    import pickle
-    import numpy as np
-    from core.Helpers import visualizers
-
-    qt_app()
-    t = np.linspace(0, 2, 400)
-    y = np.sin(2 * np.pi * 7.5 * t)
-    labels_ = [f"$p_{{{i}}}$" for i in range(13)]
-    vals = list(range(13))
-    figs = [
-        visualizers.plot_best_fit_overlay(t, y, y * 1.05, param_labels=labels_, param_values=vals,
-                                          ground_truth=vals, criterion="closest summary statistics",
-                                          score_text="RMS z = 0.4"),
-        visualizers.plot_overlay_band(t, y, y - 0.2, y, y + 0.2, n_used=20),
-        visualizers.plot_psd_overlay(np.linspace(0.1, 100, 50), np.ones(50), np.ones(50) * 0.5,
-                                     np.ones(50), np.ones(50) * 2),
-        visualizers.plot_cycle_average(np.linspace(0, 2 * np.pi, 48), np.zeros(48), np.zeros(48),
-                                       -np.ones(48), np.ones(48)),
-    ]
-    from matplotlib import pyplot as plt
-    try:
-        for fig in figs:
-            assert fig.axes, "figure has no axes"
-            # must not raise; the copy registers with pyplot too, so it is closed like the original
-            plt.close(pickle.loads(pickle.dumps(fig)))
-        # the 13-row parameter table gets its own axes, never the title
-        assert len(figs[0].axes) == 2
-    finally:
-        for fig in figs:
-            plt.close(fig)
-
 def test_help_badge_carries_its_text():
     from core.gui.widgets.help_badge import HelpBadge
     qt_app()

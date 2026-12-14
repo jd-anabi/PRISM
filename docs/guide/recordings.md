@@ -800,10 +800,8 @@ PRISM ([below](#the-typed-3d-hair-bundle-model)),
   after it. The drive's kind and settings are dropped, and such a model is refused by parameter
   inference, as it always was.
 - **A model without entry points keeps its drive**: one channel per variable, added after that
-  variable's drift. It is the drive chi mode fills, on the first variable's channel, the others at 0.
-  A model with entry points takes one channel per entry point instead
-  (`core.Models.user_model.CompiledUserModel.n_drive_channels`, which `core.forcing.n_force_channels`
-  gives for every model of your own). A model that uses named intermediates and declares no entry
+  variable's drift. A model with entry points takes one channel per entry point instead
+  (`core.Models.user_model.CompiledUserModel.n_drive_channels`). A model that uses named intermediates and declares no entry
   point is admitted to parameter inference when it has a parameter, as any model of your own without
   an entry point is.
 - **The model builder** writes version 4. It opens a model that uses random starts, named

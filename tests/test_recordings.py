@@ -80,7 +80,7 @@ import pytest
 import torch
 from scipy import signal, stats
 
-from core import cli, config, forcing, registry
+from core import cli, config, registry
 from core.experiments import Channel, ComponentSpec, Condition, Recording, read_experiment
 from core.Helpers import file_manager, model_store
 from core.refusals import Refusal
@@ -1133,7 +1133,7 @@ def test_the_settling_counts_as_one_segment(models):
             assert cfg.steady_idx == 200_000, path
         lo, hi = cfg.t_scale_bounds
         n_vars = registry.get(model).n_vars
-        n_ch = forcing.n_force_channels(model, cfg.forcing_idx, n_vars)
+        n_ch = 2                    # the drive's width adds the same to both counts, so any width will do
         for t_scale, length in ((hi, cfg.t_min_exp), (lo, cfg.t_max_exp)):
             clk = clock.frame_clock(cfg.dt_exp, t_scale, round(length / cfg.dt_exp), cfg.dt_nd_min, cfg.steady_idx,
                                     config.CHUNK_LEN)

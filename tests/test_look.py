@@ -1989,9 +1989,7 @@ _COLOUR_KEYWORDS = frozenset({"color", "c", "colors", "edgecolor", "edgecolors",
                               "mec", "fc", "ec", "foreground", "labelcolor"})
 # The only colours a plotting file may write out itself, each because one of them does today, and why
 # it may stay. A string that is not a key here is refused wherever a call can take a colour.
-_COLOURS_THAT_STAY = {
-    "none": "no edge round a marker, and no mesh lines on a surface",
-}
+_COLOURS_THAT_STAY: dict = {}
 _LINE_CALLS = frozenset({"plot", "semilogx", "semilogy", "loglog", "errorbar", "step", "stem"})
 # A line call's short format: markers and line styles, and no colour letter. Any other string handed over that way
 # is refused.
@@ -2119,7 +2117,7 @@ def test_the_plotting_colour_scan_catches_each_form_and_spares_what_stays():
     for name in sorted(_OLD_LINE_COLOURS) + others:
         assert found(f"ax.plot(x, y, color={name!r})") == [(1, name)], name
     for source, reported in (
-            ("ax.scatter(x, y, c='gray', edgecolors='none')", [(1, "gray")]),
+            ("ax.scatter(x, y, c='gray', edgecolors='none')", [(1, "gray"), (1, "none")]),
             ("ax.bar(x, y, color=['tab:blue', 'tab:red'])", [(1, "tab:blue"), (1, "tab:red")]),
             ("ax.plot(x, y, color=(0.1, 0.2, 0.3))", [(1, "(0.1, 0.2, 0.3)")]),
             ("patch.set_facecolor([0.5, 0.5, 0.5, 1.0])", [(1, "[0.5, 0.5, 0.5, 1.0]")]),
@@ -2143,10 +2141,10 @@ def test_the_plotting_colour_scan_catches_each_form_and_spares_what_stays():
             ("ax.errorbar(x, y, fmt='go')", [(1, "go")])):
         assert found(source) == reported, source
     spared = ("ax.plot(x, y, 'o-', color=plot_colours.BLUE)\n"
-              "ax.scatter(x, y, edgecolors='none' if dark else plot_colours.BLUE)\n"
+              "ax.scatter(x, y, edgecolors=plot_colours.BLUE)\n"
               "ax.axhline(0, color=plt.rcParams['axes.edgecolor'])\n"
               "ax.axvline(0, color=matplotlib.rcParams['text.color'])\n"
-              "ax.scatter(x, y, c=plot_colours.ORANGE, edgecolors='none')\n"
+              "ax.scatter(x, y, c=plot_colours.ORANGE)\n"
               "ink = plt.rcParams['text.color']\n"
               "cell.get_text().set_color(ink)\n"
               "cell.set_edgecolor(plt.rcParams['axes.edgecolor'])\n"

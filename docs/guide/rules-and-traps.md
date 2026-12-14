@@ -62,12 +62,11 @@ silently.
   ever appended (`NadrowskiModel.compiled_params`). A reordering binds parameters to the wrong names with no error,
   and the CPU suites, which run the plain loop, never see it.
 
-**The force-channel rule.** `core.forcing.n_force_channels` is the one answer to how wide a drive
-tensor must be, and it is a property of the model's drift, not of the drive a cell declares: one
-channel for Nadrowski and BP; two for Hopf, whose drift reads channel 1 whether or not the cell
-declares a second amplitude; for a user model, its compiled definition's `n_drive_channels`, one per
-entry point when it declares entry points, and otherwise one per state variable, each added after
-that variable's drift, the drive chi mode fills on the first variable's channel. A tensor sized from
+**The force-channel rule.** How wide a drive tensor must be is a property of the model's drift, not
+of the drive a cell declares: one channel for Nadrowski and BP; two for Hopf, whose drift reads
+channel 1 whether or not the cell declares a second amplitude; for a user model, its compiled
+definition's `n_drive_channels`, one per entry point when it declares entry points, and otherwise
+one per state variable, each added after that variable's drift. A tensor sized from
 the cell's drive is too narrow for Hopf, and one sized by the number of state variables made the
 largest tensor of a training batch three times too big for Nadrowski and five times for BP. The
 prior's stability screen on a typed model's own kernel (`core/SBI/set_prior.py`) hands no drive,
@@ -597,7 +596,7 @@ These are conventions, and no guard enforces them.
   parameter's axis in seconds: its value is in the cell's time unit per model unit
   (`core.Helpers.labels.rescale_axis_label`).
 - **`SimConfig.inferred_labels` returns LaTeX**, which matplotlib renders; Qt cannot, so the window's
-  own labels are Qt's rich text (`labels.gui_forcing_label`), and a log line that prints a parameter's label
+  own labels are Qt's rich text (`labels.pretty_gui`), and a log line that prints a parameter's label
   shows the raw `$...$`.
 - **Most figures are non-dimensional** and say "(ND)"; only the dimensional trace axes carry units.
 

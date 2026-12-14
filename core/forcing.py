@@ -1,9 +1,7 @@
-"""Time-driven external forcing tensors, shared by the SBI pipeline and user-defined models.
+"""Time-driven external forcing tensors, built for one carrier shape at a time.
 
-``build_nondim_force_tensor`` generalizes the original ``pipeline.build_nondim_sin_force_tensor``
-(which now delegates here with kind="sin" -- its numerical behaviour is pinned by a golden test) to
-four carrier shapes. Every kind follows the same recipe: build F_dim on the dimensional time grid,
-then nondimensionalize as F_nd = (F_dim - f_offset) / f_scale with the identical rescale logic
+``build_nondim_force_tensor`` builds four carrier shapes. Every kind follows the same recipe: build F_dim on the
+dimensional time grid, then nondimensionalize as F_nd = (F_dim - f_offset) / f_scale with the identical rescale logic
 (f_scale/f_offset from the rescale block if present, else Hopf-style f_scale = x_scale / t_scale). An
 index that names T and no f_scale -- a tier-1 box's inferred index -- raises RuntimeError instead
 (``require_simulator_index``).
@@ -19,13 +17,6 @@ from core.SBI import derived as _derived
 
 FORCE_KINDS = ("sin", "step", "triangular", "exponential")
 
-# Force channels each BUILT-IN drift actually indexes (see core/Models/*.f_pure). This is a property
-# of the MODEL, not of the cell's forcing params: HopfModel reads force_step[:, 1] unconditionally
-# (``_hopf_compiled_step`` and ``HopfModel.f_pure``), so a driveless Hopf config still needs 2
-# channels even though no "amp_y" is declared. Nadrowski (``_nadrowski_compiled_step`` and
-# ``NadrowskiModel.f_pure``) and BP (``BPModel.f``) read channel 0 only.
-_BUILTIN_FORCE_CHANNELS = {"nadrowski": 1, "bp": 1, "hopf": 2}
-
 # Forcing parameter names per kind (the <name>_<var> suffix convention is applied by the caller).
 FORCING_PARAM_NAMES = {
     "sin":         ("amp", "freq", "phase", "offset"),
@@ -39,59 +30,15 @@ def zero_force(batch: int, n_channels: int, n_steps: int, dtype, device) -> torc
     """A driveless force tensor that costs ``batch x n_channels`` elements instead of ``x n_steps``.
 
     Every consumer only ever READS ``force[:, ch, t]``, so a stride-0 expansion along time is
-    indistinguishable from a materialised block of zeros -- verified bit-identical end-to-end through
-    ``gen_obs`` (identical checksum, peak 2.29 -> 1.82 GiB). At the production geometry the
-    materialised version is ~2.3 GiB per spontaneous run, allocated and zeroed once per training
-    batch and once per Fisher evaluation, to hold nothing but zeros.
+    indistinguishable from a materialised block of zeros (an end-to-end run of the earlier simulator
+    was bit-identical through it, its peak 2.29 -> 1.82 GiB): a materialised block at a full-size
+    geometry is ~2.3 GiB a run, to hold nothing but zeros.
 
     ⚠ The result is a VIEW with a zero stride: it must never be written into. Every hand-built force
     that IS written builds its own real tensor and does
     not come through here. Slicing (``[s:e]``, ``[:, :, a:b]``) is fine and stays expanded.
     """
     return torch.zeros((batch, n_channels, 1), dtype=dtype, device=device).expand(batch, n_channels, n_steps)
-
-
-def n_force_channels(model: str, forcing_idx: dict | None = None, n_vars: int | None = None) -> int:
-    """
-    Number of force channels the model's simulator expects -- the single source of truth for the
-    width of a zero-force (or any hand-built) force tensor.
-
-    This matters for memory, not just correctness: the SBI pipeline used to build its zero-force
-    tensors ``n_vars`` wide, which for Nadrowski (n_vars=3) and BP (n_vars=5) over-allocates the
-    single largest tensor in a training batch by 3x and 5x respectively.
-
-    The channel count is a property of the MODEL's drift, not of the cell's declared forcing params:
-    a driveless Hopf config declares no "amp_y" but HopfModel still indexes ``force_step[:, 1]``.
-    Unknown built-ins fall back to ``n_vars``, which is always wide enough. A user model's drive is as
-    wide as its compiled definition reads it (``CompiledUserModel.n_drive_channels``): one channel
-    per entry point, each read where the drifts name it, or, for a model that declares none, one per
-    state variable, added after that variable's drift -- the drive chi mode pads its probe onto.
-
-    :param model: model name (built-in or user-defined).
-    :param forcing_idx: forcing-param name -> column map. Only consulted to widen a built-in to the
-                        legacy dual-channel Hopf convention when "amp_y" is present.
-    :param n_vars: number of state variables. Required for the unknown-built-in fallback, and for a
-                   user model registered without a compiled definition, which keeps one channel per
-                   state variable.
-    :return: channel count for a (batch, n_channels, T) force tensor.
-    """
-    from core import registry            # local: forcing.py stays importable without the registry
-
-    if registry.is_user_model(model):
-        compiled = registry.get(model).compiled
-        if compiled is not None:
-            return compiled.n_drive_channels
-        if n_vars is None:
-            raise ValueError(f"n_vars is required to size the force tensor for user model '{model}'.")
-        return n_vars
-    n = _BUILTIN_FORCE_CHANNELS.get(model.lower())
-    if n is None:                        # unknown built-in: keep the conservative full-width tensor
-        if n_vars is None:
-            raise ValueError(f"Unknown model '{model}' and no n_vars given to size the force tensor.")
-        return n_vars
-    if forcing_idx and "amp_y" in forcing_idx:
-        n = max(n, 2)                    # legacy dual-channel sinusoidal convention (ND Hopf)
-    return n
 
 
 def require_simulator_index(rescale_idx: dict) -> None:
@@ -208,44 +155,3 @@ def build_nondim_force_tensor(
         tau = fp("tau")
         f_dim = amp * torch.exp(exp_sign * t_dim / tau) + offset
     return ((f_dim - f_offset) / f_scale).unsqueeze(1)                   # (batch, 1, T)
-
-
-def build_nondim_sin_force_tensor(
-    forcing_params: torch.Tensor,
-    t_nd: torch.Tensor,
-    rescale_params: torch.Tensor,
-    forcing_idx: dict,
-    rescale_idx: dict,
-    *,
-    t_dim: torch.Tensor | None = None,
-) -> torch.Tensor:
-    """
-    Build a batch of non-dimensional sinusoidal force tensors.
-
-    Constructs F_dim(t_dim) = amp * sin(2pi * freq * t_dim + phase) + offset
-    in dimensional space, then nondimensionalizes via
-    F_nd = (F_dim - f_offset) / f_scale.
-
-    :param forcing_params: Forcing parameter values, shape (batch, n_forcing).
-    :param t_nd: Non-dimensional time vector, shape (T,).
-    :param rescale_params: Rescaling parameter values, shape (batch, n_rescale).
-    :param forcing_idx: Maps forcing param names to column indices in forcing_params,
-                        e.g. {"amp": 0, "freq": 1, "phase": 2, "offset": 3}. If "amp_y"
-                        is present, a second forcing channel is built sharing freq, phase,
-                        and offset with the x-channel but using its own amplitude.
-    :param rescale_idx: Maps rescale param names to column indices in rescale_params,
-                        e.g. {"t_scale": 3, "t_offset": 2, "f_scale": 7, "f_offset": 6}.
-                        If it names neither "f_scale" nor "T" (Hopf-style nondim), f_scale
-                        is derived as x_scale / t_scale and f_offset is taken as 0 — both
-                        follow algebraically from F_ND = F_dim / (l * omega_0) with
-                        l = x_scale and 1/omega_0 = t_scale. One that names "T" and no
-                        "f_scale" raises RuntimeError (``require_simulator_index``).
-    :param t_dim: the drive's physical times, as ``build_nondim_force_tensor`` takes them.
-    :return: Non-dimensional force tensor, shape (batch, n_force_channels, T) where
-             n_force_channels = 2 if "amp_y" in forcing_idx else 1.
-    """
-    # The math now lives in core/forcing.py (shared with the new step/triangular/exponential kinds);
-    # kind="sin" is numerically identical to the original body here (pinned by a golden test).
-    return build_nondim_force_tensor(
-        forcing_params, t_nd, rescale_params, forcing_idx, rescale_idx, kind="sin", t_dim=t_dim)
-

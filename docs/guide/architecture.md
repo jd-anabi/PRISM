@@ -70,17 +70,14 @@ when it holds nothing but a docstring.
   deferred-cancel sections; sets the `core` logger's level once, at import.
 - `refusals.py`: `Refusal`, `PreflightWarning`, the field registry (`FIELDS`) and the rules that
   refuse a bad input before anything is spent; it imports only the standard library.
-- `rng.py`: the one seeding context (`seeded`), the seed rule (`require_seed`) and a calibration's
-  derived seed (`calibration_seed`).
+- `rng.py`: the one seeding context (`seeded`) and the seed rule (`require_seed`).
 - `logging_root.py`: the one root-logger handler both front ends install, so a library's record is
   shown once and a `core` record is never shown twice.
 - `registry.py`: the model registry: the three built-in models, the user models loaded from the
   inputs root (each model file read in the version-4 form and compiled), and whether the inference
   chain accepts a user model (`is_sbi_user_model`: no entry point, and at least one parameter).
-- `forcing.py`: the drive builders (`build_nondim_force_tensor`, `build_nondim_sin_force_tensor`),
-  the zero drive, the drive-channel rule (`n_force_channels`, which for a user model is its compiled
-  definition's `n_drive_channels`) and the check that raises `RuntimeError` on an inferred rescale
-  index (`require_simulator_index`).
+- `forcing.py`: the drive builder (`build_nondim_force_tensor`), the zero drive and the check that raises
+  `RuntimeError` on an inferred rescale index (`require_simulator_index`).
 - `drives.py`: a typed model's drive, the drive at each entry point of a user model
   (`entry_drive`): the sum of its components (`Component`, each a carrier of a kind of
   `experiments.SETTINGS` with exactly that kind's settings), divided by the entry point's scale,
@@ -114,9 +111,8 @@ when it holds nothing but a docstring.
   it imports nothing of today's training.
 - `clock.py`: the record clock, how a simulated cell is put on a recording's frames: `FrameClock`
   (the stride, the recorded step, the transient, the segments, the frames and the drive's times),
-  its constructors `frame_clock` and `rows_clock`, the schedule's filter arithmetic
-  (`training_n_fine`), the bench warning's bound (`shortest_trained_t_scale`) and `RECORD_CLOCK`, the
-  name the simulation set's identity carries
+  its constructors `frame_clock` and `rows_clock`, and `RECORD_CLOCK`, the name a set training's identity
+  carries
   ([The record clock](#the-record-clock)).
 - `summaries.py`: `gen_stats`, the hand-made features of spontaneous recordings, in sub-batches the memory
   planner sizes.
@@ -686,8 +682,8 @@ when it holds nothing but a docstring.
   by its dimension, from the units file's tokens (a mass as force × time² / length, a temperature in
   kelvin, a frequency per cell time, from the time token, as `SimConfig.freq_si_to_cell` takes it);
   units that cannot express a value are refused, field `units`.
-- `visualizers.py`: shared plotting: `save_figure`, the predictive-check, overlay and loss figures,
-  and `emit_figure`.
+- `visualizers.py`: `save_figure`, the one saver of a figure, and the prior's corner plot
+  (`visualize_dist`).
 - `plot_colours.py`: the four named colours every figure the engine draws takes a colour from; it
   imports nothing.
 
@@ -814,8 +810,7 @@ names that column `f_scale`.
   same substitution inline, with `derived.to_sim_rescale` and the simulator's index,
   `cfg.sim_rescale_idx`. `gen_training_data`, which is handed index dictionaries rather than a
   configuration, calls `derived.sim_rescale_idx`, the function behind that property.
-- The drive builder (`forcing.build_nondim_force_tensor`, which `build_nondim_sin_force_tensor`
-  delegates to) and the probe loop (`chi_probes.gen_chi_raw`) both raise `RuntimeError`, through
+- The drive builder (`forcing.build_nondim_force_tensor`) and the probe loop (`chi_probes.gen_chi_raw`) both raise `RuntimeError`, through
   `forcing.require_simulator_index`, on an index that names T and no `f_scale`, before they build a
   drive or simulate anything.
 
@@ -1292,10 +1287,8 @@ stage without freezing, shows its output and stops it.
 - **Seeding.** `core.rng.seeded(seed, device)` seeds torch and numpy for a block and restores both
   afterwards; the set path's stages that draw (the prior's build, the training's draws, the
   calibration, the checks, the predictive check and the narrowing round's draws), the inferences of
-  `sets smoke` and a seeded calibration of today's design run inside it. A run is seeded once and its
-  streams run on: seeding each stage would start draws that must be independent from the same state.
-  A seeded calibration derives its own seed (`calibration_seed`), so it never replays the strata of a
-  training run seeded with the same number.
+  `sets smoke` run inside it. A run is seeded once and its streams run on: seeding each stage would
+  start draws that must be independent from the same state.
 - **Runs are not bitwise-reproducible on CUDA or across devices.** A kernel's reduction order is not
   fixed; the graphed path draws its noise in a different order from the ungraphed loop; and on a card
   the planner and the halving ladders split a batch by the memory free at that moment, which redraws
@@ -1350,10 +1343,6 @@ predictive check's bins, the Fisher rotation and an experiment's recordings ([An
   so a call site handing a stale geometry fails there instead of running on a plausible step.
   `tests/test_record_clock.py::test_every_simulation_in_core_hands_gen_obs_a_clock_or_a_step` scans
   every call under `core/`.
-- **One arithmetic for the filter and the loop.** The schedule's filter computes every candidate's
-  `n_fine` with `training_n_fine`, in float64 from the schedule's float32 values, exactly as the batch
-  loop's `frame_clock` does; and the bench's out-of-distribution warning names the shortest time scale the filter admits
-  for a recording's length (`shortest_trained_t_scale`).
 - **`RECORD_CLOCK`** (`"frame-exact/2"`) names this clock and the step that integrates it, and is
   recorded in the simulation set's identity and in a posterior's and an observation's conditioning
   block ([The artifact store](#the-artifact-store)). A change to what a row holds under this clock
