@@ -1,9 +1,9 @@
-"""Editable grids for entering parameter BOUNDS and cell VALUES by hand instead of picking a file.
+"""An editable grid for entering parameter BOUNDS by hand instead of picking a file.
 
-Both grids are LOADED FROM a parsed file first and then edited: the parameter NAMES and their ORDER are
+The grid is LOADED FROM a parsed file first and then edited: the parameter NAMES and their ORDER are
 not the user's to invent -- they are fixed by the model, and the order is load-bearing (simulators bind
 parameter columns positionally via ``torch.unbind``, and build_prior asserts the ND order matches a user
-model's compiled signature). So these widgets only ever let you change NUMBERS, never the schema, which
+model's compiled signature). So the grid only ever lets you change NUMBERS, never the schema, which
 is what makes hand-entry safe.
 
 Validation is explicit because ``FloatField.value()`` silently returns 0.0 on unparseable text -- a blank
@@ -27,11 +27,6 @@ NOT_NUMBERS_TEXT = "The limits of {} must both be numbers."
 CROSSED_TEXT = "The lower limit of {}, {:g}, must be less than its upper limit, {:g}."
 #: A limit typed that the field itself refuses, a comma for a point: its words, then the field's own.
 FIELD_SAYS_TEXT = "The {} limit of {} reads {}. {}"
-NO_VALUES_TEXT = "No values: choose a cell file, or type them."
-TYPE_A_VALUE_TEXT = "Type a value for {}."
-NOT_A_VALUE_TEXT = "The value of {} must be a number; got {!r}."
-#: A value typed that the field itself refuses, a comma for a point: its words, then the field's own.
-VALUE_SAYS_TEXT = "The value of {} reads {}. {}"
 
 
 def limit_problems(limits) -> list:
@@ -65,10 +60,10 @@ class _PassThroughScrollArea(QScrollArea):
     """A scroll area that hands the wheel back to its parent once it cannot scroll any further.
 
     It is made only for a grid asked to scroll (``scrolls=True``), and no page asks for one today: the
-    Prior step's bounds grid and the Inference step's values grid each stand in their page's own
-    scrolling body. Qt's default is for an inner area to swallow every wheel event it receives, so
-    scrolling over such a grid would move the grid and then simply stop, and the page below it could
-    not be reached by scrolling from there, which reads as the page being stuck.
+    Prior step's bounds grid stands in its page's own scrolling body. Qt's default is for an inner area
+    to swallow every wheel event it receives, so scrolling over such a grid would move the grid and then
+    simply stop, and the page below it could not be reached by scrolling from there, which reads as the
+    page being stuck.
 
     Ignoring the event at the limit lets it propagate to the outer area, which is the behaviour
     people expect from nested scrollers everywhere else.
@@ -182,84 +177,3 @@ class BoundsGrid(QWidget):
                 row = self._rows[(section, name)]
                 out[section][name] = (None, (_num(row.lo), _num(row.hi)))
         return out["PARAM"], out["RESCALE"], out["FORCING"]
-
-
-class ValuesGrid(QWidget):
-    """One value field per initial condition and per parameter -- a hand-editable cell file.
-
-    Produces ``file_manager.parse_values_file``'s shape: (inits, params, rescale, forcing) plain
-    ``{name: value}`` dicts, ready for ``SimConfig.inject_ground_truth``.
-
-    ``scrolls`` puts the rows in a scroll area of their own, as ``BoundsGrid``'s does; a page that scrolls as a whole
-    asks for none, and its fields stand as a rebuilt page's number fields stand: right aligned, their digits of equal
-    width, the look's width."""
-
-    changed = Signal()                             # a value was typed or refused, or the rows were made again
-
-    def __init__(self, parent=None, *, scrolls: bool = True):
-        super().__init__(parent)
-        self._fields = OrderedDict()               # (section, name) -> FloatField
-        self._sections = OrderedDict()
-        inner = QWidget()
-        self._form = make_form(inner)
-        self._form.setContentsMargins(0, 0, 0, 0)
-        self._dressed = not scrolls
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 0, 0, 0)
-        outer.addWidget(_scrollable(inner) if scrolls else inner)
-        self._placeholder = QLabel("(load a cell file to edit its values)")
-        self._placeholder.setProperty("type", "caption")
-        self._form.addRow(self._placeholder)
-
-    def load(self, inits: dict, params: dict, rescale: dict, forcing: dict) -> None:
-        while self._form.rowCount():
-            self._form.removeRow(0)
-        self._fields, self._sections = OrderedDict(), OrderedDict()
-        for section, d, title in (("INITS", inits, "Initial conditions"),
-                                  ("PARAM", params, "Non-dimensional"),
-                                  ("RESCALE", rescale, "Dimensional"),
-                                  ("FORCING", forcing, "Forcing")):
-            if not d:
-                continue
-            header = QLabel(title)
-            header.setProperty("type", "caption")
-            self._form.addRow(header)
-            self._sections[section] = list(d)
-            for name, v in d.items():
-                fld = FloatField(float(v))
-                self._fields[(section, name)] = fld
-                self._form.addRow(name, fld)
-                if self._dressed:
-                    fld.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-                    fld.setFont(fonts.inter("body", tabular=True))
-                    fld.setFixedWidth(design.scaled(design.SIZE["number_w"]))
-                fld.textChanged.connect(self.changed)
-                fld.error_changed.connect(self.changed)
-        self.changed.emit()
-
-    def is_loaded(self) -> bool:
-        return bool(self._fields)
-
-    def problems(self) -> list:
-        """Each thing wrong with the values typed, in a sentence, in the rows' order, each parameter by the name the
-        grid shows it under; none when they can be used."""
-        if not self.is_loaded():
-            return [NO_VALUES_TEXT]
-        out = []
-        for (_section, name), fld in self._fields.items():
-            text = fld.text().strip()
-            if fld.error():
-                out.append(VALUE_SAYS_TEXT.format(name, text, fld.error()))
-            elif not text:
-                out.append(TYPE_A_VALUE_TEXT.format(name))
-            elif _num(fld) is None:
-                out.append(NOT_A_VALUE_TEXT.format(name, text))
-        return out
-
-    def to_dicts(self) -> tuple:
-        """(inits, params, rescale, forcing). Call only when problems() is empty."""
-        out = {s: OrderedDict() for s in ("INITS", "PARAM", "RESCALE", "FORCING")}
-        for section, names in self._sections.items():
-            for name in names:
-                out[section][name] = _num(self._fields[(section, name)])
-        return out["INITS"], out["PARAM"], out["RESCALE"], out["FORCING"]

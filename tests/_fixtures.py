@@ -2179,13 +2179,11 @@ def _the_stand_in_page(step: str = "training"):
 
 def stand_in_table_page(step: str = "infer"):
     """The class of a step page as awkward as Inference, built for the step ``step``: a table of driven recordings,
-    each row a recording's path and the frequency it was driven at, on two lines; a file row with a grid of values
-    under it; a whole number in the fold; and the two names of a run that makes an observation and an inference, the
-    observation's required, and the note. Each row of the table is typed when either field holds anything. It keeps
+    each row a recording's path and the frequency it was driven at, on two lines; a file row; a whole number in the
+    fold; and the two names of a run that makes an observation and an inference, the observation's required, and the
+    note. Each row of the table is typed when either field holds anything. It keeps
     what it is told as the stand-in page does: ``readings``, ``pressed``, ``said``; and ``carried``, every mapping
     ``take_carried`` was handed, with the step shown at that moment, and ``chosen``, the observation it took."""
-    from collections import OrderedDict
-
     from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
     from core.gui import design
     from core.gui.panels.inference.step_page import StepPage
@@ -2193,7 +2191,6 @@ def stand_in_table_page(step: str = "infer"):
     from core.gui.widgets.ask import ask
     from core.gui.widgets.form import NameAndNote, OtherName, RowTable
     from core.gui.widgets.labeled_inputs import FloatField, IntField, PathField
-    from core.gui.widgets.param_grid import ValuesGrid
 
     class _Recording(QWidget):
         """One driven recording: its path on the first line, the frequency it was driven at on the second."""
@@ -2243,10 +2240,6 @@ def stand_in_table_page(step: str = "infer"):
             form.add_table("recording_probe", self.table, label="Driven recordings")
             self.cell = PathField("Cells (*.txt)")
             self.cell_row = form.add_path("cell", self.cell)
-            self.grid = ValuesGrid(scrolls=False)
-            self.grid.load(OrderedDict(x=0.0), OrderedDict(k=0.5, lam=3.0), OrderedDict(T=300.0), OrderedDict())
-            self.cell_row.add_under(self.grid)
-            self.cell_row.hear(self.grid)
             form.add("n_samples", IntField(1000, grouped=True), usual=1000, folded=True, label="Posterior draws")
             self.use_names(NameAndNote("inference", required=False, label="Name of the inference",
                                        other=OtherName("observation_name", "observation", "Name of the observation",
@@ -2274,9 +2267,8 @@ def stand_in_table_page(step: str = "infer"):
             self.readings += 1
 
         def facts_from_form(self):
-            grid = tuple(Fact("err", said, "the values cannot be used") for said in self.grid.problems())
             names = (self.names.name_fact(), self.names.other_fact(), self.names.note_fact())
-            return (*grid, *(fact for fact in names if fact), *self.said)
+            return (*(fact for fact in names if fact), *self.said)
 
         def in_use_words(self):
             return self.held

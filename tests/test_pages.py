@@ -2187,7 +2187,7 @@ def test_a_file_rows_browse_button_follows_its_field_in_the_tab_order(tmp_path, 
         assert QApplication.focusWidget() is field.browse
         QTest.keyClick(field.browse, Qt.Key_Tab)
         _settle()
-        assert QApplication.focusWidget() is next(iter(page.grid._fields.values()))
+        assert QApplication.focusWidget() is page.form.fold.button
         page.foot.main_button.setEnabled(True)
         page.foot.main_button.setFocus(Qt.TabFocusReason)
         QTest.keyClick(page.foot.main_button, Qt.Key_Tab)
@@ -2229,41 +2229,6 @@ def test_a_corrected_path_typed_into_a_file_row_frees_the_start_at_once(tmp_path
         _settle()
     assert heard == ["C:/cells/a.txt"]
     window.hide()
-
-
-def test_a_grid_on_a_page_scrolls_with_the_page_and_says_its_problems_in_words(tmp_path):
-    """A grid of values on a page has no scroll area of its own, so the page's own scroll reaches every field; its fields
-    stand as a rebuilt page's numbers do, right aligned in digits of equal width at the look's width. It says a change of any value and its rows
-    made again; and what is wrong with it in the window's words, each parameter by the name it is shown under: nothing
-    loaded, a value blank, a value that is no number, a comma. A grid of the old frame keeps its own scroll."""
-    from PySide6.QtWidgets import QScrollArea
-    from core.gui.widgets.param_grid import ValuesGrid
-    _window, page = _a_table_page(tmp_path)
-    grid = page.grid
-    assert grid.findChildren(QScrollArea) == [] and page.scroller.isAncestorOf(grid)
-    assert build_part(ValuesGrid).findChildren(QScrollArea), "a grid of the old frame lost its own scroll"
-    field = grid._fields[("RESCALE", "T")]
-    assert field.alignment() & Qt.AlignRight and field.width() == design.scaled(design.SIZE["number_w"])
-    assert field.font() == fonts.inter("body", tabular=True), "the grid's digits are not of equal width"
-    heard = []
-    grid.changed.connect(lambda: heard.append(1))
-    assert grid.problems() == []
-    field.setText("")
-    assert grid.problems() == ["Type a value for T."] and heard
-    field.setText("1e")
-    assert grid.problems() == ["The value of T must be a number; got '1e'."]
-    field.setText("30,5")
-    field.editingFinished.emit()
-    assert grid.problems() == ["The value of T reads 30,5. Use a point as the decimal sign."]
-    field.setText("300")
-    grid._fields[("PARAM", "k")].setText("")
-    assert grid.problems() == ["Type a value for k."]
-    assert page.facts_from_form()[0] == Fact("err", "Type a value for k.", "the values cannot be used")
-    count = len(heard)
-    grid.load({}, {"k": 1.0}, {}, {})
-    assert len(heard) == count + 1 and grid.problems() == []
-    assert build_part(ValuesGrid, scrolls=False).problems() == ["No values: choose a cell file, or type them."]
-    assert build_part(ValuesGrid).problems() == ["No values: choose a cell file, or type them."]
 
 
 def _typed(row, path="", hz=""):
@@ -3474,9 +3439,9 @@ def _rows_typed(page) -> None:
 
 
 def _the_tables_settings(page) -> list:
-    """The stand-in table's rows, each row's fields and remove button, the button that adds one, then the file row and
-    the grid of values under it, in their order."""
-    return [*page.table.stops(), page.cell.edit, page.cell.browse, *page.grid._fields.values()]
+    """The stand-in table's rows, each row's fields and remove button, the button that adds one, then the file row, in
+    their order."""
+    return [*page.table.stops(), page.cell.edit, page.cell.browse]
 
 
 #: The stand-in pages of the pieces the later steps are built of, walked as the rebuilt pages are, beside them: each by a

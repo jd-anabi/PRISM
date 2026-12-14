@@ -510,8 +510,8 @@ What the window remembers, and why, is in
   `tests/test_set_prior.py::test_the_screen_takes_each_parameter_by_its_name_whatever_the_files_order`
   and `tests/test_set_training.py::test_a_prior_an_earlier_prism_made_is_refused_as_one_this_prism_cannot_read`.
 - **Hand entry edits numbers, never the schema.** Parameter names and order belong to the model and
-  bind by position. Guard: the grids always load from the selected file
-  (`core.gui.widgets.param_grid`) and are never persisted.
+  bind by position. Guard: the bounds grid always loads from the selected file
+  (`core.gui.widgets.param_grid`) and is never persisted.
 - **The control lock covers every panel.** A model changed on a sibling step mid-run would repoint
   pickers and re-seed inputs under the running worker. Guard: the run controller calls
   `set_controls_enabled(False)` on every panel in `RunHost._instances` at a run's start and frees

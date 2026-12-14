@@ -685,7 +685,7 @@ when it holds nothing but a docstring.
   and whose Zoom and Pan show while they are on; or, for a figure held only as a picture, a zoomable
   picture. An interactive window shows its picture while a run is live (`hold`).
 - `widgets/refusal_box.py`: the one "Check your inputs" box.
-- `widgets/param_grid.py`: grids for typing bounds and cell values.
+- `widgets/param_grid.py`: the grid for typing a prior's bounds by hand.
 - `widgets/labeled_inputs.py`: the typed numeric fields and file pickers.
 - `widgets/help_badge.py`: the "?" badge beside a setting.
 - `widgets/field_row.py`: labelled fields in one row.

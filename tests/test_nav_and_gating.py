@@ -458,18 +458,16 @@ def test_config_units_control_declares_units_and_validates_them(typed_listed):
     assert len(refused) == 1 and refused[0].field == "units", refused
     assert "notaunit" in str(refused[0]), "the message must name the token it could not resolve"
 
-def test_direct_entry_grids_round_trip_their_files():
-    """Hand-entered bounds/values must reproduce the parsed file exactly (same names, same ORDER --
+def test_the_direct_entry_grid_round_trips_its_bounds_file():
+    """Hand-entered bounds must reproduce the parsed file exactly (same names, same ORDER --
     simulators bind parameter columns positionally), and must refuse unparseable or inverted input."""
-    from collections import OrderedDict
-    from core.config import bounds_folder, cells_folder
+    from core.config import bounds_folder
     from core.Helpers import file_manager
-    from core.gui.widgets.param_grid import BoundsGrid, ValuesGrid
+    from core.gui.widgets.param_grid import BoundsGrid
 
     qt_app()
     bounds = bounds_folder("nadrowski") / "master.txt"
-    cell = cells_folder("nadrowski") / "master_weak.txt"
-    if not (bounds.exists() and cell.exists()):
+    if not bounds.exists():
         return                                                   # environment without Resources: skip
 
     p, r, f, _ = file_manager.parse_bounds_file(str(bounds))
@@ -488,15 +486,6 @@ def test_direct_entry_grids_round_trip_their_files():
     grid._rows[("PARAM", "k")].lo.setText("9")                   # min > max -> refused
     grid._rows[("PARAM", "k")].hi.setText("1")
     assert any("less than" in m for m in grid.problems())
-
-    inits, vp, vr, vf = file_manager.parse_values_file(str(cell))
-    vgrid = ValuesGrid()
-    vgrid.load(inits, vp, vr, vf)
-    assert vgrid.problems() == []
-    gi, gvp, gvr, gvf = vgrid.to_dicts()
-    assert list(gvp) == list(vp) and list(gi) == list(inits)
-    assert all(abs(gvp[n] - vp[n]) < 1e-12 for n in vp)
-    assert isinstance(gvp, OrderedDict)
 
 def test_overlay_alignment_and_best_fit_rankings():
     """Phase alignment must recover a known lag; both best-fit rankings must find a planted match; and
