@@ -1547,13 +1547,15 @@ log scale alone carry.
   standard deviation, with no rank-Gaussianisation. The network holds these as constants no training
   step moves, fitted on the training rows (a fixed set's own, or, for rows made fresh every pass, the
   first pass's), so that a recording is read at inference as the training rows were read.
-- **The step check.** Halving the clock's fine step changes the simulated law only by the step's own
-  error ([Nondimensionalisation](#nondimensionalisation) has its size), so a representation of the
-  cell should not tell the two apart, and one that does reads the integration rather than the cell. The
-  same parameter rows are simulated at the clock's step and at half of it, each read by the trained
-  network; a small classifier is trained on half of them to tell the two steps apart and scored on
-  the other half, both ways, and an accuracy within three binomial errors of 0.5 passes. Beside it
-  stands the mean log density of the same rows at both steps.
+- **The step check**, which the comparison below ran. Halving the clock's fine step changes the
+  simulated law only by the step's own error ([Nondimensionalisation](#nondimensionalisation) has
+  its size), so a representation of the cell should not tell the two apart, and one that does reads
+  the integration rather than the cell. The same parameter rows were simulated at the clock's step
+  and at half of it, each read by the trained network; a small classifier was trained on half of
+  them to tell the two steps apart and scored on the other half, both ways, and an accuracy within
+  three binomial errors of 0.5 passed. Beside it stood the mean log density of the same rows at both
+  steps. A set posterior has a check of its own that asks the same
+  ([The step check of a set posterior](#the-step-check-of-a-set-posterior)).
 - **The in-distribution check.** A posterior read on a recording unlike any it was trained on
   answers anyway, so each training fits a check of whether a recording is like its rows, in two
   parts. The first is the representation's: its mean and covariance over the training rows, and a
@@ -1568,12 +1570,14 @@ log scale alone carry.
   finite way out and cannot make the threshold infinite. Each part's threshold is the 99.9th
   percentile of its score over a validation's rows, so that about 0.1 % of recordings like the
   training's lie past it.
-- **The trainer** keeps the earlier measurement's flow, its coordinates and its evaluation, so that
-  the scores of the two read in the same units: sbi's neural spline flow of 128 hidden features, 8
-  transforms and 10 bins, built from 512 rows with the network as its embedding and no
-  standardisation of its own, on the latent box coordinates z-scored by the training rows; Adam at
-  1e-3 in batches of 2,048 rows, gradients clipped at a norm of 5, an improvement worth more than
-  1e-4, the best state kept; and the held-out log density, coverage and narrowing. Its patience is
+- **The trainer** the comparison below ran, since removed (a set posterior is trained by the set
+  trainer, [The set trainer](architecture.md#the-set-trainer)), kept the earlier measurement's flow,
+  its coordinates and its evaluation, so that the scores of the two read in the same units: sbi's
+  neural spline flow of 128 hidden features, 8 transforms and 10 bins (the flow a set posterior is
+  trained with, `hybrid_training.FLOW`), built from 512 rows with the network as its embedding and
+  no standardisation of its own, on the latent box coordinates z-scored by the training rows; Adam
+  at 1e-3 in batches of 2,048 rows, gradients clipped at a norm of 5, an improvement worth more than
+  1e-4, the best state kept; and the held-out log density, coverage and narrowing. Its patience was
   longer: the learning rate halved after 5 passes without an improvement and a stop after 20, where
   the earlier measurement stopped after 10 and kept its learning rate throughout.
 
@@ -1585,7 +1589,7 @@ from the command line, under a memory limit of 6 GiB and a scratch records root.
 
 **The earlier measurement it is set against.** In November 2026 a measurement outside PRISM's code
 trained the same flow ([The hybrid representation](#the-hybrid-representation), above, says what
-the trainer keeps of it) on spontaneous recordings of the built-in Nadrowski model:
+the trainer kept of it) on spontaneous recordings of the built-in Nadrowski model:
 102,400 recordings of 10 s at 1 ms on the spontaneous master box (`master_spont.txt`, 12 inferred
 parameters), simulated by today's training's own row generator in 400 batches of 256 rows, each
 batch at one time scale. The last 20 batches were the test (5,108 rows), the 36 before them the
@@ -1979,7 +1983,7 @@ and a predictive check of a tiny training's posterior on the card.
 ## The step check of a set posterior
 
 The hybrid representation's step check ([The hybrid representation](#the-hybrid-representation))
-asks whether a representation reads the integration rather than the cell; the set posterior has a
+asked whether a representation reads the integration rather than the cell; the set posterior has a
 check of its own that asks the same (`core.SBI.set_checks.step_check_sets`; the command line's
 [sets step](command-line.md#sets-step)), at a design, on observations simulated there.
 
