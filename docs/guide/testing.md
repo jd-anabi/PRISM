@@ -269,13 +269,14 @@ and the session guards).
   either target, with those forms, and Random123's published answers. `tests/test_recordings.py`,
   above, runs the kernels through the recordings path.
 - **The hybrid representation's suites** ([The hybrid representation](architecture.md#the-hybrid-representation)).
-  `tests/test_statistic_sets.py` (40 tests, 8 of them on the card): the generic set's first 47
+  `tests/test_statistic_sets.py` (41 tests, 8 of them on the card): the generic set's first 47
   numbers against independent float64 computations of their definitions in numpy and scipy, and
   against known answers; its properties (an offset or a scale, a stationary recording's start, a
   batch against its rows one at a time, float32 against float64) and its edges (a constant
   recording, a non-finite one, no peak); version 3 opening with version 2's numbers, bit for bit;
-  today's features bit for bit as today's code computes them, their computation importing nothing
-  of today's training; what a set is given and its refusals;
+  today's features as today's code computes them, handed over unchanged, and their numbers on a
+  fixed batch pinned bit for bit, a digest for each group and one for the flags, their computation
+  importing nothing of today's training; what a set is given and its refusals;
   and choosing (a subset bringing its flags, the groups, the order chosen, the refusals naming the
   nearest names). `tests/test_driven_numbers.py` (22 tests, 5 of them on the card): the generic
   set's 26 driven numbers against known answers (a linear filter's gain and phase, a quadratic
@@ -1195,7 +1196,7 @@ which they run on the card, run them alone, from the repository root:
   the same numbers, and every other card test passing); float32 within each number's tolerance of
   float64; a batch against its rows one at a time, its halves and its frame-major copy, bit for bit, and
   1,024 recordings of 1,000 frames against their halves; a recording that is not finite, in either
-  set, a row of NaN beside neighbours it leaves as they were; today's features bit for bit as today's
+  set, a row of NaN beside neighbours it leaves as they were; today's features handed over as today's
   code computes them on the card; version 3's first 47 numbers bit for bit version 2's; and each set
   at the shortest and the longest recording, the generic set driven too, 1,024 recordings of 1,000
   frames and as many of 60,000 as the card's memory budget holds at the most either set was measured

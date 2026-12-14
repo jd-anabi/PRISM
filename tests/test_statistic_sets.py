@@ -27,8 +27,10 @@ WHAT THESE LOCK DOWN
     * Edges: a constant recording gives finite numbers with both flags 0; a recording with a frame that is not finite
       gives a row of NaN in either set, its neighbours untouched; a recording with no spectral peak sets the numbers the
       peak's flag marks to 0.
-    * Today's features: the set gives groups A to F and their eight flags, bit for bit, as today's code computes them,
-      and computing them imports nothing of today's training.
+    * Today's features: the set hands over groups A to F and their eight flags as today's code computes them, on the
+      recordings' device in float32; on a fixed batch whose rows hold each flag at 0 and at 1, their numbers, version
+      1, are pinned bit for bit on the processor, a digest for each group and one for the flags; and computing them
+      imports nothing of today's training.
     * Choosing: a subset brings the flags of what it names, a group stands for its names, the sets are joined in the
       order chosen, and an unknown set or name, or an empty choice, is refused, naming the known names, the nearest
       first.
@@ -37,6 +39,7 @@ WHAT THESE LOCK DOWN
 
 The card's tests are marked for the card. Nothing here writes a file.
 """
+import hashlib
 import logging
 import math
 
@@ -681,14 +684,62 @@ def test_no_spectral_peak_sets_the_flagged_numbers_to_0():
 
 # ── today's features ────────────────────────────────────────────────────────────────────────────────────────────────
 @pytest.mark.parametrize("device", ["cpu", ON_THE_CARD])
-def test_the_features_set_is_todays_groups_a_to_f_bit_for_bit(device):
-    """The set against summaries.gen_stats on the same recordings, the frame interval in the cell's time unit: its
-    columns of groups A to F and its eight flags, on the recordings' device."""
+def test_the_features_set_hands_over_what_gen_stats_computes(device):
+    """The set's own part, on finite recordings: on the recordings' device and in float32, its 38 columns, groups A to
+    F and their eight flags, are those summaries.gen_stats computes on the same recordings, the frame interval in the
+    cell's time unit, unchanged. What the numbers are is pinned on its own, below."""
     x = torch.as_tensor(_mixed(3000, seed=43).astype(np.float32)).to(device)
     got = _computed([sets.choose("features")], x, 0.25)
     assert got.device == x.device and got.dtype == torch.float32 and got.shape == (3, 38)
     want = summaries.gen_stats(x, 0.25, device=x.device)
     assert want.shape == (3, 38) and torch.equal(got.cpu(), want.cpu())
+
+
+def _pinned_batch():
+    """Nine recordings of the three kinds at 3,000 frames, then two of white noise, each seeded 43, in float32: each of
+    the eight flags is 0 in one row of it and 1 in another."""
+    white = np.random.default_rng(43).standard_normal((2, 3000))
+    return np.concatenate([_many(9, 3000, seed=43), white]).astype(np.float32)
+
+
+def _digest(block):
+    """A float32 block's shape and bytes, row by row, digested: equal means bit for bit."""
+    block = np.ascontiguousarray(block, dtype=np.float32)
+    return hashlib.sha256(repr(block.shape).encode("ascii") + block.tobytes()).hexdigest()
+
+
+#: The pinned batch's flags, a row each, in the order of statistics.VALID_FLAG_LABELS.
+PINNED_FLAGS = ("01111111", "01111111", "01111111", "01111111", "11111111", "00111111", "01001111", "01111111",
+                "11111111", "01110011", "01110000")
+#: The features' numbers on the pinned batch, version 1, at a frame interval of 0.25, on the processor in float32,
+#: digested a group at a time (``_digest``): groups A to F, then the eight flags.
+PINNED_DIGESTS = {
+    "A": "65c597b520510fae7e07a0f6ee97dfeca19ef1796ac451b8222421cb76a681df",
+    "B": "53808bdc3c83da804f7773ab5dd4684fc0c4f3f4d998a0c2bf696963333ca3d1",
+    "C": "8c6ed5be9baaca2c1f1bdb0382aeede4bad34be3d055ed81fe5d8d987dad86c6",
+    "D": "45e1296f6b153ab27452f22bb2f2ce5b8294b5796d24c7a161c79fa51663c79a",
+    "E": "fc79d40b9d32feaaa7f49fc9120d0b518e59923772949978e3060a630d4bf91a",
+    "F": "f086afb8dbf312b3dc8924aca61d1a8a7126c6c1c1f4e14ec70248a8c1650e74",
+    "flags": "a85bf0d5770ac1739568f9a45db3f5649e9ae73dabb6ac95e18180be29d907bd",
+}
+
+
+def test_the_features_numbers_on_a_fixed_batch_are_pinned_bit_for_bit():
+    """The features set's numbers, version 1, on the pinned batch at a frame interval of 0.25, on the processor in
+    float32: each group's digest, A to F, and the flags' are those pinned, bit for bit, and the flags are those written
+    out, each of them 0 in one row and 1 in another. A change to any of the numbers changes a digest; a definition
+    changed on purpose is a new version (statistics.FEATURE_SET_VERSION), its numbers pinned anew."""
+    assert statistics.FEATURE_SET_VERSION == 1, "the digests pinned are version 1's: pin the new version's numbers"
+    got = _computed([sets.choose("features")], torch.as_tensor(_pinned_batch()), 0.25).numpy()
+    names = list(sets.FEATURES.names)
+    groups = {letter: [names.index(label) for label in sets.FEATURES.groups[letter]] for letter in "ABCDEF"}
+    groups["flags"] = [names.index(label) for label in statistics.VALID_FLAG_LABELS]
+    assert got.dtype == np.float32 and got.shape == (11, 38) == (11, sum(map(len, groups.values())))
+    flags = tuple("".join(str(int(value)) for value in row[groups["flags"]]) for row in got)
+    assert flags == PINNED_FLAGS, flags
+    assert all({row[k] for row in PINNED_FLAGS} == {"0", "1"} for k in range(len(statistics.VALID_FLAG_LABELS)))
+    moved = [name for name, columns in groups.items() if _digest(got[:, columns]) != PINNED_DIGESTS[name]]
+    assert not moved, "\n".join(f"{name}: {names[j]} now {got[:, j].tolist()}" for name in moved for j in groups[name])
 
 
 # ── choosing ────────────────────────────────────────────────────────────────────────────────────────────────────────
