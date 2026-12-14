@@ -1126,7 +1126,8 @@ def test_the_chi_drive_and_band_stay_fixed_and_no_draft_carries_them():
     assert not {"chi_f0", "chi_freq_bounds", "chi_mode"} & set(cfgp.form.rows), sorted(cfgp.form.rows)
     before = screen.session.draft
     assert not cfgp.apply_quietly("NADROWSKI", {}) and screen.session.draft is before
-    assert cfgp.cannot_take("NADROWSKI") == "the model Nadrowski is trained by today's design, from the command line"
+    assert cfgp.cannot_take("NADROWSKI") == ("the model Nadrowski is trained by today's design, which PRISM no "
+                                             "longer trains")
     draft = ConfigDraft(model="NADROWSKI", experiment="")
     assert not hasattr(draft, "chi_f0") and not hasattr(draft, "chi_freq_bounds"), draft
 

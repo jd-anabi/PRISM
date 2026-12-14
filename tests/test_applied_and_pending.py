@@ -119,8 +119,8 @@ def test_the_model_list_holds_the_models_the_new_design_trains_and_says_why():
     assert [combo.itemData(at) for at in range(combo.count())] == [TYPED_MODEL]
     assert combo.currentText() == page.form.rows["model"].usual() == TYPED_MODEL
     assert page.models_line.plain_text() == (
-        "The only model listed. The built-in models, Nadrowski, Hopf and BP, are trained by today's design, from the "
-        "command line, until they are removed.")
+        "The only model listed. The built-in models, Nadrowski, Hopf and BP, are trained by today's design, which "
+        "PRISM no longer trains.")
 
 
 def test_the_models_a_set_training_trains_are_listed_without_the_set_path():
@@ -384,7 +384,8 @@ def test_a_model_of_todays_design_is_never_applied_and_says_why():
     screen, page = _first_step()
     _apply(page)
     draft = screen.session.draft
-    assert page.cannot_take("NADROWSKI") == "the model Nadrowski is trained by today's design, from the command line"
+    assert page.cannot_take("NADROWSKI") == ("the model Nadrowski is trained by today's design, which PRISM no "
+                                             "longer trains")
     assert page.cannot_take("NOT_A_MODEL") == "the model NOT_A_MODEL is not among the models"
     assert page.cannot_take(TYPED_MODEL) == ""
     assert not page.apply_quietly("NADROWSKI", {"units_override": None})

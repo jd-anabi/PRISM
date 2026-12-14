@@ -9,8 +9,8 @@ differs from it reads "Changed, not applied" under its field, and in the rail.
 
 The models listed are those a training on sets of recordings trains (``set_models.trainable_models``), read when the
 page is built, at its readings and when a model of one's own is saved or deleted; the built-in models are trained by
-today's design, from the command line, and a line under the list says so. The experiment for training is one of the
-files at the top of the model's folder of experiments, read with the model and at the page's readings, opening on
+today's design, which PRISM no longer trains, and a line under the list says so. The experiment for training is one of
+the files at the top of the model's folder of experiments, read with the model and at the page's readings, opening on
 ``development`` when nothing is remembered; the family it draws from is said under it in one line. What each recording
 is read by, the statistic sets and the learned part, opens at the hybrid (the generic numbers whole and the learned
 part) at every launch and is never remembered; a choice that reads nothing is refused under the learned part, as the
@@ -95,19 +95,20 @@ THE_UNITS_FILE = "the model's units file"
 TYPED_HERE = "typed here"
 #: Under the list of models: the built-in models are trained by today's design, which the window no longer trains.
 ONLY_MODEL_TEXT = "The only model listed."
-BUILT_IN_TEXT = ("The built-in models, Nadrowski, Hopf and BP, are trained by today's design, from the command line, "
-                 "until they are removed.")
+BUILT_IN_TEXT = ("The built-in models, Nadrowski, Hopf and BP, are trained by today's design, which PRISM no longer "
+                 "trains.")
 #: Said, and beside the main button (``NO_MODEL_BLOCKS``, which nothing on the page lifts), while the list holds no
 #: model.
 NO_MODEL_TEXT = ("No model can be trained here yet: a typed model of your own, with a parameter to infer, needs an "
                  "experiment file at the top of its folder of experiments.")
 #: Said, and beside the main button, while the model shown is none the new design trains.
-TODAYS_TEXT = "{} is trained by today's design, from the command line: choose a model listed for the new design."
+TODAYS_TEXT = ("{} is trained by today's design, which PRISM no longer trains: choose a model listed for the new "
+               "design.")
 TODAYS_BLOCKS = "this model is trained by today's design"
 #: Why the step cannot take a model a press names, which the form never shows: in words a sentence of the press
 #: carries, the model by its name.
 NOT_LISTED_WORDS = "the model {} is not among the models"
-TODAYS_WORDS = "the model {} is trained by today's design, from the command line"
+TODAYS_WORDS = "the model {} is trained by today's design, which PRISM no longer trains"
 FORCING_WORDS = "the model {} has external forcing, so parameter inference cannot use it"
 NO_PARAMETERS_WORDS = "the model {} has no free parameters to infer, so parameter inference cannot use it"
 #: The experiment for training: its family under it, or why it cannot be used. The line says of no family that it

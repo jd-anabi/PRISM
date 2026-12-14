@@ -2184,13 +2184,13 @@ LISTED_BESIDE, LISTED_NARROW = 890, 436
 def stand_in_list_page(step: str = "checks"):
     """The class of a step page as awkward as the Checks list, built for the step ``step``: in its body, under what is
     in use, a list of the eight checks of a set posterior in their two groups, ten rows of a ruled table (four
-    columns, or "Check" and "State" while a detail is open), beside a detail of its own once ``open_detail`` opens it: a heading, a warning
-    of two lines, a link before its form, three rows of a form of its own, one of them folded, and the name and note of
-    the record its run makes. The detail is the page's child from the start, out of sight until it is opened, as a
-    check's page is: a widget kept with no parent until it is opened, built under the application's style sheet and let
-    go after its window, can corrupt the process's memory. The page's own form holds one row, and stands out of sight
-    while the detail's form is handed the foot. It keeps what it is told as the stand-in page does: ``readings``,
-    ``pressed``, ``said``."""
+    columns, or "Check" and "State" while a detail is open), beside a detail of its own once ``open_detail`` opens
+    it: a heading, a warning of two lines, a link before its form, three rows of a form of its own, one of them
+    folded, and the name and note of the record its run makes. The detail is the page's child from the start, out of
+    sight until it is opened, as a check's page is: a widget kept with no parent until it is opened, built under the
+    application's style sheet and let go after its window, can corrupt the process's memory. The page's own form holds
+    one row, and stands out of sight while the detail's form is handed the foot. It keeps what it is told as the
+    stand-in page does: ``readings``, ``pressed``, ``said``."""
     from PySide6.QtCore import Qt
     from PySide6.QtWidgets import QLabel, QPushButton, QVBoxLayout, QWidget
     from core.gui import check_catalogue, design, style

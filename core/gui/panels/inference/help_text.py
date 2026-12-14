@@ -8,7 +8,7 @@ HELP = {
     "model": "Which model to train a posterior for. Listed are the models of your own a training on sets of "
              "recordings trains: each drives the model at its entry points, has its prior screened on its own simulator, "
              "and has at least one experiment file in its folder. The "
-             "built-in models, Nadrowski, Hopf and BP, are trained by today's design, from the command line.",
+             "built-in models, Nadrowski, Hopf and BP, are trained by today's design, which PRISM no longer trains.",
     "experiment": "The experiment the posterior is trained for: a file at the top of the model's folder of "
                   "experiments (Resources/Models/<model>/experiments). Its family is the range of designs a "
                   "training draws its recordings from — how many, how long, spontaneous or driven, at which "
