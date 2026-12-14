@@ -17,8 +17,7 @@ page asks whether to keep the training it kept, never in a box of its own. A run
 never in a box: when and where it failed, what was saved and what was lost, the error's message where it adds to that,
 and its kind and traceback when asked for. While the window waits to
 try a run again, the page says when, and "Stop trying" stands in the stop button's place. The page of a training that
-failed or was stopped offers "Continue from batch N" or "Resume the training" while its run's call is kept for it, and
-no longer.
+failed or was stopped offers "Continue" or "Resume the training" while its run's call is kept for it, and no longer.
 
 It is laid out to fit the column it stands in at any width: its buttons go to rows of their own under the run's name
 where the two do not fit one row, as the full text's tools do under its field, and what a run's end leaves to say (its

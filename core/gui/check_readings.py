@@ -2,8 +2,10 @@
 trained on sets of recordings: the figures of each design of the pass rule, the records of the checks that inform, and
 what a stop of the pass rule or of the card test keeps.
 
-The use of each part of the input is judged by rules that live here, each number a named constant with its reason;
-they are science numbers that live outside the engine.
+Where a reading is judged against a number, the number is a named constant here, with its reason: how many standard
+errors the step check's paired difference may lie from nought (``STEP_ERRORS``), and the share of its observations
+the predictive check may flag (``PREDICTIVE_SHARE``). Each is the set path's own, written here as a number because the
+module that holds it loads torch; a test holds each equal to the set path's.
 
 Nothing here imports the toolkit, torch or the engine's settings: only the checks' keys and the window's words for a
 duration, beside the standard library.

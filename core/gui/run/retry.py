@@ -54,7 +54,7 @@ STOPPED_TRYING_TEXT = "No more tries: the tries were stopped, and the run ends f
 REOPEN_TEXT = "Trying again here did not help: this copy of PRISM still holds the graphics card's memory."
 DEVICE_TEXT = "The graphics card failed in a way only reopening PRISM can clear: {}."
 AGAIN_TEXT = "Close PRISM and open it again"
-#: Said on a page whose "Continue from batch N" or "Resume the training" is pressed once its session holds another
+#: Said on a page whose "Continue" or "Resume the training" is pressed once its session holds another
 #: configuration or another prior than the run's own call was made with: nothing starts, and the offer goes.
 CHANGED_TEXT = "The model or its prior has changed since this run began; start it again from the form."
 #: What the rail's foot says while a run waits to be tried again: its title, filled with the run's word, and the line
