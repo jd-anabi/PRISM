@@ -683,14 +683,12 @@ def test_no_spectral_peak_sets_the_flagged_numbers_to_0():
 @pytest.mark.parametrize("device", ["cpu", ON_THE_CARD])
 def test_the_features_set_is_todays_groups_a_to_f_bit_for_bit(device):
     """The set against summaries.gen_stats on the same recordings, the frame interval in the cell's time unit: its
-    columns of groups A to F and its eight flags, group G's eleven left out, on the recordings' device."""
+    columns of groups A to F and its eight flags, on the recordings' device."""
     x = torch.as_tensor(_mixed(3000, seed=43).astype(np.float32)).to(device)
     got = _computed([sets.choose("features")], x, 0.25)
     assert got.device == x.device and got.dtype == torch.float32 and got.shape == (3, 38)
-    today = summaries.gen_stats(x, None, 0.25, None, None, None, device=x.device, spontaneous_only=True)
-    n_features = len(statistics.FEATURE_LABELS)
-    want = torch.cat([today[:, :30], today[:, n_features:]], dim=1)
-    assert torch.equal(got.cpu(), want.cpu())
+    want = summaries.gen_stats(x, 0.25, device=x.device)
+    assert want.shape == (3, 38) and torch.equal(got.cpu(), want.cpu())
 
 
 # ── choosing ────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -716,8 +714,8 @@ def test_the_two_sets_carry_their_names_versions_flags_and_groups():
     assert sets.GENERIC.flags == {"peak_clear": MARKED_BY_THE_PEAK, "crossings_enough": ("crossing_cv",),
                                   **DRIVEN_FLAGS}
     assert sets.GENERIC.groups == {**GENERIC_GROUPS, "driven": DRIVEN}
-    labels = tuple(statistics.FEATURE_LABELS[:30])
-    assert all(label[0] in "ABCDEF" for label in labels) and statistics.FEATURE_LABELS[30][0] == "G"
+    labels = tuple(statistics.FEATURE_LABELS)
+    assert len(labels) == 30 and all(label[0] in "ABCDEF" for label in labels)
     assert sets.FEATURES.name == "features" and sets.FEATURES.version == statistics.FEATURE_SET_VERSION == 1
     assert sets.FEATURES.names == labels + tuple(statistics.VALID_FLAG_LABELS)
     assert sets.FEATURES.flags == FEATURE_FLAGS

@@ -1837,7 +1837,7 @@ _HELD_SHARED = (
     "core.drives._setting_names", "core.drives.component_in_cell_units", "core.drives.constants_in_cell_units",
     "core.Helpers.units.dimension", "core.Helpers.units._token_dimensions", "core.Helpers.units._first_of",
     "core.Helpers.units._power", "core.Helpers.units.cell_unit", "core.Helpers.units.to_cell",
-    "core.SBI.summaries.gen_stats", "core.SBI.statistics._logp", "core.SBI.statistics._cossin",
+    "core.SBI.summaries.gen_stats", "core.SBI.statistics._logp",
     "core.SBI.statistics._resolve_dt", "core.SBI.statistics.SummaryStatistics",
     "core.SBI.statistics.derive_valid_flags",
     "core.SBI.hybrid.convolutions", "core.SBI.hybrid_training.build_flow", "core.SBI.set_records.build_networks",

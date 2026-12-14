@@ -1,35 +1,17 @@
 """
-Hand-crafted summary statistics for SBI on hair-bundle trajectories.
-
-Design (two trajectories per sample):
-  * Groups A-F describe the SPONTANEOUS dynamics and are computed on a dedicated
-    UNFORCED (zero-drive) trajectory -- no notching needed, the driven line is simply
-    absent.
-  * Group G describes the FORCED response and is computed by lock-in to the KNOWN drive
-    (amp, freq, phase) on the separate forced trajectory.
+Hand-crafted summary statistics for SBI on hair-bundle trajectories: groups A-F, which describe the SPONTANEOUS
+dynamics of one unforced (zero-drive) trajectory.
 
 Conventions:
   * Exactly ONE mean-retaining feature (A1, the absolute mean -> x_offset); every other
     feature is computed on the demeaned signal.
   * Positive / unbounded quantities (frequencies, Q, variance, decay times, gains, ratios)
     are emitted log-transformed, so sbi's per-feature z-scoring standardizes the log.
-  * Phase-valued features (G2, G5, the G7 orientation) are emitted as (cos, sin) pairs to
-    avoid 2*pi wrap discontinuities.
   * Output dimensionality is FIXED regardless of the input (a missing secondary peak etc.
     falls back to a sentinel), so the conditioning-vector width is constant across
     training and inference.
 
-Units: x is the dimensional trajectory sampled at dt (cell time units); the drive
-(amp, freq, phase) is dimensional. f*dt and the local time axis t_j = j*dt are therefore
-dimensionless / consistent. Group G locks in against LOCAL time (sample 0 = t=0), so
-G2 = arg(R_1) - phase carries t_offset modulo the drive period, which is what makes t_offset
-identifiable.
-
-Two-run notes:
-  * The spontaneous run is fully unforced (zero drive, including any DC force offset), so
-    A1-A4 read the natural operating point; the DC offset shifts only the forced run.
-  * With both a spontaneous (A2 -> x_scale) and a forced (G1 -> x_scale/f_scale) trajectory,
-    x_scale and f_scale are separately identifiable.
+Units: x is the dimensional trajectory sampled at dt (cell time units).
 """
 import math
 
@@ -54,20 +36,12 @@ FEATURE_LABELS = [
     "E1_log_tau_fast", "E1_log_tau_slow", "E1_w_fast", "E2_log_h2", "E2_log_h3",
     # Group F -- phase-amplitude coupling
     "F1_noniso_slope", "F2_corr_omega_A2",
-    # Group G -- forced response
-    "G1_log_gain", "G2_cos", "G2_sin", "G3_log_h2_ratio", "G4_log_h3_ratio",
-    "G5_cos", "G5_sin", "G6_plv", "G7_log_amp", "G7_orient_cos", "G7_orient_sin",
 ]
 
 
 def _logp(x: torch.Tensor) -> torch.Tensor:
     """Log of a strictly-positive quantity, clamped for safety."""
     return torch.log(torch.clamp(x, min=_EPS))
-
-
-def _cossin(theta: torch.Tensor) -> torch.Tensor:
-    """(B,) angle -> (B, 2) of (cos, sin)."""
-    return torch.stack([torch.cos(theta), torch.sin(theta)], dim=-1)
 
 
 def _resolve_dt(dt) -> float:
@@ -102,32 +76,23 @@ def _resolve_dt(dt) -> float:
 
 
 class SummaryStatistics:
-    def __init__(self, x_spont: torch.Tensor, x_forced: torch.Tensor, dt: float | torch.Tensor,
-                 drive_amp, drive_freq, drive_phase,
+    def __init__(self, x_spont: torch.Tensor, dt: float | torch.Tensor,
                  band_halfwidth: int = 2,
                  bp_lo: float = 0.5, bp_hi: float = 1.5, slow_env_frac: float = 0.15):
         """
-        :param x_spont: unforced (spontaneous) trajectory for Groups A-F, shape (B, n).
-        :param x_forced: forced (driven) trajectory for Group G, shape (B, n). Same shape as x_spont.
+        :param x_spont: unforced (spontaneous) trajectory, shape (B, n).
         :param dt: sampling interval. A scalar, or a per-sample tensor whose entries are all EQUAL
                    (``gen_stats`` sub-batches a ``(B,)`` dt, so the tensor form is legitimate). A
                    genuinely non-uniform dt is REJECTED -- see ``_resolve_dt``.
-        :param drive_amp/drive_freq/drive_phase: dimensional drive params, scalar or (B,).
         :param band_halfwidth: spectral band half-width in FFT bins (B7 / E2 harmonic powers).
         :param bp_lo, bp_hi: envelope band-pass edges as fractions of the centre frequency.
         :param slow_env_frac: slow-envelope low-pass cutoff as a fraction of f_peak.
         """
         x_spont = x_spont.detach()
-        x_forced = x_forced.detach()
-        assert x_spont.shape == x_forced.shape, "spontaneous and forced trajectories must share shape"
         self.B, self.n = x_spont.shape
         self.device = x_spont.device
         self.dtype = x_spont.dtype
         self.dt = _resolve_dt(dt)
-
-        self.amp = self._as_col(drive_amp)      # (B, 1)
-        self.f = self._as_col(drive_freq)       # (B, 1)
-        self.phase = self._as_col(drive_phase)  # (B, 1)
 
         self.hw = band_halfwidth
         self.bp_lo, self.bp_hi = bp_lo, bp_hi
@@ -140,19 +105,9 @@ class SummaryStatistics:
         # A1 (the one mean-retaining feature) comes from the spontaneous run -> x_offset.
         self.mean = x_spont.mean(dim=-1)                                 # (B,)
         self.x_spont = x_spont - self.mean.unsqueeze(-1)                 # demeaned spontaneous (Groups A-F)
-        self.x0_forced = x_forced - x_forced.mean(dim=-1, keepdim=True)  # demeaned forced (Group G)
         self._build_spectral()
 
     # --- helpers ---------------------------------------------------------------
-    def _as_col(self, v) -> torch.Tensor:
-        """scalar / (B,) -> (B, 1) on the right device/dtype."""
-        if not torch.is_tensor(v):
-            return torch.full((self.B, 1), float(v), device=self.device, dtype=self.dtype)
-        v = v.to(device=self.device, dtype=self.dtype)
-        if v.dim() == 0:
-            return v.view(1, 1).expand(self.B, 1)
-        return v.reshape(self.B, 1)
-
     def _acf(self, sig: torch.Tensor) -> torch.Tensor:
         """Normalised autocorrelation (acf[:, 0] == 1) via Wiener-Khinchin."""
         s = sig - sig.mean(dim=-1, keepdim=True)
@@ -409,78 +364,15 @@ class SummaryStatistics:
         f2 = self._corr(omega, amp2)
         return torch.stack([f1, f2], dim=-1)
 
-    # --- GROUP G: forced response (lock-in to the known drive) ----------------
-    def _group_g(self) -> torch.Tensor:
-        t = torch.arange(self.n, device=self.device, dtype=self.dtype) * self.dt   # (n,)
-        t = t.unsqueeze(0)                                          # (1, n)
-        two_pi_ft = 2 * math.pi * self.f * t                       # (B, n)
-
-        # Lock-in as two REAL reductions per harmonic, not a complex exponential.
-        #
-        # The old form built, per k: a (B,n) zeros, a (B,n) scaled angle, a (B,n) COMPLEX from
-        # torch.complex, the (B,n) complex exp of it, and the (B,n) complex product -- five
-        # allocations, three of them complex (8 bytes/element), to produce three scalars per row.
-        # exp(-i*k*theta) = cos(k*theta) - i*sin(k*theta), so summing x*cos and x*sin separately is
-        # the same arithmetic at a third of the bytes and no complex dtype at all.
-        r = []
-        for k in (1, 2, 3):
-            ang = k * two_pi_ft
-            re = (self.x0_forced * torch.cos(ang)).sum(dim=-1)
-            im = (self.x0_forced * torch.sin(ang)).sum(dim=-1)
-            r.append((2.0 / self.n) * torch.complex(re, -im))                # (B,) complex
-        r1, r2, r3 = r
-        mag1, mag2, mag3 = r1.abs(), r2.abs(), r3.abs()
-        ang1, ang3 = torch.angle(r1), torch.angle(r3)
-
-        g1 = _logp(mag1 / self.amp.squeeze(-1).clamp(min=_EPS))
-        g2 = _cossin(ang1 - self.phase.squeeze(-1))
-        g3 = _logp(mag2 / mag1.clamp(min=_EPS))
-        g4 = _logp(mag3 / mag1.clamp(min=_EPS))
-        g5 = _cossin(ang3 - 3 * ang1)
-
-        # G6 phase-locking value of the response band around the drive to the drive phase
-        zr = self._analytic_bandpass(self.x0_forced, self.bp_lo * self.f, self.bp_hi * self.f)
-        phi_resp = torch.angle(zr)
-        plv = torch.exp(torch.complex(torch.zeros_like(phi_resp), phi_resp - two_pi_ft)).mean(dim=-1).abs()
-
-        # G7 drive-phase-binned residual variance (residual = signal minus locked harmonics)
-        locked = torch.zeros_like(self.x0_forced)
-        for k, rk in zip((1, 2, 3), (r1, r2, r3)):
-            ang = (2 * math.pi * k) * (self.f * t)
-            locked = locked + (rk.real.unsqueeze(-1) * torch.cos(ang) - rk.imag.unsqueeze(-1) * torch.sin(ang))
-        resid2 = (self.x0_forced - locked) ** 2
-        phi_d = two_pi_ft + self.phase                            # drive phase at each sample
-        a0 = resid2.mean(dim=-1)
-        a2c = 2 * (resid2 * torch.cos(2 * phi_d)).mean(dim=-1)
-        b2c = 2 * (resid2 * torch.sin(2 * phi_d)).mean(dim=-1)
-        g7_amp = _logp(torch.sqrt(a2c ** 2 + b2c ** 2) / a0.clamp(min=_EPS))
-        g7_orient = _cossin(0.5 * torch.atan2(b2c, a2c))
-
-        return torch.cat([
-            g1.unsqueeze(-1), g2, g3.unsqueeze(-1), g4.unsqueeze(-1), g5,
-            plv.unsqueeze(-1), g7_amp.unsqueeze(-1), g7_orient,
-        ], dim=-1)
-
     # --- PUBLIC ----------------------------------------------------------------
-    # Group G (forced response) is the last block of FEATURE_LABELS; the rest are spontaneous (A-F).
-    _N_GROUP_G = 11
-
-    def compute_statistics(self, spontaneous_only: bool = False) -> torch.Tensor:
+    def compute_statistics(self) -> torch.Tensor:
         """
-        Assemble Groups A-G into a fixed-width feature tensor of shape
+        Assemble Groups A-F into a fixed-width feature tensor of shape
         (B, len(FEATURE_LABELS)). NaN/Inf are mapped to 0.
-
-        ``spontaneous_only`` (a no-forcing model): compute Groups A-F and ZERO-PAD the 11 forced-response
-        Group G features. The output width stays len(FEATURE_LABELS), so the conditioning layout and the
-        embedding net are unchanged -- only the (undefined-without-a-drive) Group G block is constant.
         """
         with torch.no_grad():
             groups = [self._group_a(), self._group_b(), self._group_c(), self._group_d(),
                       self._group_e(), self._group_f()]
-            if spontaneous_only:
-                groups.append(torch.zeros(self.B, self._N_GROUP_G, device=self.device, dtype=self.dtype))
-            else:
-                groups.append(self._group_g())
             out = torch.cat(groups, dim=-1)
             assert out.shape[-1] == len(FEATURE_LABELS), (
                 f"feature count {out.shape[-1]} != len(FEATURE_LABELS) {len(FEATURE_LABELS)}"
@@ -489,15 +381,13 @@ class SummaryStatistics:
 
 
 # Bumped whenever the DEFINITION of any summary feature changes (a fix like B1's peak-connected
-# FWHM, a new feature, a changed winsor rule). It rides in the simulation identity, so a cache of
-# conditioning rows computed under the old definition is never resumed onto: only the flag LABELS
-# were digested before, and a changed definition behind an unchanged label re-keyed nothing.
+# FWHM, a new feature). It is the version of the features set of the sets of recordings
+# (core.SBI.statistic_sets).
 FEATURE_SET_VERSION = 1
 
 # === VALID FLAGS =================================================================================
 # A binary companion channel for each feature whose value is a SUBSTITUTED SENTINEL rather than a
-# measurement, mirroring the mask channel ChiSetEncoder already carries for the probe block.
-# Convention matches that mask: 1 = the feature is a real measurement, 0 = it was substituted.
+# measurement. 1 = the feature is a real measurement, 0 = it was substituted.
 #
 # WHY. Several of these features are undefined for a large minority of the prior, and the substituted
 # value is not a small number -- it is log(1e-12) = -27.63, five decades below anything real. Without
@@ -518,7 +408,6 @@ FEATURE_SET_VERSION = 1
 #   * B2, B3, C1, A4 -- 0 or ~1e-6 fire rate. A4's point masses at 0.0 and log(2) are the DISCRETENESS
 #     of an integer lag index at short correlation times, not a substitution.
 #   * B6_log_rolloff_ratio -- 0.199%, below the 1% threshold.
-#   * Group G -- structurally constant under chi, handled by EmbeddedNet's pass-through instead.
 #
 # THERE IS ONE DERIVATION AND BOTH PATHS USE IT. The flags are derived from the FEATURE VALUES, not
 # from the internal booleans that produced them, so the source path and the cache-migration path run
@@ -535,8 +424,6 @@ VALID_FLAG_LABELS = [
     "V_E2_h3",            # third-harmonic band power undefined
 ]
 
-SUMMARY_WIDTH = len(FEATURE_LABELS) + len(VALID_FLAG_LABELS)
-
 _FI = {name: i for i, name in enumerate(FEATURE_LABELS)}
 
 
@@ -552,9 +439,7 @@ def derive_valid_flags(feats: torch.Tensor, dt: float | torch.Tensor) -> torch.T
     ``compute_statistics`` ends in ``nan_to_num(out, nan=0.0, ...)``, so by the time this sees the
     features a 0.0 may mean "genuinely zero" OR "was NaN". A fully non-finite trajectory therefore
     arrives looking finite, and its ``_logp`` channels read 0.0 rather than the sentinel -- so their
-    flags say VALID when nothing about that row is. The defence is upstream and already exists:
-    ``pipeline.count_pathological`` counts those trajectories per batch. Read the ``[patho]`` line
-    before trusting a flag histogram.
+    flags say VALID when nothing about that row is.
     """
     x = feats
     sent = torch.log(torch.tensor(_EPS, dtype=x.dtype, device=x.device))
@@ -581,25 +466,3 @@ def derive_valid_flags(feats: torch.Tensor, dt: float | torch.Tensor) -> torch.T
         real("E2_log_h3"),
     ]
     return torch.stack(flags, dim=-1).to(x.dtype)
-
-
-def split_summary_block(s: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-    """``[features | flags]`` -> ``(features, flags)``. The one place the split index is written."""
-    n = len(FEATURE_LABELS)
-    return s[..., :n], s[..., n:n + len(VALID_FLAG_LABELS)]
-
-
-def conditioning_rows(summary: torch.Tensor, T, tail: torch.Tensor = None) -> torch.Tensor:
-    """Assemble conditioning rows in THE canonical layout: ``[S | log(T) | forcing-or-chi]``.
-
-    The one constructor for the layout every consumer must agree on -- training's three mode
-    branches, the simulated observation, the PPC, and the three experimental builders (eight call
-    sites used to spell this cat out by hand, which is how a change could reach training but not
-    the PPC). ``summary`` is gen_stats' ``[features | valid flags]`` block on the CPU; ``tail`` is
-    the forcing vector or the packed chi block (already on the CPU -- callers own the transfer),
-    or None for a spontaneous config (forcing_dim 0). log(T) rides the summary pathway; the tail
-    is EmbeddedNet's SECOND pathway, split off by input_dim -- the order is load-bearing.
-    """
-    log_T = torch.full((summary.shape[0], 1), math.log(float(T)), dtype=summary.dtype)
-    blocks = (summary, log_T) if tail is None else (summary, log_T, tail)
-    return torch.cat(blocks, dim=-1)

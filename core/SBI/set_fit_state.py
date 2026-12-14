@@ -169,7 +169,6 @@ SET_FIT_CODE: tuple[str, ...] = (
     # today's features, which the features set reads
     "core.SBI.summaries.gen_stats",
     "core.SBI.statistics._logp",
-    "core.SBI.statistics._cossin",
     "core.SBI.statistics._resolve_dt",
     "core.SBI.statistics.SummaryStatistics",
     "core.SBI.statistics.derive_valid_flags",

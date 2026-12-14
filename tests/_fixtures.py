@@ -1022,11 +1022,21 @@ def _audit(masked_fraction=0.379, num_runs=100, invariants_hold=True, attributio
 _DISPLACED = {"healthy": (0.8, 1.2), "compressed": (0.03, 0.02), "severely compressed": (0.003, 0.002),
               ABLATION_INVISIBLE: (1e-9, 1e-9)}
 
+#: The summary channels the input-use engine of an earlier PRISM swept, in its order: the features of groups A to F,
+#: the eleven of group G (the response to a tone, which today's features no longer compute), the valid flags and
+#: log T.
+_GROUP_G = ("G1_log_gain", "G2_cos", "G2_sin", "G3_log_h2_ratio", "G4_log_h3_ratio", "G5_cos", "G5_sin",
+            "G6_plv", "G7_log_amp", "G7_orient_cos", "G7_orient_sin")
+
+
+def input_use_channels() -> list:
+    from core.SBI.statistics import FEATURE_LABELS, VALID_FLAG_LABELS
+    return list(FEATURE_LABELS) + list(_GROUP_G) + list(VALID_FLAG_LABELS) + ["logT"]
+
 
 def _input_use(a1="healthy", d3="healthy", compressed=3, invisible=0, nonfinite=0, rows=200_000, n_sweep=33):
     import math
-    from core.SBI.statistics import FEATURE_LABELS, VALID_FLAG_LABELS
-    labels = list(FEATURE_LABELS) + list(VALID_FLAG_LABELS) + ["logT"]       # the engine's summary channels
+    labels = input_use_channels()       # the engine's summary channels
     named = {"A1_mean": a1, "D3_bimodality": d3}
     for verdict in named.values():
         if verdict not in (*_DISPLACED, ABLATION_NONFINITE, ABLATION_DEAD):

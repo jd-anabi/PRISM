@@ -21,10 +21,9 @@ THE GENERIC SET ("generic", version 3): core/SBI/generic_set.py, which gives its
 the response alone, then 26 read at the tones of a driven recording's drive (group "driven").
 
 TODAY'S FEATURES ("features", version ``statistics.FEATURE_SET_VERSION``): groups A to F of today's hand-made summary
-statistics, 30 numbers, then their 8 validity flags, computed by calling today's code unchanged
-(``summaries.gen_stats`` on the spontaneous recordings, as today's training computes them), group G's 11 columns, the
-response to a tone, left out. Each flag marks the features its comment in core/SBI/statistics.py names; groups "A" to
-"F" are shortcuts for their letters' features. Today's code is not held to what the generic set guarantees: it computes
+statistics, 30 numbers, then their 8 validity flags, computed by today's code (``summaries.gen_stats`` on the
+spontaneous recordings, as today's training computed them). Each flag marks the features its comment in
+core/SBI/statistics.py names; groups "A" to "F" are shortcuts for their letters' features. Today's code is not held to what the generic set guarantees: it computes
 in sub-batches of 256 rows, so a row's features depend on the rows reduced beside it, and in their ill-conditioned
 numbers can move far past their last bits when those change.
 """
@@ -108,9 +107,9 @@ class Chosen:
 
 
 # ── today's features ────────────────────────────────────────────────────────────────────────────────────────────────
-_FEATURE_LABELS = tuple(label for label in statistics.FEATURE_LABELS if label[0] in "ABCDEF")
-if tuple(statistics.FEATURE_LABELS[:len(_FEATURE_LABELS)]) != _FEATURE_LABELS:
-    raise ImportError("today's features no longer list groups A to F first, before group G")
+_FEATURE_LABELS = tuple(statistics.FEATURE_LABELS)
+if not all(label[0] in "ABCDEF" for label in _FEATURE_LABELS):
+    raise ImportError("today's features are no longer groups A to F alone")
 # Each flag and the features its comment in core/SBI/statistics.py names: the pair of secondary-peak features shares one.
 _FEATURE_FLAGS = {
     "V_B1_Q": ("B1_log_Q",),
@@ -140,10 +139,7 @@ def _features(inputs: SetInput) -> torch.Tensor:
     finite = torch.isfinite(lo) & torch.isfinite(hi)
     if not bool(finite.all()):
         x = torch.where(finite[:, None], x, torch.zeros_like(x))
-    today = summaries.gen_stats(x, None, interval, None, None, None, device=x.device, spontaneous_only=True)
-    every = len(statistics.FEATURE_LABELS)
-    numbers = torch.cat([today[:, :len(_FEATURE_LABELS)], today[:, every:]], dim=1)
-    numbers = numbers.to(device=x.device, dtype=torch.float32)
+    numbers = summaries.gen_stats(x, interval, device=x.device).to(device=x.device, dtype=torch.float32)
     return torch.where(finite[:, None], numbers, torch.full_like(numbers, math.nan))
 
 

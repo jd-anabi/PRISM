@@ -389,16 +389,6 @@ REPARAM_LOG_PARAMS = []   # ALL-LINEAR box. Log-scaling
                           # nd_log_mask stays all-False, and a linear ND prior already matches this
                           # box.
 
-# Per-column winsorisation of the SUMMARY BLOCK before the flow sees it, replacing train_nn's global
-# `abs(data) < 1e15` ROW filter. A row filter is the wrong instrument: one pathological channel threw
-# away every other value in its row, and at 1e15 it caught 10 rows in 10.24M while the outliers under
-# the threshold survived and dragged A1_mean's fitted std to 4.19e11, against a physical range of
-# about 1e3.
-#   ⚠ THE SUMMARY BLOCK ONLY, NEVER THE CHI BLOCK. A pad slot is exactly 0.0 in all six channels and
-#   is required to be BITWISE inert. Clipping a probe column whose 0.1th
-#   percentile is non-zero would move that 0.0 and silently turn every pad into a phantom probe.
-WINSOR_PCT = (0.001, 0.999)
-
 # === TRANSIENT (Case A: clip initial conditions settling) ===
 TRANSIENT_ND_UNITS = 100  # ND time units of transient to discard; ~20 e-folds of the slowest
                           # bounded mode (tau_c up to ~5.0) in ND Nadrowski cell files.

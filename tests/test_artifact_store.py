@@ -975,10 +975,9 @@ def test_the_input_use_record_holds_every_summary_channel_as_the_engine_sorts_th
     invisible or non-finite make that many rows of that verdict besides the two named channels, and a verdict handed for
     one of the two is that channel's alone."""
     import collections
-    from core.SBI.statistics import FEATURE_LABELS, VALID_FLAG_LABELS
-    from tests._fixtures import ABLATION_DEAD, ABLATION_INVISIBLE, ABLATION_NONFINITE, check_results
+    from tests._fixtures import ABLATION_DEAD, ABLATION_INVISIBLE, ABLATION_NONFINITE, check_results, input_use_channels
     float32_eps = float(torch.finfo(torch.float32).eps)
-    labels = list(FEATURE_LABELS) + list(VALID_FLAG_LABELS) + ["logT"]
+    labels = input_use_channels()
 
     def read(results):
         rows = results["channels"]

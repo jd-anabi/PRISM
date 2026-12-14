@@ -37,10 +37,9 @@ def test_summary_statistics_rejects_a_non_uniform_dt():
     B, n, dt = 4, 256, 1e-3
     torch.manual_seed(0)
     x = torch.randn(B, n)
-    zero = torch.zeros(B)
 
-    scalar = SummaryStatistics(x, x, dt, zero, zero, zero)
-    uniform = SummaryStatistics(x, x, torch.full((B,), dt), zero, zero, zero)
+    scalar = SummaryStatistics(x, dt)
+    uniform = SummaryStatistics(x, torch.full((B,), dt))
     # Approximate, not exact: a float32 tensor cannot hold 1e-3 exactly, so the tensor path yields
     # 0.0010000000474974513 where the Python scalar is 0.001. That gap is the dtype, not the logic
     # (the previous .mean().item() had it too).
@@ -50,7 +49,7 @@ def test_summary_statistics_rejects_a_non_uniform_dt():
     bad = torch.full((B,), dt)
     bad[2] = dt * 2.0
     try:
-        SummaryStatistics(x, x, bad, zero, zero, zero)
+        SummaryStatistics(x, bad)
         raise AssertionError("a non-uniform per-sample dt must raise, but was accepted")
     except ValueError as e:
         assert "non-uniform" in str(e), f"unexpected message: {e}"
@@ -1341,7 +1340,7 @@ def test_the_planner_budget_survives_an_unreadable_card():
 
 # ── core/SBI and the solver speak through logging ────────────────────────────────────────────────
 def test_every_sbi_message_is_a_record_at_its_level_and_nothing_prints():
-    """Standard logging for the memory planner, the summaries, the prior's screen and the solver: each
+    """Standard logging for the memory planner, the prior's screen and the solver: each
     module's messages are logging calls on its own ``log = logging.getLogger(__name__)``, each at its own level --
     pinned here AS a table, one row per call, so a call added without a row, a row whose call went, or a level changed
     in passing fails by name. A record carries its own level to the window's pane, to the tool's stdout/stderr split
@@ -1352,7 +1351,7 @@ def test_every_sbi_message_is_a_record_at_its_level_and_nothing_prints():
     print() call is left in these modules."""
     import logging
 
-    from core.SBI import memory as memory_mod, summaries
+    from core.SBI import memory as memory_mod
     from core.SBI.Priors import prior as prior_mod
 
     table = {
@@ -1362,7 +1361,6 @@ def test_every_sbi_message_is_a_record_at_its_level_and_nothing_prints():
             ("is not a number; ignoring it", "WARNING"),
             ("config.SIM_VRAM_CEILING_GIB is not a number; treating the ceiling as off", "WARNING"),
         ),
-        summaries: (("[winsor] clipped", "INFO"),),
         prior_mod: (
             ("falling back to the CPU.", "WARNING"),
             ("No clusters found. Defaulting to 1 cluster", "WARNING"),
@@ -1372,7 +1370,7 @@ def test_every_sbi_message_is_a_record_at_its_level_and_nothing_prints():
         ),
         _sdeint_mod: (("[solver] CUDA graph capture unavailable", "WARNING"),),
     }
-    assert sum(len(rows) for rows in table.values()) == 11
+    assert sum(len(rows) for rows in table.values()) == 10
 
     def _template(node) -> str:
         if isinstance(node, ast.Constant) and isinstance(node.value, str):

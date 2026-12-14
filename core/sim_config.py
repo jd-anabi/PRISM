@@ -303,9 +303,7 @@ class SimConfig:
     @property
     def has_forcing(self) -> bool:
         """Whether this model carries any external forcing parameters. False for a spontaneous model
-        (a no-forcing user model, or BP whose bounds file has no forcing section). The SBI pipeline
-        branches on this: a no-forcing config skips the forced run + Group-G lock-in and drops the
-        forcing conditioning block, so its forcing_idx has none of amp/freq/phase to key on."""
+        (a no-forcing user model, or BP whose bounds file has no forcing section)."""
         return len(self.force_params_dict) > 0
 
     @property

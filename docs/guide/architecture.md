@@ -118,9 +118,9 @@ when it holds nothing but a docstring.
   (`training_n_fine`), the bench warning's bound (`shortest_trained_t_scale`) and `RECORD_CLOCK`, the
   name the simulation set's identity carries
   ([The record clock](#the-record-clock)).
-- `summaries.py`: `gen_stats`, per-column winsorisation and the count of pathological trajectories.
-- `statistics.py`: the hand-made summary features, their valid flags, `FEATURE_SET_VERSION` and
-  `conditioning_rows`, the one constructor of a conditioning row.
+- `summaries.py`: `gen_stats`, the hand-made features of spontaneous recordings, in sub-batches the memory
+  planner sizes.
+- `statistics.py`: the hand-made summary features (groups A to F), their valid flags and `FEATURE_SET_VERSION`.
 - `reparam.py`: the bijection between the latent coordinates and the box, the parameters it puts in log
   space, and its inverse kept whole when pickled (`kept_inverse`).
 - `derived.py`: the force scale derived from temperature on a tier-1 box, and `for_simulation`.
@@ -1820,8 +1820,8 @@ network and the trainer import and annotate with
   off the response alone, `version_2`, then 26 read at the tones of the drive, the group `driven`,
   `driven_numbers`), a spontaneous recording reading the 26 as 0; and `features`, version
   `statistics.FEATURE_SET_VERSION`, today's groups A to F, 30 features, then their eight flags,
-  computed by calling today's code unchanged (`summaries.gen_stats` on the spontaneous recordings,
-  as today's training computes them), group G's eleven columns, the response to a tone, left out.
+  computed by `summaries.gen_stats` on the spontaneous recordings, as the design before sets of recordings
+  computed them, without the group G it had (eleven columns, the response to a tone).
   The features' function imports `summaries` inside it, which releases a sub-batch's memory through
   the memory planner, `core.SBI.memory`.
 - **A choice** (`statistic_sets.choose`) is a set whole, or the numbers named one by one or by

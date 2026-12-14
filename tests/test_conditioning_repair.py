@@ -63,14 +63,6 @@ def test_the_tau_slow_flag_follows_dt():
     assert float(statistics.derive_valid_flags(feats, 1.0)[0, k]) == 1.0, "dt was ignored"
 
 
-def test_the_summary_block_splits_where_it_claims():
-    s = torch.randn(4, statistics.SUMMARY_WIDTH)
-    feats, flags = statistics.split_summary_block(s)
-    assert feats.shape[-1] == len(statistics.FEATURE_LABELS)
-    assert flags.shape[-1] == len(statistics.VALID_FLAG_LABELS)
-    assert torch.equal(torch.cat([feats, flags], dim=-1), s)
-
-
 # ── tier 1: the derived force scale ──────────────────────────────────────────────────────────────
 def test_derived_f_scale_round_trips_through_the_implied_temperature():
     nd_idx = {"n": 0, "beta": 1}
