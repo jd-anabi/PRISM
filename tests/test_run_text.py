@@ -1370,9 +1370,7 @@ def test_a_check_runs_history_holds_its_entry_as_names_and_numbers(tmp_path):
     """A check's run keeps in its history which check it was, at what sizes as its page handed them, made plain, how long
     it took and the seconds of each stage it began, and its own result, names and numbers only: while it runs, how long
     and the stage in progress are not known; once it has ended, both are, by the window's clock. A run that is no check's
-    keeps none. The history refuses an entry with any name but its five, and its newest finished run of that check, at
-    those sizes, on this computer, is read back for how long the check took last time."""
-    from core.gui.memory_limit import computer
+    keeps none. The history refuses an entry with any name but its five."""
     from core.gui.run import history
     from core.gui.run.controller import controller
     from core.gui.run.model import RunSpec, Stage
@@ -1407,16 +1405,6 @@ def test_a_check_runs_history_holds_its_entry_as_names_and_numbers(tmp_path):
     assert entry == {"key": "calibration", "sizes": {**sizes, "shape": [2, 3]}, "seconds": 45.0,
                      "stages": {"Simulating the test datasets": 30.0, "Rank test": 15.0}, "result": {}}, entry
     assert json.loads(json.dumps(entry)) == entry
-    assert history.last_check(tmp_path / "runs", check="calibration", sizes=sizes, computer=computer())["id"] == run
-    from tests._fixtures import write_history
-    write_history(tmp_path / "runs", id="20261008T130000-check", word="Check", started=at(8, 13, 0), outcome="failed",
-                  memory_limit={"gib": None, "source": "none", "computer": computer()},
-                  check={**entry, "seconds": 2.0})
-    assert history.last_check(tmp_path / "runs", check="calibration", sizes=sizes, computer=computer())["id"] == run, (
-        "a check that failed was read as how long the check took")
-    for other in ({"check": "audit"}, {"sizes": {**sizes, "n_cal": 40}}, {"computer": "ANOTHER-PC"}):
-        asked = {"check": "calibration", "sizes": sizes, "computer": computer(), **other}
-        assert history.last_check(tmp_path / "runs", **asked) is None, other
     with pytest.raises(ValueError):
         history.write(tmp_path / "runs", {**record, "check": {**entry, "colour": "red"}})
     plain = StandIn(word="Run")
@@ -1526,23 +1514,3 @@ def test_the_history_of_an_ended_run_is_amended_through_one_public_call(tmp_path
         assert held.amend(run, change) is None, run
     assert history.read(folder / "20261003T080000-training.json") == on_disk
     assert controller() is held
-
-
-def test_a_sets_runs_are_found_by_its_id_whatever_its_folders_spelling(tmp_path):
-    """The runs of a simulation set are found by the set's id, oldest first, however the folder was spelled: its
-    slashes either way, a slash at its end, another drive and its letter in another case; a run of another set, or of
-    none, is not among them."""
-    from core.gui.run import history
-    from tests._fixtures import write_history
-    folder = tmp_path / "runs"
-    for day, held in ((3, r"C:\Users\J\PRISM\Artifacts\simulations\eda5c2a1e468"),
-                      (4, "c:/Users/J/PRISM/Artifacts/simulations/eda5c2a1e468/"),
-                      (5, r"D:\elsewhere\eda5c2a1e468"), (6, r"C:\Users\J\PRISM\Artifacts\simulations\3f9a2c1d7b04"),
-                      (7, None)):
-        write_history(folder, id=f"2026100{day}T080000-training", word="Training", started=_at(day, 8),
-                      outcome="finished", simulation_set=None if held is None else {"folder": held})
-    assert [one["id"] for one in history.runs_for_set_id(folder, "eda5c2a1e468")] == [
-        "20261003T080000-training", "20261004T080000-training", "20261005T080000-training"]
-    assert history.runs_for_set_id(folder, "000000000000") == [] and history.runs_for_set_id(folder, "") == []
-    assert [one["id"] for one in history.runs_for(folder, r"C:\Users\J\PRISM\Artifacts\simulations\eda5c2a1e468")] \
-        == ["20261003T080000-training"], "the whole path's match changed"

@@ -122,8 +122,6 @@ PASSED_OVER_TEXT = "The file %s is no run's history the window can read (%s); it
 
 #: The pause between two tries of a refused rename.
 _pause = time.sleep
-#: What separates the folders of a path, written either way.
-_SLASHES = re.compile(r"[\\/]")
 #: The files already said to be passed over, each by its path, its size and when it was last written: a file written
 #: again is said again.
 _said: set = set()
@@ -375,55 +373,10 @@ def last_measured_on(folder: Path, computer: str) -> dict | None:
     return None
 
 
-def last_check(folder: Path, *, check: str, sizes: dict, computer: str) -> dict | None:
-    """The newest run in ``folder`` of the check whose key is ``check`` that finished, at ``sizes`` (as its page hands
-    them; compared made plain) and on the computer ``computer``, or None. A file that names no computer, or no check,
-    is passed over, and every file is when ``computer`` is ""."""
-    return check_at(checks_on(folder, computer=computer), check=check, sizes=sizes)
-
-
-def checks_on(folder: Path, *, computer: str) -> list[dict]:
-    """Every run in ``folder`` of a check that finished on the computer ``computer``, oldest first: what a check's page
-    holds to say how long a check took at any sizes with no reading at each edit. A file that names no computer, or no
-    check, is passed over, and every file is when ``computer`` is ""."""
-    if not computer:
-        return []
-    return [record for record in _records(folder) if _a_check_finished_on(record, computer)]
-
-
-def check_at(runs, *, check: str, sizes: dict) -> dict | None:
-    """The newest of ``runs``, as ``checks_on`` gives them, of the check whose key is ``check`` at ``sizes`` (as its
-    page hands them; compared made plain), or None. Reads nothing."""
-    wanted = plain(sizes)
-    for record in reversed(list(runs)):
-        held = record.get("check") if isinstance(record, dict) else None
-        if isinstance(held, dict) and held.get("key") == check and held.get("sizes") == wanted:
-            return record
-    return None
-
-
-def _a_check_finished_on(record: dict, computer: str) -> bool:
-    """Whether ``record`` is a check's run that finished on the computer ``computer``."""
-    held, limit = record.get("check"), record.get("memory_limit")
-    return (isinstance(held, dict) and record.get("outcome") == "finished" and isinstance(limit, dict)
-            and limit.get("computer") == computer)
-
-
 def runs_for(folder: Path, simulation_set: str) -> list[dict]:
     """The runs that wrote to the simulation set whose folder is ``simulation_set``, oldest first."""
     return [record for record in _records(folder)
             if (record.get("simulation_set") or {}).get("folder") == simulation_set]
-
-
-def runs_for_set_id(folder: Path, set_id: str) -> list[dict]:
-    """The runs that wrote to the simulation set whose id is ``set_id``, oldest first: those whose set's folder ends in
-    a folder of that name, however its path was spelled (its slashes either way, its drive in either case)."""
-    found = []
-    for record in _records(folder):
-        held = (record.get("simulation_set") or {}).get("folder")
-        if isinstance(held, str) and set_id and _SLASHES.split(held.rstrip("\\/"))[-1] == set_id:
-            found.append(record)
-    return found
 
 
 def amend(folder: Path, run: str, change) -> dict | None:

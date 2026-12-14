@@ -36,8 +36,6 @@ FIT_FINISHED_TEXT = "Its fit is finished; resuming writes the posterior without 
 GONE_PRIOR = "a prior no longer in Records"
 GONE_OBSERVATION = "an observation no longer in Records"
 GONE_POSTERIOR = "a posterior no longer in Records"
-#: What a kept narrowing round's row says its Resume loads.
-LOADS_TEXT = "Resume loads {}, its {} and {}, and puts them in use."
 #: The heading of each step's list of what it keeps, and where the past view of a run says a kept training, or a kept
 #: narrowing round, that cannot be resumed can be deleted, after saying, against what the run kept then, that it
 #: cannot be resumed now.

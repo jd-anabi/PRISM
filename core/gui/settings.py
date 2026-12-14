@@ -33,10 +33,6 @@ def get_str(qs: QSettings, key: str, default: str = "") -> str:
     return default if v is None else str(v)
 
 
-def set_bool(qs: QSettings, key: str, value: bool) -> None:
-    qs.setValue(key, "1" if value else "0")
-
-
 def get_int(qs: QSettings, key: str, default: int) -> int:
     """QSettings hands back a STRING on Windows (the INI/registry backends are untyped), so an int
     written as 5000 reads back as "5000" and int() has to be explicit. A missing or unparseable key
@@ -53,8 +49,8 @@ def get_int(qs: QSettings, key: str, default: int) -> int:
 def get_bool(qs: QSettings, key: str, default: bool) -> bool:
     """"1"/"true"/"True" is True and "0"/"false"/"False" is False; a missing key or ANY other text --
     a blank, a hand-edited "maybe" -- falls back to `default`, the rule get_int already follows.
-    It used to return False for every unrecognised value, so a corrupt `reparam_rotate` restored the
-    Fisher rotation OFF instead of at config.REPARAM_ROTATE."""
+    It used to return False for every unrecognised value, so a corrupt setting was restored OFF instead
+    of at its default."""
     v = qs.value(key, None)
     if v is None:
         return default

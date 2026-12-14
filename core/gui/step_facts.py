@@ -14,7 +14,7 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
-from core.refusals import Refusal, default_clause, require_at_least, require_positive
+from core.refusals import default_clause
 
 from .chain import model_label
 
@@ -1191,27 +1191,6 @@ def pressed_reading(key: str, reading: str) -> str:
     """What a press says of the setting ``key`` whose field reads ``reading``: a blank with the setting's usual value,
     as the stage's own refusal of a blank names it; any other reading as it stands."""
     return f"{reading[:-1]}{default_clause(key)}." if reading.endswith(" is blank.") else reading
-
-
-def fit_row_problem(key: str, value, *, label: str, reading: "str | None" = None) -> "tuple[str, str] | None":
-    """The rule a fit's setting ``key`` breaks, as the line under its field says it in its row's ``label`` and as a
-    press says it, with the value found and the usual one; None when it passes. ``reading`` is what the field says of
-    what it holds when that is no number, or blank, which comes first. The rule is the engine's own: require_at_least
-    with the setting's floor, or require_positive."""
-    floor = FIT_RULES[key]
-    if reading is not None:
-        return reading, pressed_reading(key, reading)
-    if value is None:
-        return None
-    if isinstance(value, float) and not math.isfinite(value):
-        line = f"{label} must be a finite number."
-    else:
-        try:
-            require_positive(key, value) if floor is None else require_at_least(key, value, floor)
-            return None
-        except Refusal:
-            line = f"{label} must be {'greater than 0' if floor is None else f'at least {floor}'}."
-    return line, f"{line[:-1]}; got {_shown_value(value)}{default_clause(key)}."
 
 
 # ── the sixth step, the narrowing round ──

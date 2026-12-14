@@ -7,9 +7,7 @@ in this app they are not:
   * Parameter inference holds its six steps in one stack, and they differ widely in height -- so a short
     step reserved the tallest step's height and left a large dead gap;
   * the model builder creates one forcing stack PER STATE VARIABLE, whose "None" page is empty and
-    whose "exponential" page is three fields plus a radio row;
-  * the bounds/cell SourceToggle (which no page builds today) switches between a one-row file picker
-    and a 320px-capped grid.
+    whose "exponential" page is three fields plus a radio row.
 
 Setting every hidden page to Ignored means only the current page contributes a size hint, so the
 container collapses to fit what is actually on screen.

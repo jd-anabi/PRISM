@@ -91,26 +91,6 @@ def experiment_of(manifest) -> str:
     return name if isinstance(name, str) else ""
 
 
-def place_of(config) -> "dict | None":
-    """The place in an average a kept training's or a posterior's configuration holds, as its ``averaging`` block: its
-    count of trainings, its number among them and the average's name; None for a training of its own or a block that
-    does not read so."""
-    block = config.get("averaging") if isinstance(config, dict) else None
-    if not isinstance(block, dict):
-        return None
-    trainings, member, average = block.get("trainings"), block.get("member"), block.get("average")
-    if type(trainings) is not int or type(member) is not int or not 1 <= member <= trainings:
-        return None
-    return {"trainings": trainings, "member": member, "average": average if isinstance(average, str) else "",
-            "asked": block.get("asked") if isinstance(block.get("asked"), str) else ""}
-
-
-def average_words(place: dict) -> str:
-    """The average a place belongs to, as a row names it: "'tier1_avg'", or "an unnamed average"."""
-    name = place.get("average") or place.get("asked") or ""
-    return f"'{name}'" if name else "an unnamed average"
-
-
 @dataclass(frozen=True)
 class DesignReading:
     """One design of the pass rule, as the last full-size reading that holds it says it: ``design`` as the record names
