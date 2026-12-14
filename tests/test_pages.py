@@ -4350,7 +4350,7 @@ def test_the_fix_sentence_names_this_page_or_the_steps_that_show_the_setting():
     assert fields.fix_sentence("trainings", here="training") == "Set it in 'Trainings to average' on this page."
     assert fields.fix_sentence("bounds", here="training") == "Set it in 'Bounds file' in step 2, Prior."
     # a setting of today's design that no place of the window shows
-    assert fields.fix_sentence("chi_mode", here="narrowing") == fields.fix_sentence("chi_mode") == ""
+    assert fields.fix_sentence("chi_k_pad", here="narrowing") == fields.fix_sentence("chi_k_pad") == ""
     assert fields.fix_sentence("resume_fit", here="narrowing") == "Look at the kept narrowing rounds on this page."
     assert fields.fix_sentence("name", here="prior") == "Choose another name in 'Name' on this page."
     assert fields.fix_sentence("note", here="prior") == "Change it in 'Note' on this page."

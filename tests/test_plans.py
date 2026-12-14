@@ -180,8 +180,8 @@ def test_a_line_under_a_misspelt_heading_is_still_judged(tmp_path):
                  f"{_what('learned')} must be on or off; got 'yes'.", id="not on or off"),
     pytest.param("# Model and options\nlearned = ON\n", 2, "learned",
                  f"{_what('learned')} must be on or off; got 'ON'.", id="a switch in capitals"),
-    pytest.param("# Model and options\nchi_mode = on\n", 2, "chi_mode",
-                 f"{_what('chi_mode')} cannot be set by a plan: it is a setting of today's design, which the window no "
+    pytest.param("# Model and options\nchi_k_pad = 12\n", 2, "chi_k_pad",
+                 f"{_what('chi_k_pad')} cannot be set by a plan: it is a setting of today's design, which the window no "
                  "longer trains.", id="a setting of today's design"),
     pytest.param("# Model and options\nexperiment = ../development\n", 2, "experiment",
                  f"{_what('experiment')} must name an experiment file at the top of the model's folder of experiments, "
@@ -317,7 +317,6 @@ def _bytes(folder, data) -> Path:
     ("batch_frames", "it is measured on the card for each training on sets of recordings"),
     ("call_frames", "it is measured on the card for each training on sets of recordings"),
     # the settings of today's design, which step 1 no longer shows
-    ("chi_mode", "it is a setting of today's design, which the window no longer trains"),
     ("chi_k_pad", "it is a setting of today's design, which the window no longer trains"),
     ("reparam_rotate", "it is a setting of today's design, which the window no longer trains"),
     # the epochs a training of today's design was expected to run, which the Training step no longer shows
@@ -376,12 +375,12 @@ def test_every_registered_key_is_allowed_or_refused_for_a_stated_reason():
     assert {reason: len(keys) for reason, keys in reasons.items()} == {
         "it is fixed by measurement": 2, "it belongs to the computer": 1, "it belongs to one run": 4,
         "it is a consent": 2, "it is a pick, not a setting": 14, "it is the folder the plan stands in": 1,
-        "it is a setting of today's design, which the window no longer trains": 6,
+        "it is a setting of today's design, which the window no longer trains": 5,
         "it is measured on the card for each training on sets of recordings": 2,
         "it is a size of the pass rule's checks, which decide a design only at their full sizes": 2,
         "it is not a setting of the inference steps": 8}
     assert reasons["it is a setting of today's design, which the window no longer trains"] == {
-        "chi_mode", "chi_n_freqs", "chi_k_pad", "chi_max_cycles", "reparam_rotate", "expected_epochs"}
+        "chi_n_freqs", "chi_k_pad", "chi_max_cycles", "reparam_rotate", "expected_epochs"}
     assert reasons["it is a size of the pass rule's checks, which decide a design only at their full sizes"] == {
         "draws", "predictive_observations"}
     assert reasons["it is a pick, not a setting"] == {
@@ -487,7 +486,7 @@ def test_plan_text_writes_the_form_a_person_reads():
     pytest.param({("Model and options", "sets"): "none", ("Model and options", "learned"): False}, "", "learned",
                  id="no set and no learned part"),
     pytest.param({("Model and options", "sets"): "generic generic"}, "", "sets", id="a set named twice"),
-    pytest.param({("Model and options", "chi_mode"): True}, "", "chi_mode", id="a setting of today's design"),
+    pytest.param({("Model and options", "chi_k_pad"): 12}, "", "chi_k_pad", id="a setting of today's design"),
     pytest.param({("Training", "bounds"): "a.txt"}, "", "bounds", id="a setting under the wrong heading"),
     pytest.param({("Prior", "bounds"): "../a.txt"}, "", "bounds", id="a bounds name that leaves the folder"),
 ])

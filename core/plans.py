@@ -104,7 +104,7 @@ _REASONS: dict[str, tuple[str, ...]] = {
                                     "design"),
     "it is the folder the plan stands in": ("model",),
     "it is a setting of today's design, which the window no longer trains": (
-        "chi_mode", "chi_n_freqs", "chi_k_pad", "chi_max_cycles", "reparam_rotate",
+        "chi_n_freqs", "chi_k_pad", "chi_max_cycles", "reparam_rotate",
         # the expected epochs of today's training
         "expected_epochs"),
     "it is measured on the card for each training on sets of recordings": ("batch_frames", "call_frames"),

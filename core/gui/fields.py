@@ -118,7 +118,7 @@ CONTROL: dict[str, tuple[str | tuple[str, ...], str] | str | None] = {
     "drive_phase": ("infer", "Drive phase at the first frame"),
     # the kind of observation, its driven recordings, and the rotation: settings of today's design, which the window no
     # longer trains
-    "chi_mode": None, "chi_n_freqs": None, "chi_k_pad": None, "chi_max_cycles": None, "reparam_rotate": None,
+    "chi_n_freqs": None, "chi_k_pad": None, "chi_max_cycles": None, "reparam_rotate": None,
     "chi_f0": _FIXED,
     "chi_freq_bounds": _FIXED,
     # a run plan: the thing to correct is the file, so the sentence names no box

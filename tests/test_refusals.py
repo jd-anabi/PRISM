@@ -40,8 +40,8 @@ BASE_KEYS = (
     "artifact", "note",
     # the model builder
     "param_value", "param_min", "param_max", "init", "x_scale", "t_scale",
-    # a run plan: the file to correct, and the three settings a plan holds that no stage's rule names
-    "plan", "chi_mode", "reparam_rotate", "expected_epochs",
+    # a run plan: the file to correct, and the two settings a plan holds that no stage's rule names
+    "plan", "reparam_rotate", "expected_epochs",
     # an experiment file: the file to correct
     "experiment",
 )
@@ -105,7 +105,7 @@ def test_the_registry_holds_exactly_the_initial_keys_with_neutral_descriptions()
     reader and refuses an unknown key with a KeyError: a message can only be built for a field a
     front end can map."""
     assert set(FIELDS) == set(BASE_KEYS) | set(SETS_KEYS)
-    assert len(FIELDS) == len(BASE_KEYS) + len(SETS_KEYS) == 64, "a key is listed twice above"
+    assert len(FIELDS) == len(BASE_KEYS) + len(SETS_KEYS) == 63, "a key is listed twice above"
     control_words = re.compile(r"\b(tab|box|flag|button|click|tick|dialog)\b")
     for key, f in FIELDS.items():
         assert isinstance(f, Field) and f.key == key, key
@@ -125,10 +125,10 @@ def test_the_registry_holds_exactly_the_initial_keys_with_neutral_descriptions()
     # the name of the observation an inference makes, beside the inference's own artifact name: no default, since
     # a name left blank leaves the observation unnamed
     assert FIELDS["observation_name"] == Field("observation_name", "the observation's name", None)
-    # the run plan's four: the words a plan's sentences open with, and no default, since a setting left
+    # the run plan's three: the words a plan's sentences open with, and no default, since a setting left
     # out of a plan is said by the plan's own sentences
-    for key, what in (("plan", "the plan"), ("chi_mode", "the kind of observation"),
-                      ("reparam_rotate", "the rotation"), ("expected_epochs", "the expected number of epochs")):
+    for key, what in (("plan", "the plan"), ("reparam_rotate", "the rotation"),
+                      ("expected_epochs", "the expected number of epochs")):
         assert FIELDS[key] == Field(key, what, None)
     # an experiment file's problems, and what the model cannot take of it: the thing to correct is the file
     assert FIELDS["experiment"] == Field("experiment", "the experiment file", None)
@@ -1164,8 +1164,8 @@ def test_every_field_key_has_a_flag_and_every_key_literal_under_core_is_register
         {k for k, f in tool_fields.FLAG.items() if f is None}
     assert tool_fields.FLAG["seed"] == "--seed"
     assert tool_fields.FLAG["hpd_level"] == "--level" and tool_fields.FLAG["n_directions"] == "--directions"
-    # today's drive phase, probe count and kind of observation: their commands are gone
-    assert {tool_fields.FLAG[key] for key in ("drive_phase", "chi_n_freqs", "chi_mode")} == {None}
+    # today's drive phase and probe count: their commands are gone
+    assert {tool_fields.FLAG[key] for key in ("drive_phase", "chi_n_freqs")} == {None}
     assert tool_fields.FLAG["rows"] == "--rows"
     # the set trainer's budget is given in minutes on the command line and in seconds to the stage, and one flag
     # carries each recording an inference is given, so it answers every check of a recording
@@ -1193,7 +1193,7 @@ def test_every_field_key_has_a_flag_and_every_key_literal_under_core_is_register
         "seed": "--seed", "bounds": "--bounds", "cell": "--cell", "units": None, "model": "--model",
         "device": "--device", "prior": "--prior", "posterior": "--posterior", "drive_phase": None, "chi_n_freqs": None,
         "chi_k_pad": None, "chi_max_cycles": None, "chi_f0": None, "chi_freq_bounds": None, "rows": "--rows",
-        "plan": None, "chi_mode": None, "reparam_rotate": None, "expected_epochs": None,
+        "plan": None, "reparam_rotate": None, "expected_epochs": None,
         "experiment": "--experiment", "pass_rows": "--pass-rows", "validation_rows": "--validation-rows",
         "batch_frames": "--batch-frames", "call_frames": "--call-frames", "max_passes": "--max-passes",
         "wall_s": "--budget-minutes", "sets": "--set", "learned": "--no-learned", "recording": "--recording",
@@ -1212,7 +1212,7 @@ def test_every_field_key_has_a_flag_and_every_key_literal_under_core_is_register
     assert tool_fields.fix_sentence("rows") == "(--rows)"
     assert tool_fields.fix_sentence("units") == ""
     # a key whose command is gone adds nothing
-    assert tool_fields.fix_sentence("drive_phase") == "" and tool_fields.fix_sentence("chi_mode") == ""
+    assert tool_fields.fix_sentence("drive_phase") == "" and tool_fields.fix_sentence("chi_n_freqs") == ""
     assert tool_fields.fix_sentence(None) == ""
     assert tool_fields.fix_sentence("no_such_key") == ""
 

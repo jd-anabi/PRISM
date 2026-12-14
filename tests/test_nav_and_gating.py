@@ -772,9 +772,9 @@ def test_every_field_key_has_a_window_control_and_the_fix_sentences_name_it():
     assert gui_fields.ON_TRAINING_ALONE == set()
     assert {k for k, e in gui_fields.CONTROL.items() if e is None} == {
         "device",
-        # the kind of observation, its driven recordings, the rotation and the expected epochs: settings of today's
+        # the kind of observation's driven recordings, the rotation and the expected epochs: settings of today's
         # design, which the window no longer trains
-        "chi_mode", "chi_n_freqs", "chi_k_pad", "chi_max_cycles", "reparam_rotate", "expected_epochs",
+        "chi_n_freqs", "chi_k_pad", "chi_max_cycles", "reparam_rotate", "expected_epochs",
         # the frames of a call and of a batch, measured on the card for each training on sets of recordings
         "batch_frames", "call_frames",
         # the predictive check's sizes, which only the command line sets

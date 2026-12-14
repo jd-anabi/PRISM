@@ -16,7 +16,7 @@ constants only ``config.py`` sets (``chi_k_pad``, ``chi_max_cycles``, ``chi_f0``
 ``chi_freq_bounds``), ``artifact``, which the ``artifacts`` subcommand names POSITIONALLY
 (``artifacts show <kind> <ref>``) -- there is no flag to print, and the refusal's own sentence already
 quotes the ref -- the model builder's seven numeric fields, which live on a window-only screen, and
-the four keys of a run plan (``plan``, ``chi_mode``, ``reparam_rotate``, ``expected_epochs``): the
+the three keys of a run plan (``plan``, ``reparam_rotate``, ``expected_epochs``): the
 tool reads no plan, so none of them is ever a refusal of the tool's.
 ``experiment``, the experiment file, is ``sets train``'s and ``sets infer``'s ``--experiment``, which
 names one of the model's experiments; ``design``, the experiment whose recordings a set posterior is
@@ -78,7 +78,7 @@ FLAG: dict[str, str | None] = {
     "chi_f0": None,
     "chi_freq_bounds": None,
     # a run plan: the tool reads none
-    "plan": None, "chi_mode": None, "reparam_rotate": None, "expected_epochs": None,
+    "plan": None, "reparam_rotate": None, "expected_epochs": None,
     # an experiment, which the sets family names by its name
     "experiment": "--experiment",
     # a training on sets of recordings: the set trainer's knobs, the statistic sets and the learned part

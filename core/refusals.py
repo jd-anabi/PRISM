@@ -111,7 +111,6 @@ FIELDS: dict[str, Field] = {f.key: f for f in (
     # a run plan (core/plans.py): the file to correct, and the three settings a plan holds that no stage's
     # rule names. None has a default: a plan's own sentences say what a setting left out means.
     Field("plan", "the plan", None),
-    Field("chi_mode", "the kind of observation", None),
     Field("reparam_rotate", "the rotation", None),
     Field("expected_epochs", "the expected number of epochs", None),
     # an experiment file (core/experiments.py): the thing to correct is the file, for its own problems and for a
