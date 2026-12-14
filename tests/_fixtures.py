@@ -1333,13 +1333,12 @@ CARD_READINGS = {"config": ("detect_device",), "cuda": ("is_available", "mem_get
 
 def readings_of_a_run(monkeypatch) -> list:
     """Every reading a page's first opening may not make while a run is live, from now to the test's end, each named in
-    the list handed back: the card's and the programs' of ``card_and_programs``; a simulation set's files, whoever
-    reads them, by the one call that loads one; the run history's readers, ``read``
+    the list handed back: the card's and the programs' of ``card_and_programs``; a file torch loads, whoever loads it;
+    the run history's readers, ``read``
     among them, which every history file goes through, whichever reader asks; the check of a record's name, which reads
-    every record of its kind; a list of the kept trainings or of the simulation sets, which reads every manifest of what
-    a run may be writing; the epochs a run is expected to take, which reads the store's posteriors, counted only while
-    a run is live, for a run's own start asks it just before; a record's manifest read whole, a posterior's, a prior's,
-    an observation's or a simulation set's, by the store or, a saved posterior's, from the folder the store's listing
+    every record of its kind; a list of the kept trainings, the diagnostics or the calibrations, which reads every
+    manifest of what a run may be writing; a record's manifest read whole, a posterior's, a prior's or an
+    observation's, by the store or, a saved posterior's, from the folder the store's listing
     names, and the search for a prior by its fingerprint, which reads every prior's;
     the plans: a model's folder listed, a plan read and checked, the file of the plan in use read for its hash, a name
     looked for among the plans and a plan written; and the checks' records: every check record's manifest, the pass
@@ -1378,7 +1377,7 @@ def readings_of_a_run(monkeypatch) -> list:
     for home, names in COUNTED_READINGS.items():
         for name in names:
             counted(spaces[home], name, name)
-    counted(torch, "load", "a simulation set's file")
+    counted(torch, "load", "a file torch loads")
     counted(ArtifactStore, "assert_name_free", "assert_name_free")
     counted(ArtifactStore, "list", "a list of what a run writes",
             lambda _store, kind: kind in ("fit", "diagnostic", "calibration"))

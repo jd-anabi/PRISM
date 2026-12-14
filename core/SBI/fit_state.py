@@ -495,9 +495,9 @@ class FitSession:
     stop asked for in the window is never caught here. The lock taken at the first save is let go on every way out: a
     stop, a finish whose posterior cannot be written, and the end.
 
-    ``identity`` holds the parts known before the fit (the rows, the batches, the code, the constants
-    and the libraries); the settings and the network's shape come from the fit's start, at the first
-    save. Nothing is written when the session is made.
+    ``identity`` holds the parts known before the fit, every part of ``identity_parts`` but the settings
+    and the network's shape, which come from the fit's start, at the first save. Nothing is written when
+    the session is made.
 
     A kept fit resumed in a later process has a session of its own, made by ``reopen``: it holds the
     record's lock from the start, saves into the same record, and, until it has saved a pass, leaves

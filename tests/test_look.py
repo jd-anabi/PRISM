@@ -54,7 +54,7 @@ REPO = Path(__file__).resolve().parents[1]
 # fresh-interpreter test is then its proof that it loads no engine
 LOOK_MODULES = ("core.gui.design", "core.gui.fonts", "core.gui.theming", "core.gui.mpl_theme", "core.gui.settings",
                 "core.gui.file_chooser", "core.gui.widgets.labeled_inputs", "core.gui.paint", "core.gui.style",
-                "core.gui.reported", "core.Helpers.plot_colours", "core.gui.widgets.marker", "core.gui.widgets.ruled",
+                "core.gui.reported", "core.gui.widgets.marker", "core.gui.widgets.ruled",
                 "core.gui.widgets.rule_table", "core.gui.widgets.time_axis",
                 "core.gui.widgets.message_row", "core.gui.widgets.page",
                 "core.gui.widgets.choice", "core.gui.widgets.ask", "core.gui.widgets.rail",
@@ -2163,8 +2163,8 @@ def test_no_plotting_file_names_a_line_colour_of_its_own():
     colour (a colour keyword, a colour setter, a line call's short format), nothing is written out
     but the exceptions the tree uses today, each named with its reason: the strings of
     ``_COLOURS_THAT_STAY``. Every other colour is
-    a name of core/Helpers/plot_colours.py or a read of matplotlib's settings, so a figure saved
-    from the command line and one saved from the window carry the same named ones; a line that
+    a read of matplotlib's settings, so a figure saved
+    from the command line and one saved from the window carry the same ones; a line that
     names no colour takes matplotlib's cycle, and a colour map is named as before. Refused: any
     other string (a colour's name, a letter, a grey level, a hex value, a colour of the cycle by its
     number), a string put together on the spot, a tuple or list of numbers, directly or through a
@@ -2179,40 +2179,9 @@ def test_no_plotting_file_names_a_line_colour_of_its_own():
             if isinstance(node, ast.keyword) and node.arg in _COLOUR_KEYWORDS:
                 in_use |= {part.value for part in ast.walk(node.value) if isinstance(part, ast.Constant)}
     assert left == [], (f"{len(left)} colour argument(s) still name a colour of their own; each "
-                        f"takes its colour from core/Helpers/plot_colours.py:\n  " + "\n  ".join(left))
+                        f"takes its colour from matplotlib's settings:\n  " + "\n  ".join(left))
     unused = sorted(set(_COLOURS_THAT_STAY) - in_use)
     assert not unused, f"no plotting file writes these out any more, so they stop being exceptions: {unused}"
-
-
-def test_the_plotting_colours_module_imports_nothing_but_itself():
-    """A plotting file must be able to import the colours with neither torch nor matplotlib behind
-    them. RUN in a fresh
-    interpreter: this process already holds both, so a look at its own modules would prove
-    nothing. The module's own statements are read too: it holds four values and imports nothing."""
-    probe = ("import sys\n"
-             "before = set(sys.modules)\n"
-             "import core.Helpers.plot_colours\n"
-             "new = sorted(set(sys.modules) - before)\n"
-             "sys.exit(0 if new == ['core', 'core.Helpers', 'core.Helpers.plot_colours'] else repr(new))\n")
-    r = subprocess.run([sys.executable, "-c", probe], cwd=str(REPO), capture_output=True, text=True,
-                       timeout=120)
-    assert r.returncode == 0, r.stdout + r.stderr
-    tree = ast.parse((REPO / "core" / "Helpers" / "plot_colours.py").read_text(encoding="utf-8"))
-    imports = [n.lineno for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom))]
-    assert imports == [], f"core/Helpers/plot_colours.py imports at lines {imports}"
-
-
-def test_the_plotting_colours_are_the_second_to_fifth_line_colours():
-    """The engine holds its own copy of four colours, so that it imports nothing of the window;
-    this is what keeps the copy equal to the window's table. The first line colour, the ink, is
-    not held (a plotting function reads it from matplotlib's settings), and nothing else is."""
-    from core.Helpers import plot_colours
-    held = (plot_colours.BLUE, plot_colours.VERMILION, plot_colours.GREEN, plot_colours.ORANGE)
-    assert held == ("#0072B2", "#C24E00", "#007A5A", "#E69F00")
-    assert design.SERIES[1:5] == ("series_2", "err", "ok", "warn")
-    assert held == tuple(design.COLOURS[name][0] for name in design.SERIES[1:5])
-    assert sorted(n for n in vars(plot_colours) if not n.startswith("_")) == [
-        "BLUE", "GREEN", "ORANGE", "VERMILION"]
 
 
 # ── drawing code reports its own errors ──────────────────────────────────────────────────────────

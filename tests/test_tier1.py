@@ -84,21 +84,22 @@ def test_a_prior_built_on_the_master_box_loads_under_the_tier1_box(store):
     assert tuple(draws.shape) == (64, 13) and bool(((t_col >= 280.0) & (t_col <= 310.0)).all())
 
 
-def test_for_simulation_derives_the_force_scale_on_a_tier1_box_and_passes_every_other_box_through():
+def test_the_simulators_block_derives_the_force_scale_on_a_tier1_box_and_passes_every_other_box_through():
     """On the tier-1 box the simulator's block carries the derived force scale in T's column, under an
     index that names it f_scale, and the inferred block it came from is left as it was. On the master
     box both come back as they went in."""
     from core.SBI import derived
     cfg = with_truth(tier1_cfg())
     res = _res(cfg).unsqueeze(0)
-    sim, idx = derived.for_simulation(cfg, cfg.params_tensor, res)
+    sim, idx = derived.to_sim_rescale(cfg.params_tensor, res, cfg.rescale_idx, *cfg.tier1_args), cfg.sim_rescale_idx
     assert idx == {"x_scale": 0, "t_scale": 1, "f_scale": 2}
     assert float(sim[0, 2]) == pytest.approx(derived_force_scale(cfg), rel=1e-5)
     assert torch.equal(sim[:, :2], res[:, :2]) and float(res[0, 2]) == 300.0   # the input is not written
     master = _nad_cfg()
     cli.load_and_validate_gt(master, str(config.cells_folder("nadrowski") / "master_weak.txt"))
     res_m = _res(master).unsqueeze(0)
-    sim_m, idx_m = derived.for_simulation(master, master.params_tensor, res_m)
+    sim_m, idx_m = (derived.to_sim_rescale(master.params_tensor, res_m, master.rescale_idx, *master.tier1_args),
+                    master.sim_rescale_idx)
     assert sim_m is res_m and idx_m == master.rescale_idx
 
 

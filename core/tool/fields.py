@@ -19,10 +19,8 @@ quotes the ref -- the model builder's seven numeric fields, which live on a wind
 ``experiment``, the experiment file, is ``sets train``'s and ``sets infer``'s ``--experiment``, which
 names one of the model's experiments; ``design``, the experiment whose recordings a set posterior is
 calibrated or checked at, is ``sets sbc``'s and ``sets ppc``'s ``--design``, which names one too.
-The keys of today's training, calibration and inference that no command takes any more (the
-recording length, the batches, the training cache's cadence, the flow's learning settings, the Fisher
-rotation's, the calibration's sizes, the probe count, and the recordings and the drive an inference of
-today's design reads) are ``None`` too: only the window's steps of today's design raise them.
+``drive_phase``, the drive's phase at a recording's first frame, is ``None`` too: the window's Inference step
+alone takes it.
 One repeatable flag can carry several keys: ``--recording PATH=CONDITION[@S]`` answers every
 check of a recording an inference from sets of recordings is given: its file, its condition, the count
 of recordings, its length and its frame interval. ``sets train``'s wall-clock budget is given in

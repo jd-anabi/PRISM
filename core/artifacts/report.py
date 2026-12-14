@@ -200,8 +200,8 @@ def render_lineage(store, kind: str, ref: str) -> str:
 
     Parents are older ids by construction, so a cycle is impossible; the visited set is carried anyway,
     because the alternative to a two-line guard is an endless report out of one hand-edited manifest.
-    It also collapses the diamond every trained posterior has: the prior is named by the posterior AND
-    by the training cache, and belongs in the report once.
+    It also collapses a diamond: a parent two records of the chain name, a prior two trainings of an average were
+    made on, belongs in the report once.
 
     The one refusal is the head ref: ``store.get``'s own StoreError, unchanged.
     """

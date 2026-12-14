@@ -31,16 +31,13 @@ and it lands in the SAME COLUMN -- so every downstream reader of
 ``rescale_idx["f_scale"]`` is untouched.
 
 ⚠ TWO HAZARDS, both real:
-  1. The derived f_scale reaches ~1e4 pN, and the chi drive amplitude is ``CHI_F0 * f_scale``. Any
-     feasibility guard must read the DERIVED value. This is a real change to the training
-     distribution, not a relabelling.
+  1. The derived f_scale reaches ~1e4 pN. Any feasibility guard must read the DERIVED value. This is a
+     real change to the training distribution, not a relabelling.
   2. T enters the simulation only through the derived force scale. In spontaneous mode it has no
      effect at all. In forced mode it sets the non-dimensional drive amplitude -- the drive's physical
      amplitude, a conditioning input, divided by the derived force scale -- so the driven trace
-     depends on it and the data inform it. In chi mode each probe is driven at a fixed
-     non-dimensional amplitude, and T scales every probe's |chi| through the same force scale. In
-     either driven mode its prior is narrow, so it may be only weakly informed. It stays in the
-     calibration verdict and the joint coverage test like every other inferred parameter, and it is
+     depends on it and the data inform it. Its prior is narrow, so it may be only weakly informed. It
+     stays in the calibration verdict and the joint coverage test like every other inferred parameter, and it is
      reported as an assumed input, not as a measured one.
 """
 import torch
@@ -108,64 +105,3 @@ def to_sim_rescale(nd: torch.Tensor, rescale: torch.Tensor, rescale_idx: dict,
     out = rescale.clone()
     out[:, rescale_idx[TEMPERATURE_PARAM]] = f_scale.to(out.dtype)
     return out
-
-
-def for_simulation(cfg, params_nd: torch.Tensor,
-                   rescale: torch.Tensor) -> tuple[torch.Tensor, dict[str, int]]:
-    """The rescale block and index to simulate with, from the inferred ones on ``cfg``'s box.
-
-    On a tier-1 box: a copy of ``rescale`` with the force scale derived in T's column, and the
-    simulator's index, which names that column f_scale. On every other box: ``rescale`` itself and a
-    copy of the inferred index. ``rescale`` is never written.
-
-    The two go to a force builder or ``gen_chi_raw`` together; both raise RuntimeError on an index
-    that names T and no f_scale. The simulating identifiability diagnostics and the probe checks call
-    this. The observation builder, the posterior predictive check
-    and the Fisher rotation make the same substitution inline, with ``to_sim_rescale`` and
-    ``cfg.sim_rescale_idx``; training, which is handed no config, with ``to_sim_rescale`` and
-    ``sim_rescale_idx`` on the index it is given.
-
-    :param params_nd: (B, n_nd) physical ND parameters.
-    :param rescale: (B, n_rescale) physical rescale parameters in the box's inferred order.
-    :return: ``(rescale block, rescale index)`` for the simulator.
-    """
-    return to_sim_rescale(params_nd, rescale, cfg.rescale_idx, *cfg.tier1_args), cfg.sim_rescale_idx
-
-
-def implied_temperature(nd: torch.Tensor, rescale: torch.Tensor, rescale_idx: dict,
-                        nd_idx: dict, k_b_cell: float) -> torch.Tensor:
-    """The bath temperature an UNCONSTRAINED (f_scale, x_scale, N, beta) draw implies, in K.
-
-    The inverse of the relation above, and the measurement behind the 2.27% figure. Kept here beside
-    the constraint so the diagnostic and the fix cannot disagree about the formula.
-    """
-    n_ch = nd[:, nd_idx[_N_CHANNELS_PARAM]]
-    beta = nd[:, nd_idx[_BETA_PARAM]]
-    f_scale = rescale[:, rescale_idx["f_scale"]]
-    x_scale = rescale[:, rescale_idx["x_scale"]]
-    return f_scale * x_scale / (n_ch * beta * k_b_cell).clamp(min=1e-30)
-
-
-def describe_derived_f_scale(nd_samples: torch.Tensor, rescale_samples: torch.Tensor,
-                             rescale_idx: dict, nd_idx: dict, k_b_cell: float,
-                             chi_f0: float | None = None) -> str:
-    """What force scale does this prior actually imply? A PREFLIGHT line, not a check.
-
-    The first of the two hazards in this module's docstring, answered the way the chi banner answers its
-    own: by putting the number on screen before the run rather than by adding a threshold nobody chose.
-    Under tier 1 f_scale is no longer bounded by a declared box -- it follows from (N, beta, x_scale, T)
-    -- and on the master box that range reaches ~1.2e4 pN at the corner, against the (1, 1000) that
-    ``master.txt``, the default box, declares for f_scale. The chi drive is ``CHI_F0 * f_scale``, so
-    that corner drives at ~1.9e3 pN. Whether that is physically reasonable is a judgement about the
-    preparation, which is exactly why this reports rather than refuses.
-    """
-    f = to_sim_rescale(nd_samples, rescale_samples, rescale_idx,
-                       nd_idx, k_b_cell)[:, rescale_idx[TEMPERATURE_PARAM]]
-    q = [float(torch.quantile(f.double(), p)) for p in (0.01, 0.5, 0.99)]
-    line = (f"[tier1] f_scale is DERIVED as N*beta*k_B*T/x_scale: implied range over the prior "
-            f"p1/p50/p99 = {q[0]:.3g} / {q[1]:.3g} / {q[2]:.3g} (cell force units), "
-            f"min {float(f.min()):.3g} max {float(f.max()):.3g}")
-    if chi_f0:
-        line += (f"\n[tier1] chi drive amplitude = CHI_F0 * f_scale = "
-                 f"{chi_f0 * q[0]:.3g} / {chi_f0 * q[1]:.3g} / {chi_f0 * q[2]:.3g} at those quantiles")
-    return line

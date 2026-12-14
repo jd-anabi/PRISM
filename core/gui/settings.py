@@ -36,7 +36,7 @@ def get_str(qs: QSettings, key: str, default: str = "") -> str:
 def get_int(qs: QSettings, key: str, default: int) -> int:
     """QSettings hands back a STRING on Windows (the INI/registry backends are untyped), so an int
     written as 5000 reads back as "5000" and int() has to be explicit. A missing or unparseable key
-    falls back to `default` rather than 0 -- 0 is a meaningful value for TRAINING_RUN_SIZE."""
+    falls back to `default` rather than 0 -- 0 is a meaningful value for a setting whose 0 means "automatic"."""
     raw = qs.value(key, None)
     if raw is None:
         return default

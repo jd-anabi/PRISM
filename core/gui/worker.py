@@ -68,11 +68,9 @@ def _pending_failure(cancel: BaseException) -> "BaseException | None":
     left is explicit: a bare ``raise WorkerCancelled()`` written inside a handler, which no
     checkpoint in this codebase does any more, but which the fallback still must not misreport. THE
     OOM LADDERS DO NOT LOG FROM INSIDE THEIR RECOVERED ``except`` -- an earlier version of this
-    docstring claimed they did. They log AFTER it has closed (core/SBI/pipeline.py's
-    ``_gen_obs_retry``, ``_rows_with_oom_retry``, ``retry_on_oom`` and the per-batch retry in
-    ``gen_training_data``); the guards that genuinely log from inside a recovered handler, and so
-    are the real false-positive risk for the fallback, are the three best-effort ones:
-    ``_release_device_memory``'s ``_try``, ``_try_rng_snapshot`` and ``_try_rng_restore``.
+    docstring claimed they did. They log AFTER it has closed; the guard that genuinely logs from inside a
+    recovered handler, and so is the real false-positive risk for the fallback, is the best-effort
+    ``_try`` of ``core.SBI.memory.release_device_memory``.
 
     ``__cause__`` first (an explicit ``raise ... from``), then ``__context__``. A chain can loop, so
     each link is visited once.
@@ -195,7 +193,7 @@ class Worker(QRunnable):
                         # handler -- no checkpoint in this codebase does that. The fallback below still
                         # covers that last, rare shape: __context__ may hold an exception the code had
                         # already RECOVERED from (a cancel raised inside a recovered `except`, such as the
-                        # three best-effort guards in core/SBI/pipeline.py -- see _pending_failure), and the
+                        # best-effort guards _pending_failure names), and the
                         # chain cannot tell that apart from one still propagating, so it is never reported
                         # as THE failure -- only kept, hedged, for the log.
                         cancelled = True

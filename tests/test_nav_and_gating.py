@@ -2092,8 +2092,8 @@ def test_the_store_pickers_say_what_they_hold(monkeypatch):
 def test_the_store_picker_offers_finished_rows_only_and_honours_a_row_filter(monkeypatch):
     """``StorePicker`` skipped rows whose ``complete`` was false, and ``complete`` means "has a valid
     manifest" -- NOT "the run finished" (store.Summary). For the kinds the writer writes the two coincide,
-    because ``ArtifactWriter._commit`` writes the manifest last. For a kind written as its run goes -- the
-    training cache -- they do not: a record carries a manifest from its first moment, so the picker would
+    because ``ArtifactWriter._commit`` writes the manifest last. For a kind written as its run goes -- a kept
+    training -- they do not: a record carries a manifest from its first moment, so the picker would
     have offered a run that is still going, or one a cancel left half written, as if it were a result. It
     filters on ``finished`` instead, which is the same answer for every other kind.
 
@@ -2120,17 +2120,17 @@ def test_the_store_picker_offers_finished_rows_only_and_honours_a_row_filter(mon
             row("running_one", "b", finished=False, variant="one"),
             row("done_two", "c", variant="two"),
             row("no_manifest", "d", complete=False, finished=False)]
-    store = types.SimpleNamespace(list=lambda kind: list(rows) if kind == "simulation" else [])
+    store = types.SimpleNamespace(list=lambda kind: list(rows) if kind == "fit" else [])
     monkeypatch.setattr(StorePicker, "_resolved_store", lambda self: store)
 
     # (a) unfiltered: the unfinished run and the manifest-less leftover are both absent
-    plain = StorePicker("simulation")
+    plain = StorePicker("fit")
     assert [plain.combo.itemText(i) for i in range(plain.combo.count())] == ["done_one", "done_two"]
 
     # (b) the predicate narrows it, and is applied on top of the finished rule
-    one = StorePicker("simulation", row_filter=lambda s: s.variant == "one")
+    one = StorePicker("fit", row_filter=lambda s: s.variant == "one")
     assert [one.combo.itemText(i) for i in range(one.combo.count())] == ["done_one"]
-    two = StorePicker("simulation", row_filter=lambda s: s.variant == "two")
+    two = StorePicker("fit", row_filter=lambda s: s.variant == "two")
     assert [two.combo.itemText(i) for i in range(two.combo.count())] == ["done_two"]
 
     # (c) the predicate survives a refresh, which is how a screen sees a run that just finished
@@ -2141,7 +2141,7 @@ def test_the_store_picker_offers_finished_rows_only_and_honours_a_row_filter(mon
     # (d) the default is no predicate at all: the THREE finished rows, because (c) appended one. BOUND to a
     # name: a temporary picker can be collected before .count() runs -- "Internal C++ object already deleted" in
     # plain Python -- so the one-liner passed only because pytest's assertion rewrite held it
-    default = StorePicker("simulation")
+    default = StorePicker("fit")
     assert default.combo.count() == 3
 
 

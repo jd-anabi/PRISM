@@ -21,9 +21,9 @@ subcommand's), spends nothing a Ctrl-C could abandon, and reads the one root the
 The flag is no longer a proxy for anything else, either. It used to be: ``main`` keyed three of
 smoke's behaviours on ``hasattr(args, "store_root")`` -- the throwaway ``mkdtemp`` root, the removal
 of an auto-created root left empty by a failure, and the Ctrl-C advice -- so declaring the name here
-would have changed all three for a root this family does not want. The two that remain are keyed on
+would have changed all three for a root this family does not want. The first two are keyed now on
 ``temp_store_root``, a property only ``sets smoke``'s parser sets (``set_defaults(temp_store_root=True)``),
-never on the flag's presence, and every mode here prints its own ``interrupt_note``
+never on the flag's presence; the third is no more, for every mode here prints its own ``interrupt_note``
 (``ARTIFACTS_INTERRUPT_NOTE``), as every command does. The absence here is now what it says on the face
 of it -- this family wants one root, the environment's.
 
@@ -255,7 +255,7 @@ def _leftover_hint(store, kind: str, ref: str) -> str:
     return ""
 
 
-def _rm_refusal(store, kind: str, m, deps) -> "Refusal":
+def _rm_refusal(kind: str, m, deps) -> "Refusal":
     """The reworded dependents refusal: the store's own sentence ends "pass force=True to orphan
     them", a step nothing in either front end offers, so its raw wording must never reach an
     operator. Same shape as the window's own reword (core/gui/screens/artifact_screen.py's
@@ -315,7 +315,7 @@ def _rm(args, store) -> int:
     sub = store.path(args.kind, args.ref)
     deps = store.dependents(args.kind, m.id)
     if deps:
-        raise _rm_refusal(store, args.kind, m, deps)
+        raise _rm_refusal(args.kind, m, deps)
     store.delete(args.kind, args.ref)
     print(f"[prism] removed {args.kind} {args.ref}: {sub}")
     return 0

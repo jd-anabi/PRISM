@@ -592,7 +592,7 @@ class ArtifactScreen(QWidget):
         self._after_change(f"Set the note on {s.kind} {s.label}." if note
                            else f"Cleared the note on {s.kind} {s.label}.")
 
-    def _dependents_refusal(self, store, s, deps) -> Refusal:
+    def _dependents_refusal(self, s, deps) -> Refusal:
         """The sentence for a delete that nothing can perform: the artifact, then every artifact
         that depends on it WITH WHY.
 
@@ -623,13 +623,12 @@ class ArtifactScreen(QWidget):
         if s is None:
             return
         store = self._resolved_store()
-        # Both directory scans -- dependents() here and the list() _dependents_refusal does to say
-        # WHY each dependent depends -- under one broad guard, the convention refresh() and
-        # _on_selection_changed already follow: an unreadable root must report on the status line,
-        # not turn a Delete click into an unhandled slot exception and the app's red box.
+        # The directory scan -- dependents() -- and the sentence made of what it found under one broad
+        # guard, the convention refresh() and _on_selection_changed already follow: an unreadable root
+        # must report on the status line, not turn a Delete click into an unhandled slot exception and the app's red box.
         try:
             deps = store.dependents(s.kind, s.id)
-            refusal = self._dependents_refusal(store, s, deps) if deps else None
+            refusal = self._dependents_refusal(s, deps) if deps else None
         except Exception as e:                      # noqa: BLE001 -- reported, never swallowed
             self._set_status(f"Could not read what depends on {s.kind} {s.label}, so nothing was "
                              f"deleted: {type(e).__name__}: {e}", error=True)

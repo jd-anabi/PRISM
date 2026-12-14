@@ -377,9 +377,9 @@ removes them, and what they hold stays as it is until you move or delete it your
 **Records of an earlier PRISM.** A record of the design before sets of recordings (a prior not
 screened on its model's own kernel, a posterior or an observation of another mode, a check whose
 results are of another mode, or a record one of whose parents is of an earlier PRISM) is listed and
-deleted as any record is, and refused by every step and command that would read it, in one sentence:
-"The posterior 'p' was made by an earlier PRISM, which this one cannot read." Records and `artifacts
-show` say that sentence above its manifest.
+deleted as any record is, and refused by every loader of a prior, a posterior or an observation, in one
+sentence: "The posterior 'p' was made by an earlier PRISM, which this one cannot read." Records and
+`artifacts show` say that sentence above its manifest, for a record of any kind.
 
 **Names and ids.**
 

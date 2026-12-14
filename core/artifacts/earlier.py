@@ -14,7 +14,9 @@ writes carries a mark of the design on sets of recordings:
   from a built-in model among them;
 * a posterior and an observation, the mode ``"sets"`` (``SETS_MODE``) in their body, which ``core.SBI.set_records``,
   ``core.SBI.set_average`` and ``core.SBI.set_inference`` write; the design before held a kind of observation there
-  (``"spontaneous"``, ``"forced"`` or ``"chi"``);
+  (``"spontaneous"``, ``"forced"`` or ``"chi"``). Any mode but ``"sets"`` is an earlier PRISM's, not those three
+  alone: the rule fails closed, for an observation as for a posterior, so a record whose mode was edited by hand is
+  told it was made by an earlier PRISM;
 * a calibration and a diagnostic, the same mode in their body's ``results``, which every check on sets of recordings
   writes (``core.SBI.set_calibration``, ``set_predictive``, ``set_checks``, ``set_pass_rule``, ``set_training``'s
   timing);

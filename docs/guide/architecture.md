@@ -119,7 +119,7 @@ when it holds nothing but a docstring.
 - `statistics.py`: the hand-made summary features (groups A to F), their valid flags and `FEATURE_SET_VERSION`.
 - `reparam.py`: the bijection between the latent coordinates and the box, the parameters it puts in log
   space, and its inverse kept whole when pickled (`kept_inverse`).
-- `derived.py`: the force scale derived from temperature on a tier-1 box, and `for_simulation`.
+- `derived.py`: the force scale derived from temperature on a tier-1 box (`to_sim_rescale`).
 - `truncate.py`: a narrowing round's two defaults, the credible mass of its region (`DEFAULT_HPD`) and
   the directions it narrows (`DEFAULT_N_DIRECTIONS`).
 - `fit_state.py`: a kept training on disk: its header, its two generations of state, its lock, and
@@ -684,8 +684,6 @@ when it holds nothing but a docstring.
   units that cannot express a value are refused, field `units`.
 - `visualizers.py`: `save_figure`, the one saver of a figure, and the prior's corner plot
   (`visualize_dist`).
-- `plot_colours.py`: the four named colours every figure the engine draws takes a colour from; it
-  imports nothing.
 
 ### A note
 
@@ -804,15 +802,13 @@ scale puts T in the force scale's column, and the force scale is derived from it
 Everything that simulates must hand the simulator the derived block and the simulator's index, which
 names that column `f_scale`.
 
-- `derived.for_simulation(cfg, params_nd, rescale)` makes the substitution in one call; nothing calls
-  it today.
 - Training, the observation builder, the posterior predictive check and the Fisher rotation make the
   same substitution inline, with `derived.to_sim_rescale` and the simulator's index,
   `cfg.sim_rescale_idx`. `gen_training_data`, which is handed index dictionaries rather than a
   configuration, calls `derived.sim_rescale_idx`, the function behind that property.
-- The drive builder (`forcing.build_nondim_force_tensor`) and the probe loop (`chi_probes.gen_chi_raw`) both raise `RuntimeError`, through
-  `forcing.require_simulator_index`, on an index that names T and no `f_scale`, before they build a
-  drive or simulate anything.
+- The drive builder (`forcing.build_nondim_force_tensor`) and the probe loop (`chi_probes.gen_chi_raw`)
+  both raise `RuntimeError`, through `forcing.require_simulator_index`, on an index that names T and
+  no `f_scale`, before they build a drive or simulate anything.
 
 **The probe observer and the per-batch probe tally.**
 

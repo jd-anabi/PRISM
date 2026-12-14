@@ -1547,10 +1547,6 @@ class _EntryStore:
         self._handed(cfg)
         return SimpleNamespace(nd_prior=None, id=ref, name="")
 
-    def load_posterior(self, cfg, ref, accept=None):
-        self._handed(cfg)
-        return SimpleNamespace(posterior=SimpleNamespace(truncation=None), id=ref, name="")
-
     def load_calibration(self, ref):
         return "LOADED"
 

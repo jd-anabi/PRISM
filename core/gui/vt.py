@@ -88,8 +88,7 @@ class RowState:
     @property
     def informative(self) -> bool:
         """Can this row drive an overall percentage? A total=1 bar goes 0% -> 100% with nothing in
-        between -- e.g. pipeline.train_nn's outer bar wraps range(TRAINING_NUM_ROUNDS) and that is 1
-        (config.TRAINING_NUM_ROUNDS), so it reads 0% for the whole multi-hour posterior build."""
+        between -- an outer bar over one round reads 0% for the whole of a multi-hour training."""
         return self.pct is not None and (self.total or 0) > 1
 
     @property

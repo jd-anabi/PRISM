@@ -72,7 +72,7 @@ def test_derived_f_scale_round_trips_through_the_implied_temperature():
     resc = torch.tensor([[62.14, 3.73, 300.0], [10.0, 2.0, 300.0]])
     sim = derived.to_sim_rescale(nd, resc, r_idx, nd_idx, k_b)
     assert not torch.equal(sim[:, 2], resc[:, 2]), "T was not replaced by the derived f_scale"
-    back = derived.implied_temperature(nd, sim, derived.sim_rescale_idx(r_idx), nd_idx, k_b)
+    back = sim[:, 2] * sim[:, 0] / (nd[:, 0] * nd[:, 1] * k_b)          # T = f_scale x_scale / (N beta k_B)
     assert torch.allclose(back, resc[:, 2], rtol=1e-4), f"round trip gave {back}, expected 300 K"
 
 

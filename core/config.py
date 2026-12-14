@@ -1,5 +1,5 @@
 """
-Configuration constants, device detection, and data carriers for the SBI pipeline.
+Configuration constants, device detection, and the paths of PRISM's inputs and records.
 """
 import os
 from dataclasses import dataclass
@@ -121,11 +121,10 @@ def memory_budget_elements(device: torch.device, dtype: torch.dtype,
     bytes_per_elem = 4 if dtype == torch.float32 else 8
     if device.type == "cuda":
         # EVERY READ HERE IS A DRIVER CALL AND EVERY ONE CAN FAIL on a card that is already refusing
-        # service -- which is exactly when this runs, because each OOM retry re-enters _max_sim_batch
-        # to re-plan. pipeline._free_gib_note guards the identical mem_get_info call for the same
-        # reason; this one was bare, so a failed reading killed the run instead of producing a
-        # conservative plan. Falling back to the CPU cap is the safe direction: it makes the planner
-        # split more, which costs wall-clock and cannot lose data.
+        # service -- which is exactly when this runs, because each OOM retry plans again. This one
+        # was once bare, so a failed reading killed the run instead of producing a conservative plan.
+        # Falling back to the CPU cap is the safe direction: it makes the planner split more, which
+        # costs wall-clock and cannot lose data.
         try:
             free_bytes, _ = torch.cuda.mem_get_info(device)
             # mem_get_info reports the DRIVER's view, in which every block PyTorch has cached counts
@@ -283,7 +282,6 @@ FORCING_SI_UNITS = {"amp": "N", "amp_y": "N", "freq": "Hz", "phase": None, "offs
 FORCING_DISPLAY_UNITS = {n: ("rad" if u is None else u) for n, u in FORCING_SI_UNITS.items()}
 
 # === ENSEMBLE CONSTANTS ===
-UNIQUE_FREQS = 2 ** 6
 K_B = 1.380649e-23  # m^2 kg s^-2 K^-1
 
 # === EXPERIMENTAL CONSTANTS (in seconds, converted to cell file units during setup) ===
@@ -311,41 +309,6 @@ SOLVER_GRAPH_CACHE_MAX = 8  # distinct (step, shape, dt) graphs kept alive. The 
                             # which is why this is bounded rather than unlimited.
 CHUNK_LEN = 100_000    # fine integration steps per segment (per-chunk memory cap)
 N_ND_MAX = 300_000     # max total fine integration steps per batch (pre-filter ceiling)
-TRAINING_NUM_RUNS = 5000  # number of (t_scale_k, T_k) batches per training round (data budget)
-
-TRAINING_RUN_SIZE = 0   # CEILING on simulations per training batch; 0 = follow DeviceConfig.batch_size.
-                        #
-                        # DEFAULTS TO OFF, and should normally stay off. Batch width is nearly free in
-                        # SIMULATION wall-clock -- the SDE solver is a kernel-launch-bound sequential
-                        # time loop, so a batch costs about the same whatever its width (measured on a
-                        # 5070 Ti at n_fine=100k: 7.37 s at 2048 against 7.74 s at 1024, i.e. the
-                        # SMALLER batch is slightly slower). Lowering this therefore does not speed the
-                        # simulation up; it trades training rows for peak VRAM at roughly 1:1 (the
-                        # flow's fit, which grows with the rows, is the one stage it shortens), and
-                        # TRAINING_NUM_RUNS has to rise to compensate, which DOES cost wall-clock
-                        # proportionally.
-                        #
-                        # It is an ESCAPE HATCH, not the memory fix. The memory fix is per-geometry: a
-                        # training batch's cost is width x n_fine, and n_fine swings from a median ~40k to
-                        # a p99 ~283k, so at a fixed width the tail is ~7x the median. pipeline's
-                        # _max_sim_batch already sizes each batch against its OWN geometry, and its
-                        # learned budget plus _gen_obs_retry handle the tail by SPLITTING -- which costs
-                        # k x wall-clock on the few percent of batches that need it rather than on all of
-                        # them. Reach for this only if the retry notices show splitting on a large
-                        # fraction of batches, i.e. the card is tighter than the split machinery can
-                        # absorb.
-                        #
-                        # A CEILING, NOT A REPLACEMENT (unlike PRIOR_SWEEP_BATCH, which replaces).
-                        # Three pipeline tests shrink a run by writing
-                        # cfg.hw.batch_size directly; a replacing knob would override them and quietly
-                        # drive the CPU test suite at this width -- landing as "the tests got slow", not
-                        # as an error. The asymmetry is principled: the prior sweep is iteration-bounded,
-                        # so a LARGER batch there is free accuracy and worth allowing; training is never
-                        # helped by a batch wider than the hardware default, since that is the thing that
-                        # OOMs.
-
-# === NEURAL POSTERIOR ===
-TRAINING_NUM_ROUNDS = 1                  # 1 = amortized NPE; >1 = sequential NPE near the observation
 
 # === PROGRESS BARS ===
 # The per-time-segment bar (core/Simulator/simulator.py) wraps segs in {1,2,3} -- a three-step bar that
@@ -412,8 +375,8 @@ PRIOR_SWEEP_ITERATIONS = 50     # sweep ROUNDS inside gen_prior's global stabili
 PRIOR_SWEEP_BATCH = 0           # candidates per prior sweep; 0 = follow HardwareConfig.batch_size
 
 # --- the LOCAL sweep (the flood-fill), promoted out of hiding 2026-08-27 ------------------------
-# Both were invisible: n_max was a LITERAL inside pipeline.gen_prior that silently overrode
-# construct_prior's own default, and `step` was never threaded through gen_prior at all, so
+# Both were invisible: n_max was a LITERAL inside the prior's builder that silently overrode
+# construct_prior's own default, and `step` was never threaded through that builder at all, so
 # construct_prior's default always won no matter what a caller asked for. The same defect class
 # PRIOR_SWEEP_ITERATIONS was promoted out of.
 PRIOR_SWEEP_MAX_SETS = 175_000  # accepted parameter sets that STOP the local flood-fill. This is the
@@ -423,11 +386,6 @@ PRIOR_SWEEP_MAX_SETS = 175_000  # accepted parameter sets that STOP the local fl
 PRIOR_SWEEP_STEP = 0.01         # random-walk stride, in PHYSICAL parameter units, for the flood-fill's
                                 # perturbation. Too small and the walk never leaves its seed points;
                                 # too large and it steps across the manifold instead of tracing it.
-# The local sweep runs on the same device as the global one. It used to be pinned to the CPU by a
-# hardcode in every subclass (they were @staticmethod, so they could not see self.device) -- measured
-# 6.32 s per iteration on the CPU against 0.357 s on CUDA, 17.7x, and the local sweep is the dominant
-# cost of a prior build. Falls back to the CPU automatically when CUDA is not available.
-PRIOR_SWEEP_ON_ACCELERATOR = True
 
 # --- the CLUSTERING stage, which is not the sweep -------------------------------------------
 # HDBSCAN runs over the accepted point cloud in LATENT space and its label count becomes the

@@ -878,8 +878,8 @@ def fit_identity(cfg, prior, experiment, *, sets=(("generic", None),), learned: 
                  wall_s=None, pass_rows=None, validation_rows=None, batch_frames=None, call_frames=None,
                  max_passes=None, region=None) -> dict:
     """A set training's identity (``set_fit_state.IDENTITY_PARTS``) but its network's shape and its kernels, as its kept
-    fit records it: the design; the prior, by its id, its fingerprint and the model it was made for, which may be another
-    model over this box (``set_records.load_training_prior``), with the box's parameters, ends and log box; the
+    fit records it: the design; the prior, by its id, its fingerprint and the model it was made for, the configuration's
+    own (``set_records.load_training_prior``), with the box's parameters, ends and log box; the
     experiment's frame interval, channels and family, and each kind of component with its settings in the order the
     design draws read them (``experiments.SETTINGS``, held by value, a constant having no source of its own to digest);
     the statistic sets, each with its version and its numbers; the simulator, by

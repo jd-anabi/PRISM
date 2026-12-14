@@ -75,7 +75,7 @@ def _records():
     at = lambda *when: datetime(*when, tzinfo=timezone.utc)
     return [RecordRow("prior", "p1", "retrain_prior", "prior", at(2025, 3, 1, 15, 29)),
             RecordRow("diagnostic", "d1", "retrain_band", "check", at(2025, 3, 1, 15, 30)),
-            RecordRow("simulation", "s1", "Simulation set for retrain_prior", "simulation set", at(2025, 3, 2, 18, 46)),
+            RecordRow("fit", "f1", "Kept training of retrain_prior", "kept training", at(2025, 3, 2, 18, 46)),
             RecordRow("posterior", "q1", "an_old_posterior", "posterior", at(2024, 1, 5, 9, 0)),
             RecordRow("inference", "i1", "infer_7", "inference result", at(2025, 3, 3, 11, 2)),
             RecordRow("calibration", "c1", "Unnamed calibration, 3 Mar 2025, 14:02", "calibration", None),
@@ -275,7 +275,7 @@ def test_home_mid_project_states_the_one_next_step_and_where_each_step_stands(mo
     assert _titles(home.records_table) == ["Name", "Kind", "Made"]
     assert _cells(home.records_table) == [
         ["infer_7", "Inference result", "3 Mar 2025, 11:02"],
-        ["Simulation set for retrain_prior", "Simulation set", "2 Mar 2025, 18:46"],
+        ["Kept training of retrain_prior", "Kept training", "2 Mar 2025, 18:46"],
         ["retrain_band", "Check", "1 Mar 2025, 15:30"],
         ["retrain_prior", "Prior", "1 Mar 2025, 15:29"],
         ["cell_7", "Observation", "20 Feb 2025, 08:05"]]
@@ -330,7 +330,7 @@ def test_a_row_of_home_opens_its_place_on_a_click_enter_or_space():
     for table, row, place in ((home.steps_table, 2, ("inference", "training")),
                               (home.parts_table, 1, ("records", None)),
                               (home.parts_table, 4, ("help", None)),
-                              (home.records_table, 1, ("records", "simulation"))):
+                              (home.records_table, 1, ("records", "fit"))):
         view = table.view
         assert view.viewport().cursor().shape() == Qt.PointingHandCursor
         QTest.mouseClick(view.viewport(), Qt.LeftButton, Qt.NoModifier,
@@ -7502,7 +7502,7 @@ def _a_store_of_its_own(tmp_path, monkeypatch) -> None:
 
 
 def test_a_first_opening_during_a_run_reads_nothing_and_reads_at_its_end(tmp_path, monkeypatch):
-    """Parameter inference and Settings, first opened while a run is live, read no simulation set, no kept training, no
+    """Parameter inference and Settings, first opened while a run is live, read no kept training, no
     run history, and of the card nothing but what is listed, and start no program. The Narrowing round and the Training
     page, built with the screen and shown during the run, say beside "Before you start" that they have read nothing yet,
     and Settings says so of the last run. When the run ends Settings, in sight, reads the last run once, and the steps,

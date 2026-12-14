@@ -2067,7 +2067,6 @@ def test_the_artifacts_listing_shows_the_browsers_own_columns():
     The seven kinds are restated in the tool as a literal for the same reason (reading KIND_DIRS at
     parser-build time would import torch), so their order is pinned too."""
     from core.artifacts.store import KIND_DIRS
-    from core.gui.screens import artifact_screen as ascreen
     from core.gui.widgets.artifact_table import columns_for
     from core.tool import browse
 

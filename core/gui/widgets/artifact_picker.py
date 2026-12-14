@@ -246,7 +246,7 @@ class StorePicker(QWidget):
             rows = []
         for s in rows:
             # FINISHED, not ``complete``. ``complete`` means "has a valid manifest"; for a kind
-            # written as its run goes (the training cache) a record carries one from its first
+            # written as its run goes (a kept training) a record carries one from its first
             # moment, so ``complete`` would offer a run still going, or one a cancel left half
             # written, as a result. For every other kind the two are the same fact,
             # because _commit writes the manifest last.

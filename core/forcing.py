@@ -55,7 +55,8 @@ def require_simulator_index(rescale_idx: dict) -> None:
             f"This rescale index names 'T' and no 'f_scale' ({dict(rescale_idx)}): temperature stands in "
             f"the force scale's column, and the force scale must be derived as "
             f"f_scale = N * beta * k_B * T / x_scale before a drive is built. Pass the simulator's rescale "
-            f"block and index (core.SBI.derived.for_simulation), not the inferred ones.")
+            f"block and index (core.SBI.derived.to_sim_rescale and the configuration's sim_rescale_idx), "
+            f"not the inferred ones.")
 
 
 def build_nondim_force_tensor(

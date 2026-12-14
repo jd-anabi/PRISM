@@ -1299,8 +1299,7 @@ def test_every_prior_class_fills_through_the_shared_walk_with_its_box(monkeypatc
 
 def test_the_prior_sweep_constants_are_named_in_config():
     """The literals that used to be buried now have names, and the GUI binds to these."""
-    for name in ("PRIOR_SWEEP_MAX_SETS", "PRIOR_SWEEP_STEP", "PRIOR_SWEEP_ON_ACCELERATOR",
-                 "PRIOR_CLUSTER_MIN_SIZE", "PRIOR_CLUSTER_MIN_SAMPLES"):
+    for name in ("PRIOR_SWEEP_MAX_SETS", "PRIOR_SWEEP_STEP", "PRIOR_CLUSTER_MIN_SIZE", "PRIOR_CLUSTER_MIN_SAMPLES"):
         assert hasattr(config, name), f"config.{name} is missing; the GUI field has nothing to bind to"
     assert config.PRIOR_SWEEP_MAX_SETS == 175_000, "the historical max-sets value must be preserved"
     assert config.PRIOR_CLUSTER_MIN_SIZE == 50 and config.PRIOR_CLUSTER_MIN_SAMPLES == 10, (

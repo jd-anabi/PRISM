@@ -48,9 +48,8 @@ class Refusal(ValueError):
 # The refusal's counterpart: what is judged rather than refused. It lives HERE, beside Refusal, so that a
 # module that raises it need not pay for the SBI stack to do so.
 class PreflightWarning(UserWarning):
-    """A judgement reported before or instead of refusing: out-of-distribution truth, a truth outside a
-    non-amortized posterior's region, T_obs outside the training range, an HPD tighter than recommended,
-    cell values the bounds ignore."""
+    """A judgement reported instead of refusing: a record's figure that could not be saved, and a record saved
+    under its id because another took its name (both the store's)."""
 
 
 # The GUI routes warnings.showwarning to the log pane at WARNING severity (core/gui/streams.py,
@@ -205,24 +204,6 @@ def _blank(key: str) -> NoReturn:
     raise Refusal(f"{_what(key)} is blank{default_clause(key)}.", field=key)
 
 
-def require_given(key: str, value):
-    """None (a blank box) is refused; anything else is returned as given, uncoerced and unjudged."""
-    if value is None:
-        _blank(key)
-    return value
-
-
-def require_finite(key: str, value) -> float:
-    """A blank, NaN or an infinity is refused; the value is returned as a float. The one rule for a
-    field that may be zero or negative (the drive phase)."""
-    if value is None:
-        _blank(key)
-    v = float(value)
-    if not math.isfinite(v):
-        raise Refusal(f"{_what(key)} must be a finite number; got {value!r}{default_clause(key)}.", field=key)
-    return v
-
-
 def require_positive(key: str, value) -> float:
     """A blank, a non-finite value or one at or below 0 is refused; the value is returned as a float.
     Formatted with :g, so 5000.0 reads as 5000 and NaN as nan."""
@@ -262,18 +243,6 @@ def require_between(key: str, value, lo, hi, *, open_lo: bool = False, open_hi: 
     if not inside:
         ends = " (exclusive)" if (open_lo or open_hi) else ""
         raise Refusal(f"{_what(key)} must be between {lo:g} and {hi:g}{ends}; got {v:g}"
-                      f"{default_clause(key)}.", field=key)
-    return v
-
-
-def require_choice(key: str, value, choices: tuple) -> str:
-    """A blank or a value outside ``choices`` is refused, the choices listed in the caller's order;
-    the value is returned as a str."""
-    if value is None:
-        _blank(key)
-    v = str(value)
-    if v not in choices:
-        raise Refusal(f"{_what(key)} must be one of {', '.join(choices)}; got {value!r}"
                       f"{default_clause(key)}.", field=key)
     return v
 

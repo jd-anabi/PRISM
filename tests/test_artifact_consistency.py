@@ -8,8 +8,8 @@ WHAT THESE LOCK DOWN
     NOTHING on its load path, `build_posterior` checked only the log-mask, the old width-computing
     mode guard checked only the observation mode and the conditioning WIDTH, and the old sidecar
     loader rebuilt the box from whatever config happened to be loaded rather than from the posterior.
-    (The load-side checks now live in ``core.artifacts.store.ArtifactStore.load_prior/load_posterior``,
-    pinned in ``tests/test_artifact_store.py``.)
+    (The load-side checks now live in the store's prior loader, ``core.artifacts.store.ArtifactStore.load_prior``,
+    and in the set path's record loaders, ``core.SBI.set_records``, pinned in ``tests/test_artifact_store.py``.)
 
     The cost of that was paid once already: a chi posterior trained on one cell's bounds could be
     loaded, validated and inferred against another's, with every reported parameter silently decoded
@@ -312,7 +312,7 @@ def test_the_atomic_writer_refuses_fewer_than_one_try_before_it_touches_a_file(t
     assert torch.load(kept, weights_only=False) == {"passes": 1}
 
 
-# ── the chi band/drive preflight (2026-08-19 regression) ─────────────────────────────────────────
+# ── the config build's refusals ──────────────────────────────────────────────────────────────────
 
 
 def test_config_build_refusals_name_their_field():

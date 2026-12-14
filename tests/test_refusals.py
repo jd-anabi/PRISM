@@ -22,8 +22,7 @@ from pathlib import Path
 import pytest
 
 from core.refusals import (FIELDS, NOTE_MAX_CHARS, Field, Refusal, describe, refuse, require_at_least,
-                           require_between, require_choice, require_file, require_finite, require_given,
-                           require_note, require_positive)
+                           require_between, require_file, require_note, require_positive)
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -195,12 +194,9 @@ def test_a_blank_is_refused_by_every_rule_with_the_default_in_the_sentence():
     at anything else, and the sentence names the default so the operator knows what to type. A field
     with no default gets the short form. The two "0 = automatic" boxes accept a typed 0 only."""
     rules = [
-        lambda: require_given("seed", None),
         lambda: require_positive("seed", None),
-        lambda: require_finite("seed", None),
         lambda: require_at_least("seed", None, 1),
         lambda: require_between("seed", None, 0.0, 1.0),
-        lambda: require_choice("seed", None, ("a", "b")),
     ]
     for rule in rules:
         with pytest.raises(Refusal) as e:
@@ -209,23 +205,10 @@ def test_a_blank_is_refused_by_every_rule_with_the_default_in_the_sentence():
     with pytest.raises(Refusal) as e:
         require_at_least("max_passes", None, 1)
     assert _shape(e.value, "max_passes") == "The most training passes is blank (default 1000)."
-    with pytest.raises(Refusal) as e:
-        require_finite("drive_phase", None)
-    assert _shape(e.value, "drive_phase") == "The drive phase is blank."
     assert require_at_least("sweep_batch", 0, 0) == 0
     with pytest.raises(Refusal) as e:
         require_at_least("sweep_batch", None, 0)
     assert _shape(e.value, "sweep_batch") == "The candidates per sweep round (0 = automatic) is blank (default 0)."
-
-
-def test_require_given_returns_what_it_was_given():
-    """The weakest rule: present or blank. It coerces nothing and judges nothing else -- an empty
-    name is GIVEN (the store's name rule is the store's), a policy string is given -- so a caller
-    that only needs "the box was filled in" binds exactly what came in."""
-    assert require_given("x_scale", 4.5) == 4.5
-    assert require_given("name", "") == ""
-    assert require_given("device", "auto") == "auto"
-    assert require_given("sweep_batch", 0) == 0
 
 
 def test_require_positive_refuses_zero_negative_and_non_finite_and_returns_a_float():
@@ -325,31 +308,6 @@ def test_require_between_honours_open_and_closed_ends_and_treats_nan_as_outside(
         require_between("n_directions", 25, 1, 24)
     assert _shape(e.value, "n_directions") == (
         "The number of directions to truncate must be between 1 and 24; got 25 (default 5).")
-
-
-def test_require_finite_refuses_nan_and_inf_and_returns_a_float():
-    """The drive phase is the one field that may be zero or negative but must be a number: the rule
-    admits every finite value, sign included, and refuses NaN and both infinities with the given
-    value in repr so "nan" and "inf" are visible words in the sentence."""
-    assert require_finite("drive_phase", -3.25) == -3.25
-    assert require_finite("drive_phase", 0) == 0.0
-    assert isinstance(require_finite("drive_phase", 0), float)
-    for bad in (float("nan"), float("inf"), -math.inf):
-        with pytest.raises(Refusal) as e:
-            require_finite("drive_phase", bad)
-        assert _shape(e.value, "drive_phase") == f"The drive phase must be a finite number; got {bad!r}."
-    with pytest.raises(Refusal) as e:
-        require_finite("walk_step", math.nan)
-    assert _shape(e.value, "walk_step") == "The random-walk step must be a finite number; got nan (default 0.01)."
-
-
-def test_require_choice_refuses_an_unknown_option_and_lists_the_choices():
-    """The device is one of auto/cpu/cuda. The sentence lists the choices in the order the caller gives them
-    and shows the given value in repr, so a stray space or case is visible."""
-    assert require_choice("device", "auto", ("auto", "cpu", "cuda")) == "auto"
-    with pytest.raises(Refusal) as e:
-        require_choice("device", "gpu", ("auto", "cpu", "cuda"))
-    assert _shape(e.value, "device") == "The compute device must be one of auto, cpu, cuda; got 'gpu' (default auto)."
 
 
 def test_require_file_refuses_a_blank_and_a_missing_path_naming_the_input_kind(tmp_path):
@@ -815,19 +773,17 @@ def test_the_public_entry_decorator_passes_a_sentinel_through():
 # carries it as field="…". Both shapes are scanned. `describe` is in the list although another
 # describe(cfg, ...) would take a config first, never a string literal, so a name match cannot mistake it
 # for the registry's describe(key).
-_RULE_CALLS = ("describe", "refuse", "require_given", "require_finite", "require_positive",
-               "require_at_least", "require_between", "require_choice", "require_file",
+_RULE_CALLS = ("describe", "refuse", "require_positive", "require_at_least", "require_between", "require_file",
                # require_note("note", ...) has call sites in both measurement panels and the tool,
                # which the scan once missed
                "require_note",
-               # two more routes to a key, each taking the key first: a rule over a list of values, and
-               # the registry's own sentence opener
-               "_positive_list", "_what")
+               # one more route to a key, taking the key first: the registry's own sentence opener
+               "_what")
 
 
 def _field_key_literals(tree) -> list:
     """Every string literal used as a refusal field key in a parsed module: the ``field="…"`` keyword
-    of ANY call, the ``key="…"`` keyword a keyed rule takes (``require_seed(seed, key="seed")``),
+    of ANY call, the ``key="…"`` keyword a keyed rule would take (no rule takes one now; the scan keeps the arm),
     and the first positional argument of a call to one of ``_RULE_CALLS`` (by the callee's bare name,
     whether ``require_file(...)`` or ``refusals.require_file(...)``). ``(lineno, key)`` pairs. A
     ``field=None`` or a key passed as a variable is not a literal and is not returned."""
@@ -1223,12 +1179,10 @@ def test_every_field_key_has_a_flag_and_every_key_literal_under_core_is_register
         'refuse(key, "w")\n'                                       # 7: a variable is not a literal
         'describe(cfg, cell="c")\n'                                # 8: a describe whose first argument is no key
         'other(field="not_a_refusal_kw")\n'                        # 9: field= on ANY call counts
-        'require_seed(seed, key="nor_this_seed")\n'                # 10: a keyed rule's key=
-        '_positive_list("nor_this_list", values)\n'                # 11: the probe checks' list rule
-        'sorted(rows, key=len)\n')                                 # 12: a key= that is no literal
+        'require_seed(seed, key="nor_this_seed")\n'                # 10: a keyed rule's key= (a fixture: none now)
+        'sorted(rows, key=len)\n')                                 # 11: a key= that is no literal
     assert [k for _, k in sorted(_field_key_literals(snippet))] == [
-        "t_obs", "no_such_box", "walk_step", "nor_this", "hpd_level", "not_a_refusal_kw", "nor_this_seed",
-        "nor_this_list"]
+        "t_obs", "no_such_box", "walk_step", "nor_this", "hpd_level", "not_a_refusal_kw", "nor_this_seed"]
 
     # (f) the tree: every key literal under CODE_ROOTS and CODE_FILES is a registered key
     from tests._fixtures import CODE_FILES, CODE_ROOTS
