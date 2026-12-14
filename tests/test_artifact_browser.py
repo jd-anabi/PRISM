@@ -258,6 +258,36 @@ def test_a_sort_clicked_on_a_kind_with_no_artifacts_is_still_saved(tmp_path):
     assert screen.table.sort_state() == (2, 1), "the sort was lost switching back to an empty kind"
 
 
+def test_records_shows_it_with_the_sentence_and_no_traceback(tmp_path):
+    """A record of an earlier PRISM -- the twin's prior, a posterior and an observation of the design before sets of
+    recordings, and a set posterior trained from that prior, as the first trainings on sets of recordings left them -- is listed,
+    and its detail pane says first, in the one sentence every refusal of it gives, that an earlier PRISM made it, then
+    shows its manifest as any record's: no traceback, no trouble on the status line. A record of this PRISM gets no
+    such sentence."""
+    from core.artifacts import render_manifest
+    from core.gui import reported
+    from tests._fixtures import typed_cfg, write_earlier_records
+    store = ArtifactStore(tmp_path)
+    cfg = typed_cfg()
+    ids = write_earlier_records(store, cfg)
+    own = _prior_artifact(store, cfg, name="own_prior").id
+    screen = artifact_screen(store)
+    errors = len(reported.ERRORS)
+    for key, kind, name in (("prior", "prior", "twins_prior"), ("posterior", "posterior", "todays_post"),
+                            ("set_posterior", "posterior", "dev_seed1"), ("observation", "observation", "todays_obs")):
+        _show_kind(screen, kind)
+        _select_ref(screen.table, ids[key])
+        text = screen.detail.toPlainText()
+        said = f"The {kind} '{name}' was made by an earlier PRISM, which this one cannot read."
+        assert text.startswith(said + "\n\n"), (key, text[:300])
+        assert render_manifest(store.get(kind, ids[key])) in text, key
+        assert not screen.status.text().startswith("⚠"), (key, screen.status.text())
+    _show_kind(screen, "prior")
+    _select_ref(screen.table, own)
+    assert "earlier PRISM" not in screen.detail.toPlainText()
+    assert len(reported.ERRORS) == errors, reported.ERRORS[errors:]
+
+
 def test_the_detail_pane_shows_the_manifest_and_the_run_records(tmp_path):
     """The manifest as render_manifest renders it, then the run's records verbatim with their
     HH:MM:SS level stamps -- one string, which is also exactly what Save writes."""

@@ -861,6 +861,52 @@ def write_set_observation(store, cfg, *, name: str = "", experiment: str = "deve
     return writer.id
 
 
+#: A conditioning block as the design before sets of recordings wrote one, for a posterior or an observation of a
+#: frequency response: the summary's part, then the probe slots, and the record clock.
+EARLIER_CONDITIONING = {"input_dim": 76, "forcing_dim": 60, "width": 136, "chi_layout": "padded-probe-set/2",
+                        "chi_k_pad": 12, "chi_elem_w": 5, "chi_n_freqs": 8, "chi_f0": 0.15,
+                        "chi_freq_bounds": [0.03, 0.3], "chi_max_cycles": 40.0, "summary_flags": ["valid"],
+                        "feature_set_version": 2, "record_clock": "frame-exact/2"}
+#: Bytes no reader can unpickle, in place of a payload of the design before sets of recordings, whose classes this PRISM
+#: no longer has: a loader that read such a payload would fail on it, so a refusal said in its one sentence shows the
+#: payload was never read.
+UNREADABLE_PAYLOAD = b"a payload of the design before sets of recordings"
+
+
+def write_earlier_records(store, cfg) -> dict:
+    """Records of an earlier PRISM in ``store``, each written as its manifest reads (the development store's
+    forms among them), by their kinds' marks and never by a model's name: ``prior``, the twin's prior, screened by the
+    design before sets of recordings (no ``"screen": "kernel"``); ``posterior``, a posterior of that design (a mode
+    of frequency response), with a payload no reader can unpickle; ``observation``, an observation of that design
+    (the same mode), with such a payload too; and ``set_posterior``, a posterior on sets of recordings of ``cfg``'s
+    model trained from that prior, as the development store's are. Returns their ids by those keys."""
+    prior = _prior_artifact(store, _nad_cfg(), name="twins_prior").id
+    keys = list(cfg.params_dict) + list(cfg.rescale_params)
+    with store.create("posterior", cfg, name="todays_post") as w:
+        w.payload("posterior.pt").write_bytes(UNREADABLE_PAYLOAD)
+        w.parents = {"prior": prior}
+        w.body = {"mode": "chi", "conditioning": dict(EARLIER_CONDITIONING),
+                  "transform": {"param_keys": keys, "log_params": [],
+                                "nd_lows": [float(b[0]) for _, b in cfg.params_dict.values()],
+                                "nd_highs": [float(b[1]) for _, b in cfg.params_dict.values()],
+                                "rescale_lows": [float(b[0]) for _, b in cfg.rescale_params.values()],
+                                "rescale_highs": [float(b[1]) for _, b in cfg.rescale_params.values()],
+                                "V": None, "V_orientation": "columns", "fisher_eigenvalues": None, "V_digest": None},
+                  "amortized": True, "truncation": None, "training": {}}
+    posterior = w.id
+    with store.create("observation", cfg, name="todays_obs") as w:
+        w.payload("observation.pt").write_bytes(UNREADABLE_PAYLOAD)
+        w.fingerprints["x_obs"] = "0123456789abcdef"
+        w.body = {"mode": "chi", "conditioning": dict(EARLIER_CONDITIONING), "x_obs_digest": "0123456789abcdef",
+                  "T_obs_cell": 4.5, "n_obs": 4096, "forcing_vals": {},
+                  "chi_obs_freqs": [0.004 * 1.5 ** k for k in range(8)],
+                  "source": {"kind": "experimental", "recordings": [], "T_obs_s": 4.5, "F0_si": None,
+                             "forcing_params_si": None}}
+    observation = w.id
+    set_posterior = set_posterior_record(store, cfg, prior=prior, name="dev_seed1", prior_model="NADROWSKI").id
+    return {"prior": prior, "posterior": posterior, "observation": observation, "set_posterior": set_posterior}
+
+
 def set_region_dict(*, level: float = 0.999, n_directions: int = 5, digest: str = "0123456789abcdef",
                     parent: str = "") -> dict:
     """A narrowing round's region on sets of recordings as a kept round's record holds it: its level, its directions,

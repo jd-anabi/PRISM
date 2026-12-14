@@ -37,7 +37,7 @@ from PySide6.QtWidgets import QCheckBox, QPushButton, QWidget
 
 from core import config
 from core.artifacts import default_store
-from core.artifacts.earlier import refused_as_earlier, todays_design
+from core.artifacts.earlier import is_earlier, refused_as_earlier
 from core.artifacts.provenance import file_ref
 from core.Helpers import file_manager
 from core.refusals import Refusal, default_clause, require_at_least, require_positive
@@ -753,7 +753,7 @@ class PriorPanel(StepPage):
         except Exception as error:           # noqa: BLE001 -- a record that cannot be read is said, not raised
             self._read["prior_error"] = f"The prior cannot be read: {type(error).__name__}: {error}"
             return
-        if self._on_its_kernel() and todays_design(manifest):
+        if self._on_its_kernel() and is_earlier(manifest):
             self._read["prior_error"] = str(refused_as_earlier("prior", manifest.name or manifest.id))
             return
         recorded = (manifest.inputs or {}).get("bounds")

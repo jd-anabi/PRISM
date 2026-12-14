@@ -220,13 +220,17 @@ def _list(args, store) -> int:
 
 
 def _show(args, store) -> int:
-    """``show <kind> <ref>``: the manifest as the browser's detail pane renders it (the shared
-    ``render_manifest``), then the run's records, then the same honest gaps the browser's detail
+    """``show <kind> <ref>``: a record an earlier PRISM made said so first, in the one sentence every refusal of
+    it gives (``ArtifactStore.made_earlier``), as the browser's detail pane says it; then the manifest as that pane
+    renders it (the shared ``render_manifest``), then the run's records, then the same honest gaps the browser's detail
     pane states. A ref that names no complete artifact is the store's own refusal (exit 1); its
     message already quotes the ref, which is why core/tool/fields.py maps the ``artifact`` key to
     None -- the tool names the artifact positionally, so there is no option string to print."""
     from core.artifacts import render_manifest
+    from core.artifacts.earlier import refused_as_earlier
     m = store.get(args.kind, args.ref)
+    if store.made_earlier(m):
+        print(f"{refused_as_earlier(args.kind, m.name or m.id)}\n")
     print(render_manifest(m))
     sub = store.path(args.kind, args.ref)
     if args.kind != "simulation" and sub.name != m.dir_name:

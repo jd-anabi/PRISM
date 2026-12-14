@@ -51,8 +51,8 @@ member's reading says so. The flow is drawn
 from given the representation, its draws put back from the z-scored coordinates the training drew in and through the
 box's bijection, built with the posterior's own log box, into the physical parameters.
 
-THE RECORDS. The observation (kind ``observation``, under the name given for it, else unnamed), its body's ``mode`` ``"sets"``, so that today's
-observation loader refuses it by its mode; its ``conditioning`` the experiment's name, its frame interval, its channel
+THE RECORDS. The observation (kind ``observation``, under the name given for it, else unnamed), its body's ``mode`` ``"sets"``, the mark of an
+observation of this PRISM (core/artifacts/earlier.py); its ``conditioning`` the experiment's name, its frame interval, its channel
 and the representation's width; ``x_obs_digest`` (``recordings_digest``) over the recordings in their order;
 ``n_obs`` the number of recordings; and ``source`` each recording's file (resolved) and its hash, its condition (None
 for a spontaneous recording; else its name, and its components with their settings), its channel, its frame interval,
@@ -122,7 +122,7 @@ import numpy as np
 import torch
 
 from core import config, drives, experiments, registry, rng
-from core.artifacts import provenance
+from core.artifacts import earlier, provenance
 from core.artifacts.store import Loaded, StoreError, check_if_name_taken, resolve_store
 from core.Helpers import file_manager, units
 from core.refusals import Refusal, require_at_least
@@ -1118,7 +1118,8 @@ def condition_of(record) -> "experiments.Condition | None":
 
 def load_set_observation(store, cfg, ref: str) -> LoadedSetObservation:
     """The observation of sets ``ref`` (a name or an id) of ``store``, read back for the configuration ``cfg`` (the
-    module's account): refused under the observation for one that is not there, of another mode or another model, whose
+    module's account): refused under the observation for one that is not there, in its one sentence for one an earlier
+    PRISM made (``ArtifactStore.made_earlier``: one of another mode among them), and for one of another model, whose
     record lacks a part it reads or holds one of another shape, whose file of recordings cannot be read (garbage, cut
     short, or of another shape) or does not hold the recordings its record describes, or whose recordings do not give
     its digest again."""
@@ -1133,9 +1134,8 @@ def load_set_observation(store, cfg, ref: str) -> LoadedSetObservation:
         raise Refusal(f"Observation '{label}' {said}", field="observation")
 
     body = m.body
-    if body.get("mode") != "sets":
-        refuse(f"is a {str(body.get('mode')).upper()}-mode observation, not one of sets of recordings: it is read by "
-               f"today's observation loader.")
+    if store.made_earlier(m):
+        raise earlier.refused_as_earlier("observation", label, field="observation")
     if m.config.get("model") != cfg.model:
         refuse(f"was recorded for the model {m.config.get('model')}, and this configuration is of {cfg.model}.")
     try:

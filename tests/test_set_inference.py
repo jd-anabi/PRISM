@@ -37,10 +37,9 @@ recordings of 1 to 2 s, its networks fresh:
       the inference's leaves the observation;
     * the observation is written under the name given for it, unnamed when none is, and a name of it that is taken or
       no name is refused under the observation's name before any recording is read;
-    * today's observation loader refuses an observation of sets by its mode; an observation of sets reads back with
-      its recordings, each with its condition, its frame interval, its frames, its length and its file, and one whose
-      file of recordings no longer gives its digest, of another model or of another mode is refused under the
-      observation; so is one whose file of recordings is garbage, cut short or of another shape, or whose record
+    * an observation of sets reads back with its recordings, each with its condition, its frame interval, its frames,
+      its length and its file, and one whose file of recordings no longer gives its digest or of another model is
+      refused under the observation, one of another mode in the one sentence of a record an earlier PRISM made; so is one whose file of recordings is garbage, cut short or of another shape, or whose record
       lacks a part or holds one of another shape, and nothing else escapes the loader.
 On the card: a posterior a tiny training wrote is read back on the card and draws samples from two recordings, every one
 inside the box.
@@ -307,16 +306,6 @@ def test_the_observation_record_holds_each_recordings_file_hash_condition_interv
     assert inference.id in capsys.readouterr().out
 
 
-def test_todays_observation_loader_refuses_an_observation_of_sets(cfg, held, store, tmp_path):
-    path = _recording(tmp_path, "a", 1500)
-    inference = set_inference.infer_sets(cfg, held.posterior, held.experiment,
-                                         [GivenRecording(str(path), None, _INTERVAL)], n_samples=4, store=store)
-    with pytest.raises(Refusal) as refused:
-        store.load_observation(cfg, inference.manifest.parents["observation"])
-    assert refused.value.field == "observation"
-    assert "SETS-mode" in str(refused.value), str(refused.value)
-
-
 def test_a_set_observation_loads_and_its_digest_is_checked(cfg, held, store, tmp_path):
     """An observation of sets reads back with its experiment's name and frame interval, its channel, and each recording
     in its order with its frames, its condition rebuilt from its record, its frame interval, its length and its file.
@@ -361,7 +350,8 @@ def test_a_set_observation_loads_and_its_digest_is_checked(cfg, held, store, tmp
         w.body = {**kept.body, "mode": "spont"}
     with pytest.raises(Refusal) as refused:
         set_inference.load_set_observation(store, cfg, w.id)
-    assert refused.value.field == "observation" and "SPONT-mode" in str(refused.value), str(refused.value)
+    assert (str(refused.value), refused.value.field) == (
+        f"The observation '{w.id}' was made by an earlier PRISM, which this one cannot read.", "observation")
 
     # a frame changed in the file of recordings, the file written whole again
     file = store.path("observation", ref) / set_inference.RECORDINGS_FILE

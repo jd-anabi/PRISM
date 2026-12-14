@@ -29,7 +29,8 @@ region at its round's design.
 
 THE REFUSALS, each under the posterior but one, before anything is written or said. Fewer than ``MIN_MEMBERS`` members
 or more than ``MAX_MEMBERS``, before any record is read. Then each member's record, before any of its files is read:
-one that is not there, one named twice (by its name and its id, say, both named), and an average; and then, from the
+one that is not there, one named twice (by its name and its id, say, both named), one an earlier PRISM made (told by
+its marks and its parents', ``ArtifactStore.made_earlier``), in that one sentence, and an average; and then, from the
 records, a narrowed member beside amortized ones or an amortized one beside narrowed ones, a member narrowed in another
 region than the first, or around another observation record than the first, even one of the same recordings
 (``refuse_another_observation``, which a round continued or resumed makes before any training, since the average's
@@ -132,6 +133,7 @@ import torch
 from torch import nn
 
 from core import experiments, rng
+from core.artifacts import earlier
 from core.artifacts.store import Accept, StoreError, check_if_name_taken, resolve_store
 from core.refusals import Refusal
 from core.runs import public_entry
@@ -281,14 +283,12 @@ def _member_record(store, ref: str, before: list):
     except StoreError as error:
         raise StoreError(str(error), field="posterior") from None
     label = _label(m)
-    for earlier, other in before:
+    for named, other in before:
         if other.id == m.id:
-            raise Refusal(f"The posterior '{label}' is named twice among the posteriors to average, as {earlier!r} and "
+            raise Refusal(f"The posterior '{label}' is named twice among the posteriors to average, as {named!r} and "
                           f"as {ref!r}: an average holds each training once.", field="posterior")
-    body = m.body
-    if body.get("mode") != "sets":
-        raise Refusal(f"The posterior '{label}' was trained in {str(body.get('mode')).upper()} mode, not on sets of "
-                      f"recordings: an average is made of set posteriors.", field="posterior")
+    if store.made_earlier(m):
+        raise earlier.refused_as_earlier("posterior", label, field="posterior")
     if averaged_members(m) is not None:
         raise Refusal(f"The posterior '{label}' is itself an average: average its members with the others instead.",
                       field="posterior")

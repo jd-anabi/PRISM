@@ -230,48 +230,6 @@ def test_the_narrowing_rounds_button_is_greyed_with_its_reason():
             f"the round page's CODE references '{banned}' -- the round's science lives in "
             f"set_rounds.round_sets, and a second copy in the GUI is how the two drift apart")
 
-def test_a_tsnpe_posterior_cannot_be_saved_as_amortized(store):
-    """⚠ The narrowed-model rule -- a narrowed posterior is marked as such and never loads or infers
-    as a broad one -- at the seam where it is easiest to lose.
-
-    Every posterior is now WRITTEN at completion, so there is no deferred-save window for a region to
-    fall out of on the way to disk -- but the SESSION must still carry the right LoadedPosterior after
-    a TSNPE round, and after an ordinary train replaces it. Two things, and the second is the one that
-    is easy to miss: the round installs a NON-AMORTIZED posterior, and training an ordinary posterior
-    afterwards installs an AMORTIZED one.
-    """
-    from core.artifacts import Accept
-    from core.SBI import reparam, truncate
-    from core.SBI.training_checkpoint import bijection_probe
-    from core.gui.session import SbiSession
-    from tests._fixtures import _nad_cfg, _posterior_artifact
-
-    cfg = _nad_cfg(chi_mode=True)
-    P = len(cfg.params_dict) + len(cfg.rescale_params)
-    T = reparam.build_inferred_bijection(cfg, log_params=[])
-    region = truncate.TruncationRegion([0, 1], [-1.0, -1.0], [1.0, 1.0], n_latent=P, V=None,
-                                       probe=bijection_probe(T, P), x_obs_digest="d" * 16)
-    trunc_artifact = _posterior_artifact(store, cfg, name="trunc", amortized=False, region=region)
-    loaded = store.load_posterior(cfg, trunc_artifact.id, accept=Accept(truncated=True))
-
-    qt_app()
-    inf = build_inference(session=SbiSession(cfg=cfg, inf_prior=object()))
-    panel = inf.tsnpe_panel
-
-    panel._on_round(loaded)
-    assert inf.session.posterior is loaded, "the round's LoadedPosterior never reached the session"
-    assert inf.session.posterior.manifest.body["amortized"] is False,         "the round's posterior was not installed as NON-AMORTIZED"
-
-    pp = inf.posterior_panel
-
-    # and an ordinary train afterwards must install an AMORTIZED posterior, or the mislabelling runs
-    # the other way
-    amortized_artifact = _posterior_artifact(store, cfg, name="amortized")
-    amortized_loaded = store.load_posterior(cfg, amortized_artifact.id)
-    pp._on_posterior(amortized_loaded)
-    assert inf.session.posterior.manifest.body["amortized"] is True
-
-
 def test_the_new_tab_knobs_are_forwarded_and_not_written_to_config(typed_listed):
     """Prior gained fields. Each must reach the build on the typed model's own kernel as an ARGUMENT, under the build's
     own keyword -- the stages bind those constants at import, so writing them would be a silent no-op and the run would

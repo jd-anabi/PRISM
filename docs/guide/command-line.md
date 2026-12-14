@@ -128,8 +128,7 @@ A posterior that a narrowing round (`sets round`) trained is valid only near the
 region was drawn around, so the tool refuses to load one unless told to, and `sets infer` and
 `sets ppc` refuse to run one on any other observation unless
 told to. These two flags are the only ways past those two refusals: `--accept-truncated` answers the load
-refusal (`core.artifacts.store.ArtifactStore.load_posterior`, and for a set posterior
-`core.SBI.set_records.load_set_posterior`), and `--accept-other-observation` the other. They map one
+refusal (`core.SBI.set_records.load_set_posterior`), and `--accept-other-observation` the other. They map one
 to one onto `core.artifacts.Accept`, and each use is recorded in what the run writes
 ([The artifact store](getting-started.md#the-artifact-store)). A narrowing round drawn from a
 narrowed parent around another observation is refused outright ([sets round](#sets-round)), and so

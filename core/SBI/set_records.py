@@ -1,8 +1,8 @@
 """A set posterior's record: what the set trainer (core/SBI/set_training.py) writes when its training ends, and how it is
 read back; the prior a set training draws from; and the element spread's reading of a batch.
 
-THE RECORD. A record of the store's kind ``posterior`` (``write_set_posterior``), its body's ``mode`` ``"sets"``, so that
-today's posterior loader, which reads a posterior of today's modes alone, refuses it by its mode. Its ``conditioning``
+THE RECORD. A record of the store's kind ``posterior`` (``write_set_posterior``), its body's ``mode`` ``"sets"``, the mark
+of a posterior of this PRISM (core/artifacts/earlier.py). Its ``conditioning``
 holds what the posterior reads and was trained on: the experiment's name, frame interval, channels and family, as the
 experiment's file holds them; the statistic sets, each with its version and the numbers chosen from it; whether the
 learned part is read; the encoder's shape and the flow's; the simulator's version, the record clock and the step divisor
@@ -23,8 +23,9 @@ beside the prior's; and its ``training`` holds, under ``round``, the round's rec
 observation lies along each direction, the share of the prior the region keeps and the share of that inside the
 fine-step guard at the design), and under ``accepted`` the consents the parent was read under.
 
-THE READING (``load_set_posterior``). Refused, under the posterior, before any file but the manifest is read: another
-mode, another model, another set of inferred parameters or another order of them, another box, another simulator
+THE READING (``load_set_posterior``). Refused, under the posterior, before any file but the manifest is read: a
+posterior an earlier PRISM made, told by its marks and its parents' (``ArtifactStore.made_earlier``: one of another mode,
+or one trained from a prior an earlier PRISM made), in that one sentence; another model, another set of inferred parameters or another order of them, another box, another simulator
 version, record clock or step divisor, and a statistic set this version does not know or computes under another version;
 a record that lacks a part the reading reads is refused under the posterior too, naming the part. Then each file is
 checked against the digest the manifest holds and the experiment is read back from its file; a file of states of
@@ -42,11 +43,11 @@ posterior of one training has, and holds them as it holds them.
 
 THE PRIOR A SET TRAINING DRAWS FROM (``load_training_prior``). The prior made for the configuration's own model by
 this PRISM, screened on the model's own kernel, each parameter under its own name (core/SBI/set_prior.py), whose
-record's body marks that screen: it is loaded by today's loader, which refuses one made for another model and one whose
-non-dimensional parameters, their order, their ends or its log mask are not this box's. A prior without the mark was
-made by an earlier PRISM, today's prior stage among them, which screened a box with today's simulator, its model handed
-the box's columns by their place; this PRISM cannot read it, and it is refused so (core/artifacts/earlier.py), whatever
-model it was made for, before anything else is compared. Every refusal is under the prior; a reference that names no
+record's body marks that screen: it is loaded by the store's loader (``ArtifactStore.load_prior``), which refuses one
+made for another model and one whose non-dimensional parameters, their order, their ends or its log mask are not this
+box's. A prior without the mark was made by an earlier PRISM, which screened a box with the simulator of the design
+before sets of recordings, its model handed the box's columns by their place; this PRISM cannot read it, and the loader
+refuses it so (core/artifacts/earlier.py), whatever model it was made for, before anything else is compared. Every refusal is under the prior; a reference that names no
 prior is refused under the prior too.
 
 THE ELEMENT SPREAD. The in-distribution check the hybrid representation fits (``hybrid.fit_spread``), on each
@@ -235,7 +236,8 @@ def write_set_posterior(store, cfg, *, prior, experiment, chosen, learned: bool,
 
 def load_set_posterior(store, cfg, ref: str, *, accept=None) -> LoadedSetPosterior:
     """The set posterior ``ref`` (a name or an id) of ``store``, read back for the configuration ``cfg`` (the module's
-    account): refused under the posterior for another mode, model, set or order of inferred parameters, box, simulator
+    account): refused under the posterior, in its one sentence, for a posterior an earlier PRISM made, and for another
+    model, set or order of inferred parameters, box, simulator
     version, record clock, step divisor or set version, for a file that is not the one written, and for a record that
     lacks a part it reads, naming the part (one that lacks its conditioning or its transform the store itself refuses,
     as an incomplete record). A narrowed posterior is refused, under the posterior, for a region that cannot be read or
@@ -255,9 +257,8 @@ def load_set_posterior(store, cfg, ref: str, *, accept=None) -> LoadedSetPosteri
     def refuse(said: str):
         raise Refusal(f"Posterior '{label}' {said}", field="posterior")
 
-    if body.get("mode") != "sets":
-        refuse(f"was trained in {str(body.get('mode')).upper()} mode, not on sets of recordings: it is read by "
-               f"today's posterior loader, not as a set posterior.")
+    if store.made_earlier(m):
+        raise earlier.refused_as_earlier("posterior", label, field="posterior")
     if m.config.get("model") != cfg.model:
         refuse(f"was trained for the model {m.config.get('model')}, and this configuration is of {cfg.model}.")
     region = None
@@ -364,13 +365,12 @@ def _read_back(m, sub, cfg, refuse) -> LoadedSetPosterior:
 def load_training_prior(store, cfg, ref: str):
     """The prior ``ref`` (a name or an id) of ``store`` that a set training of the configuration ``cfg`` draws from, a
     ``LoadedPrior`` (the module's account): one made for ``cfg``'s model by this PRISM, on the model's own kernel, as
-    today's loader loads it. One an earlier PRISM made is refused under the prior, whatever model it was made for."""
+    the store's loader loads it, which refuses one an earlier PRISM made under the prior, whatever model it was made for.
+    A reference that names no prior is refused under the prior too."""
     try:
-        m = store.get("prior", ref)
+        store.get("prior", ref)
     except StoreError as error:
         raise StoreError(str(error), field="prior") from None
-    if earlier.todays_design(m):
-        raise earlier.refused_as_earlier("prior", m.name or m.id, field="prior")
     return store.load_prior(cfg, ref)
 
 

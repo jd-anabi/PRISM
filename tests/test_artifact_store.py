@@ -1233,8 +1233,11 @@ def _nad_cfg_from(bounds: str):
 
 
 def test_load_prior_refuses_model_param_order_and_box_and_returns_a_wrapper(store):
+    """Priors this PRISM made, marked by their kernel screen (one without the mark is refused before anything is
+    compared: test_a_record_of_todays_design_is_refused_with_one_sentence), on a box of the twin's bounds file, a
+    model named like it among them: the marks decide, never the name."""
     cfg = _nad_cfg()
-    ok = _prior_artifact(store, cfg, name="ok")
+    ok = _prior_artifact(store, cfg, name="ok", screen="kernel")
     lp = store.load_prior(cfg, "ok")
     assert lp.id == ok.id and lp.name == "ok" and lp.fingerprint == store.get("prior", ok.id).fingerprints["gmm"]
     assert lp.prior.distributions[0] is lp.nd_prior and lp.force_prior is not None   # master.txt has a drive
@@ -1250,13 +1253,80 @@ def test_load_prior_refuses_model_param_order_and_box_and_returns_a_wrapper(stor
                          ("order", dict(keys=keys[1:] + keys[:1]), "ORDER"),
                          ("box", dict(highs=[hi[0] * 2] + hi[1:]), "the ND box"),
                          ("mask", dict(mask=flipped), "log-box")):
-        _prior_artifact(store, cfg, name=tag, **kw)
+        _prior_artifact(store, cfg, name=tag, screen="kernel", **kw)
         with pytest.raises(ValueError, match=why):
             store.load_prior(cfg, tag)
-    other = _prior_artifact(store, cfg, name="other", seed=1)
+    other = _prior_artifact(store, cfg, name="other", seed=1, screen="kernel")
     (ok.dir / "prior.pt").write_bytes((other.dir / "prior.pt").read_bytes())
     with pytest.raises(st.StoreError, match="not the one the manifest records"):
         store.load_prior(cfg, "ok")
+
+
+#: Each record ``write_earlier_records`` writes, by its key: its kind and its name.
+_EARLIER = {"prior": ("prior", "twins_prior"), "posterior": ("posterior", "todays_post"),
+            "observation": ("observation", "todays_obs"), "set_posterior": ("posterior", "dev_seed1")}
+
+
+def test_a_record_of_todays_design_is_refused_with_one_sentence(store):
+    """A record of the design before sets of recordings -- the twin's prior, a posterior and an observation of that
+    design, and a posterior on sets of recordings trained from that prior, as the first trainings on sets of recordings left them --
+    is refused by every loader of its kind, under its kind's field, in one sentence, before any payload is read: told
+    by its marks and its parents', never by a model's name. A record of this PRISM is not: a prior screened on its
+    model's kernel, a model named like the twin's among them, a set posterior trained from one, and an inference, a
+    calibration and a diagnostic of the design on sets of recordings."""
+    from core.SBI import set_inference, set_records
+    from tests._fixtures import set_posterior_record, typed_cfg, write_earlier_records
+    cfg = typed_cfg()
+    ids = write_earlier_records(store, cfg)
+    loads = (("prior", lambda: store.load_prior(cfg, ids["prior"])),
+             ("prior", lambda: set_records.load_training_prior(store, cfg, ids["prior"])),
+             ("posterior", lambda: set_records.load_set_posterior(store, cfg, ids["posterior"])),
+             ("set_posterior", lambda: set_records.load_set_posterior(store, cfg, ids["set_posterior"])),
+             ("observation", lambda: set_inference.load_set_observation(store, cfg, ids["observation"])))
+    for key, load in loads:
+        kind, name = _EARLIER[key]
+        with pytest.raises(Refusal) as refused:
+            load()
+        said = f"The {kind} '{name}' was made by an earlier PRISM, which this one cannot read."
+        assert (str(refused.value), refused.value.field) == (said, kind), key
+        assert store.made_earlier(store.get(kind, ids[key])), key
+    own = _prior_artifact(store, cfg, name="own_prior").id
+    named_like_the_twin = _prior_artifact(store, _nad_cfg(), name="named_like_the_twin", screen="kernel").id
+    trained = set_posterior_record(store, cfg, prior=own, name="trained").id
+    with store.create("inference", cfg, name="drawn") as w:
+        w.parents = {"posterior": trained}
+        w.body = {"results": {"n_samples": 4}}
+    with store.create("calibration", cfg, name="checked") as w:
+        w.parents = {"posterior": trained, "prior": own}
+        w.body = {"results": {"mode": "sets", "check": "calibration"}}
+    with store.create("diagnostic", cfg, name="timed") as w:
+        w.parents = {"prior": own}
+        w.body = {"diagnostic": "sets", "variant": "timing", "settings": {}, "results": {"mode": "sets"}}
+    for kind, ref in (("prior", own), ("prior", named_like_the_twin), ("posterior", trained), ("inference", "drawn"),
+                      ("calibration", "checked"), ("diagnostic", "timed")):
+        assert not store.made_earlier(store.get(kind, ref)), (kind, ref)
+    assert store.load_prior(_nad_cfg(), named_like_the_twin).id == named_like_the_twin
+    with store.create("inference", cfg, name="drawn_earlier") as w:
+        w.parents = {"posterior": ids["set_posterior"]}
+        w.body = {"results": {"n_samples": 4}}
+    assert store.made_earlier(store.get("inference", "drawn_earlier")), "an inference is told by its parents"
+
+
+def test_it_is_listed_and_deleted_as_any_record(store):
+    """A record of an earlier PRISM is listed, refused deletion while a record names it, and deleted, as any record
+    is."""
+    from core.artifacts.store import StoreError
+    from tests._fixtures import typed_cfg, write_earlier_records
+    ids = write_earlier_records(store, typed_cfg())
+    for key, (kind, name) in _EARLIER.items():
+        assert [s.name for s in store.list(kind) if s.id == ids[key] and s.complete] == [name], key
+    with pytest.raises(StoreError) as refused:
+        store.delete("prior", ids["prior"])
+    assert refused.value.field == "artifact" and "todays_post" in str(refused.value), str(refused.value)
+    for key in ("set_posterior", "posterior", "observation", "prior"):
+        kind, _name = _EARLIER[key]
+        store.delete(kind, ids[key])
+        assert ids[key] not in [s.id for s in store.list(kind)], key
 
 
 def _weights_that_renormalise_inexactly(n=64):
@@ -1339,149 +1409,13 @@ def test_delete_refuses_a_prior_a_simulation_was_generated_against_by_fingerprin
         store.get("prior", p.id)
 
 
-class _PriorWrap:
-    """SBIPriorWrapper's shape (.gen_dist), module-level so a payload carrying it pickles."""
-    def __init__(self, inner):
-        self.gen_dist = inner
-
-
-def test_load_posterior_refuses_each_mismatch_class(store):
-    cfg = _nad_cfg(chi_mode=True)
-    ok = _posterior_artifact(store, cfg, name="ok")
-    lp = store.load_posterior(cfg, "ok")
-    assert lp.id == ok.id and lp.posterior.truncation is None and lp.accepted == [] and lp.latent is not None
-    keys = list(cfg.params_dict) + list(cfg.rescale_params)
-    hi = [float(b[1]) for _, b in cfg.params_dict.values()]
-    cases = {
-        "model": ({("config", "model"): "HOPF"}, "trained for model"),
-        "order": ({("transform", "param_keys"): keys[1:] + keys[:1]}, "ORDER"),
-        "box": ({("transform", "nd_highs"): [hi[0] * 2] + hi[1:]}, "different box"),
-        "mode": ({("mode",): "forced"}, "mode"),
-        "layout": ({("conditioning", "chi_layout"): 1}, "layout"),
-        "k_pad": ({("conditioning", "chi_k_pad"): int(cfg.chi_k_pad) + 1}, "probe-slot"),
-        "elem_w": ({("conditioning", "chi_elem_w"): 5}, "channels per slot"),
-        "band": ({("conditioning", "chi_freq_bounds"): [0.1, 10.0]}, "band"),
-        "cycles": ({("conditioning", "chi_max_cycles"): 5.0}, "cycle"),
-        "drive": ({("conditioning", "chi_f0"): float(cfg.chi_f0) * 2}, "drive amplitude"),
-        "width": ({("conditioning", "forcing_dim"): 3, ("conditioning", "width"): 53}, "incompatible"),
-    }
-    for tag, (over, why) in cases.items():
-        _posterior_artifact(store, cfg, name=tag, over=over)
-        with pytest.raises(ValueError, match=why):
-            store.load_posterior(cfg, tag)
-
-
-def test_load_posterior_refuses_a_posterior_trained_on_rows_of_another_clock(store, monkeypatch):
-    """A posterior records the clock its rows were simulated on and the step that integrated them. One whose record
-    names no clock was trained on rows of an older PRISM, which held each cell at a time scale near its own rather
-    than at it; one of "frame-exact/1" on rows of the plain step at every step; one of another clock on rows that
-    mean something else: each is refused before the payload is read, naming the clock it holds; today's loads."""
-    from core.SBI import clock
-    cfg = _nad_cfg(chi_mode=True)
-    assert mf.conditioning_block(cfg)["record_clock"] == clock.RECORD_CLOCK
-    today = _posterior_artifact(store, cfg, name="today")
-    assert store.load_posterior(cfg, "today").id == today.id
-    real = mf.conditioning_block
-    monkeypatch.setattr(mf, "conditioning_block",
-                        lambda c: {key: value for key, value in real(c).items() if key != "record_clock"})
-    _posterior_artifact(store, cfg, name="before-the-clock")
-    monkeypatch.setattr(mf, "conditioning_block", real)
-    _posterior_artifact(store, cfg, name="another-clock", over={("conditioning", "record_clock"): "frame-exact/0"})
-    _posterior_artifact(store, cfg, name="the-plain-step", over={("conditioning", "record_clock"): "frame-exact/1"})
-    real_load, unpickled = torch.load, []
-
-    def spy_load(*a, **k):
-        unpickled.append(a[0] if a else k.get("f"))
-        return real_load(*a, **k)
-
-    monkeypatch.setattr(torch, "load", spy_load)
-    for name, why in (("before-the-clock", "names no clock"), ("another-clock", "'frame-exact/0'"),
-                      ("the-plain-step", "'frame-exact/1'; this version simulates every row on the record clock "
-                                         "'frame-exact/2'")):
-        with pytest.raises(Refusal, match=why) as caught:
-            store.load_posterior(cfg, name)
-        assert caught.value.field == "posterior", name
-        assert unpickled == [], f"the clock was compared only after the payload was unpickled: {unpickled}"
-
-
-def test_load_posterior_refuses_a_chi_posterior_trained_at_another_drive(store, monkeypatch):
-    """A chi posterior's manifest records the drive amplitude it was trained at, and the load compares
-    it with the config's before the payload is unpickled. An active bundle does not respond linearly
-    to the drive, so the |chi| a parameter set produces, and its noise, depend on it -- and the
-    config-against-config.py guard cannot see a posterior trained at another drive, because it never
-    reads the posterior.
-
-    The message prints both drives exactly: the value it says to set CHI_F0 back to is one that
-    loads, not a six-digit rounding the tolerance would refuse again. The tolerance is pinned from
-    both sides: a drive 1e-8 away is refused, one 1e-10 away loads."""
-    cfg = _nad_cfg(chi_mode=True)
-    want = float(cfg.chi_f0)
-    other = 0.3000001234567                 # more significant digits than a :g format keeps
-    _posterior_artifact(store, cfg, name="other-drive", over={("conditioning", "chi_f0"): other})
-    real_load, unpickled = torch.load, []
-
-    def spy_load(*a, **k):
-        unpickled.append(a[0] if a else k.get("f"))
-        return real_load(*a, **k)
-
-    monkeypatch.setattr(torch, "load", spy_load)
-    with pytest.raises(Refusal, match="drive amplitude") as excinfo:
-        store.load_posterior(cfg, "other-drive")
-    assert excinfo.value.field == "posterior"
-    msg = str(excinfo.value)
-    assert repr(other) in msg and repr(want) in msg, msg
-    assert "Retrain" in msg and "CHI_F0" in msg, msg
-    typed_back = float(msg.rsplit("back to ", 1)[1].rstrip("."))
-    assert typed_back == other, f"the value to set CHI_F0 back to ({typed_back!r}) is not the recorded {other!r}"
-    assert unpickled == [], f"the drive was compared only after the payload was unpickled: {unpickled}"
-
-    _posterior_artifact(store, cfg, name="just-outside", over={("conditioning", "chi_f0"): want + 1e-8})
-    with pytest.raises(Refusal, match="drive amplitude"):
-        store.load_posterior(cfg, "just-outside")
-    assert unpickled == [], "a refused drive still unpickled the payload"
-
-    _posterior_artifact(store, cfg, name="just-inside", over={("conditioning", "chi_f0"): want + 1e-10})
-    lp = store.load_posterior(cfg, "just-inside")
-    assert lp.name == "just-inside" and lp.latent is not None
-    assert unpickled, "the agreeing posterior loaded without reading its payload"
-
-
-def test_manifest_V_must_equal_the_rotation_in_the_pickled_prior(store):
-    """The test for a rotation saved transposed, moved here: the V a manifest records is the one the
-    posterior's own training prior carries. With no legacy stored rotation left, the transpose is
-    REFUSED, not repaired."""
-    from core.SBI import reparam
-    from core.SBI.training_checkpoint import bijection_probe
-    cfg = _nad_cfg(chi_mode=True)
-    P = len(cfg.params_dict) + len(cfg.rescale_params)
-    torch.manual_seed(3)
-    Q = torch.linalg.qr(torch.randn(P, P))[0]
-    assert not torch.allclose(Q, Q.T)
-    T_train = reparam.build_rotated_bijection(reparam.build_inferred_bijection(cfg, log_params=[]), Q)
-    V = reparam.rotation_of(T_train)                      # what build_posterior records
-    base = torch.distributions.MultivariateNormal(torch.zeros(P), torch.eye(P))
-    trained = _PriorWrap(reparam.RotatedLatentPrior(base, Q))   # module-level: it is pickled inside the payload
-
-    _posterior_artifact(store, cfg, name="good", V=V, prior=trained)
-    lp = store.load_posterior(cfg, "good")
-    assert torch.allclose(bijection_probe(lp.posterior.T, P), bijection_probe(T_train, P))
-    _posterior_artifact(store, cfg, name="transposed", V=V.T, prior=trained)
-    with pytest.raises(ValueError, match="TRANSPOSE"):
-        store.load_posterior(cfg, "transposed")
-    _posterior_artifact(store, cfg, name="unrotated", V=None, prior=trained)
-    with pytest.raises(ValueError, match="NO rotation"):
-        store.load_posterior(cfg, "unrotated")
-    _posterior_artifact(store, cfg, name="plain", V=V, prior=None)   # a prior without a rotation cannot arbitrate
-    assert reparam.rotation_of(store.load_posterior(cfg, "plain").posterior.T) is not None
-
-
 def test_a_legacy_or_schemaless_directory_is_refused_as_not_a_current_artifact(store):
     d = store.kind_dir("posterior") / "legacy__20200101T000000"
     d.mkdir(parents=True)
     torch.save(_FakeDP(), d / "posterior.pt")
     (d / "posterior.rot.pt").write_bytes(b"")
     with pytest.raises(st.StoreError, match="no complete posterior"):
-        store.load_posterior(_nad_cfg(), "legacy__20200101T000000")
+        store.get("posterior", "legacy__20200101T000000")
     assert store.list("posterior")[0].complete is False
     (d / "manifest.json").write_text(json.dumps({"schema": 0}), encoding="utf-8")
     assert "schema" in store.list("posterior")[0].reason
@@ -2348,6 +2282,9 @@ def _leg_average_sets(case, monkeypatch, tmp_path):
                                theta_std=torch.ones(n, dtype=torch.float64))
 
     class _Members(_EntryStore):
+        def made_earlier(self, m):          # the members stand in for records of this PRISM
+            return False
+
         def get(self, kind, ref):
             return SimpleNamespace(id=ref, name=ref, parents={"prior": "prior"}, fingerprints={},
                                    payloads={"set_posterior.pt": "0" * 64},
@@ -2528,32 +2465,16 @@ def test_a_bad_or_taken_name_is_refused_with_the_name_field(store):
 
 def test_the_loaders_mismatch_refusals_name_their_artifact_field(store):
     """The store's load mismatches are Refusals with a field key where one control answers them. A
-    prior, posterior or observation that does not belong to this
-    configuration is answered by picking another one, so the refusal names that picker --
-    ``prior``, ``posterior``, ``observation`` -- and the front-end tables render the sentence. The
-    messages are unchanged (the mismatch-class tests above pin their words); only the type and the
-    key are new. The observation is hand-written: its mode check fires before the payload is read,
-    so no simulation is needed to provoke it, and it is written in one mode and loaded in the other
-    exactly as test_generate_observations_writes_an_artifact_that_reinstalls_its_context does.
+    prior that does not belong to this configuration is answered by picking another one, so the refusal
+    names that picker, ``prior``, and the front-end tables render the sentence. The set path's loaders of
+    a posterior and an observation pin their own (tests/test_set_training.py, tests/test_set_inference.py).
     """
     from core.refusals import Refusal
     cfg = _nad_cfg(chi_mode=True)
-    _prior_artifact(store, cfg, name="hopf_prior", model="HOPF")
+    _prior_artifact(store, cfg, name="hopf_prior", model="HOPF", screen="kernel")
     with pytest.raises(Refusal, match="the model") as e:
         store.load_prior(cfg, "hopf_prior")
     assert e.value.field == "prior"
-    _posterior_artifact(store, cfg, name="hopf_post", over={("config", "model"): "HOPF"})
-    with pytest.raises(Refusal, match="trained for model") as e:
-        store.load_posterior(cfg, "hopf_post")
-    assert e.value.field == "posterior"
-    plain = _nad_cfg()                                       # master.txt declares a drive -> forced mode
-    with store.create("observation", plain, name="forced_obs") as w:
-        w.body = {"mode": plain.observation_mode, "conditioning": mf.conditioning_block(plain),
-                  "x_obs_digest": "d" * 16, "T_obs_cell": 1.0, "n_obs": 1, "forcing_vals": {},
-                  "chi_obs_freqs": None, "source": {"kind": "simulated"}}
-    with pytest.raises(Refusal, match="mode") as e:
-        store.load_observation(cfg, "forced_obs")
-    assert e.value.field == "observation"
 
 
 def test_the_training_cache_header_keeps_the_rotation_eigenvalues_beside_the_rotation(tmp_path):
@@ -3711,54 +3632,6 @@ def _obs_artifact(store, cfg, *, name, x_obs, digest=None):
                   "x_obs_digest": d, "T_obs_cell": 1.0, "n_obs": 4, "forcing_vals": {},
                   "chi_obs_freqs": None, "source": {"kind": "simulated"}}
     return w
-
-
-def test_load_observation_refuses_a_payload_that_disagrees_with_its_manifest(store):
-    """The two guards AFTER ``torch.load``, each in isolation.
-
-    Everything above them compares the MANIFEST -- the config's model, parameter order, mode, width and
-    chi layout against what the manifest declares -- so a payload that is not the payload the manifest
-    describes is invisible to all of them. The two are ordered: the digest first (the bytes are not the
-    bytes), then the width (the shape is not the shape). Reaching the second therefore needs a row that
-    hashes to what the manifest records, which is why the narrow artifact is written with its own
-    digest rather than corrupted after the fact.
-
-    The width guard carries ``field="observation"``, matching the Refusal above it; the digest guard
-    carries none. That asymmetry was chosen on purpose, and pinning it is what makes changing it
-    deliberate.
-    """
-    cfg = _nad_cfg()                                      # master.txt declares a drive -> forced mode
-    W = int(mf.conditioning_block(cfg)["width"])
-    _obs_artifact(store, cfg, name="intact", x_obs=torch.zeros(1, W, dtype=torch.float64))
-    good = store.load_observation(cfg, "intact")
-    assert good.width == W and int(good.x_obs.shape[-1]) == W, "the control leg: an intact artifact loads"
-
-    # (1) the DIGEST guard. The manifest is untouched and the row on disk is the RIGHT width, so the
-    # width guard below cannot be what fires -- only the bytes changed.
-    payload = store.path("observation", "intact") / "observation.pt"
-    torch.save({"x_obs": torch.ones(1, W, dtype=torch.float64),
-                "obs_data": torch.zeros(1, 4, dtype=torch.float64),
-                "t_dim": torch.zeros(1, 4, dtype=torch.float64)}, str(payload))
-    with pytest.raises(st.StoreError, match="does not hash to the manifest's digest") as e:
-        store.load_observation(cfg, "intact")
-    assert "the artifact is inconsistent" in str(e.value) and "intact" in str(e.value)
-    assert e.value.field is None, "no control answers 'the bytes on disk changed'"
-
-    # (2) the WIDTH guard, reachable only once the digest agrees.
-    _obs_artifact(store, cfg, name="narrow", x_obs=torch.zeros(1, W - 1, dtype=torch.float64))
-    with pytest.raises(st.StoreError, match=f"holds a {W - 1}-wide conditioning row") as e:
-        store.load_observation(cfg, "narrow")
-    assert f"manifest declares {W}" in str(e.value)
-    assert "compared the MANIFEST, not this row" in str(e.value)
-    assert e.value.field == "observation", "the same key as the width Refusal above it"
-    assert isinstance(e.value, Refusal), "a StoreError is a Refusal: the front ends route it as one"
-
-
-# ── a name taken while a run goes on ─────────────────────────────────────────────────────────────────
-# Three kinds are written at the end of a spend -- a prior after its sweep, a posterior after its training,
-# an observation after its simulation -- so another record of the kind (another window, the command line)
-# can take the name meanwhile, after the stage's entry found it free. Asked to, the write then saves the
-# record without the name rather than lose the spend; the window asks, the command line never does.
 
 
 def test_a_name_taken_during_the_run_is_refused_or_dropped_as_asked(store):

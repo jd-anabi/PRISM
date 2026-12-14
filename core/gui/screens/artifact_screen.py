@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (QComboBox, QGroupBox, QHBoxLayout, QLabel, QLineE
                                QWidget)
 
 from core.artifacts import render_lineage, render_manifest
+from core.artifacts.earlier import refused_as_earlier
 from core.artifacts.store import KIND_DIRS, NO_MANIFEST_REASON
 from core.refusals import NOTE_MAX_CHARS, Refusal, require_note
 
@@ -338,10 +339,11 @@ class ArtifactScreen(QWidget):
     def _detail_text(self, s) -> str:
         """Everything the pane shows for one row, as one string -- which is what Save writes.
 
-        Text only: the manifest rendered by the ONE renderer both front ends use
-        (core/artifacts/report.py), the stale-folder note when there is one, then the run's records
-        verbatim with their HH:MM:SS level stamps -- or, when there are none, WHICH kind of none it
-        is. Two store reads and no other side effect.
+        Text only: a record an earlier PRISM made said so first, in the one sentence every refusal of it gives
+        (``ArtifactStore.made_earlier``, which reads its parents' manifests too), then the manifest rendered by the
+        ONE renderer both front ends use (core/artifacts/report.py), the stale-folder note when there is one, then the
+        run's records verbatim with their HH:MM:SS level stamps -- or, when there are none, WHICH kind of none it
+        is. Store reads and no other side effect.
         """
         if s is None:
             return ""
@@ -354,7 +356,10 @@ class ArtifactScreen(QWidget):
                               f"reason:  {s.reason}"))
         store = self._resolved_store()
         m = store.get(s.kind, s.id)
-        parts = [render_manifest(m)]
+        parts = []
+        if store.made_earlier(m):
+            parts += [str(refused_as_earlier(s.kind, m.name or m.id)), ""]
+        parts.append(render_manifest(m))
         # NOT for the simulation kind: Manifest.dir_name is the bare digest for a cache and
         # write_simulation_manifest writes into whatever directory it is handed, so a cache folder
         # named anything else is legitimate -- the note would fire on every hand-placed cache and

@@ -1250,8 +1250,12 @@ def test_every_step_opens_on_any_session_and_no_press_on_it_starts_a_run(store, 
     draft = todays_draft()
     cfg = _nad_cfg()
     cfg.clear_ground_truth()
-    prior = store.load_prior(cfg, _prior_artifact(store, cfg, name="p").id)
-    posterior = store.load_posterior(cfg, _posterior_artifact(store, cfg, name="post").id)
+    # a prior marked as this PRISM's (one without the mark is refused), and a posterior's record read back as the set
+    # path's reading holds one, with nothing loaded: the steps read the record, never a network
+    from core.SBI.set_records import LoadedSetPosterior
+    prior = store.load_prior(cfg, _prior_artifact(store, cfg, name="p", screen="kernel").id)
+    made = _posterior_artifact(store, cfg, name="post")
+    posterior = LoadedSetPosterior("posterior", made.id, "post", store.get("posterior", made.id), made.dir)
 
     def hold(session):
         """The session ``session`` names, built again: 0 empty, 1 a model, 2 with a prior, 3 with a posterior."""

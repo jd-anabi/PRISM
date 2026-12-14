@@ -157,8 +157,8 @@ exception, never a refusal. Known gaps, which are not the rule, include:
   and
   `tests/test_conditioning_repair.py::test_a_non_amortized_parent_is_refused_on_another_observation`;
 - a store lookup's error for a reference that resolves to no record carries no field in the loaders
-  (`core.artifacts.store.ArtifactStore.load_prior`, `load_posterior`, `load_observation`,
-  `load_calibration`, `load_inference`, `load_diagnostic`) and in `get`, `path` and `rename`;
+  (`core.artifacts.store.ArtifactStore.load_prior`, `load_calibration`, `load_inference`,
+  `load_diagnostic`) and in `get`, `path` and `rename`;
   `set_note`, `delete` and `read_log` name the field `artifact`;
 - a units-file refusal carries the field `units`, which no flag answers;
 - the four keys of a run plan (`plan`, `chi_mode`, `reparam_rotate`, `expected_epochs`) map to no flag

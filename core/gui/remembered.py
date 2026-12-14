@@ -187,7 +187,7 @@ def remembered_picks(*, store, plans_folder=None) -> Picks:
     while its file is there and has no problem. A key nobody wrote yet reads as blank, and an older build's keys of the
     first step are read by nothing. Nothing is written, and nothing is read but the settings file, the model's folders
     of experiments and bounds files, three records' manifests and one plan file."""
-    from core.artifacts.earlier import todays_design
+    from core.artifacts.earlier import is_earlier
     from core.Helpers import file_manager
     from core.SBI import set_models
     from .panels.inference.prior_tab import recorded_file
@@ -205,7 +205,7 @@ def remembered_picks(*, store, plans_folder=None) -> Picks:
     ident = settings.get_str(qs, SETS_PRIOR_KEY, "")
     manifest = _manifest(store, "prior", ident) if bounds and ident else None
     param_keys = None
-    if (manifest is not None and (manifest.config or {}).get("model") == model and not todays_design(manifest)
+    if (manifest is not None and (manifest.config or {}).get("model") == model and not is_earlier(manifest)
             and recorded_file((manifest.inputs or {}).get("bounds")) == PurePath(bounds).as_posix()):
         prior, prior_words = ident, _words_of("prior", manifest)
         param_keys = (manifest.config or {}).get("param_keys")

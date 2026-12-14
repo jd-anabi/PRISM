@@ -75,9 +75,10 @@ def test_the_tier1_box_parses_to_temperature_in_place_of_the_force_scale():
 
 def test_a_prior_built_on_the_master_box_loads_under_the_tier1_box(store):
     """The two boxes share their ND block, so a prior fitted on the master box loads under the tier-1
-    box by design, and its rescale draws then follow the tier-1 box: temperature inside (280, 310)."""
+    box by design, and its rescale draws then follow the tier-1 box: temperature inside (280, 310). The prior is
+    marked as screened on its model's kernel, as this PRISM writes one: one without the mark is refused first."""
     cfg = tier1_cfg(chi=False)
-    lp = store.load_prior(cfg, _prior_artifact(store, _nad_cfg(), name="master_prior").id)
+    lp = store.load_prior(cfg, _prior_artifact(store, _nad_cfg(), name="master_prior", screen="kernel").id)
     draws = lp.prior.sample((64,))
     t_col = draws[:, len(cfg.params_dict) + cfg.rescale_idx["T"]]
     assert tuple(draws.shape) == (64, 13) and bool(((t_col >= 280.0) & (t_col <= 310.0)).all())

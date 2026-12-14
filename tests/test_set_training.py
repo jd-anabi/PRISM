@@ -56,7 +56,7 @@ On the processor:
     * the element spread and both its thresholds are fitted on the validation set's recordings alone;
     * today's lists of kept trainings skip a set fit, which the set trainer's own list holds;
     * a kept set training's lines name no simulation set: a stop before its first pass and a resume say their own;
-    * today's posterior loader refuses a set posterior by its mode, and the set loader refuses another mode, model, set
+    * the set loader refuses another mode (in the one sentence of a record an earlier PRISM made), model, set
       of inferred parameters or order of them, box, simulator, record clock or set version, a file of states of
       another format, and a record that lacks a part it reads, naming the part; a choice of sets that cannot be read is
       refused, its reason ending the sentence once;
@@ -1365,14 +1365,6 @@ def _written_posterior(store, cfg, prior, experiment=None, *, name: str = ""):
         training={"passes": 1, "stop": "max_passes", "best_validation_loss": math.inf}, name=name)
 
 
-def test_todays_posterior_loader_refuses_a_set_posterior(cfg, store):
-    loaded = _written_posterior(store, cfg, _prior(store, cfg))
-    with pytest.raises(Refusal) as refused:
-        store.load_posterior(cfg, loaded.id)
-    assert refused.value.field == "posterior"
-    assert "SETS mode" in str(refused.value), str(refused.value)
-
-
 def test_the_posterior_record_holds_the_family_sets_simulator_and_clock(cfg, store):
     prior, experiment = _prior(store, cfg), _experiment()
     loaded = _written_posterior(store, cfg, prior, experiment, name="sets")
@@ -1519,7 +1511,7 @@ def test_the_identity_and_the_posteriors_record_name_the_model_the_prior_was_mad
 
 
 @pytest.mark.parametrize("edit, said", [
-    (lambda m: m["body"].update(mode="spontaneous"), "mode"),
+    (lambda m: m["body"].update(mode="spontaneous"), "was made by an earlier PRISM, which this one cannot read."),
     (lambda m: m["config"].update(model="NADROWSKI"), "model"),
     (lambda m: m["body"]["transform"]["param_keys"].reverse(), "inferred parameters"),
     (lambda m: m["body"]["transform"]["param_keys"].__setitem__(-1, "y_scale"), "inferred parameters"),

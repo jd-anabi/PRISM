@@ -392,10 +392,14 @@ when it holds nothing but a docstring.
   hashes.
 - `earlier.py`: records made by an earlier PRISM: the one sentence every refusal of one ends in
   (`EARLIER_PRISM`, given by `refused_as_earlier` under the field that names the record), and the
-  test that tells one by its marks (`todays_design`: a prior whose body's `stability` does not mark
-  its model's own kernel's screen, `"screen": "kernel"`, or a record one of whose parents is of an
-  earlier PRISM). It imports nothing but the refusal, so that any front end and any stage may ask
-  it; `set_records.load_training_prior`, the Prior step and the window's remembered prior ask it.
+  test that tells one by its marks (`is_earlier`), never by a model's name: a prior whose body's
+  `stability` does not mark its model's own kernel's screen (`"screen": "kernel"`); a posterior or an
+  observation whose body's mode is not `"sets"`; a calibration or a diagnostic whose body's results'
+  mode is not `"sets"`; and a record of any kind (an inference and a kept training carry no mark of
+  their own) one of whose parents is of an earlier PRISM. It imports nothing but the refusal, so that
+  any front end and any stage may ask it; the store's `made_earlier` hands each record its parents,
+  read from the store, and theirs in turn, and the loaders, Records and `artifacts show` ask it, as do
+  the Prior step and the window's remembered prior.
 - `report.py`: the two text renderers, a record's manifest (`render_manifest`) and its lineage
   (`render_lineage`).
 
@@ -964,18 +968,18 @@ is how the store is built, in `core/artifacts/`.
     of kept trainings reads ([The set trainer](#the-set-trainer)).
 - **Loading** refuses these mismatches: the manifest's checks run before the payload is read, and
   the payload's own checks after it.
+  - A record an earlier PRISM made (`ArtifactStore.made_earlier`, by the marks `earlier.py` reads) is
+    refused first by every loader of a prior, a posterior or an observation, in one sentence under the
+    field of its kind ("The posterior 'p' was made by an earlier PRISM, which this one cannot read."),
+    before any payload is read: the twin's priors and the built-in models' among them, every posterior
+    and observation of today's design, and a set posterior trained from such a prior. It is listed and
+    deleted as any record is, and Records and `artifacts show` say that sentence first, above its
+    manifest.
   - `load_prior`: the model, the ND parameter set and its order, the ND box and the log-box mask; then
     the payload's mixture must be the one the manifest fingerprinted. The mode is not checked, so one
     prior serves every mode over its box.
-  - `load_posterior`: first `run_guards._assert_chi_config_is_deliberate` (a chi configuration's band
-    and drive must be `core/config.py`'s); then the model, the parameter set and its order, both
-    boxes and the mode; in chi mode the layout, the slots, the channel width, the band, the lock-in
-    ceiling and the drive (`chi_f0`); the conditioning width; the record clock (a record that names
-    none, made before the clock was recorded, or names another is refused); then the trained network's
-    own view of its mode and block width, its rotation against the prior pickled inside it, and the
-    amortization gate. A set posterior is refused by its mode.
   - `set_records.load_set_posterior`, a set posterior's: under the posterior, before any file but the
-    manifest is read, another mode, another model, another set of inferred parameters or another
+    manifest is read, another model, another set of inferred parameters or another
     order of them, another box, another simulator version, record clock or step divisor, and a
     statistic set this version does not know, computes under another version or holds other numbers
     of; then each file against the digest the manifest holds. An averaged set posterior holds no file:
@@ -984,8 +988,9 @@ is how the store is built, in `core/artifacts/`.
     conditioning no longer is the average's, or which is narrowed in another region than the
     average's, is refused under the posterior, naming the member; a narrowed average asks the consent
     to read a narrowed posterior first, as a narrowed posterior of one training does.
-  - `load_observation`: the model, the parameter order, the mode, the width, and in chi mode the
-    layout and slots; then the payload must hash to the manifest's digest and have the declared width.
+  - `set_inference.load_set_observation`, an observation of sets: under the observation, another model, a
+    record that lacks a part it reads, a file of recordings that cannot be read or does not hold what its
+    record describes, and recordings that do not give its digest again.
   - Recorded but never compared on load:
     - a posterior's and an observation's `feature_set_version` and `summary_flags`; only a change of
       width is caught;

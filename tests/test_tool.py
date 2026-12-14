@@ -2278,6 +2278,32 @@ def test_artifacts_list_puts_an_unusable_directory_last_with_its_reason(browse_s
     assert hits[0] > good_line, f"an incomplete directory is listed after every complete row: {lines}"
 
 
+def test_artifacts_show_says_a_record_of_todays_design_in_one_sentence(tmp_path, capsys, monkeypatch):
+    """``artifacts show`` of a record an earlier PRISM made -- the twin's prior, a posterior and an observation of the
+    design before sets of recordings, a set posterior trained from that prior -- says so first, in the one sentence
+    every refusal of it gives, then prints the manifest as for any record, exit 0, never a traceback; and a record of
+    this PRISM gets no such sentence."""
+    from core.artifacts import ArtifactStore, render_manifest
+    from tests._fixtures import _prior_artifact, typed_cfg, write_earlier_records
+    root = tmp_path / "A"
+    store = ArtifactStore(root)
+    cfg = typed_cfg()
+    ids = write_earlier_records(store, cfg)
+    own = _prior_artifact(store, cfg, name="own_prior").id
+    monkeypatch.setenv("PRISM_ARTIFACTS", str(root))
+    for key, kind, name in (("prior", "prior", "twins_prior"), ("posterior", "posterior", "todays_post"),
+                            ("set_posterior", "posterior", "dev_seed1"), ("observation", "observation", "todays_obs")):
+        capsys.readouterr()
+        assert main(["artifacts", "show", kind, ids[key]]) == 0, key
+        out = capsys.readouterr().out
+        said = f"The {kind} '{name}' was made by an earlier PRISM, which this one cannot read."
+        assert out.startswith(said + "\n\n"), (key, out[:300])
+        assert render_manifest(store.get(kind, ids[key])) in out, key
+    capsys.readouterr()
+    assert main(["artifacts", "show", "prior", own]) == 0
+    assert "earlier PRISM" not in capsys.readouterr().out
+
+
 def test_artifacts_show_prints_the_manifest_then_the_runs_records(browse_store, capsys, monkeypatch):
     """The manifest through the ONE renderer both front ends use, then the records with
     their ``HH:MM:SS level`` stamps, then a truncation notice when the tail was cut. Asserting the

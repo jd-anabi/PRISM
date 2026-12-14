@@ -27,6 +27,7 @@ from core import config, runs
 from core.Helpers import file_manager
 from core.refusals import PreflightWarning, Refusal
 
+from . import earlier
 from . import manifest as mf
 from . import provenance as prov
 
@@ -76,6 +77,8 @@ _PARENT_KEYS = {"prior": ("prior",), "simulation": ("simulation",),
                 # its simulation cache, and for a narrowing round its observation and parent
                 # posterior -- through the keys above, so none of them can be deleted under it.
                 "fit": ()}
+# The kind each ``parents`` key names, for the walk that tells a record of an earlier PRISM by its parents.
+_KIND_OF_PARENT_KEY = {key: kind for kind, keys in _PARENT_KEYS.items() for key in keys}
 
 
 class StoreError(Refusal):
@@ -194,63 +197,6 @@ class LoadedPrior(Loaded):
     force_prior: object = None      # None for a no-forcing model
     nd_prior: object = None         # the TransformedDistribution over the latent GMM
     fingerprint: "str | None" = None
-
-
-@dataclass
-class LoadedPosterior(Loaded):
-    posterior: object = None        # reparam.TransformedPosterior (carries .T, .truncation, .x_obs_digest)
-    latent: object = None           # the sbi DirectPosterior
-    fingerprint: "str | None" = None
-    diagnostics: "dict | None" = None
-    accepted: list = field(default_factory=list)
-
-
-@dataclass
-class LoadedObservation(Loaded):
-    x_obs: object = None            # (1, W) conditioning row
-    obs_data: object = None         # (1, N) the observed trace
-    t_dim: object = None            # (1, N) seconds
-    digest: str = ""
-    mode: str = ""
-    width: int = 0
-
-    def install(self, cfg) -> None:
-        """Put the observation's context back on ``cfg`` -- what infer_and_visualize reads from it:
-        T_obs, n_obs, the chi probe frequencies (and their COUNT), the forcing values, and for a
-        simulated observation the ground truth and initial conditions (so show_truth works in a fresh
-        session)."""
-        import torch
-        body = self.manifest.body
-        cfg.T_obs = float(body["T_obs_cell"])
-        cfg.n_obs = int(body["n_obs"]) if body["n_obs"] is not None else None
-        cfg.chi_obs_freqs = (None if body["chi_obs_freqs"] is None else
-                             torch.tensor(body["chi_obs_freqs"], dtype=cfg.hw.dtype, device=cfg.hw.device))
-        if body["chi_obs_freqs"] is not None:
-            # cfg.chi_n_freqs is "how many probes THIS OBSERVATION supplies" (it sets no width -- the
-            # pad does), and the PPC re-drives the experiment from it, so a fresh session must take it
-            # from the observation rather than from config.CHI_N_FREQS.
-            cfg.chi_n_freqs = len(body["chi_obs_freqs"])
-        src = body["source"]
-        if src["kind"] == "simulated":
-            cfg.inject_ground_truth(dict(src["inits"]), dict(src["params"]), dict(src["rescale"]),
-                                    dict(src["forcing"]))
-            # The cell is part of the context: a round drawn around this observation must not record
-            # the cell a later inference loaded. Restored only when the file still hashes to the
-            # record -- build_posterior hashes sources after the Fisher, so an unchecked path that has
-            # moved or changed would turn into a refusal after the spend. The recorded path is read where
-            # its file is now, a record's from before the inputs moved into each model's folder too.
-            ref = src.get("cell")
-            p = config.resolve_recorded(ref["path"]) if ref else None
-            if p is not None and p.is_file() and prov.sha256_file(p) == ref.get("sha256"):
-                cfg.sources["cell"] = str(p)
-            else:
-                cfg.sources.pop("cell", None)
-        else:
-            # "put back THIS observation's context" cuts both ways: a bench recording has no truth, and
-            # one left over from an earlier simulated inference would be read as this observation's by
-            # the round's ground-truth check and by the PPC's initial conditions.
-            cfg.clear_ground_truth()
-        cfg.set_observation_context(cfg.T_obs, dict(body["forcing_vals"] or {}))
 
 
 @dataclass
@@ -1284,12 +1230,36 @@ class ArtifactStore:
         d = self.kind_dir("simulation") / identity_digest(identity)
         return d if peek(d) else None
 
+    def made_earlier(self, m: mf.Manifest) -> bool:
+        """Whether the record ``m``, a manifest of this store, was made by an earlier PRISM: told by its own marks and
+        by every parent's, and theirs in turn (core/artifacts/earlier.py), each parent read from this store by the key
+        that names it. A parent that is not here, or that a key of no kind names, is not read: what is not here cannot
+        be told. Reads manifests alone, each kind's once."""
+        held, answers = {}, {}
+
+        def record(kind: str, ident) -> "mf.Manifest | None":
+            if kind not in held:
+                held[kind] = {entry.id: entry for _sub, entry, _why in self._entries(kind) if entry is not None}
+            return held[kind].get(ident) if isinstance(ident, str) else None
+
+        def walk(one: mf.Manifest) -> bool:
+            key = (one.kind, one.id)
+            if key not in answers:
+                answers[key] = False                     # a record named again on its own path is not read twice
+                parents = [record(_KIND_OF_PARENT_KEY[name], ident) for name, ident in (one.parents or {}).items()
+                           if name in _KIND_OF_PARENT_KEY]
+                answers[key] = earlier.is_earlier(one) or any(walk(parent) for parent in parents if parent is not None)
+            return answers[key]
+
+        return walk(m)
+
     # ── loaders ──────────────────────────────────────────────────────────────────────────────────
     def load_prior(self, cfg, ref: str) -> LoadedPrior:
-        """Refuses model, ND parameter set/order, box and log-mask mismatches BEFORE reading the
+        """Refuses a prior an earlier PRISM made (``made_earlier``), in its one sentence, before anything else is
+        compared; then model, ND parameter set/order, box and log-mask mismatches BEFORE reading the
         payload -- the GMM is fit in its box's own coordinate, so a prior is meaningful only against
         the exact (model, parameter set + ORDER, box) it was built for -- then asserts the payload's
-        GMM is the one the manifest fingerprinted."""
+        GMM is the one the manifest fingerprinted. Every refusal is under the prior."""
         import torch
         from core.SBI import prior_parts
         from core.SBI.reparam import nd_log_mask
@@ -1297,6 +1267,8 @@ class ArtifactStore:
         if m is None:
             raise StoreError(f"no complete prior named or id'd {ref!r} under {self.kind_dir('prior')}")
         label = m.name or m.id
+        if self.made_earlier(m):
+            raise earlier.refused_as_earlier("prior", label, field="prior")
         gmm = m.body["gmm"]
 
         def _bad(what, got, want):
@@ -1333,200 +1305,6 @@ class ArtifactStore:
                                          dims=[len(cfg.params_dict), len(cfg.rescale_params)])
         return LoadedPrior("prior", m.id, m.name, m, sub, prior=prior,
                            force_prior=prior_parts.build_forcing_prior(cfg), nd_prior=nd_prior, fingerprint=fp)
-
-    def load_posterior(self, cfg, ref: str, *, accept: "Accept | None" = None) -> LoadedPosterior:
-        """Every check the old width-computing mode guard and build_posterior's load branch made, read
-        from the manifest instead of a '.rot.pt' sidecar, BEFORE the payload is unpickled; then the
-        payload's own view of its mode, the bijection rebuilt from the manifest, its rotation checked
-        against the prior pickled inside the posterior, and the amortization gate."""
-        import torch
-        from sbi.inference import DirectPosterior
-        from core import config as _config
-        from core.SBI import clock as _clock, reparam, truncate
-        from core.SBI.run_guards import _assert_chi_config_is_deliberate, _gmm_fingerprint
-        from core.SBI.prior_parts import expected_forcing_dim
-        from core.SBI.statistics import SUMMARY_WIDTH
-        accept = accept or Accept()
-        sub, m = self._find("posterior", ref)
-        if m is None:
-            raise StoreError(f"no complete posterior named or id'd {ref!r} under {self.kind_dir('posterior')}")
-        label = m.name or m.id
-        # config.py is the one party that cannot go stale: a stale cfg agrees with the posterior
-        # trained under that same stale cfg (the 2026-08-19 band).
-        _assert_chi_config_is_deliberate(cfg)
-        body, cond, tr = m.body, m.body["conditioning"], m.body["transform"]
-
-        def _bad(msg):
-            raise Refusal(f"Posterior '{label}' {msg}", field="posterior")
-
-        if m.config.get("model") != cfg.model:
-            _bad(f"was trained for model {m.config.get('model')}, but this config is for {cfg.model}.")
-        want_keys = list(cfg.params_dict) + list(cfg.rescale_params)
-        if list(tr["param_keys"]) != want_keys:
-            _bad(f"was trained over a different inferred parameter set or ORDER.\n  posterior: {list(tr['param_keys'])}"
-                 f"\n  config:    {want_keys}\nColumns bind positionally, so every reported value would refer "
-                 f"to the wrong parameter. Pick the bounds file this posterior was trained with.")
-        want_lo = [float(b[0]) for _, b in cfg.params_dict.values()] + [float(b[0]) for _, b in cfg.rescale_params.values()]
-        want_hi = [float(b[1]) for _, b in cfg.params_dict.values()] + [float(b[1]) for _, b in cfg.rescale_params.values()]
-        got_lo, got_hi = list(tr["nd_lows"]) + list(tr["rescale_lows"]), list(tr["nd_highs"]) + list(tr["rescale_highs"])
-        if not (torch.allclose(torch.tensor(got_lo), torch.tensor(want_lo)) and
-                torch.allclose(torch.tensor(got_hi), torch.tensor(want_hi))):
-            diff = [f"{n}: posterior ({lo:g}, {hi:g}) vs config ({wl:g}, {wh:g})"
-                    for n, lo, hi, wl, wh in zip(want_keys, got_lo, got_hi, want_lo, want_hi) if lo != wl or hi != wh]
-            _bad(f"was trained in a different box than this config declares: {'; '.join(diff)}. The flow "
-                 f"decodes every latent sample through its training box, so pick the bounds file it was trained with.")
-        want_mode, want_dim = cfg.observation_mode, int(expected_forcing_dim(cfg))
-        if body["mode"] != want_mode:
-            _bad(f"was trained in {str(body['mode']).upper()} mode, but this config is {want_mode.upper()} mode "
-                 f"(the chi toggle and the bounds file's Forcing section are what select the mode).")
-        if body["mode"] == "chi":
-            if cond["chi_layout"] != _config.CHI_LAYOUT:
-                _bad(f"was trained under chi layout {cond['chi_layout']}; this build writes layout "
-                     f"{_config.CHI_LAYOUT} (a padded probe set, {_config.CHI_ELEM_W} channels per slot). Retrain.")
-            for key, want, what in (("chi_k_pad", int(cfg.chi_k_pad), "probe-slot capacity"),
-                                    ("chi_elem_w", int(_config.CHI_ELEM_W), "channels per slot")):
-                if int(cond[key]) != want:
-                    _bad(f"has {what} {cond[key]}, but this config declares {want}. It is frozen into the "
-                         f"trained network's input shape, so retrain or set {key} back to {cond[key]}.")
-            if [float(v) for v in cond["chi_freq_bounds"]] != [float(v) for v in cfg.chi_freq_bounds]:
-                _bad(f"was trained over chi band {tuple(cond['chi_freq_bounds'])}, but this config declares "
-                     f"{tuple(cfg.chi_freq_bounds)}. The band fixes the encoder's frequency normalization.")
-            if abs(float(cond["chi_max_cycles"]) - float(cfg.chi_max_cycles)) > 1e-9:
-                _bad(f"was trained with a {float(cond['chi_max_cycles']):g}-cycle lock-in ceiling, but this "
-                     f"config declares {float(cfg.chi_max_cycles):g}; logcyc is how the encoder weighs a probe.")
-            if abs(float(cond["chi_f0"]) - float(cfg.chi_f0)) > 1e-9:
-                _bad(f"was trained at chi drive amplitude {float(cond['chi_f0'])!r}, but this config declares "
-                     f"{float(cfg.chi_f0)!r}. An active bundle does not respond linearly to the drive, so "
-                     f"the |chi| a parameter set produces, and its noise, depend on it. Retrain, or set "
-                     f"CHI_F0 in config.py back to {float(cond['chi_f0'])!r}.")
-        if int(cond["forcing_dim"]) != want_dim or int(cond["width"]) != SUMMARY_WIDTH + 1 + want_dim:
-            _bad(f"conditions on {cond['width']} features (forcing/chi block {cond['forcing_dim']}), but this "
-                 f"config expects {SUMMARY_WIDTH + 1 + want_dim} (block {want_dim}). Conditioning widths are "
-                 f"incompatible.")
-        # The clock its rows were simulated on (core/SBI/clock.py). Rows of a PRISM from before the clock was
-        # recorded held each cell at a time scale near its own rather than at it, with its drive's clock started
-        # before the first frame, so what such a posterior learnt is not what this build's rows and checks mean.
-        held = cond.get("record_clock")
-        if held != _clock.RECORD_CLOCK:
-            where = (f"on the record clock {held!r}" if held is not None else
-                     "by an older version of PRISM, whose record names no clock (those rows held each cell at a "
-                     "time scale near its own rather than at it)")
-            _bad(f"was trained on rows simulated {where}; this version simulates every row on the record clock "
-                 f"{_clock.RECORD_CLOCK!r}, so the rows it learnt from are not the rows it would be read against. "
-                 f"Retrain on rows of this version.")
-
-        latent = torch.load(str(sub / "posterior.pt"), map_location=cfg.hw.device, weights_only=False)
-        if not isinstance(latent, DirectPosterior):
-            raise StoreError(f"posterior '{label}': posterior.pt is a {type(latent).__name__}, not a DirectPosterior")
-        latent.device = latent._device = cfg.hw.device     # sbi caches the training device in both
-        try:                                                # the trained net's own view must agree
-            net_mode, net_dim, _ = reparam.posterior_mode(latent, None)
-        except ValueError:
-            net_mode = net_dim = None                       # a payload with no estimator (a stub): the manifest rules
-        if net_mode is not None and (net_mode != body["mode"] or int(net_dim) != int(cond["forcing_dim"])):
-            raise StoreError(f"posterior '{label}': the trained network is {net_mode} with a {net_dim}-wide block "
-                             f"but the manifest says {body['mode']} / {cond['forcing_dim']}; the artifact is inconsistent")
-        T = reparam.build_eval_bijection(cfg, tr)
-        reparam.assert_rotation_consistent(T, getattr(latent, "prior", None), name=label)
-        region = digest = None
-        if not body["amortized"]:
-            trd = body["truncation"] or {}
-            if not accept.truncated:
-                # Neutral: the message names no control. Accept(truncated=True) is the core API's own
-                # name and stays; the dialog and the flag that answer this live in the front-end tables
-                # under field="accept_truncated", so a renamed control cannot go stale here.
-                raise StoreError(
-                    f"Posterior '{label}' is NOT AMORTIZED: it was trained by TSNPE on a prior truncated to a "
-                    f"{trd.get('level', '?')}-HPD region along Fisher direction(s) {trd.get('dims')}, drawn around "
-                    f"the observation with digest {trd.get('x_obs_digest')}. It is only valid for observations in "
-                    f"that region -- outside it the flow has never seen a training row and will extrapolate "
-                    f"confidently rather than return the prior. To load it anyway, pass Accept(truncated=True); "
-                    f"the front ends offer their own consent. Its region then restricts calibration, and "
-                    f"inference refuses any other observation unless told to accept it.",
-                    field="accept_truncated")
-            region = truncate.TruncationRegion.from_dict(mf.region_from_json(trd)) if trd else None
-            # The digest is refused alongside the basis and for the same class of reason: without a
-            # probe the coordinate the box refers to cannot be verified, and without a digest the
-            # region does not say which observation it was drawn around -- so the narrowed-model rule
-            # (the refusal in infer_and_visualize) could never fire and the artifact would serve any
-            # observation as if it were the one it is valid near.
-            if region is None:
-                _bad("declares itself NON-AMORTIZED but its manifest carries no truncation region, so "
-                     "the coordinate its box refers to cannot be verified. Run the round again.")
-            if region.probe is None:
-                _bad("declares itself NON-AMORTIZED but its region carries no basis, so the coordinate "
-                     "its box refers to cannot be verified. Run the round again.")
-            if region.x_obs_digest is None:
-                _bad("declares itself NON-AMORTIZED but its region does not name the observation it was "
-                     "drawn around, so the one observation it is valid near cannot be verified and no "
-                     "inference could ever be refused for being somewhere else. Run the round again.")
-            region.check_basis(T, dim=len(want_keys), device=cfg.hw.device)
-            digest = trd.get("x_obs_digest")
-        post = reparam.TransformedPosterior(latent, T, truncation=region, x_obs_digest=digest)
-        return LoadedPosterior("posterior", m.id, m.name, m, sub, posterior=post, latent=latent,
-                               fingerprint=_gmm_fingerprint(getattr(latent, "prior", None)),
-                               diagnostics=None, accepted=accept.used() if region is not None else [])
-
-    def load_observation(self, cfg, ref: str) -> LoadedObservation:
-        """Refuses an observation whose model, parameter order, mode, conditioning width or chi
-        layout/pad is not this config's; asserts the payload's digest is the manifest's, and that the
-        payload's own width is the one the manifest declares. Casts the payload to the SESSION's
-        dtype -- the artifact is written in whatever dtype the run that made it used, and a float32
-        row meeting a float64 network is a hard RuntimeError, not a promotion -- but leaves it on the
-        CPU, where conditioning rows live by contract (statistics.conditioning_rows): the PPC and the
-        overlay ranking compare it against simulated rows assembled there, and the one consumer that
-        needs it on cfg.hw.device, the flow's sample(), moves its own copy. Handing it back on the
-        device put a CUDA row against CPU rows in the PPC (the 2026-09-11 GPU gate, invisible to every
-        CPU suite)."""
-        import torch
-        from core import config as _config
-        from core.SBI.prior_parts import expected_forcing_dim
-        from core.SBI.statistics import SUMMARY_WIDTH
-        sub, m = self._find("observation", ref)
-        if m is None:
-            raise StoreError(f"no complete observation named or id'd {ref!r} under {self.kind_dir('observation')}")
-        label = m.name or m.id
-        body, cond = m.body, m.body["conditioning"]
-        want_keys = list(cfg.params_dict) + list(cfg.rescale_params)
-
-        def _bad(msg):
-            raise Refusal(f"Observation '{label}' {msg}", field="observation")
-
-        if m.config.get("model") != cfg.model:
-            _bad(f"was recorded for model {m.config.get('model')}, not {cfg.model}.")
-        if list(m.config.get("param_keys") or []) != want_keys:
-            _bad(f"was recorded over parameters {m.config.get('param_keys')}, not this config's {want_keys}.")
-        if body["mode"] != cfg.observation_mode:
-            _bad(f"is a {str(body['mode']).upper()}-mode observation, but this config is "
-                 f"{cfg.observation_mode.upper()} mode.")
-        want_dim = int(expected_forcing_dim(cfg))
-        if int(cond["forcing_dim"]) != want_dim or int(cond["width"]) != SUMMARY_WIDTH + 1 + want_dim:
-            _bad(f"is {cond['width']} wide (block {cond['forcing_dim']}); this config conditions on "
-                 f"{SUMMARY_WIDTH + 1 + want_dim} (block {want_dim}).")
-        if body["mode"] == "chi" and (cond["chi_layout"] != _config.CHI_LAYOUT
-                                      or int(cond["chi_k_pad"]) != int(cfg.chi_k_pad)):
-            _bad(f"was packed under chi layout {cond['chi_layout']} with {cond['chi_k_pad']} slots; this "
-                 f"config is layout {_config.CHI_LAYOUT} / {cfg.chi_k_pad}.")
-        payload = torch.load(str(sub / "observation.pt"), map_location="cpu", weights_only=False)
-        x_obs = payload["x_obs"]
-        if mf.tensor_digest(x_obs) != body["x_obs_digest"]:
-            raise StoreError(f"observation '{label}': observation.pt does not hash to the manifest's digest; "
-                             f"the artifact is inconsistent")
-        if int(x_obs.shape[-1]) != int(cond["width"]):
-            # field= like the width Refusal twelve lines up, and for the same reason: whichever of the
-            # two fires, the operator answers it by picking another observation, and each front end's
-            # table is what names that control.
-            raise StoreError(f"observation '{label}': observation.pt holds a {int(x_obs.shape[-1])}-wide "
-                             f"conditioning row but its manifest declares {int(cond['width'])}; the artifact "
-                             f"is inconsistent (every width guard above compared the MANIFEST, not this row)",
-                             field="observation")
-        # The digest is over the float64 bytes, so it is computed on the payload as written and the
-        # cast below cannot change it. dtype only -- see the docstring for why the row stays on the CPU.
-        x_obs = x_obs.to(dtype=cfg.hw.dtype)
-        return LoadedObservation("observation", m.id, m.name, m, sub, x_obs=x_obs,
-                                 obs_data=payload["obs_data"].to(cfg.hw.dtype),
-                                 t_dim=payload["t_dim"].to(cfg.hw.dtype), digest=body["x_obs_digest"],
-                                 mode=body["mode"], width=int(cond["width"]))
 
     def load_calibration(self, ref: str) -> LoadedCalibration:
         sub, m = self._find("calibration", ref)
