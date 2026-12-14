@@ -369,7 +369,7 @@ in turn, each from its own seed, and then averaged into one posterior, as
 - `--call-frames N` — the most frames a simulation call holds, the rows of many training batches simulated at once (default measured on the card, or a resumed training's own).
 - `--max-passes N` — the most training passes (default 1000).
 - `--trainings N` — the trainings trained in turn and averaged, one to eight; with more than one, each is trained from its own seed, the `--seed` given, or without it one seed drawn, and the seeds after it, one a training, and is named `NAME_1`, `NAME_2` and so on after `--name`, unnamed when the average is (default 1).
-- `--resume-fit REF` — resume the kept set training REF, by the id `artifacts list fit` prints, given the settings it was trained with; a training of an average is resumed with the average's `--trainings` and goes on to the trainings after it and the average (default a new training).
+- `--resume-fit REF` — resume the kept set training REF, by the id `artifacts list fit` prints, given the settings it was trained with; a training of an average is resumed with the average's `--trainings`, or with none, which takes the average's count from the kept training's record, and goes on to the trainings after it and the average (default a new training).
 - `--continue-after REF` — continue an average stopped between two of its trainings after the last one finished, by its name or id, given the settings it was trained with: the trainings left are trained from the average's seeds and under its names, then the average is written; never beside `--resume-fit` (default a new training).
 
 The sizes it falls back to are the set trainer's own (`core.SBI.set_training`: `PASS_ROWS`,
@@ -422,8 +422,8 @@ training batch of the family's longest row `(--device)`.
 For an average, before anything is loaded, a `--trainings` that is not a whole number from 1 to 8
 `(--trainings)`. Before the first training: a taken name of the average's or of any of its
 trainings `(--name)`; a `--seed` whose later seeds run past the range `(--seed)`; and a resume or
-a continuation that cannot be made. A kept training of an average resumed with another
-`--trainings` `(--trainings)`, with a `--seed` other than its own `(--seed)` or a `--name` other
+a continuation that cannot be made. A kept training of an average resumed with a `--trainings`
+other than the average's (none takes the average's) `(--trainings)`, with a `--seed` other than its own `(--seed)` or a `--name` other
 than the one its average was asked for `(--name)`; and, ending `(--resume-fit)`, a kept training of its own resumed
 with more than one training, a kept training of a narrowing round of an average (resumed with
 [sets round](#sets-round)), or one whose earlier training is no longer in the store or no longer

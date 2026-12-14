@@ -31,8 +31,8 @@ own:
       many drawn distinct) under its own name and handed its place in the average, then averaged; a count of trainings
       outside 1 to 8 is refused before anything is read; the trainings' names and the average's are checked before the
       first, refused or left out as the call says; a stop carries the trainings finished and the kept training; a
-      resume goes on from the kept training to the average, as a run never stopped, and refuses another count, seed or
-      name, a kept training of its own, a finished training gone or unreadable, and an experiment renamed or changed
+      resume goes on from the kept training to the average, as a run never stopped, its count given or left as it is,
+      and refuses another count, seed or name, a kept training of its own, a finished training gone or unreadable, and an experiment renamed or changed
       since a training finished; the lines say which training of
       how many; a stop between two trainings is continued after the last finished one to the same average, listed
       among the unfinished averages until it is written, and a continuation that cannot be made is refused; a
@@ -1094,18 +1094,20 @@ def _stopped_in_the_second(cfg, folder: Path, monkeypatch):
     return store, prior, experiment, store.get("posterior", "avg_1").id, stopped.calls[1]["averaging"]
 
 
-def test_a_resume_of_training_two_goes_on_to_three_and_the_average(cfg, tmp_path, monkeypatch):
-    """Three trainings stopped during the second, resumed from its kept training with no seed given: the second resumed
-    from it at its own seed, under its own name and in its place, the third trained after it, and the three averaged,
-    the same seeds, names and order as a run never stopped."""
+@pytest.mark.parametrize("count", [{"trainings": 3}, {}], ids=["the-count-given", "the-count-left-as-it-is"])
+def test_a_resume_of_training_two_goes_on_to_three_and_the_average(cfg, tmp_path, monkeypatch, count):
+    """Three trainings stopped during the second, resumed from its kept training with no seed given, and the count of
+    trainings given or left as it is, which takes the count its place holds: the second resumed from it at its own
+    seed, under its own name and in its place, the third trained after it, and the three averaged, the same seeds,
+    names and order as a run never stopped."""
     store, prior, experiment, first, place = _stopped_in_the_second(cfg, tmp_path / "stopped", monkeypatch)
     assert place == _Averaging("avg", 3, 2, (4, 5, 6), (first,))
     kept = _kept_place(place, seed=5, name="avg_2")
     monkeypatch.setattr(set_fit_state, "kept_set_fit", lambda _store, ref: kept if ref == _KEPT else _spent())
     trainer, averaged = _Trainer(cfg, experiment), _averaged(monkeypatch)
     monkeypatch.setattr(set_training, "trained_posterior", trainer)
-    average = set_average.train_averaged_sets(cfg, prior, experiment, trainings=3, name="avg", resume_fit=_KEPT,
-                                              store=store)
+    average = set_average.train_averaged_sets(cfg, prior, experiment, name="avg", resume_fit=_KEPT, store=store,
+                                              **count)
     second, third = (store.get("posterior", name).id for name in ("avg_2", "avg_3"))
     assert [call["resume_fit"] for call in trainer.calls] == [_KEPT, None]
     assert trainer.made() == [(5, "avg_2", place), (6, "avg_3", _Averaging("avg", 3, 3, (4, 5, 6), (first, second)))]
@@ -1119,8 +1121,8 @@ def test_a_resume_of_training_two_goes_on_to_three_and_the_average(cfg, tmp_path
 
 
 def test_a_resume_refuses_another_count_a_gone_member_or_another_seed(cfg, tmp_path, monkeypatch):
-    """A kept training of the second of three, resumed: with a count of trainings other than three, one included, under
-    the count; with a seed other than its own, under the seed; with a name other than the one its average was asked
+    """A kept training of the second of three, resumed: with a count of trainings other than three and other than one,
+    the count left as it is, under the count, saying both; with a seed other than its own, under the seed; with a name other than the one its average was asked
     for, under the name; and, under the kept training, a kept training of its own resumed as one of three, and one
     whose finished first training no longer reads or is gone. Each before anything is trained."""
     store, prior, experiment, first, place = _stopped_in_the_second(cfg, tmp_path, monkeypatch)
@@ -1141,8 +1143,8 @@ def test_a_resume_refuses_another_count_a_gone_member_or_another_seed(cfg, tmp_p
             assert words in str(error.value), (words, str(error.value))
         assert trainer.calls == []
 
-    refused("trainings", "3", trainings=2)
-    refused("trainings", "3", trainings=1)
+    refused("trainings", "with 3 trainings, or with the count left as it is, not 2", trainings=2)
+    refused("trainings", "with 3 trainings", "not 4", trainings=4)
     refused("seed", "seed 5", seed=9)
     refused("name", "'avg'", name="other")
     refused("resume_fit", alone.id, "of its own", resume_fit=alone.id)

@@ -742,7 +742,7 @@ def _register_train(modes) -> None:
                      "and so on; one to eight")
     _value_flag(train, _TRAIN, "--resume-fit", default=None, metavar="REF",
                 help="resume a kept set training, by its id, given the settings it was trained with; a training of "
-                     "an average resumed with its count of trainings goes on to the average")
+                     "an average, resumed with its count of trainings or with none, goes on to the average")
     _value_flag(train, _TRAIN, "--continue-after", default=None, metavar="REF",
                 help="continue an average stopped between two of its trainings after the last finished, by its name "
                      "or its id, given the settings it was trained with: the rest are trained from the average's "

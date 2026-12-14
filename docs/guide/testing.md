@@ -631,7 +631,7 @@ and the session guards).
   stop during a training keeping it and those finished, a stop between two keeping the finished, and
   a failure while averaging carrying every training, continued after the last to the average alone;
   a kept training resumed to the average with the seeds and names of a run that never stopped,
-  refused with another count, seed or name, when a training finished before it is gone or
+  its count given or left as it is, refused with another count, seed or name, when a training finished before it is gone or
   unreadable, and when the experiment was renamed or its file changed since, before anything is
   trained; a continuation after the last finished training, and each of its refusals (not there,
   a training of its own, its average written, a training finished before it gone, a later one

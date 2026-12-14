@@ -84,13 +84,14 @@ round of several trainings shares).
 
 A STOP AND A RESUME. A stop or a failure carries the ids of the trainings finished, as ``finished``, beside the kept
 training the trainer's exception carries as ``kept_fit``. A stop during a training that has saved a pass leaves it kept,
-its place in its record: resumed (``resume_fit``) with its count of trainings, the seed given its own or none and the
-name given the one its average was asked for or none, the training is resumed from its kept pass in its place, the
-trainings after it trained and the average written, the same seeds, names and order as a run that never stopped: the
-names its place records, each checked again before the first training as a new run's are, a name left out then left
-out again (``resumed_turn``, which a round of an average shares). Refused before anything is trained: a kept training
-of an average resumed with another count, under the count; with another seed, under the seed; with another name, under
-the name; and, under the kept training, a kept training of its own resumed as one of several, a kept training of a
+its place in its record: resumed (``resume_fit``) with its count of trainings or with the count left as it is, one,
+which takes the count its place holds, the seed given its own or none and the name given the one its average was asked
+for or none, the training is resumed from its kept pass in its place, the trainings after it trained and the average
+written, the same seeds, names and order as a run that never stopped: the names its place records, each checked again
+before the first training as a new run's are, a name left out then left out again (``resumed_turn``, which a round of
+an average shares). Refused before anything is trained: a kept training of an average resumed with another count than
+its own and one, under the count; with another seed, under the seed; with another name, under the name; and, under
+the kept training, a kept training of its own resumed as one of several, a kept training of a
 narrowing round of an average (resumed as a round, core/SBI/set_rounds.py), a place its record holds that cannot be
 read, a training finished before it that is no longer in the store or no longer reads, and one trained on another
 experiment than the one given (its name, and its file by the digest the record holds of it). A stop between two
@@ -646,8 +647,9 @@ def resumed_turn(store, cfg, kept, *, trainings: int, seed, name: str, if_name_t
     place = set_training.Averaging.from_config(kept.config["averaging"], field="resume_fit",
                                                of=f"the kept training {kept.id}")
     said = f"The kept training {kept.id} is {place.said()}"
-    if trainings != place.trainings:
-        raise Refusal(f"{said}: resume it with {place.trainings} trainings, not {trainings!r}.", field="trainings")
+    if trainings != 1 and trainings != place.trainings:
+        raise Refusal(f"{said}: resume it with {place.trainings} trainings, or with the count left as it is, not "
+                      f"{trainings!r}.", field="trainings")
     own = place.seeds[place.member - 1]
     if seed is not None and seed != own:
         raise Refusal(f"{said}, trained from the seed {own}: resume it with that seed or none, not {seed!r}.",
@@ -659,8 +661,8 @@ def resumed_turn(store, cfg, kept, *, trainings: int, seed, name: str, if_name_t
             raise Refusal(f"{said}, and the training {ref} finished before it was trained on {differs}: an average "
                           f"holds the trainings of one experiment, so resume it with the experiment as its file was "
                           f"then.", field="resume_fit")
-    written_as, later = _left(store, place, range(place.member + 1, trainings + 1), if_name_taken)
-    current = _free(store, kept.posterior_name, if_name_taken, f"the training {place.member} of {trainings}")
+    written_as, later = _left(store, place, range(place.member + 1, place.trainings + 1), if_name_taken)
+    current = _free(store, kept.posterior_name, if_name_taken, f"the training {place.member} of {place.trainings}")
     return InTurn(place.average, place.asked, place.names, written_as, place.seeds,
                   (*[""] * (place.member - 1), current, *later), place.finished, kept.id)
 
