@@ -12,8 +12,8 @@ the steps as pages, none disabled; every step reads and writes the session throu
 """
 # THE IMPORT SURFACE, kept deliberately: help_screen reads this module's HELP and docstring BY
 # STRING PATH ("core.gui.panels.inference_tabs"), inference_screen imports the six pages from here,
-# and the test suites reach _nvidia_smi_free_gib through it. Each step dispatches an orchestrator
-# composition directly. The pages live in the inference/ package, one module per step plus the shared matter.
+# and the test suites reach _nvidia_smi_free_gib through it. Each step's run dispatches a stage of the sets
+# of recordings directly. The pages live in the inference/ package, one module per step plus the shared matter.
 from .inference.help_text import HELP  # noqa: F401
 from .inference.base import _nvidia_smi_free_gib  # noqa: F401
 from .inference.config_tab import ConfigPanel  # noqa: F401
