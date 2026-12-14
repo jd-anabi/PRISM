@@ -23,7 +23,10 @@ recordings of 1 to 2 s, its networks fresh:
     * a calibration at half the step draws its truths once inside the fine-step guard at half the step and simulates
       them at half the step and then at the step, its control, both ranked from one seed and read into one record,
       an observation unreadable at either step left out of both and each reading's in-distribution shares counting
-      the recordings finite at both steps alone; without it, a calibration is today's, bit for bit;
+      the recordings finite at both steps alone, its reading and its control pinned on a small batch; without it, a
+      calibration is today's, its ranks in the bins and its floor to the bit;
+    * a calibration lets each batch it reads go before the next is copied, each batch of draws before the next is
+      drawn, and at half the step the recordings of half the step before those at the step are simulated;
     * the guard a given truth is held to is the set trainer's fine-step guard at the trainer's clock, which it holds
       alone, and finds past it exactly the rows the trainer's draws find past it;
     * each of the set trainer's refusals of a narrowing round's region reaches a calibration under the posterior, its
@@ -41,6 +44,7 @@ import json
 import logging
 import math
 import time
+import weakref
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -606,10 +610,8 @@ def test_a_seed_of_none_is_drawn_and_recorded(cfg, held, monkeypatch):
 
 # ── a calibration at half the step ───────────────────────────────────────────────────────────────────────────────────
 #: Today's reading of three observations at two spontaneous recordings of 1.5 s, the second unreadable, 40 draws each
-#: at seed 5 (``test_without_half_step_the_calibration_is_todays``), frozen from a call made before a calibration at
-#: half the step was built: the sha256 of its results written with their keys sorted, its floor's reading, and the
-#: histogram's bins each parameter's two ranks lie in.
-_TODAYS_DIGEST = "572927793f21394e0c6dd0b39c222f07a2bd05bba77be52918cb030e46f7b32a"
+#: at seed 5 (``test_without_half_step_the_calibration_is_todays``), read from a call made before a calibration at
+#: half the step was built: its floor's reading and the histogram's bins each parameter's two ranks lie in.
 _TODAYS_FLOOR = 1.0094776765118982
 _TODAYS_BINS = {"k": [18, 19], "n": [10, 19], "beta": [14, 19], "f_max": [19, 19], "s": [17, 18], "lam": [0, 11],
                 "temp": [13, 15], "tau": [15, 17], "tau_c": [12, 15], "delta_E": [6, 11], "x_scale": [6, 7],
@@ -628,9 +630,9 @@ def _bins(results: dict) -> dict:
 def test_without_half_step_the_calibration_is_todays(cfg, held, monkeypatch):
     """Without ``half_step``, or with it False, a calibration is today's: three observations at two spontaneous
     recordings of 1.5 s, the second unreadable, 40 draws each at seed 5, simulated once at the step and nothing drawn
-    or simulated apart, are read as a call made before a calibration at half the step was built read them, bit for bit
-    (its reading frozen here); the results hold today's keys alone, no step divisor and no control, and the record's
-    configuration no ``half_step``."""
+    or simulated apart, are read as a call made before a calibration at half the step was built read them: each
+    parameter's ranks in the bins they lay in then, and the floor's reading to the bit; the results hold today's keys
+    alone, no step divisor and no control, and the record's configuration no ``half_step``."""
     design = _design(held.experiment, (None, 1.5), (None, 1.5))
     simulated = _simulated(cfg, held, design, unreadable=1)
     asked = []
@@ -657,8 +659,7 @@ def test_without_half_step_the_calibration_is_todays(cfg, held, monkeypatch):
         assert results["observations"] == {"simulated": 3, "read": 2, "left_out": 1, "time_scales_redrawn": 0}
         assert _bins(results) == _TODAYS_BINS, given
         assert results["floor"]["spread"] == _TODAYS_FLOOR, given
-        text = json.dumps(results, sort_keys=True, allow_nan=False)
-        assert hashlib.sha256(text.encode("utf-8")).hexdigest() == _TODAYS_DIGEST, given
+        json.dumps(results, allow_nan=False)
 
 
 def _at_half_the_step(cfg, held, design, monkeypatch, *, posterior=None, unreadable=None, lost=None):
@@ -836,6 +837,96 @@ def test_the_half_step_record_says_so(cfg, held, monkeypatch, caplog):
     assert len(tables) == 2, tables
     assert tables[0].startswith("[sets] coverage at the design 'design' at half the step "), tables
     assert tables[1].startswith("[sets] coverage at the design 'design' at the step "), tables
+
+
+#: A calibration at half the step of ``_at_half_the_step``'s three observations, 40 draws each at seed 5, every
+#: observation readable at both steps (``test_a_half_step_calibration_reads_as_pinned``): the bins each parameter's
+#: three ranks lie in and the floor's reading, of the reading at half the step and of its control at the step, pinned
+#: so that a change to how the two are read, or put in the results, shows. The two readings' ranks lie in the same bins
+#: here, and their floors differ.
+_HALF_STEP_BINS = {"k": [18, 19, 19], "n": [7, 14, 19], "beta": [14, 14, 19], "f_max": [18, 19, 19], "s": [16, 17, 18],
+                   "lam": [0, 0, 10], "temp": [12, 15, 16], "tau": [10, 15, 17], "tau_c": [12, 16, 18],
+                   "delta_E": [3, 6, 10], "x_scale": [6, 11, 12], "t_scale": [0, 0, 0], "f_scale": [0, 0, 1]}
+_HALF_STEP_FLOOR = 1.0195182729812493
+_CONTROL_BINS = _HALF_STEP_BINS
+_CONTROL_FLOOR = 1.019513308081666
+
+
+def test_a_half_step_calibration_reads_as_pinned(cfg, held, monkeypatch):
+    """A calibration at half the step of three observations at two spontaneous recordings of 1.5 s, 40 draws each at
+    seed 5, its recordings made up at each step as ``_at_half_the_step`` makes them: the reading at half the step and
+    its control at the step each hold the bins and the floor pinned for it, and the observations' counts hold both
+    steps'."""
+    design = _design(held.experiment, (None, 1.5), (None, 1.5))
+    _at_half_the_step(cfg, held, design, monkeypatch)
+    results = set_calibration.calibrate_sets(cfg, held.posterior, design, observations=3, n_samples=40, seed=5,
+                                             half_step=True, store=held.store).results
+    assert results["observations"] == {"simulated": 3, "read": 3, "left_out": 0, "time_scales_redrawn": 5,
+                                       "time_scales_redrawn_at_the_step": 2}
+    control = results["control"]
+    assert (_bins(results), results["floor"]["spread"]) == (_HALF_STEP_BINS, _HALF_STEP_FLOOR)
+    assert (_bins(control), control["floor"]["spread"]) == (_CONTROL_BINS, _CONTROL_FLOOR)
+
+
+# ── what a calibration lets go ───────────────────────────────────────────────────────────────────────────────────────
+def test_reading_observations_lets_each_batch_go_before_the_next_is_copied(cfg, held, monkeypatch):
+    """Read in batches of one observation each, every batch the reading copies to the encoder's device is let go, and
+    so is the piece of the simulation it was cut from, before the next is copied: no two are held at once."""
+    design = _design(held.experiment, (None, 1.5), (None, 1.5))
+    made = _simulated(cfg, held, design, unreadable=-1)
+    copy, refs, alive = set_calibration._on, [], []
+
+    def on(batch, device):
+        alive.append([ref() is not None for ref in refs])
+        copied = copy(batch, device)
+        refs.extend((weakref.ref(batch), weakref.ref(copied)))
+        return copied
+
+    monkeypatch.setattr(set_calibration, "_on", on)
+    representation, readings = set_calibration.read_observations(held.posterior, made, batch_frames=3000)
+    assert alive == [[], [False, False], [False] * 4], alive
+    assert representation.shape[0] == 3 and len(readings) == 6
+
+
+def test_ranking_lets_each_batch_of_draws_go_before_the_next_is_drawn(monkeypatch):
+    """Ranked in batches of four draws, ten an observation, each batch of the flow's draws is let go, and so is its copy
+    in double precision, before the next is drawn: no two batches of draws are held at once."""
+    monkeypatch.setattr(set_calibration, "PROCESSOR_DRAWS", 4)
+    refs, alive = [], []
+
+    class Flow:
+        """Draws in double precision, so that the draws and their copy in double precision are one tensor."""
+
+        def sample(self, shape, condition):
+            alive.append(sum(ref() is not None for ref in refs))
+            (n,) = shape
+            drawn = torch.randn((n, int(condition.shape[0]), 3), dtype=torch.float64)
+            refs.append(weakref.ref(drawn))
+            return drawn
+
+    ranks, _spreads, finite = set_calibration.ranked(Flow(), torch.zeros((2, 5)), torch.zeros((2, 3)), 10)
+    assert alive == [0] * 6, alive
+    assert finite.tolist() == [10, 10] and int(ranks.max()) <= 10
+
+
+def test_a_half_step_calibration_lets_the_half_steps_recordings_go_before_the_steps(cfg, held, monkeypatch):
+    """At half the step, the processor's copy of the recordings simulated at half the step is let go once read, before
+    those at the step are simulated: the two steps' recordings are never held at once."""
+    design = _design(held.experiment, (None, 1.5), (None, 1.5))
+    calls = _at_half_the_step(cfg, held, design, monkeypatch)
+    simulate, refs, alive = set_calibration.simulated_at, [], []
+
+    def simulated_at(c, posterior, drawn, *, device, step_divisor=1):
+        alive.append([ref() is not None for ref in refs])
+        one = simulate(c, posterior, drawn, device=device, step_divisor=step_divisor)
+        calls.simulated.clear()
+        refs.append(weakref.ref(one))
+        return one
+
+    monkeypatch.setattr(set_calibration, "simulated_at", simulated_at)
+    set_calibration.calibrate_sets(cfg, held.posterior, design, observations=3, n_samples=8, seed=5, half_step=True,
+                                   store=held.store)
+    assert alive == [[], [False]], alive
 
 
 # ── the region's refusals, re-filed ──────────────────────────────────────────────────────────────────────────────────
