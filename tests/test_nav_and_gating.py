@@ -3416,7 +3416,7 @@ def test_a_plan_fills_the_round_step_only_on_a_press(tmp_path, monkeypatch):
             "a reading filled the form")
         from core.gui import plans as window_plans
         source = window_plans.PlanSource("plan", "zz_round", None, "", None, values)
-        assert window_plans.fill_forms(screen, values, source, headings=window_plans.headings_to("narrowing"))
+        assert window_plans.fill_forms(screen, values, source)
         assert [rows[key].value() for key in PLAN_ROWS] == [0.995, 2, 3600, 1024, 256, 9]
 
 
