@@ -1206,8 +1206,9 @@ stage without freezing, shows its output and stops it.
     need someone, and at an end that waits to be seen.
   - The stop button asks first what the stop keeps, unless the stop loses nothing (`run/questions.py`;
     a training's button reads "Stop training…"). A stop asked for is taken at the run's next point
-    where a stop is taken, and can be withdrawn until then; a training saving its posterior is not
-    stopped. Once a training's stop has landed, its page asks "Keep this training so you can resume it
+    where a stop is taken, and can be withdrawn until then; a stop asked while a training saves its
+    posterior is asked and taken as any other, and the record is saved whole or not at all, by a
+    rename. Once a training's stop has landed, its page asks "Keep this training so you can resume it
     later?".
   - The window never closes under a live run (`MainWindow.closeEvent`): the close asks, and "Stop the
     run and close" stops the run, then closes the window and every figure window once the run has

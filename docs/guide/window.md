@@ -86,7 +86,8 @@ Only one run can be live in the whole window, because a run's output is captured
   **Stop training…**, and its question, "Stop training?", says under Kept. and Lost. what a stop
   keeps and loses, **Keep training** being the default. A training takes a stop when the pass in
   progress ends, before that pass is saved, so a stop loses at most that pass; until then **Don't
-  stop after all** withdraws it. A training saving its posterior is not stopped.
+  stop after all** withdraws it. A stop asked while a training saves its posterior is taken as any
+  other, and the posterior is saved whole or not at all.
 - A training that fails because the graphics card ran out of memory is tried again on its own, up to
   three times in a row, after pauses of one, three and ten minutes, and its page says when the next
   try begins (**Stop trying** ends the tries). A try trains nothing again that was finished: a
