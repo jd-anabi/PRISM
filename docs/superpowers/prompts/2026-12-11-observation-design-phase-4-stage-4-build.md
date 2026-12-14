@@ -17,13 +17,15 @@ work" are done (the design and the plan are approved). Two facts are newer than 
 ---
 
 PRISM: phase 4, stage 4, the deletions and the gates. Its design and its plan are approved (11 December), and
-Tasks 1 to 3 of 14 are built and reviewed, and Task 3's comparison passed. Continue the build from Task 4 the leaner
-way, then run the final review, the gates and the records.
+Tasks 1 to 5 of 14 are built and reviewed, and Task 3's comparison passed. Task 6 (the window) was built in six
+parts, 6a to 6f (Rulings S4-36 to S4-48); 6a to 6d are reviewed clean, 6e's fix round is in, and 6f's review and 6e's
+re-review were owed when this prompt was last committed (14 December, 01:20). Continue the build the leaner way from
+there, then run the final review, the gates and the records.
 
 ## Where it stands
 
-- Head `8143c0ba` on local `main` when this prompt was last committed, nothing pushed past `06b40457`. The tree is clean apart from the gitignored
-  workspace.
+- Head `82fa216f` (6f's last commit) on local `main`, then this prompt's own commit; nothing pushed past `06b40457`.
+  The tree is clean apart from the gitignored workspace.
 - The spec is `docs/superpowers/specs/2026-12-11-deletions-design.md` (committed `e191d1ab`). The plan is
   `docs/superpowers/plans/2026-12-11-sets-stage-4.md` (committed `1e32b85a`). The owner approved both on 11 December;
   the owner's answers to the two dialogs are in the spec's section 2.
@@ -76,12 +78,16 @@ way, then run the final review, the gates and the records.
 1. Read the usage card, and tell the owner where the weekly bar stands. Check that the tree is clean, that no window
    is open (no `PRISM.lock` in `%APPDATA%\PRISM`), that no Python process runs, and that no store holds a kept
    training (`fits/` of `Artifacts/` and of every scratch store under `.superpowers/sdd/`: all empty on 11 December).
-2. Task 4 was dispatched at 93 % of the bar, right after this prompt was committed (BASE `f98cfabe`; report
-   `task-4-report.md`). The ledger's last lines say how far it got. If its builder committed but the ledger has no
-   "Task 4: complete" line, its review is owed first: the diff from BASE to its last commit, two readers, the fix loop
-   and the checks, as below. If the tree holds uncommitted edits of its builder, read `git status` and the report
-   before touching anything. Carry to Task 4's readers: the kernel-screened prior's mark is read at
-   `body["stability"]["screen"] == "kernel"`. Then Tasks 5, 6, 7a, 9, 7b, 8, 10, 11, 12, 13 and 14. For each task:
+2. The ledger's last lines say what was in flight. When this prompt was committed these were owed:
+   - 6f's review: diff `task-6f-review.diff` (`0a5d78fc..82fa216f`), two readers;
+   - the scoped re-review of 6e's fix round 1: commits `7b217b69` and `0f968435`, section "Fix round 1 (6e review)" of
+     `task-6e-report.md`;
+   - Task 7a's builder, beside those readers.
+
+   If a builder of the ledger committed but has no completion line, its review is owed first. If the tree holds
+   uncommitted edits of a builder, read `git status` and its report before touching anything. The ledger's rulings
+   (S4-1 to S4-48) and `plan-amendments.md`'s "Carried from ... to Task N" lines bind each later task. Then Tasks 7a,
+   9, 7b, 8, 10, 11, 12, 13 and 14, in that order. For each task:
    - The brief. `task-2-brief.md` to `task-6-brief.md` are extracted already: the Global Constraints, the
      controller's checks, the Review Focus, then the task's text. Extract the others the same way (the plan's lines
      32 to 104, then the task's text). For 7a and 7b, use Task 7's text, and point the builder at
@@ -110,7 +116,7 @@ way, then run the final review, the gates and the records.
   and direct importers, not the whole fast gate, cost far less. Say so in every dispatch.
 - The learned-cap leak bit Task 3's builder: a broad set that put `test_user_sbi.py` before the simulating suites gave
   48 out-of-memory failures. Run a broad set in the fast gate's name order, or carry the leak's fix forward from 7a.
-- The bar resets on 13 December at 04:00 UTC (12 December, 20:00 here). Extra usage is switched on, so nothing may run
+- The bar resets on 20 December at 04:00 UTC (19 December, 20:00 here); it read 13 % at 6f's return. Extra usage is switched on, so nothing may run
   the bar past 100 %. Stop near 95 % at a clean point: nothing half-built, the ledger written, and a prompt like this
   one committed.
 
