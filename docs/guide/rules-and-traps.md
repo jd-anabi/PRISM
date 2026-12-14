@@ -70,10 +70,11 @@ entry point when it declares entry points, and otherwise one per state variable,
 that variable's drift, the drive chi mode fills on the first variable's channel. A tensor sized from
 the cell's drive is too narrow for Hopf, and one sized by the number of state variables made the
 largest tensor of a training batch three times too big for Nadrowski and five times for BP. The
-prior stage's stability screen of a user model (`core.SBI.prior_screen.simulator_screen`) hands
-every simulation a zero drive of that width; the screen on a typed model's own kernel
-(`core/SBI/set_prior.py`) hands none, its recordings spontaneous. Pinned by
-`tests/test_user_models.py::test_the_drive_width_follows_the_entry_points`.
+prior's stability screen on a typed model's own kernel (`core/SBI/set_prior.py`) hands no drive,
+its recordings spontaneous; a driven recording's drive is built that wide (`core.drives`). Pinned by
+`tests/test_user_models.py::test_a_model_without_entry_points_keeps_one_drive_channel_per_variable`,
+`::test_a_model_with_entry_points_reads_its_drive_where_the_drifts_name_it` and
+`tests/test_drives.py::test_a_drive_sums_its_components_and_divides_by_its_scale`.
 
 **The bounds, cell and units files.** The bounds file declares which parameters are inferred, in
 what order and over what box, and so the observation mode; a cell file holds values and initial
@@ -117,7 +118,6 @@ assigning the constant, which keeps `core/config.py`'s value (0)
 ([Memory planning](architecture.md#memory-planning-and-out-of-memory-recovery)). The simulation
 pipeline also reads two environment variables of its own
 ([Environment variables](command-line.md#environment-variables)). Pinned by
-`tests/test_user_sbi.py::test_build_posterior_takes_the_budget_as_arguments_because_the_constants_are_snapshotted`,
 `tests/test_applied_and_pending.py::test_start_hands_the_averaged_training_every_setting_as_typed`,
 `tests/test_settings_persistence.py::test_one_module_of_the_window_assigns_the_memory_limit` and
 `tests/test_settings_persistence.py::test_the_limit_in_force_is_the_planners_own_answer_over_a_table_of_texts`.
@@ -387,12 +387,11 @@ How `core/gui/` runs a stage off the GUI thread is in [The window](architecture.
   `tests/test_figures.py::test_the_parameter_table_is_readable_against_its_own_cells`.
 - **Drop and report non-finite draws before a quantile.** `torch.quantile` spreads one non-finite
   entry across the whole reduction and refuses an input over 2**24 elements; one divergent draw in a
-  thousand once erased a predictive band with no message. Guard: `core.SBI.overlay.psd_band` drops
-  non-finite rows and returns how many, `overlay.cycle_average` masks them before binning, and
-  `overlay._column_quantile` works in chunks under the size limit. Report the count: it is a finding
-  about the posterior. Pinned by
-  `tests/test_nav_and_gating.py::test_a_divergent_draw_does_not_erase_the_whole_psd_band` and
-  `tests/test_nav_and_gating.py::test_the_cycle_average_masks_non_finite_samples_instead_of_binning_them`.
+  thousand once erased a predictive band with no message. Guard: the predictive check on sets of
+  recordings (`core.SBI.set_predictive`) judges and bands only the draws all of whose numbers are
+  finite, counts those it leaves out (`judged`), and takes the band's quantiles in chunks under the
+  size limit (`_band`). Report the count: it is a finding about the posterior. Pinned by
+  `tests/test_set_predictive.py::test_a_draw_or_a_statistic_that_is_not_finite_is_left_out_and_counted`.
 - **Detach a pop-out figure from pyplot and import the Qt backend lazily.** Unpickling a figure
   registers it with pyplot again, where it leaks and `Worker.run`'s `plt.close("all")` tears it down
   under the viewer. Guard: `core.gui.widgets.figure_window.build_interactive_window` destroys what
@@ -739,14 +738,16 @@ The rules themselves are in
   built-in's rule would start otherwise than the built-in under the same seed; and a model whose
   starts are all numbers that drew anything would move every draw after it, so that its runs were
   no longer what they were. Guard: `core.SBI.Priors.user_prior.drawn_inits`, which every place a
-  start is made calls with the stream the built-in draws from there (numpy's global stream in
-  training and in the prior's sweep and walk, a `RandomState(0)` in the Fisher rotation and an
-  observation with no cell), which draws the variables that share a form and a range together in one
-  call, and which, for a model whose starts are all numbers, returns the declared starts as before
-  and calls no stream; `model_store._check_start` refuses any other start when the file is read.
-  Pinned by `tests/test_typed_hair_bundle.py::test_the_typed_copy_starts_as_the_built_in_does`,
-  `tests/test_user_models.py::test_a_fixed_start_is_unchanged` and
-  `::test_a_variable_may_start_at_random_from_a_range`.
+  start is made calls with the stream given there (numpy's global stream in the prior's sweep and
+  walk, and the numpy generator handed to the simulation of recordings: `core.SBI.recordings`,
+  `set_simulation` and `training_rows`), which draws the variables that share a form and a range
+  together in one call, and which, for a model whose starts are all numbers, returns the declared
+  starts as before and calls no stream; `model_store._check_start` refuses any other start when the
+  file is read. Pinned by
+  `tests/test_set_prior.py::test_drawn_starts_that_share_a_form_and_a_range_are_drawn_together_from_the_generator_given`,
+  `::test_the_starts_of_a_model_whose_starts_are_all_numbers_are_its_declared_ones`,
+  `tests/test_recordings.py::test_the_kernel_starts_each_recording_at_its_own` and
+  `tests/test_user_models.py::test_a_variable_may_start_at_random_from_a_range`.
 - **A whole start's bounds are whole numbers numpy can draw on every computer.** numpy's `randint`
   draws a C long, 32 bits wide on Windows, so a bound past −2147483648 to 2147483647 would pass the
   reader and fail at the first draw, in numpy's own words, in the middle of a prior's build or a
@@ -1250,7 +1251,8 @@ What a seed buys, and on which devices, is in
 - **Resolve the solver at call time.** A module-level instance would be built at import, and a test
   that patches the class would silently stop applying. Guard: `Simulator.__sols` builds
   `sdeint.Solver()` on every call. Pinned by
-  `tests/test_user_sbi.py::test_solver_failure_raises_instead_of_killing_the_process`.
+  `tests/test_typed_hair_bundle.py::test_it_takes_the_corrected_step`, which patches the class and
+  sees its corrected step called.
 - **`SimConfig.chi_mode` is a plain `False`.** The other chi fields read `core/config.py` when a
   configuration is built; `chi_mode` does not, so a `SimConfig` built by hand is never in chi mode.
   No guard: build configurations through `core.cli.make_sim_config`, the one bridge from

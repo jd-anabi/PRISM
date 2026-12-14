@@ -966,17 +966,6 @@ is how the store is built, in `core/artifacts/`.
   `other_observation`), a calibration's `results.accepted`, a narrowing round's child posterior's
   `training.accepted` (the ones its parent was loaded under), and, in a diagnostic record an earlier
   PRISM wrote, its `results.accepted`.
-- **The near-miss refusal is exactly one field.** Before the Fisher and before any simulation,
-  `build_posterior` looks for committed caches whose identity differs from this run's in exactly one
-  field (`training_checkpoint.near_miss_siblings`; `truncation` alone never counts). It refuses
-  (field `new_run`) unless the caller consents with `new_run=True`. A cache one setting away is
-  almost always the same experiment with something nudged by accident, and the digest would turn the
-  nudge into a silent restart from zero; two or more fields usually is a different experiment, so the
-  run proceeds with a warning naming the first field each other cache differs in
-  (`describe_siblings`). The Training step asks the same question in advance, from `training_reading`'s
-  `sibling_diffs`, which name each such set and everything it differs in (`fresh_run_near_misses` is the
-  older reader of the same question). No command takes the consent any more
-  ([Training-cache flags](command-line.md#training-cache-flags)).
 - **Reports.** `core.artifacts.report` renders a record as text (`render_manifest`) and its lineage
   back through its parents (`render_lineage`), for both front ends. Both are pure functions of the
   manifests, deterministic, and written to files, never stored as a kind.

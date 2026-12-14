@@ -387,8 +387,8 @@ and the session guards).
   is prepared; a room that cannot hold a training batch of the family's longest row refused when the
   frames are measured, a pass's calls and their batches, each call simulated once under keys of its
   own and cut into its batches, the card's cached memory let go before each call with every call
-  before it let go; today's lists of kept trainings skipping a set fit, a kept set training's lines
-  naming no simulation set, and today's posterior loader refusing a set posterior; the posterior's
+  before it let go; a kept set training listed and found by its id, its lines naming no simulation
+  set, and a set record's configuration naming no key of today's design; the posterior's
   record holding the family, the sets, the simulator and the clock; the prior made for the model on
   its own kernel taken, one an earlier PRISM made refused as such (the built-in model's over the same
   box, the model's own unmarked, another model's), a marked one of another model or over another box
