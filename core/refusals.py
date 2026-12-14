@@ -45,9 +45,8 @@ class Refusal(ValueError):
         self.field = field
 
 
-# The refusal's counterpart: what is judged rather than refused. It lives HERE, beside Refusal, and not
-# in core.orchestrator (which re-exports this same class), so that a module that raises it need not pay
-# for the SBI stack to do so: importing the orchestrator for one class costs about two seconds.
+# The refusal's counterpart: what is judged rather than refused. It lives HERE, beside Refusal, so that a
+# module that raises it need not pay for the SBI stack to do so.
 class PreflightWarning(UserWarning):
     """A judgement reported before or instead of refusing: out-of-distribution truth, a truth outside a
     non-amortized posterior's region, T_obs outside the training range, an HPD tighter than recommended,
@@ -76,15 +75,9 @@ class Field:
 # pins it), and both front-end tables map every key here. Each default is the str() of the constant
 # named beside it, so a message shows the default as the operator would type it.
 FIELDS: dict[str, Field] = {f.key: f for f in (
-    Field("t_obs", "the observation length, in seconds", "none: it must be given"),
-    Field("num_runs", "the number of training batches", "5000"),                       # TRAINING_NUM_RUNS
-    Field("run_size_cap", "the rows-per-batch cap (0 = automatic)", "0"),              # TRAINING_RUN_SIZE
     Field("n_directions", "the number of directions to truncate", "5"),                # truncate.DEFAULT_N_DIRECTIONS
     Field("hpd_level", "the HPD level", "0.999"),                                      # truncate.DEFAULT_HPD
-    Field("n_cal", "the number of calibration datasets", "2000"),                      # SBC_N_CAL
-    Field("cal_n_scales", "the number of calibration operating points", "200"),        # CAL_N_SCALES
-    Field("num_posterior_samples", "the number of posterior samples per calibration dataset", "1000"),
-    Field("n_samples", "the number of posterior samples", "1000"),                     # infer_and_visualize
+    Field("n_samples", "the number of posterior samples", "1000"),                     # set_inference.N_SAMPLES
     Field("num_iterations", "the number of prior-sweep rounds", "50"),                 # PRIOR_SWEEP_ITERATIONS
     Field("sweep_batch", "the candidates per sweep round (0 = automatic)", "0"),       # PRIOR_SWEEP_BATCH
     Field("max_sets", "the maximum number of accepted parameter sets", "175000"),      # PRIOR_SWEEP_MAX_SETS
@@ -92,19 +85,6 @@ FIELDS: dict[str, Field] = {f.key: f for f in (
     Field("stability_units", "the stability duration, in ND units", "1000"),           # STABILITY_SWEEP_ND_UNITS
     Field("min_cluster_size", "the minimum cluster size", "50"),                       # PRIOR_CLUSTER_MIN_SIZE
     Field("min_samples", "the minimum samples per cluster", "10"),                     # PRIOR_CLUSTER_MIN_SAMPLES
-    Field("hidden_features", "the number of hidden features", "128"),                  # NSF_HIDDEN_FEATURES
-    Field("num_transforms", "the number of flow transforms", "8"),                     # NSF_NUM_TRANSFORMS
-    Field("learning_rate", "the learning rate", "0.001"),                              # TRAINING_LEARNING_RATE
-    Field("stop_after_epochs", "the early-stop patience, in epochs", "20"),            # TRAINING_STOP_AFTER_EPOCHS
-    # TRAINING_MAX_NUM_EPOCHS is the largest 32-bit integer, which the trainer reads as no cap at all,
-    # so the default is said in words rather than printed as that number
-    Field("max_num_epochs", "the maximum number of epochs", "no ceiling"),
-    Field("fisher_m", "the Fisher ensemble size per perturbation", "48"),              # REPARAM_FISHER_M
-    Field("fisher_dz", "the Fisher central-difference step", "0.1"),                   # REPARAM_FISHER_DZ
-    Field("fisher_points", "the number of Fisher operating points", "8"),              # REPARAM_FISHER_POINTS
-    Field("checkpoint_every", "the checkpoint cadence, in batches (0 = off)", "50"),   # TRAINING_CHECKPOINT_EVERY
-    Field("resume", "the resume policy", "auto"),                                      # build_posterior
-    Field("new_run", "consent to start a new simulation cache", None),
     Field("resume_fit", "the kept training to resume", None),
     Field("accept_truncated", "consent to load a non-amortized posterior", None),
     Field("accept_other_observation", "consent to infer on another observation", None),
@@ -114,13 +94,7 @@ FIELDS: dict[str, Field] = {f.key: f for f in (
     Field("bounds", "the bounds file", None),
     Field("cell", "the cell file", None),
     Field("units", "the units", None),
-    Field("recording_spont", "the passive recording", None),
-    Field("recording_forced", "the driven recording", None),
-    Field("recording_probe", "the probe recording", None),
-    Field("drive_amplitude", "the drive amplitude", None),
-    Field("drive_frequency", "the drive frequency", None),
     Field("drive_phase", "the drive phase", None),
-    Field("chi_f0_si", "the physical chi drive amplitude, in newtons", None),
     Field("chi_n_freqs", "the number of chi probe frequencies", "6"),                  # CHI_N_FREQS
     Field("chi_k_pad", "the number of chi probe slots", "12"),                         # CHI_K_PAD
     Field("chi_max_cycles", "the chi lock-in ceiling, in cycles", "64.0"),             # CHI_MAX_CYCLES

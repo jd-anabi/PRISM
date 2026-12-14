@@ -34,10 +34,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import torch
 import pytest
 
-from core import cli, config, orchestrator, registry
+from core import cli, config, registry
 from core.config import bounds_folder, cells_folder, VALID_LABELS, VALID_MODELS
 from core.Helpers import file_manager
-from core.SBI import reparam, run_guards
+from core.SBI import reparam
 from core.refusals import Refusal
 
 from tests._fixtures import _WriteFailed, _failing
@@ -227,45 +227,6 @@ def test_a_bounds_cell_or_units_file_saved_with_a_byte_order_mark_reads_as_any_o
         assert read(str(marked)) == plain, f"{shipped.name}, saved with a byte-order mark, reads as another file"
 
 
-def test_a_prior_the_posterior_was_not_trained_with_is_refused():
-    """SBC draws theta* from the TRAINING prior. Run against a different one it is not a calibration
-    measurement of that posterior at all. The posterior carries its own training prior, so this needs
-    no sidecar and works for a posterior trained moments ago and never saved."""
-    d = 4
-    def gmm(seed):
-        torch.manual_seed(seed)
-        return torch.distributions.MixtureSameFamily(
-            torch.distributions.Categorical(probs=torch.rand(3)),
-            torch.distributions.MultivariateNormal(torch.randn(3, d),
-                                                   covariance_matrix=torch.eye(d).expand(3, d, d)))
-    g1, g2 = gmm(1), gmm(2)
-    T = reparam.build_box_bijection(torch.zeros(d), torch.ones(d), torch.zeros(d, dtype=torch.bool))
-    phys1 = torch.distributions.TransformedDistribution(g1, T)
-    phys2 = torch.distributions.TransformedDistribution(g2, T)
-
-    class _Product:                      # stands in for ProductPrior
-        def __init__(self, ds): self.distributions = ds
-
-    class _Wrapper:                      # stands in for SBIPriorWrapper
-        def __init__(self, g): self.gen_dist = g
-
-    class _Post:
-        def __init__(self, p): self.prior = p
-
-    post = _Post(_Wrapper(_Product([g1])))
-    # the fingerprint must see the SAME gmm through every wrapper shape it can arrive in
-    assert len({orchestrator._gmm_fingerprint(x)
-                for x in (g1, phys1, _Product([phys1]), _Wrapper(_Product([g1])))}) == 1
-    orchestrator.assert_prior_used_matches_posterior(post, _Product([phys1]), "t")   # must not raise
-    try:
-        orchestrator.assert_prior_used_matches_posterior(post, _Product([phys2]), "t")
-        raise AssertionError("a foreign prior was accepted")
-    except Refusal as e:
-        assert e.field == "prior", e.field
-    # unverifiable on either side => silence, not a false alarm (legacy artifacts land here)
-    orchestrator.assert_prior_used_matches_posterior(_Post(None), _Product([phys1]), "t")
-
-
 # ── the end-of-run artifact writes are atomic ─────────────────────────────────────────────────────
 def test_a_torn_prior_write_leaves_the_previous_prior_intact(tmp_path):
     """A prior is not just a file: it is what the training checkpoint's identity fingerprints and what
@@ -366,67 +327,6 @@ def test_the_atomic_writer_refuses_fewer_than_one_try_before_it_touches_a_file(t
 
 
 # ── the chi band/drive preflight (2026-08-19 regression) ─────────────────────────────────────────
-def test_a_chi_run_at_a_non_default_band_is_refused_before_the_simulation_spend(monkeypatch):
-    """A ~5-day retrain was spent at the RETIRED band (0.1, 10.0) because QSettings restored a value
-    saved before the probe band was retargeted below resonance. ``store.load_posterior`` catches that
-    disagreement only when a posterior is LOADED, i.e. after the days are gone.
-
-    The subtle half is the LOAD path: it compares the posterior against cfg, so a stale cfg loading
-    the posterior trained under that same stale cfg agrees with itself and stays silent. This guard
-    compares against config.py, the one party that cannot go stale.
-
-    Scope matters as much as existence: chi_n_freqs must NOT be an error. It is the count an
-    OBSERVATION supplies, training draws its own K per batch, and failing on it would refuse a
-    perfectly good 7-recording experiment.
-    """
-    cfg = _cfg(chi_mode=True, chi_n_freqs=4)
-
-    orchestrator._assert_chi_config_is_deliberate(cfg)          # at the defaults: must not raise
-
-    for field, bad in (("chi_freq_bounds", (0.1, 10.0)), ("chi_f0", cfg.chi_f0 * 2)):
-        stale = _cfg(chi_mode=True, chi_n_freqs=4)
-        setattr(stale, field, bad)
-        try:
-            orchestrator._assert_chi_config_is_deliberate(stale)
-            raise AssertionError(f"a chi run with a non-default {field} was accepted")
-        except Refusal as e:
-            assert field in str(e), f"the message must name {field}, got: {e}"
-            assert e.field is None, "two knobs and a science file; no single control answers it"
-            # No front end can produce the mismatch any more: step 1, Model and options, shows config.py's
-            # band and drive read-only, and the keys are neither written nor read. Sending an operator to
-            # PRISM.ini or to that step would send them to a cause that no longer exists.
-            for banned in ("PRISM.ini", "QSettings", "Config tab"):
-                assert banned not in str(e), f"the refusal still points at '{banned}': {e}"
-            assert "config.py" in str(e), f"the refusal must say what to do instead, got: {e}"
-
-    # K alone is legitimate -- one posterior serves any probe count (build_posterior omits it from
-    # training_params on purpose). Refusing it would break the K-agnosticism the set encoder buys.
-    k_only = _cfg(chi_mode=True, chi_n_freqs=4)
-    k_only.chi_n_freqs = int(config.CHI_N_FREQS) + 3
-    orchestrator._assert_chi_config_is_deliberate(k_only)       # must not raise
-
-    # A non-chi run is never gated by a chi knob.
-    spont = _cfg("master_spont.txt")
-    spont.chi_freq_bounds = (0.1, 10.0)
-    orchestrator._assert_chi_config_is_deliberate(spont)        # must not raise
-
-    # THERE IS NO ESCAPE HATCH ANY MORE. PRISM_CHI_OVERRIDE=1 used to let a deliberate band
-    # sweep through; its one sanctioned caller is archived, every knob now travels as an argument,
-    # and a non-default band means editing config.py deliberately. The refusal must not advertise a
-    # variable that does nothing -- an operator who sets it and sees the run proceed learns the wrong
-    # lesson, and an operator who sets it and sees it ignored deserves to be told why.
-    monkeypatch.setenv("PRISM_CHI_OVERRIDE", "1")
-    override = _cfg(chi_mode=True, chi_n_freqs=4)
-    override.chi_freq_bounds = (0.1, 10.0)
-    try:
-        orchestrator._assert_chi_config_is_deliberate(override)
-        raise AssertionError("PRISM_CHI_OVERRIDE=1 still let a non-default band through")
-    except ValueError as e:
-        assert "PRISM_CHI_OVERRIDE" not in str(e), \
-            f"the refusal still advertises a hatch that no longer exists: {e}"
-        assert "config.py" in str(e), f"the refusal must say what to do instead, got: {e}"
-    assert not hasattr(run_guards, "CHI_OVERRIDE_ENV"), "run_guards still defines the override name"
-    assert not hasattr(orchestrator, "CHI_OVERRIDE_ENV"), "orchestrator still re-exports the override name"
 
 
 def test_config_build_refusals_name_their_field():

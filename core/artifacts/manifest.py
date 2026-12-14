@@ -110,7 +110,7 @@ def json_to_tensor(x, dtype=None, device=None):
 
 def tensor_digest(t) -> str | None:
     """16-hex sha256 over a tensor's float64 bytes, or None. THE one hashing rule -- it is what
-    prior_parts.gmm_fingerprint, orchestrator.observation_digest and truncate.rotation_digest all
+    prior_parts.gmm_fingerprint, today's observation digest and truncate.rotation_digest all
     spelled out separately."""
     if t is None:
         return None
@@ -190,8 +190,8 @@ def conditioning_block(cfg) -> dict:
     simulated on (``core.SBI.clock.RECORD_CLOCK``); one derivation."""
     from core import config as _config
     from core.SBI.clock import RECORD_CLOCK
+    from core.SBI.prior_parts import expected_forcing_dim
     from core.SBI.statistics import FEATURE_SET_VERSION, SUMMARY_WIDTH, VALID_FLAG_LABELS
-    from core.orchestrator import expected_forcing_dim
     fdim = int(expected_forcing_dim(cfg))
     chi = bool(cfg.chi_mode)
     return {

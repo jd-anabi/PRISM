@@ -4253,7 +4253,7 @@ def test_a_refusal_shown_in_a_part_builds_no_other_part_and_asks_the_card_nothin
     window = build_window()
     window.go_to("inference", "infer")
     calls = _card_and_programs(monkeypatch)
-    window.panel(InferPanel)._on_error(Refusal("The observation length is blank.", field="t_obs"), "")
+    window.panel(InferPanel)._on_error(Refusal("The random seed is blank.", field="seed"), "")
     assert (window.built_parts(), calls) == (("home", "inference"), []), (window.built_parts(), calls)
 
 

@@ -8,9 +8,7 @@ WHAT THESE LOCK DOWN
       trajectory: a variable is its row, exactly; an intermediate is computed elementwise by the model's
       own function, only those the channel needs; a parameter holds for its row; and a name that is no
       variable, intermediate or parameter of the model is refused, keyed to the experiment.
-    * pipeline.build_nondim_sin_force_tensor's refactor onto core/forcing.py stays NUMERICALLY
-      IDENTICAL to the original math (SBI training data depends on it), and the new step/triangular/
-      exponential kinds follow the same nondimensionalization.
+    * core/forcing.py's step/triangular/exponential kinds follow the nondimensionalization of its sine.
     * registry appends user models WITHOUT moving the built-ins (positional VALID_LABELS consumers),
       and model_store's emitted bounds/cells/units triple round-trips through the untouched config path.
     * model_store reads the model file's versions 1 to 4 -- an older file checked by the rules it has
@@ -48,7 +46,6 @@ from core.Helpers import file_manager, model_store                # noqa: E402
 from core.Models.hopf_model import HopfModel                      # noqa: E402
 from core.Models.user_model import (ModelParseError, UserModel,   # noqa: E402
                                     compile_channel, parse_user_model)
-from core.SBI import pipeline                                     # noqa: E402
 from tests._fixtures import build_part, build_window, qt_app      # noqa: E402
 
 
@@ -1077,23 +1074,6 @@ def test_a_channel_names_only_state_intermediates_and_parameters():
 
 
 # ── forcing ──────────────────────────────────────────────────────────────────────────────────────
-def test_forcing_sin_matches_the_original_math():
-    """The delegate must be numerically identical to the pre-refactor sinusoidal builder, in both the
-    f_scale and the Hopf-style (x_scale/t_scale) nondim branches, incl. the amp_y second channel."""
-    fp = torch.tensor([[3.0, 2.0, 0.4, 0.1, 1.7]])               # amp freq phase offset amp_y
-    rp = torch.tensor([[62.14, 3.73, 10.0]])                     # x_scale t_scale f_scale
-    fidx = {"amp": 0, "freq": 1, "phase": 2, "offset": 3, "amp_y": 4}
-    t_nd = torch.linspace(0, 1, 50)
-    t_dim = 3.73 * t_nd
-
-    out = pipeline.build_nondim_sin_force_tensor(fp, t_nd, rp, fidx, {"x_scale": 0, "t_scale": 1, "f_scale": 2})
-    carrier = torch.sin(2 * np.pi * 2.0 * t_dim + 0.4)
-    assert out.shape == (1, 2, 50)
-    assert torch.allclose(out[0, 0], (3.0 * carrier + 0.1) / 10.0, atol=1e-6)
-    assert torch.allclose(out[0, 1], (1.7 * carrier + 0.1) / 10.0, atol=1e-6)
-
-    out_hopf = pipeline.build_nondim_sin_force_tensor(fp, t_nd, rp, fidx, {"x_scale": 0, "t_scale": 1})
-    assert torch.allclose(out_hopf[0, 0], (3.0 * carrier + 0.1) / (62.14 / 3.73), atol=1e-6)
 
 
 def test_forcing_new_kinds_shapes_and_values():
@@ -1371,9 +1351,10 @@ def test_box_kind_is_validated_and_a_log_box_needs_a_positive_lower_bound():
 
 def test_a_log_box_reaches_the_registry_and_the_prior_mask():
     """The per-parameter box is not just persisted -- it has to arrive where build_prior reads it.
-    nd_log_params -> ModelSpec.log_params -> orchestrator._log_params_for, and a BUILT-IN must keep
+    nd_log_params -> ModelSpec.log_params -> prior_parts.log_params_for, and a BUILT-IN must keep
     returning None (the "no override" sentinel) so its path is unchanged by any of this."""
-    from core import orchestrator, registry
+    from core import registry
+    from core.SBI import prior_parts
     name = "UMTESTLOG"
     params = {"k1": {"value": 1.0, "lo": 0.5, "hi": 1.5, "box": "log"},
               "d0": {"value": 0.05, "lo": 0.01, "hi": 0.1, "box": "linear"}}
@@ -1385,13 +1366,13 @@ def test_a_log_box_reaches_the_registry_and_the_prior_mask():
         registry.load_user_models()
         assert registry.get(name).log_params == ["k1"]
 
-        class _Cfg:                                  # only .model is read by _log_params_for
+        class _Cfg:                                  # only .model is read by log_params_for
             model = name
-        assert orchestrator._log_params_for(_Cfg()) == ["k1"]
+        assert prior_parts.log_params_for(_Cfg()) == ["k1"]
 
         class _Builtin:
             model = "NADROWSKI"
-        assert orchestrator._log_params_for(_Builtin()) is None       # falls back to REPARAM_LOG_PARAMS
+        assert prior_parts.log_params_for(_Builtin()) is None       # falls back to REPARAM_LOG_PARAMS
 
         # ...and the MASK it produces is right. Everything above is plumbing; this is the thing the
         # plumbing exists for, and it is what build_prior hands to gen_prior as `log_mask`.
@@ -1400,7 +1381,7 @@ def test_a_log_box_reaches_the_registry_and_the_prior_mask():
         cfg = _cli.make_sim_config(name, list(registry.get(name).labels), False,
                                    str(config.bounds_folder(name.lower()) / "default.txt"))
         order = list(cfg.params_dict)                       # discovery order == compiled.param_names
-        mask = nd_log_mask(cfg, log_params=orchestrator._log_params_for(cfg)).tolist()
+        mask = nd_log_mask(cfg, log_params=prior_parts.log_params_for(cfg)).tolist()
         assert mask == [n == "k1" for n in order], (order, mask)
         # and the default (no override) must NOT pick it up -- that is config.REPARAM_LOG_PARAMS's
         # business, and conflating the two would apply one model's choice to every model.
@@ -2052,130 +2033,6 @@ def test_a_model_with_a_drive_is_still_refused_by_inference(tmp_path, monkeypatc
         for name in names:
             _remove_user_model(name)
         registry.load_user_models()
-
-
-def test_the_drive_width_follows_the_entry_points(monkeypatch):
-    """A drive is as wide as the model reads it: one channel per variable for a model without entry points, the drive
-    chi mode fills, and one per entry point otherwise, so n_force_channels gives 2 and 1 for these two models of two
-    variables. Today's stability screen (core.SBI.prior_screen.simulator_screen), run by the prior's sweep and its walk,
-    hands every simulation a zero drive that wide and runs; a model with one entry point refuses a drive two channels
-    wide. The screen on the model's own kernel hands none: its recordings are spontaneous."""
-    from core.rng import seeded
-    from core.SBI.prior_screen import simulator_screen
-    from core.SBI.Priors.user_prior import UserPrior
-    variables = [{"name": "x", "drift": "-k*x + y", "D": "d0", "init": 0.1},
-                 {"name": "y", "drift": "x - 2*y", "D": "0", "init": 0.0}]
-    driven = [{**variables[0], "drift": "-k*x + y + F"}, variables[1]]
-    models = {"UMTESTWIDE": (variables, parse_user_model(variables), 2),
-              "UMTESTNARROW": (driven, parse_user_model(driven, (), [{"name": "F"}]), 1)}
-    real, widths = registry.make_user_simulator, []
-
-    def simulator(spec, params, force, *args, **kwargs):
-        widths.append(force.shape[1])
-        return real(spec, params, force, *args, **kwargs)
-
-    monkeypatch.setattr(registry, "make_user_simulator", simulator)
-    t = torch.linspace(0.0, 2.0, 41)
-    bounds = [(0.5, 1.5), (0.01, 0.1)]
-    try:
-        for name, (declared, compiled, width) in models.items():
-            spec = registry.ModelSpec(name, list(compiled.param_names), is_user_model=True, n_vars=2,
-                                      variables=copy.deepcopy(declared), compiled=compiled)
-            registry.register(spec)
-            assert forcing.n_force_channels(name, {}, 2) == width, name
-            prior = UserPrior(spec, screen=simulator_screen(spec, False))
-            prior.sweep_device = torch.device("cpu")      # what construct_prior resolves on a computer without a card
-            del widths[:]
-            with seeded(0, prior.sweep_device):          # seeded and given back, so no later test sees the seed
-                swept = prior._global_map(t, 2, bounds, 1, 8, 2, False, False)
-                walked = prior._local_map(t, swept, 4, 2, len(swept) + 4, 0.01, 1, False, False, bounds)
-            assert len(swept) == 8 and set(map(tuple, swept)) <= set(walked), name
-            assert len(widths) >= 3 and set(widths) == {width}, (name, widths)
-            with pytest.raises(RuntimeError, match="one channel per"):
-                real(spec, torch.tensor([[1.0, 0.05]]), torch.zeros(1, 3 - width, 41), torch.tensor([[0.1, 0.0]]), t)
-    finally:
-        for name in models:
-            registry.unregister(name)
-
-
-def test_a_fixed_start_is_unchanged(monkeypatch):
-    """A model whose starts are all numbers starts where it always did, in every place a start is made, and draws
-    nothing there: each place gives its declared starts in single precision, moved to the run's precision and
-    broadcast, the same bits in the same layout as before a start could be drawn, and leaves numpy's global stream where
-    it was. Checked for SHM as it ships, a version-1 file, and for a version-3 file as the builder used to save it, in
-    single and double precision: user_prior.drawn_inits itself; training's starts (pipeline._training_inits); the
-    Fisher rotation's and an observation's with no cell (decorrelate._default_inits, orchestrator._observation_inits);
-    and, for the version-3 model, which has parameters to sweep, the starts the prior's stability sweep and its walk
-    hand the simulator through today's screen (core.SBI.prior_screen.simulator_screen). SHM has no parameter, so no
-    prior is ever built for it."""
-    import json
-    from core import cli, orchestrator
-    from core.rng import seeded
-    from core.SBI import decorrelate
-    from core.SBI.prior_screen import simulator_screen
-    from core.SBI.Priors.user_prior import UserPrior, drawn_inits
-    cpu, name = torch.device("cpu"), "UMTESTFIXEDSTART"
-    before = set(registry.user_model_names())
-    handed, real = [], registry.make_user_simulator
-
-    def simulator(spec, params, force, inits, *args, **kwargs):
-        handed.append(inits)
-        return real(spec, params, force, inits, *args, **kwargs)
-
-    def declared(spec, rows, dtype):
-        """The start every place made for a model of one's own before a start could be drawn."""
-        row = torch.tensor([[float(v["init"]) for v in spec.variables]], dtype=torch.float32)
-        return row.to(dtype).expand(rows, -1)
-
-    def same(got, want) -> bool:
-        return (got.dtype == want.dtype and got.shape == want.shape and got.stride() == want.stride()
-                and torch.equal(got, want))
-
-    def leaves_numpy(make):
-        """What ``make`` returns, once it is known to have left numpy's global stream where it stood."""
-        held = np.random.get_state()
-        made = make()
-        now = np.random.get_state()
-        assert now[0] == held[0] and np.array_equal(now[1], held[1]) and now[2:] == held[2:], "numpy was drawn from"
-        return made
-
-    monkeypatch.setattr(registry, "make_user_simulator", simulator)
-    try:
-        model_store.save_user_model(_doc_version_3(name))              # its bounds, cell and units files
-        config.model_file(name).write_text(json.dumps(_doc_version_3(name), indent=2), encoding="utf-8")
-        registry.load_user_models()
-        assert [p.name for p, _ in registry.load_errors if p.stem in ("SHM", name)] == [], registry.load_errors
-        t = torch.linspace(0.0, 2.0, 41)
-        for model in ("SHM", name):
-            spec = registry.get(model)
-            for dtype in (torch.float32, torch.float64):
-                hw = config.DeviceConfig(device=cpu, dtype=dtype, batch_size=8)
-                cfg = cli.make_sim_config(model, spec.labels, spec.state_dep_drift,
-                                          str(config.bounds_folder(model.lower()) / "default.txt"), hw=hw)
-                assert not cfg.inits_dict, "the premise: a configuration made with no cell"
-                places = (("drawn_inits", 16, lambda: drawn_inits(spec, 16, np.random, dtype=dtype, device=cpu)),
-                          ("training", 16, lambda: pipeline._training_inits(model, 16, 2, dtype, cpu)),
-                          ("the Fisher rotation", 1, lambda: decorrelate._default_inits(cfg, dtype, cpu)),
-                          ("an observation with no cell", 1, lambda: orchestrator._observation_inits(cfg)))
-                with seeded(3, cpu):
-                    for where, rows, make in places:
-                        got = leaves_numpy(make)
-                        assert same(got, declared(spec, rows, dtype)), (model, dtype, where, got)
-                    if model == "SHM":
-                        continue
-                    prior = UserPrior(spec, dtype, screen=simulator_screen(spec, spec.state_dep_drift))
-                    prior.sweep_device = cpu                  # construct_prior's choice on a computer without a card
-                    bounds = [limits for _value, limits in cfg.params_dict.values()]
-                    del handed[:]
-                    leaves_numpy(lambda: prior._global_map(t, 2, bounds, 1, 8, 2, False, spec.state_dep_drift))
-                    leaves_numpy(lambda: prior._local_map(t, [[1.0, 0.05]], 4, 2, 1, 0.01, 1, False,
-                                                          spec.state_dep_drift, bounds))
-                    assert len(handed) == 3, len(handed)       # the sweep's two rounds and the walk's one
-                    assert all(same(inits, declared(spec, 4, dtype)) for inits in handed), (dtype, handed)
-    finally:
-        _remove_user_model(name)
-        for added in set(registry.user_model_names()) - before:
-            registry.unregister(added)
 
 
 def test_a_model_round_trips_through_the_builder_and_back():

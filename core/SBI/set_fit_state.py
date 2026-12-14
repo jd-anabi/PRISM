@@ -7,8 +7,7 @@ saved and removed once the training's posterior is written (``SetFitSession``, t
 identity). Its identity holds ``design``, ``DESIGN``, and the parts the set trainer fills (``IDENTITY_PARTS``): the
 prior, the family, the statistic sets, the simulator, the clock, the training's settings, the code, the libraries, the
 network's shape and the kernels (a digest of each kernel's source the set simulation call built, NVRTC's version and the
-card's driver's). Today's lists of kept trainings skip a record whose identity names a design (``fit_state.kept_fits``
-and the two that read it), and this module's list holds only the records of this design (``kept_set_fits``). A
+card's driver's). This module's list of kept trainings holds only the records of this design (``kept_set_fits``). A
 narrowing round's kept training (core/SBI/set_rounds.py) holds its region whole, which the round that resumes it reads
 back, and its region's digest among its settings; its parents are the prior, the parent posterior and the observation.
 A training of an average of several trainings run in turn (core/SBI/set_average.py) holds its place there in its
@@ -229,10 +228,6 @@ class SetFitSession(fit_state.FitSession):
         """Say that a stop came before the first pass was kept: a set training keeps no simulation set, so nothing of
         it is left."""
         log.info("[sets] the training stopped before its fit saved a pass, so no kept training was made.")
-
-    def _say_kept_epoch(self) -> None:
-        """Nothing: the set trainer says each pass's line before the pass is saved, so a stop at the save's own line
-        never ends the run before it."""
 
 
 def _held(value, *kinds):

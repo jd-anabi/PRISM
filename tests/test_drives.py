@@ -23,12 +23,11 @@ import math
 import pytest
 import torch
 
-from core import cli, config, drives, experiments, forcing, registry
-from core.Helpers import file_manager, model_store, units
+from core import cli, config, drives, experiments, forcing
+from core.Helpers import file_manager, units
 from core.Models.user_model import EntryPoint, parse_user_model
 from core.refusals import Refusal
-from core.rng import seeded
-from core.SBI import clock, pipeline
+from core.SBI import clock
 
 # The master cell's units: nanometres, milliseconds, piconewtons, and kilohertz, a frequency token that no conversion
 # reads: a frequency is per cell time, from the time token.
@@ -494,50 +493,3 @@ def test_a_frequency_converts_bit_for_bit_as_the_cells_frequency_factor_does():
             assert units.to_cell(hz, "Hz", tokens) == hz * cfg.freq_si_to_cell, (path.parent.name, tokens, hz)
     assert {("nm", "ms", "pN", "kHz"), ("nm", "ms"), ("nm", "s")} <= seen, seen
 
-
-def test_a_drive_on_an_entry_point_reaches_the_simulator_through_the_record_clock():
-    """A model whose drift reads its entry point F (dx = -k*x + F, noise d0), driven by a sine on the default scale
-    through gen_obs on a frame clock, traces exactly what the same model without an entry point traces when handed the
-    same drive on its implicit channel, with the same seed, on the CPU in float64; and the drive is felt, the trace
-    differing from the undriven one. Both models are registered in memory, as the registry registers a model of one's
-    own, and removed again."""
-    variables = [{"name": "x", "drift": "-k*x + F", "D": "d0", "init": 0.0}]
-    typed = model_store.compile_model({"variables": variables, "entry_points": [{"name": "F"}]})
-    bare = [{**variables[0], "drift": "-k*x"}]
-    implicit = model_store.compile_model({"variables": bare})
-    assert typed.param_names == implicit.param_names == ["k", "d0"]
-    assert typed.entry_names == ["F"] and implicit.implicit_drive
-
-    f64, cpu = torch.float64, torch.device("cpu")
-    clk = clock.frame_clock(1.0, 3.73, 200, 0.025, 400, config.CHUNK_LEN)
-    nd = torch.tensor([[0.8, 0.01], [1.2, 0.02], [0.5, 0.005], [2.0, 0.03]], dtype=f64)
-    rescale = torch.tensor([[62.14, 3.73], [40.0, 3.73], [80.0, 3.73], [25.0, 3.73]], dtype=f64)
-    times = clk.drive_times(f64)
-    sine = drives.Component("F", "sin", {"amp": 2.0, "freq": 0.05, "phase": 0.3, "offset": 0.1})
-    force = drives.entry_drive(typed, [sine], nd, {"k": 0, "d0": 1}, rescale, _SPONTANEOUS, {}, times)
-    assert force.shape == (4, 1, clk.n_fine)
-    by_hand = (2.0 * torch.sin(2 * math.pi * 0.05 * times + 0.3) + 0.1) / (rescale[:, :1] / rescale[:, 1:])
-    torch.testing.assert_close(force[:, 0], by_hand, rtol=1e-12, atol=1e-12)
-    inits = torch.zeros(4, 1, dtype=f64)
-
-    def trace(name, drive):
-        with seeded(11, cpu):                       # seeded and given back, so no later test sees the seed
-            return pipeline.gen_obs(name, nd, clk.grid(f64), inits, drive, clk.n_segments, clk.n_transient,
-                                    batch_size=4, dtype=f64, device=cpu, clock=clk)
-
-    models = {"UMTESTENTRYDRIVE": (typed, variables), "UMTESTIMPLICITDRIVE": (implicit, bare)}
-    try:
-        for name, (compiled, declared) in models.items():
-            registry.register(registry.ModelSpec(name, list(compiled.param_names),
-                                                 state_dep_drift=compiled.state_dep_noise, is_user_model=True,
-                                                 n_vars=len(compiled.var_names), variables=declared,
-                                                 compiled=compiled))
-        driven = trace("UMTESTENTRYDRIVE", force)
-        handed = trace("UMTESTIMPLICITDRIVE", force)
-        still = trace("UMTESTENTRYDRIVE", torch.zeros_like(force))
-    finally:
-        for name in models:
-            registry.unregister(name)
-    assert driven.shape == (1, 4, clk.n_fine - clk.n_transient)
-    torch.testing.assert_close(driven, handed, rtol=1e-12, atol=0.0)
-    assert not torch.allclose(driven, still, rtol=1e-3, atol=1e-3)

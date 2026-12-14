@@ -263,7 +263,7 @@ def _normalize(doc: dict) -> dict:
 
 def nd_log_params(doc: dict) -> list:
     """The ND parameter NAMES this model asks to be boxed in log space -- the per-model counterpart of
-    ``config.REPARAM_LOG_PARAMS``, consumed by ``orchestrator.build_prior`` via ``reparam.nd_log_mask``.
+    ``config.REPARAM_LOG_PARAMS``, consumed by ``reparam.nd_log_mask``.
     Order follows the doc's params order, which ``save_user_model`` has already put in
     ``compiled.param_names`` order; ``nd_log_mask`` keys by NAME, so order is informational here."""
     params = doc.get("params")

@@ -311,78 +311,7 @@ SOLVER_GRAPH_CACHE_MAX = 8  # distinct (step, shape, dt) graphs kept alive. The 
                             # which is why this is bounded rather than unlimited.
 CHUNK_LEN = 100_000    # fine integration steps per segment (per-chunk memory cap)
 N_ND_MAX = 300_000     # max total fine integration steps per batch (pre-filter ceiling)
-PPC_BIN_SIZE = 50      # samples per mini-batch for posterior-predictive-check simulation
-# --- SBC calibration batching -------------------------------------------------------------------
-# These two are INDEPENDENT knobs and it matters which one you turn.
-#
-# The SDE solver is a kernel-launch-bound sequential time loop, so a batch of 10 and a batch of 256
-# cost the SAME wall-clock. Calibration cost is therefore driven by the NUMBER OF BATCHES, not the
-# number of samples:   sim cost  ~  CAL_N_SCALES x (1 + K in chi mode)
-#                      samples   =  CAL_N_SCALES x cal_run_size      (run_size is nearly free)
-#                      SBC cost  ~  n_cal                            (run_sbc draws + check_sbc C2ST)
-#
-# CAL_N_SCALES is also the (t_scale, T) DIVERSITY count: gen_training_data draws one Sobol pair per
-# batch and OVERRIDES t_scale to it for every row, so all rows in a batch share one t_scale truth and
-# their SBC ranks are not independent. t_scale's effective sample size is CAL_N_SCALES, NOT n_cal.
-# Lowering it buys wall-clock at the direct expense of the parameter chi(omega) mode exists to pin.
-#
-# Defaults below reproduce the historical behaviour EXACTLY at SBC_N_CAL=2000 (200 pairs x 10), so
-# results stay comparable with the keeper posterior's K=10 x n_cal=2000 characterization. To spend
-# the free GPU capacity, raise SBC_N_CAL and leave CAL_N_SCALES alone (200 x 64 = 12800 samples costs
-# the same simulation time as today, only more downstream SBC). To make a chi-mode validate tractable
-# -- it pays CAL_N_SCALES x (K+1) simulations, ~7x at K=6 -- lower CAL_N_SCALES and say so in the
-# write-up, because that is a different measurement, not a faster one.
-CAL_N_SCALES = 200     # (t_scale, T) pairs per calibration set == number of batches == sim cost
-CAL_RUN_SIZE = 10      # FLOOR on samples per pair (the historical fixed value)
-CAL_RUN_SIZE_MAX = 256 # ceiling on samples per pair; the solver is flat in batch size up to ~2048
-SBC_N_CAL = 2000       # calibration datasets for SBC in validate(). n_cal=1000 was under-powered:
-                       # the K=10 repeat study (`python -m core sbc --repeats 10`) showed mild marginal
-                       # miscalibration only surfaces reliably at n_cal>=2000 (KS power grows with n_cal).
 TRAINING_NUM_RUNS = 5000  # number of (t_scale_k, T_k) batches per training round (data budget)
-TARP_NUM_BINS = 30     # bins of the calibration's joint coverage test (TARP), FIXED. Part of the verdict
-                       # rule, not a knob: its KS p-value compares the binned coverage curve with the
-                       # diagonal point by point, so more bins make the same miscalibration fail harder.
-                       # sbi 0.26's own default grows with the set (n // 10: 200 bins at n_cal 2000, and 0,
-                       # a crash, below ten datasets), which would tie the pass mark to n_cal.
-
-# --- Training-data checkpointing ------------------------------------------------------------------
-# Write a resumable checkpoint every N training batches; 0 disables it entirely.
-#
-# Deliberately NOT sharing memory.MEM_LOG_EVERY (250). That one is a DISPLAY volume, tuned to give
-# ~21 [mem] lines over a 5000-batch run; tying durability to it means a later decision to log less
-# often silently multiplies the crash-loss window. Two meanings, two knobs.
-#
-# The cost model at 2048 rows per batch, chi width 122 (+13 latent targets):
-#     per checkpoint   50 x 2048 x 135 x 4 B          ~=  55 MB written, well under 1 s on NVMe
-#     overhead         against 50 batches x ~20 s     ~=  under 0.1 % of wall-clock
-#     expected loss    half an interval on a crash    ~=  8 minutes of simulation
-#     whole run        100 checkpoints                ~=  5.2 GiB on disk
-# Anything from 25 to 100 is defensible; 50 sits in the flat part of both curves. Checkpointing every
-# batch is 100x the write volume to buy back 8 minutes on a multi-day run, which is not a trade.
-TRAINING_CHECKPOINT_EVERY = 50
-
-# --- Batch-level OOM retry (2026-08-27) --------------------------------------------------------
-# The LAST line of defence, below _gen_obs_retry (halves the simulator batch) and _rows_with_oom_retry
-# (halves the training batch's rows). Both of those shrink the work; this one instead WAITS and runs
-# the same batch again, because the failure they cannot fix is the one where the card is simply full
-# of somebody else's surfaces right now -- a browser opening a video, a game launcher waking up. That
-# is transient by nature and the correct response is a pause, not a smaller batch.
-#
-# The re-run restores the RNG snapshot taken just before the batch's rows are simulated (after its
-# thetas are drawn), so when the restore succeeds it consumes randomness as the failed attempt did.
-# It is best-effort, not a correctness gate: a re-run whose restore failed, or that the halving
-# ladders split differently, is a different but equally valid iid draw, and the checkpoint records
-# the actual RNG state at each batch boundary either way. See the retry loop in gen_training_data.
-#
-# 0 attempts disables it and restores the pre-2026-08-27 behaviour (fail as soon as both halving
-# ladders are exhausted).
-TRAINING_BATCH_RETRY_ATTEMPTS = 3
-# Seconds to wait before each retry. Escalating, because a desktop that is busy now is usually busy
-# for seconds-to-minutes: 15 s catches a transient, 3 min catches a browser finishing a page load.
-# Longer than the last entry is not worth it -- at that point the card is genuinely committed
-# elsewhere and a human should decide, which is what the failure lets them do. The list is indexed by
-# attempt and the last value repeats if ATTEMPTS exceeds its length.
-TRAINING_BATCH_RETRY_DELAYS_S = (15.0, 60.0, 180.0)
 
 TRAINING_RUN_SIZE = 0   # CEILING on simulations per training batch; 0 = follow DeviceConfig.batch_size.
                         #
@@ -415,20 +344,8 @@ TRAINING_RUN_SIZE = 0   # CEILING on simulations per training batch; 0 = follow 
                         # helped by a batch wider than the hardware default, since that is the thing that
                         # OOMs.
 
-# === NEURAL POSTERIOR & TRAINING HYPERPARAMETERS ===
-# Capacity / convergence knobs for the SBI posterior. Raise the flow capacity and/or the
-# training budget to address broad SBC under-calibration; defaults match sbi's own.
-DENSITY_ESTIMATOR = "nsf"                # flow family: "nsf" (neural spline flow) or "maf"
-NSF_HIDDEN_FEATURES = 128                 # hidden units per flow transform (sbi default 50)
-NSF_NUM_TRANSFORMS = 8                   # number of flow transforms (sbi default 5)
-NSF_NUM_BINS = 10                        # spline bins per transform, NSF only (sbi default 10)
+# === NEURAL POSTERIOR ===
 TRAINING_NUM_ROUNDS = 1                  # 1 = amortized NPE; >1 = sequential NPE near the observation
-TRAINING_BATCH_SIZE = 512                # density-estimator minibatch size
-TRAINING_LEARNING_RATE = 1e-3            # Adam learning rate (sbi default)
-TRAINING_STOP_AFTER_EPOCHS = 20          # early-stopping patience in epochs (sbi default)
-TRAINING_MAX_NUM_EPOCHS = 2_147_483_647  # epoch ceiling handed to sbi, which trains at most N+1
-                                         # (sbi's default: effectively unbounded)
-TRAINING_SHOW_SUMMARY = True             # print sbi's train/validation-loss summary (check convergence)
 
 # === PROGRESS BARS ===
 # The per-time-segment bar (core/Simulator/simulator.py) wraps segs in {1,2,3} -- a three-step bar that
@@ -460,12 +377,6 @@ SOLVER_BAR_DESC = "step"
 # flow can calibrate it -- no information loss, no model/stats change. REPARAM_ROTATE=False (V=I)
 # is exactly the current pipeline, so the rotation is fully optional and model-agnostic.
 REPARAM_ROTATE = True   # True = rotate into the Fisher eigenbasis; False = plain pipeline.
-REPARAM_FISHER_M = 48    # ensemble per latent-perturbation for the simulation-based Fisher estimate.
-REPARAM_FISHER_DZ = 0.1  # latent-space central-difference step for the Fisher Jacobian.
-# Operating points (GT + prior draws) over which the simulation Fisher is AVERAGED to build the
-# rotation V. >1 makes the single linear rotation valid prior-wide, not just at GT (a GT-only V
-# re-correlates the curved degeneracies off-GT). 1 = GT-only (the original behavior).
-REPARAM_FISHER_POINTS = 8
 
 # === LOG-SPACE BOX (linearize the multiplicative degeneracies before rotating) ===
 # ND/rescale params (by cell-file key) whose box bijection is GEOMETRIC (log) instead of linear.
@@ -486,21 +397,13 @@ REPARAM_LOG_PARAMS = []   # ALL-LINEAR box. Log-scaling
                           # nd_log_mask stays all-False, and a linear ND prior already matches this
                           # box.
 
-# === CONDITIONING REPAIR =========================================================================
-# Knots in the per-channel rank-Gaussian standardizer EmbeddedNet fits over the summary block.
-# The transform IS the (knot, probit) pair, so this is its resolution: 1024 knots put the finest
-# quantile step at ~0.1%, which resolves every point mass measured on the 10.24M-row cache (the
-# smallest flagged one is E2_log_h2 at 2.8%) with two decades of margin, for 50x1024 floats (the 49
-# summary columns and log T).
-RANK_GAUSS_KNOTS = 1024
-
 # Per-column winsorisation of the SUMMARY BLOCK before the flow sees it, replacing train_nn's global
 # `abs(data) < 1e15` ROW filter. A row filter is the wrong instrument: one pathological channel threw
 # away every other value in its row, and at 1e15 it caught 10 rows in 10.24M while the outliers under
 # the threshold survived and dragged A1_mean's fitted std to 4.19e11, against a physical range of
 # about 1e3.
 #   ⚠ THE SUMMARY BLOCK ONLY, NEVER THE CHI BLOCK. A pad slot is exactly 0.0 in all six channels and
-#   is required to be BITWISE inert (pinned by tests/test_chi_set_encoder.py). Clipping a probe column whose 0.1th
+#   is required to be BITWISE inert. Clipping a probe column whose 0.1th
 #   percentile is non-zero would move that 0.0 and silently turn every pad into a phantom probe.
 WINSOR_PCT = (0.001, 0.999)
 
@@ -584,7 +487,6 @@ CHI_K_MAX = 24         # upper bound on CHI_K_PAD accepted by the GUI -- a CAPAC
 CHI_LAYOUT = 2         # layout version, recorded in the manifest. 1 = the retired fixed-3K grid.
 CHI_ELEM_W = 6         # channels per pad slot. A LITERAL -- never derive it from the channel tuple.
 CHI_K_PAD = 12         # pad capacity -> block width 72, conditioning width 49 + 1 + 72 = 122
-CHI_K_MIN_TRAIN = 2    # floor of the per-batch probe-count draw
 CHI_MIN_CYCLES = 2.0   # a probe is MASKED (never moved, never dropped) below this many drive cycles
                        # inside the segment it was locked in over. A lock-in over a fraction of a cycle
                        # returns the demeaned trace's residual drift plus spontaneous 1/f content:
@@ -625,17 +527,6 @@ CHI_MAX_CYCLES = 64.0  # CEILING on the drive cycles a probe is locked in over. 
                        # It is frozen into the artifact for the same reason the band is: a posterior
                        # trained at one ceiling and evaluated at another sees different logcyc values
                        # for the same recording. The manifest carries it and the load path checks it.
-CHI_UHAT_MAX = 1.25    # band-normalised |u_hat| beyond which a probe is masked (packer) or refused
-                       # (experimental path). Replaces clamping, which silently moved probes.
-# Encoder geometry. Functions of CHI_ELEM_W and design choice ONLY -- never of CHI_K_PAD, or the
-# parameter count would change with the pad and no two pads could share a checkpoint.
-CHI_PHI_DIM = 64
-CHI_BIN_DIM = 16
-CHI_SET_OUT = 64
-CHI_RHO_HIDDEN = 128
-CHI_KNOTS = (-1.0, 0.0, 1.0)   # fixed band-normalised quadrature knots (Nadaraya-Watson)
-CHI_KNOT_SIGMA = 0.6
-CHI_KNOT_SHRINK = 0.5          # shrinkage of an under-covered knot toward zero
 CHI_F0 = 0.15                  # ND drive amplitude for every chi probe. Driving at a FIXED ND amplitude
                                # (dimensional amp = CHI_F0 * f_scale, which build_nondim divides back to
                                # CHI_F0) keeps the lock-in SNR uniform across the f_scale prior, and models
@@ -672,11 +563,6 @@ CHI_F0 = 0.15                  # ND drive amplitude for every chi probe. Driving
                                # under any other is refused; there is no override), so it changes
                                # only by editing this line, deliberately, for every future run;
                                # re-measure for a cell with a very different Q or noise level.
-
-# Cycles of the observation's own oscillation shown in the time-domain posterior-overlay figures. The
-# window is derived per observation from its measured peak frequency, so this stays meaningful whatever
-# t_scale is: enough cycles to judge frequency and waveform, few enough that individual cycles are legible.
-EYE_TEST_CYCLES = 15
 
 # === TRANSIENT (Case A: clip initial conditions settling) ===
 TRANSIENT_ND_UNITS = 100  # ND time units of transient to discard; ~20 e-folds of the slowest

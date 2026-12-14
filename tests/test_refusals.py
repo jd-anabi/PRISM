@@ -31,13 +31,9 @@ REPO = Path(__file__).resolve().parents[1]
 # anywhere under core/ must be here. A change that adds a key adds it here too -- the set is closed
 # on purpose, so a misspelt key cannot slip in beside its twin.
 BASE_KEYS = (
-    "t_obs", "num_runs", "run_size_cap", "n_directions", "hpd_level", "n_cal", "cal_n_scales",
-    "num_posterior_samples", "n_samples", "num_iterations", "sweep_batch", "max_sets", "walk_step",
-    "stability_units", "min_cluster_size", "min_samples", "hidden_features", "num_transforms",
-    "learning_rate", "stop_after_epochs", "max_num_epochs", "fisher_m", "fisher_dz", "fisher_points",
-    "checkpoint_every", "resume", "new_run", "resume_fit", "accept_truncated", "accept_other_observation",
-    "name", "observation_name", "bounds", "cell", "units", "recording_spont", "recording_forced", "recording_probe",
-    "drive_amplitude", "drive_frequency", "drive_phase", "chi_f0_si", "chi_n_freqs", "chi_k_pad",
+    "n_directions", "hpd_level", "n_samples", "num_iterations", "sweep_batch", "max_sets", "walk_step",
+    "stability_units", "min_cluster_size", "min_samples", "resume_fit", "accept_truncated", "accept_other_observation",
+    "name", "observation_name", "bounds", "cell", "units", "drive_phase", "chi_n_freqs", "chi_k_pad",
     "chi_max_cycles", "chi_f0", "chi_freq_bounds", "device", "model", "observation", "posterior", "prior",
     # the random seed of a seeded calibration and of the command line's smoke run
     "seed",
@@ -109,7 +105,7 @@ def test_the_registry_holds_exactly_the_initial_keys_with_neutral_descriptions()
     reader and refuses an unknown key with a KeyError: a message can only be built for a field a
     front end can map."""
     assert set(FIELDS) == set(BASE_KEYS) | set(SETS_KEYS)
-    assert len(FIELDS) == len(BASE_KEYS) + len(SETS_KEYS) == 87, "a key is listed twice above"
+    assert len(FIELDS) == len(BASE_KEYS) + len(SETS_KEYS) == 64, "a key is listed twice above"
     control_words = re.compile(r"\b(tab|box|flag|button|click|tick|dialog)\b")
     for key, f in FIELDS.items():
         assert isinstance(f, Field) and f.key == key, key
@@ -117,10 +113,10 @@ def test_the_registry_holds_exactly_the_initial_keys_with_neutral_descriptions()
         assert not control_words.search(f.what), (key, f.what)
         assert f.default is None or (isinstance(f.default, str) and f.default), (key, f.default)
         assert describe(key) == f.what
-    assert describe("t_obs") == "the observation length, in seconds"
-    assert FIELDS["t_obs"].default == "none: it must be given"
-    assert FIELDS["run_size_cap"].what == "the rows-per-batch cap (0 = automatic)"
-    assert FIELDS["new_run"] == Field("new_run", "consent to start a new simulation cache", None)
+    assert describe("seed") == "the random seed"
+    assert FIELDS["seed"].default == "none: one is drawn and recorded"
+    assert FIELDS["sweep_batch"].what == "the candidates per sweep round (0 = automatic)"
+    assert FIELDS["accept_truncated"] == Field("accept_truncated", "consent to load a non-amortized posterior", None)
     # the artifact browser's two: the artifact it acts on, and its note. Both descriptions obey the
     # wording ban above (the regex on f.what), and neither has a default -- a note has no default
     # text and an artifact is chosen, not defaulted.
@@ -137,9 +133,9 @@ def test_the_registry_holds_exactly_the_initial_keys_with_neutral_descriptions()
     # an experiment file's problems, and what the model cannot take of it: the thing to correct is the file
     assert FIELDS["experiment"] == Field("experiment", "the experiment file", None)
     with pytest.raises(KeyError):
-        describe("t_obs_seconds")
+        describe("seed_number")
     with pytest.raises(FrozenInstanceError):
-        FIELDS["t_obs"].default = "1"
+        FIELDS["seed"].default = "1"
 
 
 def test_one_phrase_says_the_cell_is_missing_what_the_bounds_file_declares():
@@ -201,25 +197,23 @@ def test_a_blank_is_refused_by_every_rule_with_the_default_in_the_sentence():
     at anything else, and the sentence names the default so the operator knows what to type. A field
     with no default gets the short form. The two "0 = automatic" boxes accept a typed 0 only."""
     rules = [
-        lambda: require_given("t_obs", None),
-        lambda: require_positive("t_obs", None),
-        lambda: require_finite("t_obs", None),
-        lambda: require_at_least("t_obs", None, 1),
-        lambda: require_between("t_obs", None, 0.0, 1.0),
-        lambda: require_choice("t_obs", None, ("a", "b")),
+        lambda: require_given("seed", None),
+        lambda: require_positive("seed", None),
+        lambda: require_finite("seed", None),
+        lambda: require_at_least("seed", None, 1),
+        lambda: require_between("seed", None, 0.0, 1.0),
+        lambda: require_choice("seed", None, ("a", "b")),
     ]
     for rule in rules:
         with pytest.raises(Refusal) as e:
             rule()
-        assert _shape(e.value, "t_obs") == (
-            "The observation length, in seconds is blank (default none: it must be given).")
+        assert _shape(e.value, "seed") == "The random seed is blank (default none: one is drawn and recorded)."
     with pytest.raises(Refusal) as e:
-        require_at_least("num_runs", None, 1)
-    assert _shape(e.value, "num_runs") == "The number of training batches is blank (default 5000)."
+        require_at_least("max_passes", None, 1)
+    assert _shape(e.value, "max_passes") == "The most training passes is blank (default 1000)."
     with pytest.raises(Refusal) as e:
         require_finite("drive_phase", None)
     assert _shape(e.value, "drive_phase") == "The drive phase is blank."
-    assert require_at_least("run_size_cap", 0, 0) == 0
     assert require_at_least("sweep_batch", 0, 0) == 0
     with pytest.raises(Refusal) as e:
         require_at_least("sweep_batch", None, 0)
@@ -230,53 +224,52 @@ def test_require_given_returns_what_it_was_given():
     """The weakest rule: present or blank. It coerces nothing and judges nothing else -- an empty
     name is GIVEN (the store's name rule is the store's), a policy string is given -- so a caller
     that only needs "the box was filled in" binds exactly what came in."""
-    assert require_given("t_obs", 4.5) == 4.5
+    assert require_given("x_scale", 4.5) == 4.5
     assert require_given("name", "") == ""
-    assert require_given("resume", "auto") == "auto"
-    assert require_given("run_size_cap", 0) == 0
+    assert require_given("device", "auto") == "auto"
+    assert require_given("sweep_batch", 0) == 0
 
 
 def test_require_positive_refuses_zero_negative_and_non_finite_and_returns_a_float():
-    """t_obs, the two drives, the walk step, the learning rate, the Fisher step: "finite, > 0". A zero
-    is the refusal the observation length needed most -- a blank read as 0 used to reach
-    math.log(0.0) AFTER the simulation was spent -- and NaN and the infinities are refused by the same
+    """The two scales and the walk step: "finite, > 0". A zero is refused -- a blank read as 0 once reached
+    math.log(0.0) after a simulation was spent -- and NaN and the infinities are refused by the same
     sentence, because ``nan > 0`` is False and ``inf`` is not a length. The value comes back as a
     float so the stage binds the coerced number, formatted with :g so 5000.0 reads as 5000."""
-    assert require_positive("t_obs", 4.5) == 4.5
-    assert isinstance(require_positive("t_obs", 3), float)
+    assert require_positive("x_scale", 4.5) == 4.5
+    assert isinstance(require_positive("x_scale", 3), float)
     for bad, shown in ((0, "0"), (-2.5, "-2.5"), (0.0, "0"), (float("nan"), "nan"), (float("inf"), "inf"),
                        (-math.inf, "-inf")):
         with pytest.raises(Refusal) as e:
-            require_positive("t_obs", bad)
-        assert _shape(e.value, "t_obs") == (
-            f"The observation length, in seconds must be greater than 0; got {shown} "
-            f"(default none: it must be given).")
+            require_positive("x_scale", bad)
+        assert _shape(e.value, "x_scale") == (
+            f"The length scale, in nm per non-dimensional unit must be greater than 0; got {shown}.")
     with pytest.raises(Refusal) as e:
-        require_positive("learning_rate", 0)
-    assert _shape(e.value, "learning_rate") == "The learning rate must be greater than 0; got 0 (default 0.001)."
+        require_positive("walk_step", 0)
+    assert _shape(e.value, "walk_step") == "The random-walk step must be greater than 0; got 0 (default 0.01)."
     with pytest.raises(Refusal) as e:
-        require_positive("drive_frequency", -1)
-    assert _shape(e.value, "drive_frequency") == "The drive frequency must be greater than 0; got -1."
+        require_positive("t_scale", -1)
+    assert _shape(e.value, "t_scale") == (
+        "The time scale, in seconds per non-dimensional time unit must be greater than 0; got -1.")
 
 
 def test_require_at_least_refuses_below_the_minimum_and_returns_an_int():
-    """Counts are "integer >= 1", the two automatic boxes and the checkpoint cadence "integer >= 0",
+    """Counts are "integer >= 1", the automatic box "integer >= 0",
     the minimum cluster size "integer >= 2": one rule with the minimum as its argument, and the rule
     text is "at least <minimum>" so the existing "at least 1" pins in the store suite keep reading.
     Returns the int the stage binds (a "7" from a text source and a 3.0 both come back as ints)."""
-    assert require_at_least("num_runs", 1, 1) == 1
-    assert require_at_least("num_runs", "7", 1) == 7
-    assert isinstance(require_at_least("num_runs", 3.0, 1), int)
+    assert require_at_least("max_passes", 1, 1) == 1
+    assert require_at_least("max_passes", "7", 1) == 7
+    assert isinstance(require_at_least("max_passes", 3.0, 1), int)
     with pytest.raises(Refusal) as e:
-        require_at_least("num_runs", 0, 1)
-    assert _shape(e.value, "num_runs") == "The number of training batches must be at least 1; got 0 (default 5000)."
+        require_at_least("max_passes", 0, 1)
+    assert _shape(e.value, "max_passes") == "The most training passes must be at least 1; got 0 (default 1000)."
     with pytest.raises(Refusal) as e:
         require_at_least("min_cluster_size", 1, 2)
     assert _shape(e.value, "min_cluster_size") == "The minimum cluster size must be at least 2; got 1 (default 50)."
     with pytest.raises(Refusal) as e:
-        require_at_least("run_size_cap", -5, 0)
-    assert _shape(e.value, "run_size_cap") == (
-        "The rows-per-batch cap (0 = automatic) must be at least 0; got -5 (default 0).")
+        require_at_least("sweep_batch", -5, 0)
+    assert _shape(e.value, "sweep_batch") == (
+        "The candidates per sweep round (0 = automatic) must be at least 0; got -5 (default 0).")
     with pytest.raises(Refusal) as e:
         require_at_least("trainings", 0, 1)
     assert _shape(e.value, "trainings") == "The count of trainings must be at least 1; got 0 (default 1)."
@@ -290,17 +283,17 @@ def test_require_at_least_refuses_a_fractional_part_and_takes_every_whole_value_
     import numpy as np
     from core.rng import require_seed
     for whole in (10000, 10000.0, 1e4, np.int64(10000), np.float64(10000.0), np.float32(10000.0), "10000"):
-        got = require_at_least("num_runs", whole, 1)
+        got = require_at_least("max_passes", whole, 1)
         assert got == 10000 and type(got) is int, (whole, got)
-    assert require_at_least("run_size_cap", True, 0) == 1
+    assert require_at_least("sweep_batch", True, 0) == 1
     for bad, shown in ((10000.5, "10000.5"), (np.float64(2.25), "2.25"), (0.5, "0.5"), (-1.5, "-1.5")):
         with pytest.raises(Refusal) as e:
-            require_at_least("num_runs", bad, 1)
-        assert _shape(e.value, "num_runs") == (
-            f"The number of training batches must be a whole number; got {shown} (default 5000)."), str(e.value)
+            require_at_least("max_passes", bad, 1)
+        assert _shape(e.value, "max_passes") == (
+            f"The most training passes must be a whole number; got {shown} (default 1000)."), str(e.value)
     for text in ("abc", "10000.5"):
         with pytest.raises(ValueError) as e:
-            require_at_least("num_runs", text, 1)
+            require_at_least("max_passes", text, 1)
         assert not isinstance(e.value, Refusal), e.value
     with pytest.raises(Refusal) as e:
         require_seed(1.5)
@@ -353,25 +346,18 @@ def test_require_finite_refuses_nan_and_inf_and_returns_a_float():
 
 
 def test_require_choice_refuses_an_unknown_option_and_lists_the_choices():
-    """The resume policy is one of auto/require/never and the device one of auto/cpu/cuda; today the
-    first is refused by keyword name inside the stage. The sentence lists the choices in the order
-    the caller gives them and shows the given value in repr, so a stray space or case is visible."""
-    assert require_choice("resume", "auto", ("auto", "require", "never")) == "auto"
-    with pytest.raises(Refusal) as e:
-        require_choice("resume", "sometimes", ("auto", "require", "never"))
-    assert _shape(e.value, "resume") == (
-        "The resume policy must be one of auto, require, never; got 'sometimes' (default auto).")
+    """The device is one of auto/cpu/cuda. The sentence lists the choices in the order the caller gives them
+    and shows the given value in repr, so a stray space or case is visible."""
+    assert require_choice("device", "auto", ("auto", "cpu", "cuda")) == "auto"
     with pytest.raises(Refusal) as e:
         require_choice("device", "gpu", ("auto", "cpu", "cuda"))
     assert _shape(e.value, "device") == "The compute device must be one of auto, cpu, cuda; got 'gpu' (default auto)."
 
 
 def test_require_file_refuses_a_blank_and_a_missing_path_naming_the_input_kind(tmp_path):
-    """The bounds and cell files and the three recordings: "given and the file exists". The bounds
-    file is checked where the config is built (cli.make_sim_config: the Prior step's press and every
-    subcommand's first act), the cell where its truth is read (cli.load_and_validate_gt), at the Inference
-    step's press and at simulated_inference's entry, and the recordings at the click and again at
-    stage entry, so ``File not found: <path>`` and ``the spont recording was not found: ''`` are
+    """The bounds and cell files and a recording: "given and the file exists". The bounds file is checked
+    where the config is built (cli.make_sim_config: the Prior step's press and every subcommand's first act)
+    and the cell where its truth is read (cli.load_and_validate_gt), so ``File not found: <path>`` is
     reached only by a race. (The units file has its own refusal, cli.resolve_units_file.) ``what``
     names the input kind in the blank sentence ("no cell file was given"); without it the field's own
     description stands in, which reads awkwardly for a key whose description already says "file" --
@@ -386,9 +372,8 @@ def test_require_file_refuses_a_blank_and_a_missing_path_naming_the_input_kind(t
             require_file("cell", blank, "cell")
         assert _shape(e.value, "cell") == "The cell file is blank: no cell file was given."
     with pytest.raises(Refusal) as e:
-        require_file("recording_spont", "", "passive recording")
-    assert _shape(e.value, "recording_spont") == (
-        "The passive recording is blank: no passive recording file was given.")
+        require_file("recording", "", "recording")
+    assert _shape(e.value, "recording") == "The recording is blank: no recording file was given."
     with pytest.raises(Refusal) as e:
         require_file("bounds", None)
     assert _shape(e.value, "bounds") == "The bounds file is blank: no the bounds file file was given."
@@ -397,8 +382,8 @@ def test_require_file_refuses_a_blank_and_a_missing_path_naming_the_input_kind(t
         require_file("cell", missing, "cell")
     assert _shape(e.value, "cell") == f"The cell file was not found: {missing!r}."
     with pytest.raises(Refusal) as e:
-        require_file("recording_forced", tmp_path, "driven recording")
-    assert _shape(e.value, "recording_forced") == f"The driven recording was not found: {str(tmp_path)!r}."
+        require_file("recording", tmp_path, "recording")
+    assert _shape(e.value, "recording") == f"The recording was not found: {str(tmp_path)!r}."
 
 
 def test_require_note_trims_one_line_and_refuses_a_break_or_the_limit():
@@ -448,10 +433,9 @@ def test_refuse_appends_the_default_clause_to_the_callers_sentence_and_binds_the
     with pytest.raises(KeyError):
         refuse("not_a_field", "x")
     from core.refusals import default_clause, default_text
-    assert default_clause("num_runs") == default_text("5000") == " (default 5000)"
-    assert default_clause("max_num_epochs") == " (default no ceiling)"
+    assert default_clause("max_passes") == default_text("1000") == " (default 1000)"
     assert default_clause("walk_step") == " (default 0.01)"
-    assert default_clause("new_run") == ""
+    assert default_clause("accept_truncated") == ""
 
 
 def test_the_seed_rule_carries_the_field_key_it_is_given():
@@ -505,39 +489,24 @@ def test_every_registry_default_is_the_trees_own_default():
     import argparse
     import inspect
 
-    from core import config, orchestrator
+    from core import config
     from core.SBI import set_checks, truncate
     from core.tool import config_args
 
     owned_by_config = {
-        "num_runs": "TRAINING_NUM_RUNS", "run_size_cap": "TRAINING_RUN_SIZE", "n_cal": "SBC_N_CAL",
-        "cal_n_scales": "CAL_N_SCALES", "num_iterations": "PRIOR_SWEEP_ITERATIONS",
-        "sweep_batch": "PRIOR_SWEEP_BATCH", "max_sets": "PRIOR_SWEEP_MAX_SETS", "walk_step": "PRIOR_SWEEP_STEP",
-        "stability_units": "STABILITY_SWEEP_ND_UNITS", "min_cluster_size": "PRIOR_CLUSTER_MIN_SIZE",
-        "min_samples": "PRIOR_CLUSTER_MIN_SAMPLES", "hidden_features": "NSF_HIDDEN_FEATURES",
-        "num_transforms": "NSF_NUM_TRANSFORMS", "learning_rate": "TRAINING_LEARNING_RATE",
-        "stop_after_epochs": "TRAINING_STOP_AFTER_EPOCHS", "max_num_epochs": "TRAINING_MAX_NUM_EPOCHS",
-        "fisher_m": "REPARAM_FISHER_M", "fisher_dz": "REPARAM_FISHER_DZ", "fisher_points": "REPARAM_FISHER_POINTS",
-        "checkpoint_every": "TRAINING_CHECKPOINT_EVERY", "chi_n_freqs": "CHI_N_FREQS", "chi_k_pad": "CHI_K_PAD",
-        "chi_max_cycles": "CHI_MAX_CYCLES",
+        "num_iterations": "PRIOR_SWEEP_ITERATIONS", "sweep_batch": "PRIOR_SWEEP_BATCH",
+        "max_sets": "PRIOR_SWEEP_MAX_SETS", "walk_step": "PRIOR_SWEEP_STEP", "stability_units": "STABILITY_SWEEP_ND_UNITS",
+        "min_cluster_size": "PRIOR_CLUSTER_MIN_SIZE", "min_samples": "PRIOR_CLUSTER_MIN_SAMPLES",
+        "chi_n_freqs": "CHI_N_FREQS", "chi_k_pad": "CHI_K_PAD", "chi_max_cycles": "CHI_MAX_CYCLES",
     }
     for key, const in owned_by_config.items():
-        if key == "max_num_epochs":
-            continue                                    # the one named exception, just below
         assert FIELDS[key].default == str(getattr(config, const)), (key, const, FIELDS[key].default)
-    # The epoch cap is the largest 32-bit integer, which the trainer reads as no cap at all; the
-    # help and the refusal line say so in words rather than print the number.
-    assert config.TRAINING_MAX_NUM_EPOCHS == 2**31 - 1
-    assert FIELDS["max_num_epochs"].default == "no ceiling"
 
     def _default(fn, name):
         return inspect.signature(fn).parameters[name].default
 
     owned_by_a_signature = {
         "n_directions": str(truncate.DEFAULT_N_DIRECTIONS), "hpd_level": str(truncate.DEFAULT_HPD),
-        "resume": str(_default(orchestrator.build_posterior, "resume")),
-        "num_posterior_samples": str(_default(orchestrator.validate_calibration, "num_posterior_samples")),
-        "n_samples": str(_default(orchestrator.infer_and_visualize, "n_samples")),
         "rows": str(set_checks.ROWS),
     }
     for key, expected in owned_by_a_signature.items():
@@ -546,7 +515,7 @@ def test_every_registry_default_is_the_trees_own_default():
     config_args.add_config_flags(p)
     assert FIELDS["device"].default == p.get_default("device") == "auto"
     # the set trainer's knobs, its own constants; and an inference from sets of recordings draws as many samples as
-    # today's inference does
+    # its own constant says
     from core.SBI import set_inference, set_training
     owned_by_the_set_trainer = {"pass_rows": str(set_training.PASS_ROWS),
                                 "validation_rows": str(set_training.VALIDATION_ROWS),
@@ -587,9 +556,9 @@ def test_every_registry_default_is_the_trees_own_default():
 
     looked_at = (set(owned_by_config) | set(owned_by_a_signature) | set(owned_by_the_set_trainer)
                  | set(owned_by_the_calibration) | set(owned_by_the_averaged_training) | set(owned_by_the_pass_rule)
-                 | {"device"})
+                 | {"device", "n_samples"})
     rest = {k: f.default for k, f in FIELDS.items() if k not in looked_at}
-    no_constant = {"t_obs": "none: it must be given", "seed": "none: one is drawn and recorded",
+    no_constant = {"seed": "none: one is drawn and recorded",
                    "draws": "a hundred times its tests, three a recording"}
     assert rest == {k: no_constant.get(k) for k in rest}, rest
 
@@ -626,7 +595,7 @@ def test_the_core_logger_is_at_info_by_import():
 
     assert runs.LOGGER is logging.getLogger("core")
     assert runs.LOGGER.level == logging.INFO
-    assert logging.getLogger("core.orchestrator").getEffectiveLevel() == logging.INFO, \
+    assert logging.getLogger("core.SBI.set_training").getEffectiveLevel() == logging.INFO, \
         "a child inherits INFO: every module's `logging.getLogger(__name__)` is covered"
     assert runs.LOGGER.propagate is True, "caplog reads the records off the root logger"
     assert not any(isinstance(h, runs._RunLogHandler) for h in runs.LOGGER.handlers), \
@@ -683,15 +652,14 @@ def test_the_run_buffer_tees_python_warnings_and_calls_the_previous_hook():
     before (the window's pane hook under a run, pytest's recorder under pytest.warns, Python's stderr
     printer otherwise) is still called with the same six arguments, and is restored on detach, so the
     tee nests cleanly inside either.
-    The PreflightWarning import is local: the module under test stays torch-free, and the test
-    process already holds core.orchestrator through the session fixtures."""
+    The PreflightWarning import is local, as every import of this test is."""
     import re
     import warnings
 
     import pytest
 
     from core import runs
-    from core.orchestrator import PreflightWarning
+    from core.refusals import PreflightWarning
 
     seen = []
     with warnings.catch_warnings():                   # restores showwarning and the filters on exit
@@ -851,7 +819,7 @@ def test_the_public_entry_decorator_passes_a_sentinel_through():
 
 
 # ── The tool's table, and the closure of the registry over the tree ──────────────────────────────
-# The rule functions take the key POSITIONALLY (require_positive("t_obs", v)); a refusal raised directly
+# The rule functions take the key POSITIONALLY (require_positive("walk_step", v)); a refusal raised directly
 # carries it as field="…". Both shapes are scanned. `describe` is in the list although another
 # describe(cfg, ...) would take a config first, never a string literal, so a name match cannot mistake it
 # for the registry's describe(key).
@@ -1196,16 +1164,8 @@ def test_every_field_key_has_a_flag_and_every_key_literal_under_core_is_register
         {k for k, f in tool_fields.FLAG.items() if f is None}
     assert tool_fields.FLAG["seed"] == "--seed"
     assert tool_fields.FLAG["hpd_level"] == "--level" and tool_fields.FLAG["n_directions"] == "--directions"
-    # today's recordings and drive are read by the window's inference of today's design alone: no command takes them
-    assert {tool_fields.FLAG[key] for key in ("recording_spont", "recording_forced", "recording_probe",
-                                               "drive_amplitude", "drive_frequency", "drive_phase", "chi_f0_si")} == {None}
-    # the flow's settings and the training cache's resume policy were today's training's: no command takes them
-    assert {tool_fields.FLAG[key] for key in ("hidden_features", "num_transforms", "max_num_epochs", "resume",
-                                               "new_run")} == {None}
-    # today's recording length, batches, calibration sizes, probe count and kind of observation: their commands are
-    # gone
-    assert {tool_fields.FLAG[key] for key in ("t_obs", "num_runs", "run_size_cap", "n_cal", "cal_n_scales",
-                                               "num_posterior_samples", "chi_n_freqs", "chi_mode")} == {None}
+    # today's drive phase, probe count and kind of observation: their commands are gone
+    assert {tool_fields.FLAG[key] for key in ("drive_phase", "chi_n_freqs", "chi_mode")} == {None}
     assert tool_fields.FLAG["rows"] == "--rows"
     # the set trainer's budget is given in minutes on the command line and in seconds to the stage, and one flag
     # carries each recording an inference is given, so it answers every check of a recording
@@ -1220,25 +1180,18 @@ def test_every_field_key_has_a_flag_and_every_key_literal_under_core_is_register
     assert tool_fields.FLAG["artifact"] is None and tool_fields.fix_sentence("artifact") == ""
     # the whole table, as one literal
     flags = {
-        "t_obs": None, "num_runs": None, "run_size_cap": None,
-        "checkpoint_every": None, "resume": None, "new_run": None,
         "resume_fit": "--resume-fit",
-        "n_directions": "--directions", "hpd_level": "--level", "observation": "--observation", "n_cal": None,
-        "cal_n_scales": None, "num_posterior_samples": None, "n_samples": "--n-samples",
+        "n_directions": "--directions", "hpd_level": "--level", "observation": "--observation",
+        "n_samples": "--n-samples",
         "num_iterations": "--num-iterations", "sweep_batch": "--sweep-batch", "max_sets": "--max-sets",
         "walk_step": "--walk-step", "stability_units": "--stability-units", "min_cluster_size": "--min-cluster-size",
-        "min_samples": "--min-samples", "hidden_features": None, "num_transforms": None,
-        "learning_rate": None, "stop_after_epochs": None,
-        "max_num_epochs": None, "fisher_m": None, "fisher_dz": None,
-        "fisher_points": None, "accept_truncated": "--accept-truncated",
+        "min_samples": "--min-samples", "accept_truncated": "--accept-truncated",
         "accept_other_observation": "--accept-other-observation", "name": "--name",
         "observation_name": "--observation-name",
         "artifact": None, "note": "--note", "param_value": None,
         "param_min": None, "param_max": None, "init": None, "x_scale": None, "t_scale": None,
         "seed": "--seed", "bounds": "--bounds", "cell": "--cell", "units": None, "model": "--model",
-        "device": "--device", "prior": "--prior", "posterior": "--posterior", "recording_spont": None,
-        "recording_forced": None, "recording_probe": None, "drive_amplitude": None,
-        "drive_frequency": None, "drive_phase": None, "chi_f0_si": None, "chi_n_freqs": None,
+        "device": "--device", "prior": "--prior", "posterior": "--posterior", "drive_phase": None, "chi_n_freqs": None,
         "chi_k_pad": None, "chi_max_cycles": None, "chi_f0": None, "chi_freq_bounds": None, "rows": "--rows",
         "plan": None, "chi_mode": None, "reparam_rotate": None, "expected_epochs": None,
         "experiment": "--experiment", "pass_rows": "--pass-rows", "validation_rows": "--validation-rows",
@@ -1259,7 +1212,7 @@ def test_every_field_key_has_a_flag_and_every_key_literal_under_core_is_register
     assert tool_fields.fix_sentence("rows") == "(--rows)"
     assert tool_fields.fix_sentence("units") == ""
     # a key whose command is gone adds nothing
-    assert tool_fields.fix_sentence("t_obs") == "" and tool_fields.fix_sentence("chi_mode") == ""
+    assert tool_fields.fix_sentence("drive_phase") == "" and tool_fields.fix_sentence("chi_mode") == ""
     assert tool_fields.fix_sentence(None) == ""
     assert tool_fields.fix_sentence("no_such_key") == ""
 

@@ -196,12 +196,6 @@ def plot_ppc(ppc_results: dict, ground_truth: list = None, param_names: list = N
         f"Outside interval: {ppc_results['num_outside']}/{num_total}\n"
         f"Invalid stats: {ppc_results['num_invalid']}/{num_total}"
     )
-    # The zero-variance count is only actionable once it is split by origin: most of it is usually
-    # empty chi probe slots, which is a statement about the experiment rather than a defect.
-    from core.SBI.analysis import describe_invalid
-    note = describe_invalid(ppc_results.get("invalid_breakdown"))
-    if note:
-        textstr += "\n" + "\n".join(_wrap_note(note))
     props = dict(boxstyle='round', facecolor=plt.rcParams["axes.facecolor"],
                  edgecolor=plt.rcParams["axes.edgecolor"], alpha=0.9)
     ax.text(0.99, 0.98, textstr, transform=ax.transAxes, fontsize=9,
@@ -212,20 +206,6 @@ def plot_ppc(ppc_results: dict, ground_truth: list = None, param_names: list = N
         _param_table(fig.add_subplot(gs[0, 1]), param_names, ground_truth,
                      value_header="ground truth")
     return fig
-
-
-def _wrap_note(text: str, width: int = 34) -> list:
-    """Greedy word wrap for the PPC summary box (monospace, fixed-width)."""
-    lines, cur = [], ""
-    for word in text.split():
-        if cur and len(cur) + 1 + len(word) > width:
-            lines.append(cur)
-            cur = word
-        else:
-            cur = f"{cur} {word}".strip()
-    if cur:
-        lines.append(cur)
-    return lines
 
 
 def plot_posterior_vs_truth(t: np.ndarray, x_true: np.ndarray,

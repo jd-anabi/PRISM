@@ -8,8 +8,8 @@ THE BUG THESE LOCK DOWN
     LOG LINE. Every nested-bar redraw appended one row, so a training run buried the log pane under
     hundreds of bar snapshots.
 
-    The pipeline nests bars four deep (core/SBI/pipeline.py:517 -> :371 ->
-    core/Simulator/simulator.py:50 -> core/Solvers/sdeint.py:15), so this fired constantly.
+    Today's training nested bars four deep (its rounds, its batches, the simulator's and the solver's),
+    so this fired constantly.
 
 Run:  pytest tests/test_vt_progress.py
 """
@@ -169,8 +169,8 @@ def test_mutating_description_does_not_mint_a_row_per_iteration():
     assert logs == [], f"a mutating desc leaked log lines: {logs[:3]}"
 
 def test_total_one_bar_is_not_informative():
-    """core/SBI/pipeline.py:517 wraps range(TRAINING_NUM_ROUNDS) and that is 1, so it reads 0% for
-    the whole build. It must not be allowed to drive the overall bar."""
+    """A bar of one step (today's training wrapped its one round in one) reads 0% for the whole of
+    that step. It must not be allowed to drive the overall bar."""
     degenerate = parse_bar(("err", 0), 0, "Training neural posterior:   0%|  | 0/1 [00:00<?, ?it/s]")
     real = parse_bar(("err", 1), 1, "Generating training data:  42%|## | 2100/5000 [00:12<00:16]")
     assert degenerate.total == 1 and not degenerate.informative

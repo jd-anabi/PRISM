@@ -10,33 +10,24 @@ WHAT THESE LOCK DOWN
       not the built-in's order, so everything here compares the two models by name.
     * Its eight input files are the built-in's of the same names: the same boxes and the same cell values, each
       non-dimensional section in the model's own order and every other section as the built-in's, and the same units.
-    * It starts as the built-in starts in every place a start is made, training, the prior's stability screen, the
-      Fisher rotation and an observation with no cell: under one numpy seed, with the same starts, bit for bit.
     * At points drawn in the master box its drift, its noise squared and its two generated steps equal the built-in's,
       to rounding, and it takes the corrected step.
     * Its drive, built at its entry point, is the built-in's forced drive: bit for bit on the box that declares the
       force scale, to rounding on the box that declares the bath temperature in its place, where both derive the scale.
-    * A short run of it through gen_obs on the record clock traces what the built-in traces, undriven and driven, with
-      the same draws.
 
 Nothing here writes a file. The model is registered from its file as the window and the command line register every
 model of one's own, and the models this module registered are taken out again at its end. Parameter inference refuses
 the model, as it refuses every model with a drive.
 """
-import numpy as np
 import pytest
 import sympy
 import torch
 
-from core import cli, config, drives, forcing, orchestrator, registry
+from core import cli, config, drives, forcing, registry
 from core.Helpers import file_manager, model_store
 from core.Models.nadrowski_model import NadrowskiModel, _nadrowski_compiled_corrected_step, _nadrowski_compiled_step
 from core.Models.user_model import UserModel
-from core.rng import seeded
-from core.SBI import clock, decorrelate, derived, pipeline, run_guards
-from core.SBI.Priors.nadrowski_prior import NadrowskiPrior
-from core.SBI.Priors.user_prior import UserPrior
-from core.Simulator import nadrowski_simulator
+from core.SBI import clock, derived, run_guards
 from core.Solvers import sdeint
 
 _NAME = "HAIRBUNDLEGATINGSPRING3D"
@@ -222,81 +213,6 @@ def test_its_input_files_are_the_built_ins_by_name(typed):
     assert doc["rescale"] == {"x_scale": 62.14, "t_scale": 0.00373}
 
 
-def _starts_drawn_alike(starts: torch.Tensor, rows: int) -> bool:
-    """``rows`` starts by the built-in's rule: x and xa whole numbers from 0 to 9, and c 0."""
-    positions = starts[:, :2]
-    return (tuple(starts.shape) == (rows, 3) and bool((positions == positions.round()).all())
-            and float(positions.min()) >= 0.0 and float(positions.max()) <= 9.0 and bool((starts[:, 2] == 0).all()))
-
-
-def test_the_typed_copy_starts_as_the_built_in_does(typed, monkeypatch):
-    """The typed model starts as the built-in starts, x and xa each a whole number from 0 to 9 drawn at random and c
-    at 0, and in every place a start is made, under one numpy seed, its starts are the built-in's, bit for bit.
-    Training's, one for each of a run's 4,096 rows, which every batch of the training reuses
-    (pipeline._training_inits), in single and double precision: drawn from numpy's global stream, which each model's
-    draw leaves where the other's does, and torch's stream untouched. The
-    Fisher rotation's and an observation's with no cell (decorrelate._default_inits, orchestrator._observation_inits):
-    one row from numpy's own stream seeded at 0, the global stream left where it was. And the prior's stability sweep
-    and its walk: each hands its screen the starts drawn for its batch, the sweep's rounds sharing the sweep's and the
-    walk's drawn anew, from the global stream, as the built-in's hand its simulator theirs. The typed model's screen
-    stands in, keeping every candidate: the starts are the prior's, whatever screen judges them."""
-    for dtype in (torch.float32, torch.float64):
-        made, after = {}, {}
-        for model in (_NAME, "NADROWSKI"):
-            with seeded(20261125, _CPU):
-                held = torch.get_rng_state()
-                made[model] = pipeline._training_inits(model, 4096, 3, dtype, _CPU)
-                assert torch.equal(torch.get_rng_state(), held), f"{model}'s starts drew from torch's stream"
-                after[model] = np.random.random()                 # where the draw left numpy's global stream
-        mine, theirs = made[_NAME], made["NADROWSKI"]
-        assert mine.dtype == theirs.dtype == dtype and torch.equal(mine, theirs), dtype
-        assert after[_NAME] == after["NADROWSKI"], "the two draws left numpy's stream in different places"
-        assert _starts_drawn_alike(mine, 4096) and set(mine[:, :2].unique().tolist()) == set(map(float, range(10)))
-
-        configs = {_NAME: _config(_NAME, _FOLDER, "master.txt", dtype=dtype),
-                   "NADROWSKI": _config("NADROWSKI", _BUILT_IN, "master.txt", dtype=dtype)}
-        assert not any(cfg.inits_dict for cfg in configs.values()), "the premise: configurations made with no cell"
-        with seeded(5, _CPU):
-            held = np.random.get_state()
-            rows = {(model, where): make(cfg) for model, cfg in configs.items()
-                    for where, make in (("the Fisher rotation", lambda c: decorrelate._default_inits(c, dtype, _CPU)),
-                                        ("an observation with no cell", orchestrator._observation_inits))}
-            now = np.random.get_state()
-        assert np.array_equal(now[1], held[1]) and now[2:] == held[2:], "a one-row start drew from the global stream"
-        for where in ("the Fisher rotation", "an observation with no cell"):
-            mine, theirs = rows[_NAME, where], rows["NADROWSKI", where]
-            assert mine.dtype == theirs.dtype == dtype and torch.equal(mine, theirs), (where, mine, theirs)
-            assert _starts_drawn_alike(mine, 1), (where, mine)
-
-    handed = {_NAME: [], "NADROWSKI": []}
-    built_in_simulator = nadrowski_simulator.NadrowskiSimulator
-
-    def typed_screen(params, starts, t, segs):
-        handed[_NAME].append(starts)
-        return torch.ones(params.shape[0], dtype=torch.bool, device=params.device)
-
-    def built_in_spy(params, force, inits, *args, **kwargs):
-        handed["NADROWSKI"].append(inits)
-        return built_in_simulator(params, force, inits, *args, **kwargs)
-
-    monkeypatch.setattr(nadrowski_simulator, "NadrowskiSimulator", built_in_spy)
-    batch, t, box = 64, torch.linspace(0.0, 2.0, 41), _box(_BUILT_IN)[0]
-    master = file_manager.parse_values_file(str(config.cells_folder(_BUILT_IN) / "master_spont.txt"))[1]
-    for model, prior, order in ((_NAME, UserPrior(typed, screen=typed_screen), typed.compiled.param_names),
-                                ("NADROWSKI", NadrowskiPrior(), list(box))):
-        prior.sweep_device = _CPU                          # what construct_prior resolves on a computer without a card
-        bounds = [box[p] for p in order]
-        with seeded(7, _CPU):
-            prior._global_map(t, len(order), bounds, 1, 2 * batch, 2, False, True)
-            prior._local_map(t, [[master[p] for p in order]], batch, len(order), 1, 0.01, 1, False, True, bounds)
-    assert len(handed[_NAME]) == len(handed["NADROWSKI"]) == 3, {k: len(v) for k, v in handed.items()}
-    for got, want in zip(handed[_NAME], handed["NADROWSKI"]):
-        assert torch.equal(got, want) and _starts_drawn_alike(got, batch), (got[:2], want[:2])
-    sweep, again, walk = handed[_NAME]
-    assert torch.equal(sweep, again), "the sweep's rounds do not share its batch's starts"
-    assert not torch.equal(walk, sweep), "the walk's starts are the sweep's, not drawn anew"
-
-
 def test_its_drift_matches_the_built_in(typed):
     """At 4,096 points drawn in the master box, the typed model's drift equals the built-in's, the two given the same
     parameters by name and the same drive, one random value per point, within 1e-12 relatively and absolutely in
@@ -439,46 +355,3 @@ def test_its_drive_on_the_temperature_box_is_the_built_ins(typed):
         torch.testing.assert_close(got, want, rtol=1e-12, atol=0.0)
         assert float(got.abs().max()) > 0.0
 
-
-def test_a_short_run_matches_the_built_in(typed):
-    """Through gen_obs on the record clock, as a simulated observation is made, 8 rows of 0.2 s at the master_spont
-    cell, every row from the cell's initial conditions, trace x as the built-in traces it, within 1e-8 relatively, with
-    the same seed, on the CPU in float64: undriven, each model handed a zero drive as wide as it reads one, and driven
-    by the master_entrained drive, built at the typed model's entry point and by today's builder for the built-in. The
-    drive is felt: the driven traces are not the undriven ones."""
-    rows = 8
-    theirs_cfg = _config("NADROWSKI", _BUILT_IN, "master.txt", "master_spont.txt", batch=rows)
-    mine_cfg = _config(_NAME, _FOLDER, "master.txt", "master_spont.txt", batch=rows)
-    assert torch.equal(mine_cfg.inits_tensor, theirs_cfg.inits_tensor)
-    assert mine_cfg.rescale_params == theirs_cfg.rescale_params, "the two cells' dimensional values differ"
-    rescale = torch.tensor([[value for value, _limits in theirs_cfg.rescale_params.values()]], dtype=_F64)
-    rescale = rescale.expand(rows, -1)
-    t_scale = float(rescale[0, theirs_cfg.rescale_idx["t_scale"]])
-    t_obs = 0.2 * theirs_cfg.get_unit_conversion_factor("s")           # 0.2 s in the cell's time unit
-    n_obs = int((t_obs / t_scale) / (theirs_cfg.dt_exp / t_scale))     # the frames, as the observation counts them
-    clk = clock.frame_clock(theirs_cfg.dt_exp, t_scale, n_obs, theirs_cfg.dt_nd_min, theirs_cfg.steady_idx,
-                            config.CHUNK_LEN)
-    times = clk.drive_times(_F64)
-    settings, component = _entrained()
-    driving = torch.tensor([[settings[name] for name in theirs_cfg.forcing_idx]], dtype=_F64).expand(rows, -1)
-    driven = {
-        "NADROWSKI": forcing.build_nondim_sin_force_tensor(driving, None, rescale, theirs_cfg.forcing_idx,
-                                                           theirs_cfg.sim_rescale_idx, t_dim=times),
-        _NAME: drives.entry_drive(typed.compiled, [component], mine_cfg.params_tensor.expand(rows, -1),
-                                  mine_cfg.nd_idx, rescale, mine_cfg.rescale_idx,
-                                  drives.constants_in_cell_units(typed.compiled, mine_cfg.units_dict), times),
-    }
-    traces = {}
-    for model, cfg in (("NADROWSKI", theirs_cfg), (_NAME, mine_cfg)):
-        nd, inits = cfg.params_tensor.expand(rows, -1), cfg.inits_tensor.expand(rows, -1)
-        width = forcing.n_force_channels(model, cfg.forcing_idx, inits.shape[-1])
-        for what, drive in (("undriven", torch.zeros((1, width, clk.n_fine), dtype=_F64)), ("driven", driven[model])):
-            with seeded(11, _CPU):                  # seeded and given back, so no later test sees the seed
-                traces[model, what] = pipeline.gen_obs(model, nd, clk.grid(_F64), inits, drive, clk.n_segments,
-                                                       clk.n_transient, state_dep_drift=cfg.state_dep_drift,
-                                                       batch_size=rows, var_idx=0, dtype=_F64, device=_CPU, clock=clk)
-    for what in ("undriven", "driven"):
-        got, want = traces[_NAME, what], traces["NADROWSKI", what]
-        assert got.shape == want.shape == (1, rows, clk.n_fine - clk.n_transient), what
-        torch.testing.assert_close(got, want, rtol=1e-8, atol=0.0)
-    assert not torch.allclose(traces["NADROWSKI", "driven"], traces["NADROWSKI", "undriven"], rtol=1e-3, atol=1e-3)

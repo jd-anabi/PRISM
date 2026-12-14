@@ -39,10 +39,6 @@ The card's tests are marked for the card. Nothing here writes a file.
 """
 import logging
 import math
-import os
-import subprocess
-import sys
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -695,23 +691,6 @@ def test_the_features_set_is_todays_groups_a_to_f_bit_for_bit(device):
     n_features = len(statistics.FEATURE_LABELS)
     want = torch.cat([today[:, :30], today[:, n_features:]], dim=1)
     assert torch.equal(got.cpu(), want.cpu())
-
-
-def test_computing_the_features_set_imports_nothing_of_todays_training(tmp_path):
-    """The features set reads today's groups A to F through summaries.gen_stats alone: a process of its own that
-    computes it on the processor holds none of today's training, its pipeline, its trainer or its orchestrator."""
-    code = ("import sys, torch\n"
-            "from core.SBI import statistic_sets as sets\n"
-            "x = torch.randn(2, 1000, generator=torch.Generator().manual_seed(1))\n"
-            "got = sets.compute([sets.choose('features')], sets.SetInput(x, 0.25))\n"
-            "assert got.shape == (2, 38), got.shape\n"
-            "print(sorted({'core.SBI.pipeline', 'core.SBI.train', 'core.orchestrator'} & set(sys.modules)))\n")
-    environment = {**os.environ, "CUDA_VISIBLE_DEVICES": "-1", "KMP_DUPLICATE_LIB_OK": "TRUE",
-                   "PRISM_ARTIFACTS": str(tmp_path / "Artifacts")}
-    child = subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).resolve().parents[1], env=environment,
-                           capture_output=True, text=True, encoding="utf-8", timeout=300)
-    assert child.returncode == 0, child.stderr[-2000:]
-    assert child.stdout.splitlines()[-1] == "[]", child.stdout[-2000:]
 
 
 # ── choosing ────────────────────────────────────────────────────────────────────────────────────────────────────────

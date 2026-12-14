@@ -54,10 +54,9 @@ def _child(code: str, tmp_path, **variables) -> subprocess.CompletedProcess:
 
 
 def test_the_planner_imports_nothing_of_todays_design(tmp_path):
-    """A process that imports the planner holds none of today's training, its simulator or its solver: every
+    """A process that imports the planner holds none of today's summaries, its simulator or its solver: every
     simulation call, the window and the command line reach the planner alone."""
-    today = ("core.orchestrator", "core.SBI.pipeline", "core.SBI.train", "core.SBI.summaries", "core.SBI.chi",
-             "core.Simulator.simulator", "core.Solvers.sdeint")
+    today = ("core.SBI.summaries", "core.Simulator.simulator", "core.Solvers.sdeint")
     child = _child(f"import sys, core.SBI.memory; print(sorted(set({today!r}) & set(sys.modules)))", tmp_path)
     assert child.returncode == 0, child.stderr[-2000:]
     assert child.stdout.splitlines()[-1] == "[]", child.stdout[-2000:]

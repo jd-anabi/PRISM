@@ -348,43 +348,6 @@ class _FakeDP(DirectPosterior):
         pass
 
 
-def stubbed_training(store, monkeypatch, *, rotate: bool = False):
-    """A training stage that runs up to the network and no further, in seconds.
-
-    Builds a real NADROWSKI config off the master bounds (CPU, ``hw.batch_size`` 4, the rotation on
-    or off as ``rotate`` says) and a real prior written to ``store`` and loaded back. The training
-    call itself is replaced: the stand-in records the plan build_posterior hands it in
-    ``seen["plan"]`` and returns a bare posterior whose prior is the wrapper it was given, with a
-    one-epoch loss history, so no training row is simulated and no network is fitted. The Fisher
-    rotation is NOT replaced; a rotated caller installs its own stand-in.
-
-    Returns ``SimpleNamespace(cfg, prior, P, seen, budget)``: ``P`` is the latent width (ND plus
-    rescale parameters) and ``budget`` the smallest flow settings with a figure sink that closes what
-    it is handed. The caller passes ``num_runs`` and ``checkpoint_every`` itself.
-    """
-    from types import SimpleNamespace
-    from matplotlib import pyplot as plt
-    from core import orchestrator
-    cfg = _nad_cfg()
-    cfg.hw.batch_size = 4
-    cfg.reparam_rotate = rotate
-    prior = store.load_prior(cfg, _prior_artifact(store, cfg, name="p").id)
-    seen = {}
-
-    def fake_train_nn(plan, **kw):
-        seen["plan"] = plan
-        dp = _FakeDP()
-        dp.prior = kw["prior"]                    # the prior wrapper build_posterior passed in
-        return dp, {"training_loss": [1.0], "validation_loss": [1.0], "best_validation_loss": 1.0,
-                    "epochs_trained": 1, "stop_after_epochs": 1}
-
-    monkeypatch.setattr(orchestrator.pipeline, "train_nn", fake_train_nn)
-    budget = dict(run_size_cap=4, hidden_features=8, num_transforms=1, stop_after_epochs=1,
-                  fig_sink=lambda title, fig: plt.close(fig))
-    return SimpleNamespace(cfg=cfg, prior=prior, P=len(cfg.params_dict) + len(cfg.rescale_params),
-                           seen=seen, budget=budget)
-
-
 def _set_path(w, path, value):
     target = w.config if path[0] == "config" else w.body
     for key in path[1 if path[0] == "config" else 0:-1]:
@@ -442,40 +405,6 @@ def _failing(real):
         real(*a, **k)
         raise _WriteFailed("disk full")
     return _boom
-
-
-def _tiny_gen_prior(model, t, global_batch_size, local_batch_size, segs, prior_bounds,
-                    state_dep_drift=False, num_iterations=25, log_mask=None,
-                    dtype=torch.float32, device=torch.device("cpu"), **_kw):
-    """A tiny stand-in for pipeline.gen_prior: the same UserPrior.construct_prior, small sizes.
-
-    ``**_kw`` IS LOAD-BEARING AND THERE ARE TWO OF THESE STUBS. A stub installed over a function must
-    tolerate arguments added to that function later, or the suite dies ~40 tests in with a TypeError
-    raised deep inside build_prior -- which names only the stub it hit first, so fixing that one
-    reveals the second on the next run. Adding n_max/step upstream cost an hour this way on
-    2026-08-27. Deliberately NOT a hand-mirrored signature: that never checked anything (it failed as
-    a TypeError, not an assertion), and gen_prior's real signature is asserted directly by
-    test_n_max_and_step_are_no_longer_hidden_inside_gen_prior.
-    """
-    from core import registry
-    from core.SBI.prior_screen import simulator_screen
-    from core.SBI.Priors.user_prior import UserPrior
-    spec = registry.get(model)
-    p = UserPrior(spec, dtype, device, screen=simulator_screen(spec, state_dep_drift))
-    return p.construct_prior(t, len(prior_bounds), 32, 8, segs, prior_bounds,
-                             num_iterations=2, n_max=120, steady=False,
-                             state_dep_drift=state_dep_drift, log_mask=log_mask)
-
-
-def _tiny_nadrowski_gen_prior(model, t, global_batch_size, local_batch_size, segs, prior_bounds,
-                              state_dep_drift=False, num_iterations=25, log_mask=None,
-                              dtype=torch.float32, device=torch.device("cpu"), **_kw):
-    """Tiny stand-in for pipeline.gen_prior on the built-in Nadrowski: same construct_prior, small sizes."""
-    from core.SBI.Priors import nadrowski_prior
-    p = nadrowski_prior.NadrowskiPrior(dtype, device)
-    return p.construct_prior(t, len(prior_bounds), 32, 8, segs, prior_bounds,
-                             num_iterations=2, n_max=120, steady=False,
-                             state_dep_drift=state_dep_drift, log_mask=log_mask)
 
 
 def install_sbitest():
@@ -568,25 +497,6 @@ def stop_after_pass(patch, at: int, exc: BaseException) -> None:
     patch.setattr(fit_state.FitSession, "save_pass", save_pass)
 
 
-def guard_batches(patch, most: int, *, exactly: bool = False) -> None:
-    """Fail at once, before anything is simulated, a training whose rows are asked for in more batches than ``most``,
-    or, with ``exactly``, in any other number than ``most``: one that has fallen back on another number of batches --
-    the configured budget of thousands, most likely -- would otherwise simulate for hours before an assertion could
-    turn it red. ``patch`` is the monkeypatch that puts the simulation back."""
-    from core.SBI import pipeline
-    real = pipeline.gen_training_data
-
-    def guarded(*args, **kwargs):
-        batches = args[5] if len(args) > 5 else kwargs.get("n_runs")
-        wrong = batches is None or (batches != most if exactly else batches > most)
-        assert not wrong, (f"a training reached the simulation with {batches} batches where the test allows "
-                           f"{'exactly' if exactly else 'at most'} {most}: it fell back on another number of batches, "
-                           f"the configured thousands most likely")
-        return real(*args, **kwargs)
-
-    patch.setattr(pipeline, "gen_training_data", guarded)
-
-
 def out_of_memory(what: str = "the simulation of batch 237"):
     """An error chain the engine reads as the graphics card running out of memory: the card's own error, under the
     error ``what`` failed with, raised from it."""
@@ -611,196 +521,11 @@ def the_most_rows_in_error(page, *, fold_open: bool = False) -> None:
         assert page.form.rows[key].in_error(), page.form.rows[key].line.words
 
 
-def build_tiny_run(store, hw=None):
-    """A REAL SBITEST prior and posterior at tiny size, inside ``store`` (make it the default first).
-    Mirrors test_user_sbi.test_no_forcing_user_model_full_sbi_pipeline's setup -- and its teardown:
-    read that test's finally block and do the same in ``teardown``. ``hw`` is the DeviceConfig to run
-    on (default the CPU); tests/test_gpu_paths.py passes config.detect_device() to reach the paths a
-    CPU run cannot see."""
-    from types import SimpleNamespace
-    from matplotlib import pyplot as plt
-    from core import cli, config, orchestrator, registry
-    name = "SBITEST"
-    bounds, cell, undo_install = install_sbitest()
-    saved_gen_prior = orchestrator.pipeline.gen_prior
-    # A setup that fails must undo what it did: the conftest fixture reaches its own teardown only
-    # after this returns, so without the except a failed build left the gen_prior stub installed on
-    # core.orchestrator and SBITEST's files in the real Resources/ for the rest of the process.
-    try:
-        cfg = cli.make_sim_config(name, registry.get(name).labels, registry.state_dep_drift(name), bounds)
-        cli.load_and_validate_gt(cfg, cell)
-        cfg.hw = hw if hw is not None else config.cpu_device()
-        cfg.hw.batch_size = 8
-        cfg.T_obs = 1.0
-        orchestrator.pipeline.gen_prior = _tiny_gen_prior
-        # CLOSING: the writer's sink saves the PNG and forwards here, and only closes the figure itself
-        # when nothing is forwarded -- a no-op sink leaked every figure every consumer drew.
-        sink = lambda title, fig: plt.close(fig)                         # noqa: E731
-        prior = orchestrator.build_prior(cfg, None, True, fig_sink=sink, name="tiny_prior")
-        # EVERY knob is an argument. This fixture used to rebind orchestrator.TRAINING_NUM_RUNS,
-        # SBC_N_CAL and TRAINING_CHECKPOINT_EVERY for its consumers; the cadence is now the session
-        # fixture's job (tests/conftest.py::_checkpointing_off_unless_asked) and the sizes are each
-        # consumer's own (they all pass num_runs=/n_cal= already).
-        posterior = orchestrator.build_posterior(cfg, prior, None, True, fig_sink=sink, name="tiny_post",
-                                                 num_runs=2, hidden_features=8, num_transforms=1,
-                                                 stop_after_epochs=1)
-    except BaseException:
-        orchestrator.pipeline.gen_prior = saved_gen_prior
-        undo_install()
-        raise
-
-    def other_prior():
-        return orchestrator.build_prior(cfg, None, True, fig_sink=sink)   # another fit, another GMM
-
-    def teardown():
-        orchestrator.pipeline.gen_prior = saved_gen_prior
-        undo_install()
-    return SimpleNamespace(cfg=cfg, prior=prior, posterior=posterior, store=store, sink=sink,
-                           other_prior=other_prior, teardown=teardown)
-
-
-def stub_calibration_battery(monkeypatch, *, ks_pvals=None, tarp_ks_p=0.5) -> dict:
-    """Stand in for everything validate_calibration and sbc_repeats simulate or sample. The
-    stand-ins draw from torch's and numpy's global streams as the real calls do, so a seed is
-    observable and nothing is simulated.
-
-    ks_pvals: None draws each rank test's KS p-values from torch's stream; a flat list is returned
-    by every rank test; a list of lists is consumed one list per rank test, in order. Returns a dict
-    with the posterior and prior stand-ins and what the stand-ins saw: "x_cal" (each calibration set
-    drawn), "numpy_at_draw" (numpy's state vector at each draw), "rank_plot_labels" (each rank
-    figure's parameter labels)."""
-    import numpy as np
-    from types import SimpleNamespace
-    from matplotlib import pyplot as plt
-    from core import orchestrator as orch
-    seen = {"x_cal": [], "numpy_at_draw": [], "rank_plot_labels": [],
-            "posterior": SimpleNamespace(posterior=SimpleNamespace(truncation=None, x_obs_digest=None),
-                                         id="post", name="", accepted=[]),
-            "prior": SimpleNamespace(prior=None, force_prior=None, id="prior", name="", fingerprint=None)}
-    queue = list(ks_pvals) if ks_pvals and isinstance(ks_pvals[0], (list, tuple)) else None
-
-    def draw(cfg, vlp, T, force_prior, *, n_cal, cal_n_scales, chi_k_fixed=None):
-        P = len(cfg.params_dict) + len(cfg.rescale_params)
-        seen["numpy_at_draw"].append(np.random.get_state()[1].copy())
-        x = torch.randn(n_cal, 5)
-        seen["x_cal"].append(x.clone())
-        theta = torch.rand(n_cal, P) + torch.as_tensor(np.random.standard_normal((n_cal, P)),
-                                                       dtype=torch.float32)
-        return x, theta
-
-    def check_sbc(ranks, prior_samples, dap_samples, num_posterior_samples):
-        P = prior_samples.shape[1]
-        ks = (queue.pop(0) if queue is not None
-              else list(ks_pvals) if ks_pvals is not None else torch.rand(P).tolist())
-        return {"ks_pvals": ks, "c2st_ranks": [0.5] * P, "c2st_dap": [0.5] * P}
-
-    def rank_plot(**k):
-        seen["rank_plot_labels"].append(list(k.get("parameter_labels") or []))
-        return plt.figure(), None
-
-    def informativeness(post, theta_star, x_cal, prior, *, param_names=None, **k):
-        n, P = theta_star.shape
-        return {"total_nats": 1.0, "sem_nats": 0.1, "n_used": n, "n_dropped": 0,
-                "param_names": param_names, "per_param": [0.1] * P, "per_direction": None,
-                "n_decompose": n}
-
-    for name, fn in {
-        "_calibration_prior": lambda cfg, posterior, prior: (None, None, None),
-        "assert_prior_used_matches_posterior": lambda *a, **k: None,
-        "_draw_calibration_set": draw,
-        "run_sbc": lambda thetas, xs, posterior, num_posterior_samples, **k: (
-            torch.randint(0, num_posterior_samples + 1, tuple(thetas.shape)), torch.zeros(tuple(thetas.shape))),
-        "_sbc_reference_sample": lambda cfg, vlp, T, truncation, prior, theta_star: torch.zeros_like(theta_star),
-        "check_sbc": check_sbc, "sbc_rank_plot": rank_plot,
-        "run_tarp": lambda thetas, xs, posterior, **k: (torch.linspace(0, 1, 5), torch.linspace(0, 1, 5)),
-        "check_tarp": lambda ecp, alpha: (0.0, tarp_ks_p),
-        "plot_tarp": lambda *a, **k: plt.figure(),
-    }.items():
-        monkeypatch.setattr(orch, name, fn)
-    monkeypatch.setattr(orch.analysis, "informativeness", informativeness)
-    return seen
-
-
-def stand_in_gen_obs(model=None, params=None, t=None, inits=None, force=None, n_segs=None,
-                     steady_idx=0, fixed_dict=None, state_dep_drift=False, batch_size=1,
-                     var_idx=None, dtype=torch.float32, device=torch.device("cpu"), dt=None, clock=None):
-    """A cheap stand-in for pipeline.gen_obs with its shape: the drive's first channel as the
-    response, a unit oscillation at angular frequency 1 in ND time (so the passive trace has a
-    spectral peak), and a little noise from torch's global stream. The oscillation runs on the model
-    time of every fine point: the grid ``t``'s own, which is the model time for a step or a clock with
-    one step, or each row's from its clock when the clock has a step per row (a predictive-check bin,
-    the probe simulator), whose grid holds only a length."""
-    n = t.shape[0] - steady_idx
-    if clock is not None and clock.per_row:
-        g = torch.arange(t.shape[0], dtype=torch.float64)
-        n_tr, h_tr = clock.n_transient, clock.transient_step
-        h = clock.step.to(torch.float64).reshape(-1, 1)
-        model_t = torch.where(g <= n_tr, g * h_tr, n_tr * h_tr + (g - n_tr) * h)[:, steady_idx:]
-    else:
-        model_t = t[steady_idx:]
-    x = (force[:, 0, steady_idx:].to(dtype).expand(batch_size, n)
-         + torch.sin(model_t).to(dtype=dtype, device=device)
-         + 0.01 * torch.randn(batch_size, n, dtype=dtype, device=device))
-    out = torch.zeros((1 if var_idx is not None else inits.shape[-1], batch_size, n), dtype=dtype,
-                      device=device)
-    out[0] = x
-    return out
-
-
-def batch_loop_clocks(cfg, t_scales, T_obs) -> list:
-    """The record clock the training batch loop builds and hands its row makers, for each (t_scale, T_obs) pair of
-    a schedule (float32 tensors in the cell's units, as the schedule holds them): the loop runs with its schedule
-    replaced by those pairs and its spontaneous row maker by a stand-in that keeps the clock and returns empty rows,
-    so nothing is simulated. Reading what the loop really built, rather than restating its arithmetic, is what makes
-    a check against it a pin: a change to the loop's geometry changes the values read."""
-    from core.SBI import pipeline, statistics
-    seen = []
-
-    def keep(g, nd, init_rows, x_scale, x_offset, _patho):
-        seen.append(g.clock)
-        return torch.zeros((nd.shape[0], statistics.SUMMARY_WIDTH + 1))
-
-    real_rows, real_schedule = pipeline._spontaneous_rows, pipeline._batch_schedule
-    pipeline._spontaneous_rows = keep
-    pipeline._batch_schedule = lambda *a, **k: (t_scales, T_obs)
-    try:
-        class _Fixed:
-            def sample(self, shape):
-                return cfg.ground_truth_tensor.reshape(1, -1).expand(shape[0], -1).clone()
-        pipeline.gen_training_data(
-            cfg.model, _Fixed(), None, cfg.t, run_size=1, n_runs=len(t_scales), steady_idx=cfg.steady_idx,
-            dt_nd_min=cfg.dt_nd_min, nd_dim=len(cfg.params_dict), forcing_idx=cfg.forcing_idx,
-            rescale_idx=cfg.rescale_idx, dt_exp=cfg.dt_exp, t_min_exp=cfg.t_min_exp, t_max_exp=cfg.t_max_exp,
-            t_scale_bounds=cfg.t_scale_bounds, spontaneous_only=True, n_vars=cfg.inits_tensor.shape[-1],
-            dtype=cfg.hw.dtype, device=cfg.hw.device)
-    finally:
-        pipeline._spontaneous_rows, pipeline._batch_schedule = real_rows, real_schedule
-    return seen
-
-
-@contextmanager
-def only_masked_probe_warnings():
-    """Capture every Python warning raised inside and check each one on exit. At one-to-two-second
-    recordings a chi batch may mask a probe too short to lock in, and it says so with a count. Whether
-    a given batch does depends on its unseeded (t_scale, T_obs) draw, so zero or more such lines are
-    allowed, and nothing else is. Yields the captured list."""
-    import re
-    import warnings
-    masked = re.compile(r"chi: \d+/\d+ probes masked")
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        yield caught
-    others = [f"{w.category.__name__}: {w.message}" for w in caught
-              if not (w.category is UserWarning and masked.search(str(w.message)))]
-    assert not others, others
-
-
 def build_browse_store(root):
     """One artifact of each of the EIGHT kinds plus the three bad-directory shapes, in a store at
     ``root``. Returns ``{kind: id, ..., "bad": (dir_name, dir_name, dir_name)}``.
 
-    SECONDS, not minutes -- the browser suite must not reach for ``tiny_run``, whose cost is why
-    it is module-scoped. Every writer is handed ``cfg=None`` and every body is the
+    SECONDS, not minutes. Every writer is handed ``cfg=None`` and every body is the
     smallest dict its kind's ``manifest.BODY_KEYS`` allows, so nothing here reads a bounds file,
     builds a SimConfig, fits a GMM or trains anything. Nothing ever loads these payloads (there are
     none): the browser only reads manifests. The one real cost is ``ArtifactWriter._commit``'s three
@@ -916,11 +641,8 @@ def build_fit_record(store, *, passes: int = 3, stopped: "str | None" = "on_purp
     ``stopped`` is "on_purpose", "error" or None (a process that never recorded how it stopped);
     ``complete`` says its fit ended before its posterior was written; ``unresumable`` is the sentence
     that says why it cannot be resumed. ``identity`` is the identity the record keeps, a dict of every part of
-    ``fit_state.IDENTITY_PARTS`` as the training stage writes one for a configuration; with none handed it is the
-    smallest one, whose parts are zeros and which matches no configuration. Handed alone it matches no training either:
-    a match also needs ``parents={"simulation": <folder's name>}`` naming a complete set of its batches
-    (``write_simulation_set`` with ``complete=True``) and the real code, constants and libraries in the identity.
-    ``saved_at`` is when its last pass was saved, an ISO moment with its zone; now when none is handed. ``region`` makes the
+    ``fit_state.IDENTITY_PARTS`` as today's training wrote one for a configuration; with none handed it is the
+    smallest one, whose parts are zeros. ``saved_at`` is when its last pass was saved, an ISO moment with its zone; now when none is handed. ``region`` makes the
     record a narrowing round's kept training: the region as ``region_dict`` gives it, with ``parents`` naming the
     ``prior``, the ``simulation`` (the set's folder), the ``parent_posterior`` and the ``observation``.
     ``cfg=None``, like ``build_browse_store``'s rows: nothing here reads a bounds file or trains anything.
@@ -1456,19 +1178,30 @@ def _drive(oscillating=True, strongest_free_running=0.15, weakest_captured=0.8):
     return {"settings": settings, "results": results}
 
 
+def _verdict(ks: list, names: list, tarp: float, alpha: float = 0.05) -> dict:
+    """The verdict a calibration of today's design wrote: every parameter's rank test at ``alpha`` over the count of
+    parameters, the joint coverage test at ``alpha``, a p exactly at its threshold passing, and its caveat."""
+    threshold = alpha / len(names)
+    parameters = [{"name": name, "ks_p": p, "passed": p >= threshold, "assumed": False} for name, p in zip(names, ks)]
+    joint = {"ks_p": tarp, "passed": tarp >= alpha}
+    return {"passed": all(p["passed"] for p in parameters) and joint["passed"], "alpha": alpha, "threshold": threshold,
+            "parameters": parameters, "tarp": joint,
+            "caveat": ("t_scale's rank test rests on the calibration's (t_scale, T_obs) operating points, not on its "
+                       "datasets, so it has less power than the other parameters' tests.")}
+
+
 def _calibration(passed=True, n_cal=2000, cal_n_scales=200, samples=1000, seed=1840273):
-    from core import config, orchestrator
     names = list(_NAMES[:2])
     ks = [0.5, 0.5] if passed else [0.001, 0.5]
     results = {
         "sbc": {"per_param": [{"name": name, "ks_p": p, "c2st_ranks": 0.5, "c2st_dap": 0.5}
                               for name, p in zip(names, ks)]},
-        "tarp": {"atc": 0.0123, "ks_p": 0.5, "num_bins": config.TARP_NUM_BINS},
+        "tarp": {"atc": 0.0123, "ks_p": 0.5, "num_bins": 30},
         "informativeness": {"total_nats": 2.31, "sem_nats": 0.05, "per_param": None, "per_direction": None,
                             "n_used": n_cal, "n_dropped": 0,
                             "description": "the posterior learns 2.31 nats beyond the prior, most of it on k"},
         "kept_fraction": None, "n_cal": n_cal, "cal_n_scales": cal_n_scales,
-        "num_posterior_samples": samples, "verdict": orchestrator.calibration_verdict(ks, names, [], 0.5),
+        "num_posterior_samples": samples, "verdict": _verdict(ks, names, 0.5),
         "seed": seed, "accepted": []}
     return {"results": results}
 

@@ -4,8 +4,8 @@ WHAT THIS REPLACES. ``scripts/_common.script_cfg`` built a config out of the env
 CELL/BOUNDS/MODEL/CHI/CHI_K/TOBS_S -- which meant a run's inputs lived in a shell nobody recorded and
 a forgotten ``BOUNDS`` silently smoke-tested a different box (the warning at the top of
 scripts/smoke_train.py). Here every one of them is a flag, ``--bounds`` is required, and every flag
-reaches its stage as a KEYWORD ARGUMENT: assigning a module constant would be a no-op, because
-orchestrator binds config constants at import.
+reaches its stage as a KEYWORD ARGUMENT: assigning a module constant would be a no-op, because a
+stage binds config constants at import.
 
 NOTHING IN THIS PACKAGE READS THE ENVIRONMENT (tests/test_tool.py pins it). The two roots and the two
 core-level settings PRISM does read are named in the --help epilog.

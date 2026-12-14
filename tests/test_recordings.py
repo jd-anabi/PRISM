@@ -57,8 +57,7 @@ AND ELSEWHERE
       trainer's call.
     * No module of the trainer's path (the recordings call, the trainer's call, the set simulation call, what they
       hand back, the network, the trainers, the set trainer's kept fits and records, and the fused simulator), nor the
-      fused simulator's reference, the plain stepping, reads another module's private name, but today's training
-      module's helpers.
+      fused simulator's reference, the plain stepping, reads another module's private name.
 
 Nothing here writes a file but the processor's copy of the kernel, which writes its sources, its libraries and Zig's
 caches into a folder of the process's own under the temporary folder, removed as the process exits. The models of one's
@@ -85,7 +84,7 @@ from core import cli, config, forcing, registry
 from core.experiments import Channel, ComponentSpec, Condition, Recording, read_experiment
 from core.Helpers import file_manager, model_store
 from core.refusals import Refusal
-from core.SBI import clock, memory, pipeline, recordings
+from core.SBI import clock, memory, recordings
 from core.SBI.Priors.user_prior import drawn_inits
 from core.Solvers import cpu_kernel, fused, nvrtc
 from core.Solvers.fused import SimulationError
@@ -1114,8 +1113,7 @@ def test_the_settling_counts_as_one_segment(models):
     two, whose time scales are in seconds, settle in 200,000 steps and are planned larger. A box a person adds, to the
     folder of a model the registry knows, is planned by the same rule; one in a folder the registry does not know, or
     one the bounds reader cannot read, fails the test, as it always has. The boxes of the built-in BP model declare no
-    time scale, so no record clock is ever planned on them. And the two places today's training counts the largest
-    segment count it so."""
+    time scale, so no record clock is ever planned on them."""
     n_fine, steady, n_vars, n_ch = 260_000, 200_000, 2, 2
     for n_out in (1, n_vars):
         assert memory.peak_sim_elements(1, n_fine, steady, n_vars, n_ch, n_out) > _planned_as_before(
@@ -1149,10 +1147,6 @@ def test_the_settling_counts_as_one_segment(models):
                         assert now > before, where
                 else:
                     assert cfg.steady_idx + 1 <= config.CHUNK_LEN and now == before, where
-
-    # The other two places: the charge an out-of-memory teaches the learned cap, and a training batch's cost per row.
-    for place in (pipeline._gen_obs_retry, pipeline.gen_training_data):
-        assert "largest_segment(" in inspect.getsource(place), place.__name__
 
 
 def _is_module(dotted: str) -> bool:
@@ -1323,7 +1317,7 @@ def _private_reads(source: str, package: tuple) -> set:
     """Every private name a file's ``source``, of the package ``package``, reads from a module under core/, each by its
     full dotted name, however the import is written (``import a.b``, ``import a.b as c``, ``from a import b``, a
     relative import read from the package, an import inside a function): an attribute of a name it imports from core/
-    (``fused._x``, ``recordings.Class._y``, ``core.SBI.pipeline._z``), and a private name it imports by name."""
+    (``fused._x``, ``recordings.Class._y``, ``core.SBI.memory._z``), and a private name it imports by name."""
     tree = ast.parse(source)
     bound, found = {}, set()
     for node in ast.walk(tree):

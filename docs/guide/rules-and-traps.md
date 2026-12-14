@@ -1350,9 +1350,6 @@ The narrowing-round rules themselves are in the table above.
 
 ### Module layout
 
-- **The façade re-imports are load-bearing.** A consumer that bypasses `core.SBI.pipeline`'s
-  re-imports fails silently, as the patch stops landing. No guard:
-  [Two notes](architecture.md#two-notes) gives the rule and the other modules that follow it.
 - **`core/config.py`'s constants are snapshotted at import**, so assigning `config.NAME` later is a
   silent no-op for a module that imported it by name, and moving a constant can change which value
   a caller sees ([Stages and compositions](architecture.md#stages-and-compositions) has the
@@ -1362,16 +1359,14 @@ The narrowing-round rules themselves are in the table above.
   for anything a trained record must describe (the chi fields, `reparam_rotate`); or take it as an
   argument that defaults to the constant, for a per-run setting (the stages' arguments).
 - **An edit inside the code a kept training names makes every kept training unresumable.**
-  `core.SBI.fit_state.FIT_CODE` names the functions and classes that build or train the network and
-  `FIT_CONSTANTS` the configuration constants they read; a kept training records a digest of each as
-  the process loaded it, with the versions of torch, sbi and nflows. Any edit inside one of them, a
-  comment included, a changed constant or another library refuses every resume of a training kept
-  before it, naming what changed; an edit outside them changes nothing. Guard: the refusal itself,
-  made before anything is read (`fit_state.kept_fits`, the training stage's checks), and
-  `tests/test_fit_saving.py::test_the_named_training_code_is_as_recorded`, which holds each named
-  function and class to its digest, so that an edit inside one fails the fast gate first; an edit
-  meant changes the digests there in the same commit. Before editing them, look for a kept training
-  you mean to resume (`artifacts list fit`) and finish it first.
+  `core.SBI.set_fit_state.SET_FIT_CODE` names the functions and classes that build or train the
+  network; a kept training records a digest of each as the process loaded it, with the libraries,
+  the card's kernel sources and NVRTC's version. Any edit inside one of them, a comment included, or
+  another library refuses every resume of a training kept before it, naming what changed; an edit
+  outside them changes nothing. Guard: the refusal itself, made before anything is read
+  (`tests/test_set_training.py::test_a_resume_refuses_a_changed_code_digest`). Before editing them,
+  look for a kept training you mean to resume (the Training step's list of kept trainings, or
+  `artifacts list fit`) and finish it first.
 - **A transform pickled inside a posterior must not be torch's own inverse.** A posterior is saved
   whole, its training prior inside it, and torch's `t.inv` holds the transform it inverts in an
   attribute torch clears whenever a transform is pickled: a prior built on it comes back from disk

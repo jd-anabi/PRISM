@@ -9,8 +9,8 @@ THE BUG THESE LOCK DOWN
     LOG LINE. Every nested-bar redraw appended one row, so a training run buried the log pane under
     hundreds of bar snapshots.
 
-    The pipeline nests bars four deep (core/SBI/pipeline.py:517 -> :371 ->
-    core/Simulator/simulator.py:50 -> core/Solvers/sdeint.py:15), so this fired constantly.
+    Today's training nested bars four deep (its rounds, its batches, the simulator's and the solver's),
+    so this fired constantly.
 
 Run:  pytest tests/test_nav_and_gating.py
 """
@@ -29,7 +29,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import matplotlib                                                 # noqa: E402
 matplotlib.use("Agg")                                            # match the app (core/gui/__main__.py forces it)
 
-import torch                                                      # noqa: E402
 from tqdm import tqdm                                             # noqa: E402
 
 from tests._fixtures import (TYPED_MODEL, build_inference, build_part, build_run_host,  # noqa: E402
@@ -487,116 +486,6 @@ def test_the_direct_entry_grid_round_trips_its_bounds_file():
     grid._rows[("PARAM", "k")].hi.setText("1")
     assert any("less than" in m for m in grid.problems())
 
-def test_overlay_alignment_and_best_fit_rankings():
-    """Phase alignment must recover a known lag; both best-fit rankings must find a planted match; and
-    the trace ranking must be invariant to rolling the reference (absolute phase carries no info)."""
-    import math
-    import numpy as np
-    import torch
-    from core.SBI import overlay
-
-    torch.manual_seed(0)
-    n, dt, f = 2048, 1e-3, 7.5
-    t = torch.arange(n, dtype=torch.float32) * dt
-
-    # unambiguous (non-periodic) reference -> the lag is exact
-    chirp = torch.sin(2 * math.pi * (2.0 + 6.0 * t) * t) * torch.hann_window(n)
-    shifts = torch.tensor([0, 37, -91])
-    rolled = torch.stack([torch.roll(chirp, int(s)) for s in shifts])
-    aligned, lags = overlay.align_to(chirp, rolled)
-    assert torch.equal(lags, shifts), (lags, shifts)
-    assert float((aligned - chirp.unsqueeze(0)).abs().max()) < 1e-5
-
-    gt = torch.sin(2 * math.pi * f * t) + 0.05 * torch.randn(n)
-    cand = torch.stack([torch.sin(2 * math.pi * (f * 1.3) * t),      # wrong frequency
-                        0.4 * torch.sin(2 * math.pi * f * t),        # wrong amplitude
-                        torch.roll(gt, 123)])                        # the planted match, phase-shifted
-    order, _rmse, _al = overlay.rank_by_trace(gt, cand)
-    assert int(order[0]) == 2, "the planted draw must win on waveform"
-    order2, _, _ = overlay.rank_by_trace(torch.roll(gt, -500), cand)
-    assert int(order2[0]) == 2, "ranking must not depend on the reference's absolute phase"
-
-    # summary-stat ranking: exact match wins, and the CONSTANT conditioning column is ignored
-    obs = torch.tensor([[1.0, 2.0, 3.0, 42.0]])
-    sim = torch.tensor([[9.0, 9.0, 9.0, 42.0], [1.0, 2.0, 3.0, 42.0], [1.5, 2.5, 2.0, 42.0]])
-    o, d = overlay.rank_by_stats(sim, obs)
-    assert int(o[0]) == 1 and float(d[1]) < 1e-9
-
-    # phase-invariant summaries are well-formed
-    freqs, lo, med, hi, dropped = overlay.psd_band(cand, dt)
-    assert bool((lo <= hi).all()) and abs(float(freqs[med.argmax()]) - f) < 2.0
-    centres, mean, clo, chi_, c_dropped = overlay.cycle_average(gt.unsqueeze(0), dt, f)
-    assert dropped == 0 and c_dropped == 0, "clean traces must drop nothing"
-    good = torch.isfinite(mean)
-    assert int(good.sum()) > 0.8 * len(mean)
-    assert 1.5 < float(mean[good].max() - mean[good].min()) < 2.5, "should recover the unit amplitude"
-    assert overlay.cycle_window(n, dt, f, 15) == 2000
-
-def test_a_divergent_draw_does_not_erase_the_whole_psd_band():
-    """THE 2026-08-25 FAILURE, pinned.
-
-    The power-spectrum figure came back as a bare observation line: no band, no median, no message.
-    Cause: a broad posterior samples parameter sets that do not integrate stably, `|rfft|**2` of such a
-    trace overflows to inf, and `torch.quantile` propagates one non-finite entry across every column --
-    so ONE bad draw in a thousand silently erased the band for all of them.
-
-    It went unnoticed for so long because the two sibling figures survive it: the overlay band takes
-    only the 50 best draws, and cycle_average confines the damage to a single phase bin. So the
-    symptom looked like a plotting bug in one figure rather than a property of the posterior.
-    """
-    import math
-    import torch
-    from core.SBI import overlay
-
-    n, dt, f = 4096, 1.0 / 500.0, 12.0
-    t = torch.arange(n, dtype=torch.float64) * dt
-    good = torch.stack([torch.sin(2 * math.pi * f * t) * a for a in (0.9, 1.0, 1.1, 1.05, 0.95)])
-
-    clean_freqs, clean_lo, clean_med, clean_hi, clean_drop = overlay.psd_band(good, dt)
-    assert clean_drop == 0 and torch.isfinite(clean_med).all()
-
-    for label, bad_row in (("inf", torch.full((n,), float("inf"), dtype=torch.float64)),
-                           ("nan", torch.full((n,), float("nan"), dtype=torch.float64)),
-                           ("overflow", torch.sin(2 * math.pi * f * t) * 1e300)):
-        traces = torch.cat([good, bad_row.unsqueeze(0)], dim=0)
-        freqs, lo, med, hi, dropped = overlay.psd_band(traces, dt)
-        assert dropped == 1, f"{label}: expected 1 dropped draw, got {dropped}"
-        assert torch.isfinite(med).all(), f"{label}: one bad draw still poisoned the median"
-        assert torch.isfinite(lo).all() and torch.isfinite(hi).all(), f"{label}: band not finite"
-        assert bool((lo <= hi).all())
-        # and the surviving band is the clean one, not some rescued average of the wreckage
-        assert torch.allclose(med, clean_med), f"{label}: the good draws' band changed"
-
-def test_the_psd_band_reports_when_nothing_survives():
-    """All-bad input must produce NaNs and a count, not an exception and not a silent empty plot."""
-    import torch
-    from core.SBI import overlay
-
-    traces = torch.full((4, 1024), float("nan"), dtype=torch.float64)
-    freqs, lo, med, hi, dropped = overlay.psd_band(traces, 1.0 / 500.0)
-    assert dropped == 4
-    assert not torch.isfinite(med).any() and len(med) == len(freqs)
-
-def test_the_cycle_average_masks_non_finite_samples_instead_of_binning_them():
-    """A NaN phase goes through `.long()` as a garbage integer that `clamp` parks in bin 0, so an
-    unmasked divergent draw silently corrupts one end of the cycle -- which reads as a real feature."""
-    import math
-    import torch
-    from core.SBI import overlay
-
-    n, dt, f = 4096, 1.0 / 500.0, 12.0
-    t = torch.arange(n, dtype=torch.float64) * dt
-    good = torch.sin(2 * math.pi * f * t).unsqueeze(0)
-
-    _, m_clean, _, _, d_clean = overlay.cycle_average(good, dt, f)
-    assert d_clean == 0
-
-    dirty = torch.cat([good, torch.full((1, n), float("nan"), dtype=torch.float64)], dim=0)
-    _, m_dirty, lo_d, hi_d, d_dirty = overlay.cycle_average(dirty, dt, f)
-    assert d_dirty == n, f"expected the whole bad row masked, got {d_dirty}"
-    live = torch.isfinite(m_clean)
-    assert torch.allclose(m_dirty[live], m_clean[live]), "the good row's cycle changed"
-    assert torch.isfinite(m_dirty[live]).all(), "bin 0 was poisoned by the NaN row"
 
 def test_an_empty_predictive_band_is_annotated_on_the_psd_figure():
     """An absent band must not be mistakable for a rendering glitch -- which is exactly what happened.
@@ -658,63 +547,6 @@ def test_help_badge_carries_its_text():
     from core.gui.widgets.help_badge import HelpBadge
     qt_app()
     assert HelpBadge("what this does").toolTip() == "what this does"
-
-def test_simulated_inference_emits_the_ground_truth_figure(tmp_path):
-    """The simulated-inference COMPOSITION shows the 'Ground-truth trace' figure before inferring (the
-    old Simulate tab did only the first half; the tab is gone, the figure is not). A real SDE sim is too
-    slow for a unit test, so stub the heavy pieces and assert the fig_sink wiring. The figure comes from
-    the observation stage itself (generate_observations writes the artifact and its trace figure), so
-    the stub emits it exactly as the real stage would before handing back a LoadedObservation-shaped
-    stand-in.
-
-    The GUI runner this used to exercise is gone: the tab dispatches orchestrator.simulated_inference
-    directly, so the wiring under test is the composition's."""
-    import types
-    import torch
-    from core import cli, orchestrator
-
-    qt_app()
-
-    class Cfg:
-        length_unit = "nm"                       # the trace figure's y-axis unit
-        sources = {}
-
-        def get_unit_conversion_factor(self, _unit):
-            return 1.0
-
-    seen = []
-
-    def stub_generate_observations(cfg, *, fig_sink=None, **kw):
-        if fig_sink is not None:
-            fig_sink("Ground-truth trace", None)
-        return types.SimpleNamespace(x_obs=torch.zeros(1, 5), obs_data=None,
-                                     t_dim=torch.linspace(0, 1, 5).unsqueeze(0), id="o", name="")
-
-    real_gt, real_go = cli.load_and_validate_gt, orchestrator.generate_observations
-    real_iv = orchestrator.infer_and_visualize
-    cli.load_and_validate_gt = lambda cfg, path: []
-    orchestrator.generate_observations = stub_generate_observations
-    orchestrator.infer_and_visualize = lambda *a, **k: types.SimpleNamespace(
-        id="i", name="", results={"ppc": {"coverage_90": 0.9}})
-    cell = tmp_path / "cell.txt"
-    cell.touch()                       # require_file("cell", …) runs before the (stubbed) parse
-    try:
-        post = types.SimpleNamespace(posterior=types.SimpleNamespace(x_obs_digest=None, truncation=None))
-        # T_obs=0.1s is below T_MIN_EXP_S on purpose: record the resulting PreflightWarning instead
-        # of leaking it -- `match=` would re-emit any warning that does not match, and this call is
-        # not asserted to emit exactly one.
-        with pytest.warns(orchestrator.PreflightWarning) as rec:
-            obs, inf = orchestrator.simulated_inference(
-                Cfg(), post, 0.1, cell=str(cell), fig_sink=lambda title, fig: seen.append(title))
-    finally:
-        cli.load_and_validate_gt = real_gt
-        orchestrator.generate_observations = real_go
-        orchestrator.infer_and_visualize = real_iv
-
-    assert any("below the training range minimum" in str(w.message) for w in rec), \
-        [str(w.message) for w in rec]
-    assert seen == ["Ground-truth trace"], seen
-    assert (obs.id, inf.id) == ("o", "i"), "the composition must return (observation, inference)"
 
 
 def test_the_round_reads_its_observation_at_the_press_and_says_a_refusal_of_it(monkeypatch):
@@ -982,20 +814,9 @@ def test_every_field_key_has_a_window_control_and_the_fix_sentences_name_it():
     assert gui_fields.ON_TRAINING_ALONE == set()
     assert {k for k, e in gui_fields.CONTROL.items() if e is None} == {
         "device",
-        # the kind of observation, its driven recordings and the rotation: settings of today's design, which the
-        # window no longer trains
-        "chi_mode", "chi_n_freqs", "chi_k_pad", "chi_max_cycles", "reparam_rotate",
-        # today's calibration, which the Checks step no longer runs
-        "n_cal", "cal_n_scales", "num_posterior_samples",
-        # the choice of continuing a saved simulation set and the consent to start one beside it, the expected epochs,
-        # the rotation's settings, the batches, the network and the fit: of today's training and its narrowing round,
-        # which the window no longer starts
-        "resume", "new_run", "expected_epochs", "fisher_m", "fisher_dz", "fisher_points", "num_runs", "run_size_cap",
-        "checkpoint_every", "hidden_features", "num_transforms", "learning_rate", "stop_after_epochs",
-        "max_num_epochs",
-        # today's inference, which the window no longer runs: the recording length, the recordings and the drive
-        "t_obs", "recording_spont", "recording_forced", "recording_probe", "drive_amplitude", "drive_frequency",
-        "chi_f0_si",
+        # the kind of observation, its driven recordings, the rotation and the expected epochs: settings of today's
+        # design, which the window no longer trains
+        "chi_mode", "chi_n_freqs", "chi_k_pad", "chi_max_cycles", "reparam_rotate", "expected_epochs",
         # the frames of a call and of a batch, measured on the card for each training on sets of recordings
         "batch_frames", "call_frames",
         # the predictive check's sizes, which only the command line sets
@@ -1755,11 +1576,11 @@ def test_the_narrowing_rounds_rows_are_named_from_the_control_table():
 
 def test_the_window_says_recording_length_and_operating_points():
     """On the tier-1 box T is also temperature, so no help of the window pairs t_scale with a bare T. The recording
-    length of today's design has no row of the window's any longer, so no label of it is shown, and the help of its
-    training batches, the one entry that paired the two, went with their row."""
+    length of today's design has no row of the window's and no key of the registry any longer, so no label of it is
+    shown, and the help of its training batches, the one entry that paired the two, went with their row."""
     from core.gui import fields as gui_fields
     from core.gui.panels.inference.help_text import HELP
-    assert gui_fields.CONTROL["t_obs"] is None and "num_runs" not in HELP
+    assert "t_obs" not in gui_fields.CONTROL and "num_runs" not in HELP
     assert not [key for key, text in HELP.items() if "(t_scale, T)" in text]
 
 
@@ -1951,18 +1772,17 @@ NARROWED_HELD = ": Narrowed, for the experiment development."
 
 
 def _refusal_keys(*names) -> set:
-    """Every refusal key the stage functions ``names`` of the orchestrator or of the sets of recordings can give
-    before they spend, read off the engine's own text: a key handed as ``field=`` to anything (a
+    """Every refusal key the stage functions ``names`` of the sets of recordings can give before they spend, read off the engine's own text: a key handed as ``field=`` to anything (a
     field of None is no key), or as the first argument of a ``require_`` rule, in each function and in every function of
     those modules or method of the store it calls, and in theirs, as far as the calls go."""
     import ast
     import inspect
-    from core import experiments, orchestrator
+    from core import experiments
     from core.artifacts import store as store_module
     from core.SBI import (set_average, set_calibration, set_checks, set_fit_state, set_inference, set_pass_rule,
                           set_predictive, set_prior, set_records, set_rounds, set_training)
     trees = {}
-    for module in (orchestrator, store_module, set_prior, set_average, set_training,
+    for module in (store_module, set_prior, set_average, set_training,
                    set_fit_state, set_records, set_rounds, set_pass_rule, set_checks, set_calibration, set_predictive,
                    set_inference, experiments):
         for node in ast.walk(ast.parse(inspect.getsource(module))):
@@ -3431,7 +3251,6 @@ def test_no_draft_field_of_todays_design_is_left():
                                                                          "units_override"]
     cfg = typed_cfg()
     assert (cfg.chi_mode, cfg.reparam_rotate) == (False, False)
-
 
 
 def test_a_draft_names_its_experiment_and_a_model_no_registry_holds_is_refused(monkeypatch):

@@ -104,17 +104,10 @@ def _other_rows(monkeypatch):
 _TEXT_ONLY = {
     ("core.SBI.fit_state", "[fit] could not write the kept training's log after pass"):
         "a warning said from the engine",
-    ("core.SBI.fit_state", "[fit] epoch {}: training loss"):
-        "the record of an epoch of the training of the design before sets of recordings, which no run writes now",
-    ("core.SBI.fit_state", "[fit] resuming the kept training "):
-        "the resume of a training of that design: a training on sets of recordings says its resume in its own line",
-    ("core.SBI.fit_state", "[fit] the training stopped before its fit saved a pass, so no kept training was made; "
-                           "the simulation set"):
-        "the same, for a stop of a training of that design that kept nothing",
 }
 # The engine's modules of the design before sets of recordings: the run's page reads none of their lines, so the
 # scan of the lines the engine writes passes over them while they are still there.
-_EARLIER_ENGINE = ("core.orchestrator", "core.SBI.pipeline", "core.SBI.train", "core.SBI.training_checkpoint")
+_EARLIER_ENGINE = ("core.SBI.training_checkpoint",)
 # How the engine's lines the window read begin: the scan reads every line that begins so, so that one the table does
 # not read is named, of the sets of recordings' modules (``[fit]``) and of any other that still writes such a line.
 _PREFIXES = ("[fit]", "[checkpoint]", "[patho]", "[chi]", "[mem]")
@@ -761,11 +754,9 @@ def test_every_place_that_starts_a_run_hands_the_controller_a_spec():
     average is not, nor a narrowing round, which trains as many trainings as the posterior it narrows averages, on no
     simulation set; no run trains on one. An inference on recordings says what a stop keeps; the predictive check of
     an observation, which
-    the Inference step starts, is a check that informs, with none of the Checks step's entries. Today's
-    training has no spec on the Training step, which trains on sets of recordings. The stand-in run's places are the
-    window's own."""
+    the Inference step starts, is a check that informs, with none of the Checks step's entries. A page asked for the
+    spec of a run another page starts has none. The stand-in run's places are the window's own."""
     import ast
-    from core import orchestrator
     from core.gui import check_scratch
     from core.gui.panels.inference import check_forms
     from core.gui.run.model import Stage
@@ -928,11 +919,11 @@ def test_every_place_that_starts_a_run_hands_the_controller_a_spec():
     with pytest.raises(NotImplementedError, match="has no run spec for"):
         inference.infer_panel.run_spec(set_rounds.round_sets, cfg)
     with pytest.raises(NotImplementedError, match="has no run spec for"):
-        inference.tsnpe_panel.run_spec(orchestrator.tsnpe_round, cfg)
+        inference.tsnpe_panel.run_spec(set_average.train_averaged_sets, cfg)
     with pytest.raises(NotImplementedError, match="has no run spec for"):
-        inference.posterior_panel.run_spec(orchestrator.build_posterior, cfg, None, None, True)
+        inference.posterior_panel.run_spec(set_prior.build_set_prior, cfg)
     with pytest.raises(NotImplementedError, match="has no run spec for"):
-        inference.prior_panel.run_spec(orchestrator.build_prior, cfg, None, True)
+        inference.prior_panel.run_spec(set_rounds.round_sets, cfg)
     held = {type(panel).__name__: window._places[panel] for panel in window._places}
     assert held == _runs.PLACES, (held, _runs.PLACES)
 

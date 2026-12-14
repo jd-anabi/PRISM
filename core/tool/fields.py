@@ -31,22 +31,12 @@ minutes by ``--budget-minutes``, which its handler hands the stage in seconds.
 """
 
 FLAG: dict[str, str | None] = {
-    # today's observation and training budget: no command takes them
-    "t_obs": None,
-    "num_runs": None,
-    "run_size_cap": None,
-    "checkpoint_every": None,
-    "resume": None,
-    "new_run": None,
     "resume_fit": "--resume-fit",
     # a narrowing round
     "n_directions": "--directions",
     "hpd_level": "--level",
     "observation": "--observation",
-    # today's calibration sizes, which no command takes, and the inference's draws
-    "n_cal": None,
-    "cal_n_scales": None,
-    "num_posterior_samples": None,
+    # the inference's draws
     "n_samples": "--n-samples",
     # the prior sweep
     "num_iterations": "--num-iterations",
@@ -56,15 +46,6 @@ FLAG: dict[str, str | None] = {
     "stability_units": "--stability-units",
     "min_cluster_size": "--min-cluster-size",
     "min_samples": "--min-samples",
-    # the flow and the Fisher rotation
-    "hidden_features": None,
-    "num_transforms": None,
-    "learning_rate": None,
-    "stop_after_epochs": None,
-    "max_num_epochs": None,
-    "fisher_m": None,
-    "fisher_dz": None,
-    "fisher_points": None,
     # consents and names
     "accept_truncated": "--accept-truncated",
     "accept_other_observation": "--accept-other-observation",
@@ -88,14 +69,8 @@ FLAG: dict[str, str | None] = {
     "device": "--device",
     "prior": "--prior",
     "posterior": "--posterior",
-    # today's recordings and drive: the window's inference of today's design alone reads them
-    "recording_spont": None,
-    "recording_forced": None,
-    "recording_probe": None,
-    "drive_amplitude": None,
-    "drive_frequency": None,
+    # the drive's phase at the first frame of a table of recordings: the window's alone
     "drive_phase": None,
-    "chi_f0_si": None,
     # chi conditioning: today's probe count, which no command takes; the rest is config.py's
     "chi_n_freqs": None,
     "chi_k_pad": None,

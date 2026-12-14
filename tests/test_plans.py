@@ -108,13 +108,13 @@ def test_every_problem_is_listed_with_its_line_and_nothing_is_returned(tmp_path)
     """All of them at once, in file order, each with its line, in one refusal whose field is the file. A
     setting under a misspelt heading is still judged, so one slip does not turn into a list of false ones."""
     refusal = _refused(tmp_path, "# About this plan\nThree things are wrong below.\n\n# Trainng\n\n"
-                                 "num_runs 10000\nnum_run = 10000\n")
+                                 "max_passes 400\nmax_pass = 400\n")
     assert isinstance(refusal, Refusal)
     assert refusal.field == "plan"
     assert refusal.message == str(refusal) == "This plan cannot be used: 3 problems in retrain.txt"
     assert [problem.line for problem in refusal.problems] == [4, 6, 7]
     assert all(problem.message.startswith(f"line {problem.line}: ") for problem in refusal.problems)
-    assert refusal.problems[2].message == "line 7: 'num_run' is not a setting PRISM has. The nearest is num_runs."
+    assert refusal.problems[2].message == "line 7: 'max_pass' is not a setting PRISM has. The nearest is max_passes."
     single = _refused(tmp_path, "# Training\ntrainings = abc\n")
     assert single.message == "This plan cannot be used: 1 problem in retrain.txt"
 
@@ -135,16 +135,16 @@ def test_a_line_under_a_misspelt_heading_is_still_judged(tmp_path):
                  f"'# trainings = 3' is not a heading a plan has. {THE_HEADINGS}", id="a setting commented out"),
     pytest.param("# Training\ntrainings 3\n", 2, None,
                  "'trainings 3' is not a setting line. Write name = value under a heading.", id="not a setting"),
-    pytest.param("num_runs = 10000\n# Training\n", 1, None,
-                 "'num_runs = 10000' is not a setting line. Write name = value under a heading.",
+    pytest.param("max_passes = 400\n# Training\n", 1, None,
+                 "'max_passes = 400' is not a setting line. Write name = value under a heading.",
                  id="above the first heading"),
-    pytest.param("# Narrowing round\nnum_run = 1\n", 2, None,
-                 "'num_run' is not a setting PRISM has. The nearest is num_runs.", id="unknown with a near name"),
+    pytest.param("# Narrowing round\nmax_pass = 1\n", 2, None,
+                 "'max_pass' is not a setting PRISM has. The nearest is max_passes.", id="unknown with a near name"),
     pytest.param("# Training\nmemory = 1\n", 2, None, "'memory' is not a setting PRISM has.",
                  id="unknown with none near"),
     pytest.param("# Training\nruns = 1\n", 2, None, "'runs' is not a setting PRISM has.", id="a name just too far off"),
-    pytest.param("# Narrowing round\nNum_Runs = 1\n", 2, None,
-                 "'Num_Runs' is not a setting PRISM has. The nearest is num_runs.", id="a name in another case"),
+    pytest.param("# Narrowing round\nMax_Passes = 1\n", 2, None,
+                 "'Max_Passes' is not a setting PRISM has. The nearest is max_passes.", id="a name in another case"),
     pytest.param("# Training\nsed = 1\n", 2, None, "'sed' is not a setting PRISM has. The nearest is seed.",
                  id="the nearest is one a plan cannot hold"),
     pytest.param("# Training\nseed = 1\n", 2, "seed",
@@ -156,9 +156,9 @@ def test_a_line_under_a_misspelt_heading_is_still_judged(tmp_path):
     pytest.param("# Training\nn_directions = 5\n", 2, "n_directions",
                  f"{_what('n_directions')} belongs under '# Narrowing round', not '# Training'.",
                  id="the round's directions under Training"),
-    pytest.param("# Narrowing round\nnum_runs = 1\n", 2, "num_runs",
-                 f"{_what('num_runs')} cannot be set by a plan: it is a setting of today's design, which the window "
-                 "no longer trains.", id="a size of today's fit under the round, which no longer holds it"),
+    pytest.param("# Narrowing round\nchi_k_pad = 1\n", 2, "chi_k_pad",
+                 f"{_what('chi_k_pad')} cannot be set by a plan: it is a setting of today's design, which the window "
+                 "no longer trains.", id="a size of today's design under the round, which no longer holds it"),
     pytest.param("# Narrowing round\ntrainings = 3\n", 2, "trainings",
                  f"{_what('trainings')} belongs under '# Training', not '# Narrowing round'.",
                  id="the count of trainings under the round"),
@@ -308,11 +308,9 @@ def _bytes(folder, data) -> Path:
     ("device", "it belongs to the computer"),
     ("name", "it belongs to one run"), ("note", "it belongs to one run"), ("seed", "it belongs to one run"),
     ("observation_name", "it belongs to one run"),
-    ("new_run", "it is a consent"), ("accept_truncated", "it is a consent"),
-    ("accept_other_observation", "it is a consent"), ("resume", "it is a consent"),
+    ("accept_truncated", "it is a consent"), ("accept_other_observation", "it is a consent"),
     ("prior", "it is a pick, not a setting"), ("resume_fit", "it is a pick, not a setting"),
-    ("t_obs", "it is a pick, not a setting"), ("chi_f0_si", "it is a pick, not a setting"),
-    ("recording_probe", "it is a pick, not a setting"), ("drive_amplitude", "it is a pick, not a setting"),
+    ("drive_phase", "it is a pick, not a setting"),
     ("model", "it is the folder the plan stands in"),
     ("artifact", "it is not a setting of the inference steps"), ("plan", "it is not a setting of the inference steps"),
     # what a training on sets of recordings measures on the card, never a setting
@@ -322,9 +320,7 @@ def _bytes(folder, data) -> Path:
     ("chi_mode", "it is a setting of today's design, which the window no longer trains"),
     ("chi_k_pad", "it is a setting of today's design, which the window no longer trains"),
     ("reparam_rotate", "it is a setting of today's design, which the window no longer trains"),
-    # the rotation's three and the epochs a training of today's design was expected to run, which the Training step no
-    # longer shows
-    ("fisher_m", "it is a setting of today's design, which the window no longer trains"),
+    # the epochs a training of today's design was expected to run, which the Training step no longer shows
     ("expected_epochs", "it is a setting of today's design, which the window no longer trains"),
     # the finished training of an average an averaged training continues after, a pick
     ("continue_after", "it is a pick, not a setting"),
@@ -335,9 +331,6 @@ def _bytes(folder, data) -> Path:
     # rule decides a design only at its full sizes
     ("draws", "it is a size of the pass rule's checks, which decide a design only at their full sizes"),
     ("predictive_observations", "it is a size of the pass rule's checks, which decide a design only at their full sizes"),
-    # today's calibration, which the Checks step no longer runs
-    ("n_cal", "it is a setting of today's design, which the window no longer trains"),
-    ("num_posterior_samples", "it is a setting of today's design, which the window no longer trains"),
 ])
 def test_what_a_plan_may_not_hold_is_refused_with_its_reason(tmp_path, key, reason):
     """A registered name that is no plan setting is told apart from a misspelt one: it says why, and the
@@ -382,22 +375,17 @@ def test_every_registered_key_is_allowed_or_refused_for_a_stated_reason():
         reasons.setdefault(reason, set()).add(key)
     assert {reason: len(keys) for reason, keys in reasons.items()} == {
         "it is fixed by measurement": 2, "it belongs to the computer": 1, "it belongs to one run": 4,
-        "it is a consent": 4, "it is a pick, not a setting": 21, "it is the folder the plan stands in": 1,
-        "it is a setting of today's design, which the window no longer trains": 20,
+        "it is a consent": 2, "it is a pick, not a setting": 14, "it is the folder the plan stands in": 1,
+        "it is a setting of today's design, which the window no longer trains": 6,
         "it is measured on the card for each training on sets of recordings": 2,
         "it is a size of the pass rule's checks, which decide a design only at their full sizes": 2,
         "it is not a setting of the inference steps": 8}
     assert reasons["it is a setting of today's design, which the window no longer trains"] == {
-        "chi_mode", "chi_n_freqs", "chi_k_pad", "chi_max_cycles", "reparam_rotate", "fisher_m", "fisher_dz",
-        "fisher_points", "expected_epochs", "n_cal", "cal_n_scales", "num_posterior_samples",
-        # the batches, the network and the fit of today's training and its narrowing round
-        "num_runs", "run_size_cap", "hidden_features", "num_transforms", "learning_rate", "stop_after_epochs",
-        "max_num_epochs", "checkpoint_every"}
+        "chi_mode", "chi_n_freqs", "chi_k_pad", "chi_max_cycles", "reparam_rotate", "expected_epochs"}
     assert reasons["it is a size of the pass rule's checks, which decide a design only at their full sizes"] == {
         "draws", "predictive_observations"}
     assert reasons["it is a pick, not a setting"] == {
-        "prior", "posterior", "observation", "cell", "resume_fit", "t_obs", "chi_f0_si", "recording_spont",
-        "recording_forced", "recording_probe", "drive_amplitude", "drive_frequency", "drive_phase",
+        "prior", "posterior", "observation", "cell", "resume_fit", "drive_phase",
         # the bench recordings an inference from sets of recordings is given, each with its condition and interval, and
         # the frame interval given for those that give none of their own
         "recording", "recording_condition", "recordings", "recording_length", "recording_interval", "frame_interval",
@@ -628,8 +616,8 @@ def test_a_file_named_against_the_saving_rule_reads_as_any_other(tmp_path):
 def test_a_setting_written_under_the_description_is_description(tmp_path):
     """Every line under the first heading is free text, so a setting put there applies nothing and refuses
     nothing: the picker's count of settings is what shows it."""
-    plan = read_plan(_plan(tmp_path, "# About this plan\nnum_runs = 10000\n"))
-    assert (plan.values, plan.about) == ({}, "num_runs = 10000")
+    plan = read_plan(_plan(tmp_path, "# About this plan\nmax_passes = 400\n"))
+    assert (plan.values, plan.about) == ({}, "max_passes = 400")
 
 
 def test_a_file_with_no_setting_is_a_plan_of_usual_values(tmp_path):
@@ -1339,7 +1327,7 @@ def test_a_plan_fills_the_checks_sizes_only_on_a_press(tmp_path, monkeypatch, st
     assert seen == [], "a fill started a run"
     for held, reason in (("draws = 50", "it is a size of the pass rule's checks, which decide a design only at their "
                                         "full sizes"),
-                         ("n_cal = 500", "it is a setting of today's design, which the window no longer trains")):
+                         ("chi_k_pad = 12", "it is a setting of today's design, which the window no longer trains")):
         name = held.split(" ")[0]
         _plan(folder, f"# Checks\nobservations = 600\n{held}\n", f"with_{name}")
         _choose(page, f"with_{name}")
@@ -1895,10 +1883,10 @@ def test_the_windows_two_checks_are_listed_as_the_readers_are(tmp_path, monkeypa
     assert window_plans.read_checked(_plan(folder, "# Prior\nbounds = master.txt\n", "fine"),
                                      bounds_folder=bounds).values == {("Prior", "bounds"): "master.txt"}
     with pytest.raises(engine_plans.PlanRefusal) as refused:
-        window_plans.read_checked(_plan(folder, "# Prior\nbounds = nothere.txt\nnum_run = 5\n", "both"),
+        window_plans.read_checked(_plan(folder, "# Prior\nbounds = nothere.txt\nmax_pass = 5\n", "both"),
                                   bounds_folder=bounds)
     assert [problem.message for problem in refused.value.problems] == [
-        "line 3: 'num_run' is not a setting PRISM has. The nearest is num_runs."], "the reader's problems stood alone"
+        "line 3: 'max_pass' is not a setting PRISM has. The nearest is max_passes."], "the reader's problems stood alone"
 
 
 def test_another_model_on_the_form_and_back_keeps_the_plan_in_use(tmp_path, monkeypatch, store):

@@ -41,8 +41,6 @@ when it holds nothing but a docstring.
 - `cli.py`: the configuration builder both front ends share (`make_sim_config`), the units file
   found for a model, the unit conversion factors, and a cell file checked against the configuration in
   use and its values put in (`validate_gt_file`, `load_and_validate_gt`).
-- `orchestrator.py`: the stages and the compositions that chain them
-  ([Stages and compositions](#stages-and-compositions)).
 - `plans.py`: run plans (`read_plan`, `plan_text`, `Plan`, `PlanRefusal`): the reader of the text
   file of the inference steps' settings at `Resources/Models/<model>/plans/<name>.txt`, strict about
   every line, and its inverse, which reads its own text back before returning it. It imports the
@@ -110,8 +108,6 @@ when it holds nothing but a docstring.
 
 ### `core/SBI`
 
-- `pipeline.py`: the façade: today's simulator's batch split, the out-of-memory ladders, `gen_obs`,
-  `gen_training_data` and the per-batch probe tally; it re-imports the memory planner's names.
 - `memory.py`: the memory planner: the budget a simulation plans against, the cap it learns from
   out-of-memory errors, the memory limit, the peak's arithmetic, and the helpers a simulation call
   recovers with ([Memory planning and out-of-memory recovery](#memory-planning-and-out-of-memory-recovery));
@@ -122,48 +118,32 @@ when it holds nothing but a docstring.
   (`training_n_fine`), the bench warning's bound (`shortest_trained_t_scale`) and `RECORD_CLOCK`, the
   name the simulation set's identity carries
   ([The record clock](#the-record-clock)).
-- `train.py`: the sbi training call (`train_nn`) and its typed plan (`TrainingPlan`).
 - `summaries.py`: `gen_stats`, per-column winsorisation and the count of pathological trajectories.
 - `statistics.py`: the hand-made summary features, their valid flags, `FEATURE_SET_VERSION` and
   `conditioning_rows`, the one constructor of a conditioning row.
-- `chi.py`: the χ(ω) arithmetic: probe placement, the peak-frequency estimator, the lock-in and the
-  probe-set packer (`pack_probe_block`); no simulation.
-- `chi_probes.py`: the probe loop (`gen_chi_raw`, `gen_chi_block`) and `ProbeRecord`.
-- `chi_encoder.py`: the permutation-invariant encoder of the probe set.
-- `embedded_network.py`: `EmbeddedNet`, the flow's embedding network, which in chi mode standardises
-  the whole conditioning row itself.
 - `reparam.py`: the bijection between the latent coordinates and the box, the rotated latent prior,
   and `TransformedPosterior`.
-- `decorrelate.py`: the simulated Fisher matrix and its eigenbasis, the rotation the flow trains in.
 - `derived.py`: the force scale derived from temperature on a tier-1 box, and `for_simulation`.
 - `truncate.py`: TSNPE: the truncation region and the truncated latent prior.
 - `training_checkpoint.py`: the simulation cache on disk: its header, state and shards, the resume
   check (`verify`), the set-aside of uncommitted shards (`set_aside_uncommitted`), the search for
-  caches one setting away and what differs in each (`sibling_differences`; `orchestrator.training_reading`
-  computes the same from its two halves).
+  caches one setting away and what differs in each (`sibling_differences`).
 - `fit_state.py`: a kept training on disk: its header, its two generations of state, its lock, and
-  the digests of the code, the constants and the libraries that make up its identity (`FIT_CODE`,
-  `FIT_CONSTANTS`; `code_digests` imports each named module as it is named and nothing else, and
-  `canonical` is the form two identities are compared in), and each epoch's record
-  (`fit_epoch_line`, `epochs_since_best`), which `train.py` re-imports. `kept_fits` lists the kept
-  trainings with the facts a window offers them by: how and when each stopped, its processes, its
-  wall time and a failed save; it skips a record whose identity names a design, a set training's,
-  which `set_fit_state.py` lists. Its session
-  (`FitSession`) is the one a trainer of another design keeps its fits through, with that design's
-  identity and its own lines of a resume and of a stop before the first pass.
+  the digests of the code and the libraries that make up its identity (`code_digests` imports each
+  named module as it is named and nothing else, and `canonical` is the form two identities are
+  compared in), and the facts a window offers a kept training by: how and when it stopped, its
+  processes, its wall time and a failed save (`KeptFit`). Its session (`FitSession`) is the one a
+  trainer on sets of recordings keeps its fits through, with that design's identity and its own lines
+  of a resume and of a stop before the first pass; `set_fit_state.py` lists the kept trainings.
 - `run_guards.py`: the checks that stop an expensive run before the spend; it re-imports the prior's
   fingerprint from `prior_parts.py`.
 - `prior_parts.py`: what the store puts a saved prior back together from (the rescale block's prior,
   the drive's prior and `ProductPrior`), the prior's fingerprint (`gmm_fingerprint`), a model's log
   box (`log_params_for`) and the drive block's width with chi off (`expected_forcing_dim`); it imports
   nothing of today's training, so loading a prior loads none of it.
-- `prior_screen.py`: `gen_prior`, the entry to the stability screen, and `simulator_screen`, today's
-  simulator's screen of a model of one's own, which `gen_prior` hands that model's prior.
-- `observations.py`: conditioning observations built from bench recordings, and `RecordingSet`.
 - `recordings.py`: an observation's recordings simulated from an experiment, for a model of one's
-  own (`simulate_recordings`, `SimulatedRecording`), on the engine the call names: by default the
-  fused simulator's kernel, on the card or as its copy on the processor, and today's simulator,
-  through `gen_obs`, only when it is asked for by name; it writes nothing
+  own (`simulate_recordings`, `SimulatedRecording`), on the engine the call names: the fused
+  simulator's kernel, on the card or as its copy on the processor; it writes nothing
   ([An experiment's recordings](#an-experiments-recordings)).
 - `statistic_sets.py`: the named, versioned statistic sets a posterior can read off a batch of one
   channel's recordings (`StatisticSet`, `SETS`): the generic set's 73 numbers (`GENERIC`) and
@@ -305,10 +285,6 @@ when it holds nothing but a docstring.
 - `hybrid_training.py`: a posterior trained with the hybrid network as its flow's embedding (`train`,
   `Recipe`, `Rows`, `Trained`, `FLOW`, the flow built by `build_flow`), its evaluation on held-out
   rows (`evaluate`, `log_densities`) and the step check (`step_check`).
-- `ppc.py`: the posterior predictive check's bin-by-bin simulation loop.
-- `overlay.py`: the figures that set posterior-predictive traces against the observation.
-- `analysis.py`: the calibration data generator (`gen_cal_data`), the predictive-check statistic and
-  the informativeness measure.
 - `Priors/prior.py`: `Prior`, the stability-screened prior: a global census of the box, a random
   walk inside the box that densifies it (`_walk`, shared by every model), HDBSCAN, then a Gaussian
   mixture (`construct_prior`).
@@ -323,8 +299,6 @@ when it holds nothing but a docstring.
   where and as the built-ins draw theirs.
 - `Priors/log_uniform.py`: a log-uniform distribution that sbi's `MultipleIndependent` can move
   between devices.
-- `Priors/sbi_prior_wrapper.py`: gives sbi a mean and a standard deviation for a prior it can only
-  sample.
 - `Priors/Scaling Priors/scaling_prior.py`: the rescale block's prior, uniform or log-uniform per
   parameter.
 - `Priors/Forcing Priors/forcing_prior.py`: the drive parameters' prior.
@@ -716,34 +690,19 @@ when it holds nothing but a docstring.
 - `plot_colours.py`: the four named colours every figure the engine draws takes a colour from; it
   imports nothing.
 
-### Two notes
+### A note
 
-- **`core.SBI.pipeline` is a façade.** Its extracted siblings (`train`, `prior_screen`,
-  `chi_probes`, `summaries`, and the sine drive builder from `core.forcing`) are re-imported at the
-  end of the module, because tests rebind names on it: a test that rebinds `pipeline.<name>` changes
-  what code reads through the module at call time, and nothing else. So every consumer must read
-  these names as `pipeline.<name>`, and the siblings that call back into the façade (`train`,
-  `chi_probes` and `summaries`) do so through the module object (`_pipeline.<name>`), never through a
-  `from` import. A consumer that bypasses the seam fails silently: the patch stops landing, and tests
-  go slow or quiet, not red. Deleting a re-import fails when the name is next read:
-  - a `NameError` from the façade's own code, which uses several as module globals (among them
-    `gen_stats`, `gen_chi_block`, `_subset_probe_rows`, `build_nondim_sin_force_tensor`,
-    `count_pathological`, and `_PATHO_MAG` only in its `[patho]` lines, the last of them after
-    generation ends);
-  - an `AttributeError` for a consumer that reads `pipeline.<name>`;
-  - an `ImportError` for one that imports it.
-
-  Two re-imports, `VALID_PRIORS` and `_ZSCORE_CHECK_MAX_ROWS`, are read by nothing through the
-  façade. The same re-export pattern holds in `core/config.py` (its re-export of `SimConfig`), in
-  `inference_tabs.py` and at the end of `core/orchestrator.py` (the bench-recording builders, which the
-  suites patch there). Deleting one of those fails loudly too, with
-  one exception: Help reads `core/gui/panels/inference_tabs.py`'s `HELP` by string path and skips
-  it when it is absent.
+- **Re-exports.** `core/config.py` re-exports `SimConfig`, and `inference_tabs.py` re-exports the
+  pages' names, because consumers and tests read them there. Deleting one fails loudly, with one
+  exception: Help reads `core/gui/panels/inference_tabs.py`'s `HELP` by string path and skips it when
+  it is absent.
 
 ## Stages and compositions
 
-**The flow.** A bounds file and a units file become one configuration, and four stages in
-`core.orchestrator` run on it in order:
+**The flow of today's design.** Its stages went with today's training engine (their module,
+`core/orchestrator.py`, is deleted; the sets of recordings' stages are in
+[The set trainer](#the-set-trainer)); what follows says how they ran. A bounds file and a units file
+became one configuration, and four stages ran on it in order:
 
 ```
 bounds + units -> cli.make_sim_config (a bounds-only configuration) -> build_prior
@@ -815,10 +774,10 @@ nothing else does (`test_the_public_entries_carry_public_entry_and_nothing_else_
   the moment the outermost entry began; a composition and the stages it calls share one buffer.
   `ArtifactWriter` writes that buffer as the record's `log.txt`.
 
-**Every knob travels as an argument, never as a configuration edit.** `core.orchestrator` imports
-its defaults by name (`from .config import TRAINING_NUM_RUNS, ...`), which binds each one in its
-own namespace when the module is first imported. Assigning `core.config.TRAINING_NUM_RUNS` later
-changes nothing the stage reads, and the run uses the default without a word. So the front ends pass
+**Every knob travels as an argument, never as a configuration edit.** A module that imports a
+constant by name (`from core.config import CHUNK_LEN`, as `core.SBI.memory` does) binds it in its
+own namespace when the module is first imported. Assigning `core.config.CHUNK_LEN` later
+changes nothing that module reads, and the run uses the default without a word. So the front ends pass
 every setting to the stage, some by keyword and some by position (the window's Prior step
 (`core/gui/panels/inference/prior_tab.py`) hands `set_prior.build_set_prior` each of its seven
 settings by keyword). The window assigns two module
@@ -985,26 +944,12 @@ is how the store is built, in `core/artifacts/`.
   posterior) as parents, so none of them can be deleted under it; a running one cannot be deleted. Its
   removal (`ArtifactStore.delete`) takes its lock and holds it while the record goes, so that no
   resume can begin on it meanwhile.
-  - It is saved after every pass while its rows are in a kept simulation set (`core.SBI.fit_state`):
-    a header written once with its identity (the rows, the batches, the settings, a digest of the code
-    that builds or trains the network as the process loaded it (the functions and classes
-    `fit_state.FIT_CODE` names: an edit inside one, a comment included, makes every training kept
-    before it unresumable), the constants that code reads, the libraries as the process loaded them
-    (`fit_state.loaded_libraries`) and the network's shape), and
-    two generations of its state, `state.pt` and `state.prev.pt`, rotated by renaming inside a
-    deferred-cancel section, so a save torn at any step leaves a whole pass. An operating-system lock on
-    `running.lock`, held while a process trains it and let go by the system when that process dies, says
-    it is running.
-  - It is resumed by its id (`build_posterior(resume_fit=...)`), on its own record's settings; since
-    the command line's `train` went, neither front end resumes one, and it is listed on no step:
-    Records lists it and deletes it. Before anything is read, the lock must be free and the identity
-    unchanged: a difference in a setting the call gives is refused naming it, one in the code, a
-    constant, a library or the simulation set is refused naming what changed. Once the rows are read
-    back, the restore rebuilds the split from the generator state kept when the fit began and the
-    network from the training rows, and compares the validation rows, the network's shape and its
-    fitted standardisers with the kept ones; a kept training that fails is marked as one that cannot be
-    resumed, and nothing else of it changes. The resumed fit saves into the same record, which is
-    removed once its posterior is written.
+  - A kept training of today's design was saved after every pass while its rows were in a kept
+    simulation set; that training went with today's training engine, and Records lists such a record
+    and deletes it. Its state is two generations, `state.pt` and `state.prev.pt`, rotated by renaming
+    inside a deferred-cancel section, so a save torn at any step leaves a whole pass; an
+    operating-system lock on `running.lock`, held while a process trains it and let go by the system
+    when that process dies, says it is running (`core.SBI.fit_state`).
   - A set training's kept fit (`core.SBI.set_fit_state`) is a record of the same kind and layout,
     saved through the same session after every pass whatever its settings, since its rows are drawn
     fresh every batch and no simulation set holds them; its one parent is its prior. Its identity
@@ -1015,9 +960,8 @@ is how the store is built, in `core/artifacts/`.
     driver's); its state
     holds the encoder, the flow, the optimiser, the best state, the histories and the counters, and
     the state of every generator the next pass draws from, so that a resume makes the next pass at
-    once and reads nothing back. Today's lists of kept trainings skip it (`fit_state.kept_fits`, and
-    through it `matching_kept_fits` and `kept_fit`), and `set_fit_state.kept_set_fits` lists it, which
-    the Training step's list of kept trainings reads ([The set trainer](#the-set-trainer)).
+    once and reads nothing back. `set_fit_state.kept_set_fits` lists it, which the Training step's list
+    of kept trainings reads ([The set trainer](#the-set-trainer)).
 - **Loading** refuses these mismatches: the manifest's checks run before the payload is read, and
   the payload's own checks after it.
   - `load_prior`: the model, the ND parameter set and its order, the ND box and the log-box mask; then
@@ -1934,10 +1878,8 @@ network and the trainer import and annotate with
   `statistics.FEATURE_SET_VERSION`, today's groups A to F, 30 features, then their eight flags,
   computed by calling today's code unchanged (`summaries.gen_stats` on the spontaneous recordings,
   as today's training computes them), group G's eleven columns, the response to a tone, left out.
-  The features' function imports `summaries` inside it, and `summaries` imports nothing of today's
-  training (it releases a sub-batch's memory through the memory planner, `core.SBI.memory`), so
-  computing the features set loads no pipeline, trainer or orchestrator
-  (`tests/test_statistic_sets.py::test_computing_the_features_set_imports_nothing_of_todays_training`).
+  The features' function imports `summaries` inside it, which releases a sub-batch's memory through
+  the memory planner, `core.SBI.memory`.
 - **A choice** (`statistic_sets.choose`) is a set whole, or the numbers named one by one or by
   group, a flag coming with the numbers it marks, the columns in the set's order (`Chosen`). An
   unknown set or name is a `ValueError` naming the known names, the nearest first; an empty choice is

@@ -62,7 +62,7 @@ TEST_NAME_PATTERN = re.compile(
 # The summary features' short ids, allowed only in the two files that define and compute them.
 FEATURE_IDS = frozenset(label.split("_", 1)[0] for label in FEATURE_LABELS)
 
-ALLOW_TOKENS = frozenset({"F0", "L2", "F1", "F6"})  # a force amplitude, a norm, two keys
+ALLOW_TOKENS = frozenset({"F0", "F1", "F6"})  # a force amplitude, two keys
 ALLOW_PER_FILE: dict[str, frozenset[str]] = {
     "core/SBI/statistics.py": FEATURE_IDS,
     "core/SBI/summaries.py": FEATURE_IDS,
@@ -282,7 +282,7 @@ def test_the_matchers_catch_each_family_and_spare_the_allowed_tokens(tmp_path):
         "appendix": ["an appendix to the paper", "Appendix of results"],
         _WALKTHROUGH: ["rows A to D", "walk through the steps"],
         "programme": ["a clean breakpoint", "the training programme"],
-        "id": ["the F0 amplitude and the L2 norm", "A1_mean and D3_bimodality", "UTF-8, SHA-256, HDF5",
+        "id": ["the F0 amplitude and the F6 key", "A1_mean and D3_bimodality", "UTF-8, SHA-256, HDF5",
                "V's columns, 0..K-1, B=64/T=20000", "U+E000..U+E004", "M1 / M2 / M3 / M4"],
     }
     assert set(spare) == set(catch) == set(PROSE_PATTERNS)
@@ -291,7 +291,7 @@ def test_the_matchers_catch_each_family_and_spare_the_allowed_tokens(tmp_path):
             assert _scan_text(sample, "core/example.py") == [], (family, sample, _scan_text(sample, "core/example.py"))
     feature = _u("the A·3 feature")
     assert _scan_text(feature, "core/SBI/statistics.py") == []
-    assert [h.family for h in _scan_text(feature, "core/SBI/chi.py")] == ["id"]
+    assert [h.family for h in _scan_text(feature, "core/SBI/set_training.py")] == ["id"]
     # a lint directive is stripped; an explanation after it is still read
     lint = tmp_path / "lint.py"
     lint.write_text(_u("import os  # noqa: E·402, F·401 -- kept for Ta·sk 7\nimport re  # noqa: F·401\n"),

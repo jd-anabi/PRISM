@@ -91,10 +91,8 @@ _REASONS: dict[str, tuple[str, ...]] = {
     "it is fixed by measurement": ("chi_f0", "chi_freq_bounds"),
     "it belongs to the computer": ("device",),
     "it belongs to one run": ("name", "note", "seed", "observation_name"),
-    "it is a consent": ("new_run", "accept_truncated", "accept_other_observation", "resume"),
-    "it is a pick, not a setting": ("prior", "posterior", "observation", "cell", "resume_fit", "t_obs", "chi_f0_si",
-                                    "recording_spont", "recording_forced", "recording_probe",
-                                    "drive_amplitude", "drive_frequency", "drive_phase",
+    "it is a consent": ("accept_truncated", "accept_other_observation"),
+    "it is a pick, not a setting": ("prior", "posterior", "observation", "cell", "resume_fit", "drive_phase",
                                     # the bench recordings an inference from sets of recordings is given, and the
                                     # frame interval given for those that give none of their own
                                     "recording", "recording_condition", "recordings", "recording_length",
@@ -107,13 +105,8 @@ _REASONS: dict[str, tuple[str, ...]] = {
     "it is the folder the plan stands in": ("model",),
     "it is a setting of today's design, which the window no longer trains": (
         "chi_mode", "chi_n_freqs", "chi_k_pad", "chi_max_cycles", "reparam_rotate",
-        # the rotation's three and the expected epochs of today's training
-        "fisher_m", "fisher_dz", "fisher_points", "expected_epochs",
-        # the batches, the network and the fit of today's training and its narrowing round
-        "num_runs", "run_size_cap", "hidden_features", "num_transforms", "learning_rate", "stop_after_epochs",
-        "max_num_epochs", "checkpoint_every",
-        # today's calibration, which the Checks step no longer runs
-        "n_cal", "cal_n_scales", "num_posterior_samples"),
+        # the expected epochs of today's training
+        "expected_epochs"),
     "it is measured on the card for each training on sets of recordings": ("batch_frames", "call_frames"),
     "it is a size of the pass rule's checks, which decide a design only at their full sizes": (
         # the draws a predictive check takes of each observation, and the observations each predictive check of the

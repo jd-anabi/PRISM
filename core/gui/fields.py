@@ -31,8 +31,8 @@ Three shapes of entry:
   command line sets.
 
 No setting stands only on the Training page any more (``ON_TRAINING_ALONE`` is empty): the page trains on sets of
-recordings, and every setting of its training is a row a refusal names; today's resume policy, expected epochs and
-rotation are settings the window no longer trains. The settings of each training of an average stand on the Training
+recordings, and every setting of its training is a row a refusal names; today's expected epochs and rotation are
+settings the window no longer trains. The settings of each training of an average stand on the Training
 step and, for the trainings of a narrowing round, on the Narrowing round step too.
 
 A place is written in the words the rail's places are written in (``keys.place_words``), and several
@@ -63,16 +63,6 @@ def _in(place) -> str:
 _TRAINS = ("training", "narrowing")
 
 CONTROL: dict[str, tuple[str | tuple[str, ...], str] | str | None] = {
-    # the observation and the training budget of today's design, its recording length, its batches and its cadence,
-    # which the window no longer trains
-    "t_obs": None,
-    "num_runs": None,
-    "run_size_cap": None,
-    "checkpoint_every": None,
-    # the choice of continuing a saved simulation set, and the consent to start one beside it: a training on sets of
-    # recordings keeps none
-    "resume": None,
-    "new_run": None,
     # the kept training to resume: the Training step lists every kept training with its Resume, and the Narrowing round
     # step every kept round
     "resume_fit": f"Look at the kept trainings {_in('training')}, or the kept narrowing rounds {_in('narrowing')}.",
@@ -91,8 +81,7 @@ CONTROL: dict[str, tuple[str | tuple[str, ...], str] | str | None] = {
     "n_directions": ("narrowing", "Directions narrowed"),
     "hpd_level": ("narrowing", "Region level"),
     "observation": ("narrowing", "Observation"),
-    # today's calibration, which the Checks step no longer runs, and the inference's size
-    "n_cal": None, "cal_n_scales": None, "num_posterior_samples": None,
+    # the inference's size
     "n_samples": ("infer", "Posterior draws"),
     # the prior sweep
     "num_iterations": ("prior", "Sweep rounds"),
@@ -102,11 +91,6 @@ CONTROL: dict[str, tuple[str | tuple[str, ...], str] | str | None] = {
     "stability_units": ("prior", "Stability test length"),
     "min_cluster_size": ("prior", "Smallest cluster"),
     "min_samples": ("prior", "Cluster density"),
-    # the flow and its fit of today's design, which the window no longer trains
-    "hidden_features": None, "num_transforms": None, "learning_rate": None, "stop_after_epochs": None,
-    "max_num_epochs": None,
-    # the rotation: a setting of today's design, which the window no longer trains
-    "fisher_m": None, "fisher_dz": None, "fisher_points": None,
     # consents and names
     "accept_truncated": (f"Answer 'Load this posterior' in the question that loading a posterior from a narrowing "
                          f"round asks {_in('training')}."),
@@ -130,10 +114,7 @@ CONTROL: dict[str, tuple[str | tuple[str, ...], str] | str | None] = {
     "device": None,
     "prior": ("prior", "Saved prior"),
     "posterior": ("training", "Saved posterior"),
-    # recordings and the drive: today's design's recordings and drive, which the window no longer infers on, and the
-    # drive's phase at the first frame of a table of recordings
-    "recording_spont": None, "recording_forced": None, "recording_probe": None,
-    "drive_amplitude": None, "drive_frequency": None, "chi_f0_si": None,
+    # the drive's phase at the first frame of a table of recordings
     "drive_phase": ("infer", "Drive phase at the first frame"),
     # the kind of observation, its driven recordings, and the rotation: settings of today's design, which the window no
     # longer trains

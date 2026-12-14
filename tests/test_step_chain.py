@@ -1220,10 +1220,10 @@ def _pressable(panel) -> list:
             and button.objectName() != "helpBadge"]
 
 
-def test_every_step_opens_on_any_session_and_no_press_on_it_starts_a_run(tiny_run, monkeypatch):
-    """No step is disabled. On four sessions -- an empty one; a draft of the tiny run's model held, a model of
-    today's design, as a test holds one (no press of the window applies one); a configuration and a prior; and a
-    posterior with them, the tiny run's -- each of the six steps opens as the
+def test_every_step_opens_on_any_session_and_no_press_on_it_starts_a_run(store, monkeypatch):
+    """No step is disabled. On four sessions -- an empty one; a draft of a model of today's design held, as a test
+    holds one (no press of the window applies one); a configuration and a prior; and a posterior with them, records of
+    today's design as the store's tests write them -- each of the six steps opens as the
     page shown, neither it nor the stack of the pages disabled, and the rail marks it; its main button is greyed
     exactly when the step cannot start, but that a rebuilt page may grey it for a reason of its own, which it says
     beside it. On a step
@@ -1235,8 +1235,8 @@ def test_every_step_opens_on_any_session_and_no_press_on_it_starts_a_run(tiny_ru
     from core.gui import reported
     from core.gui.run.controller import RunController
     from core.gui.session import SbiSession
-    from tests._fixtures import (all_asked, answer_chooser, build_window, forget_asked, install_config, qt_app,
-                                 todays_draft)
+    from tests._fixtures import (_nad_cfg, _posterior_artifact, _prior_artifact, all_asked, answer_chooser,
+                                 build_window, forget_asked, install_config, qt_app, todays_draft)
     qt_app()
     started, raised = [], []
     # the controller's own start, which every page reaches whether or not its class goes through its base class's dispatch
@@ -1247,9 +1247,11 @@ def test_every_step_opens_on_any_session_and_no_press_on_it_starts_a_run(tiny_ru
     window = build_window()
     inference = window.part("inference")
     window.go_to("inference", "model")
-    draft = todays_draft("SBITEST")
-    cfg = tiny_run.cfg.copy_for_run()
+    draft = todays_draft()
+    cfg = _nad_cfg()
     cfg.clear_ground_truth()
+    prior = store.load_prior(cfg, _prior_artifact(store, cfg, name="p").id)
+    posterior = store.load_posterior(cfg, _posterior_artifact(store, cfg, name="post").id)
 
     def hold(session):
         """The session ``session`` names, built again: 0 empty, 1 a model, 2 with a prior, 3 with a posterior."""
@@ -1260,9 +1262,9 @@ def test_every_step_opens_on_any_session_and_no_press_on_it_starts_a_run(tiny_ru
         inference.new_draft(draft)
         if session >= 2:
             install_config(inference, cfg)
-            inference.session.inf_prior = tiny_run.prior
+            inference.session.inf_prior = prior
             if session == 3:
-                inference.session.posterior = tiny_run.posterior
+                inference.session.posterior = posterior
             inference.refresh_gates()
 
     pressed = []

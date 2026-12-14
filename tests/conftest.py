@@ -43,15 +43,15 @@ def _no_sbi_logs():
     """<repo>/sbi-logs must not exist before or after the session. This sits beside
     _sandbox_default_store for the same reason: the suites leave the repository as they found it.
 
-    sbi's default TensorBoard writer made <cwd>/sbi-logs/NPE_C/<timestamp>/ on every training, and
-    every gate trains at the repo root (tiny_run's build_posterior), which is how 1360 directories
-    piled up there. core/SBI/train.py now hands sbi _NoTracker, the tree was deleted, and its
-    .gitignore line went. So the directory coming back means a training reached sbi's default writer
-    again, and with no ignore line it would also sit in git status.
+    sbi's default TensorBoard writer made <cwd>/sbi-logs/NPE_C/<timestamp>/ on every training of the
+    design before sets of recordings, run at the repo root by every gate, which is how 1360 directories
+    piled up there; that training came to hand sbi a tracker of its own, the tree was deleted, and its
+    .gitignore line went. No training of PRISM's builds sbi's trainer now, so the directory coming back
+    means something reached sbi's default writer again, and with no ignore line it would also sit in git
+    status.
 
     It is checked at SETUP as well: a tree left by some earlier run would otherwise make the teardown
-    blame this session for it. A training started from another working directory is covered by
-    tests/test_user_sbi.py::test_training_creates_no_sbi_logs_directory."""
+    blame this session for it."""
     from core import config
     logs = config.REPO_ROOT / "sbi-logs"
     assert not logs.exists(), (
@@ -59,8 +59,7 @@ def _no_sbi_logs():
         f"or this session's teardown check would blame the tests for it")
     yield
     assert not logs.exists(), (
-        f"the suite created {logs}: a training reached sbi's default TensorBoard writer instead of "
-        f"core.SBI.train._NoTracker (train_nn's tracker=None)")
+        f"the suite created {logs}: something reached sbi's default TensorBoard writer")
 
 
 def _changed(folder: Path, held: "list[str] | None", kept: "dict[str, bytes]") -> list[str]:
@@ -155,46 +154,6 @@ def typed_listed():
         yield
 
 
-@pytest.fixture(scope="module")
-def tiny_run(tmp_path_factory):
-    """A real prior + posterior for the SBITEST user model at tiny size, in a store of its own that is
-    the process default for the module. Minutes on CPU, built once per module."""
-    from core.artifacts import ArtifactStore, use_store
-    from tests._fixtures import build_tiny_run
-    with use_store(ArtifactStore(tmp_path_factory.mktemp("tiny"))) as s:
-        run = build_tiny_run(s)
-        try:
-            yield run
-        finally:
-            run.teardown()
-
-
-@pytest.fixture(scope="session", autouse=True)
-def _checkpointing_off_unless_asked():
-    """Training-data checkpointing OFF for the whole session. A test that wants a simulation cache
-    passes ``checkpoint_every=`` to build_posterior explicitly.
-
-    A TEST-INTEGRITY guard, not housekeeping. Left on, the full-pipeline tests write real caches keyed
-    on a digest of their config -- and a COMPLETE cache short-circuits generation and returns its
-    stored rows. So the FIRST run would create them and every run afterwards would silently skip
-    gen_training_data entirely while the suite stayed green. Under the rule that refuses a cache one
-    setting away before any simulation, a stray cache is worse still: a committed sibling one identity
-    field away REFUSES a later run instead of quietly restarting it, so one test's leftovers would fail
-    another's.
-
-    Rebound on ORCHESTRATOR, not on config: orchestrator does ``from .config import
-    TRAINING_CHECKPOINT_EVERY`` at import and would otherwise keep its snapshot. SESSION-scoped, which
-    is the point of moving it here: it used to be an import-time assignment in
-    tests/test_user_sbi.py, so it applied only when that file was collected and a single-file run
-    behaved differently from the gate.
-    """
-    from core import orchestrator
-    mp = pytest.MonkeyPatch()
-    mp.setattr(orchestrator, "TRAINING_CHECKPOINT_EVERY", 0)
-    yield
-    mp.undo()
-
-
 @pytest.fixture(scope="session", autouse=True)
 def _long_lived_objects_set_aside():
     """Everything alive once the suites are collected, torch, the toolkit, the program and the suites' own modules,
@@ -213,7 +172,7 @@ def _settings_home(tmp_path_factory):
     """The settings location is NEVER the real PRISM.ini during a test process, at any scope. This
     is the session half: a path under the session temp that does not exist until Qt writes it,
     installed before any module- or session-scoped fixture can build a panel (pytest sets higher
-    scopes up first), so a panel built by tiny_run's siblings restores from an empty file too. The function half is _isolated_settings, below.
+    scopes up first), so a panel built by a module-scoped fixture restores from an empty file too. The function half is _isolated_settings, below.
 
     Teardown asserts the developer's real user-scope file is byte-identical, mirroring
     _sandbox_default_store's assertion on the real Artifacts/: a saved value winning over config.py is
@@ -285,8 +244,7 @@ def _no_modal_dialogs():
     test's own monkeypatch; the undo puts this guard back, because a MonkeyPatch on a class records the
     __dict__ entry, which here is one guard function set on both classes, so that a test can tell the
     guard stands on each. exec belongs to neither class but to their base, QDialog, so each class has to
-    be given the attribute; a dialog class added later is not covered until it is named here. Same
-    MonkeyPatch shape as _checkpointing_off_unless_asked. Nothing
+    be given the attribute; a dialog class added later is not covered until it is named here. Nothing
     under core/ calls the statics any more: the last three, now Your own models', go through
     ModelsScreen._tell, so this guard covers every box the GUI shows and a test reads one with
     tests/_dialogs.asked() -- and that is a FACT WITH A PIN, not a claim: tests/test_refusals.py::

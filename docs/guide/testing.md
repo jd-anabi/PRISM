@@ -114,13 +114,9 @@ and the session guards).
 - **The markers**, registered in `pytest.ini` and turned into skips by the root `conftest.py`:
   - `slow`: left out of the fast gate;
   - `gpu`: needs CUDA, and is skipped when `torch.cuda.is_available()` is false; with a card
-    present, the gpu-marked tests run on it inside every fast gate: four in `tests/test_gpu_paths.py`
-    (an inference on the card, a training stopped on it and resumed, and a kept training and a kept
-    narrowing round of today's design each resumed by its name alone, as the command line resumes
-    them, all tiny), ten in
+    present, the gpu-marked tests run on it inside every fast gate: eight in
     `tests/test_user_sbi.py` (among them that two batches at different steps share one graph
-    capture, and that the corrected step's graph equals its eager loop), one in
-    `tests/test_diagnostics.py`, the fused simulator's: 19 in `tests/test_kernel_printer.py`,
+    capture, and that the corrected step's graph equals its eager loop), the fused simulator's: 19 in `tests/test_kernel_printer.py`,
     all 37 of `tests/test_fused_kernel.py`, 5 in `tests/test_cpu_kernel.py` and 17 in
     `tests/test_recordings.py` ([The kernel's card tests](#the-kernels-card-tests)), and the hybrid
     representation's, the set simulation call's, the set encoder's, the set trainer's, the
@@ -131,12 +127,12 @@ and the session guards).
     `tests/test_statistic_sets.py`, 5 in
     `tests/test_driven_numbers.py`, 10 in `tests/test_statistics_graphs.py`, 29 in
     `tests/test_training_rows.py`, 1 in `tests/test_hybrid.py`, 23 in `tests/test_set_simulation.py`,
-    10 in `tests/test_set_encoder.py`, 11 in `tests/test_set_training.py`, 2 in
+    10 in `tests/test_set_encoder.py`, 12 in `tests/test_set_training.py`, 2 in
     `tests/test_set_inference.py`, 2 in `tests/test_set_calibration.py`, 1 in
     `tests/test_set_predictive.py`, 2 in `tests/test_set_checks.py`, 2 in
     `tests/test_set_pass_rule.py`, 4 in `tests/test_set_rounds.py`, 3 in `tests/test_set_average.py`,
     1 in `tests/test_set_card.py` and 2 in `tests/test_set_prior.py`
-    ([The representation's card tests](#the-representations-card-tests)); 209 in all, in twenty-four
+    ([The representation's card tests](#the-representations-card-tests)); 203 in all, in twenty-two
     suites;
   - `display`: needs a real screen, and is skipped offscreen. In PowerShell,
     `$env:QT_QPA_PLATFORM = "windows"; python -m pytest -m display; Remove-Item Env:QT_QPA_PLATFORM`
@@ -704,9 +700,6 @@ and the session guards).
 - **The session guards**, autouse fixtures in `tests/conftest.py` that stand for the whole process:
   - `_sandbox_default_store`: a temporary records root for the whole session, and a check at teardown
     that the real `Artifacts/` gained nothing;
-  - `_checkpointing_off_unless_asked`: training keeps no simulation cache, so a complete cache left by
-    one test cannot skip another's generation; a test that wants a cache passes `checkpoint_every` to
-    `build_posterior`;
   - `_settings_home`: a temporary settings file for the session, so no panel reads the real
     `PRISM.ini` and no test writes it; at teardown the real file must be unchanged and its folder must
     hold exactly what it held (`tests/_settings_folder.py`), so a PRISM opened while a suite runs
@@ -1471,7 +1464,7 @@ are in [The hybrid representation](architecture.md#the-hybrid-representation).
 ## What a green suite does not certify
 
 - **The GPU path.** With a card present, the gpu-marked tests run on it inside every fast gate. Those
-  of today's simulator (`tests/test_gpu_paths.py`, and some in `tests/test_user_sbi.py` and
+  of today's simulator (some in `tests/test_user_sbi.py` and
   `tests/test_diagnostics.py`) run nothing at real size, and they read no real bounds or cell file:
   a tiny test model stands in. The card smoke gate covers those. The fused simulator's read the
   shipped models' own files, but at small sizes, the largest, the law test, simulating 1,024
@@ -1518,10 +1511,9 @@ are in [The hybrid representation](architecture.md#the-hybrid-representation).
 ## Writing tests
 
 - **Stand-ins, not real simulations.** The fast gate has little headroom under its target, so a new
-  fast test uses stand-ins. `tests/_fixtures.py` holds them: `stubbed_training` (a training stage that
-  stops before the network), `stub_calibration_battery` (everything a calibration simulates or
-  samples) and `stand_in_gen_obs` (a cheap simulator of the right shape); and `build_tiny_run`, behind the `tiny_run` fixture, when a test needs a real
-  prior and posterior at tiny size.
+  fast test uses stand-ins. `tests/_fixtures.py` holds them: the records a store's tests write by hand
+  (`_prior_artifact`, `_posterior_artifact`, `build_fit_record`, `build_set_fit_record`), and the
+  stand-in run of the window's tests (below).
 - **A run in a window test is the stand-in run** of `tests/_runs.py` (`StandIn`, `start_run`,
   `running`): a plain function the real worker runs through a page's real `dispatch`, saying what
   the test tells it to, line by line, and ending as the test says. The window's clock is moved by
@@ -1529,7 +1521,7 @@ are in [The hybrid representation](architecture.md#the-hybrid-representation).
   `build_run_host` (`tests/_fixtures.py`) makes a bare page to host it, and the window's suites share
   their other helpers in `tests/_window_helpers.py`.
 - **The test model lives in the real `Resources/` while it is installed.** `install_sbitest`
-  (`tests/_fixtures.py`), which `build_tiny_run` calls, and `sbitest_installed`, through which
+  (`tests/_fixtures.py`) and `sbitest_installed`, through which
   `tests/test_tool.py`'s module fixture installs it, write a one-variable model, SBITEST, into its own
   folder, `Resources/Models/sbitest/`: `bounds/`, `cells/`, `units.txt` and `SBITEST.json`, so that
   the tool can be driven with real `--bounds` and `--cell` files. Its teardown removes them in a

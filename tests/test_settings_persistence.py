@@ -9,8 +9,8 @@ THE BUG THESE LOCK DOWN
     LOG LINE. Every nested-bar redraw appended one row, so a training run buried the log pane under
     hundreds of bar snapshots.
 
-    The pipeline nests bars four deep (core/SBI/pipeline.py:517 -> :371 ->
-    core/Simulator/simulator.py:50 -> core/Solvers/sdeint.py:15), so this fired constantly.
+    Today's training nested bars four deep (its rounds, its batches, the simulator's and the solver's),
+    so this fired constantly.
 
 Run:  pytest tests/test_settings_persistence.py
 """
@@ -89,8 +89,8 @@ def test_the_memory_limit_is_remembered_per_computer_and_still_read_live(monkeyp
     full-size generation die at batch 237.
 
     A PLAIN ASSIGNMENT IS ENOUGH, unlike every other knob the window offers. The sweep and flow fields had to become
-    ARGUMENTS threaded into build_prior/build_posterior, because orchestrator does `from .config import ...` and binds
-    them at import, so writing to the constant is a silent no-op (an imported name is a snapshot).
+    ARGUMENTS threaded into the stages, because a stage does `from .config import ...` and binds them at import, so
+    writing to the constant is a silent no-op (an imported name is a snapshot).
     memory.vram_ceiling_gib() reads the module each time the planner asks, so this one takes effect, with no plumbing,
     and this test would catch it if that ever changed."""
     import socket
@@ -560,8 +560,7 @@ def test_code_only_strips_docstrings_and_comments_at_every_depth_and_accepts_a_m
     helper must drop every docstring -- nested functions and classes too, not only the outermost one
     (test_nav_and_gating's local _stripped dropped only that) -- and comments, which ast.unparse never
     carries. One helper for the four copies the suites grew (two _strip_docstrings, _code_only,
-    _unparsed); and it takes a module, so the cadence pin in test_user_sbi no longer re-reads
-    pipeline.py by hand."""
+    _unparsed); and it takes a module, so no pin re-reads a module's file by hand."""
     from tests._fixtures import code_only
 
     def outer():
@@ -588,7 +587,7 @@ def test_code_only_strips_docstrings_and_comments_at_every_depth_and_accepts_a_m
 
 @pytest.fixture(scope="module")
 def _panel_built_at_module_scope(tmp_path_factory):
-    """A panel built at MODULE scope, the way tiny_run builds its run. pytest sets module fixtures up before the function-scoped ones, so this runs with
+    """A panel built at MODULE scope. pytest sets module fixtures up before the function-scoped ones, so this runs with
     whatever settings path the SESSION left -- the case a function-only isolation misses. It hands the
     tests the panel, the path it saw, and the session's temp root for the test to check against, and
     lets go of the panel when the module ends, by its own deferred delete, so that it outlives the

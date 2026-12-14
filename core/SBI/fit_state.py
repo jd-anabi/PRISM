@@ -23,11 +23,10 @@ without anyone cleaning up: a lock file nobody holds says only that a process on
 lock belongs to an open handle, not to a process: a second handle in the same process cannot take it.
 
 THE IDENTITY. A kept fit is resumed only while nothing it was trained with has changed. Its identity
-has the parts named in ``IDENTITY_PARTS``, compared in that order by ``first_difference``: the
-simulated rows, the number of batches read, the training settings, a digest of the source of each
-function and class that builds or trains the network (``FIT_CODE``), the configuration's constants
-that code reads (``FIT_CONSTANTS``), the libraries with a digest of the files of sbi's trainer, and the
-shape of the network. Only the digests are made here; what fills each part is the trainer's. The code's
+has the parts its session names (``FitSession.identity_parts``), compared in that order by
+``first_difference``: among them a digest of the source of each function and class that builds or
+trains the network, the libraries with a digest of the files of sbi's trainer, and the shape of the
+network. Only the digests are made here; what fills each part is the trainer's. The code's
 digests are the ones kept when that code was loaded (``loaded_code``): a process runs the code it
 imported, and a window left open across an edit must not record the edited file as what it trains with.
 The libraries are kept with them (``loaded_libraries``), for the same reason: a library reinstalled under
@@ -35,15 +34,13 @@ an open window is read from its new files, while the process runs the ones it im
 
 THE RECORD. A kept fit is a record of the store's kind ``fit``, with no writer: ``FitSession`` makes
 its folder at the first saved pass, refreshes its manifest and its ``log.txt`` at every pass, records
-how the training stopped, and removes the record once the training's posterior is written.
-``kept_fits`` lists the kept fits with whether each can be resumed and, when it cannot, why; it reads
-their manifests and never a fit's state files, since a reader holding one would make the next save's
-rename fail on Windows. A trainer of another design keeps its fits as records of the same kind, through
-a session made from ``FitSession``, their identity naming the design; ``kept_fits`` skips them, and
-that design lists its own (core/SBI/set_fit_state.py).
+how the training stopped, and removes the record once the training's posterior is written. A trainer
+keeps its fits through a session made from ``FitSession``, their identity naming its design, and lists
+them itself (core/SBI/set_fit_state.py), from their manifests and never a fit's state files, since a
+reader holding one would make the next save's rename fail on Windows.
 
-THE RESUME. ``kept_fit`` finds a kept fit by its id, as the listing reads it; ``FitSession.reopen``
-takes its lock and reads its header and its newest whole pass, and the session then saves the resumed
+THE RESUME. ``FitSession.reopen`` takes the lock of a kept fit its trainer's listing found, reads its
+header and its newest whole pass, and the session then saves the resumed
 fit into the same record. A check made once the rows are read back that finds the fit cannot continue
 marks the record so (``FitSession.mark_unresumable``) and changes nothing else, and so does a header
 saved in another format; a header or a pass that cannot be read at the moment marks nothing, since it
@@ -60,7 +57,6 @@ import logging
 import math
 import os
 import time
-from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -87,31 +83,6 @@ LOCK = "running.lock"
 # ``load_state`` never reads, so the save's rotation cannot put it over the last good pass.
 _STATE_UNREADABLE = "state.unreadable.pt"
 
-# The functions and classes whose source makes up the code digest: what builds the embedding network
-# and the features it reads, and what trains the network.
-FIT_CODE: tuple[str, ...] = (
-    "core.SBI.train.train_nn",
-    "core.SBI.train.fit_settings",
-    "core.SBI.train.build_trainer",
-    "core.SBI.train.prepare_fit",
-    "core.SBI.train.run_fit",
-    "core.SBI.train.take_snapshot",
-    "core.SBI.train.restore_trainer",
-    "core.SBI.train._capped_zscore_check",
-    "core.SBI.embedded_network._probit",
-    "core.SBI.embedded_network._column_quantiles",
-    "core.SBI.embedded_network.EmbeddedNet",
-    "core.SBI.chi_encoder.ChiSetEncoder",
-    "core.SBI.summaries.winsorize_summary_block",
-    "core.SBI.chi.band_norm",
-    "core.SBI.chi.n_chi_features",
-    "core.orchestrator.build_embedding_net",
-    "core.orchestrator.expected_forcing_dim",
-)
-
-# The constants of ``core.config`` the code above reads to shape the network or its features.
-FIT_CONSTANTS = ("RANK_GAUSS_KNOTS", "WINSOR_PCT", "CHI_PHI_DIM", "CHI_BIN_DIM", "CHI_SET_OUT", "CHI_RHO_HIDDEN",
-                 "CHI_KNOTS", "CHI_KNOT_SIGMA", "CHI_KNOT_SHRINK", "CHI_ELEM_W", "CHI_LAYOUT")
 
 # The files of sbi's trainer, relative to the installed ``sbi`` package: the training loop, the
 # posterior estimator's loss and the builders of the flow.
@@ -143,44 +114,13 @@ def canonical(obj):
     return str(obj)                          # torch.device, torch.dtype, Path, ...
 
 
-# ── the record of each epoch ────────────────────────────────────────────────────────────────────────
-# Every pass of a fit (an epoch, on screen) is said in one record once sbi has summarised it and, when the
-# fit is saved as it goes, once it is saved: the window and the command line follow a fit by these, and the
-# run's log keeps them. sbi reports its curves to a tracker only after its loop has ended, so they are the
-# fit's only account while it runs. None of these functions is in the code a kept fit's identity names:
-# they only read, and a rewording of the record must not make a kept fit unresumable.
-def fit_epoch_line(epoch: int, training_loss: float, validation_loss: float, seconds: float,
-                   since_best: int) -> str:
-    """The record of one epoch, as the window reads it back: its number, counted from one, its training
-    and validation losses to six significant digits, the seconds it took to one decimal, and the epochs
-    since the best one."""
-    return (f"[fit] epoch {int(epoch)}: training loss {float(training_loss):.6g}, validation loss "
-            f"{float(validation_loss):.6g}, took {float(seconds):.1f} s, epochs since the best {int(since_best)}")
-
-
-def epochs_since_best(validation_losses: Sequence[float]) -> int:
-    """The epochs since the best one, read from a fit's validation losses so far, the last entry being the
-    epoch just ended: counted back from the last entry to the first least loss that is a finite number. A
-    tie is no improvement, as sbi counts its patience, and a loss that is not a finite number is never the
-    best, minus infinity included (sbi would take that one as its best), as the kept training's record
-    counts it. With no finite loss, the number of entries; 0 with none. Read from the history and kept
-    nowhere, so it holds in a fit resumed in a new process, whose history comes back with it."""
-    losses = [float(v) for v in validation_losses]
-    finite = [i for i, v in enumerate(losses) if math.isfinite(v)]
-    if not finite:
-        return len(losses)
-    return len(losses) - 1 - min(finite, key=lambda i: losses[i])
-
-
 # ── the identity's digests ───────────────────────────────────────────────────────────────────────
 def code_digests(names: tuple[str, ...]) -> dict[str, str]:
     """``{dotted name: digest of its source}``, the source read as the file stands now.
 
-    Each name is a module path and an attribute (``"core.SBI.chi.band_norm"``), each module imported as
-    it is named and nothing else: a design's code is read without loading another design's. A caller
-    of today's training names code of ``core.SBI.train``, which imported on its own is a circular
-    import, so it reads its digests once ``core.orchestrator`` is loaded (``kept_fits``). An object
-    whose source cannot be read digests to ``"unreadable"``.
+    Each name is a module path and an attribute (``"core.SBI.set_training.SetRecipe"``), each module
+    imported as it is named and nothing else: a design's code is read without loading another design's.
+    An object whose source cannot be read digests to ``"unreadable"``.
     """
     out = {}
     for dotted in names:
@@ -232,19 +172,6 @@ def loaded_code(names: tuple[str, ...]) -> dict[str, str]:
     return {name: _LOADED[name] for name in names}
 
 
-def _as_lists(value):
-    if isinstance(value, (tuple, list)):
-        return [_as_lists(v) for v in value]
-    return value
-
-
-def constants(names: tuple[str, ...]) -> dict:
-    """``{name: value}`` of each constant of ``core.config`` as the configuration stands now, tuples as
-    lists so the record's text can carry them."""
-    from core import config        # here, so a value is read when the identity is made
-    return {name: _as_lists(getattr(config, name)) for name in names}
-
-
 def _sbi_root() -> Path:
     return Path(importlib.util.find_spec("sbi").origin).parent
 
@@ -280,12 +207,6 @@ def network_digest(net: torch.nn.Module) -> str:
     """A digest of the network's shape: the name and shape of every entry of its state, never a value."""
     entries = sorted(net.state_dict().items(), key=lambda item: item[0])
     return _digest("\n".join(f"{name}:{tuple(t.shape)}" for name, t in entries).encode("utf-8"))
-
-
-def indices_digest(indices: torch.Tensor) -> str:
-    """A digest of a split's row indices, in their order, read as 64-bit integers."""
-    flat = indices.detach().to(device="cpu", dtype=torch.int64).contiguous()
-    return _digest(flat.numpy().tobytes())
 
 
 # ── comparing two identities ─────────────────────────────────────────────────────────────────────
@@ -583,10 +504,9 @@ class FitSession:
     record's lock from the start, saves into the same record, and, until it has saved a pass, leaves
     the record as it found it when the training stops (but for a failed save's note).
 
-    A trainer of another design keeps its fits through a session of its own made from this one: its
-    identity's parts (``identity_parts``) and the two lines that name today's simulation set, the
-    resume's (``_say_resuming``) and a stop's before the first pass was kept (``_say_nothing_kept``),
-    are its own.
+    A trainer keeps its fits through a session of its own made from this one: its identity's parts
+    (``identity_parts``) and two lines, the resume's (``_say_resuming``) and a stop's before the first
+    pass was kept (``_say_nothing_kept``), are its own; this session says neither.
     """
 
     #: The parts of the record's identity, in the order they are compared (``first_difference``).
@@ -626,9 +546,6 @@ class FitSession:
         self.resume_pair: "tuple[dict, dict] | None" = None
         self._saved_here = False
         self._newest_unreadable = False
-        # The pass this process saved last and the histories it was saved with, for the record of its
-        # epoch a stop can come before (``_say_kept_epoch``).
-        self._kept_epoch: "tuple[int, dict] | None" = None
 
     @classmethod
     def reopen(cls, store, kept: "KeptFit", *, cfg) -> "FitSession":
@@ -719,12 +636,8 @@ class FitSession:
 
     @classmethod
     def _say_resuming(cls, fit_id: str, passes: int, best: "float | None", since: int) -> None:
-        """Say the pass the resume starts after and the best validation loss so far: today's training
-        reads its simulation set back first."""
-        log.info(f"[fit] resuming the kept training {fit_id} after pass {passes} ("
-                 + (f"best validation loss {best:.4g}, {since} passes since the best" if best is not None
-                    else "no finite validation loss yet")
-                 + "); its simulation set is read back first.")
+        """Say the pass the resume starts after and the best validation loss so far: each trainer's session
+        says it in its own words, and this one says nothing."""
 
     def mark_unresumable(self, reason: str) -> None:
         """Mark the kept fit as one that cannot be resumed, saying why, and let its lock go. Only the
@@ -844,7 +757,6 @@ class FitSession:
                 # saved: a resumed training killed afterwards reads as stopped unexpectedly.
                 self._write_manifest(progress=progress, stopped=None, save_error=None)
                 self._progress, self._stopped, self._save_error = progress, None, None
-                self._kept_epoch = (progress["passes"], snapshot["summary"])
                 self.passes, self._kept, self._saved_here = progress["passes"], True, True
                 self.id = self.path.name.rpartition("__")[2]
             except Exception as e:                  # noqa: BLE001 -- a failed save never stops the fit
@@ -888,7 +800,6 @@ class FitSession:
             on_purpose = not isinstance(exc, Exception)
             reason = _reason(exc)
             self._stopped = {"on_purpose": on_purpose, "at": _utc_now(), "reason": reason}
-            self._say_kept_epoch()
             # Said first, so that the record's own log says how its training stopped.
             log.info(f"[fit] the training stopped after pass {self.passes} and is kept as fit {self.id} "
                      f"({'stopped on purpose' if on_purpose else 'stopped by ' + reason}).")
@@ -904,33 +815,8 @@ class FitSession:
             self._release()
 
     def _say_nothing_kept(self) -> None:
-        """Say that a stop came before the first pass was kept: today's simulation set keeps what it
-        committed."""
-        log.info("[fit] the training stopped before its fit saved a pass, so no kept training was made; "
-                 "the simulation set keeps the batches it committed.")
-
-    def _say_kept_epoch(self) -> None:
-        """Say the record of the epoch this process saved last, when this run has not said it. That record
-        follows the pass's save, so a stop taken at the save's own line (where the window takes its Stop,
-        and where a Ctrl-C can land) ends the fit before it: the run's text, the kept training's log and
-        the log of a posterior resumed from it would hold every epoch but the one kept. Said once, while
-        the stop is handled, from the numbers the pass was saved with, under the training call's own
-        logger as every epoch's record is; nothing when this run's log holds it already or when there is
-        no run's log to read. Never raises."""
-        try:
-            kept, run_log = self._kept_epoch, runs.current_run_log()
-            if kept is None or run_log is None or kept[0] != self.passes:
-                return
-            said = f"info [fit] epoch {self.passes}: "
-            if any(line.split(" ", 1)[-1].startswith(said) for line in run_log.lines):
-                return
-            summary = kept[1]
-            # said under the trainer's logger, as the trainer says every other epoch of today's training
-            logging.getLogger("core.SBI.train").info(fit_epoch_line(
-                self.passes, summary["training_loss"][-1], summary["validation_loss"][-1],
-                summary["epoch_durations_sec"][-1], epochs_since_best(summary["validation_loss"])))
-        except Exception:                           # noqa: BLE001 -- the stop that is propagating comes first
-            pass
+        """Say that a stop came before the first pass was kept: each trainer's session says it in its own
+        words, and this one says nothing."""
 
     def finished(self) -> None:
         """The fit has ended: the record says so until the posterior is written. Never raises."""
@@ -1008,107 +894,3 @@ class KeptFit:
     processes: "int | None" = None
     wall_seconds: "float | None" = None
     save_error: "str | None" = None
-
-
-def _held(value, *kinds):
-    """``value`` when it is exactly of one of ``kinds``, else None: a hand edit can leave anything in a record,
-    and a truth value is no number."""
-    return value if type(value) in kinds else None
-
-
-def _why_not(store, state: str, body: dict, parents: dict, identity: dict, now: dict) -> "str | None":
-    """Why the kept fit cannot be resumed now, or None when it can: the first that holds of a running
-    training, a record marked so, its simulation set gone or not whole, and the code, the constants or
-    the libraries changed since it was kept."""
-    from core.SBI import training_checkpoint
-    if state == "running":
-        return "a running process is training it"
-    if body.get("unresumable"):
-        return str(body["unresumable"])
-    name = parents.get("simulation")
-    committed = (training_checkpoint.peek(store.kind_dir("simulation") / name)
-                 if isinstance(name, str) and name else None)
-    if committed is None:
-        return f"its simulation set {name} is not in the store any more"
-    batches = identity.get("batches")
-    if not committed.get("complete") or committed.get("batches_done") != batches:
-        return (f"its simulation set {name} holds {committed.get('batches_done')} committed batches, not the "
-                f"{batches} it was trained on")
-    difference = first_difference(identity, now, parts=("code", "constants", "libraries"))
-    if difference is None:
-        return None
-    if difference.part == "code":
-        return f"the code that builds or trains the network has changed since this training was kept ({difference.name})"
-    if difference.part == "constants":
-        return (f"the configuration constant {difference.name} was {difference.kept} when this training was "
-                f"kept, and is {difference.now} now")
-    if difference.name == "sbi_trainer_files":
-        return "the installed sbi trainer files have changed since this training was kept"
-    return f"{difference.name} was {difference.kept} when this training was kept, and is {difference.now} now"
-
-
-def kept_fits(store) -> "list[KeptFit]":
-    """Every kept fit of today's training with a record, newest first, with whether it can be resumed
-    now. The code, the constants and the libraries are read once per call, the code and the libraries
-    as this process loaded them. A record whose identity names a design is a trainer of another design's
-    (core/SBI/set_fit_state.py lists its own) and is skipped, so neither this list nor the two that read
-    it (``matching_kept_fits`` and ``kept_fit``) holds one."""
-    # Today's trainer is read once the orchestrator is loaded: it loads the pipeline before the trainer, and
-    # the trainer imported on its own is a circular import.
-    importlib.import_module("core.orchestrator")
-    now = {"code": loaded_code(FIT_CODE), "constants": constants(FIT_CONSTANTS), "libraries": loaded_libraries()}
-    out = []
-    for row in store.list("fit"):
-        if not row.complete:
-            continue
-        try:
-            m = store.get("fit", row.id)
-        except Exception:                           # noqa: BLE001 -- removed since it was listed
-            continue
-        body = m.body
-        # A body below its key set is not checked by the store, so a hand-edited part of another shape
-        # reads as empty here rather than taking the whole listing down: such a record is listed, as one
-        # that cannot be resumed (an empty identity names no rows and no batches).
-        identity = body.get("identity") if isinstance(body.get("identity"), dict) else {}
-        if "design" in identity:
-            continue
-        progress = body.get("progress") if isinstance(body.get("progress"), dict) else {}
-        stopped = body.get("stopped") if isinstance(body.get("stopped"), dict) else {}
-        state = row.fit_state or state_word(row.path, body)
-        why = _why_not(store, state, body, dict(m.parents), identity, now)
-        out.append(KeptFit(id=m.id, path=row.path, created=m.created, posterior_name=body.get("posterior_name") or "",
-                           note=m.note, state=state, passes=progress.get("passes"),
-                           best_validation_loss=progress.get("best_validation_loss"),
-                           passes_since_best=progress.get("passes_since_best"), saved_at=progress.get("saved_at"),
-                           parents=dict(m.parents), inputs=dict(m.inputs), identity=identity,
-                           region=body.get("region"), config=dict(m.config), can_resume=why is None, why_not=why,
-                           stopped_on_purpose=_held(stopped.get("on_purpose"), bool),
-                           stopped_at=_held(stopped.get("at"), str), stop_reason=_held(stopped.get("reason"), str),
-                           processes=_held(progress.get("processes"), int),
-                           wall_seconds=_finite(_held(progress.get("wall_seconds"), float, int)),
-                           save_error=_held(body.get("save_error"), str)))
-    return out
-
-
-# What a new training compares with a kept fit to name it as one it could resume instead: everything
-# but the network's shape, which is known only once the fit has begun.
-_MATCHED_PARTS = ("simulation", "batches", "settings", "code", "constants", "libraries")
-
-
-def matching_kept_fits(store, identity: dict) -> "list[KeptFit]":
-    """The kept fits that can be resumed and were trained with ``identity``'s rows, batches, settings,
-    code, constants and libraries, newest first."""
-    now = _plain({part: identity.get(part) for part in _MATCHED_PARTS})
-    return [kept for kept in kept_fits(store)
-            if kept.can_resume and first_difference(kept.identity, now, parts=_MATCHED_PARTS) is None]
-
-
-def kept_fit(store, ref: str) -> KeptFit:
-    """The kept fit whose id is ``ref``, read as the listing reads it, with whether it can be resumed
-    now and, when it cannot, why. Refused, naming the kept training to resume, when the store keeps
-    none with that id."""
-    ref = str(ref).strip()
-    for kept in kept_fits(store):
-        if kept.id == ref:
-            return kept
-    raise Refusal(f"There is no kept training with the id {ref!r} in the store.", field="resume_fit")

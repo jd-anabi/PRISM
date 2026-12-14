@@ -63,19 +63,17 @@ def _session_default_store():
 
 @pytest.fixture(scope="module")
 def tool_env(_session_default_store, tmp_path_factory):
-    """PRISM_ARTIFACTS at a temp root, the tiny gen_prior stub, and SBITEST installed as real input
-    files -- all restored at module teardown. Yields ``(bounds, cell, root)``.
+    """PRISM_ARTIFACTS at a temp root and SBITEST installed as real input files -- both restored at
+    module teardown. Yields ``(bounds, cell, root)``.
 
     Depends on ``_session_default_store`` (even though it does not use the value) so the capture above
     is guaranteed to happen first even if pytest's scope/autouse ordering were ever in doubt."""
-    from core import orchestrator
-    from tests._fixtures import _tiny_gen_prior, sbitest_installed
+    from tests._fixtures import sbitest_installed
     root = tmp_path_factory.mktemp("tool_artifacts")
     # The test model is taken out however the module ends, and an install that fails halfway takes out what it wrote
-    # itself; the patches made after it are put back by the context they are made in.
+    # itself; the variable set after it is put back by the context it is set in.
     with pytest.MonkeyPatch.context() as mp, sbitest_installed() as (bounds, cell):
         mp.setenv("PRISM_ARTIFACTS", str(root))
-        mp.setattr(orchestrator.pipeline, "gen_prior", _tiny_gen_prior)
         yield str(bounds), str(cell), root
 
 
@@ -336,7 +334,7 @@ def test_the_tool_reads_no_environment_and_writes_no_knob(tmp_path):
     """Every setting is a flag that travels to its stage as a keyword.
 
     An ``os.environ`` read inside the tool would be a knob no flag names, and an assignment to a
-    module constant is the import-binding trap -- orchestrator binds config constants at import, so
+    module constant is the import-binding trap -- a stage binds config constants at import, so
     ``config.X = v`` changes nothing and the run silently uses the default. The entry is the one
     exception, and only for the two lines that MUST precede torch.
     """
@@ -1863,7 +1861,7 @@ def test_the_tool_routes_info_to_stdout_and_warnings_to_stderr_and_removes_its_h
 
     from core.SBI import set_prior
     bounds, cell, root = tool_env
-    log = logging.getLogger("core.orchestrator")
+    log = logging.getLogger("core.SBI.set_prior")
 
     def _prior(cfg, **kw):
         log.info("[budget] 2 batches x 8 rows")
@@ -1940,13 +1938,6 @@ def test_the_core_logger_is_at_info_by_import_and_stays_so_after_main_and_a_redi
 # warning record (stderr, behind "warning: "), a framing print (stdout: no file=) or a Python warning
 # (stderr).
 _GATE_LINES = (
-    ("core.orchestrator", "Reusing the Fisher rotation stored with the training checkpoint", "log.info"),
-    ("core.orchestrator", "[fisher] eigenvalue spread", "log.info"),
-    ("core.SBI.pipeline", "[checkpoint] resuming at batch ", "log.info"),
-    ("core.SBI.pipeline", "OOM at simulation batch", "log.warning"),
-    ("core.SBI.pipeline", "OUTSIDE the simulator retry", "log.warning"),
-    ("core.SBI.pipeline", "hit a device error", "log.warning"),
-    ("core.SBI.chi_probes", "probes masked", "warnings.warn"),
     ("core.tool.sets", "=== ", "print"),
     ("core.tool.sets", "[ok] ", "print"),
     ("core.tool.sets", "[smoke] ALL STAGES COMPLETED", "print"),
@@ -1979,14 +1970,10 @@ def _calls_carrying(module_name: str, needle: str) -> list[str]:
 
 
 def test_the_gate_lines_keep_their_text_and_stream(capsys):
-    """The GPU smoke gate is read BY EYE off the console: the resume run (same store, same
-    --num-runs, the prior loaded by name) must show "Reusing the Fisher rotation stored with the
-    training checkpoint" and "[checkpoint] resuming at batch 4/4", the run one setting away no
-    "[fisher]" line, the chi and forced runs no OOM line and the masked-probe run total, and the card
-    test of sets of recordings frames every stage with "=== <stage> ===", "[ok] <stage> in Xs" and
-    "[smoke] ALL STAGES COMPLETED". No suite assertion read most of these before, so the conversion to
-    logging could have reworded one, or demoted an OOM notice to information on stdout, with every
-    suite green and the gate silently unreadable.
+    """The card test of sets of recordings is read BY EYE off the console: it frames every stage with
+    "=== <stage> ===", "[ok] <stage> in Xs" and "[smoke] ALL STAGES COMPLETED", or says the stage that
+    failed. No suite assertion read these before, so a rewording of one, or a line moved to another
+    stream, would leave every suite green and the gate silently unreadable.
 
     Two halves. The SOURCE: each line is carried in its own module by exactly one kind of call, the
     kind that puts it on its stream, and by no other. The ROUTE: under the tool's console handlers an
@@ -2002,19 +1989,19 @@ def test_the_gate_lines_keep_their_text_and_stream(capsys):
         assert kinds and set(kinds) == {kind}, (module_name, needle, kinds)
 
     capsys.readouterr()
-    pipeline_log = logging.getLogger("core.SBI.pipeline")
+    sets_log = logging.getLogger("core.SBI.set_training")
     with console_handlers():
-        pipeline_log.info("[checkpoint] resuming at batch 4/4 from X (no rotation)")
-        pipeline_log.warning("training batch 3/4: OOM at simulation batch 64; retrying in chunks of 32")
+        sets_log.info("[sets] resuming the kept training X after pass 4")
+        sets_log.warning("[sets] the card ran short of memory; trying again")
     out, err = capsys.readouterr()
-    assert out == "[checkpoint] resuming at batch 4/4 from X (no rotation)\n", out
-    assert err == "warning: training batch 3/4: OOM at simulation batch 64; retrying in chunks of 32\n", err
+    assert out == "[sets] resuming the kept training X after pass 4\n", out
+    assert err == "warning: [sets] the card ran short of memory; trying again\n", err
 
 
-# Every module whose in-stage prints were converted to logging records: file_manager.list_dir, the
-# orchestrator, core/SBI, the solvers (today's and the fused simulator's, its binding to the card's compiler
-# and its copy for the processor), the fused simulator's printer of a model and the plot helpers.
-_CONVERTED = ("core/orchestrator.py", "core/SBI", "core/Solvers", "core/Models/cuda_model.py",
+# Every module whose in-stage prints were converted to logging records: file_manager.list_dir, core/SBI,
+# the solvers (today's and the fused simulator's, its binding to the card's compiler and its copy for the
+# processor), the fused simulator's printer of a model and the plot helpers.
+_CONVERTED = ("core/SBI", "core/Solvers", "core/Models/cuda_model.py",
               "core/Helpers/visualizers.py", "core/Helpers/file_manager.py")
 
 
@@ -2045,11 +2032,11 @@ def test_no_command_of_the_tool_passes_the_choice_for_a_taken_name():
     page can say so and offer to name it. Read on the text of every module of the tool, for the stages'
     own keyword."""
     import inspect
-    from core import orchestrator
+    from core.SBI import set_average
     root = Path(__file__).resolve().parents[1]
     modules = sorted((root / "core" / "tool").rglob("*.py"))
     assert modules, "core/tool/ holds no modules"
-    assert "if_name_taken" in inspect.signature(orchestrator.build_posterior).parameters, \
+    assert "if_name_taken" in inspect.signature(set_average.average_sets).parameters, \
         "the stages' keyword is spelled otherwise: this scan reads for nothing"
     said = [py.relative_to(root).as_posix() for py in modules if "if_name_taken" in py.read_text(encoding="utf-8")]
     assert said == [], f"the tool passes the choice for a taken name: {said}"
@@ -2067,7 +2054,7 @@ def browse_store(tmp_path, monkeypatch):
     opens its store on it, so ``main(["artifacts", ...])`` reads exactly this root -- the same redirect
     the sets family's tests use. Yields ``(root, ids)``, where
     ``ids`` is ``{kind: id}`` from tests/_fixtures.py::build_browse_store (the real
-    writer at minimum size, seconds not minutes -- it must never reach for ``tiny_run``)."""
+    writer at minimum size, seconds not minutes)."""
     from tests._fixtures import build_browse_store
     root = tmp_path / "A"
     ids = build_browse_store(root)
@@ -3034,7 +3021,7 @@ def test_main_installs_the_root_handler_for_the_run_and_leaves_nothing_behind(to
         assert logging_root.installed() is True, "the handler must exist FOR the handler call"
         logging.warning("Only 0.5% proposal samples are accepted.")
         lib.info("a library information record")
-        logging.getLogger("core.orchestrator").info("[budget] 2 batches x 8 rows")
+        logging.getLogger("core.SBI.set_prior").info("[budget] 2 batches x 8 rows")
         return _art(root, "prior")
 
     monkeypatch.setattr(set_prior, "build_set_prior", _prior)

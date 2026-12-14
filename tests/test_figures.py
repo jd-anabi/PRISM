@@ -8,8 +8,8 @@ THE BUG THESE LOCK DOWN
     LOG LINE. Every nested-bar redraw appended one row, so a training run buried the log pane under
     hundreds of bar snapshots.
 
-    The pipeline nests bars four deep (core/SBI/pipeline.py:517 -> :371 ->
-    core/Simulator/simulator.py:50 -> core/Solvers/sdeint.py:15), so this fired constantly.
+    Today's training nested bars four deep (its rounds, its batches, the simulator's and the solver's),
+    so this fired constantly.
 
 Run:  pytest tests/test_figures.py
 """
@@ -1186,7 +1186,7 @@ def test_the_run_page_draws_with_no_figure_library():
         "from ...Helpers import visualizers",                             # 20: by a relative path
         "from ..widgets.figure_window import build_interactive_window",   # 21: the window's pop-out
         "from . import visualizers",                                      # 22: by its short name
-        "from core.SBI import pipeline",                                  #    the engine: what it loads is not read
+        "from core.SBI import set_training",                              #    the engine: what it loads is not read
         "corner = self.rect().topRight()",                                #    a name, not an import
         '"""The two choices sit in the empty top-right corner."""',       #    a sentence
     ]))

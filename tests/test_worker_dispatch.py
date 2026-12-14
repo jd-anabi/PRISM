@@ -8,8 +8,8 @@ THE BUG THESE LOCK DOWN
     LOG LINE. Every nested-bar redraw appended one row, so a training run buried the log pane under
     hundreds of bar snapshots.
 
-    The pipeline nests bars four deep (core/SBI/pipeline.py:517 -> :371 ->
-    core/Simulator/simulator.py:50 -> core/Solvers/sdeint.py:15), so this fired constantly.
+    Today's training nested bars four deep (its rounds, its batches, the simulator's and the solver's),
+    so this fired constantly.
 
 Run:  pytest tests/test_worker_dispatch.py
 """
@@ -2517,10 +2517,9 @@ def test_a_cancel_never_reports_a_failure_as_a_clean_stop():
     WorkerCancelled chained to the crash, and the crash was told as a stop. Now it is a
     crash, reported as one, with the cancel noted.
 
-    (b) A RECOVERED GUARD. The three best-effort guards in core/SBI/pipeline.py --
-    ``_release_device_memory``'s ``_try``, ``_try_rng_snapshot`` and ``_try_rng_restore`` -- log from
-    INSIDE their ``except`` and carry on. (The OOM ladders do not: they bind a note inside the
-    handler and log after it has closed.) A cancel taken inside such a guard would carry the handled
+    (b) A RECOVERED GUARD. A best-effort guard (today's training had three, its release of the card's
+    memory and its snapshot and restore of the random streams) logs from INSIDE its ``except`` and
+    carries on. A cancel taken inside such a guard would carry the handled
     exception as its ``__context__``. Deferred, it is taken at the first check AFTER the guard, in
     normal flow, with nothing chained: a plain cancel, no dialog, no in-flight line -- and the guard's
     own warning still reaches the run's text.
@@ -2545,7 +2544,7 @@ def test_a_cancel_never_reports_a_failure_as_a_clean_stop():
 
     panel = build_run_host()
     pane, text = PaneCapture(panel), RunText(controller())
-    log = logging.getLogger("core.SBI.pipeline")
+    log = logging.getLogger("core.SBI.set_training")
     reached, stop = [], WindowsStop()
 
     def crash_behind_the_section():
@@ -2553,7 +2552,7 @@ def test_a_cancel_never_reports_a_failure_as_a_clean_stop():
         try:
             raise RuntimeError("the batch failed")
         except RuntimeError:
-            with runs.cancel_deferred():       # what pipeline.py's rescue block opens
+            with runs.cancel_deferred():       # what a save's critical section opens
                 log.info("[checkpoint] stopping: saving 1 completed batches")
                 print("a print beside the rescue write")
             raise                              # the ORIGINAL exception, unconditionally

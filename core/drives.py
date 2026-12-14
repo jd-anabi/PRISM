@@ -302,8 +302,9 @@ def _refuse_forced_mode_offsets(rescale_idx: dict) -> None:
 
 def entry_drive(compiled: CompiledUserModel, components, nd, nd_idx: dict, rescale, rescale_idx: dict,
                 constants: dict, t_dim: torch.Tensor, *, tokens=None) -> torch.Tensor:
-    """The model's non-dimensional drive, ``(batch, n_drive_channels, T)``: the force a simulator of it is handed,
-    through ``pipeline.gen_obs`` on the record clock.
+    """The model's non-dimensional drive, ``(batch, n_drive_channels, T)``, at the times ``t_dim``. The
+    kernels evaluate the same drive inside themselves; the recordings and a set simulation build it here at a single
+    time, before a kernel is built, for what it refuses.
 
     Each entry point's channel is the sum of the components on it, in their order, divided by its scale (as
     ``entry_scales`` gives it, from the box); an entry point no component drives reads exactly 0 and needs no scale.

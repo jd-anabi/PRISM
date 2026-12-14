@@ -35,7 +35,7 @@ class ModelSpec:
     compiled: object = None            # user models: user_model.CompiledUserModel
     spec_path: Path | None = None      # user models: the Resources/Models/<name>/<NAME>.json source
     # ND parameter NAMES this model asks to be boxed in log space -- the per-model counterpart of
-    # config.REPARAM_LOG_PARAMS, read by orchestrator.build_prior. Carried on the spec because the
+    # config.REPARAM_LOG_PARAMS, read by reparam.nd_log_mask. Carried on the spec because the
     # saved doc is otherwise read and discarded at load time, leaving nothing downstream to ask.
     # Empty for every built-in: theirs is a global setting, not a per-model one.
     log_params: list = field(default_factory=list)

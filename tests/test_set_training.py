@@ -1308,14 +1308,9 @@ def test_the_thresholds_are_fitted_on_the_validation_set(cfg, store, monkeypatch
     assert rows.offset.numel() == int(training.validation.rows.designs.present.sum())
 
 
-def test_todays_lists_of_kept_trainings_skip_a_set_fit(cfg, store):
+def test_a_kept_set_training_is_listed_and_found_by_its_id(cfg, store):
     prior = _prior(store, cfg)
     kept = _kept_set_fit(store, cfg, prior, _experiment())
-    assert fit_state.kept_fits(store) == []
-    assert fit_state.matching_kept_fits(store, {}) == []
-    with pytest.raises(Refusal) as refused:
-        fit_state.kept_fit(store, kept)
-    assert refused.value.field == "resume_fit"
     (listed,) = set_fit_state.kept_set_fits(store)
     assert (listed.id, listed.can_resume, listed.identity["design"]) == (kept, True, set_fit_state.DESIGN)
     assert set_fit_state.kept_set_fit(store, kept).id == kept

@@ -4165,7 +4165,7 @@ def test_a_refusal_on_a_page_not_in_sight_marks_its_row_and_leaves_the_keyboard(
     assert page.form.rows["num_runs"].line.label.text() == "No."
 
 
-@pytest.mark.parametrize("key", ["new_run", "num_runs"], ids=["no row", "a row"])
+@pytest.mark.parametrize("key", ["device", "num_runs"], ids=["no row", "a row"])
 def test_a_refusal_before_anything_is_spent_comes_back_to_the_page_and_stands(key, tmp_path):
     """The stage refuses at its entry: the column comes back, the run is no run, and the page says the refusal as it says
     one at its button. The reading of the run's end comes first, so that it does not take the refusal away."""
@@ -4350,8 +4350,8 @@ def test_the_fix_sentence_names_this_page_or_the_steps_that_show_the_setting():
         "Set it in 'Rows a training pass' in step 3, Training, or step 6, Narrowing round.")
     assert fields.fix_sentence("trainings", here="training") == "Set it in 'Trainings to average' on this page."
     assert fields.fix_sentence("bounds", here="training") == "Set it in 'Bounds file' in step 2, Prior."
-    # the consent to start a round beside a saved simulation set: a round on sets of recordings keeps none
-    assert fields.fix_sentence("new_run", here="narrowing") == fields.fix_sentence("new_run") == ""
+    # a setting of today's design that no place of the window shows
+    assert fields.fix_sentence("chi_mode", here="narrowing") == fields.fix_sentence("chi_mode") == ""
     assert fields.fix_sentence("resume_fit", here="narrowing") == "Look at the kept narrowing rounds on this page."
     assert fields.fix_sentence("name", here="prior") == "Choose another name in 'Name' on this page."
     assert fields.fix_sentence("note", here="prior") == "Change it in 'Note' on this page."

@@ -1,13 +1,6 @@
-"""Summary statistics glue, split out of pipeline.py (which stays the public facade).
-
-Consumers reach everything here as ``pipeline.gen_stats`` / ``gen_stats_features`` /
-``winsorize_summary_block`` / ``count_pathological`` -- pipeline.py re-imports the names at its
-bottom, which keeps monkeypatching ``pipeline.<name>`` effective (the kill-at test harness rebinds
-``pipeline.gen_stats`` and gen_training_data's ``_rows`` reads it by bare name from that
-namespace). ``gen_stats_features`` reaches ``gen_stats`` through the pipeline's module object at call
-time for the same reason, and imports it there: this module imports nothing of today's training at its
-top, so that the features set of the sets of recordings (``statistic_sets``) computes ``gen_stats``
-without it. A sub-batch's memory goes back through the memory planner (``core.SBI.memory``).
+"""Summary statistics glue: today's statistics of a batch of traces (``gen_stats``), which the features set of the
+sets of recordings (``statistic_sets``) computes, and the helpers beside them. A sub-batch's memory goes back
+through the memory planner (``core.SBI.memory``).
 """
 import logging
 import warnings
@@ -132,25 +125,6 @@ def gen_stats(x_spont: torch.Tensor, x_forced: torch.Tensor, dt: float | torch.T
     # a row means.
     return torch.cat([feats, statistics.derive_valid_flags(feats, dt)], dim=-1)
 
-def gen_stats_features(*args, **kwargs) -> torch.Tensor:
-    """``gen_stats`` WITHOUT the trailing valid-flag block: the 41 features and nothing else.
-
-    THE ONE NAME FOR "features, not conditioning", and every Jacobian in the project must use it.
-    A diagnostic that standardises by a locally-measured `fnoise = max(std, 1e-9)` turns a BINARY
-    channel into an amplifier the moment it steps between two operating points -- constant almost
-    everywhere (harmless) and then 1/1e-9 at the one place it moves. The same defect class that
-    removed `logcyc` from the Fisher channel set: decide deliberately, for every channel
-    added to gen_stats, whether each caller is a conditioning vector (wants it) or a Jacobian
-    (does not); the tell is whether the result is cat-ed with log_T.
-
-    It is also simply the right width: these callers index their results against FEATURE_LABELS, and
-    the flags are not features -- they are a statement about the OBSERVATION, carrying no gradient in
-    theta at all.
-    """
-    from core.SBI import pipeline as _pipeline    # at call time: a caller's patch of pipeline.gen_stats is read
-    return statistics.split_summary_block(_pipeline.gen_stats(*args, **kwargs))[0]
-
-
 
 def winsorize_summary_block(data: torch.Tensor, n_summary: int,
                             pct: tuple[float, float] = None) -> torch.Tensor:
@@ -193,4 +167,3 @@ def winsorize_summary_block(data: torch.Tensor, n_summary: int,
                  f"({100.0 * n_moved / max(s.numel(), 1):.3f}%) to their per-column "
                  f"{lo_p:.1%}/{hi_p:.1%} percentiles")
     return data
-

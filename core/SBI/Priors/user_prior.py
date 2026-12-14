@@ -11,8 +11,7 @@ Differences from the built-ins, by design:
     (``UserPrior.finite``): a callable taking the candidates' parameters in the model's own order, their
     starts, the screen's grid and its segment count, and saying for each whether its first variable
     stayed finite over the whole grid. The prior of a model of one's own built on its own kernel hands
-    it the fused simulator's screen (``core.SBI.set_prior.KernelScreen``); today's prior stage hands it
-    today's simulator's (``core.SBI.prior_screen.simulator_screen``).
+    it the fused simulator's screen (``core.SBI.set_prior.KernelScreen``).
   * Its box may list the parameters in any order (``param_keys``, the bounds file's): each candidate's
     columns are put in the model's own order, by name, before it is screened.
   * Initial conditions are the model's DECLARED starts, not a fixed ``randint(0, 10)`` -- a

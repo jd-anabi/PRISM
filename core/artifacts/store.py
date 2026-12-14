@@ -1344,8 +1344,8 @@ class ArtifactStore:
         from core import config as _config
         from core.SBI import clock as _clock, reparam, truncate
         from core.SBI.run_guards import _assert_chi_config_is_deliberate, _gmm_fingerprint
+        from core.SBI.prior_parts import expected_forcing_dim
         from core.SBI.statistics import SUMMARY_WIDTH
-        from core.orchestrator import expected_forcing_dim
         accept = accept or Accept()
         sub, m = self._find("posterior", ref)
         if m is None:
@@ -1477,11 +1477,11 @@ class ArtifactStore:
         overlay ranking compare it against simulated rows assembled there, and the one consumer that
         needs it on cfg.hw.device, the flow's sample(), moves its own copy. Handing it back on the
         device put a CUDA row against CPU rows in the PPC (the 2026-09-11 GPU gate, invisible to every
-        CPU suite; tests/test_gpu_paths.py pins it)."""
+        CPU suite)."""
         import torch
         from core import config as _config
+        from core.SBI.prior_parts import expected_forcing_dim
         from core.SBI.statistics import SUMMARY_WIDTH
-        from core.orchestrator import expected_forcing_dim
         sub, m = self._find("observation", ref)
         if m is None:
             raise StoreError(f"no complete observation named or id'd {ref!r} under {self.kind_dir('observation')}")
