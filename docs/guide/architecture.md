@@ -785,8 +785,8 @@ names that column `f_scale`.
   device, so on a card short of memory the rows match an unobserved run bit for bit only when no
   halving happens.
 - The tally is `pipeline._BatchProbeLedger`, installed as `pipeline._ACTIVE_LEDGER` for the life of
-  one chi-mode `gen_training_data` call. It is a module global for the reason the batch tag is one:
-  its producer, `gen_chi_block`, sits several calls below the batch loop.
+  one chi-mode `gen_training_data` call. It is a module global because its producer,
+  `gen_chi_block`, sits several calls below the batch loop.
 - `gen_chi_block` reports each row range's masked and simulated probe counts with `add`, which
   drops any pending report for an overlapping range, so a batch re-run in halves is counted once.
   The batch-level retry calls `discard` before it re-runs an abandoned attempt. The batch loop calls
@@ -1843,15 +1843,11 @@ network imports and annotates with
   reading of the free memory and the test launch included, reaches the caller as an out-of-memory
   error, never as a failure of the card.
 - **One credit a pass.** A pass that completes is one unit of work for the learned cap, however many
-  its parts, as a training batch is for today's training (`memory.budget_note_ok`, once at the end
-  of `simulate`): counted a part at a time, the dozens of parts of each pass would let the cap up
-  within a few passes, and on a card whose free memory reads high a part would fail, and be run
-  again, every few passes for the whole training
+  its parts (`memory.budget_note_ok`, once at the end of `simulate`): counted a part at a time, the
+  dozens of parts of each pass would let the cap up within a few passes, and on a card whose free
+  memory reads high a part would fail, and be run again, every few passes for the whole training
   (`::test_a_pass_is_one_unit_of_work_for_the_learned_cap_however_many_its_parts`;
-  [Memory planning](#memory-planning-and-out-of-memory-recovery) has the cap). The pass notes its
-  unit as a training batch notes its own (`batch_level=True`), so that a pass run while today's
-  training has a batch tagged still counts, where a simulation call inside the batch does not
-  (`::test_a_pass_inside_a_training_batch_still_notes_its_peak`).
+  [Memory planning](#memory-planning-and-out-of-memory-recovery) has the cap).
 - **The reduction.** Each part is reduced on the card at once, a sub-batch at a time from its first
   row, and copied to the processor at its rows' places in the caller's order, each sub-batch's
   results let go before the next is reduced, for the part's count holds one sub-batch's working
@@ -2266,32 +2262,18 @@ argument, and the store's records are the only files it writes.
 
 ## Memory planning and out-of-memory recovery
 
-The memory planner is `core.SBI.memory`: the budget, the learned cap, the memory limit, the
-peak's arithmetic, the test of an out-of-memory error (`is_oom`), a failure in one line
-(`short_err`), the release of the cuFFT plans and the allocator's cache (`release_device_memory`)
-and the memory lines' cadence. It imports nothing of today's training, so every simulation call,
+The memory planner is `core.SBI.memory`: the budget, the learned cap, the memory limit, the test
+of an out-of-memory error (`is_oom`), a failure in one line (`short_err`) and the release of the
+cuFFT plans and the allocator's cache (`release_device_memory`). It imports nothing of today's
+training, so every simulation call,
 the window and the command line reach it alone. Today's training's recovery, everything else
 here unless named otherwise, is in `core.SBI.pipeline`, which re-imports the planner's names under
 the names its own code reads. The settings (`SIM_VRAM_CEILING_GIB`, the batch-retry attempts and
 delays, the allocator policy) are in `core/config.py`; the planner's constants (`_SIM_MEM_FRACTION`,
-the learned budget's back-off and recovery, `MEM_LOG_EVERY`) are module constants of
+the learned budget's back-off and recovery) are module constants of
 `core.SBI.memory`, and `_MIN_SIM_CHUNK` and `_FORCE_BUILD_PEAK_MULTIPLE` of `core.SBI.pipeline`.
 
 - **The planner.** `gen_obs` asks `_max_sim_batch` for the largest batch whose peak fits the budget.
-  - The peak is `peak_sim_elements`: the solution buffer and the drive, which live throughout, plus
-    the larger of the solver's segment buffer and the kept copy. It is public so the narrowing round's
-    memory line reads the same formula.
-  - The segment buffer is the largest segment the solver integrates in one go (`largest_segment`):
-    the recorded part is cut into segments of at most `CHUNK_LEN` steps, but the settling is one
-    segment of `steady_idx + 1` time points however long it is, so the larger of the two, neither
-    more than the run's fine points. Counted as `CHUNK_LEN` alone, a settling longer than it (200,000
-    steps on a box whose time scales are in seconds) would be planned as a smaller buffer than it
-    is. Every place that counts the buffer calls it:
-    `peak_sim_elements`, the charge an out-of-memory error teaches the learned cap
-    (`_gen_obs_retry`) and a training batch's cost per parameter row (`_per_row`, in
-    `gen_training_data`) (`tests/test_memory_planner.py::test_the_settling_counts_as_one_segment`,
-    `::test_the_planner_counts_the_largest_segment_of_the_clock` against the record clock's own plan,
-    and `tests/test_recordings.py::test_the_settling_counts_as_one_segment` for every box on disk).
   - The budget is `sim_memory_budget_elements`: `config.memory_budget_elements` (the free memory plus
     the allocator's reusable cache, times `_SIM_MEM_FRACTION`, 0.85; a failed reading falls back to a
     small, safe 1 GiB), capped by the learned cap below, then by `vram_ceiling_gib()` when that is
@@ -2318,12 +2300,10 @@ the learned budget's back-off and recovery, `MEM_LOG_EVERY`) are module constant
   - an out-of-memory error at N elements caps the budget at 0.8 N (`budget_note_oom`); the row
     ladder charges it at `_per_row`, the element cost of one row at that batch's geometry;
   - after 32 clean units the cap rises by 10 % (`budget_note_ok`), still clamped by the reading;
-  - the credit is per batch: inside `gen_training_data`, which tags its batch
-    (`memory.set_batch_tag`), only the batch tail's `budget_note_ok(batch_level=True)` counts, once per completed batch, because a chi batch makes
-    1 + K `gen_obs` calls and counting those unwound the back-off in about three batches;
-  - the trainer's simulation call credits once a pass, however many its parts, for the same reason,
-    as a batch's tail does (`batch_level=True`), so that a pass counts inside a tagged batch too
-    (`training_rows.RowSimulator.simulate`; [The hybrid representation](#the-hybrid-representation));
+  - the credit is per unit of work, not per part: the set simulation call credits once a batch and
+    the trainer's simulation call once a pass, however many their parts (`set_simulation`,
+    `training_rows.RowSimulator.simulate`), because counting the parts let the cap back up within a
+    few units and the back-off never held;
   - it adapts the budget in elements, not the batch width, because whether a batch fits depends on its
     geometry, which the planner already handles; and it is never persisted, because the right cap
     depends on what else is on the card now.
@@ -2382,15 +2362,9 @@ the learned budget's back-off and recovery, `MEM_LOG_EVERY`) are module constant
 - **WDDM spills into shared memory.** On Windows a batch larger than the card's memory pages into
   shared system memory instead of failing: a 21.67 GiB allocation completed on a 15.92 GiB card,
   9× slower than unpressured. So a slow run is the warning sign, long before any out-of-memory error,
-  and the `[mem]` line's peak reserved is what shows it. What does kill a run is a transient, a moment
+  and the allocator's peak reserved memory is what shows it. What does kill a run is a transient, a moment
   when the desktop takes the memory, which is why waiting beats shrinking; the ceiling's value is
   keeping a batch inside the card's own memory.
-- **The `[mem]` line** (`_log_memory`) reports peak allocated and peak reserved, then resets both
-  peaks: on batch 0, every `PRISM_MEM_LOG_EVERY` batches (its default is under
-  [Environment variables](command-line.md#environment-variables)), and after every out-of-memory
-  error that reaches the batch-level retry or `retry_on_oom`. Peak reserved against peak allocated
-  separates a batch too big for the card from an allocator that cannot hand memory back. It is
-  best-effort: a diagnostic must never kill the run.
 - **The allocator policy.** `core.config` gives `PYTORCH_CUDA_ALLOC_CONF` an allocator policy when
   it is imported, unless one is exported (the value is under
   [Environment variables](command-line.md#environment-variables)). It recovers about 6 GiB: a

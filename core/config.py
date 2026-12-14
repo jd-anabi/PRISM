@@ -16,7 +16,7 @@ import torch
 # THE PROBLEM. `n_fine` swings from a median ~40k to a p99 ~283k, so consecutive training batches ask
 # the allocator for wildly different large blocks. One big batch carves segments that later small
 # batches cannot reuse, and `empty_cache()` can only return a segment that is ENTIRELY free -- a
-# single live block pins the whole thing. Measured over 21 batches with PRISM_MEM_LOG_EVERY=1:
+# single live block pins the whole thing. Measured over 21 batches, a memory line after each:
 #
 #     batch   peak allocated   peak reserved   free VRAM
 #     b8           8.50 GiB        8.66 GiB     8.14 GiB   <- the big batch carves the segments
@@ -166,8 +166,7 @@ def memory_budget_elements(device: torch.device, dtype: torch.dtype,
 # multi-day run would silently restart from zero -- the exact failure that orphaned 884 batches on
 # 2026-08-27.
 # Override for one run without editing this file: PRISM_VRAM_CEILING_GIB=6.5 (the planner reads it
-# live from the environment via memory.vram_ceiling_gib, on every batch plan -- unlike
-# PRISM_MEM_LOG_EVERY, which is read once, when core.SBI.memory is imported).
+# live from the environment via memory.vram_ceiling_gib, on every batch plan).
 SIM_VRAM_CEILING_GIB = 0.0
 
 

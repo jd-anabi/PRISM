@@ -1182,12 +1182,12 @@ The planner, the ladders and the recovery order are in
 - **The learned cap is credited once a unit of work, not once a call.** After an out-of-memory error
   the learned cap climbs back a step only after so many clean units of work. Credited once a call,
   the many calls of a unit let it back up within a few units, and the throttle never held: a chi
-  batch of today's training makes 1 + K calls, and a busy card failed again every few batches; the
+  batch of today's training made 1 + K calls, and a busy card failed again every few batches; the
   trainer's simulation call makes dozens of parts a pass, and on a card whose free memory reads high
-  a part would fail, and be run again, every few passes for the whole training. Guard: today's
-  training credits once a batch (`pipeline.gen_training_data`, `_budget_note_ok(batch_level=True)`;
-  [Memory planning](architecture.md#memory-planning-and-out-of-memory-recovery)), and the trainer's
-  simulation call once a pass, however many its parts (`core.SBI.training_rows.RowSimulator.simulate`).
+  a part would fail, and be run again, every few passes for the whole training. Guard: the set
+  simulation call credits once a batch (`core.SBI.set_simulation`), and the trainer's simulation
+  call once a pass, however many their parts (`core.SBI.training_rows.RowSimulator.simulate`;
+  [Memory planning](architecture.md#memory-planning-and-out-of-memory-recovery)).
   Pinned, for the trainer's call, by
   `tests/test_training_rows.py::test_a_pass_is_one_unit_of_work_for_the_learned_cap_however_many_its_parts`.
 - **Never wait on memory you hold yourself.** A run once waited indefinitely for memory its own

@@ -94,9 +94,8 @@ class FrameClock:
         return self.n_transient + self.stride * self.n_points
 
     def segments(self) -> list:
-        """The run cut into segments, as the memory planner counts them (``memory.largest_segment``): the transient
-        as one segment at ``transient_step``, then the recorded part at ``step``, split into at most ``chunk_len`` steps
-        each."""
+        """The run cut into segments: the transient as one segment at ``transient_step``, then the recorded part at
+        ``step``, split into at most ``chunk_len`` steps each."""
         last = self.n_fine - 1
         out = []
         if self.n_transient > 0:

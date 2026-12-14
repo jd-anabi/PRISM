@@ -56,11 +56,9 @@ is who sets which, for a check.
   `core.artifacts.use_store`, to keep a check's records out of the real `Artifacts/`. Inside a running
   process, the default store keeps the root it was first built with, so set the variable before
   anything builds it, or use `core.artifacts.use_store`.
-- `PRISM_VRAM_CEILING_GIB` and `PRISM_MEM_LOG_EVERY` are set by nothing here: export them yourself.
-  (The window's memory limit, kept in Settings, is put back after every test, so a test cannot
-  leave one for the next.)
-  [Environment variables](command-line.md#environment-variables) says when each is read, which is
-  why setting the second inside a running window changes nothing.
+- `PRISM_VRAM_CEILING_GIB` is set by nothing here: export it yourself. (The window's memory limit,
+  kept in Settings, is put back after every test, so a test cannot leave one for the next.)
+  [Environment variables](command-line.md#environment-variables) says when it is read.
 - `PYTORCH_CUDA_ALLOC_CONF` is given an allocator policy by `core/config.py` when it is imported,
   unless one is already exported ([Memory and devices](rules-and-traps.md#memory-and-devices)).
 
@@ -124,14 +122,14 @@ and the session guards).
     set posterior's, the card test's of the whole route, and the prior's screened on the model's own
     kernel: 8 in
     `tests/test_statistic_sets.py`, 5 in
-    `tests/test_driven_numbers.py`, 10 in `tests/test_statistics_graphs.py`, 29 in
+    `tests/test_driven_numbers.py`, 10 in `tests/test_statistics_graphs.py`, 28 in
     `tests/test_training_rows.py`, 23 in `tests/test_set_simulation.py`,
     10 in `tests/test_set_encoder.py`, 12 in `tests/test_set_training.py`, 2 in
     `tests/test_set_inference.py`, 2 in `tests/test_set_calibration.py`, 1 in
     `tests/test_set_predictive.py`, 2 in `tests/test_set_checks.py`, 2 in
     `tests/test_set_pass_rule.py`, 4 in `tests/test_set_rounds.py`, 3 in `tests/test_set_average.py`,
     1 in `tests/test_set_card.py` and 2 in `tests/test_set_prior.py`
-    ([The representation's card tests](#the-representations-card-tests)); 190 in all, in twenty
+    ([The representation's card tests](#the-representations-card-tests)); 189 in all, in twenty
     suites;
   - `display`: needs a real screen, and is skipped offscreen. In PowerShell,
     `$env:QT_QPA_PLATFORM = "windows"; python -m pytest -m display; Remove-Item Env:QT_QPA_PLATFORM`
@@ -210,17 +208,15 @@ and the session guards).
   with no condition; an experiment's own design; a slot's components as a drive's; the tones; the
   tags and their indifference to the order of components; the grid of lengths; and every refusal.
   It writes no file and runs nothing on the card.
-  `tests/test_memory_planner.py` (37 tests): the memory planner (`core.SBI.memory`), by which every
+  `tests/test_memory_planner.py` (21 tests): the memory planner (`core.SBI.memory`), by which every
   simulation call plans its memory: it imports nothing of today's training; an out-of-memory error
   recognised in each of its forms, a cause cycle among them; the learned cap learning from a failure
-  and recovering after clean batches, credited once a training batch; the peak's formula, a long
-  settling counted as one segment, and the largest segment of a record clock; the memory limit
-  bounding the plan, the environment's variable over the constant, and a value that is no finite
-  number, or no number, passed over with a warning; the short form of an error; the release of the
-  card's memory, its plans before its cache and nothing on the processor, which never raises; and
-  the memory line's cadence, read once, when the planner is imported. It writes no file and runs
-  nothing on the card.
-  `tests/test_recordings.py` (44 tests, 17 of them on the card): an observation's recordings
+  and recovering after clean units of work; the memory limit bounding the plan, the environment's
+  variable over the constant, and a value that is no finite number, or no number, passed over with a
+  warning; the short form of an error; and the release of the card's memory, its plans before its
+  cache and nothing on the processor, which never raises. It writes no file and runs nothing on the
+  card.
+  `tests/test_recordings.py` (43 tests, 17 of them on the card): an observation's recordings
   simulated from an experiment (`core.SBI.recordings`). On every engine, the refusals before
   anything is simulated, and the same shapes from each; on the fused simulator's kernels, the law
   between the card's kernel and the processor's copy, the card's side with no fallback, the default engine by device, the step each model takes, each
@@ -230,8 +226,7 @@ and the session guards).
   every launch's layout test-launched before any launch, and what a kernel that cannot be built, a
   card whose free memory cannot be read, an out-of-memory error in reading it or in the card's test
   launch, or a launch that fails, does, the error it is raised as the fused simulator's own; and the
-  memory planner's count of a long settling for every box on disk, the check
-  of the files that reach an experiment's drives (the recordings path, the trainer's and the set
+  check of the files that reach an experiment's drives (the recordings path, the trainer's and the set
   simulation calls, the design draws, the set trainer, its records, the inference from sets of
   recordings, the fused simulator and the command line's `sets` family, and no other), and the
   check that no module of the path that trains on simulated recordings, the memory planner among
@@ -301,7 +296,7 @@ and the session guards).
   without a second capture; the graphs captured again when cuFFT's plan cache has let their plans
   go, whatever transforms ran in between, and the numbers computed directly while it is full;
   `drop`; and the processor's call and the refusals.
-  `tests/test_training_rows.py` (36 tests, 29 of them on the card): the trainer's
+  `tests/test_training_rows.py` (35 tests, 28 of them on the card): the trainer's
   simulation call for the typed 3D model on its spontaneous master box: a pass the same however
   memory cuts it, with measurement noise and without; each row on its own clock and at its place,
   the strides, and the step divisor; the keys, a fixed set's apart from a training's, and the seeds
@@ -309,7 +304,7 @@ and the session guards).
   the kernel's own output,
   the caller's order and the reduction of recordings a caller holds; a pass that reads no set; what
   is not finite; what is refused or raised before anything is spent, a time scale too short for its
-  stride among it; and the memory, a pass's one credit inside a training batch among it.
+  stride among it; and the memory, a pass's one credit among it.
   `tests/test_hybrid.py` (15 tests): the network, its scaling and the in-distribution check, on
   synthetic rows, and what the network reads of a recording imported without the trainer's
   simulation call; it runs nothing on the card. `tests/test_set_simulation.py` (29
@@ -1189,7 +1184,7 @@ round step's round, with each kept training's Resume and each average's Continue
 [The set encoder](science.md#the-set-encoder), [The set trainer](architecture.md#the-set-trainer)),
 and nothing the card smoke gate runs reaches them; the command line's card test of them,
 [sets smoke](command-line.md#sets-smoke) (`core/tool/sets.py`), runs them end to end. Their card
-tests are the 116 gpu-marked tests of their sixteen suites, the card test's own among them, which run
+tests are the 115 gpu-marked tests of their sixteen suites, the card test's own among them, which run
 inside every fast gate when a card is present. After touching one of the nineteen, or
 `core/tool/sets.py`, `core/Solvers/nvrtc.py`, `core/Solvers/fused.py` or `core/SBI/recordings.py`,
 which they run on the card, run them alone, from the repository root:
@@ -1225,14 +1220,14 @@ which they run on the card, run them alone, from the repository root:
   then full (the numbers computed directly, one warning record), then given room again; the cache
   cleared, then a direct computation's own transforms run (one driven recording of 30,030 frames)
   before the next call, which captures its graphs again all the same; and `drop`.
-- `tests/test_training_rows.py`, 29: the trainer's simulation call for the typed 3D model on its
+- `tests/test_training_rows.py`, 28: the trainer's simulation call for the typed 3D model on its
   spontaneous master box, on recordings of 1 s (1,000 frames) and at most nineteen rows a pass: a
   pass the same however memory cuts it, the strides and the clocks, the step divisor, the keys, the
   reduction against the kernel's own output and in the caller's order, what is not finite, a card
   that cannot run its kernel or is short of memory, the card prepared by the recordings call's own
   function, the refusals of a divisor, a time scale and a shape, the guard, a time scale too short for
   its stride refused as the guard refuses, a part's peak within its count, the halving, one credit a
-  pass, inside a training batch too, and one row that does not fit.
+  pass, and one row that does not fit.
 - `tests/test_set_simulation.py`, 23: the set simulation call for the typed 3D model on its master
   box, six rows of the development family's designs at 240 and 480 frames: a batch the same however
   memory cuts it, reading the generic set and today's features (two tests); a part as long as the

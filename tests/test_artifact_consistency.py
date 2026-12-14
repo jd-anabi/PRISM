@@ -248,38 +248,6 @@ def test_a_torn_prior_write_leaves_the_previous_prior_intact(tmp_path):
         torch.save = real_save
 
 
-def test_atomic_savez_round_trips_and_cannot_be_torn(tmp_path):
-    """The .loss.npz is a zip, so a truncated one raises BadZipFile rather than reading short -- and it
-    is the file scripts/retrain_convergence.py at 7433ced^ read back for its convergence verdict.
-
-    The round-trip half is load-bearing on its own: np.savez appends '.npz' when handed a NAME but not
-    when handed a HANDLE, which is the difference between landing on <name>.loss.npz and on
-    <name>.loss.npz.tmp.npz."""
-    import numpy as np
-    path = tmp_path / "_ptest_atomic.npz"
-    real_savez = np.savez
-    try:
-        file_manager.atomic_savez(path, dict(validation_loss=np.arange(3.0), epochs_trained=7))
-        assert path.exists(), f"nothing landed at {path} -- np.savez rewrote the name"
-        with np.load(str(path)) as z:
-            assert list(z["validation_loss"]) == [0.0, 1.0, 2.0] and int(z["epochs_trained"]) == 7
-
-        np.savez = _failing(real_savez)
-        try:
-            file_manager.atomic_savez(path, dict(validation_loss=np.arange(99.0), epochs_trained=99))
-            raise AssertionError("the injected failure did not propagate")
-        except _WriteFailed:
-            pass
-        finally:
-            np.savez = real_savez
-
-        with np.load(str(path)) as z:
-            assert int(z["epochs_trained"]) == 7, "a torn write clobbered the previous curve"
-        assert not (tmp_path / "_ptest_atomic.npz.tmp").exists(), "a failed write left its temp behind"
-    finally:
-        np.savez = real_savez
-
-
 def test_atomic_write_text_keeps_its_line_ends_and_cannot_be_torn(tmp_path, monkeypatch):
     """A record's copy to read (an inference's results.json) is written as UTF-8 with its line ends as given, and a
     write that fails once its bytes have landed leaves the file it was replacing whole and no copy beside it."""
@@ -299,7 +267,6 @@ def test_the_atomic_writer_refuses_fewer_than_one_try_before_it_touches_a_file(t
     no try at all it would write the copy and never rename it: nothing replaced, a stray copy left beside the file, and
     no word said. So fewer than one try is refused at the call, before the writer runs and before any folder or file is
     made; one try is enough."""
-    import numpy as np
     kept = tmp_path / "kept.pt"
     kept.write_bytes(b"the file as it was")
     elsewhere = tmp_path / "a folder not made yet" / "state.pt"
@@ -309,8 +276,6 @@ def test_the_atomic_writer_refuses_fewer_than_one_try_before_it_touches_a_file(t
             file_manager._atomic_write(elsewhere, ran.append, retries=retries)
         with pytest.raises(ValueError, match="retries"):
             file_manager.atomic_torch_save({"passes": 1}, kept, retries=retries)
-        with pytest.raises(ValueError, match="retries"):
-            file_manager.atomic_savez(kept, {"passes": np.zeros(1)}, retries=retries)
     assert ran == [], "the writer ran"
     assert sorted(p.name for p in tmp_path.iterdir()) == ["kept.pt"], "a folder or a stray copy was made"
     assert kept.read_bytes() == b"the file as it was"

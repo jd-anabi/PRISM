@@ -110,19 +110,6 @@ def atomic_torch_save(obj, path, *, previous: Path | None = None, retries: int =
                          previous=previous)
 
 
-def atomic_savez(path, arrays: dict, *, retries: int = 3, backoff_s: float = 0.1) -> Path:
-    """``np.savez`` that a crash cannot leave half-written. Mechanism: :func:`_atomic_write`.
-
-    Arrays arrive as a DICT rather than ``**kwargs`` so that an array named ``path``/``retries`` can
-    never collide with this function's own parameters -- np.savez's own ``**kwds`` signature has that
-    hazard and there is no reason to inherit it.
-
-    numpy appends ``.npz`` only when it is given a NAME; handed an open handle it writes exactly what
-    it is given, so the temp file's ``.tmp`` suffix cannot end up baked into the destination.
-    """
-    return _atomic_write(path, lambda fh: np.savez(fh, **arrays), retries=retries, backoff_s=backoff_s)
-
-
 def atomic_write_text(path, text: str, *, retries: int = 3, backoff_s: float = 0.1) -> Path:
     """``text`` written to ``path`` as UTF-8, its line ends as given, so that a crash cannot leave it half-written.
     Mechanism: :func:`_atomic_write`. For a record's copy to read, ``results.json`` among them: the store hashes every

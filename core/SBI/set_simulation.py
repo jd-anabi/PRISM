@@ -70,7 +70,7 @@ free memory the card reports leaves them out by itself, and the memory limit (``
 reads nothing of the card, has their count taken off it. An
 out-of-memory error in a part is noted in the learned cap and halves it, with a warning record, and the halves run
 again; one recording that does not fit raises ``torch.OutOfMemoryError``. A batch that completes is one unit of work for
-the cap, as a training batch is in today's training.
+the cap, however many its parts.
 
 THE REDUCTION. A part copies each recording's frames and drive out of its outputs into the batch's results, at its
 place, and lets its outputs go. Each length's recordings are reduced a sub-batch of the statistics' at a time
@@ -432,8 +432,8 @@ class SetSimulator:
             self._part(batch, start, stop)
             self._reduce_through(batch, start, stop)
             start = stop
-        # The batch is one unit of work for the learned cap, as a training batch is today's, however many its parts.
-        memory.budget_note_ok(batch_level=True)
+        # The batch is one unit of work for the learned cap, however many its parts.
+        memory.budget_note_ok()
         return SetBatch(groups=tuple(group for _first, group in batch.groups), designs=designs, rows=rows)
 
     def _refuse_past_the_strides(self, designs: Designs, pairs: torch.Tensor, ratios: torch.Tensor,

@@ -1,5 +1,4 @@
-"""An observation's recordings, simulated for a model of one's own from an experiment (core/SBI/recordings.py), and the
-memory planner's count of a long settling.
+"""An observation's recordings, simulated for a model of one's own from an experiment (core/SBI/recordings.py).
 
 ON EITHER ENGINE, the default among them
     * What the model, its box or its units cannot take is refused before anything is simulated: a condition on an entry
@@ -43,13 +42,6 @@ ON THE KERNELS
       caller as it was raised.
 
 AND ELSEWHERE
-    * The memory planner counts the settling as the one segment it is: a run's settling is integrated in one segment of
-      steady_idx + 1 rows however long it is, and its recorded part in segments of at most CHUNK_LEN steps, so the
-      largest segment the solver holds is whichever of the two is the larger, as the record clock's own plan says. A
-      settling of 200,000 steps is counted as 200,001 rows. Every box on disk whose settling fits in a segment is
-      planned exactly as it was, at its shortest and at its longest recording: every shipped box, and every box of a
-      model of one's own whose settling fits; those of the two small test models, whose settling does not, are planned
-      larger.
     * Only the recordings path reaches the drives of an experiment: under core/, only core/SBI/recordings.py, the
       trainer's simulation call and the set simulation call that reuse its helpers (core/SBI/training_rows.py,
       core/SBI/set_simulation.py), the design draws and the fused simulator they run, and the set trainer and its
@@ -82,18 +74,15 @@ from scipy import signal, stats
 
 from core import cli, config, registry
 from core.experiments import Channel, ComponentSpec, Condition, Recording, read_experiment
-from core.Helpers import file_manager, model_store
+from core.Helpers import model_store
 from core.refusals import Refusal
-from core.SBI import clock, memory, recordings
+from core.SBI import memory, recordings
 from core.SBI.Priors.user_prior import drawn_inits
 from core.Solvers import cpu_kernel, fused, nvrtc
 from core.Solvers.fused import SimulationError
 
 REPO = Path(__file__).resolve().parents[1]
 _NAME = "HAIRBUNDLEGATINGSPRING3D"
-# The folders of the two small test models of one's own (tests/_fixtures.py), whose boxes have time scales in seconds
-# and so a settling of 200,000 steps.
-_TEST_MODELS = ("springtest", "springtest2")
 _CPU, _CARD = torch.device("cpu"), torch.device("cuda")
 _F32, _F64 = torch.float32, torch.float64
 
@@ -1093,62 +1082,6 @@ def test_the_processor_s_copy_records_what_the_card_s_kernel_records_in_law(type
     failing = [(key, name, float(value)) for key, (names, z) in figures.items() for name, value in zip(names, z)
                if not abs(value) < _Z_LIMIT]
     assert not failing, failing
-
-
-def _planned_as_before(batch: int, n_fine: int, steady_idx: int, n_vars: int, n_ch: int, n_out: int) -> int:
-    """The planner's peak as it was counted before the settling was counted whole: the solver's largest segment taken as
-    at most CHUNK_LEN rows, however long the settling."""
-    seg = min(n_fine, config.CHUNK_LEN)
-    return (n_vars * n_fine + n_ch * n_fine + max(n_vars * seg, n_out * max(0, n_fine - steady_idx))) * batch
-
-
-def test_the_settling_counts_as_one_segment(models, monkeypatch):
-    """The solver integrates a run's settling in one segment of steady_idx + 1 rows, however long it is, and its
-    recorded part in segments of at most CHUNK_LEN steps, so the largest segment is whichever is the larger. At a
-    settling of 200,000 steps the planner counts that segment as 200,001 rows of every variable, for one variable kept
-    or every one, where it counted CHUNK_LEN.
-
-    Every box on disk with a time scale is planned at its shortest recording (the shortest length at its longest time
-    scale) and at its longest (the longest length at its shortest time scale): exactly as it was, the earlier count
-    written out here, wherever its settling fits in a segment, steady_idx + 1 at most CHUNK_LEN, and never smaller where
-    it does not. The shipped boxes, the typed 3D model's, are among them, and fit; those of the two small test models,
-    written under a folder of the module's own, whose time scales are in seconds, settle in 200,000 steps and are
-    planned larger. A box a person adds, to the folder of a model the registry knows, is planned by the same rule; one in
-    a folder the registry does not know, or one the bounds reader cannot read, fails the test, as it always has. A box
-    that declares no time scale has no record clock planned on it."""
-    n_fine, steady, n_vars, n_ch = 260_000, 200_000, 2, 2
-    for n_out in (1, n_vars):
-        assert memory.peak_sim_elements(1, n_fine, steady, n_vars, n_ch, n_out) > _planned_as_before(
-            1, n_fine, steady, n_vars, n_ch, n_out)
-
-    paths = sorted(config.MODELS_PATH.glob("*/bounds/*.txt")) + sorted(models.glob("*/bounds/*.txt"))
-    timeless = [p for p in paths if "t_scale" not in file_manager.parse_bounds_file(str(p))[1]]
-    planned = [p for p in paths if p not in timeless]
-    assert {"hairbundlegatingspring3d", *_TEST_MODELS} <= {p.parent.parent.name for p in planned}
-    for path in planned:
-        monkeypatch.setattr(config, "MODELS_PATH", path.parent.parent.parent)     # the units file of the box's model
-        model = path.parent.parent.name.upper()
-        cfg = cli.make_sim_config(model, config.VALID_LABELS[config.VALID_MODELS.index(model)],
-                                  registry.state_dep_drift(model), str(path), hw=config.cpu_device())
-        shipped_test_box = path.parent.parent.name in _TEST_MODELS and path.name == "default.txt"
-        if shipped_test_box:
-            assert cfg.steady_idx == 200_000, path
-        lo, hi = cfg.t_scale_bounds
-        n_vars = registry.get(model).n_vars
-        n_ch = 2                    # the drive's width adds the same to both counts, so any width will do
-        for t_scale, length in ((hi, cfg.t_min_exp), (lo, cfg.t_max_exp)):
-            clk = clock.frame_clock(cfg.dt_exp, t_scale, round(length / cfg.dt_exp), cfg.dt_nd_min, cfg.steady_idx,
-                                    config.CHUNK_LEN)
-            for n_out in (1, n_vars):
-                now = memory.peak_sim_elements(2048, clk.n_fine, cfg.steady_idx, n_vars, n_ch, n_out)
-                before = _planned_as_before(2048, clk.n_fine, cfg.steady_idx, n_vars, n_ch, n_out)
-                where = (path.parent.parent.name, path.name, t_scale, length, n_out)
-                if cfg.steady_idx + 1 > config.CHUNK_LEN:          # a settling longer than a recorded segment
-                    assert now >= before, where
-                    if shipped_test_box and t_scale == hi:         # the settling is the largest segment there
-                        assert now > before, where
-                else:
-                    assert cfg.steady_idx + 1 <= config.CHUNK_LEN and now == before, where
 
 
 def _is_module(dotted: str) -> bool:

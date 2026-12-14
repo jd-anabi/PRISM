@@ -31,8 +31,7 @@ WHAT THESE LOCK DOWN, on the card, for the typed 3D model at the master_spont ce
       recordings call refuses it, or is a caller's mistake; and so is a pass's step divisor, time scale or rows that it
       cannot take, each saying what was wrong. A part holds no more on the card than its count; a part whose allocation
       fails is halved and changes no number, with measurement noise and without; a pass, however many its parts, is one
-      unit of work for the learned cap, inside today's training batch too; one row that does not fit raises an
-      out-of-memory error.
+      unit of work for the learned cap; one row that does not fit raises an out-of-memory error.
 
 Nothing here writes a file: the models are registered from their files and taken out again. Every test but those that
 need no card runs on it.
@@ -807,19 +806,6 @@ def test_a_pass_is_one_unit_of_work_for_the_learned_cap_however_many_its_parts(b
     launches = _launches(monkeypatch)
     _pass(both, nd, rescale, 3)
     assert len(launches) == 6, len(launches)
-    assert (memory._budget_clean_runs, memory._BUDGET_CAP_ELEMENTS) == (1, 2 ** 40)
-
-
-@pytest.mark.gpu
-def test_a_pass_inside_a_training_batch_still_notes_its_peak(both, cfg, monkeypatch):
-    """Today's training tags each of its training batches, and inside one the learned cap counts the batch alone as a
-    unit of work, not the steps inside it. A pass is a unit of work of its own, as a training batch is: run while such a
-    tag is set, it still adds one clean unit to the cap's count, and leaves the cap where it was."""
-    nd, rescale = _rows(cfg, (30.0, 25.0, 22.0, 35.0))
-    monkeypatch.setattr(memory, "_BATCH_TAG", "training batch 3/10, for the test")
-    monkeypatch.setattr(memory, "_BUDGET_CAP_ELEMENTS", 2 ** 40)
-    monkeypatch.setattr(memory, "_budget_clean_runs", 0)
-    _pass(both, nd, rescale, 3)
     assert (memory._budget_clean_runs, memory._BUDGET_CAP_ELEMENTS) == (1, 2 ** 40)
 
 

@@ -92,11 +92,13 @@ def _default_store_is_restored(_session_default_store):
 
 
 def test_the_help_epilog_names_the_core_environment_settings():
-    """The two roots and the two core-level settings are named where an operator looks -- and nowhere
-    else, because the tool itself reads none of them."""
+    """The two roots and the core-level setting are named where an operator looks -- and nowhere
+    else, because the tool itself reads none of them; the cadence of the memory lines, which nothing
+    reads any more, is not."""
     epilog = build_parser().epilog
-    for name in ("PRISM_RESOURCES", "PRISM_ARTIFACTS", "PRISM_VRAM_CEILING_GIB", "PRISM_MEM_LOG_EVERY"):
+    for name in ("PRISM_RESOURCES", "PRISM_ARTIFACTS", "PRISM_VRAM_CEILING_GIB"):
         assert name in epilog, name
+    assert "PRISM_MEM_LOG_EVERY" not in epilog
 
 
 HOUSE_METAVARS = frozenset({"N", "X", "S", "K", "REF", "PATH", "NAME", "TEXT", "NAME[=PART,...]",

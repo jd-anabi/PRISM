@@ -49,9 +49,8 @@ A part is as many whole sub-batches, counted from its stride's first row, as the
 one, as many rows as it holds. An allocation that fails in a part (an out-of-memory error anywhere in it: the
 kernel's outputs, the copy, the reduction) is noted in the learned cap and halves the part, in whole sub-batches down to
 one and only then in rows, with a warning record, and the halves run again. A pass that completes is one unit of work
-for the cap, however many its parts, as a training batch is in today's training (``memory.budget_note_ok``, noted as
-a training batch notes it, so that a pass counts inside one of today's training batches too, where the steps of a batch
-do not), so that after an out-of-memory error the cap climbs back a step only after so many passes: counted a part at a
+for the cap, however many its parts (``memory.budget_note_ok``), so that after an out-of-memory error the cap climbs
+back a step only after so many passes: counted a part at a
 time, the dozens of parts of each pass would let it up within a few passes, and on a card whose free memory reads high a
 part would fail, and be run again, every few passes for the whole training. One row that does not fit, by the count or
 by an allocation
@@ -287,9 +286,8 @@ class RowSimulator:
                 end = start + self._part_rows(first, start, stop)
                 self._part(out, order, in_order, first, start, end, clk, key, noise_key)
                 start = end
-        # The pass is one unit of work for the learned cap, as a training batch is today's, however many its parts:
-        # noted as a training batch notes it, so that it counts inside one of today's training batches too.
-        memory.budget_note_ok(batch_level=True)
+        # The pass is one unit of work for the learned cap, however many its parts.
+        memory.budget_note_ok()
         return out
 
     # ── the memory ────────────────────────────────────────────────────────────────────────────────────────────────────

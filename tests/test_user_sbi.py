@@ -399,7 +399,6 @@ def test_every_sbi_message_is_a_record_at_its_level_and_nothing_prints():
     table = {
         memory_mod: (
             ("failed during recovery and was ignored", "WARNING"),
-            ("is not a whole number of at least 1", "WARNING"),       # the memory lines' cadence, at import
             ("is not a number; ignoring it", "WARNING"),
             ("config.SIM_VRAM_CEILING_GIB is not a number; treating the ceiling as off", "WARNING"),
         ),
@@ -411,7 +410,7 @@ def test_every_sbi_message_is_a_record_at_its_level_and_nothing_prints():
             ("[prior] fill:", "INFO"),
         ),
     }
-    assert sum(len(rows) for rows in table.values()) == 9
+    assert sum(len(rows) for rows in table.values()) == 8
 
     def _template(node) -> str:
         if isinstance(node, ast.Constant) and isinstance(node.value, str):

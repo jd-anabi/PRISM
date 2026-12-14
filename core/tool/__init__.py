@@ -33,11 +33,8 @@ environment -- the only variables PRISM reads; none stands in for a flag:
                           one its --store-root names
   PRISM_VRAM_CEILING_GIB  GiB one simulation batch may plan to occupy
                           (0 = automatic); read afresh for every batch plan
-  PRISM_MEM_LOG_EVERY     batches between memory log lines; read once, when the
-                          memory planner is first imported
-The last two are read by the memory planner, never by this tool, and are
-deliberately not flags: they change the memory plan for a batch, not the rows
-it produces.
+The last is read by the memory planner, never by this tool, and is deliberately
+not a flag: it changes the memory plan for a batch, not the rows it produces.
 """
 
 #: What Ctrl-C leaves behind in a command that says nothing of its own: the record it was writing, which is written

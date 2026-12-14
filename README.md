@@ -189,12 +189,11 @@ Three groups of flags mean the same wherever they appear:
 - [Naming](docs/guide/command-line.md#naming-flags): `--name`, `--note`. Every command that writes a record but `sets smoke`; a taken name is refused before anything is spent.
 - [Acceptance](docs/guide/command-line.md#acceptance-flags): `--accept-truncated` (on the `sets` modes that load a set posterior) and `--accept-other-observation` (on `sets infer` and `sets ppc`). The only ways past the two refusals on a narrowed posterior; each use is recorded in what the run writes.
 
-Four environment variables, the ones `python -m core --help` names; the last two are never flags: they change how a batch is planned in memory, or how often memory is reported, and never the rows it produces ([details](docs/guide/command-line.md#environment-variables)):
+Three environment variables, the ones `python -m core --help` names; the last is never a flag: it changes how a batch is planned in memory, and never the rows it produces ([details](docs/guide/command-line.md#environment-variables)):
 
 - `PRISM_RESOURCES`: the inputs root (default `<repo>/Resources`).
 - `PRISM_ARTIFACTS`: the records root (default `<repo>/Artifacts`). Every subcommand writes there except `sets smoke`.
 - `PRISM_VRAM_CEILING_GIB`: the GiB one simulation batch may plan to occupy; 0 or unset is automatic; read afresh for every batch plan.
-- `PRISM_MEM_LOG_EVERY`: the batches between memory log lines; read once, when the memory planner is first imported.
 
 Exit codes ([details](docs/guide/command-line.md#exit-codes)): `0` success, and a result the command judged, such as a calibration whose verdict is FAIL; `1` a refusal, printed as `prism <subcommand>: refused: <message>`, usually ending with the flag that answers it (an error raised as a plain `ValueError`, or a missing file that no check names, adds its class before the message and `[raised at <file>:<line>]` after it), or a bug; `2` a usage error; `130` Ctrl-C.
 
