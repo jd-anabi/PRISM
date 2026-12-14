@@ -2983,14 +2983,15 @@ def test_a_posterior_comes_into_use_only_when_its_run_returns(tmp_path, monkeypa
     into use while the run is still live, made with the very configuration and prior the press handed the run, for the
     experiment step 1 holds: what depended on the posterior held goes with it, the states are said once, on the window's
     thread, and the observation held stays. The posterior is remembered as the set posterior last in use as it comes
-    into use, never as today's posterior last in use, so that a window opened next from the same settings file puts it
-    back as the choice of the Training step's list of saved posteriors, though it was never checked. At the run's end
-    the name and the note are emptied, "In use" names the new posterior from its record, and the way to Checks
-    stands."""
+    into use, never under the key an older build kept today's posterior under, so that a window opened next from the
+    same settings file puts it back as the choice of the Training step's list of saved posteriors, though it was never
+    checked; a posterior remembered under that older key alone is not put back. At the run's end the name and the note
+    are emptied, "In use" names the new posterior from its record, and the way to Checks stands. A posterior that is no
+    set posterior, should one come into use, is remembered under no key."""
     import threading
     from core.artifacts import default_store
     from core.gui import settings as st
-    from core.gui.remembered import POSTERIOR_KEY, SETS_POSTERIOR_KEY
+    from core.gui.remembered import SETS_POSTERIOR_KEY
     from core.gui.run import retry
     from core.gui.run.controller import controller
     from tests._fixtures import set_posterior_record
@@ -3026,15 +3027,28 @@ def test_a_posterior_comes_into_use_only_when_its_run_returns(tmp_path, monkeypa
         assert set(threads) == {threading.main_thread()}
         qs = st.settings()
         qs.sync()
-        assert (qs.value(POSTERIOR_KEY), qs.value(SETS_POSTERIOR_KEY)) == (None, ident)
+        assert (qs.value("inference_posterior/posterior"), qs.value(SETS_POSTERIOR_KEY)) == (None, ident)
         from core.gui.panels.inference.posterior_tab import PosteriorPanel
         from tests._fixtures import build_part
         assert build_part(PosteriorPanel, screen=screen).post_picker.key() == ident, "not put back at the next launch"
+        qs.setValue("inference_posterior/posterior", ident)        # the key an older build kept today's posterior under
+        qs.remove(SETS_POSTERIOR_KEY)
+        qs.sync()
+        older = build_part(PosteriorPanel, screen=screen)
+        assert (older.post_picker.key(), older.form.rows["posterior"].kept) == ("", False), (
+            "a posterior remembered under an older build's key was put back")
+        qs.setValue(SETS_POSTERIOR_KEY, ident)
+        qs.remove("inference_posterior/posterior")
+        qs.sync()
         assert page.in_use.line_text() == "In use: retrain_2"
         assert page.in_use.sentence.plain_text() == (
             "One training, for the experiment development, trained with retrain_prior. Saved as a record.")
         assert (page.names.name.text(), page.names.note.text()) == ("", "")
         assert not page.next_button.isHidden() and page.next_button.text() == "Go to Checks"
+        screen.take_posterior(SimpleNamespace(kind="posterior", id="20261124T101500", name="zz_trained", manifest=None))
+        qs.sync()
+        assert (qs.value("inference_posterior/posterior"), qs.value(SETS_POSTERIOR_KEY)) == (None, ident), (
+            "a posterior that is no set posterior was remembered")
 
 
 def test_before_you_start_reads_each_input_where_the_page_reads_it(tmp_path, monkeypatch):

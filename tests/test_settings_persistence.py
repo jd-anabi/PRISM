@@ -479,9 +479,10 @@ def test_the_written_keys_are_exactly_the_remembered_table(tmp_path, monkeypatch
         held = st.settings()
         assert (held.value("inference_sets/trainings"), held.value("inference_sets/wall_s")) == (
             "4", "21600.0"), "the training's numbers were not written as their text"
-        trained.release(SimpleNamespace(kind="posterior", id="20261008T125000", name="retrain", manifest=None))
+        trained.release(SimpleNamespace(kind="posterior", id="20261008T125000", name="retrain", region=None,
+                                        manifest=SimpleNamespace(body={"mode": "sets"}, parents={}, created=None)))
         turn_until(app, lambda: not controller().is_live(), 10.0)
-        assert at_the_moment() == ["inference_posterior/posterior", *typed]
+        assert at_the_moment() == ["inference_sets/posterior", *typed]
         # an inference on a simulated cell, with a posterior on sets of recordings in use
         from core import cli
         from core.SBI import set_inference

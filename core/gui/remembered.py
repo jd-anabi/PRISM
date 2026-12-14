@@ -30,13 +30,17 @@ EXPERIMENT_KEY = "inference_sets/experiment"
 #: What Home's "Continue with these" loads of a training on sets of recordings, each written by the press that brings
 #: it into use: the bounds file, the saved prior, the saved posterior and the observation. The bounds file and the prior
 #: are put back as the Prior step's choices at the next launch too, the file in the folder of bounds files of the model
-#: step 1 applied last. An older build's keys of the Prior step, under ``inference_prior/``, are read by nothing.
+#: step 1 applied last. An older build's keys of the Prior step, under ``inference_prior/``, are read by nothing. The
+#: posterior is written as it comes into use, by the run that returns it and by the presses that check it and infer
+#: with it, and is put back as the choice of the Training step's list of saved posteriors at the next launch too.
 SETS_BOUNDS_KEY = "inference_sets/bounds"
 SETS_PRIOR_KEY = "inference_sets/prior"
 SETS_POSTERIOR_KEY = "inference_sets/posterior"
 SETS_OBSERVATION_KEY = "inference_sets/observation"
 #: The size of the averaged training started last, written once its run has been started and put back in the Training
-#: step's boxes at the next launch: the trainings averaged, and the time for each in seconds.
+#: step's boxes at the next launch: the trainings averaged, and the time for each in seconds. The keys an older build
+#: kept of a training of today's design, under ``inference_posterior/``, its posterior among them, are read by nothing,
+#: and none is written.
 TRAININGS_KEY = "inference_sets/trainings"
 WALL_S_KEY = "inference_sets/wall_s"
 #: What the narrowing round started last started with, written once its run has been started and put back on the
@@ -45,13 +49,6 @@ WALL_S_KEY = "inference_sets/wall_s"
 #: nothing, and none is written.
 ROUND_OBSERVATION_KEY = "inference_sets/round/observation"
 ROUND_WALL_S_KEY = "inference_sets/round/wall_s"
-#: The posterior of today's design that came into use last, written as it comes into use. A posterior trained on sets of
-#: recordings is remembered under ``SETS_POSTERIOR_KEY`` as it comes into use, by the press that checks it and by the
-#: press that infers with it, and that key is put back as the choice of the Training page's list of saved posteriors at
-#: the next launch. The keys an older build kept of the
-#: batches and the simulations per batch of a training of today's design, under ``inference_posterior/``, are read by
-#: nothing.
-POSTERIOR_KEY = "inference_posterior/posterior"
 #: What an inference on sets of recordings started with, written once its run has been started and put back as choices
 #: at the next launch: the mode; the table of recordings, its drives by their kinds and frequencies and its files with
 #: their drives, as one text (JSON); the cell file of a simulated cell with the model it is a cell of, chosen again only

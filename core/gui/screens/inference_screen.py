@@ -367,18 +367,17 @@ class InferenceScreen(QWidget):
     def take_posterior(self, loaded) -> None:
         """A posterior has come back from its run, a training's, a load's or a narrowing round's, made with the
         configuration and the prior held: what depended on the posterior held is let go, the new one comes into use, it
-        is remembered as the posterior last in use, a set posterior under the key of the new design and one of today's
-        under today's, so that a posterior trained and never checked is put back at the next launch, and the gates and
-        the states are worked out once. Called while the run is still live, so it writes the session and nothing else
-        reads: the Training step reads, and moves its list to the posterior, when the run has ended. The posterior held
-        before stays in use through the run."""
+        is remembered as the posterior last in use when it is one of sets of recordings (one of today's design is
+        remembered under no key), so that a posterior trained and never checked is put back at the next launch, and the
+        gates and the states are worked out once. Called while the run is still live, so it writes the session and
+        nothing else reads: the Training step reads, and moves its list to the posterior, when the run has ended. The
+        posterior held before stays in use through the run."""
         session = self.session
         session.reset_downstream("posterior")
         session.posterior = loaded
         ident = getattr(loaded, "id", None)
         sets = set_readings.is_sets(getattr(loaded, "manifest", None))
-        key = remembered.SETS_POSTERIOR_KEY if sets else remembered.POSTERIOR_KEY
-        picks = [(key, ident)] if isinstance(ident, str) and ident else []
+        picks = [(remembered.SETS_POSTERIOR_KEY, ident)] if sets and isinstance(ident, str) and ident else []
         remembered.put_many(picks + self.last_used(getattr(getattr(session, "draft", None), "model", None)))
         self.refresh_gates()
 
@@ -445,9 +444,9 @@ class InferenceScreen(QWidget):
         """"Resume" for the kept training ``ident``, from Home, the Training step's list or a past view. A kept training
         on sets of recordings is resumed in what steps 1 and 2 hold (``resume_set``), a kept narrowing round on sets of
         recordings on the Narrowing round step (``resume_round``). Nothing offers to resume a kept training of today's
-        design (the Training step lists it with Delete alone), and nothing starts for one. The step's form is in sight
-        once it is shown, not the page of a run that is over. The press is the next press: what an earlier press left
-        under a heading goes first."""
+        design (no step lists it: Records lists it and deletes it), and nothing starts for one. The step's form is in
+        sight once it is shown, not the page of a run that is over. The press is the next press: what an earlier press
+        left under a heading goes first."""
         from core.artifacts import default_store
         if controller().is_live():
             return None

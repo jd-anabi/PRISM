@@ -4295,7 +4295,7 @@ def test_a_part_never_opened_keeps_what_it_remembered_when_the_window_closes(tmp
     comes into use and nothing at the close, so what they wrote stays too. Here Records alone is opened."""
     from core.gui import settings as st
     from core.gui.panels.inference import tsnpe_tab
-    from core.gui.remembered import POSTERIOR_KEY, TRAININGS_KEY
+    from core.gui.remembered import SETS_POSTERIOR_KEY, TRAININGS_KEY
     qt_app()
     every = build_window()                    # what each part writes as the window closes, off one that opened all
     for place in keys.PARTS:
@@ -4307,7 +4307,7 @@ def test_a_part_never_opened_keeps_what_it_remembered_when_the_window_closes(tmp
     groups = {key.split("/")[0] for key in remembered}
     assert groups == set(), groups
     remembered.update({key: "kept from the last launch" for key in (
-        POSTERIOR_KEY, TRAININGS_KEY, tsnpe_tab.ROUND_OBSERVATION_KEY, tsnpe_tab.ROUND_WALL_S_KEY)})
+        SETS_POSTERIOR_KEY, TRAININGS_KEY, tsnpe_tab.ROUND_OBSERVATION_KEY, tsnpe_tab.ROUND_WALL_S_KEY)})
     st.use_ini_file(str(tmp_path / "kept.ini"))
     kept = st.settings()
     for key, value in remembered.items():
@@ -7750,7 +7750,7 @@ def _a_launch_before(store, tmp_path, monkeypatch, *, plan=None, narrowed=False,
         (folder / "zz_last.txt").write_bytes(plan.encode("utf-8"))
     written = {remembered.SETS_MODEL_KEY: TYPED_MODEL, remembered.EXPERIMENT_KEY: USUAL_EXPERIMENT,
                remembered.SETS_BOUNDS_KEY: "master.txt", remembered.SETS_PRIOR_KEY: sets_prior,
-               remembered.SETS_POSTERIOR_KEY: sets_posterior, remembered.POSTERIOR_KEY: posterior,
+               remembered.SETS_POSTERIOR_KEY: sets_posterior, "inference_posterior/posterior": posterior,
                remembered.LAST_USED_KEY.format(TYPED_MODEL.lower()): "zz_last" if plan is not None else None}
     written.update(changed)
     remembered.put_many([(key, value) for key, value in written.items() if value is not None])
@@ -8144,11 +8144,11 @@ def test_one_press_applies_step_one_and_loads_the_prior_and_the_posterior(store,
     qs = settings.settings()
     assert {key: settings.get_str(qs, key, "") for key in (
         remembered.SETS_MODEL_KEY, remembered.EXPERIMENT_KEY, remembered.SETS_BOUNDS_KEY, remembered.SETS_PRIOR_KEY,
-        remembered.POSTERIOR_KEY, remembered.SETS_POSTERIOR_KEY, remembered.LAST_USED_KEY.format(folder),
+        "inference_posterior/posterior", remembered.SETS_POSTERIOR_KEY, remembered.LAST_USED_KEY.format(folder),
         "inference_prior/bounds", "inference_prior/bounds_model", "inference_prior/prior")} == {
         remembered.SETS_MODEL_KEY: TYPED_MODEL, remembered.EXPERIMENT_KEY: "development",
         remembered.SETS_BOUNDS_KEY: "master.txt", remembered.SETS_PRIOR_KEY: held.sets_prior,
-        remembered.POSTERIOR_KEY: held.posterior, remembered.SETS_POSTERIOR_KEY: held.sets_posterior,
+        "inference_posterior/posterior": held.posterior, remembered.SETS_POSTERIOR_KEY: held.sets_posterior,
         remembered.LAST_USED_KEY.format(folder): "",
         "inference_prior/bounds": "", "inference_prior/bounds_model": "", "inference_prior/prior": ""}
 
