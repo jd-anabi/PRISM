@@ -93,6 +93,7 @@ import torch
 
 from core import rng
 from core.artifacts.store import Accept, check_if_name_taken, resolve_store
+from core.config import named_device
 from core.refusals import Refusal, require_at_least, require_between
 from core.runs import public_entry
 from core.SBI import design_draws, reparam, set_average, set_fit_state, set_inference, set_training, truncate
@@ -354,7 +355,7 @@ def round_sets(cfg, parent, prior, observation, *, hpd_level: float = truncate.D
         log.warning(f"[sets] a region at the level {level:g}, below {WARN_BELOW:g}, leaves out more of the posterior's "
                     f"mass along each direction narrowed than the {truncate.DEFAULT_HPD:g} a round is drawn at by "
                     f"default: a truth may fall outside it more often.")
-    if torch.device(device).type != "cuda":
+    if named_device(device).type != "cuda":
         raise Refusal(f"A narrowing round simulates its rows and trains on the card alone; got the device {device!r}.",
                       field="device")
     parent_label = parent.name or parent.id

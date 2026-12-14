@@ -36,6 +36,8 @@ On the processor:
     * a resume's kernels are held to the kept ones: another source, another count of them or another NVRTC refused,
       naming what changed, a kept training with no record of them refused saying so, and another driver warned about;
     * a family too short for the readers chosen is refused before anything runs;
+    * a device named as no device can be is refused under the device, naming it, wherever a stage of sets of
+      recordings reads the device it is handed;
     * a family whose longest recording next to none of the box's time scales lets run inside the fine-step guard is
       refused before anything runs, the share that do said, and one whose longest recording a fifth of them do is not;
       the share the drawing again cuts from the prior is said once, as the training is prepared;
@@ -804,6 +806,44 @@ def test_each_knob_of_the_trainer_is_refused_under_its_own_key_before_anything_r
         set_training.train_sets(cfg, prior, _experiment(), **{"seed": _SEED, **_TINY, **knobs})
     assert refused.value.field == field, (refused.value.field, str(refused.value))
     assert said in str(refused.value), str(refused.value)
+    assert [row for row in store.list("posterior")] == [] and [row for row in store.list("fit")] == []
+
+
+def test_a_malformed_device_is_refused_naming_the_device(store, nothing_built):
+    """A device named as no device can be, ``cuda:x``, is refused under the device, the name given said, wherever a
+    stage of sets of recordings reads the device it is handed: the trainer's training and its timing, the averaged
+    training, the narrowing round, the calibration and the drawing and simulation it is made of, the pass rule, a cell
+    simulated at a design, the predictive check and its draws, the step check, the input use and the card test of sets
+    of recordings. Each before anything else of it is read, built or written."""
+    from core.SBI import set_average, set_calibration, set_checks, set_inference, set_pass_rule, set_predictive
+    from core.SBI import set_rounds
+    from core.tool import sets as tool_sets
+    bad = "cuda:x"
+    # A box of thirteen parameters, which a round of its default directions reads before its device.
+    box = SimpleNamespace(params_dict={f"p{k}": (1.0, (0.0, 2.0)) for k in range(10)},
+                          rescale_params={f"r{k}": (1.0, (0.0, 2.0)) for k in range(3)})
+    sites = {
+        "train_sets": lambda: set_training.train_sets(None, None, None, seed=_SEED, device=bad),
+        "time_sets": lambda: set_training.time_sets(None, None, None, seed=_SEED, device=bad),
+        "train_averaged_sets": lambda: set_average.train_averaged_sets(None, None, None, seed=_SEED, device=bad),
+        "round_sets": lambda: set_rounds.round_sets(box, None, None, None, seed=_SEED, device=bad),
+        "calibrate_sets": lambda: set_calibration.calibrate_sets(None, None, None, device=bad),
+        "drawn_observations": lambda: set_calibration.drawn_observations(None, None, None, None, count=1, name="x",
+                                                                         seed=_SEED, device=bad),
+        "simulated_at": lambda: set_calibration.simulated_at(None, None, None, device=bad),
+        "pass_rule_sets": lambda: set_pass_rule.pass_rule_sets(None, None, device=bad),
+        "infer_cell_sets": lambda: set_inference.infer_cell_sets(None, None, None, None, device=bad),
+        "predictive_check_sets": lambda: set_predictive.predictive_check_sets(None, None, design=object(), device=bad),
+        "Draws": lambda: set_predictive.Draws(None, None, None, None, count=1, seed=_SEED, device=bad),
+        "step_check_sets": lambda: set_checks.step_check_sets(None, None, None, device=bad),
+        "input_use_sets": lambda: set_checks.input_use_sets(None, None, device=bad),
+        "smoke_sets": lambda: tool_sets.smoke_sets(None, device=bad, store=store),
+    }
+    for site, call in sites.items():
+        with pytest.raises(Refusal) as refused:
+            call()
+        assert refused.value.field == "device", (site, refused.value.field, str(refused.value))
+        assert repr(bad) in str(refused.value), (site, str(refused.value))
     assert [row for row in store.list("posterior")] == [] and [row for row in store.list("fit")] == []
 
 

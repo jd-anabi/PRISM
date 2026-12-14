@@ -145,6 +145,7 @@ import torch
 
 from core import experiments, registry, rng
 from core.artifacts.store import check_if_name_taken, resolve_store
+from core.config import named_device
 from core.Helpers import file_manager, units
 from core.refusals import Refusal, require_at_least
 from core.runs import public_entry
@@ -402,7 +403,7 @@ def drawn_observations(cfg, posterior, prior, designs: Designs, *, count: int, n
     (``row_draws``), the calls they are cut into, each call's keys and the seed of the starts' generator, with what
     was drawn again past the guard there and how much of it the guard at the step would have drawn again too. A
     narrowed posterior's region its truths cannot be drawn inside is refused under the posterior (``drawn_inside``)."""
-    card = torch.device(device)
+    card = named_device(device)
     draws = row_draws(cfg, posterior, prior, step_divisor=step_divisor)
     generator = check_generator(name, seed)
     with drawn_inside(posterior):
@@ -420,7 +421,7 @@ def simulated_at(cfg, posterior, drawn: Drawn, *, device, step_divisor: int = 1)
     """The observations ``drawn`` (``drawn_observations``') for the set posterior ``posterior`` simulated on the card
     ``device`` at the step divided by ``step_divisor`` (the module's account): their truths, their recordings on the
     processor, their tags and which are readable. The same draws simulated again give the same bits."""
-    card = torch.device(device)
+    card = named_device(device)
     rows = drawn.rows
     starts = np.random.RandomState(drawn.word)
     simulator = SetSimulator(registry.get(cfg.model), posterior.experiment, rescale_idx=cfg.rescale_idx,
@@ -836,7 +837,7 @@ def calibrate_sets(cfg, posterior, design, *, observations: int = OBSERVATIONS, 
     store = resolve_store(store)
     count = require_at_least("observations", observations, 1)
     n = require_at_least("n_samples", n_samples, 1)
-    card = torch.device(device)
+    card = named_device(device)
     if card.type != "cuda":
         raise Refusal(f"A calibration of a set posterior simulates its observations on the card alone; got the device "
                       f"{device!r}.", field="device")

@@ -87,6 +87,7 @@ from torch import nn
 
 from core import registry, rng
 from core.artifacts.store import check_if_name_taken, resolve_store
+from core.config import named_device
 from core.Helpers import file_manager
 from core.refusals import Refusal, default_clause, default_text, require_at_least
 from core.runs import public_entry
@@ -238,7 +239,7 @@ def _at_least(key: str, value, minimum: int, default: int) -> int:
 
 
 def _card(device, check: str) -> torch.device:
-    card = torch.device(device)
+    card = named_device(device)
     if card.type != "cuda":
         raise Refusal(f"{check} of a set posterior simulates on the card alone; got the device {device!r}.",
                       field="device")

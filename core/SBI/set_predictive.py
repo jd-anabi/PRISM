@@ -137,6 +137,7 @@ import torch
 
 from core import registry, rng
 from core.artifacts.store import check_if_name_taken, resolve_store
+from core.config import named_device
 from core.Helpers import file_manager
 from core.refusals import Refusal, default_clause, default_text, require_at_least
 from core.runs import public_entry
@@ -413,7 +414,7 @@ class Draws:
 
     def __init__(self, cfg, posterior, prior, designs, *, count: int, seed: int, device):
         self.cfg, self.posterior, self.count = cfg, posterior, int(count)
-        self.card = torch.device(device)
+        self.card = named_device(device)
         self.rows = set_calibration.row_draws(cfg, posterior, prior)
         self.frames = _slot_frames(designs)
         self.longest = max(self.frames)
@@ -876,7 +877,7 @@ def predictive_check_sets(cfg, posterior, *, design=None, observation=None, obse
                       "both were given.", field="observation")
     at_design = design is not None
     count = _observations(observations) if at_design else 1
-    card = torch.device(device)
+    card = named_device(device)
     if card.type != "cuda":
         raise Refusal(f"A predictive check of a set posterior simulates its draws on the card alone; got the device "
                       f"{device!r}.", field="device")

@@ -124,6 +124,7 @@ import torch
 from core import config, drives, experiments, registry, rng
 from core.artifacts import earlier, provenance
 from core.artifacts.store import Loaded, StoreError, check_if_name_taken, resolve_store
+from core.config import named_device
 from core.Helpers import file_manager, units
 from core.refusals import Refusal, require_at_least
 from core.runs import public_entry
@@ -1039,7 +1040,7 @@ def infer_cell_sets(cfg, posterior, design, cell, *, seed: "int | None" = None, 
     from core.SBI import set_calibration        # which imports this module
     store = resolve_store(store)
     n = require_at_least("n_samples", N_SAMPLES if n_samples is None else n_samples, 1)
-    card = torch.device(device)
+    card = named_device(device)
     if card.type != "cuda":
         raise Refusal(f"A cell is simulated at a design on the card alone; got the device {device!r}.", field="device")
     drawn_seed = seed is None

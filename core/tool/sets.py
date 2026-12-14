@@ -576,10 +576,11 @@ def smoke_sets(cfg, *, prior: "str | None" = None, seed: int = 0, device: str = 
     import torch
     from core import rng
     from core.artifacts import Accept
+    from core.config import named_device
     from core.refusals import Refusal
     from core.SBI import (set_calibration, set_checks, set_inference, set_predictive, set_prior, set_records,
                           set_rounds, set_training)
-    card = torch.device(device)
+    card = named_device(device)
     if card.type != "cuda" or not torch.cuda.is_available():
         raise Refusal(f"The card test of sets of recordings runs on the card alone; got the device {device!r}.",
                       field="device")

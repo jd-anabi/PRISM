@@ -9,6 +9,8 @@ from pathlib import Path, PurePosixPath
 
 import torch
 
+from core.refusals import Refusal
+
 # === CACHING-ALLOCATOR POLICY ===
 # MEASURED 2026-08-28, on the real chi training loop at run_size=2048: this recovers ~6 GiB of usable
 # VRAM on a 16 GiB card, and it is the difference between a run that survives and one that wedges.
@@ -97,6 +99,17 @@ def cpu_device() -> DeviceConfig:
     sizes. SBI (large batch_size, huge simulation volume) is left on detect_device().
     """
     return DeviceConfig(device=torch.device("cpu"), dtype=torch.float32, batch_size=2 ** 6)
+
+
+def named_device(device) -> torch.device:
+    """The device ``device`` names: a ``torch.device`` as it is, or one read from its name, such as "cuda", "cuda:0"
+    or "cpu". Refused under the device when it names none, a malformed name such as "cuda:x" among them, so that a
+    stage refuses it among its other refusals of the device, before anything is spent, rather than failing in torch."""
+    try:
+        return torch.device(device)
+    except (RuntimeError, TypeError, ValueError):
+        raise Refusal(f"No compute device is named {device!r}: a device is named as cuda, cuda:0 or cpu.",
+                      field="device") from None
 
 
 # Fraction of currently-FREE device memory a single simulation batch may plan to occupy. The rest

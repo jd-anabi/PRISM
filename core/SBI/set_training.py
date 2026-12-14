@@ -145,6 +145,7 @@ from core import experiments, registry, rng
 from core.artifacts import manifest as mf
 from core.artifacts import provenance
 from core.artifacts.store import check_if_name_taken, resolve_store
+from core.config import named_device
 from core.Helpers import file_manager, units
 from core.refusals import Refusal
 from core.runs import public_entry
@@ -1493,7 +1494,7 @@ def trained_posterior(cfg, prior, experiment, *, sets, learned: bool, seed: int,
     ``averaging`` in its kept training's record and in its posterior's; a kept training is resumed only in the place
     it was kept in, or in none when it was kept in none, refused under the kept training otherwise."""
     store = resolve_store(store)
-    card = torch.device(device)
+    card = named_device(device)
     if card.type != "cuda":
         raise Refusal(f"The set trainer simulates its rows and trains on the card alone; got the device {device!r}.",
                       field="device")
@@ -1716,7 +1717,7 @@ def time_sets(cfg, prior, experiment, *, sets=(("generic", None),), learned: boo
     refuses it, when the frames are measured: a room the memory limit leaves that cannot hold a training batch of the
     family's longest row, under the device."""
     store = resolve_store(store)
-    card = torch.device(device)
+    card = named_device(device)
     if card.type != "cuda":
         raise Refusal(f"The timing of a set training simulates its rows and trains on the card alone; got the device "
                       f"{device!r}.", field="device")

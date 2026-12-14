@@ -70,6 +70,7 @@ import torch
 
 from core import config, experiments, rng
 from core.artifacts.store import check_if_name_taken, resolve_store
+from core.config import named_device
 from core.Helpers import file_manager
 from core.refusals import Refusal, require_at_least
 from core.runs import public_entry
@@ -225,7 +226,7 @@ def pass_rule_sets(cfg, posterior, *, design: "str | None" = None, observations:
     count = require_at_least("observations", observations, 1)
     n = require_at_least("n_samples", n_samples, 1)
     predictive_count = require_at_least("predictive_observations", predictive_observations, 1)
-    card = torch.device(device)
+    card = named_device(device)
     if card.type != "cuda":
         raise Refusal(f"The pass rule of a set posterior simulates its checks on the card alone; got the device "
                       f"{device!r}.", field="device")
