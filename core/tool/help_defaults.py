@@ -48,7 +48,6 @@ _CONFIG = {"--bounds": (NONE, None),                       # add_config_flags
            "--chi": (VALUE, "--no-chi"), "--chi-k": (VALUE, None), "--device": (VALUE, None)}
 _CONFIG_NO_CHI = {f: e for f, e in _CONFIG.items() if f not in ("--chi", "--chi-k")}   # chi=False
 _NAMES = {"--name": (NONE, None), "--note": (NONE, None)}
-_RESUME = {"--resume": (VALUE, None)}
 _RESUME_FIT = {"--resume-fit": (BEHAVIOUR, "a new training")}            # sets train only
 _PROBE = {"--m": (VALUE, None), "--m-noise": (VALUE, None), "--rel": (VALUE, None),
           "--min-valid": (VALUE, "0.5"), "--seed": (VALUE, "0")}
@@ -102,7 +101,7 @@ _PER_LEAF = {
                     "--budget-minutes": (VALUE, "360"), **_value("--pass-rows", "--validation-rows", "--max-passes"),
                     "--batch-frames": (BEHAVIOUR, "measured on the card"),
                     "--call-frames": (BEHAVIOUR, "measured on the card")},
-    # the card test of sets of recordings: its own store, as smoke's, and the model's own prior built unless one is named
+    # the card test of sets of recordings: its own store, and the model's own prior built unless one is named
     "sets smoke": {"--device": (VALUE, None), "--seed": (VALUE, None),
                    "--store-root": (BEHAVIOUR, "a fresh temporary directory, left on disk"),
                    "--prior": (BEHAVIOUR, "the model's own, built on its kernel over the same box")},
@@ -147,10 +146,6 @@ _PER_LEAF = {
                      "--peak-window": (VALUE, "0.02"),
                      "--clarity-min": (VALUE, "3.0"),
                      "--seed": (VALUE, "0")},
-    "smoke": {**_CONFIG, **_none("--cell", "--prior"), "--t-obs": (VALUE, "1.0"),
-              **_value("--seed", "--stages", "--num-runs", "--run-size", "--n-cal", "--max-epochs",
-                       "--hidden-features", "--num-transforms"),
-              "--store-root": (BEHAVIOUR, "a fresh temporary directory, left on disk"), **_RESUME},
     # the artifacts family names its kind and artifact positionally; only two modes take a value flag
     "artifacts list": {},
     "artifacts show": {},

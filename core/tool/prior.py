@@ -21,6 +21,10 @@ from core.refusals import default_clause
 from . import config_args
 from .config_args import add_config_flags, add_name_flags, knobs, report
 
+#: What Ctrl-C leaves behind in a prior's build: nothing, since its record is written only once it is whole.
+INTERRUPT_NOTE = ("a prior's record is written only once the prior is whole, so nothing was kept; nothing resumes a "
+                  "build, and the same command starts it again.")
+
 #: Each setting's flag's destination, and the build's keyword for it.
 KEYWORDS = {"num_iterations": "num_iterations", "sweep_batch": "global_batch_size", "max_sets": "n_max",
             "walk_step": "step", "stability_units": "stability_units", "min_cluster_size": "min_cluster_size",
@@ -54,7 +58,7 @@ def register(subparsers) -> dict:
                    help="HDBSCAN's min_samples: neighbours a point needs to count as a cluster "
                         "core; larger declares more points noise" + default_clause("min_samples"))
     # No chi flag: the configuration is built with chi mode off.
-    p.set_defaults(handler=_prior, chi_mode=False, chi_n_freqs=None)
+    p.set_defaults(handler=_prior, chi_mode=False, chi_n_freqs=None, interrupt_note=INTERRUPT_NOTE)
     return {"prior": p}
 
 

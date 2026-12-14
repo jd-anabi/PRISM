@@ -123,8 +123,7 @@ def test_the_help_epilog_names_the_core_environment_settings():
         assert name in epilog, name
 
 
-HOUSE_METAVARS = frozenset({"N", "X", "S", "K", "REF", "PATH", "NAME", "TEXT", "STAGE[,STAGE...]",
-                            "PATH[@HZ]", "NAME=VALUE", ("MIN", "MAX", "N"), "NAME[=PART,...]",
+HOUSE_METAVARS = frozenset({"N", "X", "S", "K", "REF", "PATH", "NAME", "TEXT", "NAME[=PART,...]",
                             "PATH=CONDITION[@S]"})
 
 
@@ -160,7 +159,7 @@ def test_every_leaf_parser_has_a_description():
                     assert sub.description, f"`{where} --help` says nothing about what it does"
                     assert sub.description == listed[name], (where, sub.description, listed[name])
                     seen.append(where)
-    assert {"prior", "smoke", "identifiability laplace", "probes band", "artifacts sweep"} <= set(seen)
+    assert {"prior", "sets smoke", "identifiability laplace", "probes band", "artifacts sweep"} <= set(seen)
 
 
 def test_every_value_flag_has_a_house_placeholder():
@@ -182,7 +181,6 @@ def test_every_value_flag_has_a_house_placeholder():
              for path, leaf in _leaves() for a in leaf._actions if a.option_strings}
     assert shown[("sets round", "--hpd-level")] == "X"
     assert shown[("sbc", "--chi-k-fixed")] == "K", "the chi probe count, as --chi-k shows it"
-    assert shown[("smoke", "--stages")] == "STAGE[,STAGE...]"
 
 
 def _value_actions(parser):
@@ -231,7 +229,6 @@ def _owned_defaults() -> dict:
         ("probes drive", "--peak-window"): sig(probes.probe_drive, "peak_window"),
         ("probes drive", "--clarity-min"): sig(probes.probe_drive, "clarity_min"),
         ("probes drive", "--seed"): sig(probes.probe_drive, "seed"),
-        ("smoke", "--t-obs"): str(config.T_MIN_EXP_S),
         # the set trainer's wall-clock budget, in seconds, as the flag gives it, in minutes
         ("sets train", "--budget-minutes"): f"{set_training.SetRecipe().wall_s / 60:g}",
         ("sets timing", "--budget-minutes"): f"{set_training.SetRecipe().wall_s / 60:g}",
@@ -333,8 +330,8 @@ def test_every_value_flag_states_its_default_by_its_class():
     for key in ("m", "m_noise", "rel"):
         assert str(jac[key].default) == FIELDS[key].default, key
 
-    parser.subcommands["smoke"].add_argument("--brand-new", type=int, metavar="N", help="a new knob")
-    named = [p for p in _default_problems(parser) if p.startswith("smoke --brand-new:")]
+    parser.subcommands["prior"].add_argument("--brand-new", type=int, metavar="N", help="a new knob")
+    named = [p for p in _default_problems(parser) if p.startswith("prior --brand-new:")]
     assert named and "DEFAULT_CLASS" in named[0], _default_problems(parser)
 
 
@@ -503,6 +500,27 @@ def test_prior_writes_a_typed_models_prior_screened_on_its_own_kernel(tool_env, 
     refused = _refused_lines(capsys.readouterr().err)
     assert len(refused) == 1 and refused[0].endswith(" (--model)"), refused
     assert [summary.id for summary in store.list("prior")] == [made.id]
+
+
+def test_a_prior_interrupted_says_nothing_was_kept_and_the_same_command_starts_it_again(tool_env, monkeypatch,
+                                                                                       capsys):
+    """Ctrl-C in a prior's build: its record is written only once the prior is whole, so the line says that nothing
+    was kept and that the same command starts it again, never a training cache's advice: no prior takes a --resume
+    or a --resume-fit, and no [checkpoint] line is ever said by one."""
+    from core.SBI import set_prior
+    from core.tool import prior as tool_prior
+
+    def _interrupted(*a, **k):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(set_prior, "build_set_prior", _interrupted)
+    capsys.readouterr()
+    assert main(["prior", *_cfg(_typed_box())]) == 130
+    err = capsys.readouterr().err
+    assert "--resume" not in err and "[checkpoint]" not in err, err
+    assert err == f"prism prior: interrupted: {tool_prior.INTERRUPT_NOTE}\n", err
+    assert "nothing was kept" in tool_prior.INTERRUPT_NOTE and "the same command starts it again" in \
+        tool_prior.INTERRUPT_NOTE
 
 
 def test_a_stage_note_that_breaks_the_rule_is_refused_before_the_stage_runs(tool_env, monkeypatch,
@@ -1659,7 +1677,7 @@ def test_the_help_lists_no_command_the_program_no_longer_has(capsys):
     import re
     parser = build_parser()
     commands, = [action.choices for action in parser._actions if isinstance(action, argparse._SubParsersAction)]
-    assert set(commands) == {"prior", "sets", "sbc", "identifiability", "ablation", "probes", "smoke", "artifacts"}
+    assert set(commands) == {"prior", "sets", "sbc", "identifiability", "ablation", "probes", "artifacts"}
     capsys.readouterr()
     assert main(["--help"]) == 0
     said = capsys.readouterr().out
@@ -1669,7 +1687,7 @@ def test_the_help_lists_no_command_the_program_no_longer_has(capsys):
     capsys.readouterr()
 
 
-@pytest.mark.parametrize("command", ["train", "validate", "infer", "tsnpe"])
+@pytest.mark.parametrize("command", ["train", "validate", "infer", "tsnpe", "smoke"])
 def test_a_removed_command_is_refused_by_the_parser(command, capsys):
     """A command of today's design is no command of the tool's: the parser refuses it as it refuses any word it does
     not know, exit 2, naming the word as no choice of its, before anything is configured, loaded or written, whatever
@@ -1989,240 +2007,25 @@ def test_the_across_the_prior_refusal_names_the_posterior_flag(tmp_path, monkeyp
     assert "ValueError" not in err and "[raised at" not in err, err
 
 
-def test_smoke_runs_the_four_stages_and_the_resume_drill_is_loud(tool_env, tmp_path, capsys):
-    """The four stages end to end at tiny size, then the drill the GPU smoke gate runs.
+def test_a_card_test_refused_before_it_writes_leaves_no_temporary_store(tmp_path, monkeypatch, capsys):
+    """The card test of sets of recordings makes a fresh temporary store for its run unless --store-root names one.
+    A run refused before it writes anything -- here a device that is not a card, refused by the card test itself --
+    leaves no empty prism_smoke_* folder behind among the computer's temporary files, where nobody would think to look
+    for it; a store --store-root names is the operator's, and is never removed.
 
-    Leg (b) is the resume: the SAME --num-runs against the SAME store, with the prior LOADED by name
-    so prior_fingerprint is pinned. Leg (c) is a run one field apart (n_runs), which once silently
-    started a new cache and exited 0, and is now a refusal before the Fisher. Leg (d) is the
-    stage banner: a stage that raises names itself before the traceback.
-    """
-    import re
-
-    from core import orchestrator
-    from core.artifacts import ArtifactStore, default_store
-    from core.tool import main
-
-    def framed(out):
-        """The lines that frame each stage on the console, in order, each one's seconds left out."""
-        return [re.sub(r" in \d+\.\ds$", " in _s", line) for line in out.splitlines()
-                if line.startswith(("=== ", "[ok] ", "[skip] "))]
-
-    # tool_env is what installs SBITEST as real input files and points PRISM_ARTIFACTS at a temp
-    # root; --store-root then puts this run's own store beside it.
-    bounds, cell, _env_root = tool_env
-    sandbox = default_store()
-    root = tmp_path / "smoke"
-    SCFG = [*_cfg(bounds), "--cell", cell]
-    common = ["smoke", *SCFG, "--store-root", str(root), "--run-size", "8", "--t-obs", "1.0",
-              "--checkpoint"]
-
-    # (a) the full run: four stages, six artifacts. Each stage is framed on the console by its banner
-    # before it and its seconds after it, the lines the card gate is read by.
-    assert main([*common, "--num-runs", "2", "--n-cal", "60", "--max-epochs", "2", "--save"]) == 0
-    out = capsys.readouterr().out
-    assert "[smoke] ALL STAGES COMPLETED" in out, out[-2000:]
-    assert framed(out) == ["=== prior ===", "[ok] prior in _s", "=== posterior ===", "[ok] posterior in _s",
-                           "=== validate ===", "[ok] validate in _s", "=== infer ===", "[ok] infer in _s"], out[-3000:]
-    s = ArtifactStore(root)
-    assert [r.name for r in s.list("prior")] == ["smoke_prior"]
-    assert [r.name for r in s.list("posterior")] == ["smoke_posterior"]
-    for kind in ("simulation", "observation", "calibration", "inference"):
-        assert len(s.list(kind)) == 1, kind
-
-    # (b) the drill: same store, same budget, the prior loaded by name -> a resume, in seconds. The two
-    # stages it does not ask for are each said to be skipped, after the two it runs.
-    drill = [*common, "--num-runs", "2", "--prior", "smoke_prior", "--stages", "prior,posterior"]
-    assert main([*drill, "--resume", "require"]) == 0
-    out = capsys.readouterr().out
-    assert "resuming at batch 2/2" in out, out[-2000:]
-    assert framed(out) == ["=== prior ===", "[ok] prior in _s", "=== posterior ===", "[ok] posterior in _s",
-                           "[skip] validate", "[skip] infer"], out[-3000:]
-    assert len(ArtifactStore(root).list("simulation")) == 1, "a resume must not key a new cache"
-
-    # (c) one field away: refused before any simulation, naming the field and both values.
-    posts_before = len(ArtifactStore(root).list("posterior"))
-    assert main([*common, "--num-runs", "3", "--prior", "smoke_prior",
-                 "--stages", "prior,posterior"]) == 1
-    cap = capsys.readouterr()
-    assert "n_runs" in cap.err and "new_run" in cap.err, cap.err
-    # The flag comes from core/tool/fields.py's table, appended by the ladder; the message itself
-    # names only the keyword, and a Refusal prints with no class name and no [raised at ...].
-    assert "--new-run" in cap.err and "raised at" not in cap.err, cap.err
-    # Both values, as leg (c)'s comment says -- read literally off the message's own format
-    # (orchestrator._near_miss_lines: "this run <mine>, that cache <theirs>").
-    # This run asked for --num-runs 3; leg (a) committed the cache at --num-runs 2.
-    assert "this run 3" in cap.err and "that cache 2" in cap.err, cap.err
-    assert len(ArtifactStore(root).list("simulation")) == 1, "nothing may be written by a refusal"
-    assert len(ArtifactStore(root).list("posterior")) == posts_before, \
-        "nothing may be written by a refusal"
-
-    # (d) a stage that raises names itself.
-    def _boom(*a, **k):
-        raise RuntimeError("calibration exploded")
-
-    real = orchestrator.validate_calibration
-    orchestrator.validate_calibration = _boom
-    try:
-        code = main([*drill, "--stages", "prior,posterior,validate", "--resume", "require"])
-    finally:
-        orchestrator.validate_calibration = real
-    cap = capsys.readouterr()
-    assert code == 1
-    assert "*** FAILED in stage validate ***" in cap.out + cap.err
-
-    assert default_store() is sandbox, "main must leave the session's default store installed"
-
-
-def test_every_smoke_flag_reaches_its_stage_as_a_keyword(tool_env, tmp_path, monkeypatch):
-    """Smoke's own knob forwarding, which no other test pins. Deleting
-    ``run_size_cap=args.run_size_cap`` from smoke.py keeps the four-stage test (and leg (b) of its
-    drill) green, because both legs of THAT test fall back to the same hardware batch -- the GPU
-    gate would then silently train at the card's batch and key a different simulation identity. This
-    pins the exact ``set(kw)`` each of the four stage calls receives, one distinct non-default value
-    per flag, the way the train, tsnpe and sbc knob tests pin TRAIN_KNOBS/TSNPE_KNOBS/sbc's set.
-
-    All four orchestrator calls smoke.py makes (build_prior, build_posterior, validate_calibration,
-    simulated_inference) CAN be stubbed with recorders without re-implementing smoke -- none of
-    smoke's own control flow (stage skipping, the width/finite checks, the banner) depends on a real
-    return value beyond the shapes built here.
-    """
-    import torch
-    from core import orchestrator
-    from core.SBI.statistics import SUMMARY_WIDTH
-    from core.tool import main
-
-    bounds, cell, root = tool_env
-    loaded_prior = _art(root, "prior")
-    loaded_post = _art(root, "posterior")
-    prior_rec = _Rec(loaded_prior)
-    post_rec = _Rec(loaded_post)
-    val_rec = _Rec(_art(root, "calibration"))
-    infer_calls = []
-
-    def _infer_rec(cfg, posterior, t_obs_s, **kw):
-        infer_calls.append(((cfg, posterior, t_obs_s), kw))
-        want = SUMMARY_WIDTH + 1 + orchestrator.expected_forcing_dim(cfg)
-        obs = SimpleNamespace(width=want, x_obs=torch.zeros(1))
-        return obs, _art(root, "inference")
-
-    monkeypatch.setattr(orchestrator, "build_prior", prior_rec)
-    monkeypatch.setattr(orchestrator, "build_posterior", post_rec)
-    monkeypatch.setattr(orchestrator, "validate_calibration", val_rec)
-    monkeypatch.setattr(orchestrator, "simulated_inference", _infer_rec)
-    # --seed reaches the one seeded() context the whole stage sequence runs in
-    import contextlib
-    import core.diagnostics.rng
-    seeds = []
-    monkeypatch.setattr(core.diagnostics.rng, "seeded",
-                        lambda seed, device: seeds.append((seed, device)) or contextlib.nullcontext())
-
-    # --prior AND --save together: build_prior LOADS (ref given, build_new False) and is named ""
-    # (a loaded prior is never renamed); build_posterior still gets "smoke_posterior" -- --save names
-    # whatever THIS run builds, independent of whether the prior was loaded. --store-root keeps the
-    # run out of %TEMP%: a successful run never removes the root main created for it.
-    assert main(["smoke", *_cfg(bounds), "--cell", cell, "--num-runs", "8", "--run-size", "9",
-                 "--n-cal", "17", "--max-epochs", "6", "--checkpoint", "--new-run",
-                 "--resume", "require", "--t-obs", "2.5", "--seed", "5", "--prior", "smoke_prior",
-                 "--hidden-features", "11", "--num-transforms", "2",
-                 "--save", "--store-root", str(tmp_path / "smoke")]) == 0
-
-    (cfg1, ref1, build_new1), kw1 = prior_rec.calls[0]
-    assert seeds == [(5, cfg1.hw.device)], seeds
-    assert ref1 == "smoke_prior" and build_new1 is False
-    assert kw1["name"] == ""
-    assert set(kw1) == {"fig_sink", "store", "name"}
-
-    (cfg2, prior2, ref2, train_new2), kw2 = post_rec.calls[0]
-    assert prior2 is loaded_prior and ref2 is None and train_new2 is True
-    assert kw2["name"] == "smoke_posterior"
-    assert set(kw2) == {"fig_sink", "store", "name", "num_runs", "run_size_cap", "max_num_epochs",
-                        "checkpoint_every", "new_run", "resume", "hidden_features", "num_transforms"}
-    assert kw2["hidden_features"] == 11 and kw2["num_transforms"] == 2
-    assert kw2["num_runs"] == 8
-    assert kw2["run_size_cap"] == 9
-    assert kw2["max_num_epochs"] == 6
-    assert kw2["checkpoint_every"] == 4, "ck_every = max(1, num_runs // 2) = max(1, 8 // 2)"
-    assert kw2["new_run"] is True
-    assert kw2["resume"] == "require"
-
-    (cfg3, post3, prior3), kw3 = val_rec.calls[0]
-    assert post3 is loaded_post and prior3 is loaded_prior
-    assert set(kw3) == {"fig_sink", "store", "n_cal"}
-    assert kw3["n_cal"] == 17
-
-    (cfg4, post4, t_obs4), kw4 = infer_calls[0]
-    assert post4 is loaded_post and t_obs4 == 2.5
-    assert set(kw4) == {"cell", "prior", "fig_sink", "store"}
-    assert kw4["cell"] == cell and kw4["prior"] is loaded_prior
-
-    # Without the network flags nothing is forwarded, so the stage keeps its own defaults.
-    assert main(["smoke", *_cfg(bounds), "--cell", cell, "--stages", "prior,posterior",
-                 "--store-root", str(tmp_path / "smoke2")]) == 0
-    assert "hidden_features" not in post_rec.calls[-1][1] and "num_transforms" not in post_rec.calls[-1][1]
-
-
-def test_smoke_rejects_an_unknown_stage_at_parse_time(tool_env, monkeypatch, capsys):
-    """An unknown --stages entry is an argparse type= error, so it is refused
-    DURING PARSING -- before main ever calls tempfile.mkdtemp or registry.load_user_models(). Pinned
-    by call counts on both, not by a directory listing or the exit code alone: the OLD runtime-only
-    check (still present in run_smoke as a second, defensive line -- see its own docstring) already
-    returned exit 2 for this exact input, AND the leaked-root cleanup (the next test's) would remove the
-    resulting empty prism_smoke_* directory after that runtime refusal -- so neither the exit code
-    nor a clean tempdir listing can tell "refused before a root was resolved" apart from "refused
-    after one was created and then cleaned up". Only the call counts can.
-    """
+    tempfile.tempdir is pointed at the test's own folder, so this counts in isolation from whatever else the real
+    temporary folder holds."""
     import tempfile
-    from core import registry
-    from core.tool import main
-
-    bounds, cell, root = tool_env
-    mkdtemp_calls = []
-    real_mkdtemp = tempfile.mkdtemp
-    monkeypatch.setattr(
-        tempfile, "mkdtemp",
-        lambda *a, **k: (mkdtemp_calls.append(1), real_mkdtemp(*a, **k))[1])
-    load_calls = []
-    monkeypatch.setattr(registry, "load_user_models", lambda: load_calls.append(1))
-
-    capsys.readouterr()
-    assert main(["smoke", *_cfg(bounds), "--cell", cell, "--stages", "prior,bogus"]) == 2
-    err = capsys.readouterr().err
-    assert "bogus" in err and "--stages" in err
-    assert mkdtemp_calls == [], "a parse-time refusal must never call tempfile.mkdtemp"
-    assert load_calls == [], "a parse-time refusal must never reach registry.load_user_models"
-
-
-def test_smoke_leaves_no_leaked_temp_root_on_a_bad_bounds_file(tool_env, tmp_path, monkeypatch,
-                                                                capsys):
-    """mkdtemp runs before build_cfg, so a bad --bounds used to leave an empty
-    %TEMP%\\prism_smoke_* behind forever, its path never printed anywhere an operator would look.
-    main() now removes an auto-created root when the handler fails AND the root is still empty; a
-    non-empty root (any run that got as far as writing anything)
-    or a user-named --store-root is never touched -- pinned by the main four-stage smoke test's own
-    --store-root runs, which still leave their directories on disk.
-
-    tempfile.tempdir is monkeypatched to tmp_path (rather than reading %TEMP% itself) so this test
-    counts in isolation from whatever else the real temp directory holds.
-    """
-    import tempfile
-    from core.tool import main
-
-    bounds, cell, root = tool_env
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
     before = set(tmp_path.iterdir())
-    bad_bounds = str(Path(bounds).parent / "does_not_exist.txt")
     capsys.readouterr()
-    assert main(["smoke", "--bounds", bad_bounds, "--device", "cpu", "--cell", cell]) == 1
-    after = set(tmp_path.iterdir())
-    assert after == before, "a bad --bounds must not leave an empty prism_smoke_* directory behind"
-    # The missing-file rule at the build: ONE refusal line naming the input kind and the flag, not the
-    # parser's bare FileNotFoundError with a [raised at file_manager.py:...] hedge
-    err = capsys.readouterr().err
-    lines = [ln for ln in err.splitlines() if ln.startswith("prism smoke: refused:")]
-    assert len(lines) == 1, err
-    assert "The bounds file was not found" in lines[0] and lines[0].endswith("(--bounds)"), lines[0]
-    assert "raised at" not in lines[0] and "FileNotFoundError" not in lines[0], lines[0]
+    assert main(["sets", "smoke", "--device", "cpu"]) == 1
+    refused = _refused_lines(capsys.readouterr().err)
+    assert len(refused) == 1 and refused[0].endswith(" (--device)"), refused
+    assert set(tmp_path.iterdir()) == before, "a refused card test left its empty temporary store behind"
+    named = tmp_path / "named store"
+    assert main(["sets", "smoke", "--device", "cpu", "--store-root", str(named)]) == 1
+    assert named.is_dir(), "a store --store-root names was removed"
 
 
 def test_a_missing_cell_is_refused_at_the_read_naming_the_flag(tool_env, capsys):
@@ -2239,382 +2042,6 @@ def test_a_missing_cell_is_refused_at_the_read_naming_the_flag(tool_env, capsys)
     assert len(lines) == 1, err
     assert "The cell file was not found" in lines[0] and lines[0].endswith("(--cell)"), lines[0]
     assert "raised at" not in lines[0] and "FileNotFoundError" not in lines[0], lines[0]
-
-
-def test_smoke_ctrl_c_advice_depends_on_store_root():
-    """Smoke keys its store on --store-root, not PRISM_ARTIFACTS, so the generic
-    "the same command with --resume require continues them" advice is wrong for it -- re-issuing the
-    own command line of the first run, which builds the prior and saves it by name, just re-BUILDS
-    the prior. Unit-tested directly against the extracted helper
-    (rather than only by driving a real KeyboardInterrupt through a real smoke run, as the existing
-    Ctrl-C test does for train against a prior/posterior already on disk) because smoke's own
-    prior/posterior build is the expensive real chain this subcommand exists to exercise.
-    """
-    from core.tool import _smoke_interrupt_advice
-
-    auto = Path(r"C:\Temp\prism_smoke_abc")
-    named = SimpleNamespace(store_root=r"C:\scratch\smoke", prior=None, save=True)
-    advice = _smoke_interrupt_advice(named, Path(named.store_root))
-    assert r"--store-root C:\scratch\smoke" in advice
-    assert "--prior smoke_prior" in advice and "--stages prior,posterior" in advice
-    assert "--resume require" in advice and "--checkpoint" in advice
-    assert "--resume-fit" not in advice, "smoke takes no --resume-fit, so its advice never names it"
-    assert "--num-runs" in advice and "--run-size" in advice
-
-    # without --save the prior this run built is unnamed: the advice must not name smoke_prior
-    unsaved = SimpleNamespace(store_root=r"C:\scratch\smoke", prior=None, save=False)
-    advice = _smoke_interrupt_advice(unsaved, Path(unsaved.store_root))
-    assert "smoke_prior" not in advice and "cannot be resumed" not in advice, advice
-    assert "_unnamed__" in advice and "--resume require" in advice
-
-    # a loaded prior is the one to name, whether or not --save was given
-    loaded = SimpleNamespace(store_root=r"C:\scratch\smoke", prior="P", save=True)
-    assert "--prior P " in _smoke_interrupt_advice(loaded, Path(loaded.store_root))
-
-    # the temp root is kept when it holds committed batches, and its path is the one to name
-    unnamed = SimpleNamespace(store_root=None, prior=None, save=True)
-    advice = _smoke_interrupt_advice(unnamed, auto)
-    assert f"--store-root {auto}" in advice and "cannot be resumed" not in advice, advice
-
-
-def test_smoke_ctrl_c_prints_store_specific_resume_advice(tool_env, tmp_path, monkeypatch, capsys):
-    """The same advice end to end: main()'s KeyboardInterrupt handler must pick the smoke-specific
-    advice for smoke -- keyed on smoke's own ``args.temp_store_root`` property, neither on the
-    subcommand name nor on the --store-root flag, which another subcommand could come to declare -- and must leave
-    every other subcommand's generic advice untouched (test_ctrl_c_mid_simulation_keeps_the_committed_
-    batches still asserts only "interrupted" is in stderr for train). Raising KeyboardInterrupt
-    straight out of build_prior, rather than driving a real interrupt through a real simulation mid-
-    flight, proves main() picked the right branch at no simulation cost.
-    """
-    from core import orchestrator
-    from core.tool import main
-
-    bounds, cell, _root = tool_env
-
-    def _boom(*a, **k):
-        raise KeyboardInterrupt
-
-    monkeypatch.setattr(orchestrator, "build_prior", _boom)
-
-    store = tmp_path / "named_store"
-    capsys.readouterr()
-    assert main(["smoke", *_cfg(bounds), "--cell", cell, "--store-root", str(store), "--save"]) == 130
-    err = capsys.readouterr().err
-    assert f"--store-root {store}" in err and "--prior smoke_prior" in err
-    assert "--stages prior,posterior" in err and "--resume require" in err
-
-    # no --store-root: the temp root's own path is named (it is kept when it holds batches). The
-    # root is empty here, so main removes it after printing -- nothing is left in %TEMP%.
-    capsys.readouterr()
-    assert main(["smoke", *_cfg(bounds), "--cell", cell]) == 130
-    err = capsys.readouterr().err
-    assert "cannot be resumed" not in err and "prism_smoke_" in err, err
-    assert "smoke_prior" not in err, "a run without --save built an unnamed prior"
-
-
-def test_smoke_refuses_a_bad_cell_and_an_impossible_resume_before_the_prior(tool_env, tmp_path,
-                                                                            monkeypatch, capsys):
-    """Smoke checks what it can from its flags before the prior build.
-
-    The cell used to be parsed first inside the infer stage, after the prior (~100 s), the training
-    and the calibration; a mistyped one then exited 1 and left orphans. And a --resume that can never
-    work (no --checkpoint, or require without --prior, whose fresh fit has a new prior_fingerprint)
-    was refused only after the prior, by an orchestrator message naming a flag smoke does not have."""
-    import re
-
-    from core import orchestrator
-    from core.tool import main
-
-    bounds, cell, _root = tool_env
-    rec = _Rec(None)
-    monkeypatch.setattr(orchestrator, "build_prior", rec)
-    missing = tmp_path / "missing.txt"
-
-    capsys.readouterr()
-    assert main(["smoke", *_cfg(bounds), "--cell", str(missing), "--store-root", str(tmp_path / "s")]) == 1
-    err = capsys.readouterr().err
-    assert "missing.txt" in err, err
-    assert rec.calls == [], "the prior was built before the cell was checked"
-
-    assert main(["smoke", *_cfg(bounds), "--cell", cell, "--store-root", str(tmp_path / "s"),
-                 "--resume", "require", "--prior", "p"]) == 2
-    err = capsys.readouterr().err
-    assert "--checkpoint" in err, err
-    assert main(["smoke", *_cfg(bounds), "--cell", cell, "--store-root", str(tmp_path / "s"),
-                 "--resume", "never"]) == 2
-    assert "--checkpoint" in capsys.readouterr().err
-    assert main(["smoke", *_cfg(bounds), "--cell", cell, "--store-root", str(tmp_path / "s"),
-                 "--resume", "require", "--checkpoint"]) == 2
-    err = capsys.readouterr().err
-    assert "--prior" in err, err
-    assert "an earlier --save run" in err and not re.search(r"\bruns? \d", err), err
-    assert rec.calls == [], "an impossible --resume was refused only after the prior"
-
-
-# ── the card test as a step of its own: the smoke command's four stages, called as the window will ──
-def _card_stages(monkeypatch, cfg, *, writes=False):
-    """Recorder stages on the orchestrator for the card test, each returning a stand-in of its record, and
-    the seeding context replaced where the step reads it. With ``writes`` each stage first writes on the
-    configuration it is handed, as a real stage writes on its own. Returns the calls by stage (and
-    "seeds", the seeding context's), what each stage returns, and the width the mode conditions on."""
-    import contextlib
-
-    import torch
-
-    import core.diagnostics.rng
-    from core import orchestrator
-    from core.SBI.statistics import SUMMARY_WIDTH
-    want = SUMMARY_WIDTH + 1 + orchestrator.expected_forcing_dim(cfg)
-    calls = {"prior": [], "posterior": [], "validate": [], "infer": [], "seeds": []}
-    made = {"prior": "PRIOR", "posterior": "POST", "validate": "CAL",
-            "infer": (SimpleNamespace(width=want, x_obs=torch.zeros(1)), "INF")}
-
-    def stage(name):
-        def call(*a, **k):
-            calls[name].append((a, k))
-            if writes:
-                a[0].T_obs = 4242.0
-                a[0].sources["cell"] = "written by the stage"
-            return made[name]
-        return call
-
-    for name, attr in (("prior", "build_prior"), ("posterior", "build_posterior"),
-                       ("validate", "validate_calibration"), ("infer", "simulated_inference")):
-        monkeypatch.setattr(orchestrator, attr, stage(name))
-    monkeypatch.setattr(core.diagnostics.rng, "seeded",
-                        lambda seed, device: calls["seeds"].append((seed, device)) or contextlib.nullcontext())
-    return calls, made, want
-
-
-def _weak_cell() -> str:
-    return str(config.cells_folder("nadrowski") / "master_weak.txt")
-
-
-def test_the_card_test_step_calls_the_four_stages_with_the_smoke_commands_keywords(monkeypatch):
-    """The card test as one step, called as the window's screen will call it: the smoke command's four
-    stages, each looked up on the orchestrator when it is called, with the keywords the command hands them
-    (the sets the command's own keyword test pins), one distinct value per setting; the one seeding
-    context, read where the command reads it; the command's defaults; and a result that holds what each
-    stage returned, the seconds each took and the width the network conditions on. Every stage is handed
-    the step's one working copy of the configuration, never the caller's, and no truth on it: the cell is
-    checked on a copy of its own."""
-    import inspect
-
-    from core.diagnostics import card
-    from tests._fixtures import _nad_cfg
-    cfg = _nad_cfg()
-    calls, made, want = _card_stages(monkeypatch, cfg)
-    cell = _weak_cell()
-    sink, store = object(), object()
-    result = card.card_test(cfg, cell=cell, t_obs_s=2.5, seed=5, num_runs=8, run_size_cap=9, n_cal=17,
-                            max_num_epochs=6, hidden_features=11, num_transforms=2, checkpoint=True, save=True,
-                            prior_ref="smoke_prior", resume="require", new_run=True, fig_sink=sink, store=store)
-
-    ((cfg1, ref1, build_new1), kw1), = calls["prior"]
-    assert cfg1 is not cfg and not cfg1.has_ground_truth and "cell" not in cfg1.sources
-    assert calls["seeds"] == [(5, cfg1.hw.device)]
-    assert (ref1, build_new1) == ("smoke_prior", False) and kw1 == {"fig_sink": sink, "store": store, "name": ""}
-    ((cfg2, prior2, ref2, train_new2), kw2), = calls["posterior"]
-    assert cfg2 is cfg1 and (prior2, ref2, train_new2) == ("PRIOR", None, True)
-    # The simulation set is committed every half of its batches: 4 of the 8, a value no setting here has.
-    assert kw2 == {"fig_sink": sink, "store": store, "name": "smoke_posterior", "num_runs": 8, "run_size_cap": 9,
-                   "max_num_epochs": 6, "checkpoint_every": 4, "new_run": True, "resume": "require",
-                   "hidden_features": 11, "num_transforms": 2}
-    ((cfg3, post3, prior3), kw3), = calls["validate"]
-    assert cfg3 is cfg1 and (post3, prior3) == ("POST", "PRIOR")
-    assert kw3 == {"fig_sink": sink, "store": store, "n_cal": 17}
-    ((cfg4, post4, t_obs4), kw4), = calls["infer"]
-    assert cfg4 is cfg1 and (post4, t_obs4) == ("POST", 2.5)
-    assert kw4 == {"cell": cell, "prior": "PRIOR", "fig_sink": sink, "store": store}
-    assert result.stages_run == card.STAGES and set(result.seconds) == set(card.STAGES)
-    assert all(s >= 0.0 for s in result.seconds.values()), result.seconds
-    assert (result.prior, result.posterior, result.calibration, result.inference) == ("PRIOR", "POST", "CAL", "INF")
-    assert result.observation is made["infer"][0] and result.conditioning_width == want
-
-    # At its defaults the step forwards no network size and no policy, so each stays the stage's own; it names
-    # neither the prior it builds nor the posterior it trains; and every default is the smoke command's.
-    for name in calls:
-        calls[name].clear()
-    card.card_test(cfg, cell=cell)
-    (_c, ref, build_new), kw = calls["prior"][0]
-    assert (ref, build_new, kw["name"]) == (None, True, ""), kw
-    kw = calls["posterior"][0][1]
-    assert kw["name"] == "" and not {"resume", "hidden_features", "num_transforms"} & set(kw), kw
-    assert (kw["num_runs"], kw["run_size_cap"], kw["max_num_epochs"], kw["checkpoint_every"], kw["new_run"]) == \
-        (4, 32, 5, 0, False)
-    assert calls["validate"][0][1]["n_cal"] == 40 and calls["infer"][0][0][2] == config.T_MIN_EXP_S
-    assert calls["seeds"][0][0] == 0
-    # Told to save, it names both: the prior it builds and the posterior it trains.
-    for name in calls:
-        calls[name].clear()
-    card.card_test(cfg, cell=cell, save=True)
-    (_c, ref, build_new), kw = calls["prior"][0]
-    assert (ref, build_new, kw["name"], calls["posterior"][0][1]["name"]) == \
-        (None, True, "smoke_prior", "smoke_posterior")
-    smoke = build_parser().subcommands["smoke"]
-    step = inspect.signature(card.card_test).parameters
-    for dest, keyword in (("seed", "seed"), ("num_runs", "num_runs"), ("run_size_cap", "run_size_cap"),
-                          ("n_cal", "n_cal"), ("max_num_epochs", "max_num_epochs"), ("t_obs_s", "t_obs_s"),
-                          ("hidden_features", "hidden_features"), ("num_transforms", "num_transforms"),
-                          ("checkpoint", "checkpoint"), ("save", "save"), ("prior", "prior_ref"),
-                          ("resume", "resume"), ("new_run", "new_run")):
-        assert smoke.get_default(dest) == step[keyword].default, (dest, smoke.get_default(dest), step[keyword].default)
-    assert ",".join(step["stages"].default) == smoke.get_default("stages")
-
-
-def test_the_card_test_refuses_a_missing_cell_before_the_prior(monkeypatch, tmp_path):
-    """The cell the inference simulates is read last, after the prior, the training and the calibration;
-    the step checks it first, on a copy of its configuration, so a cell that names no file, or none at
-    all, is refused before anything is spent, under the cell's own field. So is a list of stages naming one
-    the card test does not have. A cell is read only when the inference is asked for, as the smoke command
-    reads it."""
-    from core.diagnostics import card
-    from core.refusals import Refusal
-    from tests._fixtures import _nad_cfg
-    cfg = _nad_cfg()
-    calls, _made, _want = _card_stages(monkeypatch, cfg)
-    missing = str(tmp_path / "no_such_cell.txt")
-    for cell in (missing, "", "   "):
-        with pytest.raises(Refusal) as e:
-            card.card_test(cfg, cell=cell)
-        assert e.value.field == "cell", (cell, e.value.field, str(e.value))
-    with pytest.raises(Refusal) as e:
-        card.card_test(cfg, cell=_weak_cell(), stages=("prior", "bogus"))
-    assert "bogus" in str(e.value) and e.value.field is None, str(e.value)
-    assert all(v == [] for v in calls.values()), calls
-    card.card_test(cfg, cell=missing, stages=("prior",))
-    assert len(calls["prior"]) == 1, "a cell was read for a card test that does not infer"
-
-
-def test_the_card_test_leaves_its_callers_configuration_as_it_found_it(monkeypatch, tmp_path):
-    """The window's screen will hand the step a configuration it keeps. Each stage writes on the one it is
-    handed; the step hands them a working copy of its own, so the caller's is as it was however the step
-    ends: run through, refused before the prior, or failed in a stage."""
-    from core import orchestrator
-    from core.diagnostics import card
-    from core.refusals import Refusal
-    from tests._fixtures import _nad_cfg, assert_cfg_unchanged, snapshot_cfg
-    cfg = _nad_cfg()
-    calls, _made, _want = _card_stages(monkeypatch, cfg, writes=True)
-    snap = snapshot_cfg(cfg)
-    card.card_test(cfg, cell=_weak_cell())
-    assert calls["infer"][0][0][0].T_obs == 4242.0, "the stages wrote nothing: this test would read nothing"
-    assert_cfg_unchanged(cfg, snap)
-    with pytest.raises(Refusal):
-        card.card_test(cfg, cell=str(tmp_path / "no_such_cell.txt"))
-    assert_cfg_unchanged(cfg, snap)
-
-    def fail(c, *a, **k):
-        c.T_obs = 4242.0
-        raise RuntimeError("the calibration failed")
-
-    monkeypatch.setattr(orchestrator, "validate_calibration", fail)
-    with pytest.raises(RuntimeError, match="the calibration failed"):
-        card.card_test(cfg, cell=_weak_cell())
-    assert_cfg_unchanged(cfg, snap)
-
-
-def test_the_card_test_tells_each_stage_once_in_order(monkeypatch, capsys, caplog):
-    """The step tells its caller, on the calling thread, each stage once, in the order the stages run:
-    "started" and then "finished" with the seconds it took, or "skipped" for a stage not asked for. A stage
-    that fails is told as "failed", with its seconds, before the failure passes on, and nothing after it is
-    told. With no prior there is nothing to train, and with no posterior nothing to calibrate or infer
-    from: the step stops there, as the smoke command does, and tells nothing of the stages after. The step
-    itself says nothing: no print and no record."""
-    import logging
-    import threading
-
-    from core import orchestrator
-    from core.diagnostics import card
-    from tests._fixtures import _nad_cfg
-    cfg = _nad_cfg()
-    calls, _made, _want = _card_stages(monkeypatch, cfg)
-    here, told = threading.get_ident(), []
-
-    def on_stage(stage, event, seconds):
-        assert threading.get_ident() == here
-        told.append((stage, event, seconds))
-
-    def run(**given):
-        told.clear()
-        result = card.card_test(cfg, cell=_weak_cell(), on_stage=on_stage, **given)
-        for stage, event, seconds in told:
-            assert (seconds is None) == (event in ("started", "skipped")), (stage, event, seconds)
-            assert seconds is None or seconds >= 0.0, (stage, event, seconds)
-        return result, [(stage, event) for stage, event, _ in told]
-
-    caplog.set_level(logging.INFO, logger="core")
-    caplog.clear()
-    capsys.readouterr()
-    result, events = run()
-    assert events == [(s, e) for s in card.STAGES for e in ("started", "finished")], events
-    assert [seconds for _s, e, seconds in told if e == "finished"] == [result.seconds[s] for s in card.STAGES]
-    assert run(stages=("prior", "posterior"))[1] == [
-        ("prior", "started"), ("prior", "finished"), ("posterior", "started"), ("posterior", "finished"),
-        ("validate", "skipped"), ("infer", "skipped")]
-    result, events = run(stages=("posterior", "validate"))
-    assert events == [("prior", "skipped")] and result.prior is None and result.stages_run == ()
-    result, events = run(stages=("prior",))
-    assert events == [("prior", "started"), ("prior", "finished"), ("posterior", "skipped")]
-    assert result.posterior is None and result.stages_run == ("prior",)
-
-    def fail(*a, **k):
-        raise RuntimeError("the calibration failed")
-
-    monkeypatch.setattr(orchestrator, "validate_calibration", fail)
-    told.clear()
-    inferred = len(calls["infer"])
-    with pytest.raises(RuntimeError, match="the calibration failed"):
-        card.card_test(cfg, cell=_weak_cell(), on_stage=on_stage)
-    assert [(s, e) for s, e, _ in told][-2:] == [("validate", "started"), ("validate", "failed")], told
-    assert told[-1][2] >= 0.0 and len(calls["infer"]) == inferred, "a stage after the failure was run"
-    assert capsys.readouterr() == ("", ""), "the step printed"
-    assert [r.getMessage() for r in caplog.records] == [], "the step said something of its own"
-
-
-def test_the_card_tests_stages_are_the_commands_stages():
-    """The smoke command lists its stages without the step, so that reading its flags imports no torch: an
-    unknown stage is refused while the flags are read, before anything is loaded. The two lists are one
-    list, in one order. Checked in a fresh interpreter, since this one imported torch long ago."""
-    import subprocess
-    import sys
-
-    from core.diagnostics import card
-    from core.tool import smoke
-    assert card.STAGES == smoke.STAGES == ("prior", "posterior", "validate", "infer")
-    probe = ("import sys\n"
-             "from core.tool import main\n"
-             "rc = [main(['smoke', '--help']),\n"
-             "      main(['smoke', '--bounds', 'b.txt', '--cell', 'c.txt', '--stages', 'prior,bogus'])]\n"
-             "bad = sorted(m for m in sys.modules if m == 'torch' or m.startswith('torch.'))\n"
-             "sys.exit(0 if rc == [0, 2] and not bad else repr((rc, bad[:3])))\n")
-    r = subprocess.run([sys.executable, "-c", probe], cwd=str(config.REPO_ROOT),
-                       capture_output=True, text=True, timeout=120)
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert "--stages" in r.stdout and "bogus" in r.stderr, r.stdout + r.stderr
-
-
-def test_the_card_test_refuses_a_continuation_it_cannot_make(monkeypatch):
-    """A caller that did not check them first is refused, before the prior, the two continuations that can
-    never work when the training is among the stages: a policy of 'require' or 'never' with no simulation
-    set kept (no checkpoint), under the policy's field, and 'require' with a prior built afresh, whose new
-    fit no kept set can match, under the prior's. Neither sentence names a flag. Without the training among
-    the stages there is nothing to continue, and nothing is refused."""
-    from core.diagnostics import card
-    from core.refusals import Refusal
-    from tests._fixtures import _nad_cfg
-    cfg = _nad_cfg()
-    calls, _made, _want = _card_stages(monkeypatch, cfg)
-    for given, field in ((dict(resume="require", prior_ref="p"), "resume"), (dict(resume="never"), "resume"),
-                         (dict(resume="require", checkpoint=True), "prior")):
-        with pytest.raises(Refusal) as e:
-            card.card_test(cfg, cell=_weak_cell(), **given)
-        assert e.value.field == field, (given, e.value.field, str(e.value))
-        assert "--" not in str(e.value), str(e.value)
-    assert all(v == [] for v in calls.values()), calls
-    card.card_test(cfg, cell=_weak_cell(), resume="require", checkpoint=True, prior_ref="p")
-    card.card_test(cfg, cell=_weak_cell(), resume="never", stages=("prior",))
-    assert len(calls["prior"]) == 2 and len(calls["posterior"]) == 1, calls
 
 
 def test_the_tool_prints_a_refusal_with_its_flag_and_a_bug_with_a_traceback(tool_env, monkeypatch, capsys):
@@ -2839,10 +2266,10 @@ _GATE_LINES = (
     ("core.SBI.pipeline", "OUTSIDE the simulator retry", "log.warning"),
     ("core.SBI.pipeline", "hit a device error", "log.warning"),
     ("core.SBI.chi_probes", "probes masked", "warnings.warn"),
-    ("core.tool.smoke", "=== ", "print"),
-    ("core.tool.smoke", "[ok] ", "print"),
-    ("core.tool.smoke", "[smoke] ALL STAGES COMPLETED", "print"),
-    ("core.tool.smoke", "[smoke] *** FAILED in stage", "print"),
+    ("core.tool.sets", "=== ", "print"),
+    ("core.tool.sets", "[ok] ", "print"),
+    ("core.tool.sets", "[smoke] ALL STAGES COMPLETED", "print"),
+    ("core.tool.sets", "[smoke] *** FAILED in stage", "print"),
 )
 
 
@@ -2874,9 +2301,9 @@ def test_the_gate_lines_keep_their_text_and_stream(capsys):
     """The GPU smoke gate is read BY EYE off the console: the resume run (same store, same
     --num-runs, the prior loaded by name) must show "Reusing the Fisher rotation stored with the
     training checkpoint" and "[checkpoint] resuming at batch 4/4", the run one setting away no
-    "[fisher]" line, the chi and forced runs no OOM line and the masked-probe run total, and the smoke
-    driver frames every stage with "=== <stage> ===", "[ok] <stage> in Xs" and "[smoke] ALL
-    STAGES COMPLETED". No suite assertion read most of these before, so the conversion to
+    "[fisher]" line, the chi and forced runs no OOM line and the masked-probe run total, and the card
+    test of sets of recordings frames every stage with "=== <stage> ===", "[ok] <stage> in Xs" and
+    "[smoke] ALL STAGES COMPLETED". No suite assertion read most of these before, so the conversion to
     logging could have reworded one, or demoted an OOM notice to information on stdout, with every
     suite green and the gate silently unreadable.
 

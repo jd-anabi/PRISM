@@ -33,8 +33,8 @@ from core.SBI import pipeline, reparam, truncate
 from core.SBI import training_checkpoint as tc
 from core.SBI.run_guards import _log_params_for
 from core.sim_config import SimConfig
-from tests._fixtures import (_FakeDP, _nad_cfg, _prior_artifact, _tiny_nadrowski_gen_prior,
-                             only_masked_probe_warnings, stand_in_gen_obs, stub_calibration_battery)
+from tests._fixtures import (_FakeDP, _nad_cfg, _prior_artifact, only_masked_probe_warnings, stand_in_gen_obs,
+                             stub_calibration_battery)
 
 TIER1_BOX = config.bounds_folder("nadrowski") / "master_tier1.txt"
 TIER1_CELL = config.cells_folder("nadrowski") / "master_spont_tier1.txt"
@@ -636,26 +636,3 @@ def test_a_simulated_observation_records_a_declared_force_scale_and_none_on_a_bo
     assert "f_scale" not in spont.sim_rescale_idx
     obs = orchestrator.generate_observations(spont, fig_sink=_close, store=store)
     assert "simulated_f_scale" not in obs.manifest.config
-
-
-@pytest.mark.slow
-def test_smoke_runs_every_stage_on_the_tier1_box(tmp_path, monkeypatch, capsys):
-    """The real chain -- prior, training, calibration, inference -- on the tier-1 box and cell, in chi
-    mode, at tiny size; only the prior's stability sweep and the size of the rotation are bounded. It
-    announces the derived force scale and the chi drive amplitude it implies, and the posterior it
-    writes infers T, never f_scale."""
-    from core.artifacts import ArtifactStore
-    from core.tool import main
-    monkeypatch.setattr(orchestrator.pipeline, "gen_prior", _tiny_nadrowski_gen_prior)
-    # A small rotation. The default one is most of a CPU run's cost, and the full-size rotation on this
-    # box is what the card run exercises. The training stage reads its default from these two names.
-    monkeypatch.setattr(orchestrator, "REPARAM_FISHER_M", 8)
-    monkeypatch.setattr(orchestrator, "REPARAM_FISHER_POINTS", 2)
-    root = tmp_path / "tier1"
-    assert main(["smoke", "--bounds", str(TIER1_BOX), "--device", "cpu", "--chi", "--cell", str(TIER1_CELL),
-                 "--t-obs", "1.0", "--num-runs", "2", "--run-size", "8", "--n-cal", "20",
-                 "--max-epochs", "1", "--save", "--store-root", str(root)]) == 0
-    out = capsys.readouterr().out
-    assert "[tier1] f_scale is DERIVED" in out and "[tier1] chi drive amplitude" in out
-    keys = ArtifactStore(root).get("posterior", "smoke_posterior").body["transform"]["param_keys"]
-    assert keys[-1] == "T" and "f_scale" not in keys

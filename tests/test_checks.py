@@ -526,12 +526,6 @@ def test_the_short_fits_span_runs_from_the_end_of_generation_to_the_posteriors_c
     assert fit(created="2026-10-08T19:11:14+00:00", epochs=0).check_result["per_epoch"] is None
 
 
-def _a_card_result(**seconds):
-    """What the engine's card test hands back, as a card test reads it: each stage's seconds and the stages run."""
-    seconds = seconds or {"prior": 118.0, "posterior": 150.0, "validate": 40.0, "infer": 28.0}
-    return SimpleNamespace(seconds=seconds, stages_run=tuple(seconds), prior=object(), posterior=object())
-
-
 def _card_run(at, outcome, *, seconds=None, stage=None, stages=None, unusable=None, split=0):
     """A card test's run as its history holds it."""
     result = {} if seconds is None else {"seconds": seconds, "stages_run": list(seconds), "unusable": unusable,
@@ -541,29 +535,9 @@ def _card_run(at, outcome, *, seconds=None, stage=None, stages=None, unusable=No
                                                              "stages": stages or {}, "result": result}}
 
 
-def test_the_card_tests_own_reading_of_its_training(tmp_path, monkeypatch):
-    """The card test reads its training's share of unusable driven recordings from the first total its run says, a
-    later one (its calibration's) changing nothing, and counts each batch run in smaller pieces once, however often and
-    by either way it was halved; its sentence of the share is said from the two named numbers it is read against."""
-    from core import diagnostics
-    from core.gui import check_scratch
-    from tests._runs import masked_line
-    tag = "training batch {}/4 [t_scale=0.8, T=1.0, n_fine=4096, N_points=2048, rows=32]"
-    split = (f"{tag.format(3)}: OOM at simulation batch 32; retrying in chunks of 16, 3.71 GiB reported free "
-             f"(optimistic on Windows). Original: CUDA out of memory",
-             f"{tag.format(3)}: OOM with 32 rows OUTSIDE the simulator retry; re-running this batch in halves of 16. "
-             f"Original: CUDA out of memory",
-             f"{tag.format(4)}: OOM at simulation batch 32; retrying in chunks of 16. Original: CUDA out of memory")
-
-    def card_test(*_args, **_kwargs):
-        for line in (masked_line(412, 1000, 4, WHOLE), *split, masked_line(5, 1000, 1, WHOLE)):
-            _said_at(line, 0.0)
-        return _a_card_result()
-    monkeypatch.setattr(diagnostics, "card_test", card_test)
-    made = check_scratch.card_check(object(), cell="c.txt", t_obs_s=1.0, seed=0, num_runs=4, run_size_cap=32, n_cal=40,
-                                    epochs=6, hidden_features=128, num_transforms=8, on_stage=print,
-                                    store_factory=lambda: _a_store_of_its_own(tmp_path, []))
-    assert (made.check_result["unusable"], made.check_result["split"]) == (0.412, 2), made.check_result
+def test_the_card_tests_sentence_of_its_trainings_share(monkeypatch):
+    """A card test's run says its training's share of unusable driven recordings from the two named numbers it is read
+    against."""
     run = _card_run(1, "finished", seconds={"prior": 1.0}, unusable=0.412)
     monkeypatch.setattr(check_readings, "CARD_SAYS_NOTHING_POINTS", 10)
     assert check_readings.card_words(run)[3][0] == ("Unusable driven recordings in its training: 41.2 %. At this size a "

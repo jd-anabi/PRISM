@@ -73,26 +73,6 @@ def add_name_flags(p) -> None:
                         f"{NOTE_MAX_CHARS} characters ('' = no note)")
 
 
-def add_resume_flags(p) -> None:
-    """``--resume`` and ``--new-run``: the resume policy and the near-miss consent, where a cache one
-    setting away is refused before any simulation unless ``--new-run`` is given. Shared verbatim by
-    every subcommand that trains a cache: ``train``, ``tsnpe`` and ``smoke``. Before this the three
-    defined the same two flags three times, with three slightly different help strings.
-
-    ``--checkpoint-every`` is deliberately NOT here even though ``train`` and ``tsnpe`` share it
-    identically: ``smoke`` has no flag of that shape at all -- its own ``--checkpoint`` is a bool
-    (on/off; the cadence is computed from ``--num-runs``), not the batches-between-commits int
-    ``train``/``tsnpe`` take. Bundling it would restate one subcommand's knob as another's.
-    """
-    p.add_argument("--resume", choices=("auto", "require", "never"), default=None,
-                   help="resume policy for the training cache: auto resumes this run's own cache; "
-                        "require refuses when there is none; never refuses to resume one"
-                        + default_clause("resume"))
-    p.add_argument("--new-run", action="store_true",
-                   help="start a new simulation cache even though a committed one ONE setting away "
-                        "exists; it silences that near-miss refusal and nothing else")
-
-
 def model_from_path(model, path) -> str:
     """``model``, else the model ``path`` names by where it stands, upper-cased: every input of a model
     is in the model's own folder, so a file in a folder named ``bounds`` (``Models/<model>/bounds/``)
@@ -120,8 +100,7 @@ def build_cfg(args, *, load_gt: bool = False):
 
     ``load_gt`` injects the cell's ground-truth values here; only the subcommands that need the truth
     before the stage runs ask for it -- the identifiability modes that measure at the cell, and the
-    probe checks that measure a cell. ``infer`` and ``smoke`` leave it to
-    ``simulated_inference``, so the note about ignored cell values prints exactly once.
+    probe checks that measure a cell.
     """
     from core import cli
     cfg = make_cfg(args)
@@ -133,8 +112,7 @@ def build_cfg(args, *, load_gt: bool = False):
 
 def make_cfg(args, *, entry_points: bool = False):
     """The SimConfig the shared flags describe, and nothing else: no truth loaded, nothing printed.
-    ``build_cfg`` is this plus the cell and the banner; ``smoke`` also calls it alone, for a throwaway
-    config to check --cell against before the prior build.
+    ``build_cfg`` is this plus the cell and the banner.
 
     A model of one's own that declares an entry point, through which a drive enters it, is refused unless
     ``entry_points``: the ``sets`` family, whose stages drive a model at its entry points, admits it; every

@@ -22,12 +22,11 @@ subcommand's), spends nothing a Ctrl-C could abandon, and reads the one root the
 The flag is no longer a proxy for anything else, either. It used to be: ``main`` keyed three of
 smoke's behaviours on ``hasattr(args, "store_root")`` -- the throwaway ``mkdtemp`` root, the removal
 of an auto-created root left empty by a failure, and the Ctrl-C advice -- so declaring the name here
-would have changed all three for a root this family does not want. Those three behaviours are keyed
-on ``temp_store_root``, a property only ``smoke``'s parser sets (``set_defaults(temp_store_root=True)``),
-never on the flag's presence; the ``probes`` checks print their own ``interrupt_note``, which ``main``
-checks first, and so does every mode here (``ARTIFACTS_INTERRUPT_NOTE``): the advice ``main`` gives
-otherwise is a training cache's, which this family keeps none of. The absence here is now what it says
-on the face of it -- this family wants one root, the environment's.
+would have changed all three for a root this family does not want. The two that remain are keyed on
+``temp_store_root``, a property only ``sets smoke``'s parser sets (``set_defaults(temp_store_root=True)``),
+never on the flag's presence, and every mode here prints its own ``interrupt_note``
+(``ARTIFACTS_INTERRUPT_NOTE``), as every command does. The absence here is now what it says on the face
+of it -- this family wants one root, the environment's.
 
 (No line numbers into ``core/tool/__init__.py`` on purpose: the four this paragraph used to carry
 went stale as that file changed.)

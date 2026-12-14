@@ -38,8 +38,8 @@ FLAG: dict[str, str | None] = {
     "num_runs": "--num-runs",
     "run_size_cap": "--run-size",
     "checkpoint_every": None,
-    "resume": "--resume",
-    "new_run": "--new-run",
+    "resume": None,
+    "new_run": None,
     "resume_fit": "--resume-fit",
     # a narrowing round
     "n_directions": "--directions",
@@ -59,11 +59,11 @@ FLAG: dict[str, str | None] = {
     "min_cluster_size": "--min-cluster-size",
     "min_samples": "--min-samples",
     # the flow and the Fisher rotation
-    "hidden_features": "--hidden-features",
-    "num_transforms": "--num-transforms",
+    "hidden_features": None,
+    "num_transforms": None,
     "learning_rate": None,
     "stop_after_epochs": None,
-    "max_num_epochs": "--max-epochs",
+    "max_num_epochs": None,
     "fisher_m": None,
     "fisher_dz": None,
     "fisher_points": None,
@@ -80,7 +80,7 @@ FLAG: dict[str, str | None] = {
     # the model builder: a window-only screen, so no option string answers any of these
     "param_value": None, "param_min": None, "param_max": None, "init": None,
     "x_scale": None, "t_scale": None,
-    # --seed: smoke's, the simulating diagnostics' and the sets family's
+    # --seed: the simulating diagnostics' and the sets family's
     "seed": "--seed",
     # inputs
     "bounds": "--bounds",

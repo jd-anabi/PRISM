@@ -1,9 +1,9 @@
 """``python -m core <subcommand>``: the flags-only command-line tool.
 
-One of the two front ends over the orchestrator stages and compositions; the other is the GUI. No flag
-writes a config constant: each becomes a stage's keyword, an argument to the config or the store the
-tool builds, or, for smoke's --stages, the choice of which stages run -- and this package reads no
-environment variable at all; the four PRISM does read are named in the epilog below and nowhere else.
+One of the two front ends over the stages; the other is the GUI. No flag writes a config constant: each
+becomes a stage's keyword, or an argument to the config or the store the tool builds -- and this package
+reads no environment variable at all; the four PRISM does read are named in the epilog below and nowhere
+else.
 
 ``main(argv) -> int`` never calls ``sys.exit``: the suite drives it in process, which is the only way
 to catch a handler that swaps the process default store and never puts it back.
@@ -18,7 +18,7 @@ from pathlib import Path
 from core import logging_root
 from core.refusals import Refusal, require_note
 
-from . import browse, config_args, diagnostics, prior, probes, sets, smoke
+from . import browse, config_args, diagnostics, prior, probes, sets
 from .config_args import UsageError  # noqa: F401 -- part of this package's public surface
 from .logging_console import console_handlers
 from .fields import fix_sentence
@@ -28,9 +28,9 @@ environment -- the only variables PRISM reads; none stands in for a flag:
   PRISM_RESOURCES         the inputs root, one folder for each model under
                           Models/ (default <repo>/Resources)
   PRISM_ARTIFACTS         the artifacts root (default <repo>/Artifacts). Every
-                          subcommand writes here except smoke and sets smoke,
-                          each of which makes a fresh temporary root for each
-                          run, or the one its --store-root names
+                          subcommand writes here except sets smoke, which
+                          makes a fresh temporary root for each run, or the
+                          one its --store-root names
   PRISM_VRAM_CEILING_GIB  GiB one simulation batch may plan to occupy
                           (0 = automatic); read afresh for every batch plan
   PRISM_MEM_LOG_EVERY     batches between memory log lines; read once, when the
@@ -40,6 +40,11 @@ deliberately not flags: they change the memory plan for a batch, not the rows
 it produces.
 """
 
+#: What Ctrl-C leaves behind in a command that says nothing of its own: the record it was writing, which is written
+#: only once it is whole, so nothing.
+INTERRUPT_NOTE = ("the record being written is written only once it is whole, so nothing was kept; nothing resumes "
+                  "it, and the same command starts it again.")
+
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
@@ -48,37 +53,16 @@ def build_parser() -> argparse.ArgumentParser:
         description="The PRISM command-line tool. The GUI is `python -m core.gui`.")
     sub = p.add_subparsers(dest="cmd", required=True, metavar="<subcommand>")
     p.subcommands = {}
-    for module in (prior, sets, diagnostics, probes, smoke, browse):
+    for module in (prior, sets, diagnostics, probes, browse):
         p.subcommands.update(module.register(sub))
     return p
 
 
-def _smoke_interrupt_advice(args, root) -> str:
-    """The Ctrl-C hint for a resumable cache. Every OTHER subcommand's own command line, re-issued
-    with --resume require, IS the resumable one -- that is what the generic message says. smoke keys
-    its store on --store-root rather than on PRISM_ARTIFACTS, so re-issuing the OWN command line of
-    the first run, which builds the prior and saves it by name, instead re-BUILDS the prior (refused
-    by name under --save, or a fresh, different fit otherwise); the resumable form names --prior and
-    --stages explicitly, as the resume run does (same store, same --num-runs, the prior loaded by
-    name).
-
-    The prior to name is the one this run used: the one it loaded (--prior), else smoke_prior when
-    --save named what it built, else the unnamed one it built, whose id only its directory carries.
-    The store is --store-root, else the temp ``root`` main created -- main keeps that root whenever it
-    holds anything, committed batches included, and the [smoke] banner printed its path."""
-    prior = args.prior or ("smoke_prior" if args.save else
-                           "<the id of the prior this run built: its directory is "
-                           "priors/_unnamed__<id> under the store root>")
-    return (f"re-run with --store-root {args.store_root or root} --prior {prior} --checkpoint "
-            f"--stages prior,posterior --resume require, and the same --num-runs and --run-size, "
-            f"to continue them.")
-
-
 def _remove_if_still_empty(root: Path) -> None:
     """``main`` calls this only for a root IT created via ``mkdtemp`` (never a user-named
-    ``--store-root``, never PRISM_ARTIFACTS), and only when the run did not succeed. A bad ``--bounds``
-    used to leave an empty ``%TEMP%\\prism_smoke_*`` behind forever, its path never
-    printed anywhere an operator would think to look. ``rmdir`` is the whole safety property: it
+    ``--store-root``, never PRISM_ARTIFACTS), and only when the run did not succeed. A run refused
+    before it wrote anything used to leave an empty ``%TEMP%\\prism_smoke_*`` behind forever, its path
+    never printed anywhere an operator would think to look. ``rmdir`` is the whole safety property: it
     raises (caught and ignored) the moment the directory holds anything at all, so a root that
     reached even one write -- a partial prior, a committed checkpoint batch -- is never touched."""
     try:
@@ -116,17 +100,15 @@ def main(argv=None) -> int:
     from core import config, registry
     from core.artifacts import ArtifactStore, use_store
     registry.load_user_models()                # idempotent; AFTER parsing, so --help stays torch-free
-    # smoke and the card test of sets of recordings are the two commands with their own root: a fresh
-    # store per run unless one is named, so two runs never share a store by accident (and smoke's named
-    # one can be resumed). Keyed on their OWN PROPERTY, never on the FLAG's presence and never on the
-    # subcommand name, so that a subcommand that came to take --store-root would not inherit the
-    # behaviours below, all three wrong for it: an unnamed root must be the operator's PRISM_ARTIFACTS;
-    # `auto_root` must stay false, or a failed run would call rmdir on that real root; and
-    # _smoke_interrupt_advice reads args.prior/args.save (the card test of sets sets its own
-    # interrupt_note, so the advice is never built for it).
-    temp_store_root = bool(getattr(args, "temp_store_root", False))   # set by the two smoke parsers alone
+    # The card test of sets of recordings is the one command with a root of its own: a fresh store per
+    # run unless one is named, so two runs never share a store by accident. Keyed on its OWN PROPERTY,
+    # never on the FLAG's presence and never on the subcommand name, so that a subcommand that came to
+    # take --store-root would not inherit the behaviours below, both wrong for it: an unnamed root must
+    # be the operator's PRISM_ARTIFACTS, and `auto_root` must stay false, or a failed run would call
+    # rmdir on that real root.
+    temp_store_root = bool(getattr(args, "temp_store_root", False))   # set by the card test's parser alone
     named_root = getattr(args, "store_root", None)
-    auto_root = temp_store_root and not named_root             # True only for smoke's own mkdtemp
+    auto_root = temp_store_root and not named_root             # True only for the card test's own mkdtemp
     if named_root:
         root = Path(named_root)
     elif temp_store_root:
@@ -147,8 +129,8 @@ def main(argv=None) -> int:
         # stage's --note (config_args.add_name_flags) used to reach the manifest unchecked: an
         # over-long or multi-line note the tool's own `artifacts note` refuses to write.
         # First in the try, so a refusal takes the Refusal rung below -- exit 1, `(--note)` -- before
-        # the mkdir just after it and before the handler builds anything (smoke's throwaway root,
-        # made above, is still removed by the auto_root cleanup). `artifacts note` is judged here
+        # the mkdir just after it and before the handler builds anything (the card test's throwaway
+        # root, made above, is still removed by the auto_root cleanup). `artifacts note` is judged here
         # too, not skipped: its handler runs the same rule again on the text this returns, and that
         # second call changes nothing -- a trimmed note that passed returns itself, and a note that
         # fails was already refused here with the same sentence and the same field. A blank note is
@@ -165,23 +147,12 @@ def main(argv=None) -> int:
         with use_store(ArtifactStore(root)) as store, console_handlers():
             rc = int(args.handler(args, store) or 0)
     except KeyboardInterrupt:
-        # The probe checks (core/tool/probes.py), the artifacts family (core/tool/browse.py) and the sets
-        # family (core/tool/sets.py) set their own `interrupt_note` through set_defaults -- they keep no
-        # cache and take no --resume, so the generic advice below (written for a checkpointed training
-        # cache) would be flatly wrong for them.
-        # Every other subcommand leaves interrupt_note unset, so getattr's default keeps their message as is.
-        note = getattr(args, "interrupt_note", None)
-        if note is not None:
-            print(f"prism {args.cmd}: interrupted: {note}", file=sys.stderr)
-        else:
-            # The second sentence is for a training stopped while the flow trains: the training stage
-            # keeps it, after its last saved pass, and says so on a [fit] line. smoke takes no
-            # --resume-fit, so its own advice never names it.
-            advice = _smoke_interrupt_advice(args, root) if temp_store_root else \
-                ("the same command with --resume require continues them. If a [fit] line above says the "
-                 "training is kept as fit <id>, the same command with --resume-fit <id> continues it.")
-            print(f"prism {args.cmd}: interrupted: the artifact being written was removed. If a "
-                  f"[checkpoint] line above says batches were saved, {advice}", file=sys.stderr)
+        # What a stop leaves behind is each command's own to say: prior (core/tool/prior.py), the sets
+        # family (core/tool/sets.py), the artifacts family (core/tool/browse.py) and the probe checks
+        # (core/tool/probes.py) set their own `interrupt_note` through set_defaults. A command that sets
+        # none keeps no batches and nothing resumes it, so it is told that.
+        note = getattr(args, "interrupt_note", None) or INTERRUPT_NOTE
+        print(f"prism {args.cmd}: interrupted: {note}", file=sys.stderr)
         rc = 130
     except UsageError as e:
         # A UsageError is a Refusal too; caught FIRST so a bad flag combination keeps exit 2.

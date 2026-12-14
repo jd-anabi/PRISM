@@ -167,7 +167,7 @@ For the direct launch, and for the command-line tool below, `python` is the envi
 
 ## The command-line tool
 
-PRISM has two front ends over one core: the desktop window and the command-line tool, `python -m core <subcommand> [<mode>] <flags>`. The tool takes flags only and never prompts, so a run can be written down and repeated. Both call the same stages and the same diagnostics, but for the tool's `sets` family, which the window does not run yet; the window lists the diagnostics in its Checks step, and the tool's `artifacts` family is the twin of the window's Records screen. Run it from the repository root, in the environment the window uses. No flag edits a configuration constant: each becomes an argument to a stage, to the configuration or to the store the tool builds (or, for `smoke --stages`, the choice of stages), so a flag you leave off gives the stage's own default, except `sets train --seed` (the tool draws and records one) and `smoke` (which always passes its own small sizes; [the rule](docs/guide/command-line.md#conventions)). `--bounds` is required by every command that builds a configuration (all but `artifacts`): the bounds file declares which parameters are inferred and in what order, and what a stored prior or posterior is checked against. `--chi` is off by default, so every chi command passes it, and a chain keeps it the same from prior to inference.
+PRISM has two front ends over one core: the desktop window and the command-line tool, `python -m core <subcommand> [<mode>] <flags>`. The tool takes flags only and never prompts, so a run can be written down and repeated. Both call the same stages and the same diagnostics, but for the tool's `sets` family, which the window does not run yet; the window lists the diagnostics in its Checks step, and the tool's `artifacts` family is the twin of the window's Records screen. Run it from the repository root, in the environment the window uses. No flag edits a configuration constant: each becomes an argument to a stage, to the configuration or to the store the tool builds, so a flag you leave off gives the stage's own default, except `sets train --seed` (the tool draws and records one) and `sets smoke` (which always passes its own small sizes; [the rule](docs/guide/command-line.md#conventions)). `--bounds` is required by every command that builds a configuration (all but `artifacts`): the bounds file declares which parameters are inferred and in what order, and what a stored prior or posterior is checked against. `--chi` is off by default, so every chi command passes it, and a chain keeps it the same from prior to inference.
 
 One row per subcommand, and per mode where a subcommand has modes; each name links to its section of the command-line page. The store's kinds are `prior`, `simulation`, `posterior`, `observation`, `calibration`, `inference`, `diagnostic` and `fit`.
 
@@ -184,7 +184,6 @@ One row per subcommand, and per mode where a subcommand has modes; each name lin
 | [`probes band`](docs/guide/command-line.md#probes-band) | Do the configured chi band and drive hold for this cell? | `diagnostic` |
 | [`probes mask`](docs/guide/command-line.md#probes-mask) | Why training throws probes out, over a prior | `diagnostic` |
 | [`probes drive`](docs/guide/command-line.md#probes-drive) | How hard a lab can drive this cell | `diagnostic` |
-| [`smoke`](docs/guide/command-line.md#smoke) | Every stage end to end at tiny sizes; run it on the card after changing code that moves tensors | `prior`, `posterior`, `calibration`, `observation`, `inference` (one per stage that builds it) and, with `--checkpoint`, the `simulation` cache, in a store of its own: a fresh temporary folder, or the one `--store-root` names |
 | [`artifacts list`](docs/guide/command-line.md#artifacts-list) | One line per record of a kind, or of all eight | nothing |
 | [`artifacts show`](docs/guide/command-line.md#artifacts-show) | One record's manifest and the log of the run that wrote it | nothing |
 | [`artifacts note`](docs/guide/command-line.md#artifacts-note) | Sets or clears one record's note | nothing new (the note in the manifest) |
@@ -192,17 +191,16 @@ One row per subcommand, and per mode where a subcommand has modes; each name lin
 | [`artifacts sweep`](docs/guide/command-line.md#artifacts-sweep) | Removes leftover directories with no manifest; a dry run until `--yes` | nothing (removes leftovers) |
 | [`artifacts summary`](docs/guide/command-line.md#artifacts-summary) | The lineage report: a record, then its parents back | nothing (`--out` writes the report to a file) |
 
-Four groups of flags mean the same wherever they appear:
+Three groups of flags mean the same wherever they appear:
 
 - [Configuration](docs/guide/command-line.md#configuration-flags): `--bounds`, `--model`, `--chi` / `--no-chi`, `--chi-k`, `--device`. Every command that builds a configuration takes them; the `probes` and `sets` modes take `--bounds`, `--model` and `--device` only.
-- [Naming](docs/guide/command-line.md#naming-flags): `--name`, `--note`. Every command that writes a record but `smoke`; a taken name is refused before anything is spent.
-- [Training cache](docs/guide/command-line.md#training-cache-flags): `--resume auto|require|never`, `--new-run`. On `smoke`; a run resumes its own simulation cache, and `--new-run` consents to a new one beside a cache exactly one setting away.
+- [Naming](docs/guide/command-line.md#naming-flags): `--name`, `--note`. Every command that writes a record but `sets smoke`; a taken name is refused before anything is spent.
 - [Acceptance](docs/guide/command-line.md#acceptance-flags): `--accept-truncated` (on `sbc`, `identifiability rotation`, `identifiability laplace` and `ablation`, the commands that load one of today's posteriors, and on the `sets` modes that load a set posterior) and `--accept-other-observation` (on `sets infer` and `sets ppc`). The only ways past the two refusals on a narrowed posterior; each use is recorded in what the run writes.
 
 Four environment variables, the ones `python -m core --help` names; the last two are never flags: they change how a batch is planned in memory, or how often memory is reported, and never the rows it produces ([details](docs/guide/command-line.md#environment-variables)):
 
 - `PRISM_RESOURCES`: the inputs root (default `<repo>/Resources`).
-- `PRISM_ARTIFACTS`: the records root (default `<repo>/Artifacts`). Every subcommand writes there except `smoke`.
+- `PRISM_ARTIFACTS`: the records root (default `<repo>/Artifacts`). Every subcommand writes there except `sets smoke`.
 - `PRISM_VRAM_CEILING_GIB`: the GiB one simulation batch may plan to occupy; 0 or unset is automatic; read afresh for every batch plan.
 - `PRISM_MEM_LOG_EVERY`: the batches between memory log lines; read once, when the memory planner is first imported.
 

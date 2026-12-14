@@ -1242,7 +1242,10 @@ def test_every_field_key_has_a_flag_and_every_key_literal_under_core_is_register
     # today's recordings and drive are read by the window's inference of today's design alone: no command takes them
     assert {tool_fields.FLAG[key] for key in ("recording_spont", "recording_forced", "recording_probe",
                                                "drive_amplitude", "drive_frequency", "drive_phase", "chi_f0_si")} == {None}
-    assert tool_fields.FLAG["max_num_epochs"] == "--max-epochs" and tool_fields.FLAG["run_size_cap"] == "--run-size"
+    # the flow's settings and the training cache's resume policy were today's training's: no command takes them
+    assert {tool_fields.FLAG[key] for key in ("hidden_features", "num_transforms", "max_num_epochs", "resume",
+                                               "new_run")} == {None}
+    assert tool_fields.FLAG["run_size_cap"] == "--run-size"
     # the set trainer's budget is given in minutes on the command line and in seconds to the stage, and one flag
     # carries each recording an inference is given, so it answers every check of a recording
     assert tool_fields.FLAG["wall_s"] == "--budget-minutes" and tool_fields.FLAG["learned"] == "--no-learned"
@@ -1257,15 +1260,15 @@ def test_every_field_key_has_a_flag_and_every_key_literal_under_core_is_register
     # the whole table, as one literal
     flags = {
         "t_obs": "--t-obs", "num_runs": "--num-runs", "run_size_cap": "--run-size",
-        "checkpoint_every": None, "resume": "--resume", "new_run": "--new-run",
+        "checkpoint_every": None, "resume": None, "new_run": None,
         "resume_fit": "--resume-fit",
         "n_directions": "--directions", "hpd_level": "--level", "observation": "--observation", "n_cal": "--n-cal",
         "cal_n_scales": "--cal-n-scales", "num_posterior_samples": "--posterior-samples", "n_samples": "--n-samples",
         "num_iterations": "--num-iterations", "sweep_batch": "--sweep-batch", "max_sets": "--max-sets",
         "walk_step": "--walk-step", "stability_units": "--stability-units", "min_cluster_size": "--min-cluster-size",
-        "min_samples": "--min-samples", "hidden_features": "--hidden-features", "num_transforms": "--num-transforms",
+        "min_samples": "--min-samples", "hidden_features": None, "num_transforms": None,
         "learning_rate": None, "stop_after_epochs": None,
-        "max_num_epochs": "--max-epochs", "fisher_m": None, "fisher_dz": None,
+        "max_num_epochs": None, "fisher_m": None, "fisher_dz": None,
         "fisher_points": None, "accept_truncated": "--accept-truncated",
         "accept_other_observation": "--accept-other-observation", "name": "--name",
         "observation_name": "--observation-name",
@@ -1300,7 +1303,7 @@ def test_every_field_key_has_a_flag_and_every_key_literal_under_core_is_register
 
     # (c) fix_sentence owns the parentheses and never raises
     assert tool_fields.fix_sentence("t_obs") == "(--t-obs)"
-    assert tool_fields.fix_sentence("new_run") == "(--new-run)"
+    assert tool_fields.fix_sentence("resume_fit") == "(--resume-fit)"
     assert tool_fields.fix_sentence("repeats") == "(--repeats)"
     assert tool_fields.fix_sentence("units") == ""
     # the kind of observation a kept training is resumed in is the one --chi or --no-chi sets

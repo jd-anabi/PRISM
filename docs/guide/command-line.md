@@ -37,10 +37,8 @@ flag's entry here ends with the same clause. The examples are run from the repos
   stdout as the bare message, and warnings and errors go to stderr with the prefix `warning: ` or
   `error: ` (`core.tool.logging_console`); the record the run writes keeps them all in its
   `log.txt`. A library's logging records go to stderr whatever their level
-  (`core.tool._library_record_sink`), but a library's own prints still reach stdout: during
-  `smoke`'s posterior stage, sbi prints its epoch counter and its training summary
-  there. It prints its convergence line when the early-stop patience ends training, which a run the
-  `--max-epochs` ceiling stops rarely does. No log keeps them. A Python warning, such as a
+  (`core.tool._library_record_sink`), but a library's own prints still reach stdout, and no log
+  keeps them. A Python warning, such as a
   masked-probe notice or a pre-flight warning about a recording length, prints in Python's own form
   on stderr, and the run's `log.txt` keeps it too. Refusals and usage errors go to stderr
   ([Exit codes](#exit-codes)).
@@ -61,8 +59,8 @@ flag's entry here ends with the same clause. The examples are run from the repos
   is recorded in its manifest, to be given back with `--seed`.
   `--budget-minutes` of `sets train` and `sets timing` is the one value the tool converts: it is
   given in minutes and handed to the trainer in seconds; the tool refuses a budget that is not a
-  finite number of minutes above 0 itself, in the minutes typed. `smoke` and `sets smoke` are the
-  other way round: their defaults are their own small sizes, which they always pass.
+  finite number of minutes above 0 itself, in the minutes typed. `sets smoke` is the other way
+  round: its defaults are its own small sizes, which it always passes.
 - **Flags in full.** argparse accepts an unambiguous prefix of a long flag on every command except
   the `probes` and `sets` modes, which refuse abbreviations so that a flag typed from habit cannot
   silently set a longer one. This page always writes flags in full.
@@ -71,13 +69,13 @@ flag's entry here ends with the same clause. The examples are run from the repos
 
 ## Shared flags
 
-Four groups of flags are added by helpers in `core.tool.config_args` and mean the same on every
-command that takes them. Each command's section lists them again, briefly, with the default its own
+Three groups of flags are added by helpers in `core.tool.config_args` and mean the same on every
+command that takes them; a fourth, the training cache's, no command takes any more. Each command's section lists them again, briefly, with the default its own
 `--help` states.
 
 ### Configuration flags
 
-Taken by `sbc`, the three `identifiability` modes, `ablation` and `smoke`. The `probes` modes take `--bounds`, `--model` and `--device` only, because each sets its
+Taken by `sbc`, the three `identifiability` modes and `ablation`. The `probes` modes take `--bounds`, `--model` and `--device` only, because each sets its
 own observation mode, and so do `prior`, whose prior is no observation, and the `sets` modes, whose
 recordings are no chi observation, all but `sets smoke`, which takes `--device` alone: its model and
 bounds file are its own. `artifacts` takes none of them.
@@ -112,8 +110,7 @@ bounds file are its own. `artifacts` takes none of them.
 
 ### Naming flags
 
-Taken by every command that writes a record except `smoke`, whose `--save` names what it builds,
-and `sets smoke`, which names nothing: `prior`, the other `sets` modes, `sbc`, the
+Taken by every command that writes a record except `sets smoke`, which names nothing: `prior`, the other `sets` modes, `sbc`, the
 `identifiability` modes, `ablation` and the `probes` modes.
 
 - `--name NAME` — names the record the command writes; `''`, the default, leaves it unnamed. A taken
@@ -128,56 +125,16 @@ and `sets smoke`, which names nothing: `prior`, the other `sets` modes, `sbc`, t
 
 ### Training-cache flags
 
-Taken by `smoke`, the command that simulates training rows of today's design. A training run
-commits its rows to a simulation cache batch by batch (`smoke` only with `--checkpoint`). The cache's directory is named by
-the run's identity: the prior's fit, the box, the observation mode, the batch count, the rows per
-batch, the device and more (`core.artifacts.identity.SimulationIdentity`). A later run with the same
-identity finds that cache; the flow's settings are not part of it.
+No command takes them any more. They were the resume policy of today's training's simulation cache,
+whose rows were committed batch by batch, and the consent to start a new cache beside one a setting
+away; the commands that trained today's design are gone ([Commands that are gone](#commands-that-are-gone)).
 
-- `--resume auto|require|never` — what to do with this run's own cache. `auto`, the default,
-  resumes it when it holds committed batches and starts it otherwise. `require` resumes it, and
-  refuses `(--resume)` when there is none to resume, so a run you meant to continue cannot silently
-  start again from zero; the refusal names the directory it looked in, then lists each committed
-  cache one setting away, at most three, a line each, and `(--resume)` ends the last of them. `never`
-  starts a new cache, and refuses `(--resume)` when this run's own cache already holds batches,
-  rather than overwrite them. With checkpointing off there is no cache, so `require` and `never` are
-  refused `(--resume)`.
-- `--new-run` — consent to start a new cache when a committed cache exactly one setting away
-  exists. Without it that case is refused before the Fisher step and before any simulation, naming
-  the setting and both values `(--new-run)`: a cache one setting away is almost always the same
-  experiment with something nudged by accident. It silences that refusal and nothing else; it never
-  forces a fresh start over this run's own cache. A cache two or more settings away is taken as a
-  different experiment: the run starts its own cache with a warning that lists the other caches and
-  the first setting each differs in.
-
-A resume never simulates again a batch that the state file it read commits, and prints
-`[checkpoint] resuming at batch <k>/<N> from <dir> (...)`. When `state.pt` cannot be read, it
-resumes from `state.prev.pt`, a generation back, with a warning, naming the shard files it leaves
-in place: stop the run while it is still on its first batch, where a stop commits nothing, and resume
-again; if `state.pt` reads then, nothing is lost. Only if it is really damaged, copy `state.prev.pt`
-over it in the cache's folder before resuming; that run then sets those files aside. Left to run, it
-simulates those batches again, and a later load may refuse the leftovers as overlapping. A cache
-that a resume refuses as holding two shards that overlap names both: move the one that does not fit
-the committed run, with its `th_` twin, into the cache's `uncommitted` folder, as the message says,
-and resume again. On `smoke`, a rotated
-run's resume reuses the Fisher rotation stored with the cache instead of computing a new one
-([Randomness and reproducibility](rules-and-traps.md#randomness-and-reproducibility) says why); it
-prints `Reusing the Fisher rotation stored with the training checkpoint (...)` before the resume
-line. So the Fisher settings do nothing on a resume, and the posterior's record
-writes them as null: they are written only when the Fisher ran in that process. The rotation's
-eigenvalues carry over, from the cache's header (`"fisher_eigenvalues"`); a cache written before the
-header kept them still resumes, its log saying so, and the posterior records them as unknown.
-
-**Kept trainings.** With the cache kept (`--checkpoint`), `smoke`'s posterior stage saves the
-flow's fit too, after every pass, as a kept training: a record of the kind `fit`, which
-`artifacts list fit` lists with the posterior it is for, the passes saved and its state. A Ctrl-C, a
-crash or a power cut while the flow trains keeps it at its last saved pass; Ctrl-C prints
-`[fit] the training stopped after pass <n> and is kept as fit <id> (stopped on purpose).` No command
-resumes a kept training of today's design any more. Once the posterior is written, the kept
-training is removed; `artifacts rm fit <id>` removes one by hand, and refuses one a process is
-training. `sets train` keeps its trainings the same way, after every pass, with no simulation cache
-and none of these flags, since it draws its rows fresh every pass; [sets train](#sets-train) says how
-it resumes one.
+**Kept trainings.** `sets train` keeps its trainings after every pass, with no simulation cache,
+since it draws its rows fresh every pass: a record of the kind `fit`, which `artifacts list fit`
+lists with the posterior it is for, the passes saved and its state; [sets train](#sets-train) says
+how it resumes one. Once the posterior is written, the kept training is removed. No command resumes
+a kept training of today's design that an earlier run left; `artifacts rm fit <id>` removes one by
+hand, and refuses one a process is training.
 
 ### Acceptance flags
 
@@ -209,7 +166,7 @@ The tool reads no environment variable itself; every setting is a flag. PRISM re
 | variable | what it sets | when it is read |
 |---|---|---|
 | `PRISM_RESOURCES` | the inputs root | see [Inputs and records](getting-started.md#inputs-and-records) |
-| `PRISM_ARTIFACTS` | the records root | see [Inputs and records](getting-started.md#inputs-and-records); the tool resolves it once, when a command starts, except for `smoke` and `sets smoke`, which use another root |
+| `PRISM_ARTIFACTS` | the records root | see [Inputs and records](getting-started.md#inputs-and-records); the tool resolves it once, when a command starts, except for `sets smoke`, which uses another root |
 | `PRISM_VRAM_CEILING_GIB` | the GiB one simulation batch may plan to hold on the card; 0 or unset is automatic; in the window, a number here takes precedence over the memory limit kept in Settings; a value that is no number (a word, an infinity, NaN, or more GiB than can be counted in bytes) is ignored, with a warning | afresh for every batch plan |
 | `PRISM_MEM_LOG_EVERY` | the batches between `[mem]` memory lines, 250 when unset; a value that is not a whole number of at least 1 is taken as unset, with a warning | once, when the memory planner is first imported |
 
@@ -243,13 +200,12 @@ Two more are set rather than read as settings:
   verdict is FAIL, an empty `artifacts list` and a probe check that recorded "no clear oscillation"
   all exit 0.
 - **2, a usage error.** Most are argparse's own: an unknown subcommand, mode or flag, a missing
-  required flag, a value that is not one of the choices or does not parse, an unknown
-  `smoke --stages` entry. argparse prints a usage line, then
+  required flag, a value that is not one of the choices or does not parse. argparse prints a
+  usage line, then
   `python -m core [<command>]: error: <message>`. A flag combination that only the built
   configuration can judge is a usage error too (`core.tool.config_args.UsageError`), printed as
-  `prism <subcommand>: usage: <message>`: the resume rules
-  of [smoke](#smoke), and the forms of `--experiment`, `--design`, `--set` and `--recording` in
-  [sets](#sets).
+  `prism <subcommand>: usage: <message>`: the forms of `--experiment`, `--design`, `--set` and
+  `--recording` in [sets](#sets).
 - **1, a refusal.** A refusal prints one line, `prism <subcommand>: refused: <message> (<flag>)`,
   ending with the flag that answers it, for example `(--n-cal)` (`core.tool.fields.FLAG`). A missing
   or blank `--bounds` or `--cell` file is such a refusal, and names its flag
@@ -262,25 +218,24 @@ Two more are set rather than read as settings:
   `elsewhere/shm/`, is read as that model's, as `--model` says above. A refusal that carries no
   flag ends at the message: a record
   reference that resolves to nothing (`--prior`, `--posterior`, `--observation`, or an `artifacts`
-  mode's `<ref>`), `--resume require` with no cache to resume, a missing units file (the tool has no
+  mode's `<ref>`), a missing units file (the tool has no
   units flag), and a rule two settings answer together. The posterior refusals of
   [ablation](#ablation) and of
   [identifiability laplace](#identifiability-laplace) end `(--posterior)`, as do those of
   [sets infer](#sets-infer) and [sets average](#sets-average), a reference that resolves to nothing
   among them. A kept training that cannot be resumed for a reason no setting of the command
-  answers (its code, a constant, a library or its cache changed, or its rows read back do not give its
-  fit; [Training-cache flags](#training-cache-flags)) is refused ending `(--resume-fit)`, the flag that
-  named it. An error raised as a plain `ValueError`, such as a failed probe measurement that
+  answers (its code, a constant or a library changed; [sets train](#sets-train)) is refused ending
+  `(--resume-fit)`, the flag that named it. An error raised as a plain `ValueError`, such as a failed probe measurement that
   [identifiability](#identifiability) finds after simulating, prints
   `prism <subcommand>: refused: <error class>: <message> [raised at <file>:<line>]`, and so does a
   missing file that no check covers. Anything else is a bug: the traceback, then
   `prism <subcommand>: *** FAILED ***`. An `artifacts sweep` that could not read or remove something
   exits 1 too.
 - **130, Ctrl-C.** `prism <subcommand>: interrupted: ` and advice for what was cut short: the
-  `interrupt_note` a family's parser sets, where it sets one (`core.tool.probes`, `core.tool.browse`,
-  `core.tool.sets`), else the generic advice.
-  - `smoke`: for the case where a `[checkpoint]` line said batches were saved, the flags to re-run
-    with to continue them ([smoke](#smoke), `core.tool._smoke_interrupt_advice`);
+  `interrupt_note` a command's parser sets (`core.tool.prior`, `core.tool.probes`, `core.tool.browse`,
+  `core.tool.sets`), else the plain one.
+  - `prior`: a prior's record is written only once the prior is whole, so nothing was kept; nothing
+    resumes a build, and the same command starts it again;
   - the `probes` modes: a check writes its record only when it finishes, so nothing is left, and the
     same command starts it again;
   - the `artifacts` modes: they keep no batches and nothing resumes them, and `artifacts list` shows
@@ -317,10 +272,8 @@ Two more are set rather than read as settings:
     names; the stage stopped kept nothing of its own, but a training or a round stopped after a saved
     pass is kept, as a `[fit]` line says; nothing resumes the card test, and the same command runs it
     again, in a fresh store unless `--store-root` names one;
-  - every other command: the generic advice, that the record being written was removed and, if a
-    `[checkpoint]` line said batches were saved, the same command with `--resume require` continues
-    them, and, if a `[fit]` line said the training is kept as fit `<id>`, the same command with
-    `--resume-fit <id>` continues it.
+  - every other command: the plain advice, that the record being written is written only once it is
+    whole, so nothing was kept; nothing resumes it, and the same command starts it again.
 
 ## prior
 
@@ -385,7 +338,7 @@ mean; `round` narrows one at an observation `infer` wrote, training a posterior 
 does, on rows drawn from its prior inside a region along its own principal axes, at that
 observation's design; `timing` times a short training, its preparation, one pass and that pass's
 validation, and estimates the training's length up to its cap, keeping no training; and `smoke`
-runs the whole route end to end at small sizes on the card, as [smoke](#smoke) runs today's.
+runs the whole route end to end at small sizes on the card.
 `train`, `timing` and `infer` name the experiment by its name (`--experiment NAME`), and `sbc`, `ppc`,
 `step` and `infer` beside `--cell` their design (`--design NAME`): the file `NAME.json` in the model's
 `experiments/` folder, read when the command runs; or `bench/NAME` (`bench\NAME` alike), the file
@@ -1187,7 +1140,7 @@ taken name among the diagnostics.
 ### sets smoke
 
 The card test of sets of recordings: the whole route of this family end to end at small sizes on the
-card, as [smoke](#smoke) runs today's stages. Run it after changing code the route reaches. It
+card. Run it after changing code the route reaches. It
 configures the typed 3D model, `HAIRBUNDLEGATINGSPRING3D`, over its own `master_tier1.txt`, and its
 stages, each a public stage of its own, run in this order:
 
@@ -1215,7 +1168,7 @@ stages, each a public stage of its own, run in this order:
 It takes no configuration flag but `--device` and no naming flag: its model, its file, its
 experiments and its sizes are its own, and it names nothing it writes.
 
-**Writes** into a store of its own, as [smoke](#smoke) does: a fresh temporary folder, or the one
+**Writes** into a store of its own: a fresh temporary folder, or the one
 `--store-root` names, and a failed run removes the temporary folder it made only when nothing was
 written into it. In it: the prior, unless `--prior` named one; two set posteriors, the trained one
 and the narrowed one; two calibrations, the calibration and the predictive check; two diagnostics,
@@ -1587,90 +1540,6 @@ and any other setting out of range, naming its flag.
 
 **Exit codes** as in [Exit codes](#exit-codes).
 
-## smoke
-
-Every stage end to end at tiny sizes, on the real bounds and cell files: it builds a prior, trains a
-posterior, calibrates it and runs an inference on a simulated cell. Run it on the graphics card
-after changing code that moves tensors; [The card smoke gate](testing.md#the-card-smoke-gate) gives
-the command lines and what each must print.
-
-- `--bounds PATH` — required; see [Configuration flags](#configuration-flags).
-- `--model NAME` — see [Configuration flags](#configuration-flags) (default the model folder the bounds file is in, upper-cased).
-- `--chi` / `--no-chi` — see [Configuration flags](#configuration-flags) (default --no-chi).
-- `--chi-k K` — see [Configuration flags](#configuration-flags) (default 6).
-- `--device auto|cpu|cuda` — see [Configuration flags](#configuration-flags) (default auto).
-- `--cell PATH` — required: the cell file whose ground truth the infer stage simulates; when that stage runs, the cell is checked against `--bounds` before the prior is built.
-- `--t-obs S` — observation length, in seconds, of the observation the infer stage simulates; in chi mode give it a few seconds, as [A first run on the command line](getting-started.md#a-first-run-on-the-command-line) explains (default 1.0).
-- `--seed N` — the random seed for the whole run: one seeded stream through every stage (default 0).
-- `--stages STAGE[,STAGE...]` — the stages to run, a comma-separated subset of prior,posterior,validate,infer. A stage left out prints `[skip] <stage>`; the prior stage is also where `--prior` is loaded, so a run without `prior` stops there and a run without `posterior` stops after the prior, both with exit 0 (default prior,posterior,validate,infer).
-- `--num-runs N` — training batches to simulate (default 4).
-- `--run-size N` — ceiling on simulations per training batch; the prior sweep keeps the hardware batch (default 32).
-- `--n-cal N` — calibration datasets to simulate (default 40).
-- `--max-epochs N` — the epoch ceiling handed to sbi, whose loop counts epochs from 0 and so trains at most N+1; the default trains six epochs, under the default patience of 20 (default 5).
-- `--hidden-features N` — flow width per transform (default 128).
-- `--num-transforms N` — flow depth (default 8).
-- `--checkpoint` — keep a simulation cache, committed every max(1, num_runs // 2) batches. Off unless given, so a second run of one configuration simulates again, which is the path this command exists to exercise.
-- `--save` — name what this run builds `smoke_prior` and `smoke_posterior`; a second `--save` run against the same store is refused by name.
-- `--store-root PATH` — the store this run writes; reuse one, with `--prior` and `--checkpoint`, to resume (default a fresh temporary directory, left on disk).
-- `--prior REF` — a prior in the store to load instead of building, by name or id, loaded by the prior stage; a resume needs it, because the cache is keyed on the prior's fit and two fits of one box differ.
-- `--resume auto|require|never` — see [Training-cache flags](#training-cache-flags) (default auto).
-- `--new-run` — see [Training-cache flags](#training-cache-flags).
-
-**Writes** into a store of its own: a fresh temporary folder, or the one `--store-root` names.
-[Inputs and records](getting-started.md#inputs-and-records) says which, and
-[The artifact store](getting-started.md#the-artifact-store) what it writes there. A failed run
-removes the temporary directory it made only when nothing was written into it.
-
-**What to watch.** The run shows that the chain runs, not that it is calibrated:
-
-- `[smoke] conditioning width = <features>+<flags> + 1 + <block> = <total>` adds up the vector the
-  network conditions on: the summary features and their validity flags, one channel for the
-  logarithm of the recording length, and the mode's block. In chi mode that is the chi block, whose
-  width is fixed by the probe slots rather than the probe count; in forced mode, one column per
-  forcing parameter; in spontaneous mode, none. Read it with the mode the `[cfg]` line names. The
-  infer stage checks the observation it builds against this width and fails the run on a mismatch,
-  which is the error this run exists to catch before a long one.
-- `[cfg] bounds=<path>` and `[cfg] rescale order: [...]`, read together. The width cannot tell two
-  boxes apart in chi mode: boxes that differ only in a rescale parameter, such as the force scale,
-  report the same mode and the same width. Only the bounds path beside the rescale order shows which
-  box the run used.
-- `[chi] masked probes: ...`, a run total of masked probes. Read the training stage's line: with
-  `--checkpoint` it is scoped to every committed batch of the simulation cache, resumed batches
-  included; without it, both lines are scoped to this process only, and the training line is the
-  first. The calibration stage logs a line of its own, which is not the training figure. The
-  reference is about 37 % of training probes, and one run within about 12 percentage points of it
-  says nothing either way. [Chi probe design](science.md#chi-probe-design) says why the band is
-  that wide and why the mean of a few runs is the comparison.
-- The pre-flight warnings on stderr: a recording length outside the training range, and a truth
-  outside the training distribution.
-- The calibration at these sizes has no power, so its verdict means nothing; the last `[smoke]`
-  line says so. Only a crash means something here.
-- `[ok] <stage> in <s>s` after each stage and `[smoke] ALL STAGES COMPLETED in ...` at the end; on
-  a failure, `[smoke] *** FAILED in stage <stage> ***` before the traceback.
-
-A seeded run is not bitwise-reproducible on a CUDA card or across devices. `smoke`'s calibration
-records no seed (`results.seed` is null); only re-running `smoke` with its `--seed` repeats it.
-
-**Rules:**
-
-- With the posterior stage among the stages, `--resume require` or `--resume never` without
-  `--checkpoint` is a usage error, since no cache is read or written; so is `--resume require`
-  without `--prior`, since a new prior's fit is part of the cache's identity and no cache can match.
-  Both are refused before the prior is built.
-- A resume uses the same store, the same `--num-runs` and `--run-size`, and `--prior` naming the
-  prior the first run built (`smoke_prior` under `--save`), with `prior` in `--stages`, because the
-  prior stage is what loads it. The usage checks above do not ask for `prior`: without it the run
-  prints `[skip] prior`, trains nothing and exits 0. A run one setting away is refused unless
-  `--new-run` is given ([Training-cache flags](#training-cache-flags)).
-- Given `--store-root` without `--checkpoint`, the run prints that nothing will be resumable.
-- After Ctrl-C it prints advice for the case where a `[checkpoint]` line said batches were saved:
-  the flags to re-run with to continue them, `--store-root` and `--prior` naming this run's store
-  and prior, `--checkpoint`, `--stages prior,posterior`, `--resume require`, and the same
-  `--num-runs` and `--run-size` (`core.tool._smoke_interrupt_advice`). It names no configuration
-  flag and no `--cell`: those stay as they were.
-
-**Exit codes** as in [Exit codes](#exit-codes).
-
 ## artifacts
 
 Reads, annotates and tidies the store of records: the command-line twin of the window's Records
@@ -1844,11 +1713,17 @@ Ran a posterior of today's design on one observation, simulated from a cell or b
 One narrowing round of today's design: a region around an observation, then a training on the prior
 restricted to it. [sets round](#sets-round) narrows a set posterior.
 
+### smoke
+
+Ran today's design's stages end to end at tiny sizes, the prior, a training, its calibration and an
+inference on a simulated cell, as the card's check after a change to code that moves tensors.
+[sets smoke](#sets-smoke) runs the route of sets of recordings end to end on the card.
+
 
 ## Where the old scripts went
 
 The tool replaced a folder of scripts, each of which read its settings from the environment, and an
-interactive prompt interface. `smoke_train.py` became `smoke`. `sbc_characterize.py` became `sbc`.
+interactive prompt interface. `smoke_train.py` became `smoke`, which is gone too. `sbc_characterize.py` became `sbc`.
 `posterior_identifiability.py`, `identifiability_offgt.py` and `degeneracy_map.py` became the three
 `identifiability` modes, `rotation`, `laplace` and `jacobian`. `channel_ablation.py` became
 `ablation`, which reads the posterior's own simulation cache. `chi_f0_sweep.py`, `chi_mask_audit.py`

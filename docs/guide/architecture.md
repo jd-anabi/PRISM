@@ -453,7 +453,6 @@ when it holds nothing but a docstring.
 - `diagnostics.py`: `sbc`, `identifiability` and `ablation`.
 - `sets.py`: the `sets` family: training and inferring on sets of recordings.
 - `probes.py`: the `probes` family.
-- `smoke.py`: `smoke`, every stage end to end at tiny sizes.
 - `browse.py`: the `artifacts` family: read, annotate and tidy the store.
 - `config_args.py`: the shared flag groups, the configuration builder (`build_cfg`), `knobs`, the
   figure sink and the success line.
@@ -615,7 +614,7 @@ when it holds nothing but a docstring.
   pass rule's newest records at full size say of it at each design (a narrowed posterior's round
   design alone decides).
 - `check_scratch.py`: the temporary store of the checks that keep nothing but a result (today's
-  timing of a short fit and card test, and the card test of sets of recordings), made for the one
+  timing of a short fit, and the card test of sets of recordings), made for the one
   run and removed however it ends, so
   that the process's store is never swapped and nothing either check makes reaches the records in
   use.

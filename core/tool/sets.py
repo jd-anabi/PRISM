@@ -37,7 +37,7 @@ stage that owns it. Three are not handed on as typed. ``--budget-minutes`` is gi
 the trainer its budget in seconds, the unit the trainer takes; a budget that is not a finite number of minutes above 0
 is refused here, before anything is loaded, in the minutes typed. Each ``--set`` is a statistic set's name, alone for
 the whole set or followed by ``=`` and the numbers or groups chosen from it, separated by commas. And ``--seed``, when
-not given, is drawn and handed on, as ``validate`` draws its own, so that the record names the seed the training ran
+not given, is drawn and handed on, so that the record names the seed the training ran
 with; a resumed training's own is read from it instead, since a resume with another seed is refused, and a
 continuation after a finished training of an average (``--continue-after``) hands none on, since the average's own
 seeds are the ones its trainings left are trained from, and so does ``round``'s, a round of an average continued after
@@ -90,9 +90,9 @@ calibration at the spontaneous pair; a step check at the bench design; the use o
 simulated at the bench design, written as the files ``sets infer`` reads and inferred from as ``sets infer`` infers,
 the observation that inference writes read back and its digest held to the recordings written; a predictive check of
 that observation; a narrowing round of two passes around it; and an inference from the narrowed posterior on the same
-files, the posterior read with the consent to read a narrowed one. Each stage is framed on the console as today's
-``smoke`` frames its stages, and each record it writes is reported. The stages' seeds are the seed given and those after
-it, one a stage, so that no stage draws what another drew. Like today's ``smoke``, it writes to a fresh temporary store
+files, the posterior read with the consent to read a narrowed one. Each stage is framed on the console (its banner,
+then its seconds, or the stage it failed in), and each record it writes is reported. The stages' seeds are the seed
+given and those after it, one a stage, so that no stage draws what another drew. It writes to a fresh temporary store
 unless ``--store-root`` names one, and the recordings it simulates are written in a folder of their own inside that
 store. It shows that the route runs on the card, not that anything is calibrated: at these sizes no check has power.
 
@@ -596,7 +596,7 @@ def smoke_sets(cfg, *, prior: "str | None" = None, seed: int = 0, device: str = 
         try:
             out = call()
         except BaseException:
-            # The stage's banner before the traceback, as today's smoke prints it.
+            # The stage's banner before the traceback.
             print(f"\n[smoke] *** FAILED in stage {stage} ***", flush=True)
             raise
         seconds[stage] = time.time() - began
@@ -785,7 +785,7 @@ def _register_smoke(modes) -> None:
     _value_flag(smoke, _SMOKE, "--prior", default=None, metavar="REF",
                 help="a prior in that store to load instead of building one, by its name or its id: one made for the "
                      "model itself on its kernel")
-    # The one mode of the family with a root of its own, as today's smoke: a fresh temporary store unless one is named
+    # The one mode of the family with a root of its own: a fresh temporary store unless one is named
     # (core/tool/__init__.py reads this property).
     smoke.set_defaults(handler=_smoke, temp_store_root=True, interrupt_note=SMOKE_INTERRUPT_NOTE)
 
