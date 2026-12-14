@@ -5015,24 +5015,6 @@ def test_the_training_steps_list_moves_to_the_rounds_posterior_after_the_round_e
         assert read == [False] and training.post_picker.key() == saved, (read, training.post_picker.key())
 
 
-def test_a_rounds_expected_epochs_are_said_as_the_last_narrowing_round_of_its_kind(tmp_path):
-    """The epochs a round is expected to take come from the newest finished narrowing round of its kind, and its words
-    say so, never "the last training"."""
-    import json
-    from core.artifacts.store import MANIFEST, Summary
-    from core.gui.run import controller as controller_module
-    path = tmp_path / "Artifacts" / "posteriors" / "retrain_round1__x"
-    path.mkdir(parents=True)
-    (path / MANIFEST).write_text(json.dumps({"config": {"model": "NADROWSKI"}, "body": {
-        "mode": "chi", "training": {"epochs_trained": 40}}}), encoding="utf-8")
-    listed = [Summary("posterior", "retrain_round1", "retrain_round1", "2026-11-05T10:00:00+00:00", "", path, True,
-                      None, mode="chi", amortized=False)]
-    store = SimpleNamespace(list=lambda kind: listed if kind == "posterior" else [])
-    assert controller_module._expected(store, {"model": "NADROWSKI", "observation": "chi", "narrowed": True}) == (
-        40, "about 40 epochs: the last narrowing round of this kind, retrain_round1, ran 40")
-    assert controller_module._expected(store, {"model": "NADROWSKI", "observation": "chi", "narrowed": False}) is None
-
-
 def test_a_carried_observation_not_listed_yet_is_held_and_chosen_at_the_next_reading(tmp_path, monkeypatch):
     """While a run is live a next step's observation is not looked for in the store: the page lists nothing, holds the
     id and says under the list that it is chosen once the step reads its list again; when the run has ended the round,

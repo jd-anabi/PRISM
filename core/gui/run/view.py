@@ -944,9 +944,9 @@ class RunView(QWidget):
     def stops(self) -> list:
         """What the Tab key stops at on this page before its figures, as it is read: the buttons at its head, what its
         end offers, and what scrolls."""
-        return [self.text_button, self.stop_button, self.withdraw_button, self.stop_trying_button, self.back_button, self.keep_button, self.discard_button, self.failure_message,
-                self.full_error_button, self.full_error, self.continue_button, self.resume_button,
-                self.discard_kept_button, self.body]
+        return [self.text_button, self.stop_button, self.withdraw_button, self.stop_trying_button, self.back_button,
+                self.keep_button, self.discard_button, self.failure_message, self.full_error_button, self.full_error,
+                self.continue_button, self.resume_button, self.discard_kept_button, self.body]
 
     def say(self, text: str) -> None:
         """Say ``text`` on the page, under its sentence, in place of what it said before ("" says nothing)."""
@@ -1191,9 +1191,9 @@ class RunView(QWidget):
         if stops:
             self.stop_button.setEnabled(True)
         focus = QApplication.focusWidget()
-        going = ((self.stop_button, stops), (self.withdraw_button, withdraws), (self.keep_button, keeps), (self.discard_button, keeps), (self.stop_trying_button, retrying),
-                 (self.continue_button, continues), (self.resume_button, resumes),
-                 (self.discard_kept_button, past == "resume"))
+        going = ((self.stop_button, stops), (self.withdraw_button, withdraws), (self.keep_button, keeps),
+                 (self.discard_button, keeps), (self.stop_trying_button, retrying), (self.continue_button, continues),
+                 (self.resume_button, resumes), (self.discard_kept_button, past == "resume"))
         if any(focus is widget and not stays for widget, stays in going):
             self._hand_on(stops, withdraws, keeps, retrying)
         for widget, on in shown:

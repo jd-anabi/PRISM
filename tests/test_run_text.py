@@ -940,65 +940,6 @@ def test_the_runs_of_a_records_folder_are_read_oldest_first_and_the_history_load
     assert (fresh.returncode, fresh.stdout.strip()) == (0, "[]"), fresh.stdout + fresh.stderr
 
 
-def test_the_estimate_is_the_newest_pace_of_a_run_of_the_same_word_and_size(tmp_path):
-    """Until a run has its own pace, its page borrows the newest pace of an ended run of the same word and size,
-    and says whose it is. Per batch: the same simulations per batch. Per epoch: the same network fitted on the same
-    number of simulations. A run still going, one of another size or word, and one that ended before any pace, are
-    passed over; with none left, there is no estimate."""
-    from core.gui.run import history
-
-    folder = tmp_path / "runs"
-
-    def run(run_id, day, *, word="Training", name="", outcome="finished", per_batch=2048, seconds=None,
-            network=(128, 5), simulations=20480000, per_epoch=None):
-        history.write(folder, {"id": run_id, "word": word, "sets": ONE_TRAINING, "name": name, "started": _at(day),
-                               "outcome": outcome,
-                               "simulation_set": {"folder": "eda5c2a1e468", "per_batch": per_batch,
-                                                  "seconds_per_batch": seconds},
-                               "fit": {"network": list(network), "simulations": simulations,
-                                       "seconds_per_epoch": per_epoch}})
-
-    run("20261001T120000-training", 1, name="retrain_2", seconds=10.4, per_epoch=3600.0)
-    run("20261002T120000-training", 2, name="retrain_aug", outcome="stopped", seconds=9.7, per_epoch=3780.0)
-    run("20261003T120000-training", 3, name="retrain_3", outcome="running", seconds=8.8, per_epoch=3000.0)
-    run("20261004T120000-training", 4, per_batch=1024, seconds=5.1, network=(64, 5), simulations=1024000,
-        per_epoch=50.0)
-    run("20261005T120000-narrowing-round", 5, word="Narrowing round", seconds=7.7, per_epoch=1800.0)
-    run("20261006T120000-training", 6, name="no_pace", outcome="failed")
-    by_batch, by_epoch = {"per_batch": 2048}, {"network": [128, 5], "simulations": 20480000}
-    assert history.estimate(folder, word="Training", per="batch", size=by_batch) == (
-        9.7, "the last training of this size, retrain_aug, took 9.7 s per batch")
-    assert history.estimate(folder, word="Training", per="epoch", size=by_epoch) == (
-        3780.0, "the last training of this size, retrain_aug, took about 63 minutes per epoch")
-    assert history.estimate(folder, word="Training", per="epoch", size={"network": (64, 5), "simulations": 1024000}) \
-        == (50.0, "the last training of this size took about 50 seconds per epoch")
-    assert history.estimate(folder, word="Narrowing round", per="batch", size=by_batch) == (
-        7.7, "the last narrowing round of this size took 7.7 s per batch")
-    for word, per, size in (("Training", "batch", {"per_batch": 4096}), ("Prior", "batch", by_batch),
-                            ("Training", "epoch", {"network": [256, 10], "simulations": 20480000}),
-                            ("Training", "epoch", {"network": [128, 5], "simulations": 10240000}),
-                            ("Training", "batch", {}), ("Training", "epoch", {"network": [128, 5]})):
-        assert history.estimate(folder, word=word, per=per, size=size) is None, (word, per, size)
-    assert history.estimate(tmp_path / "nothing", word="Training", per="batch", size=by_batch) is None
-
-
-def test_the_runs_of_a_simulation_set_are_found_by_its_folder(tmp_path):
-    """Records and a run's page find the runs that wrote to a simulation set by the set's folder, oldest first; a
-    run of another set, or of none, is not among them."""
-    from core.gui.run import history
-
-    folder = tmp_path / "runs"
-    for run, day, set_folder in (("20261003T120000-training", 3, "eda5c2a1e468"),
-                                 ("20261001T120000-training", 1, "eda5c2a1e468"),
-                                 ("20261002T120000-narrowing-round", 2, "0a1b2c3d4e5f"),
-                                 ("20261004T120000-prior", 4, None)):
-        history.write(folder, {"id": run, **_TRAINING, "started": _at(day), "outcome": "finished",
-                               "simulation_set": {"folder": set_folder} if set_folder else None})
-    assert _ids(history.runs_for(folder, "eda5c2a1e468")) == ["20261001T120000-training", "20261003T120000-training"]
-    assert _ids(history.runs_for(folder, "0a1b2c3d4e5f")) == ["20261002T120000-narrowing-round"]
-    assert history.runs_for(folder, "ffffffffffff") == []
-
-
 def test_the_length_of_the_last_finished_run_of_a_word(tmp_path):
     """How long the last run of a word took on this computer: the newest of that word that finished and says both its
     times, its length in seconds and its name, whichever records it wrote to. A newer run that did not finish, or that
@@ -1312,9 +1253,8 @@ def test_every_reader_of_a_history_treats_what_is_missing_as_no_information(tmp_
     """A history written before the run's record grew holds no plan, no settings and no check, the two counts alone
     for its health, no wall time and no failed save for its fit, and the memory limit as a bare number, as None or not
     at all. Every reader says of it what it says of any run: how it ended, in its words and its status, at the foot
-    after a reopening and on its page in the past view; its words at any other end, in any stage; its paces, for the
-    next run; its length; its place among the latest runs and those of its simulation set. Seen, it is written again
-    with all it held."""
+    after a reopening and on its page in the past view; its words at any other end, in any stage; its length; its
+    place among the latest runs. Seen, it is written again with all it held."""
     from core.gui.run import ends, history
     from tests._fixtures import build_run_host
     from tests._runs import Clock, controller_on
@@ -1341,11 +1281,6 @@ def test_every_reader_of_a_history_treats_what_is_missing_as_no_information(tmp_
     assert ends.words(record, now) == (sentence, "")
     status = ends.status_of(record, now)
     assert (status.state, status.outcome, status.sentence) == ("ended", "finished", sentence)
-    assert history.estimate(folder, word="Training", per="batch", size={"per_batch": 2_048}) == (
-        9.7, "the last training of this size, retrain_3, took 9.7 s per batch")
-    assert history.estimate(folder, word="Training", per="epoch",
-                            size={"network": (256, 10), "simulations": 20_480_000}) == (
-        3780.0, "the last training of this size, retrain_3, took about 63 minutes per epoch")
     assert history.duration(folder, "Training") == (8 * 3600.0, "retrain_3")
     for outcome, failure in (("failed", {"kind": "other", "message": "a failure of another kind"}), ("stopped", None),
                              ("not seen to end", None)):
@@ -1353,7 +1288,6 @@ def test_every_reader_of_a_history_treats_what_is_missing_as_no_information(tmp_
             ended = {**record, "outcome": outcome, "failure": failure, "stage": stage}
             assert ends.words(ended, now)[0], (outcome, stage)
     assert [one["id"] for one in history.latest(folder, records_root=str(root), n=1)] == [run]
-    assert [one["id"] for one in history.runs_for(folder, "eda5c2a1e468")] == [run]
     held = controller_on(tmp_path, Clock(now))
     held.recall(str(root))
     assert (held.status.run, held.status.outcome, held.status.sentence) == (run, "finished", sentence)
@@ -1444,31 +1378,3 @@ def test_a_check_that_writes_no_record_keeps_its_result_in_the_run_history(tmp_p
     assert record["check"]["result"] == {**handed, "stages_run": ["prior", "train"]}, record["check"]
     assert record["check"]["sizes"] == sizes and record["result"] is None
     assert held.status.records == () and held.status.kinds == ()
-
-
-def test_the_estimate_before_the_first_epoch_reads_the_timing_check(tmp_path):
-    """With no training of the network and the simulations asked for in the history, the pace of an epoch is the newest
-    finished timing of a short fit of that network, its seconds per epoch scaled by the simulations asked for over those
-    it timed, and its source says so; a timing of another network, or one that did not finish, is passed over, and a
-    training of that size is taken first."""
-    from core.gui.run import history
-    from tests._fixtures import write_history
-    folder = tmp_path / "runs"
-
-    def timed(run_id, day, *, network=(256, 10), outcome="finished", per_epoch=7.4):
-        write_history(folder, id=run_id, word="Check", started=_at(day, 14, 2), outcome=outcome,
-                      check={"key": "timing", "sizes": {}, "seconds": 90.0, "stages": {},
-                             "result": {"network": list(network), "simulations": 40_960, "per_epoch": per_epoch,
-                                        "press": run_id}})
-
-    timed("20261002T140200-check", 2, per_epoch=6.0)
-    timed("20261003T140200-check", 3)
-    timed("20261004T140200-check", 4, network=(128, 8), per_epoch=5.2)
-    timed("20261005T140200-check", 5, outcome="stopped", per_epoch=9.9)
-    size = {"network": [256, 10], "simulations": 20_480_000}
-    assert history.estimate(folder, word="Training", per="epoch", size=size) == (
-        pytest.approx(7.4 * 500), "the timing of a short fit on 3 Oct 2026, 14:02, scaled to these simulations")
-    assert history.estimate(folder, word="Training", per="epoch", size={**size, "network": [64, 3]}) is None
-    write_history(folder, id="20261006T120000-training", word="Training", started=_at(6), outcome="finished",
-                  fit={"network": [256, 10], "simulations": 20_480_000, "seconds_per_epoch": 3780.0})
-    assert history.estimate(folder, word="Training", per="epoch", size=size)[0] == 3780.0

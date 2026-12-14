@@ -561,8 +561,8 @@ when it holds nothing but a docstring.
   of memory.
 - `run/loss.py`: the fit's loss by epoch, drawn by the window itself from the epoch records.
 - `run/history.py`: a run's history file, `<run id>.json` in the folder `runs` beside the settings
-  file, written whole, by the window alone, and its readers: the last run on this computer, the pace of
-  a training of a given size, and every run the offers read.
+  file, written whole, by the window alone, and its readers: the last run on this computer, how long the
+  last finished run of a kind took, and every run the offers read.
   Every reader passes over a file it cannot read, and a training's or a narrowing round's file of the
   design before sets of recordings, which holds no `sets` entry.
 - `run/textfile.py`: a run's dated text file, `<run id>.txt` beside it: every finished line the run

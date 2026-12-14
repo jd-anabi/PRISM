@@ -1574,8 +1574,7 @@ def card_and_programs(monkeypatch) -> list:
 
 # What ``readings_of_a_run`` stands in for, by the last word of the module that defines each.
 COUNTED_READINGS = {"training_checkpoint": ("peek",),
-                    "history": ("read", "latest", "newest_unseen", "last_on", "duration",
-                                "estimate", "runs_of"),
+                    "history": ("read", "latest", "newest_unseen", "last_on", "duration", "runs_of"),
                     "plans": ("list_plans", "read_checked", "file_sha", "taken", "save_plan"),
                     "check_lineage": ("read_records",),
                     "cli": ("validate_gt_file",), "tsnpe_tab": ("observation_digests",),
@@ -1641,7 +1640,6 @@ def readings_of_a_run(monkeypatch) -> list:
     counted(ArtifactStore, "list", "a list of what a run writes",
             lambda _store, kind: kind in ("fit", "simulation", "diagnostic", "calibration"))
     counted(ArtifactStore, "read_log", "a record's text")
-    counted(RunController, "expected_epochs", "expected_epochs", lambda held, _spec: held.is_live())
     counted(ArtifactStore, "get", "a record's manifest",
             lambda _store, kind, *_args, **_kwargs: kind in ("posterior", "prior", "observation", "simulation"))
     counted(posterior_tab, "saved_manifest", "a record's manifest", lambda row: row.kind == "posterior")

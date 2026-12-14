@@ -5,14 +5,13 @@ run goes at a time; every window hears it, each through methods of its own, so t
 connection behind. A page starts a run with ``dispatch``: the controller writes the run's history file and its text
 file (where the run keeps them), makes the run's model, locks the controls of every panel, says the run is starting
 and queues the worker. All the worker says reaches the controller on the window's thread, where the model is fed,
-the run's state worked out again, the history written (at each change of state or stage, at each save of the
-simulation set the run passes, at each epoch and at the end) and every line handed on to the run's full text
+the run's state worked out again, the history written (at each change of state or stage, at each pass of a
+training and at the end) and every line handed on to the run's full text
 (``lines``). At the end the panels are unlocked and the payload let go, the run's status is published, then
 ``run_ended``; only then is the run's page drawn ended.
 
 A run's failure is a state of its page, never a box: the page says what failed and when, what was saved and what
-was lost, and quotes the error's message, its kind and traceback shown when asked for. A training's simulation set
-is read for the batches it holds once the run's worker has ended, never while it runs. A run that only loads a
+was lost, and quotes the error's message, its kind and traceback shown when asked for. A run that only loads a
 record has no page of its own: its failure is told as a failure at a click is.
 
 After the graphics card ran out of memory, a training or a narrowing round is tried again (``core/gui/run/retry.py``
@@ -51,9 +50,7 @@ at every change the model hears and at each look; the run's full text reaches it
 loads a record is handed no page: it never takes the page's place, nor the page of a run that shows there. Nothing
 here draws: a figure a run hands over goes to its page's stack of pictures as the picture it already is.
 """
-import json
 import logging
-import math
 import statistics
 import threading
 import weakref
@@ -71,7 +68,7 @@ from ..step_facts import LIVE_TEXT, NOT_READ_YET_TEXT  # noqa: F401 -- the pages
 from ..streams import CancelToken
 from ..worker import Worker
 from . import ends, history, questions, retry
-from .model import FIT_PACE_RECORDS, IDLE, TYPED_EPOCHS_TEXT, RunModel, RunSpec, RunStatus, moved
+from .model import FIT_PACE_RECORDS, IDLE, RunModel, RunSpec, RunStatus, moved
 from .textfile import FSYNC_EVERY_S, SEPARATOR_TEXT, RunTextFile
 
 log = logging.getLogger(__name__)
@@ -131,39 +128,6 @@ def _asked(kwargs: dict) -> str:
     return ""
 
 
-def _expected(store, facts: dict) -> tuple[int, str] | None:
-    """The epochs the newest finished training of this kind ran, with the words that say where the number comes
-    from; None when there is none. A training of this kind is a posterior of the same model, the same kind of
-    observation and the same narrowing (the three facts the posterior's record holds: its configuration's model,
-    its body's mode and whether it is amortized); one whose record holds no count of epochs is passed over. The
-    store is listed once."""
-    from core.artifacts import StoreError
-    from core.artifacts.store import MANIFEST
-    from .. import record_words
-    try:
-        listed = store.list("posterior")
-    except (OSError, StoreError):
-        return None
-    for summary in listed:                                   # complete first, then the newest first
-        if (not summary.complete or summary.mode != facts.get("observation")
-                or summary.amortized != (not facts.get("narrowed"))):
-            continue
-        try:
-            manifest = json.loads((Path(summary.path) / MANIFEST).read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        if not isinstance(manifest, dict) or (manifest.get("config") or {}).get("model") != facts.get("model"):
-            continue
-        epochs = ((manifest.get("body") or {}).get("training") or {}).get("epochs_trained")
-        if isinstance(epochs, bool) or not isinstance(epochs, int) or epochs < 1:
-            continue
-        made = _made(summary.created)
-        label = record_words.record_label("posterior", summary.name, None if made is None else made.astimezone())
-        kind = "narrowing round" if facts.get("narrowed") else "training"
-        return epochs, f"about {epochs} epochs: the last {kind} of this kind, {label}, ran {epochs}"
-    return None
-
-
 class _Text:
     """What the worker writes as the run's text: the run's text file, when the run keeps one. ``line`` is the run's
     line sink, called under the stream pump's lock: it only writes the file (the window hears the same line through
@@ -210,7 +174,7 @@ class _Run:
         self.last_kept: tuple[int, int] | None = None   # (trainings finished, passes kept) at its last failure
         self.attempts: list[dict] = []             # each try that failed, as its history keeps it
         self.attempt_started: datetime | None = None     # when the try running began; None: the run's first
-        self.attempt_before: tuple[int, int] | None = None   # (batches, epochs) kept when it began
+        self.attempt_before: tuple[int, int] | None = None   # (trainings finished, passes kept) when it began
         self.attempt_open = True                   # a try is running, or ended with the run: not yet in ``attempts``
         self.try_at: datetime | None = None        # when its next try begins, while it waits for it
         self.reopen = False                        # only reopening PRISM can help the failure it ended with
@@ -227,19 +191,15 @@ class _Run:
         self.record: dict | None = None            # the history its end wrote, which every later write starts from
         self.waiting: RunStatus | None = None      # the end that waited to be seen as it started, until it is set aside
         self.last: RunStatus | None = None         # its status at its end, which its page is drawn with after it
-        self.set_named = False
         self.view = None                           # its host's run page, which it draws on
-        self.at_start: int | None = None
-        self.saves = 0
-        self.epochs = 0
+        self.passes = 0                            # the passes its text had said at its history's last write
         self.synced: datetime | None = None
 
 
 class RunController(QObject):
-    """The one run of the process. ``status_changed`` carries the run's status at every change of it (and at each
-    save of the simulation set the run passes); ``run_ended`` carries how the run ended, after the last status;
-    ``lines`` carries each batch of ``(text, level)`` the run's full text receives, the head of its text file, its
-    worker's own lines and how it ended among them."""
+    """The one run of the process. ``status_changed`` carries the run's status at every change of it; ``run_ended``
+    carries how the run ended, after the last status; ``lines`` carries each batch of ``(text, level)`` the run's full
+    text receives, the head of its text file, its worker's own lines and how it ended among them."""
 
     status_changed = Signal(object)
     run_ended = Signal(object)
@@ -378,10 +338,7 @@ class RunController(QObject):
         # has gone. A run that only loads a record is handed no page, and leaves the page's offer as it is.
         self._offers = {key: offered for key, offered in self._offers.items()
                         if _alive(offered.host) and (offered.host is not host or spec.loads_only)}
-        expected = self.expected_epochs(spec)
-        word = spec.word
-        model = RunModel(spec, clock=clock, expected=expected,
-                         estimate=lambda per, size: history.estimate(folder, word=word, per=per, size=size))
+        model = RunModel(spec, clock=clock)
         self._model, self._run, run.model = model, run, model
         if spec.keeps_files:
             run.id = history.run_id(spec.word, model.started, folder)
@@ -424,18 +381,6 @@ class RunController(QObject):
         run.worker, run.token = worker, token
         QThreadPool.globalInstance().start(worker)
         return True
-
-    def expected_epochs(self, spec: RunSpec) -> tuple[int, str] | None:
-        """The epochs the fit of the run ``spec`` is expected to run, with the words that say where the number comes
-        from: the number typed on its page, or else that of the newest finished training of its kind in the store in
-        use, or else None, and None for a run with no kind. A run's start asks this, and so does a page before one:
-        it lists the store's posteriors and reads their manifests, so no page asks it while a run is live."""
-        if spec.expected_epochs:
-            return spec.expected_epochs, TYPED_EPOCHS_TEXT.format(spec.expected_epochs)
-        if "model" not in spec.facts:
-            return None
-        from core.artifacts import default_store
-        return _expected(default_store(), spec.facts)
 
     def _worker(self, run: _Run, kwargs: dict):
         """A worker for the run's own call, its keywords ``kwargs``, with a new token: the run's text file its line
@@ -490,10 +435,10 @@ class RunController(QObject):
         that. With ``reason`` (Windows ending the session, for one) the stop is the same, and from now on the run's
         text says why it was asked and its history says the run was stopped and why: should the process be ended
         before the run is, both say so. A stop asked of a run that has ended does nothing and says so on its page;
-        nothing at all before the process's first run. Asked on the window's thread alone, as every control of the window asks
-        it: the run's flags are written here with no lock. The run's token is set at once, and the run's state, its
-        history and its page follow at once. Asked while the run waits to be tried again, it ends the tries, as "Stop
-        trying" does."""
+        nothing at all before the process's first run. Asked on the window's thread alone, as every control of the
+        window asks it: the run's flags are written here with no lock. The run's token is set at once, and the run's
+        state, its history and its page follow at once. Asked while the run waits to be tried again, it ends the tries,
+        as "Stop trying" does."""
         run = self._run
         if reason and run is not None and self.is_live() and not run.stop_reason:
             run.stop_reason = reason
@@ -977,8 +922,7 @@ class RunController(QObject):
 
     def _on_finished(self) -> None:
         """The worker's end: how it ended said on ``lines``, after every line it said before it; then, for a
-        training that failed or was stopped, the batches its simulation set holds, read from the set now that the
-        worker has ended; then, for a failure the window tries again, the run's pause (``_pause``), else the run's
+        failure the window tries again, the run's pause (``_pause``), else the run's
         end (``_end``). A run whose worker ended with none of the three outcomes ends failed, through its end: it left
         no failure to try again."""
         run = self._run
@@ -1029,12 +973,8 @@ class RunController(QObject):
         locked, and its text says when it is tried again."""
         now = (self._clock or _local_now)()
         exc = run.failure[0]
-        sets = bool(run.spec.members)            # an averaged training has no batches: its pairs are its trainings
         run.attempts.append({"started": run.attempt_started or self._model.started, "ended": now,
                              "outcome": "failed", "failure": type(exc).__name__,
-                             "batches_before": None if sets else run.at_start if run.attempt_before is None
-                             else run.attempt_before[0],
-                             "batches_after": None if sets else kept[0],
                              "epochs_before": None if run.attempt_before is None else run.attempt_before[1],
                              "epochs_after": kept[1]})
         run.attempt_open = False
@@ -1052,12 +992,11 @@ class RunController(QObject):
 
     def _begin_try(self, run: _Run) -> None:
         """The pause over: the run's next try, its own call in a new worker with a new token, in the same text and
-        history files, the text's line that opens it first: the simulation set continued once it holds a batch, or,
-        when the run kept a training, that training resumed, as its page's Resume would, and no other argument
-        changed. An averaged training resumes the training it kept, or continues after its last finished training,
-        or makes its own call again when it kept neither. A stop asked for while the run waited whose end of the tries
-        is not taken yet (asked in the turn of the event loop in which the pause ran out) ends the tries instead: no
-        try begins."""
+        history files, the text's line that opens it first: when the run kept a training, that training resumed, as its
+        page's Resume would, and no other argument changed. An averaged training resumes the training it kept, or
+        continues after its last finished training, or makes its own call again when it kept neither. A stop asked for
+        while the run waited whose end of the tries is not taken yet (asked in the turn of the event loop in which the
+        pause ran out) ends the tries instead: no try begins."""
         if run.stop_requested:
             self._tries_end()
             return
@@ -1246,21 +1185,15 @@ class RunController(QObject):
 
     def _refresh(self) -> None:
         """The run's state worked out again after the model heard something: the history written at a change of
-        state or stage, at a save of the simulation set passed and at an epoch or a pass; the status published at a
-        change of it and at a save passed, and once it is published the taskbar flashed when the run has come to need
-        someone."""
+        state or stage and at a pass; the status published at a change of it, and once it is published the taskbar
+        flashed when the run has come to need someone."""
         run, model = self._run, self._model
-        named = not run.set_named and model.simulation_folder() is not None
-        if named:
-            self._name_the_set(run)
         status = self._live_status()
-        saves, epochs = model.saves_passed(), len(model.epochs()) + model.passes_read()
-        saved = saves != run.saves
-        if (named or saved or epochs != run.epochs or status.state != self._status.state
-                or status.stage != self._status.stage):
-            run.saves, run.epochs = saves, epochs
+        passes = model.passes_read()
+        if passes != run.passes or status.state != self._status.state or status.stage != self._status.stage:
+            run.passes = passes
             self._write(run)
-        if saved or status != self._status:
+        if status != self._status:
             needed = self._status.needs_you
             self._status = status
             self.status_changed.emit(status)
@@ -1299,25 +1232,6 @@ class RunController(QObject):
             self._reason = None
             this_computer.block_shutdown(self._the_window(), None)
 
-    def _name_the_set(self, run: _Run) -> None:
-        """The simulation set's folder is named: the batches it held at the start are noted, and the model is
-        handed the failed and simulated counts of the set's earlier runs."""
-        run.set_named = True
-        folder = self._model.simulation_folder()
-        run.at_start = self._model.batches_done() or 0
-        try:
-            earlier = [record for record in history.runs_for(run.folder, folder) if record.get("id") != run.id]
-        except OSError:
-            earlier = []
-        counts = []
-        for record in earlier:
-            health = record.get("health") or {}
-            failed, made = health.get("failed"), health.get("simulated")
-            if all(isinstance(n, int) and not isinstance(n, bool) for n in (failed, made)):
-                counts.append((failed, made))
-        if counts:
-            self._model.set_earlier(tuple(counts))
-
     def _write(self, run: _Run) -> None:
         """Write the run's history file whole, while it is still written; at the run's end, the history written is
         kept, and every later write starts from it. A write that fails is tried again at the run's next moment that
@@ -1354,26 +1268,12 @@ class RunController(QObject):
         spec, model = run.spec, self._model
         reason = run.stop_reason if run.stop_reason and run.outcome != "finished" else None
         ended = run.ended if run.ended is not None or reason is None else run.reason_at
-        epochs, budget, failed = model.epochs(), model.budget() or {}, model.failed()
-        folder, note = model.simulation_folder(), run.kept_fit
-        network = spec.facts.get("network")
-        fit = None
-        if epochs or note is not None:
-            best = model.best_epoch()
-            loss = next((record.validation_loss for record in epochs if record.epoch == best), None)
-            paces = [record.seconds for record in epochs[-FIT_PACE_RECORDS:]]
-            stopped = note is not None and (run.outcome in ("stopped", "failed") or run.try_at is not None)
-            fit = {"epochs": note.passes if stopped else (epochs[-1].epoch if epochs else None),
-                   "best_epoch": best,
-                   "best_validation_loss": loss if loss is not None and math.isfinite(loss) else None,
-                   "seconds_per_epoch": float(statistics.median(paces)) if paces else None,
-                   "ended_by": model.fit_ended_by() if run.outcome == "finished" else None,
-                   "network": list(network) if network else None, "simulations": budget.get("simulations"),
-                   "kept_id": getattr(note, "id", None), "passes": getattr(note, "passes", None),
-                   "resumed": getattr(note, "resumed", None), "processes": getattr(note, "processes", None),
-                   "wall_seconds": getattr(note, "wall_seconds", None),
-                   "save_error": getattr(note, "save_error", None), "expected": model.expected_epochs(),
-                   "discarded": False}
+        note = run.kept_fit
+        fit = None if note is None else {
+            "kept_id": getattr(note, "id", None), "passes": getattr(note, "passes", None),
+            "resumed": getattr(note, "resumed", None), "processes": getattr(note, "processes", None),
+            "wall_seconds": getattr(note, "wall_seconds", None), "save_error": getattr(note, "save_error", None),
+            "discarded": False}
         failure = None
         if run.failure is not None and run.outcome == "failed":
             exc = run.failure[0]
@@ -1383,11 +1283,6 @@ class RunController(QObject):
                 message = ""
             failure = {"type": type(exc).__name__, "message": message, "kind": run.failure_kind,
                        "reopen": run.reopen}
-        peak, split = model.memory_peak(), model.batches_split()
-        lacked = run.outcome == "failed" and run.failure_kind == "out of memory"     # a try's lack is not the run's end
-        known = failed is not None or peak is not None or split or lacked
-        failed = failed or (None, None)
-        done = model.batches_done()
         sets = None
         if spec.members:
             records, strips = model.passes(), model.members()
@@ -1396,7 +1291,6 @@ class RunController(QObject):
                     "finished": max(len(run.finished), sum(1 for strip in strips if strip.word == "Done")),
                     "passes": records[-1].number if records else None, "best_pass": model.best_pass(),
                     "seconds_per_pass": float(statistics.median(ran[-FIT_PACE_RECORDS:])) if ran else None}
-            done = None
         tries = list(run.attempts)               # each try that failed and was tried again
         if run.attempt_open:                     # the try running, or the one the run ended with
             before = run.attempt_before
@@ -1406,10 +1300,8 @@ class RunController(QObject):
             tries.append({"started": run.attempt_started or model.started, "ended": ended,
                           "outcome": run.outcome or ("stopped" if reason else None),
                           "failure": None if failure is None else failure["type"],
-                          "batches_before": None if sets else run.at_start if before is None else before[0],
-                          "batches_after": None if sets else done if after is None else after[0],
                           "epochs_before": None if before is None else before[1],
-                          "epochs_after": (epochs[-1].epoch if epochs else None) if after is None else after[1]})
+                          "epochs_after": None if after is None else after[1]})
         return {"id": run.id, "word": spec.word, "name": spec.name,
                 "place": None if spec.place is None else list(spec.place),
                 "records_root": str(getattr(run.store, "root", "")), "started": model.started,
@@ -1422,13 +1314,7 @@ class RunController(QObject):
                 "stop_keeps": str(spec.facts.get("stop_keeps") or "") or None,
                 "memory_limit": {"gib": spec.facts.get("memory_limit"), "source": spec.facts.get("memory_source"),
                                  "computer": spec.facts.get("computer")},
-                "simulation_set": None if folder is None else {
-                    "folder": folder, "batches": budget.get("batches"), "at_start": run.at_start, "at_end": done,
-                    "per_batch": budget.get("rows"), "seconds_per_batch": model.seconds_per_batch()},
-                "sets": sets,
-                "health": None if not known else {"failed": failed[0], "simulated": failed[1], "memory_peak": peak,
-                                                  "batches_split": split, "out_of_memory": lacked},
-                "fit": fit, "check": _check_entry(spec.check, model, run.ended, run.check_result),
+                "sets": sets, "fit": fit, "check": _check_entry(spec.check, model, run.ended, run.check_result),
                 "result": None if run.result is None else dict(zip(("kind", "id", "name"), run.result),
                                                                asked=run.asked),
                 "failure": failure, "text": f"{run.id}.txt"}

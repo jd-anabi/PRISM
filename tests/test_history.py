@@ -64,7 +64,6 @@ def test_the_history_passes_over_a_run_page_of_todays_design(tmp_path, caplog):
         assert [record["id"] for record in history.latest(folder, records_root=str(root), n=5)] == [_SETS_PAGE["id"]]
         assert [record["id"] for record in history.runs_of(folder, records_root=str(root))] == [_SETS_PAGE["id"]]
         assert history.newest_unseen(folder, records_root=str(root))["id"] == _SETS_PAGE["id"]
-        assert history.runs_for(folder, "eda5c2a1e468") == []
         assert history.amend(folder, _TODAYS_PAGE["id"], lambda record: record.update(acknowledged=True)) is None
     said = [record.getMessage() for record in caplog.records if str(old) in record.getMessage()]
     assert len(said) == 1 and "sets of recordings" in said[0], said

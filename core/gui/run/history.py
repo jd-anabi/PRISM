@@ -19,8 +19,10 @@ A file holds every name of ``FIELDS``, in that order, None where its run has not
   stages, each its name, the readings that begin it and what counts it, so that its page in the past view draws them
   from its text), ``acknowledged``.
 - ``tries``: one entry per try, each of ``TRY_FIELDS``: its start and end, how it ended, the kind of failure, and
-  the batches and the epochs the run had kept before the try began and after it ended. The try a run is in as
-  Windows ends the session is written "stopped" with the run, from the moment that stop is asked.
+  the passes the run's kept training held before the try began and after it ended (``epochs_before`` and
+  ``epochs_after``; ``batches_before`` and ``batches_after`` are held only by a file written when a training kept a
+  simulation set). The try a run is in as Windows ends the session is written "stopped" with the run, from the moment
+  that stop is asked.
 - ``plan``, ``settings``, ``stop_keeps``, ``memory_limit``: what the run was started with. ``plan`` and ``settings``
   are what its page hands, made plain (``plain``), None until it hands them; ``settings`` is for every argument, enough
   to start the same run again. ``stop_keeps`` is what its stop's question says a stop keeps, where its page handed
@@ -29,33 +31,27 @@ A file holds every name of ``FIELDS``, in that order, None where its run has not
   ``memory_limit`` is ``{"gib", "source", "computer"}``: the limit in force for each batch of simulations (None for
   none), where it was set ("setting", "environment" or "none") and the computer the run ran on. A file written before
   these were kept holds a bare number or None, which names no computer.
-- ``simulation_set``, of ``SET_FIELDS``: the set's folder, its batches in all, at the start and at the end, the
-  simulations per batch and the median seconds per batch.
+- ``simulation_set`` (of ``SET_FIELDS``) and ``health``: None in every file the window writes now. A file written
+  when a training kept a simulation set holds that set's folder and batches there, and what the run's page measured
+  of its simulations and its memory in ``health``; the names are kept so that such a file can still be read and
+  written again, and no reader asks for either.
 - ``sets``, of ``SETS_FIELDS``, an averaged training's on sets of recordings, which keeps no simulation set: its
   trainings in all, the one it was in last, how many were finished (those before the run among them), the passes the
   one it was in had ended, its best pass and its seconds per pass; None for any other run, and in every file written
-  before such a training kept it. Its tries count trainings finished as no batches: their ``batches_before`` and
-  ``batches_after`` are None, and their ``epochs_before`` and ``epochs_after`` the passes its kept training held.
-- ``health``, ``fit``, ``check``, ``result``, ``failure``, ``text``: what the run's page measured, the fit, a
-  check's own result, the record the run wrote (its kind, its id, its name and the name it was asked to have, which
-  differ when another record took the name while the run was going), how it failed, and its text file's name.
-  ``health`` is ``{"failed", "simulated", "memory_peak", "batches_split", "out_of_memory"}`` once any of it is known,
-  else None; a file written before these were kept holds the first two alone. ``failed`` and ``simulated`` count every
-  try of the run, each try counting from nought as the engine does in each of its calls; a file written before they
-  were summed holds its last try's alone.
+  before such a training kept it.
+- ``fit``, ``check``, ``result``, ``failure``, ``text``: the training a stop or a failure kept, a check's own result,
+  the record the run wrote (its kind, its id, its name and the name it was asked to have, which differ when another
+  record took the name while the run was going), how it failed, and its text file's name.
   ``check``, of ``CHECK_FIELDS``, is a check's run's: which check (its key) and at what sizes, as its page handed
   them, how long it took in seconds (None while it runs), the seconds of each stage it began, by the stage's name,
   and the check's own result, names and numbers only; None for a run that is no check's, and in every file written
   before checks kept it. A name a reader finds missing or None, in a file of any age, is no information.
 
-``fit``, of ``FIT_FIELDS``: the epochs, the best epoch and its validation loss, the median seconds per epoch, what
-ended the fit by itself ("patience" or "limit"), the network (hidden features, transforms) and the number of
-simulations it was fitted on (an epoch's pace is matched by these two), and the kept training: its id, the passes it
-holds, whether it was resumed, the processes that trained it, its wall time in seconds and the last save that
-failed; then the epochs the fit was expected to run (the estimate, None when there was none) and whether the kept
-training was discarded since. After a stop or a failure in the fit, ``epochs`` is the kept training's passes, never
-the count of epoch records this run's text holds: the kept training counts every pass saved, a resumed training's
-earlier processes included, while the run's records are this run's own.
+``fit``, of ``FIT_FIELDS``, is written for a run that kept a training: its id, the passes it holds, whether it was
+resumed, the processes that trained it, its wall time in seconds, the last save that failed, and whether it was
+discarded since; None for a run that kept none. Its other names (the epochs, the best epoch and its validation loss,
+the seconds per epoch, what ended the fit, the network, the simulations, the epochs expected) are held only by a file
+written when a training fitted on a simulation set, and are kept so that such a file can still be written again.
 
 A file that cannot be read whole, that holds a name in a shape no run's history holds it (``SHAPES``), or that is a
 training's or a narrowing round's of the design the window trained before it trained on sets of recordings (its word
@@ -76,7 +72,6 @@ from pathlib import Path
 
 from .. import settings
 from ..continuing import repeat_count
-from ..texts import date_text, is_size
 from .questions import TRAINING_WORDS
 
 log = logging.getLogger(__name__)
@@ -277,65 +272,6 @@ def runs_of(folder: Path, *, records_root: str) -> list[dict]:
     return [record for record in _records(folder) if _same_folder(record.get("records_root"), records_root)]
 
 
-def estimate(folder: Path, *, word: str, per: str, size: dict) -> tuple[float, str] | None:
-    """The pace of the newest ended run of ``word`` and of this size, with its source in words, or None.
-
-    ``per="batch"``: the median seconds per batch of the newest such run with the same simulations per batch
-    (``size["per_batch"]``), "the last training of this size, retrain_aug, took 9.7 s per batch". ``per="epoch"``:
-    the median seconds per epoch of the newest such run fitted with the same network (``size["network"]``, hidden
-    features and transforms) on the same number of simulations (``size["simulations"]``), "... took about 63 minutes
-    per epoch"; with no such run, the newest finished timing of a short fit of the same network, its seconds per epoch
-    scaled by these simulations over those it timed, "the timing of a short fit on 3 Oct 2026, 14:02, scaled to these
-    simulations". A run with no pace of that kind is passed over."""
-    if per not in ("batch", "epoch"):
-        raise ValueError(f"a pace is per batch or per epoch, not per {per!r}")
-    wanted = ((size.get("per_batch"),) if per == "batch"
-              else (_listed(size.get("network")), size.get("simulations")))
-    if any(value is None for value in wanted):
-        return None
-    records = _records(folder)
-    found = _same_word(records, word, per, wanted)
-    return found if found is not None or per == "batch" else _timed(records, *wanted)
-
-
-def _same_word(records, word: str, per: str, wanted: tuple) -> tuple[float, str] | None:
-    """The pace of ``estimate``'s first rule: the newest ended run of ``word`` of the size ``wanted``."""
-    for record in reversed(records):
-        if record.get("word") != word or record.get("outcome") in (None, "running"):
-            continue
-        if per == "batch":
-            held = record.get("simulation_set") or {}
-            found, seconds = (held.get("per_batch"),), held.get("seconds_per_batch")
-        else:
-            held = record.get("fit") or {}
-            found, seconds = (_listed(held.get("network")), held.get("simulations")), held.get("seconds_per_epoch")
-        if found != wanted or not seconds:
-            continue
-        seconds = float(seconds)
-        pace = f"{seconds:.1f} s per batch" if per == "batch" else f"about {_duration(seconds)} per epoch"
-        who = f", {record['name']}," if record.get("name") else ""
-        return seconds, f"the last {word.lower()} of this size{who} took {pace}"
-    return None
-
-
-def _timed(records, network, simulations) -> tuple[float, str] | None:
-    """The pace of ``estimate``'s second rule: the newest finished timing of a short fit of ``network``, its seconds per
-    epoch scaled by ``simulations`` over the simulations it was timed on."""
-    for record in reversed(records):
-        held = record.get("check")
-        result = held.get("result") if isinstance(held, dict) else None
-        if (not isinstance(result, dict) or held.get("key") != "timing" or record.get("outcome") != "finished"
-                or _listed(result.get("network")) != network):
-            continue
-        per_epoch, timed = result.get("per_epoch"), result.get("simulations")
-        if not (is_size(per_epoch) and per_epoch > 0 and is_size(timed) and timed > 0):
-            continue
-        when = _time(record.get("started"))
-        said = f" on {date_text(when)}" if when is not None else ""
-        return float(per_epoch) * simulations / timed, f"the timing of a short fit{said}, scaled to these simulations"
-    return None
-
-
 def duration(folder: Path, word: str) -> tuple[float, str] | None:
     """How long the newest finished run of ``word`` took, in seconds, and its name ("" for none); None when no such
     run says both its times. Every run in ``folder`` counts, whichever records it wrote to: this says what this
@@ -357,12 +293,6 @@ def last_on(folder: Path, computer: str) -> dict | None:
         if isinstance(limit, dict) and limit.get("computer") == computer:
             return record
     return None
-
-
-def runs_for(folder: Path, simulation_set: str) -> list[dict]:
-    """The runs that wrote to the simulation set whose folder is ``simulation_set``, oldest first."""
-    return [record for record in _records(folder)
-            if (record.get("simulation_set") or {}).get("folder") == simulation_set]
 
 
 def amend(folder: Path, run: str, change) -> dict | None:
@@ -476,17 +406,3 @@ def _same_folder(one, other) -> bool:
     if not one or not other:
         return False
     return os.path.normcase(os.path.abspath(one)) == os.path.normcase(os.path.abspath(other))
-
-
-def _listed(value):
-    """A network's two numbers as one comparable value, however they were held."""
-    return list(value) if isinstance(value, (list, tuple)) else value
-
-
-def _duration(seconds: float) -> str:
-    """A pace's time in words: whole seconds under a minute, else whole minutes."""
-    if seconds < 59.5:
-        count, unit = round(seconds), "second"
-    else:
-        count, unit = round(seconds / 60), "minute"
-    return f"{count} {unit}{'' if count == 1 else 's'}"
