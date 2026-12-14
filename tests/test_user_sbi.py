@@ -1091,28 +1091,26 @@ def test_the_graph_cache_is_not_hung_off_the_solver_class():
 
 
 def test_the_local_sweep_is_not_pinned_to_the_cpu_in_any_prior():
-    """THE FLOOD-FILL HAD BEEN ON THE CPU IN ALL FOUR PRIORS while the global census ran on the GPU --
+    """THE FLOOD-FILL HAD BEEN ON THE CPU IN EVERY PRIOR while the global census ran on the GPU --
     which is backwards, because the flood-fill is the larger half of the work.
 
-    ``_local_map`` was a @staticmethod in NadrowskiPrior, BPPrior and HopfPrior, so it could not see
+    ``_local_map`` was a @staticmethod in the priors of the models PRISM once shipped, so it could not see
     self.device even in principle, and every one of them opened by hardcoding torch.device('cpu').
-    UserPrior's was an instance method and hardcoded it anyway. Measured on the real inner loop
+    UserPrior's, the prior of a model of one's own, was an instance method and hardcoded it anyway. Measured on the real inner loop
     (1024 trajectories x 40,000 steps): 6.32 s per iteration on the CPU against 0.357 s on CUDA, a
     17.7x difference; end to end on a small build, 9.01 s -> 2.83 s.
 
     Asserted on PARSED source, never raw text -- see tests/_fixtures.code_only.
     """
-    from core.SBI.Priors import bp_prior, hopf_prior, nadrowski_prior
     from core.SBI.Priors.user_prior import UserPrior as _UserPrior
     import inspect as _inspect
 
-    for cls in (nadrowski_prior.NadrowskiPrior, bp_prior.BPPrior,
-                hopf_prior.HopfPrior, _UserPrior):
+    for cls in (_UserPrior,):
         fn = cls.__dict__.get("_local_map")
         assert fn is not None, f"{cls.__name__} has no _local_map of its own"
         assert not isinstance(fn, staticmethod), (
             f"{cls.__name__}._local_map is a @staticmethod, so it cannot see self.sweep_device -- "
-            f"that is how the CPU hardcode survived in three priors at once")
+            f"that is how the CPU hardcode once survived in three priors at once")
         assert "self" in _inspect.signature(fn).parameters, \
             f"{cls.__name__}._local_map must be an instance method"
         body = code_only(fn)
@@ -1149,9 +1147,14 @@ def test_the_sweep_device_degrades_to_the_cpu_instead_of_raising(caplog):
 
 # ── the prior's fill: the random walk that densifies the stable set the sweep found ──────────────
 def _walker():
-    """A concrete prior whose shared walk can be driven with a stand-in stability test."""
-    from core.SBI.Priors.nadrowski_prior import NadrowskiPrior
-    p = NadrowskiPrior(torch.float32, torch.device("cpu"))
+    """A concrete prior whose shared walk can be driven with a stand-in stability test: the prior of a model of one's
+    own of one variable, as a loaded model's spec carries it."""
+    from types import SimpleNamespace
+    from core.Models.user_model import parse_user_model
+    from core.SBI.Priors.user_prior import UserPrior
+    p = UserPrior(SimpleNamespace(n_vars=1, variables=[{"init": 0.0}],
+                                  compiled=parse_user_model([{"name": "x", "drift": "-a*x", "D": "b"}])),
+                  torch.float32, torch.device("cpu"))
     p.sweep_device = torch.device("cpu")          # construct_prior sets this before the walk runs
     return p
 
@@ -1268,11 +1271,12 @@ def test_the_fill_returns_its_points_sorted_and_says_what_it_kept(caplog):
 
 
 def test_every_prior_class_fills_through_the_shared_walk_with_its_box(monkeypatch):
-    """One walk serves all four model classes, so the box check and the even spread cannot drift
-    apart between them; each class supplies only its own simulation."""
+    """One walk, the base prior's, serves every prior class, so the box check and the even spread cannot drift
+    apart between them; each class supplies only its own simulation. A model of one's own's prior is the one class
+    left."""
     from types import SimpleNamespace
     from core.Models.user_model import parse_user_model
-    from core.SBI.Priors import bp_prior, hopf_prior, nadrowski_prior, prior as prior_mod
+    from core.SBI.Priors import prior as prior_mod
     from core.SBI.Priors.user_prior import UserPrior
 
     seen = []
@@ -1289,11 +1293,11 @@ def test_every_prior_class_fills_through_the_shared_walk_with_its_box(monkeypatc
     user = UserPrior(SimpleNamespace(n_vars=1, variables=[{"init": 0.0}],
                                      compiled=parse_user_model([{"name": "x", "drift": "-a*x", "D": "b"}])),
                      torch.float32, torch.device("cpu"))
-    for p in (nadrowski_prior.NadrowskiPrior(), hopf_prior.HopfPrior(), bp_prior.BPPrior(), user):
+    for p in (user,):
         p.sweep_device = torch.device("cpu")
         out = p._local_map(t, seeds, 4, 2, 10, 0.01, 1, False, False, bounds)
         assert out == sorted(tuple(s) for s in seeds), type(p).__name__
-    assert [s[0] for s in seen] == ["NadrowskiPrior", "HopfPrior", "BPPrior", "UserPrior"], seen
+    assert [s[0] for s in seen] == ["UserPrior"], seen
     assert all(s[1] == bounds and s[2] for s in seen), seen
 
 

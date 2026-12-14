@@ -116,15 +116,14 @@ def test_the_local_sweep_falls_back_to_the_cpu_without_an_accelerator():
 
 def test_the_local_sweep_is_no_longer_a_staticmethod_pinned_to_the_cpu():
     """The regression this guards is the original defect: every _local_map was a @staticmethod, so
-    none of them could see self.device, so all four silently simulated on the CPU while the global
-    sweep used the accelerator."""
+    none of them could see self.device, so all four priors of the time silently simulated on the CPU
+    while the global sweep used the accelerator. The prior of a model of one's own is the one left."""
     import ast
     import inspect
     import textwrap
-    from core.SBI.Priors import bp_prior, hopf_prior, nadrowski_prior, user_prior
+    from core.SBI.Priors import user_prior
 
-    for mod, cls in ((nadrowski_prior, "NadrowskiPrior"), (bp_prior, "BPPrior"),
-                     (hopf_prior, "HopfPrior"), (user_prior, "UserPrior")):
+    for mod, cls in ((user_prior, "UserPrior"),):
         fn = getattr(getattr(mod, cls), "_local_map")
         params = list(inspect.signature(fn).parameters)
         assert params and params[0] == "self", f"{cls}._local_map is not an instance method"
