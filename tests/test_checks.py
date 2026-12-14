@@ -123,15 +123,17 @@ def test_the_checks_rules_import_neither_the_toolkit_nor_torch(module):
 def test_a_drafts_configuration_is_made_for_the_device_handed_and_else_as_before(monkeypatch):
     """The settings of step 1 make a configuration for the device a caller hands, as a check's own is made on the
     session configuration's; a caller that hands none, as every other does, leaves the device to the builder's own
-    choice, as before."""
+    choice, as before. The model is the typed one, registered for the block as the window registers it."""
     from core import cli
     from core.gui.session import ConfigDraft
+    from tests._fixtures import TYPED_MODEL, models_of_your_own
     handed = []
     monkeypatch.setattr(cli, "make_sim_config", lambda *args, **kwargs: handed.append(kwargs.get("hw", "none")))
-    draft = ConfigDraft(model="NADROWSKI", experiment="")
-    draft.make_config("bounds.txt")
-    draft.make_config(bounds_dicts=({}, {}, {}))
-    draft.make_config("bounds.txt", hw="the card")
+    with models_of_your_own():
+        draft = ConfigDraft(model=TYPED_MODEL, experiment="")
+        draft.make_config("bounds.txt")
+        draft.make_config(bounds_dicts=({}, {}, {}))
+        draft.make_config("bounds.txt", hw="the card")
     assert handed == [None, None, "the card"], handed
 
 
