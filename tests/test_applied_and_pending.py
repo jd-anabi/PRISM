@@ -5151,16 +5151,15 @@ def test_the_kept_rounds_list_reads_once_and_never_while_a_run_is_live(store, tm
 
 def test_the_round_pages_reading_after_the_typing_stops_reads_nothing_kept(store, tmp_path, monkeypatch):
     """The reading the round page makes once the typing stops reads neither what is offered nor what the checks need,
-    as the Training page's does: typing makes no record. The kept trainings of both designs, the run histories the
-    offers and the checks read, and the checks' records are read at a showing of the page, and none of them at a typing
-    pause."""
+    as the Training page's does: typing makes no record. The kept trainings on sets of recordings, the run histories
+    the offers and the checks read, and the checks' records are read at a showing of the page, and none of them at a
+    typing pause."""
     from core.gui import check_lineage
     from core.gui.run import history
-    from core.SBI import fit_state, set_fit_state
+    from core.SBI import set_fit_state
     window, inference, page, _kept = _a_round_page_with_a_kept_round(store, tmp_path, monkeypatch)
     read = {}
-    for home, name in ((fit_state, "kept_fits"), (set_fit_state, "kept_set_fits"), (history, "runs_of"),
-                       (check_lineage, "read_records")):
+    for home, name in ((set_fit_state, "kept_set_fits"), (history, "runs_of"), (check_lineage, "read_records")):
         def counted(*args, _real=getattr(home, name), _name=name, **kwargs):
             read[_name] = read.get(_name, 0) + 1
             return _real(*args, **kwargs)
@@ -5175,7 +5174,7 @@ def test_the_round_pages_reading_after_the_typing_stops_reads_nothing_kept(store
     read.clear()
     window.go_to("inference", "narrowing")
     # the offers' and the checks' histories, once each
-    assert read == {"kept_fits": 1, "kept_set_fits": 1, "runs_of": 2, "read_records": 1}, read
+    assert read == {"kept_set_fits": 1, "runs_of": 2, "read_records": 1}, read
 
 
 def test_a_refused_resume_is_taken_back_at_the_next_reading(store, tmp_path, monkeypatch):
@@ -5602,11 +5601,10 @@ def test_what_stops_a_set_resume_or_a_continue_is_one_sentence_for_each_cause(tm
                                             store=store) == said + tuple(*more), case
 
 
-def test_todays_kept_trainings_and_set_ones_are_listed_together_newest_first(tmp_path, monkeypatch):
-    """The list holds the kept trainings on sets of recordings and those of today's design, newest first; one of
-    today's design says the window no longer trains it and offers Delete alone."""
+def test_the_kept_trainings_on_sets_are_listed_newest_first_and_none_of_todays_design(tmp_path, monkeypatch):
+    """The list holds the kept trainings on sets of recordings, newest first; one of today's design, which the window
+    trains no more, is not listed (Records lists it and deletes it)."""
     from core.artifacts import default_store
-    from core.gui import continuing
     from tests._fixtures import build_fit_record, build_set_fit_record
     with training_of_the_typed_model(tmp_path, monkeypatch) as (screen, page, cfg, prior):
         store = default_store()
@@ -5616,11 +5614,11 @@ def test_todays_kept_trainings_and_set_ones_are_listed_together_newest_first(tmp
         newest = build_set_fit_record(store, prior=prior.id, posterior_name="second_solo", passes=12,
                                       saved_at="2026-12-03T10:00:00+00:00")
         page.read_facts()
-        assert [offer.kept for offer, _parts in page._kept_rows] == [newest, todays, oldest]
+        assert [offer.kept for offer, _parts in page._kept_rows] == [newest, oldest]
+        assert todays in [row.id for row in store.list("fit")]
         labels = {offer.kept: (parts["label"].text(), parts["why"].text(), parts["resume"].isHidden(),
                                parts["delete"].isHidden()) for offer, parts in page._kept_rows}
         assert labels[newest][0] == "second_solo, stopped after pass 12"
-        assert labels[todays][1:] == (continuing.TODAYS_DESIGN_TEXT, True, False), labels[todays]
         assert labels[newest][2:] == (False, False)
 
 

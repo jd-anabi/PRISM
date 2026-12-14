@@ -3653,11 +3653,8 @@ def test_a_run_page_with_no_health_keeps_no_room_for_it(tmp_path):
     turn_until(app, lambda: not held.is_live())
 
 
-# a training's name as long as a person may give it, and a bounds file a person keeps in a folder of a long name, as
-# the command that resumes a narrowing round names it
+# a training's name as long as a person may give it
 _LONG_NAME = "retrain_of_the_october_box_with_its_twin_cell_and_a_wider_prior"
-_LONG_BOUNDS = (r"C:\Users\J\OneDrive - Hair Bundle Lab\PRISM inputs\Bounds\nadrowski"
-                r"\master_tier1_spontaneous_and_driven_wide_box_october_retrain.txt")
 
 
 def _in_its_column(view, column, why, *, whole=True) -> None:
@@ -4548,37 +4545,19 @@ def test_a_chain_whose_first_link_raises_ends_and_raises(tmp_path):
 
 
 def _kept_many(store, count=12):
-    """``count`` kept trainings in ``store``, each that can be resumed (its set whole, its code, constants and libraries
-    this process's, its prior in Records): the first named with a name of more than sixty characters, each made from a
-    bounds file of a long path. Their ids."""
-    from types import SimpleNamespace
-    from core.artifacts import write_fit_manifest
-    from core.SBI import fit_state
-    from tests._fixtures import _fit_body, _nad_cfg, _prior_artifact, write_simulation_set
-    prior, made = _prior_artifact(store, _nad_cfg(), name="retrain_prior").id, []
-    for at in range(count):
-        folder = write_simulation_set(store.kind_dir("simulation"), {"kept": at}, 4, complete=True)
-        identity = {"simulation": {"kept": at}, "batches": 4, "settings": {},
-                    "code": fit_state.loaded_code(fit_state.FIT_CODE),
-                    "constants": fit_state.constants(fit_state.FIT_CONSTANTS), "libraries": fit_state.libraries(),
-                    "network": "0" * 16}
-        body = {**_fit_body(passes=at + 1, posterior_name=_LONG_NAME if at == 0 else f"retrain_{at}",
-                            identity=identity), "region": None}
-        cfg = SimpleNamespace(model="NADROWSKI", sources={"bounds": _LONG_BOUNDS})
-        path = store.new_fit_dir()
-        path.mkdir(parents=True)
-        made.append(write_fit_manifest(path, body=body, cfg=cfg, config={"model": "NADROWSKI", "chi_mode": True},
-                                       parents={"prior": prior, "simulation": folder.name,
-                                                "parent_posterior": "20261002T120000",
-                                                "observation": "20261002T130000"}).id)
-    return made
+    """``count`` kept trainings on sets of recordings in ``store``, each that can be resumed (its code and libraries
+    this process's, its prior in Records): the first named with a name of more than sixty characters. Their ids."""
+    from tests._fixtures import _prior_artifact, build_set_fit_record, typed_cfg
+    prior = _prior_artifact(store, typed_cfg(), name="retrain_prior").id
+    return [build_set_fit_record(store, prior=prior, passes=at + 1,
+                                 posterior_name=_LONG_NAME if at == 0 else f"retrain_{at}") for at in range(count)]
 
 
 @pytest.mark.parametrize("factor", [1.0, 1.5])
 def test_the_list_of_kept_trainings_fits_its_column_at_the_windows_least_size(factor, tmp_path, monkeypatch, store):
     """The Training step listing twelve kept trainings, one named with more than sixty characters, at the window's least
-    size, at the ordinary text size and at one and a half times it: no row or sentence is wider than the step's column, each wrapping inside a long name or path
-    where it must, and each as tall as its lines; the step asks for no more width than without the list; the Tab key,
+    size, at the ordinary text size and at one and a half times it: no row or sentence is wider than the step's column,
+    each wrapping inside a long name where it must, and each as tall as its lines; the step asks for no more width than without the list; the Tab key,
     from the heading's last button, reaches each "Resume" and "Delete", and each comes whole into the body's view, the
     last row's among them; and with a run live from that page, the run's page fits its column as it does on every
     page."""

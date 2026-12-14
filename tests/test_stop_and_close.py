@@ -1437,7 +1437,7 @@ def test_shut_down_anyway_stops_the_run_once_and_cancel_never(tmp_path, monkeypa
         None, ("stopped", False, False)), (
         "while the stop waited the history did not hold when the run was last heard, or the end kept it")
     from core.gui import continuing
-    offered = continuing.offers([record], (), records_root=record["records_root"])
+    offered = continuing.offers([record], records_root=record["records_root"])
     assert offered == () and continuing.for_home(offered) is None, "a run Windows shut down is offered on Home"
 
 

@@ -444,8 +444,8 @@ class InferenceScreen(QWidget):
     def resume_kept(self, ident: str) -> None:
         """"Resume" for the kept training ``ident``, from Home, the Training step's list or a past view. A kept training
         on sets of recordings is resumed in what steps 1 and 2 hold (``resume_set``), a kept narrowing round on sets of
-        recordings on the Narrowing round step (``resume_round``). A kept training of today's design, a narrowing
-        round's among them, is the window's no more: its row says so, and nothing starts. The step's form is in sight
+        recordings on the Narrowing round step (``resume_round``). A kept training of today's design, which no step
+        offers, was made by an earlier PRISM: that is said, and nothing starts. The step's form is in sight
         once it is shown, not the page of a run that is over. The press is the next press: what an earlier press left
         under a heading goes first."""
         from core.artifacts import default_store
@@ -465,7 +465,8 @@ class InferenceScreen(QWidget):
         elif held:
             self.resume_set(store, ident)
         else:
-            self._said_on_training(ident, continuing.TODAYS_DESIGN_TEXT)
+            from core.artifacts.earlier import refused_as_earlier
+            self._said_on_training(ident, str(refused_as_earlier("training", ident)))
         return None
 
     def resume_set(self, store, ident: str) -> bool:

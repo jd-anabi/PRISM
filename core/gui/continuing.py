@@ -5,8 +5,7 @@ training is not kept, continued after its last finished training. Every offer is
 stopped, where and when; and each names the step whose page takes it.
 
 A training of today's design is no longer trained by the window, a narrowing round's among them: its kept training is
-listed on the Training step, to be deleted, and says why it offers no Resume, and its history offers nothing to
-continue.
+offered nowhere (Records lists it and deletes it), and its history offers nothing to continue.
 
 The reading is the caller's (``core/gui/panels/inference/resume.py``'s ``read_offers``), never while a run is live.
 """
@@ -16,7 +15,6 @@ from datetime import datetime
 from typing import Callable, Iterable
 
 from .keys import place_words
-from .step_facts import stopped_words
 from .texts import date_text, number_text
 
 #: The kinds of an offer: a kept training to resume, a kept narrowing round, resumed on its own step, and an average
@@ -30,9 +28,7 @@ RESUME_BUTTON = "Resume"
 CONTINUE_AVERAGE_BUTTON = "Continue"
 #: A kept training with no name, as Records labels one.
 UNNAMED = "Unnamed unfinished training"
-#: The sentences of a kept training.
-READ_BACK_TEXT = "Resuming first reads the simulation set back, about four minutes at full size."
-FIT_FINISHED_TEXT = "Its fit is finished; resuming writes the posterior without training again."
+#: What a kept training's sentence says of a record no longer in Records.
 GONE_PRIOR = "a prior no longer in Records"
 GONE_OBSERVATION = "an observation no longer in Records"
 GONE_POSTERIOR = "a posterior no longer in Records"
@@ -42,9 +38,6 @@ GONE_POSTERIOR = "a posterior no longer in Records"
 KEPT_HEADS = {"training": "Kept trainings", "narrowing": "Kept narrowing rounds"}
 DELETED_WHERE_TEXT = "It can be deleted under '{}' in {}."
 NOT_NOW_TEXT = "It cannot be resumed now."
-#: Why a kept training of today's design offers no Resume.
-TODAYS_DESIGN_TEXT = ("It is a training of today's design, which the window no longer trains; the command line's "
-                      "training resumes it.")
 #: A kept training on sets of recordings, as its row heads it: its place in an average, or its label, then how it
 #: stopped and after which pass.
 MEMBER_WORDS = "Training {} of {} of {}"
@@ -70,9 +63,9 @@ class Offer:
     training holds; ``sentence`` what Home and the Training step say of it; ``why_not`` why a kept training cannot be
     resumed now, "" when it can; ``label`` its name, or a kept training's label; ``how`` how it stopped, in words;
     ``at`` the moment it is ordered by; ``named`` whether a kept training has a name of its own; ``step`` the step whose
-    page takes it, "training", or "narrowing" for a narrowing round's; ``loads`` and ``match``, of today's design, are
-    "" and empty. ``sets`` marks a training on sets of recordings; ``member``, ``trainings`` and ``average`` its place in
-    an average; ``continued_as`` which route continues an average begun and not finished."""
+    page takes it, "training", or "narrowing" for a narrowing round's. ``sets`` marks a training on sets of recordings;
+    ``member``, ``trainings`` and ``average`` its place in an average; ``continued_as`` which route continues an average
+    begun and not finished."""
     kind: str
     run: "str | None"
     kept: "str | None"
@@ -85,8 +78,6 @@ class Offer:
     at: "datetime | None" = None
     named: bool = True
     step: str = "training"
-    loads: str = ""
-    match: tuple = ()
     sets: bool = False
     member: "int | None" = None
     trainings: "int | None" = None
@@ -170,44 +161,6 @@ def as_sentence(clause) -> str:
     if not clause:
         return ""
     return clause[:1].upper() + clause[1:] + ("" if clause.endswith((".", "!", "?")) else ".")
-
-
-def resume_sentence(kept, prior_label: "str | None" = None, *, resumable: bool = True) -> str:
-    """What the step that lists it says of a kept training of today's design: how it stopped, after which epoch and when
-    it was last saved, its best validation loss and how many epochs ago, the simulation set and the prior it trains on,
-    and that a resume reads the set back first; for one whose fit is finished, that resuming writes the posterior
-    alone. Nothing of what a resume does for one that cannot be resumed (``resumable`` False), whose row says why
-    instead. ``prior_label`` is how a sentence names the prior ("the prior retrain_prior", or an unnamed one by when it
-    was made), None for one no longer in Records."""
-    state = getattr(kept, "state", "") or ""
-    passes = _whole(getattr(kept, "passes", None))
-    saved = _when(_moment(getattr(kept, "saved_at", None)))
-    after = f" after epoch {number_text(passes)}" if passes is not None else ""
-    last = f", last saved {saved}" if saved else ""
-    if state == "kept when stopped":
-        opening = f"It was kept when stopped{after}{last}."
-    elif state == "finished":
-        opening = f"Its fit ended{after}{last}."
-    else:
-        reason = getattr(kept, "stop_reason", None)
-        error = (getattr(kept, "stopped_on_purpose", None) is False and isinstance(reason, str)
-                 and bool(reason.strip()))
-        opening = f"It stopped unexpectedly{after}{last}" + (f", after the error '{reason.strip()}'." if error
-                                                             else ".")
-    said = [opening]
-    best, since = getattr(kept, "best_validation_loss", None), _whole(getattr(kept, "passes_since_best", None))
-    if isinstance(best, (int, float)) and not isinstance(best, bool):
-        ago = ("at its last epoch" if since == 0 else "1 epoch ago" if since == 1
-               else f"{number_text(since)} epochs ago" if since is not None else "")
-        said.append(f"Best validation loss {best:.2f}" + (f", {ago}." if ago else "."))
-    parents = getattr(kept, "parents", None) or {}
-    simulation = parents.get("simulation") if isinstance(parents, dict) else None
-    prior = prior_label or GONE_PRIOR
-    if isinstance(simulation, str) and simulation:
-        said.append(f"It trains on the simulation set {simulation} and {prior}.")
-    if resumable:
-        said.append(FIT_FINISHED_TEXT if state == "finished" else READ_BACK_TEXT)
-    return " ".join(said)
 
 
 def not_resumable_words(offer) -> str:
@@ -317,23 +270,7 @@ def average_offer(manifest, continued_as: str) -> "Offer | None":
                  average=place["average"], continued_as=continued_as)
 
 
-def _kept_offer(kept, runs: dict, prior_label) -> Offer:
-    """A kept training of today's design as an offer, a narrowing round's among them: the window trains it no more, so
-    it says so, offers no Resume, and stands on the Training step with Delete alone."""
-    ident = getattr(kept, "id", None)
-    parents = getattr(kept, "parents", None) or {}
-    ref = parents.get("prior") if isinstance(parents, dict) else None
-    prior = prior_label(ref) if isinstance(ref, str) and ref else None
-    how = stopped_words(getattr(kept, "state", None), getattr(kept, "stopped_on_purpose", None),
-                        getattr(kept, "stop_reason", None))
-    at = _moment(getattr(kept, "saved_at", None)) or _moment(getattr(kept, "created", None))
-    name = getattr(kept, "posterior_name", "")
-    return Offer("resume", runs.get(ident), ident, None, resume_sentence(kept, prior, resumable=False),
-                 TODAYS_DESIGN_TEXT, epoch=_whole(getattr(kept, "passes", None)), label=kept_label(kept), how=how,
-                 at=at, named=isinstance(name, str) and bool(name), step="training")
-
-
-def offers(histories: Iterable[dict], kept_rows: Iterable, *, records_root: str,
+def offers(histories: Iterable[dict], *, records_root: str,
            prior_label: Callable[[str], "str | None"] = lambda _ident: None,
            label: Callable[[str, str], "str | None"] = lambda _kind, _ident: None,
            gone: Callable[[object], Iterable[str]] = lambda _kept: (),
@@ -341,8 +278,8 @@ def offers(histories: Iterable[dict], kept_rows: Iterable, *, records_root: str,
     """Every offer, newest first: each kept training on sets of recordings (``set_rows``, read by their attributes as
     ``KeptFit`` holds them), resumable or not, a kept narrowing round's on its own step; each average begun and not
     finished (``averages``, each its newest finished training's record and which continues it, ``(manifest, "training"
-    or "round")``); and each kept training of today's design (``kept_rows``), which offers no Resume. A kept training's
-    run, the run of the history of the records folder ``records_root`` (``histories``, as ``history.read`` gives them,
+    or "round")``). A kept training of today's design is not read: the window trains it no more. A kept training's run,
+    the run of the history of the records folder ``records_root`` (``histories``, as ``history.read`` gives them,
     of any records folder and any order) that kept it last, is named with it. ``prior_label`` names a kept training's
     prior by its id, as a sentence names it, None for one no longer in Records; ``label`` names a kept narrowing round's
     observation and parent posterior by their kind and id, the same way; ``gone`` says, in sentences, what of the
@@ -359,8 +296,7 @@ def offers(histories: Iterable[dict], kept_rows: Iterable, *, records_root: str,
             fit = record.get("fit") if isinstance(record.get("fit"), dict) else {}
             if isinstance(fit.get("kept_id"), str) and isinstance(record.get("id"), str):
                 runs[fit["kept_id"]] = record["id"]
-    found = [_kept_offer(row, runs, prior_label) for row in kept_rows]
-    found += [_set_kept_offer(row, runs, prior_label, gone, label) for row in set_rows]
+    found = [_set_kept_offer(row, runs, prior_label, gone, label) for row in set_rows]
     found += [offer for offer in (average_offer(manifest, how) for manifest, how in averages) if offer is not None]
     oldest = datetime.min.replace(tzinfo=datetime.now().astimezone().tzinfo)
     return tuple(sorted(found, key=lambda offer: offer.at or oldest, reverse=True))

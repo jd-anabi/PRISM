@@ -8503,11 +8503,11 @@ def test_home_reads_the_picks_once_until_something_changes(store, tmp_path, monk
     simulation set for what it offers."""
     from core.gui import remembered
     from core.gui.run.model import RunSpec
-    from tests._fixtures import readings_of_a_run
+    from tests._fixtures import build_set_fit_record, readings_of_a_run
     app = qt_app()
     held = _a_launch_before(store, tmp_path, monkeypatch, plan=_ZZ_LAST)
     _the_loads(monkeypatch, store, held, sets=True)
-    _a_kept_training(store, held, set_whole=False)            # in the store, offered by no button
+    build_set_fit_record(store, prior=held.sets_prior, unresumable="its fit was saved in another format")
     reads, real = [], remembered.remembered_picks
     monkeypatch.setattr(remembered, "remembered_picks",
                         lambda **kwargs: (reads.append("picks"), real(**kwargs))[1])
@@ -8521,7 +8521,8 @@ def test_home_reads_the_picks_once_until_something_changes(store, tmp_path, monk
         window.go_to("records")
         window.go_to("home")
         assert reads == ["picks"] and home.next_button.text() == "&Go to the run"
-        assert not {"read_checked", "taken", "a record's manifest", "kept_fits", "runs_of", "peek"} & set(calls), calls
+        assert not {"read_checked", "taken", "a record's manifest", "kept_set_fits", "runs_of", "peek"} & set(
+            calls), calls
         window._action("continue_with_these")
         assert "inference" not in window.built_parts(), "a press by code during a run built Parameter inference"
     turn_until(app, lambda: not controller().is_live())
@@ -8703,38 +8704,6 @@ def _a_failed_training(store, tmp_path, held, *, batches=236, outcome="failed", 
                          fit=None if kept is None else {"kept_id": kept, **({"passes": passes} if passes else {})})
 
 
-def _a_kept_training(store, held, *, name="retrain_3", passes=7, stopped="on_purpose", cfg=None, config=None,
-                     identity=None, set_whole=True, region=None, batches=4, saved_at=None, parents=None):
-    """A kept training of ``held``'s prior written as the training stage writes one: its record's configuration block
-    and inputs those of ``cfg`` (Nadrowski on master.txt, the processor, unless one is handed) with the fit's settings,
-    an identity whose code, constants and libraries are this process's, on a simulation set of its ``batches``, whole
-    unless ``set_whole`` is False, last saved at ``saved_at`` (now for None); ``config`` and ``identity`` change what
-    they name; a narrowing round's with a ``region``, ``parents`` naming its parent posterior and its observation. Its
-    id."""
-    from core.artifacts import write_fit_manifest
-    from core.artifacts.manifest import config_from_cfg
-    from core.SBI import fit_state
-    from tests._fixtures import _fit_body, _nad_cfg, write_simulation_set
-    cfg = cfg if cfg is not None else _nad_cfg()
-    folder = write_simulation_set(store.kind_dir("simulation"), {"reopened": "kept", "name": name}, batches,
-                                  complete=set_whole)
-    block = {**config_from_cfg(cfg), "num_runs": 4, "run_size": 64, "run_size_cap": 0, "hidden_features": 8,
-             "num_transforms": 2, "learning_rate": 5e-4, "stop_after_epochs": 3, "max_num_epochs": None,
-             "checkpoint_every": 1, **(config or {})}
-    whole = {"simulation": {"reopened": "kept"}, "batches": batches, "settings": {},
-             "code": fit_state.loaded_code(fit_state.FIT_CODE),
-             "constants": fit_state.constants(fit_state.FIT_CONSTANTS), "libraries": fit_state.libraries(),
-             "network": "0" * 16,
-             **(identity or {})}
-    path = store.new_fit_dir()
-    path.mkdir(parents=True)
-    body = {**_fit_body(passes=passes, stopped=stopped, posterior_name=name, identity=whole, saved_at=saved_at),
-            "region": region}
-    return write_fit_manifest(path, body=body, cfg=cfg, config=block,
-                              parents={"prior": held.prior, "simulation": folder.name, **(parents or {})},
-                              hw=cfg.hw).id
-
-
 def _settle(app, inference, then=None) -> None:
     """The event loop turned until the chain of loads the press started has ended and no run is live, and a few turns
     more; with ``then``, the stand-in run the chain's end starts, until it has been called and its run has ended."""
@@ -8778,11 +8747,12 @@ def test_the_training_steps_list_reads_once_and_never_while_a_run_is_live(store,
     at the reading after the typing stops, and never while a run is live, whatever is opened or changed then; the run's
     end reads them."""
     from core.gui.panels.inference_tabs import InferPanel
-    from core.SBI import fit_state
+    from core.SBI import set_fit_state
+    from tests._fixtures import build_set_fit_record
     held = _a_launch_before(store, tmp_path, monkeypatch)
-    _a_kept_training(store, held)
-    reads, real = [], fit_state.kept_fits
-    monkeypatch.setattr(fit_state, "kept_fits", lambda kept_store: (reads.append(1), real(kept_store))[1])
+    build_set_fit_record(store, prior=held.sets_prior)
+    reads, real = [], set_fit_state.kept_set_fits
+    monkeypatch.setattr(set_fit_state, "kept_set_fits", lambda kept_store: (reads.append(1), real(kept_store))[1])
     window, _home = _home_of_last_time(tmp_path)
     app = qt_app()
     window.go_to("inference", "training")
@@ -8887,10 +8857,10 @@ def test_a_store_that_keeps_no_training_is_never_asked_for_its_kept_trainings(st
     """With no kept training in the store, no reading asks for the kept trainings: the Training step shown and its
     "Check again", Home's opening, a store change and a run's end each list the kind and stop there."""
     from core.gui.panels.inference_tabs import InferPanel
-    from core.SBI import fit_state
+    from core.SBI import set_fit_state
     _a_launch_before(store, tmp_path, monkeypatch)
-    reads, real = [], fit_state.kept_fits
-    monkeypatch.setattr(fit_state, "kept_fits", lambda kept_store: (reads.append(1), real(kept_store))[1])
+    reads, real = [], set_fit_state.kept_set_fits
+    monkeypatch.setattr(set_fit_state, "kept_set_fits", lambda kept_store: (reads.append(1), real(kept_store))[1])
     window, _home = _home_of_last_time(tmp_path)
     app = qt_app()
     window.go_to("inference", "training")
@@ -8911,15 +8881,18 @@ def test_after_a_delete_the_keyboard_stands_where_the_row_stood_whatever_the_row
     """After a Delete the keyboard stands where the deleted row stood: on the first button of the row now in its place,
     its "Delete" when that row offers no Resume, though the row before offers one; with no row after it, on the first
     button of the row before; with none left, on the step's heading. A row that says why it offers no Resume, as a kept
-    training of today's design does, is placed after as any other. The keyboard is elsewhere before each Delete, so
+    training that cannot be resumed does, is placed after as any other. The keyboard is elsewhere before each Delete, so
     that only the page can bring it there."""
     from PySide6.QtWidgets import QApplication
     from tests._fixtures import build_set_fit_record, choose
     held = _a_launch_before(store, tmp_path, monkeypatch)
     first = build_set_fit_record(store, prior=held.sets_prior, posterior_name="retrain_1",
                                  saved_at="2026-10-03T10:00:00+00:00")
-    refused = _a_kept_training(store, held, name="retrain_2", saved_at="2026-10-02T10:00:00+00:00")
-    last = _a_kept_training(store, held, name="retrain_3", saved_at="2026-10-01T10:00:00+00:00")
+    refused = build_set_fit_record(store, prior=held.sets_prior, posterior_name="retrain_2",
+                                   unresumable="its fit was saved in another format",
+                                   saved_at="2026-10-02T10:00:00+00:00")
+    last = build_set_fit_record(store, prior=held.sets_prior, posterior_name="retrain_3",
+                                unresumable="its fit was saved in another format", saved_at="2026-10-01T10:00:00+00:00")
     window, _home = _home_of_last_time(tmp_path)
     app = qt_app()
     with _in_front(window):
@@ -8928,8 +8901,8 @@ def test_after_a_delete_the_keyboard_stands_where_the_row_stood_whatever_the_row
         assert [offer.kept for offer, _parts in page._kept_rows] == [first, refused, last]
         assert _row_of(page, first)["resume"].isVisibleTo(page.kept_block), "the first row offers no Resume"
         assert not any(_row_of(page, kept)["resume"].isVisibleTo(page.kept_block) for kept in (refused, last)), (
-            "a kept training of today's design offers a Resume")
-        assert _row_of(page, refused)["why"].text(), "the row of today's design says nothing of why"
+            "a kept training that cannot be resumed offers a Resume")
+        assert _row_of(page, refused)["why"].text(), "the row that offers no Resume says nothing of why"
         choose(monkeypatch, words="Delete it")
 
         def where() -> tuple:
@@ -8956,10 +8929,11 @@ def test_a_delete_the_store_refuses_and_a_kept_training_gone_since_the_list_are_
     Resume of a kept training deleted since the list was read is said on its row, and nothing is applied or loaded."""
     from core.artifacts import ArtifactStore
     from core.refusals import Refusal
-    from tests._fixtures import choose
+    from tests._fixtures import build_set_fit_record, choose
     held = _a_launch_before(store, tmp_path, monkeypatch)
     prior_load, posterior_load = _the_loads(monkeypatch, store, held, release=False)
-    kept, other = _a_kept_training(store, held), _a_kept_training(store, held, name="retrain_5")
+    kept, other = (build_set_fit_record(store, prior=held.sets_prior, posterior_name=name)
+                   for name in ("retrain_3", "retrain_5"))
     window, _home = _home_of_last_time(tmp_path)
     window.go_to("inference", "training")
     inference = window.part("inference")

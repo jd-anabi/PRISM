@@ -8,7 +8,7 @@ since the trainer compares them with its record. A kept narrowing round is resum
 step, in the region its rows were drawn in (``set_round_problems``, ``set_round_resume_call``). An average begun and not
 finished is continued after its last finished training the same way (``continue_problems``, ``set_continue_call``), by
 one press on either step's list (``continue_an_average``). A
-kept training of today's design is listed, to be deleted, and resumed by the command line alone.
+kept training of today's design is offered by no step: Records lists it and deletes it.
 """
 from pathlib import Path
 
@@ -37,20 +37,18 @@ OTHER_PRIOR_TEXT = "It was trained with another prior than the one in use: load 
 
 
 def read_offers(store, folder) -> tuple:
-    """What a reopened window can offer, read now: the kept trainings of ``store`` (none read when the store lists no
-    kept training), the kept narrowing rounds among them, the averages begun and not finished, the run history in
-    ``folder``, each kept training's prior as a sentence names it, and a kept narrowing round's observation and parent
-    posterior the same way, each record read once; a kept training whose records its Resume loads are no longer in
+    """What a reopened window can offer, read now: the kept trainings on sets of recordings of ``store`` (none read when
+    the store lists no kept training of that design), the kept narrowing rounds among them, the averages begun and not
+    finished, the run history in ``folder``, each kept training's prior as a sentence names it, and a kept narrowing
+    round's observation and parent posterior the same way, each record read once; a kept training whose records its Resume loads are no longer in
     Records (``records_gone``, from those same readings) offers no Resume and says why. The one reading of these; its
     caller never asks while a run is live. What cannot be read offers nothing, and nothing raises."""
     from types import SimpleNamespace
-    from core.SBI import fit_state
     from ... import record_words
     try:
         listed = bool(store.list("fit"))
-        kept = fit_state.kept_fits(store) if listed else []
     except Exception:                        # noqa: BLE001 -- a store that cannot be read keeps nothing to offer
-        listed, kept = False, []
+        listed = False
     set_rows, averages = [], []
     try:
         from core.SBI import set_fit_state
@@ -91,7 +89,7 @@ def read_offers(store, folder) -> tuple:
         except Exception:                    # noqa: BLE001 -- a record no longer in Records is said so
             return None
 
-    return continuing.offers(runs, kept, records_root=str(store.root),
+    return continuing.offers(runs, records_root=str(store.root),
                              prior_label=lambda ident: label("prior", ident), label=label,
                              gone=lambda row: records_gone(row, present), set_rows=set_rows, averages=averages)
 

@@ -1003,15 +1003,11 @@ class RunView(QWidget):
     def offer_past(self, offer) -> None:
         """What the past view of a run offers after a reopening (``offer``, as ``core.gui.continuing.Offer`` holds it;
         None for nothing): "Resume the training" with "Discard" beside it for the training the run kept; for a narrowing
-        round it kept, "Resume the training" alone, and under the page's sentence what that Resume loads and puts in
-        use, when the offer says it. A press hands the offer to the window, as Home's button does; "Discard" deletes the
-        kept training. A kept training, or a kept round, that cannot be resumed is offered nothing: under the sentence,
-        which says what the run kept then, that it cannot be resumed now, why, and where it can be deleted. Until the
-        page draws another run."""
+        round it kept, "Resume the training" alone. A press hands the offer to the window, as Home's button does;
+        "Discard" deletes the kept training. A kept training, or a kept round, that cannot be resumed is offered nothing:
+        under the sentence, which says what the run kept then, that it cannot be resumed now, why, and where it can be
+        deleted. Until the page draws another run."""
         self._past_offer = offer if offer is not None and not getattr(offer, "why_not", "") else None
-        kind = getattr(self._past_offer, "kind", None)
-        if kind == "round" and getattr(self._past_offer, "loads", ""):
-            self.notice.setText(self._past_offer.loads)
         if offer is not None and self._past_offer is None:
             self.notice.setText(continuing.not_resumable_words(offer))
         self._arrange()

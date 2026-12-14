@@ -1012,50 +1012,16 @@ def _round_history(run, day, outcome, **more):
     return _history(run, day, outcome, word="Narrowing round", **{"settings": _ROUND_SETTINGS, **more})
 
 
-def _offered(histories=(), kept=(), *, root=_ROOT, set_rows=()):
-    """The offers of ``histories``, ``kept`` and the kept trainings on sets of recordings ``set_rows``, the prior, the
-    parent posterior and the observation of a kept round named as Records would."""
+def _offered(histories=(), *, root=_ROOT, set_rows=()):
+    """The offers of ``histories`` and the kept trainings on sets of recordings ``set_rows``, the prior, the parent
+    posterior and the observation of a kept round named as Records would."""
     from core.gui import continuing
     names = {("prior", "20261002T101500"): "the prior retrain_prior",
              ("posterior", "20261002T120000"): "the posterior retrain_posterior",
              ("observation", "20261002T130000"): "the observation cell_b"}
-    return continuing.offers(histories, kept, records_root=root,
+    return continuing.offers(histories, records_root=root,
                              prior_label=lambda ident: names.get(("prior", ident)),
                              label=lambda kind, ident: names.get((kind, ident)), set_rows=set_rows)
-
-
-def test_a_kept_training_of_todays_design_is_listed_saying_how_and_offers_no_resume():
-    """Every kept training is listed, newest first, whether it was stopped unexpectedly, kept when stopped, or stopped
-    by an error, which is quoted as its record words it; its sentence says after which epoch and when it was last
-    saved, its best loss and how long ago, and the set and the prior it trains on. One of today's design, which the
-    window no longer trains, offers no button whatever its record says of a resume, says why in one sentence, and its
-    own sentence says nothing of what a resume does; Home and the Training step name none of them. The run that kept it
-    is named when a history says so."""
-    from core.gui import continuing
-    kept = [_kept("20261003T130500", state="kept when stopped", on_purpose=True, reason="KeyboardInterrupt",
-                  saved="2026-10-04T10:00:00+00:00"),
-            _kept("20261003T140500", reason="RuntimeError: the card ran out of memory", on_purpose=False,
-                  saved="2026-10-05T10:00:00+00:00", name=""),
-            _kept("20261003T150500", state="finished", saved="2026-10-03T10:00:00+00:00", prior="gone"),
-            _kept("20261003T160500", can_resume=False, why_not="its simulation set eda5c2a1e468 is not in the store",
-                  saved="2026-10-06T10:00:00+00:00")]
-    histories = [_history("20261003T120000-training", 3, "stopped", kept="20261003T130500")]
-    found = _offered(histories, kept)
-    assert [offer.kept for offer in found] == ["20261003T160500", "20261003T140500", "20261003T130500",
-                                               "20261003T150500"], found
-    gone, error, purpose, finished = found
-    assert [(offer.why_not, offer.button) for offer in found] == [(continuing.TODAYS_DESIGN_TEXT, "")] * 4, found
-    assert (continuing.for_home(found), continuing.for_the_steps(found)) == (None, None)
-    assert all("resum" not in offer.sentence.lower() for offer in found), [offer.sentence for offer in found]
-    assert gone.sentence.startswith("It stopped unexpectedly after epoch 41"), gone.sentence
-    assert purpose.how == "kept when stopped" and purpose.run == "20261003T120000-training"
-    assert purpose.sentence.startswith("It was kept when stopped after epoch 41, last saved "), purpose.sentence
-    assert error.how == "stopped unexpectedly after the error 'RuntimeError: the card ran out of memory'"
-    assert error.label.startswith("Unnamed unfinished training, ") and error.sentence.endswith(
-        ", after the error 'RuntimeError: the card ran out of memory'. Best validation loss -3.10, 2 epochs ago. It "
-        "trains on the simulation set eda5c2a1e468 and the prior retrain_prior."), error.sentence
-    assert finished.sentence.endswith("It trains on the simulation set eda5c2a1e468 and a prior no longer in Records."), (
-        finished.sentence)
 
 
 #: A kept narrowing round's parents, as its record names them.
@@ -1099,16 +1065,15 @@ def test_the_records_a_resume_loads_are_found_gone_by_the_presses_own_rule():
 
 
 def test_home_and_the_steps_take_the_newest_offer_each_can_say():
-    """Home names the newest offer that can be taken, passing over a kept training of today's design, which offers no
-    Resume, and a narrowing round of today's design stopped with its set unfinished, which offers nothing; the Training
-    step's state says the newest kept training on sets of recordings to resume."""
+    """Home names the newest offer that can be taken, passing over a narrowing round of today's design stopped with its
+    set unfinished, which offers nothing; the Training step's state says the newest kept training on sets of
+    recordings to resume."""
     from core.gui import continuing
     from tests._fixtures import averaging_block
     stopped = _round_history("20261005T120000-narrowing-round", 5, "stopped")
     member = _kept("20261004T090000", saved="2026-10-04T10:00:00+00:00", config={"averaging": averaging_block(2, 3)})
-    found = _offered([stopped], [_kept("20261003T130500", saved="2026-10-03T10:00:00+00:00")], set_rows=[member])
-    assert [(offer.kind, offer.step, offer.button) for offer in found] == [("resume", "training", "Resume"),
-                                                                           ("resume", "training", "")], found
+    found = _offered([stopped], set_rows=[member])
+    assert [(offer.kind, offer.step, offer.button) for offer in found] == [("resume", "training", "Resume")], found
     assert (continuing.for_home(found).kept, continuing.for_the_steps(found).kept) == ("20261004T090000",) * 2
     assert found[0].sets and found[0].headline == "Training 2 of 3 of 'tier1_avg', stopped unexpectedly after pass 41"
 

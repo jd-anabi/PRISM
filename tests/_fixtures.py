@@ -1565,8 +1565,7 @@ def card_and_programs(monkeypatch) -> list:
 
 
 # What ``readings_of_a_run`` stands in for, by the last word of the module that defines each.
-COUNTED_READINGS = {"orchestrator": ("training_preview", "training_reading", "matching_fits"),
-                    "fit_state": ("kept_fits",), "training_checkpoint": ("checkpoints_using_prior", "peek"),
+COUNTED_READINGS = {"training_checkpoint": ("peek",),
                     "history": ("read", "latest", "newest_unseen", "last_on", "last_measured_on", "duration",
                                 "estimate", "runs_of"),
                     "plans": ("list_plans", "read_checked", "file_sha", "taken", "save_plan"),
@@ -1582,9 +1581,8 @@ CARD_READINGS = {"config": ("detect_device",), "cuda": ("is_available", "mem_get
 
 def readings_of_a_run(monkeypatch) -> list:
     """Every reading a page's first opening may not make while a run is live, from now to the test's end, each named in
-    the list handed back: the card's and the programs' of ``card_and_programs``; the preview and the reading of a
-    training; the kept trainings; a simulation set's files, whoever reads them, by the one call that loads one, and
-    ``peek``, which finds no file and loads nothing in a store with no set; the run history's readers, ``read``
+    the list handed back: the card's and the programs' of ``card_and_programs``; a simulation set's files, whoever
+    reads them, by the one call that loads one, and ``peek``, which finds no file and loads nothing in a store with no set; the run history's readers, ``read``
     among them, which every history file goes through, whichever reader asks; the check of a record's name, which reads
     every record of its kind; a list of the kept trainings or of the simulation sets, which reads every manifest of what
     a run may be writing; the epochs a run is expected to take, which reads the store's posteriors, counted only while
@@ -1602,9 +1600,9 @@ def readings_of_a_run(monkeypatch) -> list:
     live run, reads the history at every opening, so a test that opens Home during a run finds ``latest`` and ``read``
     here, and says so."""
     import torch
-    from core import cli, orchestrator
+    from core import cli
     from core.artifacts import ArtifactStore
-    from core.SBI import fit_state, training_checkpoint
+    from core.SBI import training_checkpoint
     from core.gui import check_lineage, plans
     from core.gui.run import history
     from core.gui.panels.inference import posterior_tab, tsnpe_tab
@@ -1624,7 +1622,7 @@ def readings_of_a_run(monkeypatch) -> list:
 
         monkeypatch.setattr(space, name, stand_in)
 
-    spaces = {"orchestrator": orchestrator, "fit_state": fit_state, "training_checkpoint": training_checkpoint,
+    spaces = {"training_checkpoint": training_checkpoint,
               "history": history, "plans": plans, "check_lineage": check_lineage, "cli": cli, "tsnpe_tab": tsnpe_tab,
               "set_fit_state": set_fit_state, "set_average": set_average}
     for home, names in COUNTED_READINGS.items():
