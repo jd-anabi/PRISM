@@ -147,9 +147,12 @@ exception, never a refusal. Known gaps, which are not the rule, include:
   each training, and the predictive check's sizes, which only the command line sets, map to no
   control of the window, so a refusal under one names no row.
 
-How the tool prints each is in [Exit codes](command-line.md#exit-codes). Pinned by
+How the tool prints each is in [Exit codes](command-line.md#exit-codes). A key whose last raiser goes
+leaves the four tables that hold it (the registry, the tool's flags, the window's controls and the
+plans' table) in the same change. Pinned by
 `tests/test_refusals.py::test_every_field_key_has_a_flag_and_every_key_literal_under_core_is_registered`,
-`tests/test_nav_and_gating.py::test_every_field_key_has_a_window_control_and_the_fix_sentences_name_it`
+`tests/test_nav_and_gating.py::test_every_field_key_has_a_window_control_and_the_fix_sentences_name_it`,
+`tests/test_refusals.py::test_every_registered_key_is_raised_or_read_by_surviving_code`
 and `tests/test_refusals.py::test_every_domain_error_is_a_refusal_and_carries_a_field`.
 
 **No chi override for anything that trains or infers.** The chi band, the chi drive amplitude and

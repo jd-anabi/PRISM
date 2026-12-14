@@ -1489,3 +1489,84 @@ def test_logging_root_imports_only_the_standard_librarys_logging():
     r = subprocess.run([sys.executable, "-c", probe], cwd=str(REPO), capture_output=True, text=True,
                        timeout=120)
     assert r.returncode == 0, r.stderr
+
+
+def _raised_and_read_keys(tree) -> tuple[set, set]:
+    """The refusal keys a parsed module raises, and the keys of the window's form rows it makes. Raised: every literal
+    ``_field_key_literals`` finds, the first argument of a call to a module's own wrapper of a rule (a callee whose name
+    ends in ``_at_least``, ``_positive`` or ``_between``), and the keys a loop over a literal table hands a rule by its
+    loop variable (``for key, ... in (("param_min", ...), ...): refuse(key, ...)``). Read: the first argument of a form's
+    ``add`` and of a ``FormRow``, a row whose reading refuses the number it holds under that key."""
+    import ast
+    raised = {key for _, key in _field_key_literals(tree)}
+    read = set()
+    wrappers = ("_at_least", "_positive", "_between")
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            fn = node.func
+            name = fn.id if isinstance(fn, ast.Name) else fn.attr if isinstance(fn, ast.Attribute) else ""
+            first = node.args[0] if node.args else None
+            if isinstance(first, ast.Constant) and isinstance(first.value, str):
+                if name.endswith(wrappers):
+                    raised.add(first.value)
+                if name in ("add", "FormRow"):
+                    read.add(first.value)
+        elif (isinstance(node, ast.For) and isinstance(node.target, ast.Tuple) and node.target.elts
+              and isinstance(node.target.elts[0], ast.Name) and isinstance(node.iter, (ast.Tuple, ast.List))):
+            loop_key = node.target.elts[0].id
+            hands = any(isinstance(call, ast.Call) and call.args and isinstance(call.args[0], ast.Name)
+                        and call.args[0].id == loop_key
+                        and (call.func.id if isinstance(call.func, ast.Name)
+                             else getattr(call.func, "attr", "")) in _RULE_CALLS
+                        for call in ast.walk(node))
+            if hands:
+                raised |= {item.elts[0].value for item in node.iter.elts
+                           if isinstance(item, ast.Tuple) and item.elts and isinstance(item.elts[0], ast.Constant)
+                           and isinstance(item.elts[0].value, str)}
+    return raised, read
+
+
+def test_every_registered_key_is_raised_or_read_by_surviving_code():
+    """The registry's closure the other way, over the four tables that hold its keys -- the registry itself, the tool's
+    flags, the window's controls and the plans' table, each of which another test closes against the registry: every
+    key is raised by some code under core/ (a refusal's field, a rule's key, a key a loop over a literal table hands a
+    rule) or is the key of a row of a window's form, whose reading refuses the number it holds under that key. A key
+    whose last raiser went is a flag, a control's name and a plan's reason that can go stale unseen, so it leaves all
+    four tables in the commit that takes its last raiser. The scan is checked on a snippet first: one that found no
+    key would pass vacuously."""
+    import ast
+    from pathlib import Path
+    from core import plans
+    from core.gui import fields as gui_fields
+    from core.refusals import FIELDS
+    from core.tool import fields as tool_fields
+    from tests._fixtures import CODE_FILES, CODE_ROOTS
+
+    snippet = ast.parse('def f(cfg, form, e):\n'
+                        '    require_at_least("rows", 3, 1)\n'
+                        '    count = _at_least("observations", 4, 4, 32)\n'
+                        '    for key, which, v in (("param_value", "value", 1.0), ("param_max", "maximum", 2.0)):\n'
+                        '        refuse(key, "blank")\n'
+                        '    for key, v in (("seed", 1),):\n'
+                        '        print(key)\n'
+                        '    form.add("drive_phase", None)\n'
+                        '    FormRow("n_samples", "x", 1, 2)\n')
+    assert _raised_and_read_keys(snippet) == ({"rows", "observations", "param_value", "param_max"},
+                                              {"drive_phase", "n_samples"})
+
+    root = Path(__file__).resolve().parents[1]
+    tables = {"core/refusals.py", "core/gui/fields.py", "core/tool/fields.py", "core/plans.py"}
+    files = [py for sub in CODE_ROOTS for py in sorted((root / sub).rglob("*.py"))]
+    files += [root / name for name in CODE_FILES]
+    raised, read = set(), set()
+    for py in files:
+        if py.relative_to(root).as_posix() in tables:
+            continue
+        found = _raised_and_read_keys(ast.parse(py.read_text(encoding="utf-8")))
+        raised |= found[0]
+        read |= found[1]
+    held = set(FIELDS) | set(tool_fields.FLAG) | set(gui_fields.CONTROL) | set(plans.CLASSES) | {
+        key for keys in plans.ALLOWED.values() for key in keys}
+    assert held == set(FIELDS), sorted(held ^ set(FIELDS))
+    unraised = sorted(held - raised - read)
+    assert not unraised, f"registered keys no surviving code raises or reads: {unraised}"

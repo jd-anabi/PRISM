@@ -114,7 +114,7 @@ and the session guards).
 - **The markers**, registered in `pytest.ini` and turned into skips by the root `conftest.py`:
   - `slow`: left out of the fast gate;
   - `gpu`: needs CUDA, and is skipped when `torch.cuda.is_available()` is false; with a card
-    present, the gpu-marked tests run on it inside every fast gate: the fused simulator's, 19 in
+    present, the gpu-marked tests run on it inside every fast gate: the fused simulator's, 15 in
     `tests/test_kernel_printer.py`,
     all 37 of `tests/test_fused_kernel.py`, 5 in `tests/test_cpu_kernel.py` and 17 in
     `tests/test_recordings.py` ([The kernel's card tests](#the-kernels-card-tests)), and the hybrid
@@ -131,7 +131,7 @@ and the session guards).
     `tests/test_set_predictive.py`, 2 in `tests/test_set_checks.py`, 2 in
     `tests/test_set_pass_rule.py`, 4 in `tests/test_set_rounds.py`, 3 in `tests/test_set_average.py`,
     1 in `tests/test_set_card.py` and 2 in `tests/test_set_prior.py`
-    ([The representation's card tests](#the-representations-card-tests)); 203 in all, in twenty-two
+    ([The representation's card tests](#the-representations-card-tests)); 191 in all, in twenty-one
     suites;
   - `display`: needs a real screen, and is skipped offscreen. In PowerShell,
     `$env:QT_QPA_PLATFORM = "windows"; python -m pytest -m display; Remove-Item Env:QT_QPA_PLATFORM`
@@ -220,12 +220,10 @@ and the session guards).
   card's memory, its plans before its cache and nothing on the processor, which never raises; and
   the memory line's cadence, read once, when the planner is imported. It writes no file and runs
   nothing on the card.
-  `tests/test_recordings.py` (52 tests, 17 of them on the card): an observation's recordings
-  simulated from an experiment (`core.SBI.recordings`). On today's simulator, asked for by name,
-  against the observation and the forced drive the simulated observation makes today, with its
-  noise and its draws; on every engine, the refusals before anything is simulated, and the same
-  shapes from each; on the fused simulator's kernels, the law against today's simulator, the
-  card's side with no fallback, the default engine by device, the step each model takes, each
+  `tests/test_recordings.py` (44 tests, 17 of them on the card): an observation's recordings
+  simulated from an experiment (`core.SBI.recordings`). On every engine, the refusals before
+  anything is simulated, and the same shapes from each; on the fused simulator's kernels, the law
+  between the card's kernel and the processor's copy, the card's side with no fallback, the default engine by device, the step each model takes, each
   row's own time scale, scales and offsets, the starts, the seed, the measurement noise's own key
   and shape, the launches of different lengths and their global indices, the guard, the whole
   call's memory counted before anything is built (and, on the card, its peak within the count),
@@ -241,7 +239,7 @@ and the session guards).
   nothing but today's observations, into a store of the test's own, and the processor's kernels, into the
   process's own temporary folder, and it registers the models of your own from their files and
   takes out at its end those it registered.
-- **The fused simulator's suites.** `tests/test_kernel_printer.py` (27 tests, 19 of them on the
+- **The fused simulator's suites.** `tests/test_kernel_printer.py` (23 tests, 15 of them on the
   card): the C printer's rules node by node, on the processor, and a library the binding cannot
   load raised as the binding's own error, with no card; and on the card the printed text
   compiled by NVRTC, against the plain stepping's arithmetic (`core.Models.stepping`), at random
@@ -276,7 +274,7 @@ and the session guards).
   either target, with those forms, and Random123's published answers. `tests/test_recordings.py`,
   above, runs the kernels through the recordings path.
 - **The hybrid representation's suites** ([The hybrid representation](architecture.md#the-hybrid-representation)).
-  `tests/test_statistic_sets.py` (41 tests, 8 of them on the card): the generic set's first 47
+  `tests/test_statistic_sets.py` (40 tests, 8 of them on the card): the generic set's first 47
   numbers against independent float64 computations of their definitions in numpy and scipy, and
   against known answers; its properties (an offset or a scale, a stationary recording's start, a
   batch against its rows one at a time, float32 against float64) and its edges (a constant
@@ -357,7 +355,7 @@ and the session guards).
   changing only what reads it, none replaced reading as before, bit for bit, a part that cannot be
   replaced refused, each part's sums over the recordings that read it, and a set chosen twice two
   parts, the second named by its turn, each replaced changing only its own numbers; and, on the card, a batch
-  read as on the processor and steps of training. `tests/test_set_training.py` (90 tests, 11 of them on the card): the set trainer, its kept
+  read as on the processor and steps of training. `tests/test_set_training.py` (92 tests, 12 of them on the card): the set trainer, its kept
   trainings and its posterior's record ([The set trainer](architecture.md#the-set-trainer)), for the
   typed 3D model on its master box and its development family cut to recordings of 1 to 2 s: on the
   card, a training batch of the frames measured fitting its share of the room measured in, and a
@@ -662,7 +660,7 @@ and the session guards).
   record a `[prism]` line names held by the store and none other but the prior, no kept training and
   no simulation set, the recordings each inference read giving its observation's digest, and the
   inference from the narrowed posterior recording its consent.
-  `tests/test_set_prior.py` (12 tests, 2 of them on the card): the prior of a model of one's own
+  `tests/test_set_prior.py` (15 tests, 2 of them on the card): the prior of a model of one's own
   screened on its own kernel, for the typed 3D model over its own bounds files: the screen's horizon
   every interval of its grid, at the first segment's single-precision step, whatever the number of
   segments; its spontaneous cell kept and the
