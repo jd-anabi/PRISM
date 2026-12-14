@@ -764,16 +764,17 @@ lines, and the `artifacts` family's listings) and the two asset build scripts un
 **The force scale on a tier-1 box.** A bounds file that declares temperature in place of the force
 scale puts T in the force scale's column, and the force scale is derived from it
 ([The tier-1 constraint and temperature](science.md#the-tier-1-constraint-and-temperature)).
-Everything that simulates must hand the simulator the derived block and the simulator's index, which
-names that column `f_scale`.
+A typed model's drive reads the box's own index, temperature and all, and derives the scale itself.
 
-- Training, the observation builder, the posterior predictive check and the Fisher rotation make the
-  same substitution inline, with `derived.to_sim_rescale` and the simulator's index,
-  `cfg.sim_rescale_idx`. `gen_training_data`, which is handed index dictionaries rather than a
-  configuration, calls `derived.sim_rescale_idx`, the function behind that property.
-- The drive builder (`forcing.build_nondim_force_tensor`) and the probe loop (`chi_probes.gen_chi_raw`)
-  both raise `RuntimeError`, through `forcing.require_simulator_index`, on an index that names T and
-  no `f_scale`, before they build a drive or simulate anything.
+- An entry point's scale is the box's column of the scale's name when the box declares one, and
+  otherwise the entry point's derived expression, evaluated from the box when the box declares every
+  input of it: the force the bath temperature implies, `n*beta*k_B*T/x_scale`, on a box that declares
+  T in place of `f_scale` (`drives.scale_source`, `drives.entry_scale`). A box that gives the scale
+  neither way is refused under the bounds, before any tensor is built.
+- The tone builder (`forcing.build_nondim_force_tensor`), which the drive calls at a force scale of 1
+  with an index of its own that names `f_scale`, raises `RuntimeError`, through
+  `forcing.require_simulator_index`, on an index that names T and no `f_scale`, before it builds a
+  drive.
 
 **The probe observer and the per-batch probe tally.**
 
@@ -1193,10 +1194,11 @@ predictive check's bins, the Fisher rotation and an experiment's recordings ([An
   `tests/test_record_clock.py::test_every_simulation_in_core_hands_gen_obs_a_clock_or_a_step` scans
   every call under `core/`.
 - **`RECORD_CLOCK`** (`"frame-exact/2"`) names this clock and the step that integrates it, and is
-  recorded in the simulation set's identity and in a posterior's and an observation's conditioning
-  block ([The artifact store](#the-artifact-store)). A change to what a row holds under this clock
-  takes a new name, and the format with it: `"frame-exact/1"` was this clock with the plain step at
-  every step.
+  recorded in a set training's identity and in a set posterior's record; a set posterior whose record
+  names another clock is refused when it is read (`set_records`), so that no training simulated on
+  another clock is ever continued or read as one ([The artifact store](#the-artifact-store)). A change
+  to what a row holds under this clock takes a new name: `"frame-exact/1"` was this clock with the
+  plain step at every step.
 
 ## An experiment's recordings
 
