@@ -59,9 +59,11 @@ training was discarded since. After a stop or a failure in the fit, ``epochs`` i
 the count of epoch records this run's text holds: the kept training counts every pass saved, a resumed training's
 earlier processes included, while the run's records are this run's own.
 
-A file that cannot be read whole, or that holds a name in a shape no run's history holds it (``SHAPES``), is no
-run's history the window can read: every reader passes it over, as though it were not there, and the window's log
-says which file, once.
+A file that cannot be read whole, that holds a name in a shape no run's history holds it (``SHAPES``), or that is a
+training's or a narrowing round's of the design the window trained before it trained on sets of recordings (its word
+one of theirs and no ``sets`` entry, which the window has written for every such run since), is no run's history the
+window can read: every reader passes it over, as though it were not there, and the window's log says which file,
+once.
 
 No torch: what a simulation set holds is read by the window's reading of what a reopened window can offer, never
 here.
@@ -78,6 +80,7 @@ from pathlib import Path
 from .. import settings
 from ..continuing import repeat_count
 from ..texts import date_text, is_size
+from .questions import TRAINING_WORDS
 
 log = logging.getLogger(__name__)
 
@@ -119,6 +122,8 @@ SHAPES = {"id": str, "place": list, "records_root": str, "outcome": str, "stage"
 #: The window's log, the first time a file in the folder of runs is passed over as no run's history it can read:
 #: the file's path and why.
 PASSED_OVER_TEXT = "The file %s is no run's history the window can read (%s); it is passed over."
+#: Why a training's page of the design before sets of recordings is passed over, as that log says it.
+EARLIER_DESIGN_TEXT = "it is a training of the design before sets of recordings, which the window no longer shows"
 
 #: The pause between two tries of a refused rename.
 _pause = time.sleep
@@ -212,9 +217,9 @@ def _words(value) -> str:
 
 def read(path: Path) -> dict | None:
     """The record a history file holds; None for a file that is not there, for one that cannot be read whole as one,
-    and for one that holds a name in a shape no run's history holds it (``SHAPES``), so that every reader passes such
-    a file over as though it were not there; the window's log names such a file, once for each time it was
-    written."""
+    for one that holds a name in a shape no run's history holds it (``SHAPES``), and for a training's of the design
+    before sets of recordings, so that every reader passes such a file over as though it were not there; the window's
+    log names such a file, once for each time it was written."""
     path = Path(path)
     try:
         record = json.loads(path.read_text(encoding="utf-8"))
@@ -242,6 +247,8 @@ def _misshapen(record) -> str:
         return "its place holds what is no name"
     if any(not isinstance(one, dict) for one in record.get("tries") or ()):
         return "a try is not a record"
+    if record.get("word") in TRAINING_WORDS and record.get("sets") is None:
+        return EARLIER_DESIGN_TEXT
     return ""
 
 

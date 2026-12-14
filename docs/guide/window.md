@@ -39,10 +39,11 @@ keyboard between the rail and the page, and Escape, in a question, is the safe a
 Home's first opening, with nothing made yet, offers **Begin parameter inference** and **Read what
 each part is for**. After that it shows the next step ("Next: start a training", with the button
 that opens it), the six steps with what each holds or waits for, the parts, the five latest records
-and the three last runs; a run whose end has not been seen comes first. When something was in use
-last time, **Continue with these** loads it again: the model and the experiment, the bounds file
-and the prior, the posterior and the observation, each as the press that brought it into use left
-it, after a question that names them.
+and the three last runs; a run whose end has not been seen comes first. A training an earlier PRISM
+ran on the design before sets of recordings is not among them, nor anywhere the window lists runs.
+When something was in use last time, **Continue with these** loads it again: the model and the
+experiment, the bounds file and the prior, the posterior and the observation, each as the press that
+brought it into use left it, after a question that names them.
 
 ### The Parameter inference steps
 

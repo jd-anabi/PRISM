@@ -631,7 +631,7 @@ def test_a_discard_of_an_earlier_run_says_its_end_again_from_its_history_however
     earlier("20261008T190211-training", "stopped")
     held.recall(str(store.root))                         # its end the status, as a reopened window says it
     gone, words, ended = held.discard("20261008T190211-training")
-    assert (gone, words, kept(), ended.endswith("the training was discarded, as you asked."), held.status.sentence) == (
+    assert (gone, words, kept(), ended.endswith("The training was discarded, as you asked."), held.status.sentence) == (
         True, "The training was discarded.", [], True, ended), ended
     held.acknowledge("20261008T190211-training")
 

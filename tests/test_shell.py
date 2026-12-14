@@ -28,9 +28,8 @@ from tests._fixtures import (build_part, build_run_host, build_step_page, build_
                              card_and_programs as _card_and_programs, install_config, out_of_memory, qt_app)
 from tests._dialogs import all_asked, asked, choose
 from tests import _runs
-from tests._runs import (BUDGET as _BUDGET, ROTATED as _ROTATED, ROTATING as _ROTATING, RunText, StandIn,
-                         a_worker_that_cannot_be_made, at as _at, running, set_spec as _set_spec, start_run,
-                         turn_until, writing as _writing)
+from tests._runs import (RunText, StandIn, a_worker_that_cannot_be_made, at as _at, running, set_spec as _set_spec,
+                         start_run, turn_until)
 from tests._window_helpers import (given as _given, in_front as _in_front, press as _press, session as _session,
                                    shown_off_screen as _shown_off_screen)
 from tests._fixtures import TYPED_MODEL, hopf_listed
@@ -195,19 +194,18 @@ def _repeating(started) -> list:
 
 
 def _ended_history(folder, run, records_root, **changed):
-    """A training's history file in ``folder``, as the window wrote it at the training's end: stopped on Sun 11 Oct
-    at 12:31 during its fit, its 20,480,000 simulations kept and its training kept up to epoch 62, its end not yet
-    seen; ``changed`` sets any field. The file's path."""
-    from tests._runs import TODAYS_STAGES
+    """An averaged training's history file in ``folder``, as the window wrote it at the training's end: stopped on Sun
+    11 Oct at 12:31 in the second of its three trainings, after pass 40, its first training finished and its second
+    kept up to pass 40, its end not yet seen; ``changed`` sets any field. The file's path."""
     from core.gui.run import history
     ended = _at(11, 12, 31)
     record = {"id": run, "word": "Training", "name": "retrain_3", "place": ["inference", "training"],
               "records_root": str(records_root), "started": _at(8, 19, 2, 11), "ended": ended, "outcome": "stopped",
-              "stage": "Fitting", "acknowledged": False,
-              "stages": TODAYS_STAGES,
-              "tries": [{"started": _at(8, 19, 2, 11), "ended": ended, "outcome": "stopped", "batches_after": 10_000}],
-              "simulation_set": {"folder": "eda5c2a1e468", "batches": 10_000, "at_end": 10_000, "per_batch": 2_048},
-              "fit": {"epochs": 62, "best_epoch": 60, "simulations": 20_480_000, "kept_id": "k1", "passes": 62}}
+              "stage": None, "acknowledged": False, "stages": [],
+              "tries": [{"started": _at(8, 19, 2, 11), "ended": ended, "outcome": "stopped", "epochs_after": 40}],
+              "sets": {"trainings": 3, "member": 2, "finished": 1, "passes": 40, "best_pass": 38,
+                       "seconds_per_pass": 74.0},
+              "fit": {"kept_id": "k1", "passes": 40, "discarded": False}}
     record.update(changed)
     return history.write(folder, record)
 
@@ -705,9 +703,8 @@ def test_homes_next_step_follows_the_run():
 def test_home_lists_the_last_runs_and_opens_one_in_its_past_view(tmp_path):
     """Home lists the three latest runs of the records folder in use, newest first: the run's word and name, when it
     started and when it ended, as a date is written, and how it ended, by its marker and its word. A row opens the
-    run's place, its page drawn in its past view from the run's two files alone: its stages as its history names
-    them, read again from its text, its sentence how and when it ended and what it kept, and its full text the
-    file's."""
+    run's place, its page drawn in its past view from the run's two files alone: its sentence how and when it ended
+    and what it kept, and its full text the file's."""
     from core.artifacts import ArtifactStore, use_store
     from core.gui.run import history
     qt_app()
@@ -724,10 +721,9 @@ def test_home_lists_the_last_runs_and_opens_one_in_its_past_view(tmp_path):
                        started=_at(3, 12, 0), ended=_at(3, 14, 0), failure={"type": "RuntimeError",
                                                                              "message": "the run broke"})
         newest = "20261004T120000-training"
-        _ended_history(folder, newest, root, acknowledged=True, started=_at(4, 12, 0), ended=_at(11, 12, 31),
-                       stage="Simulation", fit=None, tries=[{"ended": _at(11, 12, 31), "batches_after": 6_150}])
-        lines = ["2026-10-04 12:00:00 info " + _BUDGET, "2026-10-04 12:00:01 info " + _ROTATING,
-                 "2026-10-04 12:00:02 info " + _ROTATED, "2026-10-04 12:00:03 info " + _writing(folder)]
+        _ended_history(folder, newest, root, acknowledged=True, started=_at(4, 12, 0), ended=_at(11, 12, 31))
+        lines = ["2026-10-04 12:00:00 info " + _runs.SETS_START, "2026-10-04 12:00:01 info " + _runs.set_member(2, 3),
+                 "2026-10-04 12:00:02 info " + _runs.set_pass(40)]
         (folder / f"{newest}.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
         _ended_history(folder, "20261005T120000-training", tmp_path / "elsewhere", acknowledged=True,
                        started=_at(5, 12, 0))
@@ -749,10 +745,9 @@ def test_home_lists_the_last_runs_and_opens_one_in_its_past_view(tmp_path):
         page = host.past_view
         assert (window.current_place(), host.results.currentWidget() is page, page.mode) == (
             ("inference", "training"), True, "past")
-        assert page.sentence.text() == ("Training was stopped on Sun 11 Oct, 12:31, during simulation. The 6,150 "
-                                        "batches simulated so far are kept; you can continue from batch 6,150.")
-        assert [(name, marker) for name, marker, _words in page.stage_line.words()] == [
-            ("Rotation", "done"), ("Simulation", "half"), ("Fitting", "later"), ("Saving", "later")]
+        assert page.sentence.text() == ("Training was stopped on Sun 11 Oct, 12:31, in training 2 of 3, after pass 40. "
+                                        "Training 1 is saved, and training 2 is kept up to pass 40, so you can resume "
+                                        "it.")
         assert page.full_text.lines()[-len(lines):] == [line[20:].partition(" ")[2] for line in lines]
 
 
@@ -814,7 +809,7 @@ def test_a_live_run_ends_the_first_time_page(tmp_path):
         try:
             _shown_off_screen(window)
             assert home.is_first_time()
-            with running(window.panel(InferPanel)):
+            with running(window.panel(InferPanel), StandIn(word="Inference")):
                 assert not home.is_first_time(), "a live run left the first-time page"
             assert not home.is_first_time()
             held.acknowledge(held.status.run)
@@ -1522,8 +1517,7 @@ def test_the_foot_says_each_state_of_a_run_in_its_words(tmp_path, monkeypatch):
     turn_until(app, lambda: not held.is_live())
     assert foot() == ("none", "Nothing is running", "Only one run at a time.", False), "a load left an end to see"
     _ended_history(tmp_path / "runs", "20261003T010000-training", default_store().root, outcome="not seen to end",
-                   stage="Simulation", ended=None, last_heard=_at(3, 3, 12), tries=[], fit=None,
-                   simulation_set={"folder": "eda5c2a1e468", "batches": 10_000, "at_end": 6_150})
+                   ended=None, last_heard=_at(3, 3, 12), tries=[], fit=None)
     held.recall(str(default_store().root))
     assert foot() == ("err", "Training failed", "Sat 3 Oct, 03:12. What it had saved by then is kept.", True)
     seen()
@@ -1545,7 +1539,7 @@ def test_an_end_is_acknowledged_once_its_page_has_been_seen_in_the_active_window
 
     def end_of_a_run():
         """A run of the sweep study, ended; its id."""
-        with running(panel):
+        with running(panel, StandIn(word="Inference")):
             run = held.status.run
         return run
 
@@ -1557,21 +1551,21 @@ def test_an_end_is_acknowledged_once_its_page_has_been_seen_in_the_active_window
         _shown_off_screen(window)
         window.go_to(*place)
         run = end_of_a_run()
-        assert seen(run) == (False, True, "Training finished"), "seen in a window not in front"
+        assert seen(run) == (False, True, "Inference finished"), "seen in a window not in front"
         with _in_front(window):
             assert seen(run) == (True, False, "Nothing is running"), "not seen as the window came to the front"
             window.go_to("home")
             run = end_of_a_run()
-            assert seen(run) == (False, True, "Training finished"), "seen with another page in sight"
+            assert seen(run) == (False, True, "Inference finished"), "seen with another page in sight"
             window.go_to(*place)
             assert seen(run) == (True, False, "Nothing is running"), "not seen as its page came into sight"
             run = end_of_a_run()
             assert seen(run) == (True, False, "Nothing is running"), "not seen as it ended in sight"
             window.go_to("home")
             run = end_of_a_run()
-            assert seen(run) == (False, True, "Training finished")
+            assert seen(run) == (False, True, "Inference finished")
             later = end_of_a_run()
-            assert (seen(run)[0], seen(later)) == (True, (False, True, "Training finished")), (
+            assert (seen(run)[0], seen(later)) == (True, (False, True, "Inference finished")), (
                 "an end set aside by the next run was not written seen")
     finally:
         window.hide()
@@ -1593,7 +1587,7 @@ def test_ctrl_r_opens_the_run_whenever_the_foot_is_a_button(tmp_path):
         with _in_front(window):
             _press(window, "Ctrl+R")
             assert (window.current_place(), foot.is_button()) == (("home", None), False)
-            with running(window.panel(InferPanel)):
+            with running(window.panel(InferPanel), StandIn(word="Inference")):
                 _press(window, "Ctrl+R")
                 assert window.current_place() == ("inference", "infer"), "Ctrl+R did not go to the live run"
                 window.go_to("home")
@@ -1771,14 +1765,14 @@ def test_the_foots_tool_tip_follows_its_own_rule(tmp_path):
     held, _clock = _on_the_runs_clock(tmp_path, _at(12, 9, 0))
     window = build_window()
     foot = window.shell.rail.foot
-    whole = "Training is running. Running. Settings are locked."
-    with running(window.panel(InferPanel)):
+    whole = "Inference is running. Running. Settings are locked."
+    with running(window.panel(InferPanel), StandIn(word="Inference")):
         assert (foot.accessibleName(), foot.toolTip()) == (whole, ""), (foot.accessibleName(), foot.toolTip())
     held.acknowledge(held.status.run)
     _ended_history(tmp_path / "runs", "20261003T010000-training", default_store().root)
     held.recall(str(default_store().root))
-    said = ("Training stopped. Sun 11 Oct, 12:31. The 20,480,000 simulations are kept; the training is kept up to "
-            "epoch 62, so you can resume it.")
+    said = ("Training stopped. Sun 11 Oct, 12:31. Training 1 is saved, and training 2 is kept up to pass 40, so you "
+            "can resume it.")
     assert (foot.accessibleName(), foot.toolTip()) == (said, said), (foot.accessibleName(), foot.toolTip())
 
 
@@ -1808,7 +1802,7 @@ def test_a_row_of_last_runs_for_the_live_run_opens_its_page_and_leaves_its_end_t
         try:
             _shown_off_screen(window)
             with _in_front(window):
-                stand_in = StandIn()
+                stand_in = StandIn(word="Inference")
                 start_run(window.panel(InferPanel), stand_in)
                 run = held.status.run
                 _open_last_run(window, run)
@@ -1906,7 +1900,7 @@ def test_a_past_view_stands_beside_the_pages_own_run_and_holds_none_of_its_figur
             _open_last_run(window, run)
             assert offered() == (True, "ended", True, "Resume the training"), (
                 "the stopped run's row did not bring back its page and its offer", offered())
-            with running(window.panel(InferPanel)):
+            with running(window.panel(InferPanel), StandIn(word="Inference")):
                 pass
             _open_last_run(window, run)
             assert offered() == (True, "ended", True, "Resume the training"), (
@@ -1956,7 +1950,7 @@ def test_an_end_during_windows_end_of_the_session_is_not_seen_until_it_is_cancel
         _shown_off_screen(window)
         window.go_to("inference", "infer")
         with _in_front(window):
-            start_run(window.panel(InferPanel), StandIn())
+            start_run(window.panel(InferPanel), StandIn(word="Inference"))
             run = held.status.run
             window.session_asked(SimpleNamespace(cancel=lambda: None))
             window.session_ending(True)           # "shut down anyway": the run is stopped, and the window waits
@@ -2783,7 +2777,7 @@ def test_a_settings_page_built_during_a_run_comes_up_locked(tmp_path, monkeypatc
     window = build_window()
     try:
         _shown_off_screen(window)
-        with running():
+        with running(stand_in=StandIn(word="Inference")):
             del calls[:]
             clock.advance(3600)
             window.go_to("settings")
@@ -3099,12 +3093,12 @@ def test_a_history_no_reading_foresaw_does_not_hold_up_a_runs_end(ways, tmp_path
             monkeypatch.setattr(history, "last_measured_on", raises)
         elif ways == "a sentence that raises":
             monkeypatch.setattr(ends, "last_run_sentence", raises)
-        with running():
+        with running(stand_in=StandIn(word="Inference")):
             pass
         turn_until(app, lambda: not held.is_live())
         QApplication.processEvents()
         assert raised == [], "the handler of a run's end raised"
-        assert _foot(window)[:2] == ("done", "Training finished"), _foot(window)
+        assert _foot(window)[:2] == ("done", "Inference finished"), _foot(window)
         assert page.last_run.plain_text() == (
             "The last run on this computer (ended 8 Oct 2026, 19:02) ran with no limit."
             if ways == "a number too long for a float" else "No run on this computer has been recorded yet.")
@@ -3267,7 +3261,7 @@ def test_the_last_run_is_read_again_once_a_run_has_ended(tmp_path, monkeypatch):
         QApplication.processEvents()
         page = window.part("settings")
         assert page.last_run.plain_text() == "No run on this computer has been recorded yet."
-        with running():
+        with running(stand_in=StandIn(word="Inference")):
             pass
         turn_until(app, lambda: not held.is_live())
         QApplication.processEvents()
@@ -3279,7 +3273,7 @@ def test_the_last_run_is_read_again_once_a_run_has_ended(tmp_path, monkeypatch):
         assert len(reads) == count, "told again that no run is live, the page read the history"
         window.go_to("home")
         clock.advance(3600)
-        with running():
+        with running(stand_in=StandIn(word="Inference")):
             pass
         turn_until(app, lambda: not held.is_live())
         window.go_to("settings")

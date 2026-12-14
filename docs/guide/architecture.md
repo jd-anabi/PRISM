@@ -563,6 +563,8 @@ when it holds nothing but a docstring.
 - `run/history.py`: a run's history file, `<run id>.json` in the folder `runs` beside the settings
   file, written whole, by the window alone, and its readers: the last run on this computer, the last
   that measured its batches, the pace of a training of a given size, and every run the offers read.
+  Every reader passes over a file it cannot read, and a training's or a narrowing round's file of the
+  design before sets of recordings, which holds no `sets` entry.
 - `run/textfile.py`: a run's dated text file, `<run id>.txt` beside it: every finished line the run
   writes, stamped, as it is written.
 - `chain.py`: the six steps' rules, with no widget: what each holds or waits for, the step in hand,

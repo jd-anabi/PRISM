@@ -28,7 +28,7 @@ from core.gui import streams
 from core.gui.run import textfile
 from core.gui.run.textfile import RunTextFile
 from core.gui.worker import CANCEL_TOO_LATE_TEXT, Worker, WorkerSignals
-from tests._fixtures import calls_that_speak, code_only, qt_app
+from tests._fixtures import ONE_TRAINING, calls_that_speak, code_only, qt_app
 
 REPO = Path(__file__).resolve().parents[1]
 # The moment the lines of these tests are stamped with, in local time, and its stamp.
@@ -681,6 +681,9 @@ def test_another_threads_record_that_cannot_be_written_writes_nothing_on_the_run
 FIELDS = ("id", "word", "name", "place", "records_root", "started", "ended", "last_heard", "outcome", "stop_reason",
           "stage", "stages", "acknowledged", "tries", "plan", "settings", "stop_keeps", "memory_limit",
           "simulation_set", "sets", "health", "fit", "check", "result", "failure", "text")
+#: A training's word and its entry of sets of recordings, as every training's history holds them now: the history
+#: passes over a training's with no such entry, of the design before sets of recordings.
+_TRAINING = {"word": "Training", "sets": ONE_TRAINING}
 
 
 def _at(day, hour=12, minute=0, second=0):
@@ -716,7 +719,7 @@ def test_one_history_file_per_run_holds_what_its_run_did(tmp_path, monkeypatch):
         "memory_limit": {"gib": 6.0, "source": "setting", "computer": "LAB-PC"},
         "simulation_set": {"folder": "eda5c2a1e468", "batches": 10000, "at_start": 0, "at_end": 10000,
                            "per_batch": 2048, "seconds_per_batch": 9.7},
-        "sets": None,
+        "sets": ONE_TRAINING,
         "health": {"failed": 3, "simulated": 20480000, "memory_peak": 5.8, "batches_split": 2,
                    "out_of_memory": False},
         "fit": {"epochs": 62, "best_epoch": 58, "best_validation_loss": -3.39812, "seconds_per_epoch": 3780.0,
@@ -799,7 +802,7 @@ def test_a_character_no_encoding_holds_does_not_cost_a_run_its_history(tmp_path)
     such a character. It would otherwise cost the run every write, and at its end leave it said to be running."""
     from core.gui.run import history
     words = "a file named \udc80 could not be read"
-    record = {"id": "20261008T190211-training", "word": "Training", "started": _at(8, 19, 2, 11),
+    record = {"id": "20261008T190211-training", **_TRAINING, "started": _at(8, 19, 2, 11),
               "failure": {"type": "ValueError", "message": words}}
     path = history.write(tmp_path / "runs", record)
     assert history.read(path)["failure"]["message"] == words
@@ -825,7 +828,7 @@ def test_a_rename_another_program_holds_up_is_tried_again(tmp_path, monkeypatch)
     monkeypatch.setattr(history.os, "replace", replace)
     monkeypatch.setattr(history, "_pause", paused.append)
     folder = tmp_path / "runs"
-    record = {"id": "20261008T190211-training", "word": "Training", "started": _at(8, 19, 2, 11)}
+    record = {"id": "20261008T190211-training", **_TRAINING, "started": _at(8, 19, 2, 11)}
     refusing[0] = 2
     path = history.write(folder, {**record, "outcome": "finished"})
     assert (len(tries), paused) == (3, [history.REPLACE_PAUSE_S] * 2), (tries, paused)
@@ -882,7 +885,7 @@ def test_two_runs_started_in_one_moment_are_read_in_the_order_they_started(tmp_p
     folder, root, stem = tmp_path / "runs", str(tmp_path / "records"), "20261008T190211-training"
     started = [stem, f"{stem}-2", f"{stem}-10"]
     for run in started:
-        history.write(folder, {"id": run, "word": "Training", "started": _at(8, 19, 2, 11), "outcome": "failed",
+        history.write(folder, {"id": run, **_TRAINING, "started": _at(8, 19, 2, 11), "outcome": "failed",
                                "records_root": root})
     assert (_ids(history.runs_of(folder, records_root=root)), _ids(history.latest(folder, records_root=root, n=3)),
             history.newest_unseen(folder, records_root=root)["id"]) == (started, started[::-1], started[-1])
@@ -897,7 +900,7 @@ def test_the_latest_runs_are_those_of_the_records_folder_in_use(tmp_path):
     for run, day, root in (("20261001T120000-training", 1, here), ("20261002T120000-prior", 2, there),
                            ("20261003T120000-prior", 3, here), ("20261004T120000-training", 4, here),
                            ("20261005T120000-training", 5, there)):
-        history.write(folder, {"id": run, "word": "Training", "started": _at(day), "outcome": "finished",
+        history.write(folder, {"id": run, **_TRAINING, "started": _at(day), "outcome": "finished",
                                "records_root": str(root)})
     assert _ids(history.latest(folder, records_root=str(here), n=2)) == [
         "20261004T120000-training", "20261003T120000-prior"]
@@ -927,7 +930,7 @@ def test_the_runs_of_a_records_folder_are_read_oldest_first_and_the_history_load
     for run, day, records in (("20261005T120000-training", 5, root), ("20261003T120000-training", 3, root),
                               ("20261004T120000-training", 4, str(tmp_path / "elsewhere")),
                               ("20261006T120000-prior-build", 6, root)):
-        history.write(folder, {"id": run, "word": "Training", "started": _at(day), "outcome": "failed",
+        history.write(folder, {"id": run, **_TRAINING, "started": _at(day), "outcome": "failed",
                                "records_root": records})
     (folder / "20261007T120000-training.json").write_bytes(b"not a history")
     assert [record["id"] for record in history.runs_of(folder, records_root=root)] == [
@@ -948,7 +951,8 @@ def test_the_estimate_is_the_newest_pace_of_a_run_of_the_same_word_and_size(tmp_
 
     def run(run_id, day, *, word="Training", name="", outcome="finished", per_batch=2048, seconds=None,
             network=(128, 5), simulations=20480000, per_epoch=None):
-        history.write(folder, {"id": run_id, "word": word, "name": name, "started": _at(day), "outcome": outcome,
+        history.write(folder, {"id": run_id, "word": word, "sets": ONE_TRAINING, "name": name, "started": _at(day),
+                               "outcome": outcome,
                                "simulation_set": {"folder": "eda5c2a1e468", "per_batch": per_batch,
                                                   "seconds_per_batch": seconds},
                                "fit": {"network": list(network), "simulations": simulations,
@@ -988,7 +992,7 @@ def test_the_runs_of_a_simulation_set_are_found_by_its_folder(tmp_path):
                                  ("20261001T120000-training", 1, "eda5c2a1e468"),
                                  ("20261002T120000-narrowing-round", 2, "0a1b2c3d4e5f"),
                                  ("20261004T120000-prior", 4, None)):
-        history.write(folder, {"id": run, "word": "Training", "started": _at(day), "outcome": "finished",
+        history.write(folder, {"id": run, **_TRAINING, "started": _at(day), "outcome": "finished",
                                "simulation_set": {"folder": set_folder} if set_folder else None})
     assert _ids(history.runs_for(folder, "eda5c2a1e468")) == ["20261001T120000-training", "20261003T120000-training"]
     assert _ids(history.runs_for(folder, "0a1b2c3d4e5f")) == ["20261002T120000-narrowing-round"]
@@ -1034,11 +1038,11 @@ def test_a_run_still_marked_running_is_closed_as_not_seen_to_end(tmp_path):
     from core.gui.run import history
 
     folder = tmp_path / "runs"
-    died = history.write(folder, {"id": "20261003T010000-training", "word": "Training", "started": _at(3, 1),
+    died = history.write(folder, {"id": "20261003T010000-training", **_TRAINING, "started": _at(3, 1),
                                   "outcome": "running", "stage": "Simulation"})
     also = history.write(folder, {"id": "20261004T090000-prior", "word": "Prior", "started": _at(4, 9),
                                   "outcome": "running"})
-    ended = history.write(folder, {"id": "20261005T090000-training", "word": "Training", "started": _at(5, 9),
+    ended = history.write(folder, {"id": "20261005T090000-training", **_TRAINING, "started": _at(5, 9),
                                    "outcome": "finished"})
     for path, heard in ((died, _at(3, 3, 12)), (also, _at(4, 10))):
         os.utime(path, (heard.timestamp(), heard.timestamp()))
@@ -1055,15 +1059,13 @@ def test_a_run_still_marked_running_is_closed_as_not_seen_to_end(tmp_path):
 # ── at a launch ──────────────────────────────────────────────────────────────────────────────────
 def _training_history(folder, run, records_root, *, day=3, **changed) -> Path:
     """A training's history file in ``folder``, of the records folder ``records_root``, begun on the ``day`` of
-    October 2026 at 01:00, as the window wrote it: still running, in its simulation, at batch 6,150 of 10,000, unless
-    ``changed`` says otherwise. The file's path."""
-    from tests._runs import TODAYS_STAGES
+    October 2026 at 01:00, as the window wrote it: an averaged training still running, in the second of its three
+    trainings, after pass 40, unless ``changed`` says otherwise. The file's path."""
     from core.gui.run import history
     record = {"id": run, "word": "Training", "name": "retrain_3", "place": ["inference", "training"],
-              "records_root": str(records_root), "started": _at(day, 1), "outcome": "running",
-              "stage": "Simulation", "stages": TODAYS_STAGES,
-              "simulation_set": {"folder": "eda5c2a1e468", "batches": 10_000, "at_start": 0, "at_end": 6_150,
-                                 "per_batch": 2_048}}
+              "records_root": str(records_root), "started": _at(day, 1), "outcome": "running", "stage": None,
+              "stages": [], "sets": {"trainings": 3, "member": 2, "finished": 1, "passes": 40, "best_pass": 38,
+                                     "seconds_per_pass": 74.0}}
     record.update(changed)
     return history.write(folder, record)
 
@@ -1106,7 +1108,7 @@ def test_a_run_still_marked_running_at_launch_is_closed_as_not_seen_to_end(tmp_p
         page = window.part("inference").posterior_panel.past_view
         assert (window.current_place(), page.mode, page.sentence.text()) == (
             ("inference", "training"), "past", "PRISM closed while this training was running; last heard Sat 3 Oct, "
-                                               "03:12, simulation, batch 6,150 of 10,000.")
+                                               "03:12, in training 2 of 3, after pass 40.")
         assert (history.read(path)["acknowledged"], foot._title, foot.is_button()) == (
             True, "Nothing is running", False)
 
@@ -1160,7 +1162,7 @@ def test_after_a_reopening_the_newest_unacknowledged_end_is_at_the_foot(tmp_path
     with use_store(ArtifactStore(root)):
         window = build_window()
         foot, home = window.shell.rail.foot, window.part("home")
-        kept = "The 6,150 batches simulated so far are kept; you can continue from batch 6,150."
+        kept = "Training 1 is saved; the average can be continued after it."
         assert (foot._marker, foot._title, foot._words, foot.is_button()) == (
             "half", "Training stopped", f"Sun 4 Oct, 12:31. {kept}", True)
         assert (home.next_heading.label.text(), home.next_button.text()) == (
@@ -1168,7 +1170,8 @@ def test_after_a_reopening_the_newest_unacknowledged_end_is_at_the_foot(tmp_path
         home.next_button.click()
         page = window.part("inference").posterior_panel.past_view
         assert (window.current_place(), page.mode, page.sentence.text()) == (
-            ("inference", "training"), "past", f"Training was stopped on Sun 4 Oct, 12:31, during simulation. {kept}")
+            ("inference", "training"), "past",
+            f"Training was stopped on Sun 4 Oct, 12:31, in training 2 of 3, after pass 40. {kept}")
         assert (history.read(stopped)["acknowledged"], held.status.state) == (True, "idle")
         window = build_window()
         foot = window.shell.rail.foot
@@ -1195,7 +1198,7 @@ def test_a_history_file_the_window_cannot_read_is_passed_over_and_the_window_say
     held = controller()
     held.use_folder(folder)
     held.use_clock(Clock(_at(8, 19, 2)))
-    kept = "The 6,150 batches simulated so far are kept; you can continue from batch 6,150."
+    kept = "Training 1 is saved; the average can be continued after it."
     older = "20261002T010000-training"
     path = _training_history(folder, older, root, day=2, outcome="finished", ended=_at(2, 9), acknowledged=True)
     record = json.loads(path.read_text(encoding="utf-8"))
@@ -1253,9 +1256,8 @@ def test_a_window_built_during_a_run_closes_no_history_and_recalls_no_end(tmp_pa
     from core.gui import one_instance
     from core.gui.run import history
     from core.gui.run.controller import controller
-    from core.gui.run.model import RunSpec
     from tests._fixtures import build_run_host, build_window
-    from tests._runs import Clock, running
+    from tests._runs import Clock, running, set_spec
     root, folder = tmp_path / "Artifacts", tmp_path / "runs"
     held = controller()
     held.use_folder(folder)
@@ -1263,7 +1265,7 @@ def test_a_window_built_during_a_run_closes_no_history_and_recalls_no_end(tmp_pa
     _training_history(folder, "20261003T010000-training", root, outcome="stopped", ended=_at(3, 9))
     monkeypatch.setattr(one_instance, "current", lambda: one_instance.Claim("start"))
     with use_store(ArtifactStore(root)):
-        with running(build_run_host(), spec=RunSpec("Training", ("inference", "training"))):
+        with running(build_run_host(), spec=set_spec()):
             run = held.status.run
             build_window()
             assert (history.read(folder / f"{run}.json")["outcome"], held.status.run, held.is_live()) == (

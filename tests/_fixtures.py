@@ -958,6 +958,11 @@ def write_simulation_set(root, identity: dict, batches: int, *, complete: bool =
     return folder
 
 
+#: What a history keeps of a training on sets of recordings of one training that has ended no pass yet.
+ONE_TRAINING = {"trainings": 1, "member": 1, "finished": 0, "passes": None, "best_pass": None,
+                "seconds_per_pass": None}
+
+
 def write_history(folder, **fields) -> dict:
     """One run's history file in ``folder``, written through the window's own writer (``history.write``) with every name
     of ``history.FIELDS`` in it: the names handed in as they are handed, the others None. ``id`` is needed and a time
@@ -966,11 +971,14 @@ def write_history(folder, **fields) -> dict:
     writer refuses it. Returns the record as it was handed to the writer, a time still a ``datetime`` where the file
     holds its text; the file is ``folder / f"{record['id']}.json"``.
 
-    A narrowing round's run is written with its word and the settings it was started with, as names and numbers:
-    ``word="Narrowing round", settings={"model": "NADROWSKI", "parent_posterior": "20261001T100000", "observation":
-    "20261002T090000", "level": 0.9, "directions": 3}``."""
+    A training's or a narrowing round's run is written as the window writes one now, a training on sets of recordings:
+    with ``sets`` of one training before its first pass (``ONE_TRAINING``) unless ``sets`` is handed; every reader
+    passes over such a run's history with none, as a page of the design before sets of recordings."""
     from core.gui.run import history
+    from core.gui.run.questions import TRAINING_WORDS
     record = {name: None for name in history.FIELDS}
+    if fields.get("word") in TRAINING_WORDS:
+        record["sets"] = dict(ONE_TRAINING)
     record.update(fields)
     history.write(folder, record)
     return record

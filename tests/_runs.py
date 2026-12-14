@@ -13,7 +13,7 @@ The helpers the run suites share stand beside the stand-in: a moment of the test
 test's own clock and folder (``controller_on``), a training on sets of recordings as its page hands it to its run
 (``set_spec``), the engine's own lines said and waited for (``say``), those of a training on sets of recordings
 (``SETS_START``, ``set_passes`` and the rest), and those an older window's training wrote (``writing``, ``complete``,
-``epoch_line``) and the stages its history keeps (``TODAYS_STAGES``).
+``epoch_line``).
 
 The engine's lines of a check and of a narrowing round stand ready to be said: ``masked_line`` and ``masked_none``
 (the training's total of unusable driven recordings, in each form it is written), ``progress_frame``,
@@ -385,14 +385,6 @@ def controller_on(tmp_path, clock):
     held.use_clock(clock)
     held.use_folder(tmp_path / "runs")
     return held
-
-
-#: The stages of a training of the design the window trained before it trained on sets of recordings, as such a
-#: training's history keeps them: a history the window wrote then is read with them.
-TODAYS_STAGES = [["Rotation", ["rotation_begins"], None],
-                 ["Simulation", ["simulation_writing", "simulation_resuming"], "Generating training data"],
-                 ["Fitting", ["simulation_complete", "patho_total", "chi_total", "chi_none"], "fit_epoch"],
-                 ["Saving", ["fit_ended", "sbi_converged"], None]]
 
 
 def set_spec(word="Training", **changed):
