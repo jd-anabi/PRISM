@@ -254,14 +254,14 @@ def a_worker_that_cannot_be_made():
 def runs_that_end_unsaid():
     """Inside the block every run's worker the run's controller makes ends with none of the three outcomes, as a worker
     does when an exception of a kind no clause of the run takes, or the capture's own exit, passes every handler: it
-    says one line of the run (``BUDGET``), writes as the run's outcome that it ended without saying how, and says
+    says one line of the run (``SETS_START``), writes as the run's outcome that it ended without saying how, and says
     ``finished`` alone. The run's own call never runs, and nothing leaves the pool's thread."""
     from core.gui.run import controller as made
     from core.gui.worker import UNSAID_TEXT, Worker
 
     class Unsaid(Worker):
         def run(self):
-            self.signals.log_batch.emit([(BUDGET, "info")])
+            self.signals.log_batch.emit([(SETS_START, "info")])
             if self.run_text is not None:
                 self.run_text.outcome(UNSAID_TEXT, "window")
             self.signals.finished.emit()
@@ -328,7 +328,10 @@ def start_run(host, stand_in, *, spec=None, **kwargs) -> None:
     class (``PLACES``), or at none for a bare run host (the class every ``build_run_host()`` makes, named ``P``). A
     host of any other class is refused with a ``KeyError`` naming it when no spec is handed: it would be started with
     no place, and every test that leaned on the default would stay green with none. ``kwargs`` are the dispatch's own
-    (``provide_fig_sink``, ``on_result``). Fails when a run is live already."""
+    (``provide_fig_sink``, ``on_result``). Fails when a run is live already. The spec made here has no trainings
+    (``members``): the history of a run of a training's word ("Training", the stand-in's own default, or "Narrowing
+    round") started so is passed over by every reader of the history, as one of the design before sets of recordings
+    is, so a test that reads such a run back hands ``set_spec()``, or gives its stand-in another word."""
     from core.gui.run.model import RunSpec
     given = spec
     if given is None:

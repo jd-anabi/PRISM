@@ -457,7 +457,8 @@ def test_the_engine_words_the_model_reads_beside_its_table_are_still_the_engines
 def test_a_line_no_row_matches_is_text_and_never_an_error():
     """A line no row matches whole is read as nothing: the start of a row's line, a row's line with more after it,
     and words the engine never writes. Fed to the model, any line at all, at any level but a warning or an error,
-    changes no stage, adds no epoch and raises no message; a print on the error stream is no message either."""
+    changes no stage, adds no pass and raises no message; a print on the error stream is no message either, a
+    warning row's line among them."""
     for text in ("[fit] epoch 12", _LINES["fit_saved"] + " Again.", "[budget]", "", "   ", "\x1b[2K",
                  "Training batch COUNT overridden: 40 batches (config default 10000)",
                  "[fit] epoch twelve: training loss -3, validation loss -3, took 1 s, epochs since the best 0",
@@ -467,8 +468,8 @@ def test_a_line_no_row_matches_is_text_and_never_an_error():
     run = RunModel(_training(), clock=clock)
     before = _status_line(run)
     _feed(run, "[fit] epoch 12", "Writing record 20261008T190211 at C:\\x", "\x1b[2K", "", level="info")
-    _feed(run, _LINES["patho_batch"], "library: rejection: a print on the error stream", level="err")
-    assert (_status_line(run), run.epochs(), run.messages(), run.state) == (before, (), (), "running")
+    _feed(run, _LINES["fit_save_failed"], "library: rejection: a print on the error stream", level="err")
+    assert (_status_line(run), run.passes(), run.messages(), run.state) == (before, (), (), "running")
 
 
 def test_a_run_with_no_stages_says_and_times_the_count_of_its_driving_row():
@@ -577,7 +578,7 @@ def test_messages_are_the_windows_own_sentences_newest_first_and_the_rest_from_t
     _feed(run, rejection, level="warning")
     _feed(run, "UserWarning: Only 3.2 GiB free where the training checkpoint needs about 10.3 GiB", level="warning")
     for level in ("info", "err"):
-        _feed(run, _LINES["patho_batch"], rejection, "a line no row reads", level=level)
+        _feed(run, _LINES["fit_save_failed"], rejection, "a line no row reads", level=level)
     assert [(m.kind, m.sentence) for m in run.messages()] == [
         ("warn", "From the engine: UserWarning: Only 3.2 GiB free where the training checkpoint needs about 10.3 GiB."),
         ("warn", f"From the engine: {rejection}")]
@@ -590,7 +591,7 @@ def test_messages_are_the_windows_own_sentences_newest_first_and_the_rest_from_t
           level="warning")
     assert run.messages()[0].sentence == ("Unusable driven recordings were reported in 2 batches (latest: batch 6,152, "
                                           "9,000 of 22,528).")
-    _feed(run, _LINES["batch_failed"], level="error")
+    _feed(run, "RuntimeError: CUDA error: an illegal memory access was encountered", level="error")
     assert _openings(run, clock())[:2] == ["Error, Sun 11 Oct, 12:11.", "Attention, Sun 11 Oct, 12:11."]
     assert _openings(run, clock())[-1] == "Attention, Sun 11 Oct, 12:10."
 
@@ -604,8 +605,7 @@ def test_messages_are_the_windows_own_sentences_newest_first_and_the_rest_from_t
 def test_a_message_that_came_again_says_how_many_times_and_each_message_is_one_paragraph(tmp_path):
     """On the run's page a message of a kind that came more than once says how many times after its date, in its
     bold opening, the date the newest's ("Attention, Sun 11 Oct, 12:13 (4 times)."); one that came once says no
-    count; the unusable driven recordings, whose sentence counts the batches that reported them, never say their
-    count twice. A library's warning written for a console, with its own line breaks and indentation, is one
+    count. A library's warning written for a console, with its own line breaks and indentation, is one
     paragraph on the page, each run of white space in it one space, while the run's full text and its text file keep
     its words exactly as they came. Drawn again from the run's two files alone, past, the page says the same counts
     and the same paragraphs."""
@@ -630,13 +630,12 @@ def test_a_message_that_came_again_says_how_many_times_and_each_message_is_one_p
         stand_in.say(line, "warning")
         turn_until(app, lambda: text.texts().count(line) > before)
 
-    for batch in range(4):                              # each kind four times, a minute apart, each with its numbers
-        said(_LINES["patho_batch"].replace("6149", str(6149 + batch)).replace("3 new", f"{3 + batch} new"))
-        said(_LINES["chi_batch"].replace("6150/", f"{6150 + batch}/").replace("9120/", f"{9120 - batch}/"))
+    for one in range(4):                                # four times, a minute apart, each with its numbers
+        said(_LINES["fit_save_failed"].replace("pass 40", f"pass {40 + one}"))
         clock.advance(60)
     said(once)
     said(rejection)
-    turn_until(app, lambda: len(view.message_rows()) == 4)
+    turn_until(app, lambda: len(view.message_rows()) == 3)
     shown = [row.sentence.plain_text() for row in view.message_rows()]
     paragraph = ("From the engine: library: rejection: Only 0.500% proposal samples were accepted. It may take a long "
                  "time to collect the remaining 9950 samples. You can prevent long runtimes by setting "
@@ -645,9 +644,8 @@ def test_a_message_that_came_again_says_how_many_times_and_each_message_is_one_p
         f"Attention, Sun 11 Oct, 12:14. {paragraph}",
         "Attention, Sun 11 Oct, 12:14. From the engine: UserWarning: Only 3.2 GiB free where the training checkpoint "
         "needs about 10.3 GiB.",
-        "Attention, Sun 11 Oct, 12:13. Unusable driven recordings were reported in 4 batches (latest: batch 6,153, "
-        "9,117 of 22,528).",
-        "Attention, Sun 11 Oct, 12:13 (4 times). Failed simulations: 6 more in batch 6,153."], shown
+        "Attention, Sun 11 Oct, 12:13 (4 times). The last save of the training failed (OSError: [Errno 28] No space "
+        "left on device); the kept training stands at epoch 43."], shown
     assert (opening("Attention", None, times=2), opening("Error", None, times=1_200)) == (
         "Attention (2 times).", "Error (1,200 times)."), "a count with no date"
     written = [said for _moment, level, said in _entries(tmp_path / "runs" / f"{held.status.run}.txt")
@@ -799,7 +797,7 @@ def test_a_refusal_before_anything_is_spent_is_no_run(tmp_path):
         start_run(build_run_host(), stand_in, spec=_training(kinds=("posterior", "simulation", "fit", "observation")))
         assert sorted(path.name for path in (tmp_path / "runs").iterdir()) == [
             "20261008T190211-training.json", "20261008T190211-training.txt"]
-        stand_in.say(_LINES["budget"])
+        stand_in.say(_runs.SETS_START)
         turn_until(app, lambda: held.status.state == "running")
         stand_in.fail(Refusal("The posterior name 'retrain_3' is taken.", field="name"))
         turn_until(app, lambda: not held.is_live())
@@ -2436,8 +2434,8 @@ def test_the_computer_is_kept_awake_from_the_start_of_a_run_to_its_end(tmp_path,
         text, stand_in = RunText(held), StandIn()
         start_run(host, stand_in, spec=_training())
         assert (held.status.state, awake()) == ("starting", [(True, "MainThread")]), (ending, awake())
-        stand_in.say(_LINES["budget"])
-        turn_until(app, lambda: _LINES["budget"] in text.texts())
+        stand_in.say(_runs.SETS_START)
+        turn_until(app, lambda: _runs.SETS_START in text.texts())
         if ending == "stopped":
             held.request_stop()
             assert held.status.state == "stopping"
@@ -2890,8 +2888,8 @@ def test_at_the_end_the_run_lets_go_of_everything_and_is_published_last(tmp_path
     heard = Heard()
     text, stand_in = RunText(held), StandIn()
     start_run(host, stand_in, spec=_training())
-    stand_in.say(_LINES["budget"])
-    turn_until(app, lambda: _LINES["budget"] in text.texts())
+    stand_in.say(_runs.SETS_START)
+    turn_until(app, lambda: _runs.SETS_START in text.texts())
     del order[:]
     stand_in.release()
     turn_until(app, lambda: not held.is_live())

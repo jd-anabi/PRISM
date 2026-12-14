@@ -120,29 +120,22 @@ from core.gui.run import ends, model, questions, readings, retry
 moment = [datetime(2026, 10, 8, 19, 2, 11, tzinfo=timezone(timedelta(hours=2)))]
 def clock():
     return moment[0]
-def estimate(per, size):
-    return (0.5, "a batch") if per == "batch" else (30.0, "an epoch")
 def row(desc, stats="", total=None, depth=0, solver=False):
     return held(desc=desc, stats=stats, total=total, row=depth, informative=bool(total and total > 1), is_solver=solver)
-def epoch(n, since):
-    return (f"[fit] epoch {n}: training loss -1.5, validation loss -1.25, took 30.0 s, epochs since the best {since}",
-            "info")
-stages = (model.Stage("Rotation", ("rotation_begins",)),
-          model.Stage("Simulation", ("simulation_writing",), model.SIMULATION_ROW),
-          model.Stage("Fitting", ("simulation_complete",), "fit_epoch"),
-          model.Stage("Saving", (model.FIT_ENDED, "sbi_converged")))
-facts = {"network": (8, 2), "observation": "chi", "memory_limit": 6.0, "cadence": 10}
-runs = [model.RunModel(model.RunSpec("Training", ("inference", "training"), name="t", stages=stages, patience=2,
-                                     epoch_limit=9, facts=facts).with_call(len, (), {}),
-                       clock=clock, estimate=estimate, expected=expected)
-        for expected in ((5, "about 5 epochs: given"), None)]
+def passed(n, loss):
+    return [(f"[sets] pass {n}: training loss {loss + 0.05:.4f}, validation loss {loss:.4f}, the best {loss:.4f}; "
+             f"learning rate 0.0005; 4 calls of 8 batches, 0 rows and 0 recordings left out, 3 time scales drawn again; "
+             f"{1.5 * n:.1f} minutes in.", "info"), (f"[fit] saved after pass {n}.", "info")]
+facts = {"memory_limit": 6.0, "trainings": 3, "wall_s": 600.0}
+runs = [model.RunModel(model.RunSpec(word, ("inference", "training"), name="t", patience=2, epoch_limit=9,
+                                     facts=facts, members=members).with_call(len, (), {}), clock=clock)
+        for word, members in (("Training", 3), ("Narrowing round", 1))]
 def look(run):
     run.tick()
-    said = (run.state, run.stage, run.outcome, run.sentence(), run.stage_line(), run.axis(), run.health(),
-            run.messages(), run.needs_you(), run.epochs(), run.best_epoch(), run.batches_done(),
-            run.simulation_folder(), run.began_after_first(), run.fit_not_saved(), run.saves_passed(),
-            run.stage_kind(), run.now(), run.stop_bound(), run.last_epoch_ends(), run.fit_ended_by(),
-            run.expected_epochs(), run.doing())
+    said = (run.state, run.stage, run.outcome, run.sentence(), run.stage_line(), run.axis(), run.messages(),
+            run.needs_you(), run.passes(), run.passes_read(), run.best_pass(), run.member(), run.saved_pass(),
+            run.earlier_best(), run.members(), run.averaging(), run.now_line(), run.began_after_first(), run.now(),
+            run.stop_bound(), run.doing())
     status = model.RunStatus(state="running", word=run.spec.word, name=run.spec.name)
     said += (questions.stop_question(status, run), questions.close_question(status, run),
              questions.shutdown_reason(status, run))
@@ -161,46 +154,35 @@ def look(run):
              retry.made_in(run.spec, held(cfg=None, inf_prior=None)))
     moment[0] += timedelta(seconds=50)
     return said
-tag = "training batch 3/40 [t_scale=1, T=1, n_fine=8, N_points=8, rows=8]"
 for run in runs:
     look(run)
-    for line in ("[budget] 40 batches x 8 rows = 320 training rows",
-                 "Computing decorrelating Fisher rotation (REPARAM_ROTATE=True)...",
-                 "[fisher] eigenvalue spread (best/worst direction): 3",
-                 "[checkpoint] writing to /scratch/set every 10 batches (~0.1 GiB total, 9.0 GiB free)"):
+    for line in ("[sets] training 1 of 3 for the average 'a', seed 1.",
+                 "[sets] training a posterior of M on sets of recordings drawn from the family of the experiment 'e': "
+                 "8 rows a pass, 4 validation rows, at most 9 passes, seed 1."):
         run.feed([(line, "info")])
         look(run)
-    for done in range(0, 41, 4):
-        run.rows([row(model.SIMULATION_ROW, f"{done}/40 [00:01<00:02]", 40), row("step (batch=8)", "1/9", 9, 1, True)])
-        run.solver(done)
-        look(run)
+    run.solver(4)
+    look(run)
     run.stopping(True)
     look(run)
     run.stopping(False)
     run.trying(True)
     look(run)
     run.trying(False)
-    run.set_earlier(((1, 80),))
-    run.feed([("[patho] batch 2: 1 new pathological trajectorie(s) -- 1 non-finite, 0 exactly constant, 0 over 1e+06 "
-               "in magnitude, of 24 simulated", "warning"),
-              (f"[mem] {tag}: peak allocated 1.00 GiB, peak reserved 1.50 GiB, 9.00/16.00 GiB reported free "
-               "(optimistic on Windows), learned cap none", "info"),
-              (f"{tag}: OOM at simulation batch 8; retrying in chunks of 4. Original: out of memory", "warning"),
-              (f"UserWarning: {tag}: chi: 3/16 probes masked (below 3 drive cycles, at/above Nyquist, out of band, "
-               "or a non-finite lock-in).", "warning"),
+    run.feed([("[fit] the last save failed: OSError: no room; the kept training stands at pass 2.", "warning"),
               ("library: rejection: Only 0.5% proposal samples were accepted.", "warning"),
-              ("[chi] masked probes: 3 of 16 (18.8%) over 1 batches, this process only (no simulation cache); per "
-               "batch 18.8-18.8%, median 18.8%", "info"),
-              ("[checkpoint] complete: 40 batches in /scratch/set. Safe to delete once the posterior is saved; "
-               "keeping it lets you retrain the flow without re-simulating.", "info"),
-              ("[fit] saving is switched off: this training is not saved as it goes and cannot be resumed.", "info")])
+              ("[sets] resuming the kept training k after pass 2 (best validation loss -1.2, 1 passes since the "
+               "best); nothing is read back first.", "info")])
     look(run)
     moment[0] += timedelta(hours=2)
     look(run)
-    for n in range(1, 10):
-        run.feed([epoch(n, 0 if n < 8 else n - 7), ("[fit] saved after pass %d." % n, "info")])
+    for n in range(3, 8):
+        run.feed(passed(n, -1.0 - 0.1 * min(n, 5)))
         look(run)
-    run.rows([row("Training neural network. Epochs trained: 8")])
+    run.feed([("[sets] the training stopped (patience) after 7 passes and 10.5 minutes, its best validation loss "
+               "-1.5000.", "info"), ("[sets] training 2 of 3 for the average 'a', seed 2.", "info")])
+    look(run)
+    run.feed([("[sets] the 3 trainings are averaged into 'a'.", "info")])
     look(run)
     run.ended("stopped", kept_fit=held(id="x", passes=8, resumed=False, saved_here=True, processes=1))
     look(run)
@@ -224,11 +206,10 @@ look(model.RunModel(model.RunSpec("Prior load", ("inference", "prior"), stop_ask
 said = [questions.keep_question(held(passes=n, resumed=resumed, saved_here=here, processes=2))
         for n, resumed, here in ((1, False, True), (62, True, False), (64, True, True))]
 said += [readings.sentence(readings.read(text, "warning"), count=2) for text in (
-    "[fit] saved after pass 3.",
-    f"{tag}: batch FAILED after both halving retries (1/3). Waiting 6s and re-running the whole batch. Original: x")]
+    "[fit] saved after pass 3.", "[fit] the last save failed: OSError: no room; nothing is kept yet.")]
 said += [texts.duration_text(s) for s in (0, 61, 3700, 200000)] + [texts.number_text(2048.5)]
 said += [texts.date_text(clock()), texts.date_text(clock(), clock())]
-said += [model.driving_row([row("a", "1/3", 3)]), model.fit_counter([row("b")]), model.moved(1, 2)]
+said += [model.driving_row([row("a", "1/3", 3)]), model.moved(1, 2)]
 said += [model.IDLE.live, model.RunStatus(state="ended").unacknowledged_end]
 oom = lambda error: "out of memory" in str(error)
 narrowing = model.RunSpec("Narrowing round", ("inference", "narrowing"), kwargs={"n_directions": 4, "level": 0.9})
@@ -238,23 +219,23 @@ said += [retry.is_tried_again(RuntimeError("out of memory"), runs[0].spec, is_oo
          retry.gained((1, 0), (1, 2)), retry.set_resumed_call(narrowing, "k"),
          retry.is_device_failure(ValueError()), retry.PAUSES_S]
 at = moment[0]
-fit = {"epochs": 9, "best_epoch": 7, "ended_by": "limit", "expected": 12, "simulations": 320, "kept_id": "k",
-       "passes": 8, "discarded": False}
-for outcome, stage, word in (("finished", "Saving", "Training"), ("stopped", "Simulation", "Training"),
-                             ("stopped", "Fitting", "Training"), ("stopped", "Saving", "Narrowing round"),
-                             ("stopped", None, "Measurement"), ("failed", "Fitting", "Training"),
-                             ("failed", "Rotation", "Check"), ("not seen to end", "Simulation", "Training"),
-                             ("not seen to end", "Spontaneous", "Measurement")):
+fit = {"kept_id": "k", "passes": 8, "discarded": False}
+sets = {"trainings": 3, "member": 2, "finished": 1, "passes": 8, "best_pass": 6, "seconds_per_pass": 90.0}
+for outcome, stage, word, kept in (("finished", None, "Training", sets), ("stopped", "Training 2", "Training", sets),
+                                   ("stopped", "Training", "Narrowing round", {**sets, "trainings": 1, "member": 1}),
+                                   ("stopped", None, "Measurement", None), ("failed", "Training 2", "Training", sets),
+                                   ("failed", "Measuring", "Check", None),
+                                   ("not seen to end", "Training 2", "Training", sets),
+                                   ("not seen to end", "Spontaneous", "Measurement", None)):
     record = {"id": "r", "word": word, "name": "n", "place": ["inference", "training"], "outcome": outcome,
               "stage": stage, "started": at, "ended": at.isoformat(), "last_heard": at, "stop_reason": None,
-              "tries": [{"ended": at, "batches_after": 4}], "simulation_set": {"batches": 40, "at_end": 4,
-                                                                                 "per_batch": 8},
-              "fit": fit, "result": {"kind": "posterior", "id": "q", "name": "", "asked": "n"},
+              "tries": [{"ended": at, "epochs_after": 4}], "sets": kept, "fit": fit,
+              "result": {"kind": "posterior", "id": "q", "name": "", "asked": "n"},
               "failure": {"kind": "other", "message": "x."}}
     said += [ends.words(record, at, too_late=True),
              ends.words({**record, "stop_reason": "Windows shut down", "tries": [], "fit": None}, at)]
     said += [ends.foot(ends.status_of(record, at), at)]
-for status in (model.IDLE, model.RunStatus(state="running", word="Training", stage_words="Simulating"),
+for status in (model.IDLE, model.RunStatus(state="running", word="Training", stage_words="Training 2 of 3, pass 4"),
                model.RunStatus(state="running", word="Prior load", loading=True),
                model.RunStatus(state="retrying", word="Training"),
                model.RunStatus(state="running", word="Training", needs_you="Nothing heard."),

@@ -1368,22 +1368,27 @@ def test_every_reader_of_a_history_treats_what_is_missing_as_no_information(tmp_
         True, held_limit, {"failed": 3, "simulated": 2_048}, None, None), kept
 
 
-def test_a_check_runs_history_holds_its_entry_as_names_and_numbers(tmp_path):
+def test_a_check_runs_history_holds_its_entry_as_names_and_numbers(tmp_path, monkeypatch):
     """A check's run keeps in its history which check it was, at what sizes as its page handed them, made plain, how long
     it took and the seconds of each stage it began, and its own result, names and numbers only: while it runs, how long
     and the stage in progress are not known; once it has ended, both are, by the window's clock. A run that is no check's
-    keeps none. The history refuses an entry with any name but its five."""
+    keeps none. The history refuses an entry with any name but its five. The check's second stage begins at a line
+    of its own, a row added to the table of the engine's lines for this test alone."""
     from core.gui.run import history
     from core.gui.run.controller import controller
+    from core.gui.run import readings
     from core.gui.run.model import RunSpec, Stage
     from tests._fixtures import build_run_host, qt_app
     from tests._runs import Clock, StandIn, at, controller_on, start_run, turn_until
+    added = readings._row("part_two", "Part two begins.", __name__)
+    monkeypatch.setattr(readings, "ROWS", readings.ROWS + (added,))
+    monkeypatch.setattr(readings, "_BY_NAME", {**readings._BY_NAME, added.name: added})
     app = qt_app()
     clock = Clock(at(8, 12, 0))
     held = controller_on(tmp_path, clock)
     sizes = {"n_cal": 2000, "cal_n_scales": 200, "num_posterior_samples": 1000, "shape": (2, 3)}
     spec = RunSpec("Check", ("inference", "checks"), name="Calibration", stop_button="Stop the calibration…",
-                   stages=(Stage("Simulating the test datasets"), Stage("Rank test", ("patho_total",))),
+                   stages=(Stage("Simulating the test datasets"), Stage("Rank test", ("part_two",))),
                    check={"key": "calibration", "sizes": sizes})
     stand_in = StandIn(word="Check")
     start_run(build_run_host(), stand_in, spec=spec)
@@ -1392,8 +1397,7 @@ def test_a_check_runs_history_holds_its_entry_as_names_and_numbers(tmp_path):
     stand_in.say("simulating")
     turn_until(app, lambda: held.model.stage == "Simulating the test datasets")
     clock.advance(30)
-    stand_in.say("[patho] run total: 0 pathological of 2,000 simulated trajectories (0.0000%) -- 0 non-finite, 0 exactly "
-                 "constant, 0 over 1e+06")
+    stand_in.say("Part two begins.")
     turn_until(app, lambda: held.model.stage == "Rank test")
     live = held._record(held._run)["check"]
     assert live == {"key": "calibration", "sizes": {**sizes, "shape": [2, 3]}, "seconds": None,
