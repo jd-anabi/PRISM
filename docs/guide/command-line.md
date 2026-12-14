@@ -18,10 +18,9 @@ flag's entry here ends with the same clause. The examples are run from the repos
   what a record holds and what the kinds, names and ids are, and
   [Inputs and records](getting-started.md#inputs-and-records) says where each run saves.
 - **Run plans.** The window fills the settings of every step from a plan file
-  ([Run plans](recordings.md#run-plans)); the tool reads none, and takes most of the same settings as
-  flags. The slots, the lock-in limit, the rotation and typed units have none (the tool takes
-  `core/config.py`'s values and the model's units file), and the expected epochs are the window's
-  alone.
+  ([Run plans](recordings.md#run-plans)); the tool reads none, and takes the same settings as flags of
+  `prior` and the `sets` modes, all but typed units, which have none (the tool reads the model's units
+  file).
   The four keys a plan adds to the refusal registry (`plan`, `chi_mode`, `reparam_rotate` and
   `expected_epochs`) map to no flag in the tool's table, so a refusal that names one is the window's
   and never the tool's.
@@ -38,9 +37,8 @@ flag's entry here ends with the same clause. The examples are run from the repos
   `error: ` (`core.tool.logging_console`); the record the run writes keeps them all in its
   `log.txt`. A library's logging records go to stderr whatever their level
   (`core.tool._library_record_sink`), but a library's own prints still reach stdout, and no log
-  keeps them. A Python warning, such as a
-  masked-probe notice or a pre-flight warning about a recording length, prints in Python's own form
-  on stderr, and the run's `log.txt` keeps it too. Refusals and usage errors go to stderr
+  keeps them. A Python warning prints in
+  Python's own form on stderr, and the run's `log.txt` keeps it too. Refusals and usage errors go to stderr
   ([Exit codes](#exit-codes)).
 - **The parameter order is printed on every run.** Every command that builds a configuration opens
   with its `[cfg]` lines: the model and the device, the [sets](#sets) modes with `mode=SETS`, the
@@ -52,9 +50,9 @@ flag's entry here ends with the same clause. The examples are run from the repos
 - **Defaults stay with their stage.** A value flag is forwarded only when it is given
   (`core.tool.config_args.knobs`), so the stage's own default applies: the one `core/config.py` or
   the stage's signature holds, which is the one each entry below states. The exceptions are
-  `sets train --seed` and `sets timing --seed`: when none is given the tool draws
-  a seed and passes it, so the record names the seed it ran with (a resumed set training takes its
-  own instead). Such a run is therefore not reproduced from its command line alone: the seed it drew
+  `sets train --seed`, `sets timing --seed` and `sets round --seed`: when none is given the tool draws
+  a seed and passes it, so the record names the seed it ran with (a resumed training or round takes
+  its own instead). Such a run is therefore not reproduced from its command line alone: the seed it drew
   is recorded in its manifest, to be given back with `--seed`.
   `--budget-minutes` of `sets train` and `sets timing` is the one value the tool converts: it is
   given in minutes and handed to the trainer in seconds; the tool refuses a budget that is not a
@@ -98,8 +96,8 @@ experiment are no chi observation.
 
 ### Naming flags
 
-Taken by every command that writes a record except `sets smoke`, which names nothing: `prior`, the other `sets` modes, `sbc`, the
-`identifiability` modes, `ablation` and the `probes` modes.
+Taken by every command that writes a record except `sets smoke`, which names nothing: `prior` and
+the other `sets` modes.
 
 - `--name NAME` — names the record the command writes; `''`, the default, leaves it unnamed. A taken
   name is refused when the stage starts, before anything is spent. `sets infer` names only its
@@ -126,9 +124,9 @@ hand, and refuses one a process is training.
 
 ### Acceptance flags
 
-A posterior that a narrowing round (`sets round` for a set posterior, or a round of today's design)
-trained is valid only near the observation its region was drawn around, so the tool refuses to load
-one unless told to, and `sets infer` and `sets ppc` refuse to run one on any other observation unless
+A posterior that a narrowing round (`sets round`) trained is valid only near the observation its
+region was drawn around, so the tool refuses to load one unless told to, and `sets infer` and
+`sets ppc` refuse to run one on any other observation unless
 told to. These two flags are the only ways past those two refusals: `--accept-truncated` answers the load
 refusal (`core.artifacts.store.ArtifactStore.load_posterior`, and for a set posterior
 `core.SBI.set_records.load_set_posterior`), and `--accept-other-observation` the other. They map one
@@ -206,20 +204,19 @@ Two more are set rather than read as settings:
   reference that resolves to nothing (`--prior`, `--posterior`, `--observation`, or an `artifacts`
   mode's `<ref>`), a missing units file (the tool has no
   units flag), and a rule two settings answer together. The posterior refusals of
-  [ablation](#ablation) and of
-  [identifiability laplace](#identifiability-laplace) end `(--posterior)`, as do those of
-  [sets infer](#sets-infer) and [sets average](#sets-average), a reference that resolves to nothing
-  among them. A kept training that cannot be resumed for a reason no setting of the command
+  [sets infer](#sets-infer) and [sets average](#sets-average) end `(--posterior)`, a reference that
+  resolves to nothing among them. A kept training that cannot be resumed for a reason no setting of the command
   answers (its code, a constant or a library changed; [sets train](#sets-train)) is refused ending
-  `(--resume-fit)`, the flag that named it. An error raised as a plain `ValueError`, such as a failed probe measurement that
-  [identifiability](#identifiability) finds after simulating, prints
+  `(--resume-fit)`, the flag that named it. An error raised as a plain `ValueError` prints
   `prism <subcommand>: refused: <error class>: <message> [raised at <file>:<line>]`, and so does a
   missing file that no check covers. Anything else is a bug: the traceback, then
   `prism <subcommand>: *** FAILED ***`. An `artifacts sweep` that could not read or remove something
   exits 1 too.
 - **130, Ctrl-C.** `prism <subcommand>: interrupted: ` and advice for what was cut short: the
-  `interrupt_note` a command's parser sets (`core.tool.prior`, `core.tool.browse`, `core.tool.sets`),
-  else the plain one.
+  `interrupt_note` each command's parser sets (`core.tool.prior`, `core.tool.browse`,
+  `core.tool.sets`). A command that set none would get the plain advice (`core.tool.INTERRUPT_NOTE`):
+  that the record being written is written only once it is whole, so nothing was kept; nothing resumes
+  it, and the same command starts it again.
   - `prior`: a prior's record is written only once the prior is whole, so nothing was kept; nothing
     resumes a build, and the same command starts it again;
   - the `artifacts` modes: they keep no batches and nothing resumes them, and `artifacts list` shows
@@ -255,9 +252,7 @@ Two more are set rather than read as settings:
   - `sets smoke`: each stage's records are written as the stage ends, in the store its `[smoke]` line
     names; the stage stopped kept nothing of its own, but a training or a round stopped after a saved
     pass is kept, as a `[fit]` line says; nothing resumes the card test, and the same command runs it
-    again, in a fresh store unless `--store-root` names one;
-  - every other command: the plain advice, that the record being written is written only once it is
-    whole, so nothing was kept; nothing resumes it, and the same command starts it again.
+    again, in a fresh store unless `--store-root` names one.
 
 ## prior
 
@@ -389,7 +384,7 @@ pass rule at two seeds of three, and averages of three passed it
 
 **Writes** a set posterior, a record of the kind `posterior` whose mode is `sets`, its parent the
 prior, and prints `[prism] posterior <name>__<id>  <path>`. Today's posterior loader refuses it by
-its mode, so `validate`, `infer`, `tsnpe` and the diagnostics do not load it; `sets infer` does. Its
+its mode; `sets infer` and the other `sets` modes load it with their own. Its
 fit is kept after every pass as a record of the kind `fit` (`artifacts list fit`), removed once the
 posterior is written. After a Ctrl-C, a crash or a power cut, the same command with
 `--resume-fit <id>` continues it from its last saved pass; without `--seed`, the tool takes the
@@ -1389,11 +1384,14 @@ How hard a lab could drive a cell.
 ## Where the old scripts went
 
 The tool replaced a folder of scripts, each of which read its settings from the environment, and an
-interactive prompt interface. `smoke_train.py` became `smoke`. `sbc_characterize.py` became `sbc`.
-`posterior_identifiability.py`, `identifiability_offgt.py` and `degeneracy_map.py` became the three
-`identifiability` modes, `rotation`, `laplace` and `jacobian`. `channel_ablation.py` became
-`ablation`, which read the posterior's own simulation cache. `chi_f0_sweep.py`, `chi_mask_audit.py`
+interactive prompt interface. `smoke_train.py` became `smoke`, `sbc_characterize.py` `sbc`,
+`posterior_identifiability.py`, `identifiability_offgt.py` and `degeneracy_map.py` the three
+`identifiability` modes, and `channel_ablation.py` `ablation`; `chi_f0_sweep.py`, `chi_mask_audit.py`
 and `build_master_cells.py`, which measured the chi band and drive, audited masked probes and chose
-the master cells, were archived and rebuilt as `probes band`, `probes mask` and `probes drive`. The
+the master cells, were archived and rebuilt as the three `probes` modes. Those commands checked
+today's design, and they are gone with it ([Commands that are gone](#commands-that-are-gone)): of
+what they did, the `sets` family keeps the card test ([sets smoke](#sets-smoke)), a calibration
+([sets sbc](#sets-sbc)) and the use of each part of a posterior's input
+([sets input-use](#sets-input-use)), for a set posterior; nothing keeps the probe checks. The
 remaining scripts were archived with no replacement, and the interactive prompt interface was
 retired: every setting is now a flag, and the tool never prompts.

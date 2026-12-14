@@ -40,9 +40,10 @@ trains and averages as `sets train` and `sets average` do, the Checks step runs 
 of its designs, the step check, the use of each part of the input, the timing of a short fit and the
 card test, as `sets pass-rule`, `sets step`, `sets input-use`, `sets timing` and `sets smoke` do, the
 Inference step infers as `sets infer` does, and the Narrowing round step narrows as `sets round`
-does. Today's design (`train`, `validate`, `infer`, `tsnpe`, the built-in models) and
-today's checks (`validate`, `sbc`, `identifiability`, `ablation`, `probes` and `smoke`) the tool
-alone reaches. Every setting either front end offers reaches its stage
+does. Today's design (its training, calibration, inference and narrowing round, on the built-in
+models) and its checks are reached by neither front end any more: the commands that ran them are gone
+([Commands that are gone](command-line.md#commands-that-are-gone)), and the records they wrote stay
+in the store, which the Records screen and `artifacts` read. Every setting either front end offers reaches its stage
 as an argument, never as an edit to
 `core.config`, except the window's memory limit. That one is kept in the window's Settings, under This
 computer, is remembered for the computer it was set on, and changes only how a batch is planned in
@@ -70,10 +71,10 @@ You decide the science and run the full-size training.
    that look like a trade of time for precision but change the prior or the measurement instead.
 5. [sets pass-rule](command-line.md#sets-pass-rule), [sets round](command-line.md#sets-round) and
    [sets sbc](command-line.md#sets-sbc): the pass rule, a narrowing round and a calibration at one
-   design, flag by flag; [validate](command-line.md#validate), [tsnpe](command-line.md#tsnpe) and
-   [probes](command-line.md#probes) do the same for today's design.
-6. [The card smoke gate](testing.md#the-card-smoke-gate): the short end-to-end run on the graphics
-   card after any change to code that moves tensors.
+   design, flag by flag.
+6. [sets smoke](command-line.md#sets-smoke): the short end-to-end run of sets of recordings on the
+   graphics card. [The card smoke gate](testing.md#the-card-smoke-gate) still runs commands of today's
+   design that are gone, so it cannot run as written.
 
 ### For a lab member bringing recordings
 
@@ -85,15 +86,13 @@ You have recordings of a hair bundle and want to know what they say about its pa
    that fill every step's settings in one press, the observation modes and what each
    needs, drive frequencies, recording lengths, the chi assumptions and how to check them, and the
    experiment file, which says what is recorded of a model of your own and how.
-3. [probes](command-line.md#probes): check a preparation, described by its cell file, before you
-   record: whether the configured chi band and drive hold for it, and how hard it can be driven.
-4. [The Inference step](window.md#the-inference-settings) or
+3. [The Inference step](window.md#the-inference-settings) or
    [sets infer](command-line.md#sets-infer): run a trained posterior on your recordings, grouped by
-   the drive each was made under; [infer](command-line.md#infer) does it for today's design.
-5. [What the window remembers](window.md#what-the-window-remembers) and
+   the drive each was made under.
+4. [What the window remembers](window.md#what-the-window-remembers) and
    [Supported models](window.md#supported-models): which boxes keep their values from one session to
    the next, and which models each screen accepts.
-6. [Chi probe design](science.md#chi-probe-design) and
+5. [Chi probe design](science.md#chi-probe-design) and
    [Reading calibration honestly](science.md#reading-calibration-honestly): why the probes are placed
    as they are, and how much a calibration result can tell you.
 
@@ -129,11 +128,10 @@ You want to judge what a trained model can claim, and check it for yourself.
    only written down.
 4. [Gates](retrain.md#gates) and [Afterwards](retrain.md#afterwards): the gates a retrained model must
    pass, and which record answers each one.
-5. [artifacts](command-line.md#artifacts), [sets sbc](command-line.md#sets-sbc) and
-   [validate](command-line.md#validate): to reproduce a calibration, print its record with
-   `python -m core artifacts show calibration <ref>` and run it again with the posterior, the design,
-   the settings, the seed and the device it records (`sets sbc` for a set posterior, `validate` for
-   one of today's design).
+5. [artifacts](command-line.md#artifacts) and [sets sbc](command-line.md#sets-sbc): to reproduce a
+   calibration, print its record with `python -m core artifacts show calibration <ref>` and run it
+   again with `sets sbc` and the posterior, the design, the settings, the seed and the device it
+   records. A calibration of today's design cannot be run again: its command is gone.
 
 ## The pages
 

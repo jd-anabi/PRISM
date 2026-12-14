@@ -807,9 +807,8 @@ them spends anything.
 A composition looks its stages up in the module's globals at call time, so a patched stage takes
 effect inside it.
 
-**`core.runs.public_entry`.** Every public stage, composition and diagnostic carries this
-decorator, and nothing else does
-(`test_the_public_entries_carry_public_entry_and_nothing_else_does` in
+**`core.runs.public_entry`.** Every public stage and composition carries this decorator, and
+nothing else does (`test_the_public_entries_carry_public_entry_and_nothing_else_does` in
 `tests/test_artifact_store.py` pins the set).
 
 - It hands the function a private copy of its configuration, and no stage mutates what it is handed
@@ -824,8 +823,9 @@ decorator, and nothing else does
 its defaults by name (`from .config import TRAINING_NUM_RUNS, ...`), which binds each one in its
 own namespace when the module is first imported. Assigning `core.config.TRAINING_NUM_RUNS` later
 changes nothing the stage reads, and the run uses the default without a word. So the front ends pass
-every setting to the stage, some by keyword and some by position (the tool's `train` handler loads
-its prior by `orchestrator.build_prior(cfg, args.prior, False, ...)`). The window assigns two module
+every setting to the stage, some by keyword and some by position (the window's Prior tab
+(`core/gui/panels/inference/prior_tab.py`) loads a saved prior by
+`orchestrator.build_prior(cfg, ref, False, ...)`). The window assigns two module
 constants, and both
 are read through the module at the moment of use: `config.QUIET_SEGMENT_BAR`, which silences the
 per-segment progress bar, and `config.SIM_VRAM_CEILING_GIB`, the memory ceiling of
@@ -981,8 +981,7 @@ is how the store is built, in `core/artifacts/`.
     rotation is stored in.
   - The flow's network settings are not in it, nor the Fisher settings, the checkpoint cadence or the
     memory ceiling, so a complete cache can be refit at another capacity, and a resumed run reuses the
-    stored rotation
-    ([Training-cache flags](command-line.md#training-cache-flags)).
+    stored rotation.
   - On a resume, `training_checkpoint.verify` re-checks the header field by field and names the field
     that differs, and the bijection probe catches a changed box.
 - **A kept training** (`fit`) is a training saved partway; it has no writer, like the simulation set,
@@ -1000,8 +999,9 @@ is how the store is built, in `core/artifacts/`.
     deferred-cancel section, so a save torn at any step leaves a whole pass. An operating-system lock on
     `running.lock`, held while a process trains it and let go by the system when that process dies, says
     it is running.
-  - It is resumed by its id (`build_posterior(resume_fit=...)`, `--resume-fit`), on its own record's
-    settings. Before anything is read, the lock must be free and the identity unchanged: a difference in
+  - It is resumed by its id (`build_posterior(resume_fit=...)`), on its own record's settings; since
+    the command line's `train` went, neither front end resumes one, and the window lists one with
+    Delete alone. Before anything is read, the lock must be free and the identity unchanged: a difference in
     a setting the call gives is refused naming it, one in the code, a constant, a library or the
     simulation set is refused naming what changed. Once the rows are read back, the restore rebuilds the
     split from the generator state kept when the fit began and the network from the training rows, and
@@ -1055,7 +1055,8 @@ is how the store is built, in `core/artifacts/`.
     - an observation's record clock (a posterior's is compared, an observation's is not);
     - a posterior's and an observation's time grid (the configuration block) and units file hash
       (`inputs`); only the simulation cache's identity carries them.
-  - Recorded in no record a load compares (only a `probes` diagnostic record carries them):
+  - Recorded in no record a load compares (no record PRISM writes now carries them; a `probes`
+    diagnostic record an earlier PRISM wrote does):
     - the cycle floor below which a probe is masked (`CHI_MIN_CYCLES`, read by
       `chi_probes.gen_chi_raw` when it runs);
     - the smallest probe count training draws (`CHI_K_MIN_TRAIN`, read by `gen_training_data`).
@@ -1066,8 +1067,8 @@ is how the store is built, in `core/artifacts/`.
   the load path, and a loaded posterior carries the ones it was loaded under (`accepted`). Each use is
   recorded where the number it produced lives: an inference's `results.accepted` (with its own
   `other_observation`), a calibration's `results.accepted`, a narrowing round's child posterior's
-  `training.accepted` (the ones its parent was loaded under), and the `results.accepted` of each
-  diagnostic that loads a posterior.
+  `training.accepted` (the ones its parent was loaded under), and, in a diagnostic record an earlier
+  PRISM wrote, its `results.accepted`.
 - **The near-miss refusal is exactly one field.** Before the Fisher and before any simulation,
   `build_posterior` looks for committed caches whose identity differs from this run's in exactly one
   field (`training_checkpoint.near_miss_siblings`; `truncation` alone never counts). It refuses
@@ -1077,8 +1078,8 @@ is how the store is built, in `core/artifacts/`.
   run proceeds with a warning naming the first field each other cache differs in
   (`describe_siblings`). The Training step asks the same question in advance, from `training_reading`'s
   `sibling_diffs`, which name each such set and everything it differs in (`fresh_run_near_misses` is the
-  older reader of the same question). The flags are in
-  [Training-cache flags](command-line.md#training-cache-flags).
+  older reader of the same question). No command takes the consent any more
+  ([Training-cache flags](command-line.md#training-cache-flags)).
 - **Reports.** `core.artifacts.report` renders a record as text (`render_manifest`) and its lineage
   back through its parents (`render_lineage`), for both front ends. Both are pure functions of the
   manifests, deterministic, and written to files, never stored as a kind.
@@ -1099,19 +1100,20 @@ This section is how `core/tool/` is put together.
   `fields` imports nothing, and `help_defaults` only `core.refusals` and `fields`; `main` loads the
   user models only after the parse. So `--help` never imports torch.
 - **Knobs are forwarded only when given** (`config_args.knobs`), so each default lives in the stage
-  that owns it, read from `core/config.py` or the stage's signature. The exceptions are
-  `validate --seed` and `sets train --seed`: the handler always passes a seed, drawing one with
-  `random.randrange(2**31)` when none is given (a resumed set training's own instead), so the record
-  names the seed it ran with. `sets train --budget-minutes` is refused by the handler, in the
+  that owns it, read from `core/config.py` or the stage's signature. The exceptions are the `--seed`
+  of `sets train`, `sets timing` and `sets round`: the handler always passes a seed, drawing one with
+  `random.randrange(2**31)` when none is given (a resumed training's or round's own instead), so the
+  record names the seed it ran with. `sets train --budget-minutes` is refused by the handler, in the
   minutes typed, when it is not a finite number of minutes above 0, and handed to the trainer in
   seconds. `sets infer --frame-interval` is the inference's own keyword, checked there under its own
   key, so a refusal of it names that flag and not `--recording`.
-  `smoke` passes its own small sizes.
+  `sets smoke` passes its own small sizes.
 - **`core.tool.main(argv)` returns an exit code** and never calls `sys.exit`, because the suite runs
   it in process. It parses (argparse's own exit becomes 0 or 2), chooses the store root, installs the
   root-logger sink, judges `--note` once, and runs the handler inside `use_store(ArtifactStore(root))`
-  and the console handlers. The ladder that follows: Ctrl-C gives 130, with the family's
-  `interrupt_note` or the resume advice; a `UsageError` gives 2, caught before `Refusal`, which it
+  and the console handlers. The ladder that follows: Ctrl-C gives 130, with the command's
+  `interrupt_note` (every command's parser sets one; `core.tool.INTERRUPT_NOTE` stands in for one that
+  would not); a `UsageError` gives 2, caught before `Refusal`, which it
   subclasses; a `Refusal` gives 1, with `fields.fix_sentence(field)` appended; a bare `ValueError` or
   `FileNotFoundError` gives 1, with its class and innermost frame; anything else prints its traceback
   and gives 1. `core.__main__` exits with the code. The printed shapes are in
@@ -1129,11 +1131,11 @@ This section is how `core/tool/` is put together.
   has an entry, and a flag added without one fails the help-walking test, which names the subcommand
   and the flag. `tests/test_docs.py` checks that the command-line page states each default as the
   help does.
-- **`smoke` has its own store root**, keyed on `args.temp_store_root`, a property only `smoke`'s
-  parser sets. Without `--store-root` it makes a fresh temporary root per run
+- **`sets smoke` has its own store root**, keyed on `args.temp_store_root`, a property only
+  `sets smoke`'s parser sets. Without `--store-root` it makes a fresh temporary root per run
   (`tempfile.mkdtemp`), and a failed run's root that is still empty is removed with `rmdir`, which
-  cannot remove anything that was written. The key is `smoke`'s own property rather than the
-  flag's presence or the subcommand's name, so that no other command's root is ever made or removed
+  cannot remove anything that was written. The key is `sets smoke`'s own property rather than
+  the flag's presence or the subcommand's name, so that no other command's root is ever made or removed
   by it.
 
 ## The window
@@ -1404,8 +1406,9 @@ stage without freezing, shows its output and stops it.
   clock every seam repeated a sample, and every segment after the first took a step read off its own
   float32 slice of the grid, up to 0.4 % away from the first segment's.
 - **Seeding.** `core.rng.seeded(seed, device)` seeds torch and numpy for a block and restores both
-  afterwards; `smoke`, every diagnostic that draws (SBC, the Laplace and Jacobian checks, the probe
-  checks) and a seeded calibration run inside it. A run is seeded once and its
+  afterwards; the set path's stages that draw (the prior's build, the training's draws, the
+  calibration, the checks, the predictive check and the narrowing round's draws), the inferences of
+  `sets smoke` and a seeded calibration of today's design run inside it. A run is seeded once and its
   streams run on: seeding each stage would start draws that must be independent from the same state.
   A seeded calibration derives its own seed (`calibration_seed`), so it never replays the strata of a
   training run seeded with the same number.
