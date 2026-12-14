@@ -167,8 +167,7 @@ changed from the usual, kept from last time, "from plan NAME", or changed from t
 
 1. **Model and options.** Choose the model and the experiment its posterior is trained for, then
    press **Apply model and options**. The list holds the models a training on sets of recordings
-   trains; the built-in models are trained by today's design, which PRISM no longer trains. Under "Rarely
-   changed" stand what each recording is read by (the statistic sets and the learned part, the two
+   trains. Under "Rarely changed" stand what each recording is read by (the statistic sets and the learned part, the two
    together at every launch) and the units. Applying while records are in use asks first, because it
    starts a new session. The **Plan** row fills every step's settings from a plan
    file ([Run plans](recordings.md#run-plans)).

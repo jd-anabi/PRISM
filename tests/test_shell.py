@@ -263,7 +263,7 @@ def test_home_mid_project_states_the_one_next_step_and_where_each_step_stands(mo
     assert _shown(home, home.next_button) and _shown(home, home.steps_table)
     assert _titles(home.steps_table) == ["Step", "State", "Holds or waits for"]
     assert _cells(home.steps_table) == [
-        ["1 Model and options", ("done", "Done"), "Nadrowski"],
+        ["1 Model and options", ("done", "Done"), "NADROWSKI"],
         ["2 Prior", ("done", "Done"), "retrain_prior"],
         ["3 Training", ("now", "Now"), "Setting up"],
         ["4 Checks", ("later", "To come"), "Needs a posterior"],
@@ -3345,7 +3345,7 @@ def test_a_lock_and_an_unlock_during_a_reading_lose_nothing(tmp_path, monkeypatc
         window.hide()
 
 
-def test_your_own_models_lists_the_models_and_opens_the_builder_and_back(monkeypatch):
+def test_your_own_models_lists_the_models_and_opens_the_builder_and_back(tmp_path, monkeypatch):
     """Your own models opens on the list of the models you defined, each with Edit and Delete. "Open model builder"
     opens the builder on a blank form; "Back to your models" returns to the list and keeps what the form holds;
     Edit opens the builder on the model. The keyboard follows each move to the page's first stop, given as a move
@@ -3357,9 +3357,10 @@ def test_your_own_models_lists_the_models_and_opens_the_builder_and_back(monkeyp
     from PySide6.QtWidgets import QGroupBox, QLabel, QWidget
     from core import config, registry
     from core.Helpers import model_store
-    from tests._fixtures import all_asked, choose, forget_asked
+    from tests._fixtures import SMALL_MODELS, all_asked, choose, forget_asked, small_typed_model
     qt_app()
-    names = ["SHM", "SHM2"]                                       # two of the models shipped with PRISM
+    monkeypatch.setattr(config, "MODELS_PATH", tmp_path / "Models")
+    names = [small_typed_model(config.MODELS_PATH, name) for name in SMALL_MODELS]   # two small test models
     monkeypatch.setattr(registry, "user_model_names", lambda: list(names))
     monkeypatch.setattr(registry, "load_errors", [])
     window = build_window()
@@ -3438,24 +3439,26 @@ def test_the_builder_sends_a_taken_name_back_to_your_own_models(monkeypatch):
     builder._set_variables()
     builder._var_rows[0].drift.setText("-k*x")
     builder._var_rows[0].noise.setText("d0")
-    builder.name_edit.setText("SHM")                              # a model shipped with PRISM
+    builder.name_edit.setText(TYPED_MODEL)                        # a model shipped with PRISM
     builder._detect_params()
     builder._save()
     assert saved == [], "a taken name was written over"
     said = builder.status.text()
-    assert said.endswith("A model named 'SHM' already exists -- edit it from Your own models or pick another name."), said
+    assert said.endswith(f"A model named '{TYPED_MODEL}' already exists -- edit it from Your own models or pick another "
+                         "name."), said
 
 
-def test_a_delete_leaves_the_keyboard_on_the_lists_first_stop(monkeypatch):
+def test_a_delete_leaves_the_keyboard_on_the_lists_first_stop(tmp_path, monkeypatch):
     """A model deleted from the list takes its row away, and with it the Delete that was pressed and held the
     keyboard: the keyboard goes to the list's first stop, the button that opens the builder, given as a move of
     the part gives it."""
     from PySide6.QtWidgets import QWidget
-    from core import registry
+    from core import config, registry
     from core.Helpers import model_store
-    from tests._fixtures import choose
+    from tests._fixtures import SMALL_MODELS, choose, small_typed_model
     qt_app()
-    names = ["SHM", "SHM2"]                                       # two of the models shipped with PRISM
+    monkeypatch.setattr(config, "MODELS_PATH", tmp_path / "Models")
+    names = [small_typed_model(config.MODELS_PATH, name) for name in SMALL_MODELS]   # two small test models
     monkeypatch.setattr(registry, "user_model_names", lambda: list(names))
     monkeypatch.setattr(registry, "load_errors", [])
     monkeypatch.setattr(model_store, "delete_user_model", lambda name: None)
@@ -3463,7 +3466,7 @@ def test_a_delete_leaves_the_keyboard_on_the_lists_first_stop(monkeypatch):
     window = build_window()
     window.go_to("models")
     opener = _button(window.part("models"), "Open model builder")
-    pressed = _button(window.part("models"), "Delete")             # the first row's: SHM's
+    pressed = _button(window.part("models"), "Delete")             # the first row's: the first model's
     given, kept = [], QWidget.setFocus
 
     def set_focus(widget, *reason):
@@ -3474,7 +3477,7 @@ def test_a_delete_leaves_the_keyboard_on_the_lists_first_stop(monkeypatch):
     pressed.setFocus(Qt.OtherFocusReason)                         # a click on it gives it the keyboard
     choose(monkeypatch, other=True)
     pressed.click()
-    assert (names, given[-1], window.focusWidget()) == (["SHM2"], (opener, (Qt.OtherFocusReason,)), opener), (
+    assert (names, given[-1], window.focusWidget()) == ([SMALL_MODELS[1]], (opener, (Qt.OtherFocusReason,)), opener), (
         "the keyboard did not go to the list's first stop after a delete")
 
 
@@ -3577,14 +3580,14 @@ def test_every_place_but_home_stands_the_same_margin_from_the_rail_and_the_windo
     text size scales it, opened first in the usual layout and in the small one: a step and a panel by the frame
     their own layout holds, and every other place by what its own layout holds, the list of Your own models by its group
     too. Home, Settings and every step of Parameter inference are pages of the look, which keep its page margin and
-    stand alike, and the window gives them none: the first step and the last are measured. Your own models lists two
-    of the models shipped with PRISM, SHM and SHM2, whatever models this computer holds: a list long enough to scroll
-    moves the group's right margin."""
+    stand alike, and the window gives them none: the first step and the last are measured. Your own models lists the
+    two small test models' names, whatever models this computer holds: a list long enough to scroll moves the group's
+    right margin."""
     from PySide6.QtCore import QMargins
     from PySide6.QtWidgets import QGroupBox
     from core import registry
     from tests._look_helpers import text_size
-    monkeypatch.setattr(registry, "user_model_names", lambda: ["SHM", "SHM2"])     # two of the models PRISM ships
+    monkeypatch.setattr(registry, "user_model_names", lambda: ["SPRINGTEST", "SPRINGTEST2"])  # two small test models
     monkeypatch.setattr(registry, "load_errors", [])
     qt_app()
     for factor in (1.0, 1.5):
@@ -3635,10 +3638,10 @@ def test_no_line_of_a_step_that_wraps_is_drawn_shorter_than_its_words():
         found = {}
         for session in ("empty", "configuration"):
             if session == "configuration":
-                from tests._fixtures import todays_draft
-                inference.new_draft(todays_draft())         # step 1 applied as a chain of today's design applies it
-                bounds = config.bounds_folder("nadrowski") / "master.txt"
-                install_config(inference, inference.session.draft.make_config(bounds_path=str(bounds)))
+                from tests._fixtures import unlisted_draft
+                from tests._fixtures import _master_cfg
+                inference.new_draft(unlisted_draft())         # step 1 holding a model not listed
+                install_config(inference, _master_cfg())
             for step, page in pages:
                 window.go_to("inference", step)
                 for _ in range(3):                       # a step in sight already lays out what its gates just said
@@ -8230,7 +8233,7 @@ def test_the_plans_values_its_waiting_bounds_file_and_its_line_survive_the_press
     inference.config_panel.model_combo.setCurrentText("HOPF")
     choose(monkeypatch, words="Continue with these")
     _press_continue(window, home)
-    assert all_asked()[-1].items[0] == "Model: Hopf becomes Hair bundle, gating spring, 3D (typed)", (
+    assert all_asked()[-1].items[0] == "Model: HOPF becomes Hair bundle, gating spring, 3D (typed)", (
         all_asked()[-1].items)
     prior = inference.prior_panel
     assert inference.plan_source.name == "zz_last" and inference.session.draft.model == TYPED_MODEL
@@ -8282,7 +8285,7 @@ def test_one_press_with_another_model_last_time_fills_its_own_plan(store, tmp_pa
                          (remembered.LAST_USED_KEY.format("hopf"), "zz_hopf")])
     window, home = _home_of_last_time(tmp_path)
     assert home._next_sentence.plain_text() == (
-        "Last time: the model Hopf, the experiment development, the plan zz_hopf. Nothing is loaded until you press "
+        "Last time: the model HOPF, the experiment development, the plan zz_hopf. Nothing is loaded until you press "
         "the button.")
     _press_continue(window, home)
     inference = window.part("inference")
@@ -9241,7 +9244,7 @@ def test_continue_with_these_names_another_models_plan_shown_as_becoming_no_plan
     window.go_to("home")
     choose(monkeypatch, default=True)
     home.next_button.click()
-    assert asked().items == ("Model: Hopf becomes Hair bundle, gating spring, 3D (typed)",
+    assert asked().items == ("Model: HOPF becomes Hair bundle, gating spring, 3D (typed)",
                              "Plan: hopf_plan becomes No plan"), (
         asked().items)
 

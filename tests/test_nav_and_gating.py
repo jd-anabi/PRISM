@@ -792,8 +792,8 @@ def _settle(app):
 
 def test_step_one_shows_no_setting_of_todays_frequency_response_and_no_draft_carries_one():
     """Step 1 shows neither the drive amplitude nor the band of today's frequency response, nor the kind of observation,
-    for the design it trains reads no frequency response, and a chain of loads applies no model of today's design; no
-    draft carries either, and the help names neither."""
+    for the design it trains reads no frequency response, and a chain of loads applies no model the list does not
+    hold, one PRISM once shipped among them; no draft carries either, and the help names neither."""
     from core.gui.panels.inference.help_text import HELP
     from core.gui.session import ConfigDraft
     from tests._fixtures import qt_app
@@ -804,8 +804,7 @@ def test_step_one_shows_no_setting_of_todays_frequency_response_and_no_draft_car
     assert not {"chi_f0", "chi_freq_bounds", "chi_mode"} & set(cfgp.form.rows), sorted(cfgp.form.rows)
     before = screen.session.draft
     assert not cfgp.apply_quietly("NADROWSKI", {}) and screen.session.draft is before
-    assert cfgp.cannot_take("NADROWSKI") == ("the model Nadrowski is trained by today's design, which PRISM no "
-                                             "longer trains")
+    assert cfgp.cannot_take("NADROWSKI") == "the model NADROWSKI is not among the models"
     draft = ConfigDraft(model="NADROWSKI", experiment="")
     assert not hasattr(draft, "chi_f0") and not hasattr(draft, "chi_freq_bounds"), draft
     # The help names neither: no form of the window shows them.
@@ -2234,12 +2233,12 @@ def test_the_model_list_shows_the_models_names_and_speaks_the_engines(monkeypatc
     screen = build_inference()
     combo = screen.config_panel.model_combo
     typed = "Hair bundle, gating spring, 3D (typed)"
-    assert [combo.itemText(n) for n in range(combo.count())] == [typed, "Hopf"]
+    assert [combo.itemText(n) for n in range(combo.count())] == [typed, "HOPF"]
     assert [combo.itemData(n) for n in range(combo.count())] == [TYPED_MODEL, "HOPF"]
     assert combo.currentText() == TYPED_MODEL and combo.itemText(combo.currentIndex()) == typed
     combo.setCurrentText("HOPF")
     assert combo.currentText() == "HOPF" and screen.config_panel.form.rows["model"].value() == "HOPF"
-    assert combo.itemText(combo.currentIndex()) == "Hopf"
+    assert combo.itemText(combo.currentIndex()) == "HOPF"
     combo.setCurrentText("NOT_A_MODEL")
     assert combo.currentText() == "HOPF", "a name the list does not hold moved it"
     longest = max(QFontMetrics(combo.font()).horizontalAdvance(combo.itemText(n)) for n in range(combo.count()))

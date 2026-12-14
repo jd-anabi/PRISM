@@ -13,8 +13,8 @@ from core.gui import chain, record_words
 from core.gui.session import HYBRID, SbiSession
 from core.gui.step_facts import NOT_HELD, SelectionRow, units_words
 from tests._dialogs import all_asked, asked, choose, forget_asked
-from tests._fixtures import (TYPED_MODEL, build_inference, build_window, hopf_listed, install_draft, qt_app,
-                             sets_draft, todays_draft)
+from tests._fixtures import (SMALL_MODELS, TYPED_MODEL, build_inference, build_window, hopf_listed, install_draft,
+                             qt_app, sets_draft, unlisted_draft, write_hopf_folder)
 from tests._window_helpers import _apply, _line, _pick, _units_file
 
 #: Every test lists the typed model on step 1, as the window does once the models of one's own are
@@ -102,14 +102,16 @@ def test_units_are_named_in_the_order_of_the_alphabet():
 
 
 # ── the model, the experiment and the statistic sets ──
-def test_the_model_list_holds_the_models_the_new_design_trains_and_says_why():
+def test_the_model_list_holds_the_models_the_new_design_trains_and_says_why(tmp_path):
     """The list holds the models a training on sets of recordings trains: of those that ship, the typed model alone,
-    never a built-in model nor a model of one's own with no experiment file at the top of its folder of experiments
-    (SHM, SHM2). It opens on that model, and the line under it says it is the only one and that the built-in models are trained by today's
-    design, from the command line."""
+    never a model of one's own with no experiment file at the top of its folder of experiments (the small test models).
+    It opens on that model, and the line under it says it is the only one."""
     from core import registry
     from core.SBI import set_models
-    assert {"SHM", "SHM2", TYPED_MODEL} <= set(registry.user_model_names())
+    from tests._fixtures import small_models_registered
+    with small_models_registered(tmp_path):
+        assert {*SMALL_MODELS, TYPED_MODEL} <= set(registry.user_model_names())
+        assert set_models.trainable_models() == (TYPED_MODEL,)
     assert set_models.trainable_models() == (TYPED_MODEL,)
     assert (set_models.is_typed(TYPED_MODEL), set_models.is_typed("NADROWSKI"), set_models.is_typed(None)) == (
         True, False, False)
@@ -118,9 +120,7 @@ def test_the_model_list_holds_the_models_the_new_design_trains_and_says_why():
     combo = page.model_combo
     assert [combo.itemData(at) for at in range(combo.count())] == [TYPED_MODEL]
     assert combo.currentText() == page.form.rows["model"].usual() == TYPED_MODEL
-    assert page.models_line.plain_text() == (
-        "The only model listed. The built-in models, Nadrowski, Hopf and BP, are trained by today's design, which "
-        "PRISM no longer trains.")
+    assert page.models_line.plain_text() == "The only model listed."
 
 
 def test_the_models_a_set_training_trains_are_listed_without_the_set_path():
@@ -306,7 +306,7 @@ def test_applying_remembers_the_model_and_the_experiment_and_nothing_else(monkey
     no experiment, and a draft that is not the window's own write only the plan; and the step writes nothing as the
     window closes."""
     from core.gui import remembered, settings
-    from tests._fixtures import todays_draft
+    from tests._fixtures import unlisted_draft
     written = []
     real = remembered.put_many
     monkeypatch.setattr(remembered, "put_many", lambda pairs: (written.append(list(pairs)), real(pairs))[1])
@@ -319,7 +319,7 @@ def test_applying_remembers_the_model_and_the_experiment_and_nothing_else(monkey
     folder = TYPED_MODEL.lower()
     assert written == [[("inference_sets/model", TYPED_MODEL), ("inference_sets/experiment", "largest"),
                         (f"plans/last_used/{folder}", ""), (f"plans/last_used_at/{folder}", "")]]
-    screen.new_draft(todays_draft())
+    screen.new_draft(unlisted_draft())
     screen.new_draft(SimpleNamespace(model=TYPED_MODEL, experiment=7))
     assert written[1:] == [[("plans/last_used/nadrowski", ""), ("plans/last_used_at/nadrowski", "")],
                            [(f"plans/last_used/{folder}", ""), (f"plans/last_used_at/{folder}", "")]], written
@@ -377,15 +377,14 @@ def test_the_draft_builds_the_typed_models_configuration():
                                                                                   None)
 
 
-def test_a_model_of_todays_design_is_never_applied_and_says_why():
-    """A model of today's design is no model of the step's: nothing applies it, neither the step's own press nor a chain
-    of loads, which says why in the words ``cannot_take`` gives; the list holds the models the new design trains alone,
-    and what the step holds stands as it was."""
+def test_a_model_not_listed_is_never_applied_and_says_why():
+    """A model the list does not hold, one PRISM once shipped among them, is no model of the step's: nothing applies it,
+    neither the step's own press nor a chain of loads, which says why in the words ``cannot_take`` gives; the list holds
+    the models the new design trains alone, and what the step holds stands as it was."""
     screen, page = _first_step()
     _apply(page)
     draft = screen.session.draft
-    assert page.cannot_take("NADROWSKI") == ("the model Nadrowski is trained by today's design, which PRISM no "
-                                             "longer trains")
+    assert page.cannot_take("NADROWSKI") == "the model NADROWSKI is not among the models"
     assert page.cannot_take("NOT_A_MODEL") == "the model NOT_A_MODEL is not among the models"
     assert page.cannot_take(TYPED_MODEL) == ""
     assert not page.apply_quietly("NADROWSKI", {"units_override": None})
@@ -799,7 +798,7 @@ def test_choose_a_units_file_stands_under_the_units_row_and_opens_at_the_models_
     from tests._dialogs import CHOOSER_CALLS, ChooserCall, answer_chooser
     from tests._runs import running
     models = tmp_path / "inputs" / "Models"
-    shutil.copytree(config.model_folder("HOPF"), models / "hopf")    # Hopf's folder alone: the typed model's is not
+    write_hopf_folder(models)                                       # Hopf's folder alone: the typed model's is not
     hopf_listed(monkeypatch, units=True)
     _screen, page = _first_step()
     _apply(page)
@@ -1673,10 +1672,10 @@ def _second_step_of_the_typed_model(tmp_path, monkeypatch, view: str = "build"):
 def test_step_two_offers_the_typed_models_own_bounds_files():
     """A draft of the typed model is configured on its own bounds files: step 2's list stands in the model's own folder
     and holds its three files, and the configuration a press would hand the run is the typed model's on the file
-    selected, in that file's order. No line under the list speaks of another model's files. A draft of a built-in model
-    lists that model's own folder."""
+    selected, in that file's order. No line under the list speaks of another model's files. A draft of a model not
+    listed lists that model's own folder."""
     from core import config
-    from tests._fixtures import install_draft, sets_draft, todays_draft
+    from tests._fixtures import install_draft, sets_draft, unlisted_draft
     screen, _first = _first_step()
     page = screen.prior_panel
     install_draft(screen, sets_draft())
@@ -1695,19 +1694,20 @@ def test_step_two_offers_the_typed_models_own_bounds_files():
     assert page.file_line.plain_text() == (
         "13 parameters: 10 of the model (k, n, beta, f_max, s, lam, temp, tau, tau_c, delta_E) and 3 scales (x_scale, "
         "t_scale, T). It has a forcing section.")
-    install_draft(screen, todays_draft("HOPF"))
+    install_draft(screen, unlisted_draft("HOPF"))
     assert Path(page.bounds_picker.base_path) == config.bounds_folder("HOPF")
 
 
-#: What the Prior and Training steps say first of a draft of a built-in model, as a test holds one.
-TODAYS_SAID = ("lock", "Blocked. Nadrowski is trained by today's design, which PRISM no longer trains: apply a model "
-                       "listed for the new design in step 1, Model and options.")
+#: What the Prior and Training steps say first of a draft of a model not listed, as a test holds one.
+UNLISTED_SAID = ("lock", "Blocked. NADROWSKI is not among the models listed: apply a model listed in step 1, Model and "
+                         "options.")
+
 
 
 @pytest.mark.parametrize("step", ["prior", "training"])
-def test_a_built_in_model_builds_loads_and_trains_nothing_and_says_so(step, tmp_path, monkeypatch):
-    """A draft of a built-in model, of today's design, which PRISM no longer trains, as a test holds one: the Prior step
-    in either view, and the Training step in either view, say so first, their button greyed with those words, and a
+def test_a_model_not_listed_builds_loads_and_trains_nothing_and_says_so(step, tmp_path, monkeypatch):
+    """A draft of a model that is not among the models listed (one deleted since it was applied), as a test holds one:
+    the Prior step in either view, and the Training step in either view, say so first, their button greyed with those words, and a
     press starts nothing: the prior's build on a kernel, the load of a saved prior or posterior and the training are
     never called, and nothing comes to be held."""
     from core import cli, config
@@ -1722,17 +1722,17 @@ def test_a_built_in_model_builds_loads_and_trains_nothing_and_says_so(step, tmp_
         monkeypatch.setattr(module, name, stand_in)
     with use_store(ArtifactStore(tmp_path / "Artifacts")):
         window, screen, _first = _shown_first_step(tmp_path)
-        install_draft(screen, todays_draft())
+        install_draft(screen, unlisted_draft())
         window.go_to("inference", step)
         page = screen.prior_panel if step == "prior" else screen.posterior_panel
         session = screen.session
         for view in (("build", "saved") if step == "prior" else ("training", "load")):
             page.show_view(view)
             page.read_facts()
-            assert _facts(page)[0] == TODAYS_SAID, (view, _facts(page))
+            assert _facts(page)[0] == UNLISTED_SAID, (view, _facts(page))
             assert not page.foot.main_button.isEnabled(), view
             assert page.foot.reason.text().startswith(
-                "Cannot start yet: this model is trained by today's design"), (view, page.foot.reason.text())
+                "Cannot start yet: this model is not listed"), (view, page.foot.reason.text())
             page.main_pressed()
             assert not controller().is_live() and stand_in.calls == [], view
         assert screen.session is session and session.inf_prior is None and session.posterior is None
@@ -2531,7 +2531,7 @@ def test_a_load_by_code_reads_first_and_asks_nothing(tmp_path, monkeypatch):
             return kept_get(held, kind, ref, *args, **kwargs)
 
         monkeypatch.setattr(ArtifactStore, "get", get)
-        blocks = ((other_model, "Error. This prior was made for the model Hopf."),
+        blocks = ((other_model, "Error. This prior was made for the model HOPF."),
                   (unreadable, f"Error. The prior cannot be read: StoreError: no complete prior artifact named or id'd "
                                f"'{unreadable}'"))
         for ref, said in blocks:
@@ -4661,14 +4661,13 @@ def _round_posterior(ident="20261113T160000"):
 
 
 def test_the_round_lists_the_observations_of_the_model_in_use_alone(tmp_path, monkeypatch):
-    """With Hopf's configuration in use beside the typed model's observations on sets of recordings none of them is
-    listed, an observation of another model being of no use to the round, and none is on offer; back to the typed
-    model's, they are listed again; with no configuration in use, every observation on sets of recordings is."""
-    from core import cli, registry
-    from core.config import bounds_folder, VALID_LABELS, VALID_MODELS
-    hopf = cli.make_sim_config("HOPF", VALID_LABELS[VALID_MODELS.index("HOPF")], registry.state_dep_drift("HOPF"),
-                               str(bounds_folder("hopf") / "cell.txt"))
+    """With another model's configuration in use (the typed model's under Hopf's name) beside the typed model's
+    observations on sets of recordings none of them is listed, an observation of another model being of no use to the
+    round, and none is on offer; back to the typed model's, they are listed again; with no configuration in use, every
+    observation on sets of recordings is."""
+    from dataclasses import replace
     with _sixth_step(tmp_path, monkeypatch) as (_window, screen, page, _run, made):
+        hopf = replace(screen.session.cfg, model="HOPF")
         def listed():
             combo = page.obs_picker.combo
             return {combo.itemData(at) for at in range(combo.count())} - {None}

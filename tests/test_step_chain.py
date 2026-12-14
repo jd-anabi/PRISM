@@ -487,9 +487,9 @@ _RULE_TABLE = {
         _EMPTY, {"pending": frozenset({"prior"})}, "prior",
         ("warn", "Attention", "Changed, not applied", "Changed, not applied", False, False),
         "Step 2, Prior. Attention: changed, not applied"),
-    "step 1, a built-in model": (
+    "step 1, a model PRISM once shipped": (
         _MODEL, {}, "model",
-        ("done", "Done", "Nadrowski", "Done: Nadrowski", True, True), "Step 1, Model and options. Done: Nadrowski"),
+        ("done", "Done", "NADROWSKI", "Done: NADROWSKI", True, True), "Step 1, Model and options. Done: NADROWSKI"),
     "step 1, a model of your own": (
         {"draft": SimpleNamespace(model="SHM")}, {}, "model",
         ("done", "Done", "SHM", "Done: SHM", True, True), "Step 1, Model and options. Done: SHM"),
@@ -769,18 +769,15 @@ def test_checks_is_in_hand_while_a_deciding_check_that_applies_is_open():
     assert chain.step_in_hand(blocked) == "prior", "a step that cannot start was taken for the step in hand"
 
 
-def test_the_built_in_models_are_written_as_the_window_names_them():
-    """The three built-in models by their names on screen, the typed three-dimensional model by its own, a model of
-    your own as it was stored, and the window's table of names holds exactly the engine's built-in models and the typed
-    model (its list gains your own once loaded)."""
-    from core import config, registry
-    assert chain.model_label("NADROWSKI") == "Nadrowski"
-    assert chain.model_label("HOPF") == "Hopf"
+def test_the_models_are_written_as_the_window_names_them():
+    """The typed three-dimensional model by its own words, and every other model as it was stored, the names of the
+    models PRISM once shipped among them: the window's table of names holds the typed model alone."""
+    assert chain.model_label("NADROWSKI") == "NADROWSKI"
+    assert chain.model_label("HOPF") == "HOPF"
     assert chain.model_label("BP") == "BP"
     assert chain.model_label("SHM") == "SHM"
     assert chain.model_label("HAIRBUNDLEGATINGSPRING3D") == "Hair bundle, gating spring, 3D (typed)"
-    assert sorted(chain._MODEL_NAMES) == sorted([*(m for m in config.VALID_MODELS if not registry.is_user_model(m)
-                                                  and m != "HAIRBUNDLEGATINGSPRING3D"), "HAIRBUNDLEGATINGSPRING3D"])
+    assert sorted(chain._MODEL_NAMES) == ["HAIRBUNDLEGATINGSPRING3D"]
     assert chain.model_label("") == chain.model_label(None) == chain.model_label(object()) == "unnamed"
 
 
@@ -1107,7 +1104,7 @@ def test_a_live_run_and_an_unseen_end_come_before_continue_with_these():
     (dict(experiment=""), "the model Hair bundle, gating spring, 3D (typed)"),
     (dict(model="SHM"), "the model SHM, the experiment development"),
     (dict(model="NADROWSKI", experiment="largest", bounds="cell.txt"),
-     "the model Nadrowski, the experiment largest, the bounds file cell.txt"),
+     "the model NADROWSKI, the experiment largest, the bounds file cell.txt"),
     (dict(bounds="sub\\master_tier1.txt"),
      "the model Hair bundle, gating spring, 3D (typed), the experiment development, the bounds file "
      "sub/master_tier1.txt"),
@@ -1231,7 +1228,7 @@ def test_every_step_opens_on_any_session_and_no_press_on_it_starts_a_run(store, 
     from core.gui.run.controller import RunController
     from core.gui.session import SbiSession
     from tests._fixtures import (_master_cfg, _posterior_artifact, _prior_artifact, all_asked, answer_chooser,
-                                 build_window, forget_asked, install_config, qt_app, todays_draft)
+                                 build_window, forget_asked, install_config, qt_app, unlisted_draft)
     qt_app()
     started, raised = [], []
     # the controller's own start, which every page reaches whether or not its class goes through its base class's dispatch
@@ -1242,7 +1239,7 @@ def test_every_step_opens_on_any_session_and_no_press_on_it_starts_a_run(store, 
     window = build_window()
     inference = window.part("inference")
     window.go_to("inference", "model")
-    draft = todays_draft()
+    draft = unlisted_draft()
     cfg = _master_cfg()
     cfg.clear_ground_truth()
     # a prior marked as this PRISM's (one without the mark is refused), and a posterior's record read back as the set

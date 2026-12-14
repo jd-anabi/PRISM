@@ -26,8 +26,7 @@ Each decision, with its reason.
 **The typed 3D model, `HAIRBUNDLEGATINGSPRING3D`.** It is the model the window trains on sets of
 recordings: a model of your own that runs at its entry points and holds an experiment in its
 folder of experiments
-([Supported models](window.md#supported-models)). The built-in models are trained by today's design,
-which PRISM no longer trains.
+([Supported models](window.md#supported-models)).
 
 **The tier-1 box, `master_tier1.txt`, from the typed model's own folder of bounds files.** The master
 box samples the gating-spring energy twice, and nothing holds the two samples to agree, so the bath

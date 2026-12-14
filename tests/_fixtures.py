@@ -284,8 +284,8 @@ def _gmm_in_box(lows, highs, mask, seed=0, weights=None):
 
 #: ``_prior_artifact``'s screen when none is named: the mark the stage that builds such a prior writes.
 _AS_BUILT = object()
-#: The built-in models, whose priors today's prior stage screens: the configuration's list of models holds them first,
-#: and every model of one's own registered after them, so the list as it stands is not the built-ins alone.
+#: The models an earlier PRISM shipped, whose priors the design before sets of recordings screened: a prior made for
+#: one of them carries no mark of the kernel's screen.
 _BUILT_IN_MODELS = ("BP", "NADROWSKI", "HOPF")
 
 
@@ -294,8 +294,8 @@ def _prior_artifact(store, cfg, *, name="p", lows=None, highs=None, keys=None, m
     """A prior artifact with a real 2-component GMM payload, laid out exactly as build_prior writes it.
 
     ``screen`` is the mark its body's ``stability`` holds (None for none): by default the one the stage that builds a
-    prior of its model writes, none for a built-in model, whose prior today's prior stage screens, and ``"kernel"`` for
-    a model of one's own, whose prior is screened on its own kernel (core/SBI/set_prior.py). A model of one's own's prior
+    prior of its model writes, none for a model an earlier PRISM shipped, whose prior the design before sets of
+    recordings screened, and ``"kernel"`` for a model of one's own, whose prior is screened on its own kernel (core/SBI/set_prior.py). A model of one's own's prior
     with ``screen=None`` is one an earlier PRISM made.
 
     ``mask`` records a DIFFERENT log-box mask in the manifest than the one the payload's box was
@@ -470,14 +470,15 @@ def install_sbitest():
 
 
 def inputs_of_your_own(monkeypatch, root) -> Path:
-    """The program's inputs copied into ``root``, a folder of the test's own, every model's folder whole, and the
-    configuration's two roots, the inputs' and the models', bound there with ``monkeypatch``: the window and the stages
+    """The program's inputs copied into ``root``, a folder of the test's own, every model's folder whole, Hopf's
+    beside them (``write_hopf_folder``), and the configuration's two roots, the inputs' and the models', bound there with ``monkeypatch``: the window and the stages
     list, read, record and name the copies as they would the real files, so that a test can remove a file, add one or
     give two models a file of one name with no real file changed. The folder of every model's copy, under ``root``."""
     import shutil
     from core import config
     models = Path(root) / config.MODELS_PATH.relative_to(config.RESOURCES_ROOT)
     shutil.copytree(config.MODELS_PATH, models)
+    write_hopf_folder(models)                    # the second model a window test lists, which PRISM no longer ships
     monkeypatch.setattr(config, "RESOURCES_ROOT", Path(root))
     monkeypatch.setattr(config, "MODELS_PATH", models)
     return models
@@ -1463,11 +1464,52 @@ def models_of_your_own():
         for name in set(registry.user_model_names()) - before:
             registry.unregister(name)
 
+# The inputs of the second model a window test lists, Hopf, as an earlier PRISM shipped them: its units file, its one
+# bounds file and its one cell file (``write_hopf_folder``).
+_HOPF_FILES = {
+    "units.txt": "# Units\nnm ms pN kHz\n",
+    "bounds/cell.txt": ("# Parameters\nmu in [-2, 2]\nbeta in [-3, 3]\nsigma_x in [1e-3, 1]\nsigma_y in [1e-3, 1]\n\n"
+                        "# Dimensional Parameters\nx_scale in (10, 100)\nt_scale in (1, 40)\n\n"
+                        "# Forcing Parameters\namp in (0, 500)\namp_y in (0, 500)\nfreq in (0.0011, 0.11)\n"
+                        "phase in (0, 6.283185307)\noffset in (-50, 50)\n"),
+    "cells/cell.txt": ("# Initial Conditions\nx_init = 0.1\ny_init = 0\n\n# Parameters\nmu = 1.5\nbeta = 0.5\n"
+                       "sigma_x = 0.005\nsigma_y = 0.005\n\n# Dimensional Parameters\nx_scale = 62.14\n"
+                       "t_scale = 3.73\n\n# Forcing Parameters\namp = 0\namp_y = 0\nfreq = 0\nphase = 0\n"
+                       "offset = 0\n"),
+}
+_HOPF_FOLDER: "list[Path]" = []
+
+
+def write_hopf_folder(models) -> Path:
+    """Hopf's folder written under ``models``, a folder of every model's of the test's own: its units file, its bounds
+    file and its cell file, as an earlier PRISM shipped them, and no model file. The folder."""
+    folder = Path(models) / "hopf"
+    for name, text in _HOPF_FILES.items():
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_text(text, encoding="utf-8")
+    return folder
+
+
+def hopf_folder() -> Path:
+    """Hopf's folder, for a test whose folder of every model's is the real one, which holds none: written once a process
+    under a temporary folder of its own (``write_hopf_folder``), removed as the process ends, and only read."""
+    if not _HOPF_FOLDER:
+        import atexit
+        import shutil
+        import tempfile
+        root = Path(tempfile.mkdtemp(prefix="prism-hopf-"))
+        atexit.register(shutil.rmtree, root, ignore_errors=True)
+        _HOPF_FOLDER.append(write_hopf_folder(root))
+    return _HOPF_FOLDER[0]
+
+
 def hopf_listed(monkeypatch, *more, units: bool = False) -> None:
     """Hopf listed on step 1 after the typed model, and ``more`` after it, as further models a training on sets of
     recordings trains, each reading the typed model's experiments: so that a test can choose another model on the form.
-    With ``units``, Hopf's units file is read as "ms nm", so that its units differ from the typed model's. Bound before
-    the window is built, on the list the window reads (``core.SBI.set_models.trainable_models``)."""
+    Hopf's inputs are read from its folder under the folder of every model's when there is one, as a test's own copy of
+    the inputs holds it (``inputs_of_your_own``), and from ``hopf_folder`` when there is none, PRISM shipping none. With
+    ``units``, Hopf's units file is read as "ms nm", so that its units differ from the typed model's. Bound before the
+    window is built, on the list the window reads (``core.SBI.set_models.trainable_models``)."""
     from core import config
     from core.Helpers import file_manager
     from core.SBI import set_models
@@ -1475,6 +1517,13 @@ def hopf_listed(monkeypatch, *more, units: bool = False) -> None:
     own = config.experiments_folder
     monkeypatch.setattr(config, "experiments_folder",
                         lambda model: own(TYPED_MODEL if str(model).upper() in ("HOPF", *more) else model))
+    its_own = config.model_folder
+
+    def folder_of(model):
+        folder = its_own(model)
+        return hopf_folder() if str(model).upper() == "HOPF" and not folder.is_dir() else folder
+
+    monkeypatch.setattr(config, "model_folder", folder_of)
     if units:
         kept = file_manager.parse_units_file
         monkeypatch.setattr(file_manager, "parse_units_file",
@@ -1488,10 +1537,10 @@ def sets_draft(model: str = TYPED_MODEL, experiment: str = USUAL_EXPERIMENT, **o
     return ConfigDraft(model=model, experiment=experiment, **over)
 
 
-def todays_draft(model: str = "NADROWSKI", **over):
-    """A draft of step 1 that trains for no experiment, as a test holds one to see what a step does with a model whose
-    configuration the steps read but whose training the window does not start: ``model``, no experiment, the model's
-    own units, unless ``over`` says otherwise (``units_override``)."""
+def unlisted_draft(model: str = "NADROWSKI", **over):
+    """A draft of step 1 of a model that is not among the models listed (one deleted since it was applied), as a test
+    holds one to see what a step does with it: ``model``, by default the name of a model PRISM once shipped, no
+    experiment, the model's own units, unless ``over`` says otherwise (``units_override``)."""
     from core.gui.session import ConfigDraft
     return ConfigDraft(model=model, experiment="", **over)
 

@@ -11,8 +11,8 @@ and compares the prior it was trained with to the prior in use, and loads it; a 
 first, "Cancel" preselected, and the consent holds for that load alone. Under the list, "Average saved trainings" offers
 the finished single trainings of the experiment step 1 holds, two to eight of which ticked are averaged into a posterior
 of their own. A record the view cannot read, a saved posterior's or a check's, is said in "Before you start" by its
-folder, and every record that can be read stays listed. A built-in model, which only a test's draft holds now, is of
-today's design, which PRISM no longer trains: the step says so, and trains and loads nothing for it.
+folder, and every record that can be read stays listed. A model step 1 holds that is not among the models listed
+(one deleted since it was applied): the step says so, and trains and loads nothing for it.
 
 The form holds what the averaged training reads, each as an argument of its call: the trainings averaged and the time
 for each, and, folded, the rows of a pass and of the validation, the most passes and the seed (blank: drawn and
@@ -334,7 +334,7 @@ class PosteriorPanel(StepPage):
 
     def _typed(self) -> bool:
         """Whether step 1 holds a typed model (``set_models.is_typed``), which a training on sets of recordings trains;
-        False for a built-in model, and with nothing held."""
+        False for a model the registry does not hold, and with nothing held."""
         from core.SBI import set_models
         return set_models.is_typed(getattr(self._draft(), "model", None))
 
@@ -343,10 +343,9 @@ class PosteriorPanel(StepPage):
         experiment = getattr(self._draft(), "experiment", "")
         return self._typed() and isinstance(experiment, str) and bool(experiment)
 
-    def _todays_model(self) -> str:
-        """The model step 1 holds, as a sentence names it, when it is a built-in model, of today's design, which PRISM
-        no longer trains, so that the step trains and loads nothing for it; "" for a typed model and with nothing
-        held."""
+    def _unlisted_model(self) -> str:
+        """The model step 1 holds, as a sentence names it, when it is not a typed model the registry holds, so that the
+        step trains and loads nothing for it; "" for a typed model and with nothing held."""
         draft = self._draft()
         return "" if draft is None or self._typed() else model_label(getattr(draft, "model", ""))
 
@@ -463,9 +462,9 @@ class PosteriorPanel(StepPage):
                                                                                   rows["wall_s"].value())
         field_facts = [Fact("err", line, SETTING_BLOCKS) for line, _said in found.values()]
         names = [fact for fact in (self._names.name_fact(), self._names.note_fact()) if fact]
-        todays = self._todays_model()
-        return set_training_facts(needs_prior=prior is None, todays=todays,
-                                  needs_experiment=not todays and not self._trains(),
+        unlisted = self._unlisted_model()
+        return set_training_facts(needs_prior=prior is None, unlisted=unlisted,
+                                  needs_experiment=not unlisted and not self._trains(),
                                   experiment_error=self._experiment_error, prior=prior_words,
                                   experiment=experiment_words, total=total,
                                   memory=limit_words(memory_limit_in_force()), uncommitted=self._uncommitted,
@@ -481,7 +480,7 @@ class PosteriorPanel(StepPage):
                 row.set_origin(KEPT if row.kept else "")
         prior = self._held()[1]
         record = self._record if self._record.get("key") == self.post_picker.key() else {}
-        facts = load_facts(todays=self._todays_model(), needs_prior=prior is None,
+        facts = load_facts(unlisted=self._unlisted_model(), needs_prior=prior is None,
                            chosen=bool(self.post_picker.key()),
                            saved=self.post_picker.has_entries(), error=record.get("error", ""),
                            record_model=record.get("model"), model=getattr(self._held()[0], "model", None),

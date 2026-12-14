@@ -33,7 +33,7 @@ from core.gui.widgets.labeled_inputs import COMMA_SENTENCE, FloatField, IntField
 from core.gui.widgets.message_row import MessageRow
 from tests._dialogs import all_asked, asked
 from tests._fixtures import (TWO_LINES, build_part, build_run_host, build_step_page, build_window, out_of_memory,
-                             qt_app, readings_of_a_run, the_most_rows_in_error, todays_draft)
+                             qt_app, readings_of_a_run, the_most_rows_in_error, unlisted_draft)
 from tests._look_helpers import _gone, _settle, _the_look, text_size
 from tests._runs import Clock, StandIn, a_worker_that_cannot_be_made, at, controller_on, start_run, turn_until
 from tests._window_helpers import in_front, shown_off_screen
@@ -3576,9 +3576,11 @@ def test_the_longest_file_name_fits_the_second_step_at_the_least_size(factor, tm
         design.set_room((3400, 1380))
         window.setMinimumSize(1, 1)
         inference = window.part("inference")
-        inference.new_draft(todays_draft())  # step 1 applied as a chain of today's design applies it
+        inference.new_draft(unlisted_draft())  # step 1 holding a model not listed
         page = inference.prior_panel
-        (tmp_path / name).write_text((Path(page.bounds_picker.base_path) / "master.txt").read_text(encoding="utf-8"),
+        from core import config
+        from tests._fixtures import TYPED_MODEL
+        (tmp_path / name).write_text((config.bounds_folder(TYPED_MODEL) / "master.txt").read_text(encoding="utf-8"),
                                      encoding="utf-8")
         page.bounds_picker.repoint(tmp_path, name)
         shown_off_screen(window, design.scaled(900), design.scaled(600))
@@ -4481,7 +4483,7 @@ def test_the_training_buttons_stand_inside_the_smallest_window_with_real_metrics
             window.show()
             window.go_to("inference", "model")
             screen = window.part("inference")
-            screen.new_draft(todays_draft())  # step 1 applied as a chain of today's design applies it
+            screen.new_draft(unlisted_draft())  # step 1 holding a model not listed
             screen.session = SbiSession(draft=screen.session.draft, cfg=_master_cfg(), inf_prior=prior_stub())
             screen.refresh_gates()
             window.go_to("inference", "training")

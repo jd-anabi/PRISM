@@ -8,8 +8,8 @@ and replaces the session with one that holds the new draft. Every row picks what
 differs from it reads "Changed, not applied" under its field, and in the rail.
 
 The models listed are those a training on sets of recordings trains (``set_models.trainable_models``), read when the
-page is built, at its readings and when a model of one's own is saved or deleted; the built-in models are trained by
-today's design, which PRISM no longer trains, and a line under the list says so. The experiment for training is one of
+page is built, at its readings and when a model of one's own is saved or deleted; a line under the list says when it
+holds one model alone. The experiment for training is one of
 the files at the top of the model's folder of experiments, read with the model and at the page's readings, opening on
 ``development`` when nothing is remembered; the family it draws from is said under it in one line. What each recording
 is read by, the statistic sets and the learned part, opens at the hybrid (the generic numbers whole and the learned
@@ -40,7 +40,6 @@ from PySide6.QtWidgets import (QCheckBox, QHBoxLayout, QLabel, QLineEdit, QPushB
 
 from core import cli, config, experiments, registry
 from core import plans as engine_plans
-from core.config import VALID_MODELS
 from core.Helpers import file_manager
 from core.refusals import Refusal
 from core.SBI import set_models, statistic_sets
@@ -51,8 +50,8 @@ from ...remembered import EXPERIMENT_KEY, LAST_USED_AT_KEY, LAST_USED_KEY, SETS_
 from ...reported import reported
 from ...run.controller import controller
 from ...session import HYBRID, ConfigDraft
-from ...step_facts import (NO_MODEL_BLOCKS, NOT_HELD, Fact, SelectionRow, family_words, held_value, model_facts,
-                           model_in_use, sets_words, units_words)
+from ...step_facts import (NO_MODEL_BLOCKS, NOT_HELD, UNLISTED_MODEL_BLOCKS, Fact, SelectionRow, family_words,
+                           held_value, model_facts, model_in_use, sets_words, units_words)
 from ...widgets import labeled_inputs
 from ...widgets.artifact_picker import LIST_MOST
 from ...widgets.ask import ask, ask_text
@@ -93,22 +92,17 @@ NO_UNITS_FILE = "This model has no units file: {}"
 #: Units held from a units file that gave no words, as a line under the row names them.
 THE_UNITS_FILE = "the model's units file"
 TYPED_HERE = "typed here"
-#: Under the list of models: the built-in models are trained by today's design, which the window no longer trains.
+#: Under the list of models, when it holds one alone.
 ONLY_MODEL_TEXT = "The only model listed."
-BUILT_IN_TEXT = ("The built-in models, Nadrowski, Hopf and BP, are trained by today's design, which PRISM no longer "
-                 "trains.")
 #: Said, and beside the main button (``NO_MODEL_BLOCKS``, which nothing on the page lifts), while the list holds no
 #: model.
 NO_MODEL_TEXT = ("No model can be trained here yet: a typed model of your own, with a parameter to infer, needs an "
                  "experiment file at the top of its folder of experiments.")
-#: Said, and beside the main button, while the model shown is none the new design trains.
-TODAYS_TEXT = ("{} is trained by today's design, which PRISM no longer trains: choose a model listed for the new "
-               "design.")
-TODAYS_BLOCKS = "this model is trained by today's design"
+#: Said, and beside the main button, while the model shown is not among the models listed.
+NOT_LISTED_TEXT = "{} is not among the models listed: choose one of them."
 #: Why the step cannot take a model a press names, which the form never shows: in words a sentence of the press
 #: carries, the model by its name.
 NOT_LISTED_WORDS = "the model {} is not among the models"
-TODAYS_WORDS = "the model {} is trained by today's design, which PRISM no longer trains"
 FORCING_WORDS = "the model {} has external forcing, so parameter inference cannot use it"
 NO_PARAMETERS_WORDS = "the model {} has no free parameters to infer, so parameter inference cannot use it"
 #: The experiment for training: its family under it, or why it cannot be used. The line says of no family that it
@@ -672,25 +666,23 @@ class ConfigPanel(StepPage):
 
     def _unusable(self, model) -> tuple:
         """Why the form cannot apply ``model``, and the words beside the main button, or two empty strings when it can:
-        no model listed, or a model of today's design."""
+        no model listed, or a model the list does not hold."""
         if not isinstance(model, str) or not model:
             return NO_MODEL_TEXT, NO_MODEL_BLOCKS
         if model not in self._trainable:
-            return TODAYS_TEXT.format(chain.model_label(model)), TODAYS_BLOCKS
+            return NOT_LISTED_TEXT.format(chain.model_label(model)), UNLISTED_MODEL_BLOCKS
         return "", ""
 
     def cannot_take(self, model) -> str:
         """Why ``apply_quietly`` would apply nothing for ``model`` before the model stands on the form, in words a
-        press's sentence carries: a model the new design does not train, a built-in model's by today's design; ""
-        else, where what the step reads says why itself."""
+        press's sentence carries: a model the new design does not train; "" else, where what the step reads says why
+        itself."""
         label = chain.model_label(model)
         if isinstance(model, str) and model in self._trainable:
             return ""
-        if isinstance(model, str) and model in VALID_MODELS and registry.is_user_model(model):
+        if isinstance(model, str) and registry.is_user_model(model):
             if registry.user_model_has_forcing(model) or not registry.is_sbi_user_model(model):
                 return (FORCING_WORDS if registry.user_model_has_forcing(model) else NO_PARAMETERS_WORDS).format(label)
-        elif isinstance(model, str) and model in VALID_MODELS:
-            return TODAYS_WORDS.format(label)
         return NOT_LISTED_WORDS.format(label)
 
     # ── the models ──
@@ -722,8 +714,8 @@ class ConfigPanel(StepPage):
             self._on_model_changed(combo.currentText())
 
     def _say_the_models(self) -> None:
-        """The line under the list of models: the built-in models are trained by today's design."""
-        self.models_line.set_text(f"{ONLY_MODEL_TEXT} {BUILT_IN_TEXT}" if len(self._trainable) == 1 else BUILT_IN_TEXT)
+        """The line under the list of models: that it is the only one, when the list holds one alone."""
+        self.models_line.set_text(ONLY_MODEL_TEXT if len(self._trainable) == 1 else "")
 
     # ── the experiments ──
     def _read_experiments(self, model) -> None:

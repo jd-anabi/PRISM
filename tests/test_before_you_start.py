@@ -81,46 +81,45 @@ SCREENED = ("info", "The prior is screened by the model's own simulator, each pa
 
 def test_before_you_start_says_the_prior_is_screened_by_the_models_own_simulator():
     """For a typed model, whose prior is screened on its own simulation kernel, a build says so; so does a saved prior
-    made for the model itself, beside what its file says; one made for any other model, the built-in model
-    whose parameters it shares among them, blocks, saying which, and says nothing of the screen. A built-in model's
-    prior says nothing of it."""
+    made for the model itself, beside what its file says; one made for any other model, the model an earlier PRISM
+    shipped whose parameters it shares among them, blocks, saying which by its name, and says nothing of the screen. A
+    model not typed says nothing of it."""
     typed = dict(model="HAIRBUNDLEGATINGSPRING3D", own_screen=True)
     built = prior_facts(**BUILD, **typed)
     assert SCREENED in _said(built) and not any(fact.blocks for fact in built)
     own = prior_facts(**{**SAVED, **typed, "record_model": "HAIRBUNDLEGATINGSPRING3D"})
     assert _said(own) == [("fine", "Built on master_tier1.txt, the bounds file selected."), SCREENED]
     assert not any(fact.blocks for fact in own)
-    for other, words in (("NADROWSKI", "Nadrowski"), ("BP", "BP")):
+    for other in ("NADROWSKI", "BP"):
         said = _said(prior_facts(**{**SAVED, **typed, "record_model": other}))
-        assert said == [("err", f"This prior was made for the model {words}.")], said
+        assert said == [("err", f"This prior was made for the model {other}.")], said
     assert SCREENED not in _said(prior_facts(**BUILD, model="NADROWSKI"))
     assert SCREENED not in _said(prior_facts(**SAVED))
 
 
-#: What the Prior and Training steps say of a built-in model, beside a greyed button.
-TODAYS = ("lock", "Nadrowski is trained by today's design, which PRISM no longer trains: apply a model listed for the "
-                  "new design in step 1, Model and options.")
+#: What the Prior and Training steps say of a model step 1 holds that is not among the models listed, beside a greyed
+#: button.
+UNLISTED = ("lock", "NADROWSKI is not among the models listed: apply a model listed in step 1, Model and options.")
 
 
 @pytest.mark.parametrize("view", ["build", "saved"])
-def test_a_built_in_model_builds_and_loads_no_prior_and_trains_nothing(view):
-    """With a built-in model applied, of today's design, which PRISM no longer trains, the Prior step says so first in
-    either view and its button is greyed with the words of the model step; the Training step says the same, first,
-    before the prior it needs, in either view, and no other lock of its own: its load view speaks of no saved
+def test_a_model_not_listed_builds_and_loads_no_prior_and_trains_nothing(view):
+    """With a model applied that is not among the models listed, one deleted since it was applied, the Prior step says
+    so first in either view and its button is greyed with the words of the model step; the Training step says the same,
+    first, before the prior it needs, in either view, and no other lock of its own: its load view speaks of no saved
     posterior."""
-    facts = prior_facts(**(BUILD if view == "build" else SAVED), todays="Nadrowski")
-    assert _said(facts)[0] == TODAYS, _said(facts)
+    facts = prior_facts(**(BUILD if view == "build" else SAVED), unlisted="NADROWSKI")
+    assert _said(facts)[0] == UNLISTED, _said(facts)
     assert reason_beside(facts, live=False, nothing_to_apply=False).startswith(
-        "Cannot start yet: this model is trained by today's design"), reason_beside(facts, live=False,
-                                                                                     nothing_to_apply=False)
-    training = set_training_facts(todays="Nadrowski", needs_prior=True)
-    assert _said(training) == [TODAYS, ("lock", "Needs a prior: build or load one in step 2, Prior.")], _said(training)
+        "Cannot start yet: this model is not listed"), reason_beside(facts, live=False, nothing_to_apply=False)
+    training = set_training_facts(unlisted="NADROWSKI", needs_prior=True)
+    assert _said(training) == [UNLISTED, ("lock", "Needs a prior: build or load one in step 2, Prior.")], _said(training)
     from core.gui.step_facts import load_facts
-    loads = load_facts(todays="Nadrowski", needs_prior=True, chosen=False, saved=False, error="unread",
+    loads = load_facts(unlisted="NADROWSKI", needs_prior=True, chosen=False, saved=False, error="unread",
                        record_model="HOPF", model="NADROWSKI", trained_with="p1", in_use="p2")
     assert _said(loads) == _said(training), "the load view speaks of a saved posterior none is listed for"
-    assert TODAYS not in (_said(prior_facts(**BUILD)) + _said(set_training_facts(needs_prior=True))
-                          + _said(load_facts(needs_prior=True)))
+    assert UNLISTED not in (_said(prior_facts(**BUILD)) + _said(set_training_facts(needs_prior=True))
+                            + _said(load_facts(needs_prior=True)))
 
 
 # ── the build view ──
@@ -204,16 +203,17 @@ def test_a_bounds_file_of_a_draft_that_trains_for_an_experiment_says_nothing_of_
         "5 parameters: 2 of the model (k, lam) and 3 scales (x_scale, t_scale, T). It has a forcing section.")
 
 
-def test_a_bounds_file_with_no_scale_names_none():
-    """A bounds file with no section of scales, as each of Bp's, says its parameters are all the model's, and names no
+def test_a_bounds_file_with_no_scale_names_none(tmp_path):
+    """A bounds file with no section of scales, one written here, says its parameters are all the model's, and names no
     scale."""
-    from core.config import bounds_folder
     from core.Helpers import file_manager
-    params, scales, forcing, _ = file_manager.parse_bounds_file(str(bounds_folder("bp") / "cell_1.txt"))
-    assert (len(params), len(scales), len(forcing)) == (17, 0, 0)
+    box = tmp_path / "no_scales.txt"
+    box.write_text("# Parameters\ntau_hb in (0.1, 10)\ntau_m in (0.1, 10)\nC_min in (0, 1)\n", encoding="utf-8")
+    params, scales, forcing, _ = file_manager.parse_bounds_file(str(box))
+    assert (len(params), len(scales), len(forcing)) == (3, 0, 0)
     said = bounds_words(list(params), list(scales), bool(forcing), "spontaneous")
-    assert said == (f"17 parameters, all of the model ({', '.join(params)}). It has no forcing section. With the kind "
-                    "of observation applied in step 1, a posterior trained on it reads: a spontaneous recording only.")
+    assert said == ("3 parameters, all of the model (tau_hb, tau_m, C_min). It has no forcing section. With the kind of "
+                    "observation applied in step 1, a posterior trained on it reads: a spontaneous recording only.")
     assert bounds_words(["k"], ["x_scale"], False, "chi").startswith(
         "2 parameters: 1 of the model (k) and 1 scale (x_scale).")
 
@@ -225,7 +225,7 @@ def test_a_prior_is_said_by_what_it_was_built_on():
         "Built on limits typed by hand, 12 parameters. Saved as a record.")
     assert prior_in_use("", "master.txt", 3) == ("", "")
     assert saved_prior_words("1 Oct 2026, 22:29", "NADROWSKI", 13, "master_tier1.txt") == (
-        "Made 1 Oct 2026, 22:29, for Nadrowski: 13 parameters, built on master_tier1.txt.")
+        "Made 1 Oct 2026, 22:29, for NADROWSKI: 13 parameters, built on master_tier1.txt.")
 
 
 # ── the third step's load view ──
@@ -252,7 +252,7 @@ LOADED = dict(record_model="NADROWSKI", model="NADROWSKI", trained_with="p1", tr
      [("err", "No posterior is saved yet: start a training with 'Set up a training instead…'.")]),
     ({"error": "The posterior cannot be read: StoreError: gone."}, [("err", "The posterior cannot be read: StoreError: "
                                                                             "gone.")]),
-    ({"record_model": "HOPF"}, [("err", "This posterior was made for the model Hopf.")]),
+    ({"record_model": "HOPF"}, [("err", "This posterior was made for the model HOPF.")]),
     ({"others_pending": ["Step 2, Prior, has changes that are not applied. This run uses what is in use: "
                          "retrain_prior."]},
      [("fine", "Trained with retrain_prior, the prior in use."),
@@ -477,7 +477,7 @@ FINAL = ("this model cannot be used", "no model can be trained", "the bounds fil
 #: The blocks a person lifts on the page: a field, a choice (a model listed for the new design in place of one of
 #: today's design held), a name, a step applied, a record chosen or made, a prior or a posterior loaded (a posterior
 #: trained on sets of recordings in place of one of today's design, for the Checks step).
-YET = ("a setting cannot be used", "this model is trained by today's design", "the limits typed cannot be used", "the last start was refused", "needs a model",
+YET = ("a setting cannot be used", "this model is not listed", "the limits typed cannot be used", "the last start was refused", "needs a model",
        "no bounds file is chosen", "no saved prior is chosen", "no prior is saved yet", "needs a prior",
        "no saved posterior is chosen", "no posterior is saved yet",
        "the name cannot be used", "a name is needed", "the note cannot be used",

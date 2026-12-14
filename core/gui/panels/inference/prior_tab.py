@@ -24,8 +24,8 @@ name whatever the file's order: a build runs ``core.SBI.set_prior.build_set_prio
 and the prior it makes, like a saved one, comes into use read as the model's set training takes it
 (``set_records.load_training_prior``), which refuses a prior made by an earlier PRISM; a saved prior of the model that
 an earlier PRISM made is said to be one, and not loaded. The set path is imported only as such a build or load runs.
-A built-in model, which only a test's draft holds now, is of today's design, which PRISM no longer trains: the step
-says so, and builds and loads nothing for it. The bounds file and the prior that came into use are remembered.
+A model step 1 holds that is not among the models listed (one deleted since it was applied): the step says so, and
+builds and loads nothing for it. The bounds file and the prior that came into use are remembered.
 """
 import math
 import sys
@@ -356,13 +356,12 @@ class PriorPanel(StepPage):
 
     def _on_its_kernel(self) -> bool:
         """Whether the model applied is typed (``set_models.is_typed``): its prior screened on its own kernel and read
-        as its set training takes it. False for a built-in model, and with nothing applied."""
+        as its set training takes it. False for a model the registry does not hold, and with nothing applied."""
         return set_models.is_typed(getattr(self._draft(), "model", None))
 
-    def _todays_model(self) -> str:
-        """The model applied, as a sentence names it, when it is a built-in model, of today's design, which PRISM no
-        longer trains, so that the step builds and loads nothing for it; "" for a typed model and with nothing
-        applied."""
+    def _unlisted_model(self) -> str:
+        """The model applied, as a sentence names it, when it is not a typed model the registry holds, so that the step
+        builds and loads nothing for it; "" for a typed model and with nothing applied."""
         draft = self._draft()
         return "" if draft is None or self._on_its_kernel() else model_label(getattr(draft, "model", ""))
 
@@ -576,7 +575,8 @@ class PriorPanel(StepPage):
         return prior_facts(
             view=self.view, needs=self._draft() is None, bounds_error=bounds_error, bounds_blocks=bounds_blocks,
             prior_error=prior_error, prior_blocks=prior_blocks, record_model=read.get("record_model"),
-            model=getattr(self._draft(), "model", None), own_screen=self._on_its_kernel(), todays=self._todays_model(),
+            model=getattr(self._draft(), "model", None), own_screen=self._on_its_kernel(),
+            unlisted=self._unlisted_model(),
             built_on=read.get("built_on"),
             selected=_named(self.bounds_picker.key()),
             edited=read.get("edited", False),

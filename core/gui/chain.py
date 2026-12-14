@@ -25,10 +25,9 @@ _DOING = {"model": "Choose a model", "prior": "Choose a prior", "training": "Set
 # are counted and a deciding check that applies is still open
 _IN_HAND = ("model", "prior", "training", "checks", "infer")
 
-# the built-in models, as the window names them, the typed model of the hair bundle with its gating spring among them;
-# a model of your own keeps the name it was stored under
-_MODEL_NAMES = {"NADROWSKI": "Nadrowski", "HOPF": "Hopf", "BP": "BP",
-                "HAIRBUNDLEGATINGSPRING3D": "Hair bundle, gating spring, 3D (typed)"}
+# the typed model of the hair bundle with its gating spring, as the window names it; any other model of your own keeps
+# the name it was stored under
+_MODEL_NAMES = {"HAIRBUNDLEGATINGSPRING3D": "Hair bundle, gating spring, 3D (typed)"}
 
 # the experiment applied, as Home's sentence of what was in use last time says it, and its last words
 _EXPERIMENT = "the experiment {}"
@@ -56,7 +55,7 @@ class StepState:
     @property
     def spoken(self) -> str:
         """The step's whole state in one sentence, as its tool tip and its accessible name read it: "Step 5,
-        Inference. To come: needs a posterior", "Step 1, Model and options. Done: Nadrowski", "Step 6, Narrowing
+        Inference. To come: needs a posterior", "Step 1, Model and options. Done: MYMODEL", "Step 6, Narrowing
         round. To come"."""
         said = f"Step {self.number}, {keys.step(self.key).name}. {self.word}"
         if not self.detail:
@@ -66,8 +65,8 @@ class StepState:
 
 
 def model_label(name) -> str:
-    """A model as the window names it: "Nadrowski", "Hopf" and "BP" for the built-in models, a model of your own
-    as it was stored, and "unnamed" for anything that is not a name."""
+    """A model as the window names it: the typed hair-bundle model by its words, any other model of your own as it was
+    stored, and "unnamed" for anything that is not a name."""
     if isinstance(name, str) and name:
         return _MODEL_NAMES.get(name, name)
     return "unnamed"

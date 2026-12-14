@@ -983,7 +983,7 @@ def test_the_prior_picks_are_written_when_they_come_into_use(tmp_path, monkeypat
     from core.gui.remembered import SETS_BOUNDS_KEY, SETS_PRIOR_KEY
     from core.gui.run.controller import controller
     from core.SBI import set_prior, set_records
-    from tests._fixtures import TYPED_MODEL, install_draft, qt_app, sets_draft, todays_draft
+    from tests._fixtures import TYPED_MODEL, install_draft, qt_app, sets_draft, unlisted_draft
     from tests._runs import Clock, StandIn, at, controller_on, turn_until
     app = qt_app()
     controller_on(tmp_path, Clock(at(8, 12, 4)))
@@ -1026,13 +1026,13 @@ def test_the_prior_picks_are_written_when_they_come_into_use(tmp_path, monkeypat
     page.save_settings(out)
     out.sync()
     assert remembered() == ("master_tier1.txt", "20261008T130000")
-    install_draft(screen, todays_draft())
+    install_draft(screen, unlisted_draft())
     page.typed_tick.setChecked(False)
     page.bounds_picker.restore_key("master.txt")
     page.names.name.setText("retrain_prior_3")
     page.read_facts()
     page.main_pressed()
-    assert not controller().is_live() and len(stand_in.calls) == 2, "a draft of today's design built a prior"
+    assert not controller().is_live() and len(stand_in.calls) == 2, "a draft of a model not listed built a prior"
     assert remembered() == ("master_tier1.txt", "20261008T130000"), "a draft of today's design remembered its picks"
 
 

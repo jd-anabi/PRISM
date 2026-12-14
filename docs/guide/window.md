@@ -352,7 +352,7 @@ Not every part accepts every model.
 
 | part | built-in models | models of your own | on the command line |
 |---|---|---|---|
-| Parameter inference | none on step 1's list, which says "The built-in models, Nadrowski, Hopf and BP, are trained by today's design, which PRISM no longer trains" | only one a training on sets of recordings trains (`core.SBI.set_models.trainable_models`): one that runs at its entry points (today the typed 3D model) and has an experiment file at the top of its folder of experiments; a model no registry holds is refused. With none, step 1 says so | `prior` and the `sets` family take a model of your own whose drives enter at its entry points ([prior](command-line.md#prior), [sets](command-line.md#sets)); the commands of today's design, which took the built-in models, are gone ([Commands that are gone](command-line.md#commands-that-are-gone)) |
+| Parameter inference | none on step 1's list | only one a training on sets of recordings trains (`core.SBI.set_models.trainable_models`): one that runs at its entry points (today the typed 3D model) and has an experiment file at the top of its folder of experiments; a model no registry holds is refused. With none, step 1 says so | `prior` and the `sets` family take a model of your own whose drives enter at its entry points ([prior](command-line.md#prior), [sets](command-line.md#sets)); the commands of today's design, which took the built-in models, are gone ([Commands that are gone](command-line.md#commands-that-are-gone)) |
 | Records | all | all | `artifacts` |
 | Your own models | none | all, each with **Edit** and **Delete**; **Edit** opens a model that uses random starts, named intermediates, entry points or constants read-only | none |
 

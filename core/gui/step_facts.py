@@ -297,11 +297,10 @@ BUILD_WORDS = "Build a new prior"
 LOAD_WORDS = "Load this prior"
 NEEDS_A_MODEL = "Needs a model: apply one in step 1, Model and options."
 NEEDS_A_MODEL_BLOCKS = "needs a model"
-#: Said by the Prior and Training steps, and beside their main buttons, while step 1 holds a built-in model: of today's
-#: design, which PRISM no longer trains, so that neither step builds, trains or loads anything for it.
-TODAYS_MODEL_TEXT = ("{} is trained by today's design, which PRISM no longer trains: apply a model listed for the new "
-                     "design in step 1, Model and options.")
-TODAYS_MODEL_BLOCKS = "this model is trained by today's design"
+#: Said by the Prior and Training steps, and beside their main buttons, while step 1 holds a model that is not among
+#: the models listed (one deleted since it was applied), so that neither step builds, trains or loads anything for it.
+UNLISTED_MODEL_TEXT = "{} is not among the models listed: apply a model listed in step 1, Model and options."
+UNLISTED_MODEL_BLOCKS = "this model is not listed"
 NO_BOUNDS_TEXT = "Choose a bounds file."
 NO_BOUNDS_BLOCKS = "no bounds file is chosen"
 BOUNDS_BLOCKS = "the bounds file cannot be read"
@@ -430,31 +429,29 @@ def _length_fact(took) -> Fact:
 
 def prior_facts(*, view: str, needs: bool = False, bounds_error: str = "", bounds_blocks: str = BOUNDS_BLOCKS,
                 prior_error: str = "", prior_blocks: str = PRIOR_BLOCKS, record_model: "str | None" = None,
-                model: "str | None" = None, own_screen: bool = False, todays: str = "",
+                model: "str | None" = None, own_screen: bool = False, unlisted: str = "",
                 built_on: "str | None" = None, selected: str = "", edited: bool = False, same_box: bool = True,
                 rounds: "int | None" = None, batch: "int | None" = None, stable: "int | None" = None,
                 steps: "int | None" = None, took=None, attention: Sequence[str] = (),
                 others_pending: Sequence[str] = (), name_facts: Sequence[Fact] = (), field_facts: Sequence[Fact] = (),
                 plan_lines: Sequence[Fact] = ()) -> tuple[Fact, ...]:
-    """The facts of the second step, in the order of its table, those that block first. ``view`` is "saved" or
-    "build". ``needs``: no model is applied, so nothing can be made. ``todays``: the model applied, as a sentence names
-    it, when it is a built-in model, of today's design, which PRISM no longer trains, so that nothing is built or loaded
-    for it; "" for none. ``bounds_error`` and ``prior_error`` say why the
-    bounds file or the saved prior chosen cannot be used, each with the words beside the button. ``own_screen``: the
-    prior of ``model``, a typed model, is screened on its own simulation kernel, said in a build and of a saved prior
-    made for it. A saved prior:
-    ``record_model``, the model its record was made for, against ``model``, the one applied; ``built_on``, the bounds
-    file it was built on (None for limits typed by hand), against ``selected``, the file the list selects, "" for none,
-    with ``edited`` (the same file, edited since) and ``same_box`` (its parameters and their limits are the selected
-    file's); with no file selected the record is compared with none, and what it was built on is said only in "In use"
-    and under the list of saved priors. A build: ``rounds``, ``batch`` and ``stable`` give what
-    it costs, ``steps`` the steps each candidate is integrated over when they are known, any of the three None leaves
-    the cost out; ``took``, the run history's last build, how long it takes. Then ``attention``, what the configuration
-    in use asks a person to know; ``others_pending``, the sentences of the steps before it whose changes are not
-    applied, which do not block; the name's and the fields' facts; and what the plan in use says."""
+    """The facts of the second step, in the order of its table, those that block first. ``view`` is "saved" or "build".
+    ``needs``: no model is applied, so nothing can be made. ``unlisted``: the model applied, as a sentence names it,
+    when it is not among the models listed, so that nothing is built or loaded for it; "" for none. ``bounds_error`` and
+    ``prior_error`` say why the bounds file or the saved prior chosen cannot be used, each with the words beside the
+    button. ``own_screen``: the prior of ``model``, a typed model, is screened on its own simulation kernel, said in a
+    build and of a saved prior made for it. A saved prior: ``record_model``, the model its record was made for, against
+    ``model``, the one applied; ``built_on``, the bounds file it was built on (None for limits typed by hand), against
+    ``selected``, the file the list selects, "" for none, with ``edited`` (the same file, edited since) and ``same_box``
+    (its parameters and their limits are the selected file's); with no file selected the record is compared with none,
+    and what it was built on is said only in "In use" and under the list of saved priors. A build: ``rounds``, ``batch``
+    and ``stable`` give what it costs, ``steps`` the steps each candidate is integrated over when they are known, any of
+    the three None leaves the cost out; ``took``, the run history's last build, how long it takes. Then ``attention``,
+    what the configuration in use asks a person to know; ``others_pending``, the sentences of the steps before it whose
+    changes are not applied, which do not block; the name's and the fields' facts; and what the plan in use says."""
     facts = [Fact("lock", NEEDS_A_MODEL, NEEDS_A_MODEL_BLOCKS)] if needs else []
-    if todays:
-        facts.append(Fact("lock", TODAYS_MODEL_TEXT.format(todays), TODAYS_MODEL_BLOCKS))
+    if unlisted:
+        facts.append(Fact("lock", UNLISTED_MODEL_TEXT.format(unlisted), UNLISTED_MODEL_BLOCKS))
     if bounds_error:
         facts.append(Fact("err", bounds_error, bounds_blocks))
     screened = Fact("info", OWN_SCREEN_TEXT) if own_screen else None
@@ -630,21 +627,20 @@ def set_posterior_in_use(label: str, kind: str, experiment: str, prior: str) -> 
     return label, SET_IN_USE_BARE_TEXT.format(kind)
 
 
-def set_training_facts(*, todays: str = "", needs_prior: bool = False, needs_experiment: bool = False,
+def set_training_facts(*, unlisted: str = "", needs_prior: bool = False, needs_experiment: bool = False,
                        experiment_error: str = "", prior: str = "", experiment: str = "", total: str = "",
                        memory: str = "", uncommitted: Sequence[str] = (), others_pending: Sequence[str] = (),
                        name_facts: Sequence[Fact] = (), field_facts: Sequence[Fact] = (),
                        plan_lines: Sequence[Fact] = ()) -> tuple[Fact, ...]:
-    """The facts of the third step's averaged training, those that block first. ``todays``: the model step 1 holds, as
-    a sentence names it, when it is a built-in model, of today's design, which PRISM no longer trains, so that nothing
-    is trained for it; "" for none. ``needs_prior``: no prior is in use;
-    ``needs_experiment``: step 1 holds no experiment to train for, or ``experiment_error`` says why it cannot be read.
-    Then the prior in use and the experiment with its family, each one sentence; how long the trainings may take,
-    ``total``; the memory limit; each file under the model's folder git does not hold as committed (``uncommitted``), a
-    warning that never blocks; the other steps' changes not applied; the name's and the fields' facts; and what the plan
-    in use says. The two checks made before today's training, which need the frequency response, are not said: no
-    training on sets of recordings reads it. Reads nothing."""
-    facts = [Fact("lock", TODAYS_MODEL_TEXT.format(todays), TODAYS_MODEL_BLOCKS)] if todays else []
+    """The facts of the third step's averaged training, those that block first. ``unlisted``: the model step 1 holds, as
+    a sentence names it, when it is not among the models listed, so that nothing is trained for it; "" for none.
+    ``needs_prior``: no prior is in use; ``needs_experiment``: step 1 holds no experiment to train for, or
+    ``experiment_error`` says why it cannot be read. Then the prior in use and the experiment with its family, each one
+    sentence; how long the trainings may take, ``total``; the memory limit; each file under the model's folder git does
+    not hold as committed (``uncommitted``), a warning that never blocks; the other steps' changes not applied; the
+    name's and the fields' facts; and what the plan in use says. The two checks made before today's training, which need
+    the frequency response, are not said: no training on sets of recordings reads it. Reads nothing."""
+    facts = [Fact("lock", UNLISTED_MODEL_TEXT.format(unlisted), UNLISTED_MODEL_BLOCKS)] if unlisted else []
     if needs_prior:
         facts.append(Fact("lock", NEEDS_A_PRIOR, NEEDS_A_PRIOR_BLOCKS))
     if needs_experiment:
@@ -676,23 +672,23 @@ OBSERVATION_WORDS = "the observation {}"
 NO_OBSERVATION_WORDS = "an observation no longer in Records"
 
 
-def load_facts(*, todays: str = "", needs_prior: bool = False, chosen: bool = True, saved: bool = True,
+def load_facts(*, unlisted: str = "", needs_prior: bool = False, chosen: bool = True, saved: bool = True,
                error: str = "", record_model=None, model=None, trained_with=None, trained_with_label: str = "",
                in_use=None, in_use_label: str = "", others_pending: Sequence[str] = (),
                plan_lines: Sequence[Fact] = ()) -> tuple[Fact, ...]:
-    """The facts of the third step's load view, those that block first. ``todays``: the model step 1 holds, as a
-    sentence names it, when it is a built-in model, of today's design, which PRISM no longer trains, nor loads a
-    posterior of: said first, and then no saved posterior is spoken of. ``needs_prior``: no prior is in use, and a
+    """The facts of the third step's load view, those that block first. ``unlisted``: the model step 1 holds, as a
+    sentence names it, when it is not among the models listed, so that no posterior of it is loaded: said first, and
+    then no saved posterior is spoken of. ``needs_prior``: no prior is in use, and a
     load reads the prior first. ``chosen``: a saved posterior is selected, and ``saved``: one is saved at all.
     ``error``: why the record selected cannot be read. ``record_model``, the model its record was made for, against
     ``model``, the one in use. Then the prior it was trained with, ``trained_with`` by its id and its label (empty when
     it is no longer in Records), against the prior in use, ``in_use`` by its id and its label: never blocking, for the
     load goes through and what refuses the pair is a later step. Then the other steps' changes not applied, and what
     the plan in use says. Reads nothing, and raises on nothing a record holds."""
-    facts = [Fact("lock", TODAYS_MODEL_TEXT.format(todays), TODAYS_MODEL_BLOCKS)] if todays else []
+    facts = [Fact("lock", UNLISTED_MODEL_TEXT.format(unlisted), UNLISTED_MODEL_BLOCKS)] if unlisted else []
     if needs_prior:
         facts.append(Fact("lock", NEEDS_A_PRIOR, NEEDS_A_PRIOR_BLOCKS))
-    if todays:                       # nothing is listed for a built-in model: no record is spoken of
+    if unlisted:                     # nothing is listed for a model not listed: no record is spoken of
         chosen, error, record_model, trained_with = True, "", None, None
     if not chosen:
         facts.append(Fact("err", NO_POSTERIOR_CHOSEN_TEXT, NO_POSTERIOR_CHOSEN_BLOCKS) if saved

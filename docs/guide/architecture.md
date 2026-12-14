@@ -473,15 +473,15 @@ when it holds nothing but a docstring.
   the configuration as it reads; for a typed model it lists the model's own bounds files, builds its
   prior on its own kernel (`set_prior.build_set_prior`) and reads the prior in use, built or saved, by
   `set_records.load_training_prior`, a saved one an earlier PRISM made said so and not loaded
-  (`core.artifacts.earlier`), importing the set path only as such a build or load runs. For a built-in
-  model, of today's design, it says so and builds and loads nothing.
+  (`core.artifacts.earlier`), importing the set path only as such a build or load runs. For a model
+  step 1 holds that is not among the models listed, it says so and builds and loads nothing.
 - `panels/inference/posterior_tab.py`: step 3, Training, in two views (a training; a saved
   posterior): the form of an averaged training on sets of recordings, which dispatches
   `set_average.train_averaged_sets`, the list of kept trainings and of averages to continue, the
   table of the model's set posteriors with what the pass rule said of each, the load of one by
   `set_records.load_set_posterior`, and the average of saved trainings (`set_average.average_sets`),
-  importing the set path only as such a run starts. For a built-in model, of today's design, it says
-  so and trains and loads nothing.
+  importing the set path only as such a run starts. For a model step 1 holds that is not among the
+  models listed, it says so and trains and loads nothing.
 - `panels/inference/validate_tab.py`: step 4, Checks (`ValidatePanel`), the checks of a posterior
   trained on sets of recordings: the pass rule's headline over a block for each of its three designs
   (side by side while the width holds them, one above another when it does not; a narrowed
