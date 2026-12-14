@@ -302,11 +302,15 @@ class RegionRefusal(Refusal):
     """A refusal of a narrowing round's region, under ``field`` (the level unless said): its ``reason``, why the
     region's rows cannot be drawn, kept apart from its ``advice`` to the round, so that a check of a narrowed posterior,
     which draws no region and takes no advice to draw another, re-files the reason alone; its message is the reason
-    and then the advice."""
+    and then the advice. A copy of it, or one unpickled, is built again from its reason and its advice, the rest of
+    what it holds put back after."""
 
     def __init__(self, reason: str, advice: str, *, field: str = "hpd_level"):
         super().__init__(f"{reason} {advice}", field=field)
         self.reason, self.advice = reason, advice
+
+    def __reduce__(self):
+        return type(self), (self.reason, self.advice), self.__dict__
 
 
 class RegionPrior:

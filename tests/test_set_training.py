@@ -65,6 +65,8 @@ On the processor:
     * the parameters are z-scored by the mean and spread of 65,536 seeded draws;
     * rows drawn at designs given, one repeated or one a row, take them and draw none, their parameters a chunk's at
       the same seed; with none given a chunk draws its designs as it always did;
+    * a refusal of a narrowing round's region is copied and unpickled whole: its message, its reason apart from its
+      advice, and its field;
     * the code a kept set training is held to names every function and class of the trainer, and the code its draws,
       its simulation call, its encoder and its networks run: a module whose own helpers decide a bit named whole, none
       of its members besides, and every name read;
@@ -77,6 +79,7 @@ Everything is written to the suites' temp store; the models are registered from 
 """
 import ast
 import contextlib
+import copy
 import hashlib
 import importlib
 import inspect
@@ -84,6 +87,7 @@ import json
 import logging
 import math
 import os
+import pickle
 import subprocess
 import sys
 import time
@@ -1810,6 +1814,20 @@ def test_every_row_lies_inside_the_region_redrawn_rows_included(cfg, store, monk
     assert not torch.equal(rows.theta, ((first.double() - draws.theta_mean) / draws.theta_std).float())
     # the z-scoring is the restricted prior's draws'
     assert torch.equal(draws.theta_mean, sampled[0].double().mean(dim=0))
+
+
+def test_a_region_refusal_survives_copy_and_pickle():
+    """A refusal of a round's region is copied, deep-copied and unpickled whole, as a refusal handed between threads or
+    processes is: its class, its message, its reason kept apart from its advice, and its field, the level's when none is
+    given and the one given otherwise."""
+    for refusal in (set_training.RegionRefusal("The region keeps none of the prior.", "Raise the level."),
+                    set_training.RegionRefusal("Too few rows lie inside the region.", "Narrow fewer directions.",
+                                               field="n_directions")):
+        for again in (copy.copy(refusal), copy.deepcopy(refusal), pickle.loads(pickle.dumps(refusal))):
+            assert type(again) is set_training.RegionRefusal
+            assert (str(again), again.message, again.reason, again.advice, again.field) == (
+                str(refusal), refusal.message, refusal.reason, refusal.advice, refusal.field)
+            assert again.args == refusal.args
 
 
 # The code a kept set training is held to beside the trainer's own: the set path's own modules and the simulator the set
