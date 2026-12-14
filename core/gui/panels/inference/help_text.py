@@ -65,17 +65,6 @@ HELP = {
                        "set only the GMM's component count: the GMM is then fitted to EVERY "
                        "accepted point, noise included, so this changes how many modes the prior "
                        "has, never which points it is fitted to.",
-    "chi_f0": "Non-dimensional drive amplitude for every χ probe, FIXED BY MEASUREMENT (config.CHI_F0: "
-              "the largest amplitude that is still reproducible everywhere in the band while the "
-              "bundle runs free -- the measurement record is the comment beside it in config.py). "
-              "It is baked into every trained posterior's encoder, so a different value means "
-              "editing config.py deliberately, for every future run, and retraining.",
-    "chi_range": "The K probe frequencies are placed log-spaced across this band, as MULTIPLES of each "
-                 "observation's own measured spontaneous peak Ω₀ — so the probes track the resonance "
-                 "wherever t_scale puts it, instead of sitting at fixed absolute frequencies. The band "
-                 "is FIXED BY MEASUREMENT (config.CHI_FREQ_BOUNDS): it fixes the encoder's frequency "
-                 "normalisation, so a different band means editing config.py deliberately, for every "
-                 "future run, and retraining.",
     "bounds_source": "Pick a bounds file, or edit the numbers directly. Direct entry starts FROM the "
                      "selected file, because the parameter names and their order are fixed by the model "
                      "(simulators bind parameter columns by position) — only the numbers are yours to "

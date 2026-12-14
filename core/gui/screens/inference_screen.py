@@ -384,15 +384,14 @@ class InferenceScreen(QWidget):
 
     def take_observation(self, observation) -> None:
         """An observation has come back from an inference's run or a load: it comes into use, it is remembered as the
-        observation last in use, one of sets of recordings under the key of the new design and one of today's under
-        today's, and the gates and the states are worked out once. Called while the run is still live, so it writes the
+        observation last in use when it is one of sets of recordings (one of today's design is remembered under no
+        key), and the gates and the states are worked out once. Called while the run is still live, so it writes the
         session and nothing else reads."""
         self.session.observation = observation
         ident = getattr(observation, "id", None)
         body = getattr(getattr(observation, "manifest", None), "body", None)
         sets = isinstance(body, dict) and body.get("mode") == "sets"
-        key = remembered.SETS_OBSERVATION_KEY if sets else remembered.OBSERVATION_KEY
-        picks = [(key, ident)] if isinstance(ident, str) and ident else []
+        picks = [(remembered.SETS_OBSERVATION_KEY, ident)] if sets and isinstance(ident, str) and ident else []
         remembered.put_many(picks + self.last_used(getattr(getattr(self.session, "draft", None), "model", None)))
         self.refresh_gates()
 

@@ -1111,7 +1111,7 @@ def test_the_chi_drive_and_band_stay_fixed_and_no_draft_carries_them():
     there is no chi override, so build_prior refuses any other value seconds after Apply. Step 1 shows neither, nor the
     kind of observation, for the design it trains reads no frequency response, and a chain of loads applies no model of
     today's design; no draft carries either, so make_sim_config takes config.py's values exactly as the command-line
-    tool does. The help and the config.py comment stop inviting the edit."""
+    tool does. The help names neither, and the config.py comment stops inviting the edit."""
     from pathlib import Path
     from core import config
     from core.config import bounds_folder
@@ -1137,9 +1137,8 @@ def test_the_chi_drive_and_band_stay_fixed_and_no_draft_carries_them():
         assert cfg.chi_f0 == config.CHI_F0 and tuple(cfg.chi_freq_bounds) == tuple(config.CHI_FREQ_BOUNDS)
         _assert_chi_config_is_deliberate(cfg)             # raises on any other band or amplitude
 
-    # The texts that used to invite the edit say the values are fixed by measurement.
-    for key in ("chi_f0", "chi_range"):
-        assert "config.py" in HELP[key] and "measurement" in HELP[key].lower(), (key, HELP[key])
+    # The help names neither: no form of the window shows them.
+    assert not {"chi_f0", "chi_range"} & set(HELP)
     src = Path(config.__file__).read_text(encoding="utf-8")
     assert "TUNABLE per config in the Config tab" not in src, "config.py's CHI_F0 comment is stale"
 
@@ -1778,7 +1777,7 @@ def test_every_help_entry_of_parameter_inference_stands_beside_a_control_or_is_k
     page of parameter inference, or is one of the few kept by name, whose words are still true, until each setting
     gains a help panel of its own."""
     from core.gui.panels.inference.help_text import HELP
-    kept = {"bounds", "chi_f0", "chi_range", "units_mode", "units_text"}
+    kept = {"bounds", "units_mode", "units_text"}
     read = set()
     for path in (Path(__file__).resolve().parents[1] / "core" / "gui" / "panels").rglob("*.py"):
         text = path.read_text(encoding="utf-8")
