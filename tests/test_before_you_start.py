@@ -4,9 +4,9 @@ import math
 
 import pytest
 
-from core.gui.step_facts import (LONGEST_BUILD_S, Fact, bounds_words, budget_words, build_length, build_words,
-                                 how_long_words, length_words, pending_words, prior_facts, prior_in_use,
-                                 reason_beside, saved_prior_words, set_training_facts, training_facts, uses_words)
+from core.gui.step_facts import (LONGEST_BUILD_S, Fact, bounds_words, build_length, build_words, length_words,
+                                 pending_words, prior_facts, prior_in_use, reason_beside, saved_prior_words,
+                                 set_training_facts)
 
 #: What every saved view's facts are read with but the row a test looks at: a saved prior of the model applied, built
 #: on the file selected as it is now.
@@ -228,149 +228,6 @@ def test_a_prior_is_said_by_what_it_was_built_on():
         "Made 1 Oct 2026, 22:29, for Nadrowski: 13 parameters, built on master_tier1.txt.")
 
 
-# ── the third step, Training ──
-def _reading(**changed):
-    """A training's reading of the saved simulation sets, as the engine hands one: no set, the cadence on."""
-    from core.orchestrator import TrainingReading
-    held = dict(checkpoint="new", batches_done=0, siblings="", sibling_diffs=(), cadence=50, checkpoint_error=None,
-                width=2048)
-    held.update(changed)
-    return TrainingReading(**held)
-
-
-def _set(batches, *fields, complete=True, name="eda5c2a1e468"):
-    """A saved simulation set beside the one a training would make, with what it differs in, as the engine says it:
-    each of ``fields`` a ``(field, mine, theirs)``."""
-    from core.SBI.training_checkpoint import SiblingDifference
-    return SiblingDifference(name, batches, complete,
-                             tuple({"field": key, "mine": mine, "theirs": theirs} for key, mine, theirs in fields))
-
-
-#: What every training's facts are read with but the row a test looks at.
-TRAINING = dict(reading=_reading(), batches=10000)
-#: The two facts every training whose simulations are kept says of its fit.
-FIT_KEPT = [("info", "The fit is saved after every epoch, so a stop or a failure keeps it."),
-            ("info", "A resume first reads the simulation set back, about four minutes at full size.")]
-
-
-def test_what_the_run_uses_is_named():
-    """The model by its name, the bounds file (or the limits typed by hand), the prior by its label, the kind of
-    observation with the frequency response's slots, and the rotation, each as the configuration in use holds it."""
-    assert uses_words(model="NADROWSKI", bounds="master_tier1.txt", prior="retrain_prior", kind="chi", slots=12,
-                      rotate=True) == ("Model Nadrowski; bounds file master_tier1.txt; prior retrain_prior; frequency "
-                                       "response with 12 slots; rotation on.")
-    assert uses_words(model="HOPF", bounds="", prior="Unnamed prior, 1 Oct 2026, 22:29", kind="forced", slots=12,
-                      rotate=False) == ("Model Hopf; bounds file limits typed by hand; prior Unnamed prior, 1 Oct 2026, "
-                                        "22:29; a spontaneous recording and one driven recording; rotation off.")
-    assert uses_words(model="NADROWSKI", bounds="sub/master.txt", prior="p", kind="spontaneous", slots=None,
-                      rotate=None).endswith("; a spontaneous recording only; rotation unknown.")
-    facts = training_facts(uses="Model Nadrowski; one more.", **TRAINING)
-    assert facts[0] == Fact("info", "Model Nadrowski; one more.")
-
-
-@pytest.mark.parametrize("kind, slots, each", [
-    ("chi", 12, "one spontaneous recording and 2 to 12 driven recordings"),
-    ("chi", 6, "one spontaneous recording and 2 to 6 driven recordings"),
-    ("forced", 12, "one spontaneous recording and one driven recording"),
-    ("spontaneous", 12, "one spontaneous recording"),
-], ids=["frequency response", "frequency response of six slots", "a driven recording", "spontaneous"])
-def test_the_simulations_are_counted_for_each_kind_of_observation(kind, slots, each):
-    """The batches typed times the simulations of each, which the reading's width gives, grouped by thousands; and what
-    each simulation simulates, by the kind of observation and, for the frequency response, its slots."""
-    assert budget_words(10000, 2048, kind, slots) == (
-        f"10,000 batches of 2,048 make 20,480,000 simulations. Each simulates {each}.")
-    assert budget_words(None, 2048, kind, slots) == "" and budget_words(10000, None, kind, slots) == ""
-    assert budget_words(0, 2048, kind, slots) == "" and budget_words(True, 2048, kind, slots) == ""
-
-
-@pytest.mark.parametrize("reading, differences, said", [
-    (_reading(checkpoint="resume_partial", batches_done=3989), None,
-     ("fine", "Continues the saved simulation set: 3,989 of 10,000 batches are done.")),
-    (_reading(checkpoint="resume_complete", batches_done=10000), None,
-     ("fine", "No simulations this time: the saved 20,480,000 are used.")),
-    (_reading(checkpoint="resume_complete", batches_done=10000, width=None), None,
-     ("fine", "No simulations this time: the saved 10,000 batches are used.")),
-    (_reading(), None, ("info", "Starts a new simulation set; none is saved for this model yet.")),
-    (_reading(checkpoint="new_with_siblings", sibling_diffs=(_set(4000, ("n_runs", 10000, 4000)),)),
-     {"eda5c2a1e468": ("Batches: 10,000 here, 4,000 in this set",)},
-     ("warn", "Starts a new simulation set. 1 saved set for this model does not match these settings: The set of 4,000 "
-              "batches (complete) differs in Batches: 10,000 here, 4,000 in this set.")),
-    (_reading(checkpoint="new_with_siblings", sibling_diffs=(
-        _set(4000, ("n_runs", 10000, 4000), ("reparam_rotate", True, False), ("nd_lows", [0.1], [0.2])),
-        _set(12, ("run_size", 2048, 1024), complete=False, name="b"))),
-     {"eda5c2a1e468": ("Batches: 10,000 here, 4,000 in this set", "Bounds file: lower limit of k: 0.1 here, 0.2 in "
-                       "this "
-                       "set", "Rotation: on here, off in this set")},
-     ("warn", "Starts a new simulation set. 2 saved sets for this model do not match these settings: The set of 4,000 "
-              "batches (complete) differs in Batches: 10,000 here, 4,000 in this set; Bounds file: lower limit of k: "
-              "0.1 "
-              "here, 0.2 in this set; Rotation: on here, off in this set. The set of 12 batches (partial) differs in "
-              "run_size: 2048 here, 1024 in this set.")),
-    (_reading(checkpoint="new_with_siblings", sibling_diffs=(_set(4000),)),
-     {"eda5c2a1e468": ("No setting differs: its folder was renamed by hand, so a training does not find it.",)},
-     ("warn", "Starts a new simulation set. 1 saved set for this model does not match these settings: The set of 4,000 "
-              "batches (complete): No setting differs: its folder was renamed by hand, so a training does not find "
-              "it.")),
-    (_reading(checkpoint="new_with_siblings", sibling_diffs=(_set(4000),)), None,
-     ("warn", "Starts a new simulation set. 1 saved set for this model does not match these settings: The set of 4,000 "
-              "batches (complete): No setting differs: its folder was renamed by hand, so a training does not find "
-              "it.")),
-    (_reading(checkpoint="new_with_siblings", sibling_diffs=(_set(4000, ("model", "NADROWSKI", "HOPF")),)), None,
-     ("info", "Starts a new simulation set; none is saved for this model yet.")),
-], ids=["continues a set", "a complete set", "a complete set of no known width", "none saved", "one set that differs",
-        "two sets, the second unnamed by the page", "a set that differs in nothing",
-        "a set that differs in nothing, no line named by the page", "a set of another model"])
-def test_continue_or_new_says_each_state(reading, differences, said):
-    """What the training does with the saved simulation sets, as the reading at this budget found them, word for word: it
-    continues the set of these settings, uses a complete one, or starts a new one beside none of this model, or beside
-    every set of this model that does not match, each with everything it differs in, as the page names it by the set's
-    name, and by the identity's own names for a set it named nothing of. A set that differs in nothing says what the
-    page says of it. A set of another model is not counted. None of these blocks."""
-    facts = training_facts(**{**TRAINING, "reading": reading, "differences": differences})
-    assert _said(facts) == [said, *FIT_KEPT]
-    assert not any(fact.blocks for fact in facts)
-
-
-@pytest.mark.parametrize("never, own, sets, text, items, other", [
-    (False, "", [("Simulation set for retrain_prior (2 Oct 2026, 09:10; 10,000 batches, complete)",
-                  ("Batches: 4,000 here, 10,000 in this set", "Rotation: on here, off in this set")),
-                 ("Simulation set for a prior that is no longer here (12 batches, partial)",
-                  ("Prior: retrain_prior here, a prior no longer in Records in this set",))],
-     "This training will simulate 4,000 batches from zero. Saved simulation sets for this model exist, and none "
-     "matches "
-     "these settings.",
-     ("Simulation set for retrain_prior (2 Oct 2026, 09:10; 10,000 batches, complete) differs in:",
-      "Batches: 4,000 here, 10,000 in this set", "Rotation: on here, off in this set",
-      "Simulation set for a prior that is no longer here (12 batches, partial) differs in:",
-      "Prior: retrain_prior here, a prior no longer in Records in this set"),
-     "Start training on a new simulation set"),
-    (True, "Simulation set for retrain_prior (4,000 batches, partial)",
-     [("Simulation set for retrain_prior (2 Oct 2026, 09:10; 10,000 batches, complete)",
-       ("Batches: 4,000 here, 10,000 in this set",))],
-     "This training will simulate 4,000 batches from zero. Saved simulation sets for this model exist, and none "
-     "will be "
-     "continued.",
-     ("Simulation set for retrain_prior (4,000 batches, partial):",
-      "No setting differs. It is not continued because the simulations of this training are not saved.",
-      "Simulation set for retrain_prior (2 Oct 2026, 09:10; 10,000 batches, complete) differs in:",
-      "Batches: 4,000 here, 10,000 in this set"),
-     "Start training without saving the simulations"),
-], ids=["the sets saved", "with Never, the set it will not continue first"])
-def test_the_question_before_simulating_from_zero_names_each_set_and_what_it_differs_in(never, own, sets, text, items,
-                                                                                         other):
-    """The question asked before a training simulates from zero while saved sets of its model exist, as values: its
-    title, the batches it will simulate, each set by its label with when it was made, its batches and whether it is
-    whole, then what it differs in line by line; with "Never" the set these very settings would continue heads the list,
-    the sentence says none will be continued and the answer says the simulations are not saved."""
-    from core.gui.step_facts import new_set_question, set_words
-    assert set_words("Simulation set for retrain_prior", "2 Oct 2026, 09:10", 10000, True) == (
-        "Simulation set for retrain_prior (2 Oct 2026, 09:10; 10,000 batches, complete)")
-    assert set_words("Simulation set for retrain_prior", "", 12, False) == (
-        "Simulation set for retrain_prior (12 batches, partial)")
-    assert new_set_question(batches=4000, never=never, own=own, sets=sets) == (
-        "Start a new simulation set?", text, items, "To continue one of them, cancel and set these back.", other)
-
-
 # ── the third step's load view ──
 #: What every load's facts are read with but the row a test looks at: a posterior of the model in use, selected, trained
 #: with the prior in use.
@@ -437,94 +294,7 @@ def test_the_narrowed_question_says_what_loading_it_means():
         "Unnamed posterior, 3 Oct 2026, 03:12 was narrowed around an observation no longer in Records. It is valid")
 
 
-@pytest.mark.parametrize("state, on_purpose, reason, how", [
-    ("kept when stopped", True, "cancelled", "kept when stopped"),
-    ("stopped unexpectedly", False, "RuntimeError: the card ran out of memory",
-     "stopped unexpectedly after the error 'RuntimeError: the card ran out of memory'"),
-    ("stopped unexpectedly", None, None, "stopped unexpectedly"),
-    ("stopped unexpectedly", False, "  ", "stopped unexpectedly"),
-    (None, None, None, "stopped unexpectedly"),
-], ids=["kept on purpose", "stopped by an error", "a stop never recorded", "an error with no words", "no state"])
-def test_a_kept_training_is_named_with_how_it_stopped_and_when(state, on_purpose, reason, how):
-    """A kept training as the choice before a new training names it: its label, how it stopped in the listing's words
-    and, when an error stopped it, the error as its record words it, never the record's raw word for a stop on purpose;
-    the epoch it was saved after, and when, in the window's words."""
-    from core.gui.step_facts import kept_words, new_training_question, stopped_words
-    assert stopped_words(state, on_purpose, reason) == how
-    assert kept_words("retrain_2", how, 41, "3 Oct 2026, 03:12") == f"retrain_2: {how}, after epoch 41, saved 3 Oct " \
-                                                                       f"2026, 03:12"
-    assert kept_words("retrain_2", how, None, "") == f"retrain_2: {how}"
-    one = new_training_question(["retrain_2: kept when stopped, after epoch 41, saved 3 Oct 2026, 03:12"])
-    assert one == ("Start a new training?", "1 kept training matches these settings and can be resumed:",
-                   ("retrain_2: kept when stopped, after epoch 41, saved 3 Oct 2026, 03:12",),
-                   "A new training leaves it as it is. To resume it, cancel and press Resume beside it on this page.",
-                   "Start a new training")
-    two = new_training_question(["a: kept when stopped", "b: stopped unexpectedly"])
-    assert two[1:4] == ("2 kept trainings match these settings and can be resumed:",
-                        ("a: kept when stopped", "b: stopped unexpectedly"),
-                        "A new training leaves them as they are. To resume one, cancel and press Resume beside it on "
-                        "this page.")
-
-
-def test_with_never_nothing_saved_is_continued_and_nothing_is_read():
-    """With "Never" the simulations are not saved, so no set is continued, whatever a reading says; the reading of the
-    built-in cadence is not this training's."""
-    for reading in (None, _reading(checkpoint="resume_partial", batches_done=3989)):
-        facts = training_facts(reading=reading, never=True, batches=10000)
-        assert _said(facts)[0] == (
-            "warn", "The simulations of this training are not saved, so no saved simulation set is continued.")
-
-
-def test_the_fit_is_said_to_be_saved_and_a_resume_to_read_back():
-    """While the simulation set is kept, the fit is said to be saved after every epoch, and a resume to read the set back
-    first; no fact says a fit cannot be resumed."""
-    facts = training_facts(**TRAINING)
-    assert _said(facts)[-2:] == FIT_KEPT
-    assert not any("cannot be resumed" in fact.sentence for fact in facts)
-
-
-def test_with_never_the_fit_is_said_to_be_lost():
-    """With "Never" no set is kept, so a stop or a failure during the fit loses it, said as an attention and blocking
-    nothing; nothing says the fit is saved."""
-    facts = training_facts(reading=_reading(checkpoint="off", cadence=0), never=True, batches=10000)
-    assert _said(facts) == [
-        ("warn", "The simulations of this training are not saved, so no saved simulation set is continued."),
-        ("warn", "A training whose simulation set is not kept cannot be resumed: a stop or a failure during the fit "
-                 "loses it.")]
-    assert not any(fact.blocks for fact in facts)
-
-
-#: How the run history says the pace of an epoch.
-EPOCH_PACE = (3780.0, "the last training of this size, retrain, took about 63 minutes per epoch")
-
-
-@pytest.mark.parametrize("per_batch, per_epoch, batches, epochs, said", [
-    ((9.7, "the last training of this size, retrain, took 9.7 s per batch"), EPOCH_PACE, 10000, 130,
-     "Simulation: about 27 hours: the last training of this size, retrain, took 9.7 s per batch. Fit: about 136 and a "
-     "half hours for 130 epochs: the last training of this size, retrain, took about 63 minutes per epoch."),
-    ((9.7, "the last training of this size took 9.7 s per batch"), EPOCH_PACE, 6011, None,
-     "Simulation: about 16 hours: the last training of this size took 9.7 s per batch. Fit: the last training of this "
-     "size, retrain, took about 63 minutes per epoch."),
-    (None, (60.0, "it took about a minute per epoch"), 10000, 131,
-     "Fit: about 2 hours for 131 epochs: it took about a minute per epoch."),
-    ((9.7, "words"), None, 0, 131, "No time estimate: no training of this size has run on this computer, and the "
-                                   "timing of a short fit has not been run."),
-    (None, None, 10000, 131, "No time estimate: no training of this size has run on this computer, and the timing of "
-                             "a short fit has not been run."),
-    ((float("nan"), "words"), (-1.0, "x"), 10000, 131, "No time estimate: no training of this size has run on this "
-                                                       "computer, and the timing of a short fit has not been run."),
-], ids=["both paces and the epochs", "the epochs unknown", "the fit alone", "nothing left to simulate",
-        "no pace", "paces that are no length"])
-def test_the_fits_length_has_three_sources_and_never_limits_it(per_batch, per_epoch, batches, epochs, said):
-    """How long the training takes, from the run history's paces of this size, each with the history's own words of
-    where it comes from: the batches still to simulate, and the epochs the fit is expected to run, typed, or the last
-    finished training's, or not known, when the pace of an epoch is said alone. A pace that is no length says nothing.
-    The fact never blocks."""
-    assert how_long_words(per_batch=per_batch, per_epoch=per_epoch, batches=batches, epochs=epochs) == said
-    facts = training_facts(how_long=said, **TRAINING)
-    assert ("info", said) in _said(facts) and not any(fact.blocks for fact in facts)
-
-
+# ── the third step's training ──
 def test_the_memory_lines_say_what_is_in_force_and_what_the_last_run_measured():
     """The memory limit as the run's line says it, where it was set, and the last run's sentence after it, led by
     "Information."; the build of a prior says no memory line."""
@@ -539,7 +309,7 @@ def test_the_memory_lines_say_what_is_in_force_and_what_the_last_run_measured():
     last = {"name": "retrain", "memory_limit": {"gib": 6.0, "source": "setting", "computer": "here"},
             "health": {"memory_peak": 5.4}}
     memory = f"{limit_words(InForce(6.0, 'setting', ''))} {ends.last_run_sentence(last)}"
-    facts = training_facts(memory=memory, **TRAINING)
+    facts = set_training_facts(memory=memory)
     assert ("info", memory) in _said(facts)
     assert memory.endswith("The last run on this computer (retrain) ran with a limit of 6 GiB. Its largest batch held "
                            "5.4 GiB.")
@@ -551,7 +321,7 @@ def test_a_choice_not_applied_elsewhere_is_said_and_does_not_block():
     run uses what is in use."""
     said = pending_words(2, "Prior", "retrain_prior")
     assert said == "Step 2, Prior, has changes that are not applied. This run uses what is in use: retrain_prior."
-    facts = training_facts(others_pending=[said, pending_words(1, "Model and options", "Nadrowski")], **TRAINING)
+    facts = set_training_facts(others_pending=[said, pending_words(1, "Model and options", "Nadrowski")])
     assert _said(facts)[-2:] == [
         ("warn", said),
         ("warn", "Step 1, Model and options, has changes that are not applied. This run uses what is in use: Nadrowski.")]
@@ -562,65 +332,12 @@ def test_a_choice_not_applied_elsewhere_is_said_and_does_not_block():
         assert _said(facts)[-1] == ("warn", model) and not any(fact.blocks for fact in facts), _said(facts)
 
 
-@pytest.mark.parametrize("state", ["new", "new_with_siblings"])
-def test_only_continue_with_nothing_to_continue_blocks_with_its_reason(state):
-    """"Only continue" with no set of these settings to continue blocks, with its words beside the button; with a set to
-    continue it blocks nothing."""
-    facts = training_facts(reading=_reading(checkpoint=state), resume="require", batches=10000)
-    assert facts[0] == Fact("err", "There is no saved simulation set to continue.", "there is nothing to continue")
-    assert reason_beside(facts, live=False, nothing_to_apply=False) == "Cannot start: there is nothing to continue."
-    for done in ("resume_partial", "resume_complete"):
-        assert not any(fact.blocks for fact in training_facts(reading=_reading(checkpoint=done, batches_done=4),
-                                                              resume="require", batches=10000))
-
-
-@pytest.mark.parametrize("state", ["resume_partial", "resume_complete"])
-def test_only_start_new_with_a_set_to_continue_blocks_with_its_reason(state):
-    """"Only start new" with a set of these settings that would be continued blocks, with its words; with none it blocks
-    nothing, and neither choice blocks while the simulations are not saved or the sets could not be read."""
-    facts = training_facts(reading=_reading(checkpoint=state, batches_done=4), resume="never", batches=10000)
-    assert facts[0] == Fact("err", "A saved simulation set would be continued.", "a saved simulation set would be "
-                                                                                 "continued")
-    assert not any(fact.blocks for fact in training_facts(reading=_reading(), resume="never", batches=10000))
-    for resume in ("require", "never"):
-        assert not any(fact.blocks for fact in training_facts(reading=_reading(checkpoint=state, batches_done=4),
-                                                              resume=resume, never=True, batches=10000))
-        assert not any(fact.blocks for fact in training_facts(
-            reading=_reading(checkpoint_error="OSError: the disk is gone"), resume=resume, batches=10000))
-
-
-def test_a_failed_reading_is_said_and_does_not_block():
-    """A reading that could not read the saved sets says so, with the error, as an attention; nothing else is said of the
-    sets, and the training is not blocked."""
-    facts = training_facts(reading=_reading(checkpoint_error="OSError: the disk is gone."), batches=10000)
-    assert _said(facts) == [("warn", "The saved simulation sets could not be read: OSError: the disk is gone."),
-                            *FIT_KEPT]
-
-
 def test_needs_a_prior_blocks_first():
     """With no prior in use nothing can be trained: blocked, first, with its words beside the button."""
-    facts = training_facts(needs_prior=True, name_facts=[Fact("err", "Type a name.", "a name is needed")])
+    facts = set_training_facts(needs_prior=True, name_facts=[Fact("err", "Type a name.", "a name is needed")])
     assert facts[0] == Fact("lock", "Needs a prior: build or load one in step 2, Prior.", "needs a prior")
     assert reason_beside(facts, live=False, nothing_to_apply=False) == (
         "Cannot start yet: needs a prior, and 1 more above.")
-
-
-def test_the_facts_function_never_raises_on_what_it_cannot_read():
-    """What a reading or a session holds may be anything: the facts are said of what can be read, and nothing raises."""
-    from types import SimpleNamespace
-    odd = (None, object(), SimpleNamespace(), SimpleNamespace(checkpoint="resume_partial", batches_done="many"),
-           SimpleNamespace(checkpoint="resume_partial", batches_done=236),
-           SimpleNamespace(checkpoint="resume_complete", batches_done=4, width="wide"),
-           SimpleNamespace(checkpoint="new_with_siblings", sibling_diffs=object()),
-           SimpleNamespace(checkpoint="new_with_siblings", sibling_diffs=(object(), SimpleNamespace(fields=(1, None)))),
-           SimpleNamespace(checkpoint="new", sibling_diffs=(SimpleNamespace(batches=True, fields=({"field": None},)),)))
-    for reading in odd:
-        for batches in (None, 10000, "ten", -3, float("nan")):
-            for resume in ("auto", "require", "never", None):
-                training_facts(reading=reading, batches=batches, resume=resume)
-    assert how_long_words(per_batch=("fast", "words"), per_epoch=object(), batches="all", epochs=object())
-    assert budget_words("many", object(), None, "twelve") == ""
-    assert uses_words(model=object(), bounds=None, prior="", kind=None, slots=object(), rotate="yes")
 
 
 # ── the plan in use ──
@@ -755,20 +472,16 @@ def test_plan_facts_read_the_form_of_their_own_step_and_what_the_others_hold():
 
 # ── the lead beside the button ──
 #: The blocks that neither waiting nor an edit on the page lifts: a model inference cannot take, no model to train, a
-#: file or a record that cannot be read, a record made for another model, nothing to continue, a posterior trained
-#: without what a check reads, and a model, a kind of observation or a bounds file a check does not apply to.
+#: file or a record that cannot be read, and a record made for another model.
 FINAL = ("this model cannot be used", "no model can be trained", "the bounds file cannot be read", "the prior cannot be read",
-         "this prior is for another model", "there is nothing to continue", "the posterior cannot be read",
-         "this posterior is for another model", "the posterior was trained without keeping its simulations",
-         "the posterior was trained without the rotation", "it applies only with the frequency response",
-         "it applies only to the Nadrowski model", "the bounds file has no forcing section",
-         "it does not apply with the frequency response", "the experiment cannot be read", "the design cannot be read")
+         "this prior is for another model", "the posterior cannot be read", "this posterior is for another model",
+         "the experiment cannot be read", "the design cannot be read")
 #: The blocks a person lifts on the page: a field, a choice (a model listed for the new design in place of one of
 #: today's design held), a name, a step applied, a record chosen or made, a prior or a posterior loaded (a posterior
 #: trained on sets of recordings in place of one of today's design, for the Checks step).
 YET = ("a setting cannot be used", "this model is trained by today's design", "the limits typed cannot be used", "the last start was refused", "needs a model",
        "no bounds file is chosen", "no saved prior is chosen", "no prior is saved yet", "needs a prior",
-       "a saved simulation set would be continued", "no saved posterior is chosen", "no posterior is saved yet",
+       "no saved posterior is chosen", "no posterior is saved yet",
        "the name cannot be used", "a name is needed", "the note cannot be used",
        "the units file chosen cannot be used", "needs a posterior",
        "the posterior in use is not one of sets of recordings", "the prior in use is not the posterior's own",
@@ -802,26 +515,6 @@ def test_the_lead_beside_the_button_says_whether_the_page_can_lift_the_block(wor
     two = (Fact("err", "A sentence.", words), Fact("lock", "Another.", other))
     assert reason_beside(two, live=False, nothing_to_apply=False) == f"{lead} {words}, and 1 more above."
     assert reason_beside(two, live=True, nothing_to_apply=False) == "A run is live. Only one runs at a time."
-
-
-def test_the_pre_run_checks_line_stands_after_the_memory_and_never_blocks():
-    """What the frequency band and the audit read for the prior in use stands after how long the run takes and the
-    memory limit, and before the other steps' changes, the name's and the fields' facts and the plan; whatever it says,
-    it blocks nothing, and the start stays ungreyed beside it."""
-    checks = (Fact("warn", "Frequency band: Failed, 3 Oct 2026, 14:02. Starting will ask first."),)
-    facts = training_facts(**TRAINING, how_long="Information comes here.", memory="The memory limit.", checks=checks,
-                           others_pending=("Step 2, Prior, has changes that are not applied.",),
-                           name_facts=(Fact("info", "The name."),), plan_lines=(Fact("info", "No plan."),))
-    said = _said(facts)
-    assert said[-6:] == [("info", "Information comes here."), ("info", "The memory limit."),
-                         ("warn", "Frequency band: Failed, 3 Oct 2026, 14:02. Starting will ask first."),
-                         ("warn", "Step 2, Prior, has changes that are not applied."), ("info", "The name."),
-                         ("info", "No plan.")], said
-    assert reason_beside(facts, live=False, nothing_to_apply=False) == ""
-    assert training_facts(**TRAINING) == training_facts(**TRAINING, checks=()), "no checks said something"
-    for kind in ("fine", "info", "warn"):
-        held = training_facts(**TRAINING, checks=(Fact(kind, "The two checks."),))
-        assert not any(fact.blocks for fact in held) and (kind, "The two checks.") in _said(held), kind
 
 
 # ── the fifth step, Inference ──

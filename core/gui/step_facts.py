@@ -484,175 +484,15 @@ def prior_facts(*, view: str, needs: bool = False, bounds_error: str = "", bound
 START_WORDS = "Start training"
 NEEDS_A_PRIOR = "Needs a prior: build or load one in step 2, Prior."
 NEEDS_A_PRIOR_BLOCKS = "needs a prior"
-USES_TEXT = "Model {}; bounds file {}; prior {}; {}; rotation {}."
-#: What a training's observation is, by the kind of observation of the configuration in use.
-USES_KIND = {"chi": "frequency response with {} slots", "forced": "a spontaneous recording and one driven recording",
-             "spontaneous": "a spontaneous recording only"}
-BUDGET_TEXT = "{:,} batches of {:,} make {:,} simulations. Each simulates {}."
-#: What each simulation of a training simulates, by the kind of observation; the frequency response's driven
-#: recordings run from the fewest an observation holds to its slots.
-EACH_SIMULATES = {"chi": "one spontaneous recording and {} to {} driven recordings",
-                  "forced": "one spontaneous recording and one driven recording",
-                  "spontaneous": "one spontaneous recording"}
-LEAST_DRIVEN = 2
-DRIVEN_EACH_TEXT = "one spontaneous recording and its driven recordings"
-CONTINUES_TEXT = "Continues the saved simulation set: {:,} of {:,} batches are done."
-NO_SIMULATIONS_TEXT = "No simulations this time: the saved {:,} are used."
-NO_SIMULATIONS_BATCHES_TEXT = "No simulations this time: the saved {:,} batches are used."
-NONE_SAVED_SET_TEXT = "Starts a new simulation set; none is saved for this model yet."
-ONE_NOT_MATCHING_TEXT = "Starts a new simulation set. 1 saved set for this model does not match these settings:"
-NOT_MATCHING_TEXT = "Starts a new simulation set. {} saved sets for this model do not match these settings:"
-SET_DIFFERS_TEXT = "the set of {:,} batches ({}) differs in {}"
-SET_SAID_TEXT = "the set of {:,} batches ({}): {}"
-#: A saved set that differs in nothing: only a folder renamed by hand can be one.
-NO_DIFFERENCE_TEXT = "No setting differs: its folder was renamed by hand, so a training does not find it."
-DIFFERENCE_TEXT = "{}: {} here, {} in this set"
-NOT_SAVED_TEXT = "The simulations of this training are not saved, so no saved simulation set is continued."
-SETS_UNREAD_TEXT = "The saved simulation sets could not be read: {}."
-NOTHING_TO_CONTINUE_TEXT = "There is no saved simulation set to continue."
-NOTHING_TO_CONTINUE_BLOCKS = "there is nothing to continue"
-WOULD_CONTINUE_TEXT = "A saved simulation set would be continued."
-WOULD_CONTINUE_BLOCKS = "a saved simulation set would be continued"
-FIT_SAVED_TEXT = "The fit is saved after every epoch, so a stop or a failure keeps it."
-READ_BACK_TEXT = "A resume first reads the simulation set back, about four minutes at full size."
-FIT_LOST_TEXT = ("A training whose simulation set is not kept cannot be resumed: a stop or a failure during the fit "
-                 "loses it.")
-SIMULATION_TAKES_TEXT = "Simulation: {}: {}."
-FIT_TAKES_TEXT = "Fit: {} for {:,} epochs: {}."
-EPOCH_TAKES_TEXT = "Fit: {}."
-NO_ESTIMATE_TEXT = ("No time estimate: no training of this size has run on this computer, and the timing of a short "
-                    "fit has not been run.")
 PENDING_TEXT = "Step {}, {}, has changes that are not applied. This run uses what is in use: {}."
 #: The same, for a step that holds nothing: there is nothing in use to name.
 PENDING_NOTHING_TEXT = "Step {}, {}, has changes that are not applied."
-#: The states of the saved simulation sets in which a training continues the set of its own settings.
-CONTINUING = ("resume_partial", "resume_complete")
-
-
 def _whole(value) -> "int | None":
     """``value`` as a whole number above nothing a sentence can count, or None: a truth value, a fraction, a number
     a float cannot hold, or anything else is none."""
     if isinstance(value, bool) or not isinstance(value, int) or value < 1:
         return None
     return value
-
-
-def uses_words(*, model, bounds, prior: str, kind, slots, rotate) -> str:
-    """What a training uses, in one sentence: the model by its name, the bounds file (``""`` for limits typed by hand),
-    the prior by its label, the kind of observation with its slots, and the rotation."""
-    if kind == "chi":
-        held = _whole(slots)
-        observed = USES_KIND["chi"].format(f"{held:,}") if held else "frequency response"
-    else:
-        observed = USES_KIND.get(kind, str(kind))
-    return USES_TEXT.format(model_label(model), bounds or TYPED_BY_HAND, prior, observed,
-                            "on" if rotate is True else "off" if rotate is False else "unknown")
-
-
-def budget_words(batches, width, kind, slots) -> str:
-    """How many simulations a training makes, from its ``batches`` and the simulations of each, ``width``, and what each
-    simulates by the kind of observation; "" while either count is not known."""
-    batches, width = _whole(batches), _whole(width)
-    if batches is None or width is None:
-        return ""
-    if kind == "chi":
-        held = _whole(slots)
-        each = EACH_SIMULATES["chi"].format(LEAST_DRIVEN, held) if held is not None else DRIVEN_EACH_TEXT
-    else:
-        each = EACH_SIMULATES.get(kind, "one observation")
-    return BUDGET_TEXT.format(batches, width, batches * width, each)
-
-
-def _raw_lines(fields) -> tuple:
-    """What a saved set differs in, by the names its identity gives the entries, for a set the page named no lines
-    of."""
-    return tuple(DIFFERENCE_TEXT.format(one.get("field"), one.get("mine"), one.get("theirs")) if isinstance(one, dict)
-                 else str(one) for one in (fields or ()))
-
-
-def of_this_model(diffs) -> list:
-    """The saved sets of ``diffs`` made for the model in use: a set whose model differs is another model's."""
-    try:
-        held = list(diffs or ())
-    except TypeError:
-        return []
-    return [one for one in held
-            if not any(isinstance(field, dict) and field.get("field") == "model"
-                       for field in getattr(one, "fields", ()) or ())]
-
-
-def _unmatched_fact(sets, differences) -> Fact:
-    """The saved sets of this model a new set is started beside, each with what it differs in: the lines the page
-    named for it in ``differences``, by the set's name, else its identity's own names."""
-    head = ONE_NOT_MATCHING_TEXT if len(sets) == 1 else NOT_MATCHING_TEXT.format(len(sets))
-    said = []
-    for one in sets:
-        batches = getattr(one, "batches", None)
-        count = batches if isinstance(batches, int) and not isinstance(batches, bool) else 0
-        state = "complete" if getattr(one, "complete", False) else "partial"
-        fields = getattr(one, "fields", ()) or ()
-        lines = differences.get(getattr(one, "name", None)) if isinstance(differences, dict) else None
-        lines = tuple(lines) if lines else _raw_lines(fields)
-        said.append(SET_DIFFERS_TEXT.format(count, state, "; ".join(lines)) if fields and lines
-                    else SET_SAID_TEXT.format(count, state, "; ".join(lines) or NO_DIFFERENCE_TEXT))
-    return Fact("warn", " ".join((head, *(f"{one[:1].upper()}{one[1:].rstrip('.')}." for one in said))))
-
-
-def continue_facts(reading, *, never: bool, resume: str, batches, differences=None) -> list:
-    """What a training does with the saved simulation sets, as the last reading found them, ``reading`` (a training's
-    reading of them, or None for none made); and what the choice "Continue or start new", ``resume``, stops. With
-    ``never`` the simulations are not saved, and nothing is read. ``differences``: what each set of this model that
-    does not match differs in, as the page names it, by the set's name."""
-    if never:
-        return [Fact("warn", NOT_SAVED_TEXT)]
-    if reading is None:
-        return []
-    error = getattr(reading, "checkpoint_error", None)
-    if error:
-        return [Fact("warn", SETS_UNREAD_TEXT.format(str(error).rstrip(".")))]
-    state, facts = getattr(reading, "checkpoint", None), []
-    done = _whole(getattr(reading, "batches_done", None))
-    if state == "resume_partial" and done is not None and _whole(batches) is not None:
-        facts.append(Fact("fine", CONTINUES_TEXT.format(done, batches)))
-    elif state == "resume_complete" and done is not None:
-        width = _whole(getattr(reading, "width", None))
-        facts.append(Fact("fine", NO_SIMULATIONS_TEXT.format(done * width) if width is not None
-                          else NO_SIMULATIONS_BATCHES_TEXT.format(done)))
-    elif state in ("new", "new_with_siblings"):
-        sets = of_this_model(getattr(reading, "sibling_diffs", ()))
-        facts.append(_unmatched_fact(sets, differences) if sets else Fact("info", NONE_SAVED_SET_TEXT))
-    if resume == "require" and state in ("new", "new_with_siblings"):
-        facts.append(Fact("err", NOTHING_TO_CONTINUE_TEXT, NOTHING_TO_CONTINUE_BLOCKS))
-    elif resume == "never" and state in CONTINUING:
-        facts.append(Fact("err", WOULD_CONTINUE_TEXT, WOULD_CONTINUE_BLOCKS))
-    return facts
-
-
-def _pace(estimate) -> "tuple[float, str] | None":
-    """A pace the run history gives, its seconds and its words, or None for one that says no length."""
-    try:
-        seconds, words = estimate
-        seconds = float(seconds)
-    except (TypeError, ValueError, OverflowError):
-        return None
-    return (seconds, str(words)) if math.isfinite(seconds) and seconds > 0 else None
-
-
-def how_long_words(*, per_batch=None, per_epoch=None, batches=0, epochs=None) -> str:
-    """How long a training should take: its ``batches`` still to simulate at the pace ``per_batch``, and its fit at the
-    pace ``per_epoch`` for ``epochs``, each pace as the run history says it, its seconds and its words; each half left
-    out when it is not known, and both together said to be unknown."""
-    said = []
-    pace, count = _pace(per_batch), _whole(batches)
-    if pace is not None and count is not None:
-        about = about_words(pace[0] * count)
-        if about:
-            said.append(SIMULATION_TAKES_TEXT.format(about, pace[1]))
-    pace, held = _pace(per_epoch), _whole(epochs)
-    if pace is not None:
-        about = about_words(pace[0] * held) if held is not None else ""
-        said.append(FIT_TAKES_TEXT.format(about, held, pace[1]) if about else EPOCH_TAKES_TEXT.format(pace[1]))
-    return " ".join(said) or NO_ESTIMATE_TEXT
 
 
 def pending_words(number: int, name: str, held: str) -> str:
@@ -1110,15 +950,7 @@ def recording_readings(readings, kinds) -> tuple[Fact, ...]:
     return tuple(facts)
 
 
-# ── the rules of a fit's settings, which a training and a narrowing round share ──
-#: The settings a training reads, in the order the stage checks them, each with its rule's floor: an int for
-#: require_at_least, None for require_positive. A narrowing round reads eight of them, under the same rules. ONE table,
-#: read by the line under each field as it is typed and at the press, so the two can never name different limits.
-FIT_RULES: dict = {"num_runs": 1, "run_size_cap": 0, "hidden_features": 1, "num_transforms": 1, "learning_rate": None,
-                   "stop_after_epochs": 1, "max_num_epochs": 1, "expected_epochs": 1, "checkpoint_every": 0,
-                   "fisher_m": 1, "fisher_dz": None, "fisher_points": 1}
-
-
+# ── what a press says of a setting ──
 def _shown_value(value) -> str:
     return f"{value:g}" if isinstance(value, float) else str(value)
 
@@ -1230,125 +1062,20 @@ def round_facts(*, needs: Sequence[str] = (), uses: str = "", prior_own=None, to
     return ordered((*facts, *name_facts, *field_facts, *plan_lines))
 
 
-# ── the choice of a kept training that matches ──
-NEW_TRAINING_TITLE = "Start a new training?"
-ONE_KEPT_TEXT = "1 kept training matches these settings and can be resumed:"
-KEPT_TEXT = "{} kept trainings match these settings and can be resumed:"
-LEAVES_IT_TEXT = "A new training leaves it as it is. To resume it, cancel and press Resume beside it on this page."
-LEAVES_THEM_TEXT = ("A new training leaves them as they are. To resume one, cancel and press Resume beside it on this "
-                    "page.")
-NEW_TRAINING_ANSWER = "Start a new training"
-AFTER_ERROR_TEXT = "{} after the error '{}'"
-
-
-def stopped_words(state, on_purpose, reason) -> str:
-    """How a kept training stopped, in words: the listing's own word for its state, and, for one an error stopped, the
-    error as its record words it."""
-    said = str(state or "stopped unexpectedly")
-    if on_purpose is False and isinstance(reason, str) and reason.strip():
-        return AFTER_ERROR_TEXT.format(said, reason.strip())
-    return said
-
-
-def kept_words(label: str, how: str, passes, saved: str) -> str:
-    """A kept training as the choice names it: its label, how it stopped, the epoch it was saved after and when, in the
-    window's words: "retrain_2: kept when stopped, after epoch 41, saved 3 Oct 2026, 03:12"."""
-    parts = [how]
-    if _whole(passes) is not None:
-        parts.append(f"after epoch {passes}")
-    if saved:
-        parts.append(f"saved {saved}")
-    return f"{label}: {', '.join(parts)}"
-
-
-def new_training_question(kept: Sequence[str]) -> tuple:
-    """The question asked before a training starts anew while kept trainings match its settings: its title, its
-    sentence, its items, ``kept`` as ``kept_words`` names each, the sentence beneath them and the answer that starts."""
-    one = len(kept) == 1
-    return (NEW_TRAINING_TITLE, ONE_KEPT_TEXT if one else KEPT_TEXT.format(len(kept)), tuple(kept),
-            LEAVES_IT_TEXT if one else LEAVES_THEM_TEXT, NEW_TRAINING_ANSWER)
-
-
-# ── the question before simulating from zero ──
-NEW_SET_TITLE = "Start a new simulation set?"
-NEW_SET_TEXT = ("This training will simulate {:,} batches from zero. Saved simulation sets for this model exist, and "
-                "none matches these settings.")
-NEW_SET_NEVER_TEXT = ("This training will simulate {:,} batches from zero. Saved simulation sets for this model exist, "
-                      "and none will be continued.")
-SET_BACK_TEXT = "To continue one of them, cancel and set these back."
-NEW_SET_ANSWER = "Start training on a new simulation set"
-NOT_SAVED_ANSWER = "Start training without saving the simulations"
+#: The answer of a page's question that starts nothing.
 CANCEL = "Cancel"
-OWN_SET_TEXT = "No setting differs. It is not continued because the simulations of this training are not saved."
-SET_IS_TEXT = "{:,} batches, {}"
-
-
-def set_words(label: str, made: str, batches, complete: bool) -> str:
-    """A saved simulation set as the question names it, by its label in Records, then in brackets when it was made,
-    when that is known, the batches it holds and whether it is whole: "Simulation set for retrain_prior (2 Oct 2026,
-    09:10; 10,000 batches, complete)"."""
-    count = _whole(batches) or 0
-    held = SET_IS_TEXT.format(count, "complete" if complete else "partial")
-    return f"{label} ({made}; {held})" if made else f"{label} ({held})"
-
-
-def new_set_question(*, batches, never: bool, own: str = "", sets=()) -> tuple:
-    """The question asked before a training simulates from zero while saved sets of its model exist: its title, its
-    sentence, its items, the sentence beneath them, and the answer that starts it. ``own``: with ``never``, the set
-    these very settings would continue, as ``set_words`` names it, which heads the list; ``sets``: each other set as
-    ``set_words`` names it with what it differs in, line by line. Values in, values out."""
-    items = []
-    if own:
-        items += [f"{own}:", OWN_SET_TEXT]
-    for named, lines in sets:
-        items += [f"{named} differs in:", *lines]
-    text = (NEW_SET_NEVER_TEXT if never else NEW_SET_TEXT).format(_whole(batches) or 0)
-    return NEW_SET_TITLE, text, tuple(items), SET_BACK_TEXT, NOT_SAVED_ANSWER if never else NEW_SET_ANSWER
-
-
-def training_facts(*, needs_prior: bool = False, uses: str = "", budget: str = "", reading=None, never: bool = False,
-                   resume: str = "auto", batches=None, differences=None, how_long: str = "", memory: str = "",
-                   checks: Sequence[Fact] = (), others_pending: Sequence[str] = (), name_facts: Sequence[Fact] = (),
-                   field_facts: Sequence[Fact] = (), plan_lines: Sequence[Fact] = ()) -> tuple[Fact, ...]:
-    """The facts of the third step, in the order of its table, those that block first. ``needs_prior``: no prior is in
-    use, so nothing can be trained. ``uses`` and ``budget``: what the run uses and how many simulations it makes, said
-    when known. ``reading``: the last reading of the saved simulation sets for this budget, or None; ``never``: the
-    simulations are not saved; ``resume``, the choice "Continue or start new", and ``batches``, the batches typed, for
-    what the sets say and what the choice stops; ``differences``, what each set that does not match differs in, by the
-    set's name, as the page names it. Then that the fit is saved and how a resume reads back, or that it cannot be
-    resumed; ``how_long`` and ``memory``, each one sentence or more; ``checks``, what the two checks made before a
-    training read for the prior in use, which never blocks; ``others_pending``, the sentences of the other steps that
-    hold changes not applied; the name's and the fields' facts; and what the plan in use says. Reads nothing, and
-    raises on nothing a reading or a session holds."""
-    facts = [Fact("lock", NEEDS_A_PRIOR, NEEDS_A_PRIOR_BLOCKS)] if needs_prior else []
-    facts += [Fact("info", said) for said in (uses, budget) if said]
-    facts += continue_facts(reading, never=never, resume=resume, batches=batches, differences=differences)
-    facts += [Fact("warn", FIT_LOST_TEXT)] if never else [Fact("info", FIT_SAVED_TEXT), Fact("info", READ_BACK_TEXT)]
-    facts += [Fact("info", said) for said in (how_long, memory) if said]
-    facts += list(checks)
-    facts += [Fact("warn", said) for said in others_pending if said]
-    return ordered((*facts, *name_facts, *field_facts, *plan_lines))
 
 
 #: The words beside a check's greyed button, by what greys it: the posterior it needs, a prior in use that is not the
-#: posterior's own, a posterior trained without what the check reads, a model, a kind of observation or a bounds file
-#: the check does not apply to.
+#: posterior's own.
 NEEDS_A_POSTERIOR_BLOCKS = "needs a posterior"
 OTHER_PRIOR_BLOCKS = "the prior in use is not the posterior's own"
-NO_SIMULATIONS_KEPT_BLOCKS = "the posterior was trained without keeping its simulations"
-NO_ROTATION_BLOCKS = "the posterior was trained without the rotation"
-FREQUENCY_ONLY_BLOCKS = "it applies only with the frequency response"
-NADROWSKI_ONLY_BLOCKS = "it applies only to the Nadrowski model"
-NO_FORCING_BLOCKS = "the bounds file has no forcing section"
-NOT_WITH_FREQUENCY_BLOCKS = "it does not apply with the frequency response"
 
 #: The blocks that neither waiting nor an edit on the page lifts, beside which the button reads "Cannot start:": a model
-#: parameter inference cannot take, a file or a record that cannot be read, a record made for another model, nothing
-#: to continue, a posterior trained without what a check reads, a model, a kind of observation or a bounds file a check
-#: does not apply to. Every other block is lifted on the page (a field, a
+#: parameter inference cannot take, a file or a record that cannot be read, a record made for another model. Every
+#: other block is lifted on the page (a field, a
 #: choice, a name, a step applied, a record chosen or made, a prior or a posterior loaded) and reads "Cannot start
 #: yet:".
-FINAL_BLOCKS = frozenset({UNUSABLE_BLOCKS, NO_MODEL_BLOCKS, BOUNDS_BLOCKS, PRIOR_BLOCKS, OTHER_MODEL_BLOCKS, NOTHING_TO_CONTINUE_BLOCKS,
-                          POSTERIOR_BLOCKS, OTHER_MODEL_POSTERIOR_BLOCKS, NO_SIMULATIONS_KEPT_BLOCKS,
-                          NO_ROTATION_BLOCKS, FREQUENCY_ONLY_BLOCKS, NADROWSKI_ONLY_BLOCKS, NO_FORCING_BLOCKS,
-                          NOT_WITH_FREQUENCY_BLOCKS, EXPERIMENT_UNREAD_BLOCKS, DESIGN_UNREAD_BLOCKS})
+FINAL_BLOCKS = frozenset({UNUSABLE_BLOCKS, NO_MODEL_BLOCKS, BOUNDS_BLOCKS, PRIOR_BLOCKS, OTHER_MODEL_BLOCKS,
+                          POSTERIOR_BLOCKS, OTHER_MODEL_POSTERIOR_BLOCKS, EXPERIMENT_UNREAD_BLOCKS,
+                          DESIGN_UNREAD_BLOCKS})
