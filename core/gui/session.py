@@ -59,9 +59,9 @@ class SbiSession:
     draft: Any = None               # ConfigDraft from step 1, Model and options (model + units + knobs)
     cfg: Any = None                 # SimConfig (built at the Prior stage, once bounds are chosen)
     inf_prior: Any = None           # artifacts.LoadedPrior -- .prior (ProductPrior), .force_prior, .id, .manifest
-    posterior: Any = None           # artifacts.LoadedPosterior -- .posterior (TransformedPosterior, carrying
-                                    # .T, .truncation, .x_obs_digest), .latent, .id, .manifest, .diagnostics
-    observation: Any = None         # artifacts.LoadedObservation -- the Inference step's last product; the
+    posterior: Any = None           # set_records.LoadedSetPosterior -- .encoder, .estimator, .experiment,
+                                    # .region (a narrowed one's), .members, .id, .manifest
+    observation: Any = None         # set_inference.LoadedSetObservation -- the Inference step's last product; the
                                     # Narrowing round's input
 
     def reset_downstream(self, from_stage: str) -> None:

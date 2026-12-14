@@ -4097,10 +4097,9 @@ def _fifth_step(tmp_path, monkeypatch, *, narrowed=False, posterior=True):
         if posterior:
             shape, region, parents = {}, None, {}
             if narrowed:
-                from core.SBI.truncate import TruncationRegion
+                from tests._fixtures import set_region_dict
                 parents = {"observation": _an_observation("cell_a")}
-                shape = {"amortized": False, "region": TruncationRegion([0, 1], [-1.0, -1.0], [1.0, 1.0], level=0.9,
-                                                                        n_latent=4, x_obs_digest="d" * 16)}
+                shape = {"amortized": False, "region": set_region_dict(level=0.9, digest="d" * 16)}
                 region = SimpleNamespace(observation_digest="d" * 16)
             ident = set_posterior_record(default_store(), cfg, prior=prior.id, name="retrain_posterior",
                                          experiment="development", parents=parents, **shape).id

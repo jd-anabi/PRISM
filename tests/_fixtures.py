@@ -377,25 +377,11 @@ def _todays_conditioning(mode: str) -> dict:
     return dict(TODAYS_CONDITIONING.get(mode, TODAYS_CONDITIONING["spontaneous"]))
 
 
-def _region_as_recorded(region):
-    """A narrowing round's region as a record holds it: a dict as it is, and the region class's own dict with its
-    tensors as float64 lists, as the last build of the design before sets of recordings wrote it."""
-    if region is None or isinstance(region, dict):
-        return region
-    held = dict(region.to_dict())
-    for key in ("lo", "hi", "V", "probe"):
-        value = held.get(key)
-        held[key] = None if value is None else torch.as_tensor(value).detach().cpu().to(torch.float64).tolist()
-    held["level"] = float(held["level"])
-    return held
-
-
 def _posterior_artifact(store, cfg, *, name="post", amortized=True, region=None, V=None, prior=None, over=None,
                         parents=None):
     """A posterior artifact of the design before sets of recordings, with a _FakeDP payload, laid out as its training
     wrote one, its conditioning the literal form of its kind of observation; ``parents`` adds to, or replaces, the
-    parents it names. ``region`` is a narrowing round's region, a dict as ``region_dict`` writes it or the region
-    class itself."""
+    parents it names. ``region`` is a narrowing round's region, a dict as ``region_dict`` writes it."""
     keys = list(cfg.params_dict) + list(cfg.rescale_params)
     with store.create("posterior", cfg, name=name) as w:
         dp = _FakeDP()
@@ -412,7 +398,7 @@ def _posterior_artifact(store, cfg, *, name="post", amortized=True, region=None,
                           "V": None if V is None else V.detach().to(torch.float64).tolist(),
                           "V_orientation": "columns",
                           "fisher_eigenvalues": None, "V_digest": mf.tensor_digest(V)},
-            "amortized": amortized, "truncation": _region_as_recorded(region),
+            "amortized": amortized, "truncation": region,
             "training": {}}
         for path, value in (over or {}).items():
             _set_path(w, path, value)

@@ -712,9 +712,9 @@ def test_box_roundtrip_never_yields_a_nonfinite_latent_target():
     [tiny, 1-eps], so even a theta sitting exactly on -- or outside -- a box bound inverts finitely.
     That is a property of TORCH, not of this repo, so it is pinned here: if a version bump or a
     transform-stack change removes it, this fires instead of a silently poisoned multi-hour run.
-    Covers the linear box, the log box, out-of-box values, and the rotated composition.
+    Covers the linear box, the log box and out-of-box values.
     """
-    from core.SBI.reparam import build_box_bijection, build_rotated_bijection
+    from core.SBI.reparam import build_box_bijection
 
     lows = torch.tensor([1.0, 1e-3, -5.0])
     highs = torch.tensor([1000.0, 1.0, 5.0])
@@ -728,10 +728,6 @@ def test_box_roundtrip_never_yields_a_nonfinite_latent_target():
         assert torch.isfinite(T.inv(outside)).all(), \
             f"{label} box: an out-of-box physical value inverted to a non-finite target"
 
-    V, _ = torch.linalg.qr(torch.randn(3, 3))
-    TR = build_rotated_bijection(build_box_bijection(lows, highs), V)
-    assert torch.isfinite(TR.inv(TR(extreme_z))).all(), \
-        "rotated box: a saturating latent round-tripped to a non-finite target"
 
 
 def test_clamp_to_box_lands_strictly_inside_and_mutates_in_place():
@@ -817,34 +813,6 @@ def test_checkpoint_identity_digest_is_stable_and_field_sensitive():
     assert len(tc.identity_digest(a)) == 12
 
 
-def test_fisher_eigenbasis_can_return_the_eigenvalues_its_columns_are_sorted_by():
-    """V alone is an ORDERING of directions; the eigenvalues are the SCALE, and the scale is the
-    question. "direction 12 is the least constrained" is compatible both with an experiment that
-    measures everything tolerably (spread ~3x) and with one that measures four things and returns the
-    prior for the rest (spread 1e6). They used to be computed here and thrown away, and recovering
-    them afterwards costs a full Fisher re-run -- so the 2026-08-25 posterior can be decomposed only
-    up to an ordering. See `python -m core identifiability rotation`.
-    """
-    from core.SBI.reparam import fisher_eigenbasis
-
-    torch.manual_seed(0)
-    Q, _ = torch.linalg.qr(torch.randn(5, 5, dtype=torch.float64))
-    planted = torch.tensor([100.0, 10.0, 1.0, 0.1, 1e-9], dtype=torch.float64)
-    F = Q @ torch.diag(planted) @ Q.T
-
-    V, ev = fisher_eigenbasis(F, with_values=True)
-    assert torch.allclose(ev, planted, rtol=1e-6), f"eigenvalues not recovered: {ev}"
-    assert bool((ev[:-1] >= ev[1:]).all()), "eigenvalues are not descending"
-    for j in range(5):
-        assert torch.allclose(F @ V[:, j], ev[j] * V[:, j], atol=1e-6), \
-            f"column {j} is not the eigenvector of eigenvalue {float(ev[j])}"
-    # The near-null direction must be LAST -- every reader of V depends on that ordering.
-    assert int(ev.argmin()) == 4
-
-    # and the one-argument form is unchanged, because decorrelate.build_latent_fisher_rotation uses it
-    assert torch.equal(fisher_eigenbasis(F), V)
-
-
 def test_overlapping_shards_are_refused_by_name_and_never_read_twice(tmp_path):
     """Two shards whose ranges overlap would repeat rows, so the read refuses -- also when a row cap
     would have stopped the walk after the second of them, which is the read the conditioning-channel
@@ -901,35 +869,6 @@ def test_setting_shards_aside_twice_keeps_both_and_no_load_reads_them(tmp_path):
     x, th = tc.load_rows(d, 4, 5)
     assert tuple(x.shape) == (20, 3) and tuple(th.shape) == (20, 2)
     assert not (x.eq(7.0).any() or x.eq(8.0).any()), "a load read a set-aside shard"
-
-
-def test_the_bijection_probe_detects_a_changed_rotation():
-    """The probe is what stops a resume under a different coordinate, so it must actually SEE the
-    rotation. If it were insensitive to V the guard would pass vacuously -- and V is precisely the
-    thing that is not reproducible across processes, so that is the case it exists for.
-
-    This is also why build_posterior reuses a COMPLETE checkpoint's V rather than recomputing it: a
-    fresh V would fail this very check against the rows it is about to reuse.
-    """
-    from core.SBI import training_checkpoint as tc
-    from core.SBI.reparam import build_rotated_bijection
-    from torch.distributions.transforms import AffineTransform, ComposeTransform
-    dim = 4
-    base = ComposeTransform([AffineTransform(loc=torch.zeros(dim), scale=torch.ones(dim) * 2.0)])
-    p0 = tc.bijection_probe(base, dim)
-    assert p0.shape == (7, dim) and torch.isfinite(p0).all()
-    assert torch.allclose(tc.bijection_probe(base, dim), p0), "the probe must be deterministic"
-
-    torch.manual_seed(0)
-    q1, _ = torch.linalg.qr(torch.randn(dim, dim))
-    torch.manual_seed(1)
-    q2, _ = torch.linalg.qr(torch.randn(dim, dim))
-    pa = tc.bijection_probe(build_rotated_bijection(base, q1), dim)
-    pb = tc.bijection_probe(build_rotated_bijection(base, q2), dim)
-    assert not torch.allclose(pa, pb, rtol=1e-6, atol=1e-6), \
-        "the probe cannot tell two different rotations apart -- the resume guard would be vacuous"
-    assert not torch.allclose(pa, p0, rtol=1e-6, atol=1e-6), \
-        "the probe cannot tell a rotated box from an unrotated one"
 
 
 def test_checkpoint_rng_snapshot_round_trips_the_streams_it_owns():
@@ -1534,7 +1473,7 @@ def test_the_planner_budget_survives_an_unreadable_card():
 
 # ── core/SBI and the solver speak through logging ────────────────────────────────────────────────
 def test_every_sbi_message_is_a_record_at_its_level_and_nothing_prints():
-    """Standard logging for the memory planner, the truncation, the summaries, the prior's screen and the solver: each
+    """Standard logging for the memory planner, the summaries, the prior's screen and the solver: each
     module's messages are logging calls on its own ``log = logging.getLogger(__name__)``, each at its own level --
     pinned here AS a table, one row per call, so a call added without a row, a row whose call went, or a level changed
     in passing fails by name. A record carries its own level to the window's pane, to the tool's stdout/stderr split
@@ -1545,7 +1484,7 @@ def test_every_sbi_message_is_a_record_at_its_level_and_nothing_prints():
     print() call is left in these modules."""
     import logging
 
-    from core.SBI import memory as memory_mod, summaries, truncate
+    from core.SBI import memory as memory_mod, summaries
     from core.SBI.Priors import prior as prior_mod
 
     table = {
@@ -1554,11 +1493,6 @@ def test_every_sbi_message_is_a_record_at_its_level_and_nothing_prints():
             ("is not a whole number of at least 1", "WARNING"),       # the memory lines' cadence, at import
             ("is not a number; ignoring it", "WARNING"),
             ("config.SIM_VRAM_CEILING_GIB is not a number; treating the ceiling as off", "WARNING"),
-        ),
-        truncate: (
-            ("NOT truncated:", "WARNING"),
-            ("directions are eligible for truncation.", "WARNING"),
-            ("[tsnpe] fraction of the t_scale axis inside the truncated subspace:", "INFO"),
         ),
         summaries: (("[winsor] clipped", "INFO"),),
         prior_mod: (
@@ -1570,7 +1504,7 @@ def test_every_sbi_message_is_a_record_at_its_level_and_nothing_prints():
         ),
         _sdeint_mod: (("[solver] CUDA graph capture unavailable", "WARNING"),),
     }
-    assert sum(len(rows) for rows in table.values()) == 14
+    assert sum(len(rows) for rows in table.values()) == 11
 
     def _template(node) -> str:
         if isinstance(node, ast.Constant) and isinstance(node.value, str):

@@ -69,9 +69,9 @@ def find_nd_gmm(obj, _depth: int = 0):
     """The latent ND MixtureSameFamily inside any of the prior wrappers, or None.
 
     The same GMM is reachable by several paths depending on how it was built -- ProductPrior ->
-    TransformedDistribution -> base_dist (the PHYSICAL prior), SBIPriorWrapper -> ProductPrior
-    (the posterior's stored TRAINING prior), and RotatedLatentPrior around either -- so walk the
-    known containers rather than hard-coding one route that silently returns None for the others.
+    TransformedDistribution -> base_dist (the PHYSICAL prior), or a wrapper around it (a posterior's stored
+    TRAINING prior) -- so walk the known containers rather than hard-coding one route that silently returns
+    None for the others.
     """
     if isinstance(obj, torch.distributions.MixtureSameFamily):
         return obj
@@ -124,7 +124,7 @@ def log_params_for(cfg: SimConfig):
     correct -- or, worse, not surface at all and train the flow in a different coordinate than the
     GMM was fitted in.
     """
-    from core import registry                       # lazy: registry imports config, config imports us
+    from core import registry                       # lazy, so that importing this module imports no registry
     spec = registry.get(cfg.model)
     if spec is None or not spec.is_user_model:
         return None                                 # built-in -> config.REPARAM_LOG_PARAMS

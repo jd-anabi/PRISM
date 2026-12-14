@@ -121,10 +121,11 @@ when it holds nothing but a docstring.
 - `summaries.py`: `gen_stats`, per-column winsorisation and the count of pathological trajectories.
 - `statistics.py`: the hand-made summary features, their valid flags, `FEATURE_SET_VERSION` and
   `conditioning_rows`, the one constructor of a conditioning row.
-- `reparam.py`: the bijection between the latent coordinates and the box, the rotated latent prior,
-  and `TransformedPosterior`.
+- `reparam.py`: the bijection between the latent coordinates and the box, the parameters it puts in log
+  space, and its inverse kept whole when pickled (`kept_inverse`).
 - `derived.py`: the force scale derived from temperature on a tier-1 box, and `for_simulation`.
-- `truncate.py`: TSNPE: the truncation region and the truncated latent prior.
+- `truncate.py`: a narrowing round's two defaults, the credible mass of its region (`DEFAULT_HPD`) and
+  the directions it narrows (`DEFAULT_N_DIRECTIONS`).
 - `training_checkpoint.py`: the simulation cache on disk: its header, state and shards, the resume
   check (`verify`), the set-aside of uncommitted shards (`set_aside_uncommitted`), the search for
   caches one setting away and what differs in each (`sibling_differences`).
@@ -135,8 +136,8 @@ when it holds nothing but a docstring.
   processes, its wall time and a failed save (`KeptFit`). Its session (`FitSession`) is the one a
   trainer on sets of recordings keeps its fits through, with that design's identity and its own lines
   of a resume and of a stop before the first pass; `set_fit_state.py` lists the kept trainings.
-- `run_guards.py`: the checks that stop an expensive run before the spend; it re-imports the prior's
-  fingerprint from `prior_parts.py`.
+- `run_guards.py`: two checks before the spend, a posterior against a prior it was not trained with and a
+  model of one's own whose bounds file lists its parameters in another order than its definition.
 - `prior_parts.py`: what the store puts a saved prior back together from (the rescale block's prior,
   the drive's prior and `ProductPrior`), the prior's fingerprint (`gmm_fingerprint`), a model's log
   box (`log_params_for`) and the drive block's width with chi off (`expected_forcing_dim`); it imports

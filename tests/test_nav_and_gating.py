@@ -43,7 +43,7 @@ from tests._fixtures import hopf_listed                           # noqa: E402
 # the stub the pages read the prior from, named "" unless a test names it: the shared one is named "retrain_prior"
 _prior_stub = functools.partial(prior_stub, name="")
 def _posterior_stub(id_="post1", name="", truncation=None, x_obs_digest=None):
-    """A LoadedPosterior-shaped stub: the steps now read ``.posterior`` (the TransformedPosterior) off
+    """A LoadedPosterior-shaped stub: the steps now read ``.posterior`` off
     session.posterior rather than carrying it directly, so a bare ``object()`` no longer stands in
     wherever a dispatched call actually reaches ``session.posterior.posterior``."""
     post = type("Post", (), {"truncation": truncation, "x_obs_digest": x_obs_digest, "latent": object()})()
@@ -879,7 +879,7 @@ def _settle(app):
 
 def test_the_chi_drive_and_band_stay_fixed_and_no_draft_carries_them():
     """The χ drive amplitude and band are MEASUREMENTS (config.py's CHI_F0 and CHI_FREQ_BOUNDS), not per-run choices:
-    there is no chi override, so build_prior refuses any other value seconds after Apply. Step 1 shows neither, nor the
+    there is no chi override. Step 1 shows neither, nor the
     kind of observation, for the design it trains reads no frequency response, and a chain of loads applies no model of
     today's design; no draft carries either, so make_sim_config takes config.py's values exactly as the command-line
     tool does. The help names neither, and the config.py comment stops inviting the edit."""
@@ -888,7 +888,6 @@ def test_the_chi_drive_and_band_stay_fixed_and_no_draft_carries_them():
     from core.config import bounds_folder
     from core.gui.panels.inference.help_text import HELP
     from core.gui.session import ConfigDraft
-    from core.SBI.run_guards import _assert_chi_config_is_deliberate
     from tests._fixtures import qt_app
 
     qt_app()
@@ -906,7 +905,6 @@ def test_the_chi_drive_and_band_stay_fixed_and_no_draft_carries_them():
     if bounds.exists():
         cfg = draft.make_config(str(bounds))
         assert cfg.chi_f0 == config.CHI_F0 and tuple(cfg.chi_freq_bounds) == tuple(config.CHI_FREQ_BOUNDS)
-        _assert_chi_config_is_deliberate(cfg)             # raises on any other band or amplitude
 
     # The help names neither: no form of the window shows them.
     assert not {"chi_f0", "chi_range"} & set(HELP)
@@ -2464,9 +2462,8 @@ def _inference_on_sets(tmp_path, monkeypatch, *, narrowed: bool = False, mode: s
         store = default_store()
         shape, region = {}, None
         if narrowed:
-            from core.SBI.truncate import TruncationRegion
-            shape = {"amortized": False, "region": TruncationRegion([0, 1], [-1.0, -1.0], [1.0, 1.0], level=0.9,
-                                                                    n_latent=4, x_obs_digest="0123456789abcdef")}
+            from tests._fixtures import set_region_dict
+            shape = {"amortized": False, "region": set_region_dict(level=0.9)}
             region = SimpleNamespace(observation_digest="0123456789abcdef")
         ident = set_posterior_record(store, cfg, prior=prior.id, name="dev_long", **shape).id
         development = experiments.read_experiment(config.experiments_folder(TYPED_MODEL) / "development.json")
@@ -2892,9 +2889,8 @@ def _round_on_sets(tmp_path, monkeypatch, *, members: int = 0, narrowed: bool = 
                  "todays_cell": write_observation(store, None, name="todays_cell", mode="spontaneous")}
         shape, region = {}, None
         if narrowed:
-            from core.SBI.truncate import TruncationRegion
-            shape = {"amortized": False, "region": TruncationRegion([0, 1], [-1.0, -1.0], [1.0, 1.0], level=0.9,
-                                                                    n_latent=4, x_obs_digest="0123456789abcdef")}
+            from tests._fixtures import set_region_dict
+            shape = {"amortized": False, "region": set_region_dict(level=0.9)}
             region = SimpleNamespace(observation_digest="0123456789abcdef")
         refs = [set_posterior_record(store, cfg, prior=prior.id, name=f"tier1_avg_{at}").id
                 for at in range(1, members + 1)]

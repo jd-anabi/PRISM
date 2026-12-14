@@ -1,23 +1,12 @@
-"""Run guards, split out of orchestrator: the checks that stop an expensive run before the spend.
+"""Run guards: checks that stop a run before the spend.
 
-Prior identity (a GMM's box does not identify it -- two sweeps over one box produce different
-fits), the load-side prior/posterior agreement checks, and the chi band/drive deliberateness gate.
-orchestrator re-imports every name, so the suites keep calling them as orchestrator._* and every
-existing call site is unchanged. _saved_prior_fingerprints, _assert_prior_is_saved,
-_refuse_to_orphan_a_checkpoint and _assert_prior_matches were retired with the artifact store:
-store.load_prior and store.delete's dependents check are their successors. The two functions that
-read a posterior's '.rot.pt' companion file for its truncation region and its amortization flag
-were retired the same way: store.load_posterior's Accept gate is their successor.
+A posterior run against a prior it was not trained with, and a model of one's own whose bounds file no longer
+lists its parameters in the order its definition does. The prior's identity and its model's log box are
+``core.SBI.prior_parts``' own.
 """
-import torch
-
-from core import config, registry
 from core.config import SimConfig
 from core.refusals import Refusal
-# The prior's identity and its model's log box are the prior's own parts, re-imported under the names this module's
-# callers read them by.
-from core.SBI.prior_parts import (find_nd_gmm as _find_nd_gmm, gmm_fingerprint as _gmm_fingerprint,  # noqa: F401
-                                  log_params_for as _log_params_for)
+from core.SBI.prior_parts import gmm_fingerprint as _gmm_fingerprint
 
 
 def assert_prior_used_matches_posterior(posterior, inferred_prior, what: str) -> None:
@@ -39,90 +28,6 @@ def assert_prior_used_matches_posterior(posterior, inferred_prior, what: str) ->
         f"(prior {supplied} vs posterior's {trained}). Load the prior that belongs to this "
         f"posterior -- results computed against a different prior describe neither.",
         field="prior")
-
-
-def _assert_prior_matches_region(region, inferred_prior, what: str) -> None:
-    """Refuse to run a truncated round on a base prior other than its parent's.
-
-    A truncation region restricts the PARENT posterior's TRAINING prior: its box was drawn from a
-    posterior trained under that prior, and the retrain's proposal is that prior restricted to the
-    box. Supplied another prior, the round trains that one restricted to a box nobody measured on
-    it -- and every basis check passes, because ``TruncationRegion.check_basis`` compares V and the
-    box, not the GMM. So the region carries the parent's GMM fingerprint (recorded by
-    ``orchestrator.build_truncation_region`` from the prior pickled inside the posterior) and this
-    compares it with the prior actually supplied. Same policy as
-    ``assert_prior_used_matches_posterior``: unverifiable on either side (a region built before the
-    fingerprint travelled with it, a hand-built stand-in prior) is silence, not a false alarm.
-    """
-    want = getattr(region, "prior_fingerprint", None)
-    supplied = _gmm_fingerprint(inferred_prior)
-    if want is None or supplied is None or want == supplied:
-        return
-    raise Refusal(
-        f"{what}: the prior supplied is not the one the truncation region's parent posterior was "
-        f"trained with (prior {supplied} vs the region's {want}). A truncated round restricts the "
-        f"PARENT's prior; on another base prior the box selects a slab of a distribution nobody "
-        f"measured. Load the prior that belongs to the parent posterior.",
-        field="prior")
-
-
-def _assert_chi_config_is_deliberate(cfg: SimConfig) -> None:
-    """Refuse a chi run whose BAND or DRIVE silently disagrees with config.py's defaults.
-
-    WHY THIS EXISTS, and it is not hypothetical. The 2026-08-19 retrain spent ~5 days and 10.24M rows
-    training at ``chi_freq_bounds=(0.1, 10.0)``, ``chi_f0=0.1`` -- the band RETIRED on 2026-08-06,
-    and verbatim the configuration of ``posterior_chi_08042026``, on record as
-    "well-calibrated but uninformative ... 8 of its 10 probes measured noise". The values came from
-    QSettings: ``inference_tabs`` seeds the chi widgets from ``config.CHI_*`` and then ``_restore``
-    overwrites them from ``PRISM.ini``, so a value saved before the band changed was reapplied on
-    every launch afterwards with nothing to say so. A persisted preference is the right behaviour;
-    a persisted MEASUREMENT DEFINITION needs comparing against the module default before the spend.
-
-    ``store.load_posterior`` runs this same check and then compares the band and drive a posterior
-    records with the loading config's, so a posterior trained at another band or drive is refused
-    too -- but only when a posterior is LOADED, i.e. after the days are spent. This fires before the
-    first simulation.
-
-    SCOPE IS DELIBERATELY NARROW. Only the band and the drive amplitude are checked: they are
-    measurement definitions that config.py fixes and no run may change. The lock-in ceiling shapes the
-    training distribution too (every probe's segment and its logcyc channel), but it is a per-run
-    setting that every posterior records and a load compares. The cycle floor, CHI_MIN_CYCLES, also
-    shapes it (it masks probes); it is a module constant, outside the simulation identity and a
-    posterior's record, so nothing compares it.
-    ``chi_n_freqs`` is deliberately NOT an error: it is the count an OBSERVATION supplies, training
-    draws K per batch so one posterior serves any count (see build_posterior's training_params, which
-    omits it on purpose), and failing on it would refuse a perfectly good 7-recording experiment. It
-    is reported alongside a real mismatch as context, never as the cause.
-
-    :raises Refusal: (field None) on any band/drive mismatch. There is no override: a non-default band
-        or drive amplitude means editing config.py deliberately. The QSettings history above is
-        history: the window now shows config.py's band and drive read-only and neither writes nor
-        reads their keys, so the message no longer sends anyone to PRISM.ini.
-    """
-    if not cfg.chi_mode:
-        return
-    checks = (("chi_freq_bounds", tuple(float(v) for v in cfg.chi_freq_bounds),
-               tuple(float(v) for v in config.CHI_FREQ_BOUNDS)),
-              ("chi_f0", float(cfg.chi_f0), float(config.CHI_F0)))
-    diffs = [(n, got, want) for n, got, want in checks
-             if (got != want if isinstance(got, tuple) else abs(got - want) > 1e-12)]
-    if not diffs:
-        return
-    detail = "\n".join(f"    {n:<16} this run: {got!r:<16} config.py: {want!r}" for n, got, want in diffs)
-    k_note = ""
-    if int(cfg.chi_n_freqs) != int(config.CHI_N_FREQS):
-        k_note = (f"\n  (FYI, not an error: chi_n_freqs is {cfg.chi_n_freqs} against config's "
-                  f"{config.CHI_N_FREQS}. K is per-observation and training draws its own, so it is "
-                  f"legitimate -- but if you did not choose it either, it points at the same source.)")
-    raise Refusal(
-        f"This chi run's configuration does not match config.py, and the difference decides what the "
-        f"network is trained on:\n{detail}{k_note}\n\n"
-        f"  The band fixes the encoder's frequency normalization, and the drive sets the |chi| every "
-        f"probe produces (an active bundle does not respond linearly to it); both are baked into the "
-        f"network's weights, so a run at the wrong values cannot be reinterpreted afterwards -- it has "
-        f"to be redone. This has cost a ~5-day run once already.\n"
-        f"  A non-default band or drive amplitude is not supported: edit config.py itself, deliberately, "
-        f"for every future run.")
 
 
 def _assert_user_model_in_sync(cfg: SimConfig) -> None:

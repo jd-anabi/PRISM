@@ -1386,11 +1386,10 @@ def _set_records(store):
     two recordings; a posterior and an observation of today's design; a calibration and a predictive check at the
     bench design, the first passed and the second flagged; a pass rule at two designs, a step check, a timing of a
     short fit, and a calibration and a diagnostic of today's design: their ids by a word of each."""
-    from core.SBI.truncate import TruncationRegion
     from tests._fixtures import (_posterior_artifact, averaged_record, build_pass_rule_record,
                                  build_set_calibration_record, build_set_predictive_record, build_step_record,
                                  build_timing_record, set_posterior_record, write_calibration, write_diagnostic,
-                                 write_observation, write_set_observation)
+                                 set_region_dict, write_observation, write_set_observation)
     cfg = _nad_cfg()
     prior = _prior_artifact(store, cfg, name="tier1_prior").id
     ids = {"prior": prior, "one": set_posterior_record(store, cfg, prior=prior, name="dev_long").id}
@@ -1400,8 +1399,7 @@ def _set_records(store):
     ids["narrowed"] = set_posterior_record(
         store, cfg, prior=prior, name="dev_round", parents={"parent_posterior": ids["one"],
                                                             "observation": ids["observation"]},
-        amortized=False, region=TruncationRegion([0, 1], [-1.0, -1.0], [1.0, 1.0], level=0.999, n_latent=4,
-                                                 x_obs_digest="0123456789abcdef")).id
+        amortized=False, region=set_region_dict()).id
     ids["todays"] = _posterior_artifact(store, cfg, name="zz_trained", parents={"prior": prior}).id
     ids["todays_observation"] = write_observation(store, cfg, name="todays_cell")
     ids["calibration"] = build_set_calibration_record(store, cfg, posterior=ids["one"], prior=prior, design="bench")
@@ -1439,9 +1437,8 @@ def test_records_design_reads_a_posteriors_experiment_and_an_observations_record
     observation it was narrowed around, by its name, or by its id once that observation is no longer in Records; an
     observation's experiment and its recordings' count; a record of today's design its width, as before. The command
     line's list shows the same."""
-    from core.SBI.truncate import TruncationRegion
     from core.tool import browse
-    from tests._fixtures import set_posterior_record
+    from tests._fixtures import set_posterior_record, set_region_dict
     ids = _set_records(store)
     scr = artifact_screen(store)
     _show_kind(scr, "posterior")
@@ -1452,8 +1449,7 @@ def test_records_design_reads_a_posteriors_experiment_and_an_observations_record
     gone = set_posterior_record(
         store, _nad_cfg(), prior=ids["prior"], name="dev_round_gone", amortized=False,
         parents={"parent_posterior": ids["one"], "observation": "20260101T000000"},
-        region=TruncationRegion([0, 1], [-1.0, -1.0], [1.0, 1.0], level=0.999, n_latent=4,
-                                x_obs_digest="0123456789abcdef")).id
+        region=set_region_dict()).id
     (row,) = [row for row in store.list("posterior") if row.id == gone]
     assert row.design == "development, 20260101T000000", row.design
     width = store.get("posterior", ids["todays"]).body["conditioning"]["width"]

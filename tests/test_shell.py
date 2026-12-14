@@ -7670,24 +7670,19 @@ def _a_launch_before(store, tmp_path, monkeypatch, *, plan=None, narrowed=False,
     (``nadrowski_folder``), and the test's own folder of plans they stand in."""
     from core.gui import plans as window_plans
     from core.gui import remembered
-    from core.SBI import reparam, truncate
-    from core.SBI.training_checkpoint import bijection_probe
     from tests._fixtures import (TYPED_MODEL, USUAL_EXPERIMENT, _nad_cfg, _posterior_artifact, _prior_artifact,
-                                 set_posterior_record, typed_cfg)
+                                 region_dict, set_posterior_record, set_region_dict, typed_cfg)
 
-    def narrowing(cfg) -> dict:
-        if not narrowed:
-            return {}
-        count = len(cfg.params_dict) + len(cfg.rescale_params)
-        probe = bijection_probe(reparam.build_inferred_bijection(cfg, log_params=[]), count)
-        return {"amortized": False, "region": truncate.TruncationRegion(
-            [0, 1], [-1.0, -1.0], [1.0, 1.0], n_latent=count, V=None, probe=probe, x_obs_digest="d" * 16)}
+    def narrowing(region: dict) -> dict:
+        return {"amortized": False, "region": region} if narrowed else {}
 
     cfg, typed = _nad_cfg(), typed_cfg()
     prior = _prior_artifact(store, cfg, name="retrain_prior").id
-    posterior = _posterior_artifact(store, cfg, name="zz_trained", parents={"prior": prior}, **narrowing(cfg)).id
+    posterior = _posterior_artifact(store, cfg, name="zz_trained", parents={"prior": prior},
+                                    **narrowing(region_dict(x_obs_digest="d" * 16))).id
     sets_prior = _prior_artifact(store, typed, name="typed_prior").id
-    sets_posterior = set_posterior_record(store, typed, prior=sets_prior, name="zz_sets", **narrowing(typed)).id
+    sets_posterior = set_posterior_record(store, typed, prior=sets_prior, name="zz_sets",
+                                          **narrowing(set_region_dict(digest="d" * 16))).id
     root = tmp_path / "plans"
     monkeypatch.setattr(window_plans, "PLAN_FOLDER", root)
     folder = window_plans.model_folder(root, TYPED_MODEL)

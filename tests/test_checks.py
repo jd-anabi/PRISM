@@ -567,9 +567,8 @@ def _checks_of_a_set_posterior(tmp_path, monkeypatch, *, narrowed=False, members
     with training_of_the_typed_model(tmp_path, monkeypatch) as (screen, _training, cfg, prior):
         store = default_store()
         if narrowed:
-            from core.SBI.truncate import TruncationRegion
-            shape = {"amortized": False, "region": TruncationRegion([0, 1], [-1.0, -1.0], [1.0, 1.0], level=0.9,
-                                                                    n_latent=4, x_obs_digest="0123456789abcdef")}
+            from tests._fixtures import set_region_dict
+            shape = {"amortized": False, "region": set_region_dict(level=0.9)}
         else:
             shape = {}
         if members:

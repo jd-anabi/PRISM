@@ -91,7 +91,7 @@ class Manifest:
 
 def tensor_digest(t) -> str | None:
     """16-hex sha256 over a tensor's float64 bytes, or None. THE one hashing rule -- it is what
-    prior_parts.gmm_fingerprint, today's observation digest and truncate.rotation_digest all
+    prior_parts.gmm_fingerprint and the digests of the design before sets of recordings all
     spelled out separately."""
     if t is None:
         return None
