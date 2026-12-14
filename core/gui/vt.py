@@ -40,8 +40,6 @@ INVARIANT -- DO NOT GIVE THE REDIRECTED STREAM A `fileno()` OR AN `encoding` ATT
 import re
 from dataclasses import dataclass
 
-from core.config import SOLVER_BAR_DESC
-
 _CSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")      # any CSI escape
 _UP = re.compile(r"\A(?:\x1b\[[0-9]*A)+\Z")          # a pure moveto(-n): motion, never text
 _DOWN = re.compile(r"\A\n+\Z")                       # a pure moveto(+n) -- or a leave=True finalizer
@@ -55,20 +53,6 @@ _DIGITS = re.compile(r"\d+")
 #   "?it/s"         rate unknown     the opening frame, and any bar shorter than its mininterval
 _RATE = re.compile(r"(?P<n>\d+(?:\.\d+)?)(?P<unit>it/s|s/it)")
 
-# The solver bar is identified by its DESC, never by its row: its tqdm `pos` is 0, 1 or 2 depending on
-# the phase and the panel (during a posterior build it sits under two other bars; in a run with no other
-# bar it is the only bar there is). This prefix is unique across the repo -- core/Solvers/sdeint.py is its
-# sole producer.
-#
-# WHAT THIS IS FOR HAS CHANGED. It used to identify the bar whose rendered `it/s` was scraped for the
-# GUI's Solver Performance meter, which is gone: a bar shorter than its own mininterval never paints a
-# rate, and the window now reads the solver's own count of steps, core.progress.SOLVER, as a sign of
-# life. The prefix survives purely to EXCLUDE this bar from the election of the row that measures the
-# run (``run.model.driving_row``), and that use is if anything more load-bearing now: the election is
-# by largest total, and the solver's is in the tens of thousands, so it would win outright and sweep
-# the run's measure 0->100% every second.
-_SOLVER_PREFIX = f"{SOLVER_BAR_DESC} (batch="
-
 
 @dataclass(frozen=True, slots=True)
 class RowState:
@@ -81,7 +65,6 @@ class RowState:
     pct: int | None     # None => indeterminate (total=None, or a bare status line)
     total: int | None   # the bar's total; 1 means the bar is degenerate and carries no information
     rate: float | None  # ITERATIONS PER SECOND (already inverted if tqdm reported s/it); None if unknown
-                        # -- part of a faithful frame parse; NOT the Solver Performance meter's source
     stats: str          # "1234/5000 [00:12<01:03, 59.4it/s]"
     raw: str            # the whole frame, ANSI-stripped
 
@@ -91,23 +74,12 @@ class RowState:
         between -- an outer bar over one round reads 0% for the whole of a multi-hour training."""
         return self.pct is not None and (self.total or 0) > 1
 
-    @property
-    def is_solver(self) -> bool:
-        """The SDE solver's per-step bar, which must never be the row that measures the run.
-
-        It used to also mean "this is the row the Solver Performance meter reads". The meter is gone:
-        the window reads the solver's own count of steps, core.progress.SOLVER, because scraping a
-        rendered bar cannot work for a call shorter than that bar's mininterval. This predicate is now
-        purely an exclusion from the election of that row (``run.model.driving_row``).
-        """
-        return self.desc.startswith(_SOLVER_PREFIX)
-
 
 def normalise(desc: str) -> str:
     """Identity key for a bar, immune to a mutating counter in its description.
 
-    core/SBI/Priors/{bp,hopf,nadrowski}_prior.py call set_description() with a running count on
-    EVERY iteration, so the literal desc is not a stable identity -- keying rows off it would mint
+    The prior's sweeps (core/SBI/Priors/prior.py, user_prior.py) call set_description() with a running
+    count on EVERY iteration, so the literal desc is not a stable identity -- keying rows off it would mint
     a new row per iteration, which is the very bug this module exists to kill.
     """
     return _DIGITS.sub("#", desc).strip()[:80]
@@ -119,9 +91,9 @@ def parse_rate(stats: str) -> float | None:
     tqdm flips to `s/it` below 1 it/s (tqdm/std.py:557), so " 2.50s/it" means 0.4 it/s -- NOT 2.5. Read
     naively, a crawling bar would report as a fast one.
 
-    KEPT ON PURPOSE even though the Solver Performance meter stopped reading it: parse_bar's contract
-    is a FAITHFUL parse of a tqdm frame, this is one regex against a string already in hand, and the
-    s/it inversion is knowledge that cost a bug to learn.
+    KEPT ON PURPOSE though no meter reads it: parse_bar's contract is a FAITHFUL parse of a tqdm frame,
+    this is one regex against a string already in hand, and the s/it inversion is knowledge that cost a
+    bug to learn.
     """
     m = _RATE.search(stats)
     if not m:

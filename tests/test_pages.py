@@ -35,7 +35,8 @@ from tests._dialogs import all_asked, asked
 from tests._fixtures import (TWO_LINES, build_part, build_run_host, build_step_page, build_window, out_of_memory,
                              qt_app, readings_of_a_run, the_most_rows_in_error, unlisted_draft)
 from tests._look_helpers import _gone, _settle, _the_look, text_size
-from tests._runs import Clock, StandIn, a_worker_that_cannot_be_made, at, controller_on, start_run, turn_until
+from tests._runs import (LATER_STAGE_LINE, PLACES, Clock, StandIn, a_worker_that_cannot_be_made, at,  # noqa: E402
+                         controller_on, later_stage_spec, start_run, turn_until)
 from tests._window_helpers import in_front, shown_off_screen
 
 BLOCKS = "the name cannot be used"
@@ -4372,15 +4373,17 @@ def test_the_fix_sentence_names_this_page_or_the_steps_that_show_the_setting():
         assert isinstance(fields.fix_sentence(key, here="training"), str)
 
 
-def test_a_refusal_on_the_run_page_of_a_rebuilt_page_says_what_the_page_says(tmp_path):
+def test_a_refusal_on_the_run_page_of_a_rebuilt_page_says_what_the_page_says(tmp_path, monkeypatch):
     """A failure with a refusal after something was spent stands on the run's page, in the words of the page it stands on:
     the stand-in's, then the Narrowing round's, each naming its own row."""
     from core.refusals import Refusal
     app = qt_app()
     window, page, _clock = _a_page(tmp_path, step="checks")
     stand_in = StandIn()
-    _start(page, stand_in)
-    stand_in.solver(3)
+    _start(page, stand_in, spec=later_stage_spec(stand_in.word, ("inference", page.step), monkeypatch,
+                                                 stop_button="Stop the run…"))
+    stand_in.say(LATER_STAGE_LINE)
+    turn_until(app, lambda: controller().model.began_after_first())
     stand_in.fail(Refusal("Observations at each step must be at least 4; got 0.", field="observations"))
     turn_until(app, lambda: not controller().is_live())
     _settle()
@@ -4389,8 +4392,10 @@ def test_a_refusal_on_the_run_page_of_a_rebuilt_page_says_what_the_page_says(tmp
     page.run_view.back_button.click()
     panel = window.part("inference").tsnpe_panel
     other = StandIn(word="Other run")
-    start_run(panel, other)
-    other.solver(3)
+    start_run(panel, other, spec=later_stage_spec(other.word, PLACES[type(panel).__name__], monkeypatch,
+                                                  stop_button="Stop the run…"))
+    other.say(LATER_STAGE_LINE)
+    turn_until(app, lambda: controller().model.began_after_first())
     other.fail(Refusal("Rows a training pass must be at least 1; got 0.", field="pass_rows"))
     turn_until(app, lambda: not controller().is_live())
     _settle()

@@ -25,8 +25,8 @@ which is handed no page, leaves it kept) or goes, or the offer is pressed once t
 model or prior; wherever the call goes, the page's offer goes with it. Every other run lets go of its call at its
 end.
 
-A refusal the stage makes before anything is spent is no run: the solver has taken no step since the start, no
-stage after the run's first has begun, and the store holds no record of a kind the run writes made since the start.
+A refusal the stage makes before anything is spent is no run: no stage after the run's first has begun, and the store
+holds no record of a kind the run writes made since the start.
 Its two files are removed, the controller is idle again with nothing to acknowledge, and the page shows the refusal
 as it shows one made at the click.
 
@@ -68,13 +68,13 @@ from ..step_facts import LIVE_TEXT, NOT_READ_YET_TEXT  # noqa: F401 -- the pages
 from ..streams import CancelToken
 from ..worker import Worker
 from . import ends, history, questions, retry
-from .model import FIT_PACE_RECORDS, IDLE, RunModel, RunSpec, RunStatus, moved
+from .model import FIT_PACE_RECORDS, IDLE, RunModel, RunSpec, RunStatus
 from .textfile import FSYNC_EVERY_S, SEPARATOR_TEXT, RunTextFile
 
 log = logging.getLogger(__name__)
 
-#: How often, in milliseconds, the controller looks at a live run: the model's silence, the solver's count, the
-#: text file's request to the disk.
+#: How often, in milliseconds, the controller looks at a live run: the model's silence and the text file's request
+#: to the disk.
 TICK_MS = 1000
 
 #: Said in the run's full text when its history file cannot be written; filled with the error's kind and message.
@@ -160,7 +160,6 @@ class _Run:
         self.sink: _Text | None = None             # what its worker writes its text to
         self.worker = None
         self.token: CancelToken | None = None
-        self.solver_at_start = 0
         self.real_start: datetime | None = None    # the computer's own time at the start, for the store's records
         self.outcome: str | None = None            # "finished", "stopped" or "failed"
         self.failure = None                        # (exception, traceback, cancel noted) of a failed run
@@ -317,7 +316,6 @@ class RunController(QObject):
             return False
         waiting = self._status if self._status.unacknowledged_end and self._status.run is not None else None
         from core.artifacts import default_store
-        from core.progress import SOLVER
         from ..panels.run_host import RunHost
         clock = self._clock or _local_now
         force = memory_limit.memory_limit_in_force()
@@ -333,7 +331,7 @@ class RunController(QObject):
         run.asked = _asked(kwargs) or (spec.name if "resume_fit" in kwargs else "")
         run.waiting = waiting
         run.keywords = {"on_result": on_result, "provide_fig_sink": provide_fig_sink}
-        run.solver_at_start, run.real_start = SOLVER.steps, datetime.now(timezone.utc)
+        run.real_start = datetime.now(timezone.utc)
         # The page's next run: what its last run offered goes, with that run's call; so does the offer of a page that
         # has gone. A run that only loads a record is handed no page, and leaves the page's offer as it is.
         self._offers = {key: offered for key, offered in self._offers.items()
@@ -817,12 +815,11 @@ class RunController(QObject):
         return tuple(place) if isinstance(place, list) and len(place) == 2 else None
 
     def tick(self) -> None:
-        """What the controller's timer does each second while a run is live: the solver's count and the time handed
-        to the model, the run's status worked out again, and, at most every ``FSYNC_EVERY_S`` seconds, the run's
-        text file asked to reach the disk, on a thread of its own: the disk's time is not the window's. While the run
-        waits to be tried again, nothing computes: its page counts down to the next try, which begins at the first
-        look its pause has run out by, read on the run's clock."""
-        from core.progress import SOLVER
+        """What the controller's timer does each second while a run is live: the time handed to the model, the run's
+        status worked out again, and, at most every ``FSYNC_EVERY_S`` seconds, the run's text file asked to reach the
+        disk, on a thread of its own: the disk's time is not the window's. While the run waits to be tried again,
+        nothing computes: its page counts down to the next try, which begins at the first look its pause has run out
+        by, read on the run's clock."""
         run = self._run
         if run is None or not self.is_live():
             return
@@ -832,7 +829,6 @@ class RunController(QObject):
             else:
                 self._draw()
             return
-        self._model.solver(SOLVER.steps)
         self._model.tick()
         text = run.text
         now = (self._clock or _local_now)()
@@ -1148,12 +1144,11 @@ class RunController(QObject):
                 pass
 
     def _spent(self, run: _Run) -> bool:
-        """Whether something was spent since the start: the solver took a step, a stage after the run's first has
-        begun, or the store holds a record of a kind the run writes made since the start. A store that cannot be
-        listed counts as spent: the run's files are then kept."""
+        """Whether something was spent since the start: a stage after the run's first has begun, or the store holds a
+        record of a kind the run writes made since the start. A store that cannot be listed counts as spent: the run's
+        files are then kept."""
         from core.artifacts import StoreError
-        from core.progress import SOLVER
-        if moved(run.solver_at_start, SOLVER.steps) or self._model.began_after_first():
+        if self._model.began_after_first():
             return True
         for kind in run.spec.kinds:
             try:

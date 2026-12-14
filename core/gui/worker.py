@@ -181,8 +181,8 @@ class Worker(QRunnable):
                         # exception entered, any generator teardown (a `leave=True` tqdm bar's closing
                         # write included) -- is deferred rather than fired. So a crash unwinding through
                         # the pipeline's rescue save (inside its own explicit section) OR through an
-                        # ordinary `finally` that logs (core/Solvers/sdeint.py's bar teardown, the
-                        # likeliest GPU crash site) keeps propagating as itself and reaches the generic
+                        # ordinary `finally` that logs (a progress bar's teardown around a call on the
+                        # card, the likeliest crash site) keeps propagating as itself and reaches the generic
                         # handler below, which reports it like any other crash -- with the cancel NOTED
                         # rather than substituted (the `except Exception` branch below reads the same
                         # token for that; nothing here needs it, because a run THIS branch reports is,
@@ -283,8 +283,8 @@ class Worker(QRunnable):
                 # THE CANCEL THAT ARRIVED TOO LATE. A cancel taken inside a deferral window is
                 # deferred, not discarded -- "the next check outside raises" -- and that is true
                 # only if there IS a next check. A stage whose last write happens while an exception
-                # is unwinding (core/Solvers/sdeint.py's bar teardown is on the graphed solver path)
-                # can finish with the token requested and never fired. The run really did finish, so
+                # is unwinding (a progress bar's teardown in a `finally`, for one) can finish with the
+                # token requested and never fired. The run really did finish, so
                 # it is NOT reported as cancelled: the payload is correct and nothing on disk is
                 # wrong. It is reported as the success it is, with the fact said -- the counterpart
                 # of cancel_noted on the failure path above.

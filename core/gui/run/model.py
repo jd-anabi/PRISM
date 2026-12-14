@@ -1,11 +1,10 @@
 """A run as the window reads it: its state, its sentence, its stage line, when it should end and its messages, all
 read from the lines and the progress rows the run writes, with no window and no thread.
 
-The model is fed what the run's streams carry (``feed`` with its lines, ``rows`` with its progress rows) and the
-solver's step count (``solver``), and is asked to look at the time (``tick``); every moment it holds is read from
-the clock it is handed, which gives local time with its zone, so nothing here waits and a test drives a run of days
-in a moment. It imports neither the toolkit nor the engine nor the engine's settings: a progress row is read by its
-attributes, and the solver's count is handed in.
+The model is fed what the run's streams carry (``feed`` with its lines, ``rows`` with its progress rows), and is
+asked to look at the time (``tick``); every moment it holds is read from the clock it is handed, which gives local
+time with its zone, so nothing here waits and a test drives a run of days in a moment. It imports neither the
+toolkit nor the engine nor the engine's settings: a progress row is read by its attributes.
 
 What the page knows and the run does not (its word and name, its stages, the patience and the most passes it was
 started with) is the run's ``RunSpec``; what the shell reads of a run is its ``RunStatus``. A stage counts itself by
@@ -34,7 +33,7 @@ SHORT_COUNT_PARTS = 4
 SHORT_COUNT_LEAST = 2
 #: The passes whose median time is a training's pace.
 FIT_PACE_RECORDS = 10
-#: Seconds with no line and no step of the solver after which the run says so.
+#: Seconds with no line and no progress row after which the run says so.
 SILENCE_ATTENTION_S = 45.0
 #: Seconds of such a silence, outside a training's passes, after which the run needs someone.
 SILENCE_NEEDS_YOU_S = 600.0
@@ -244,16 +243,10 @@ class EpochRecord:
 
 
 def driving_row(rows) -> object | None:
-    """The progress row that measures the run: the largest total among the rows that can measure anything, the
-    solver's own row left out (its total is in the tens of thousands and would win every time), a tie going to the
-    deeper row. None when no row can measure."""
-    return max((row for row in rows if row.informative and not row.is_solver),
+    """The progress row that measures the run: the largest total among the rows that can measure anything, a tie
+    going to the deeper row. None when no row can measure."""
+    return max((row for row in rows if row.informative),
                key=lambda row: (row.total, row.row), default=None)
-
-
-def moved(before: int, after: int) -> bool:
-    """Whether the solver's step count moved between two readings: a sign of life, printing or not."""
-    return after > before
 
 
 class RunModel:
@@ -266,7 +259,6 @@ class RunModel:
         self.kept_fit = None
         self._state, self._outcome = "starting", None
         self._heard = self.started
-        self._steps: int | None = None
         self._stages = list(spec.stages)
         self._began: dict[int, datetime] = {}
         self._done: set[int] = set()
@@ -304,7 +296,7 @@ class RunModel:
 
     def rows(self, rows: Sequence) -> None:
         """The run's live progress rows, each read by its attributes (``desc``, ``stats``, ``total``, ``row``,
-        ``informative``, ``is_solver``)."""
+        ``informative``)."""
         self._rows = tuple(rows)
         self._hear()
         descs = {row.desc.strip(): row for row in self._rows}
@@ -313,12 +305,6 @@ class RunModel:
             self._count_row(counted, descs[self._stages[counted].counts])
         elif not self._stages and driving_row(self._rows) is not None:
             self._count_row(_OWN, driving_row(self._rows))
-
-    def solver(self, steps: int) -> None:
-        """The solver's step count now; a count that moved is a sign of life."""
-        if self._steps is not None and moved(self._steps, steps):
-            self._hear()
-        self._steps = steps
 
     def tick(self) -> None:
         """Look at the time: a silence is said, and grows, from here."""

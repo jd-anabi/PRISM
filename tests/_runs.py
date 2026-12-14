@@ -120,10 +120,6 @@ class StandIn:
         library, never through its state machine."""
         self._put(("figure", title))
 
-    def solver(self, steps: int) -> None:
-        """Queue steps of the solver, counted on the run's own thread as the solver counts them."""
-        self._put(("solver", steps))
-
     def release(self, result=None) -> None:
         """End the run: it returns ``result``."""
         with self._lock:
@@ -216,9 +212,6 @@ class StandIn:
             if fig_sink is not None:
                 from matplotlib.figure import Figure
                 fig_sink(item[1], Figure())
-        elif kind == "solver":
-            from core.progress import SOLVER
-            SOLVER.add(item[1])
         return False
 
 
@@ -392,6 +385,23 @@ def set_spec(word="Training", **changed):
                              max_passes=300)
     return replace(spec, **changed)
 
+
+
+#: The line that begins the later stage of ``later_stage_spec``'s run.
+LATER_STAGE_LINE = "The later stage begins."
+
+
+def later_stage_spec(word, place, monkeypatch, **changed):
+    """A run of another kind than a training, of ``word`` at ``place``, with two stages, the second begun by
+    ``LATER_STAGE_LINE``, which this adds to the table of the engine's lines for the test (``monkeypatch``): a run whose
+    stand-in says that line has spent something, as a run that began a stage after its first has. ``changed`` sets any
+    other field of the spec."""
+    from core.gui.run import readings
+    from core.gui.run.model import RunSpec, Stage
+    row = readings._row("later_stage", LATER_STAGE_LINE, __name__)
+    monkeypatch.setattr(readings, "ROWS", readings.ROWS + (row,))
+    monkeypatch.setattr(readings, "_BY_NAME", {**readings._BY_NAME, row.name: row})
+    return RunSpec(word, place, stages=(Stage("First"), Stage("Later", ("later_stage",))), **changed)
 
 def progress_frame(desc: str, done: int, total: int) -> str:
     """One frame of a progress bar as the engine's bar writes it on the error stream, without the carriage return that

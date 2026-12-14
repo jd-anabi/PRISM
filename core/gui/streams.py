@@ -14,8 +14,9 @@ handed to redirect_streams: the run's dated text file (core/gui/run/textfile.py)
 
 The pump is load-bearing, not a nicety. tqdm's own `mininterval` does NOT bound the redraw rate here:
 set_description() (tqdm/std.py:1382) and reset() (:1360) both call refresh() -> display() with no time
-gate at all, and core/SBI/Priors/{bp,hopf,nadrowski}_prior.py call both on EVERY sweep iteration. Left
-unthrottled, that floods the GUI's event queue with cross-thread queued signals.
+gate at all, and a bar that counts in its description (the prior's sweeps, core/SBI/Priors/prior.py and
+user_prior.py) calls set_description() on EVERY sweep iteration. Left unthrottled, that floods the GUI's event
+queue with cross-thread queued signals.
 """
 import logging
 import sys
@@ -39,7 +40,7 @@ from .vt import StreamRouter
 # and while the suite collects, before any test runs. The monitor repaints a bar gone quiet, and lowers that bar's
 # miniters, the iterations between two redraws, which tqdm raises while a bar runs fast, to 1; with it off, a bar
 # that slows sharply redraws, and so writes and takes a stop raised in its writes, only at its next miniters mark.
-# Nothing PRISM computes depends on it, and the run's progress readers (core/progress.py) do not read tqdm's frames.
+# Nothing PRISM computes depends on it.
 tqdm.std.tqdm.monitor_interval = 0
 
 PUMP_HZ = 15.0
@@ -315,9 +316,9 @@ class _PumpLogHandler(logging.Handler):
     between a shard's fsync and the state replace is carried rather than fatal. And a record reached
     while this thread is handling an exception (any ``except``, any ``finally`` or ``__exit__`` an
     exception entered, any generator teardown) is carried the same way, with no section needed --
-    see runs.cancel_is_deferred -- so a crash unwinding through a record-emitting ``finally``
-    (core/Solvers/sdeint.py's bar teardown, notably) reaches Worker.run as the crash it is rather
-    than being replaced by a cancel.
+    see runs.cancel_is_deferred -- so a crash unwinding through a record-emitting ``finally`` (a
+    progress bar's closing write, notably) reaches Worker.run as the crash it is rather than being
+    replaced by a cancel.
 
     It hears its own run's records alone: those logged on the thread that set it up, the run's own, the
     records the run's log.txt keeps too. A record logged on another thread while the run is live -- the

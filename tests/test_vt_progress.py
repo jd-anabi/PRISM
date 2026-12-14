@@ -1,4 +1,4 @@
-"""The tqdm/VT100 router, a run's bars read as its model's rows and its lines as its text, the solver's count as a sign of life and the row that measures a run. Split from test_gui_progress.py; run directly: pytest tests/test_vt_progress.py"""
+"""The tqdm/VT100 router, a run's bars read as its model's rows and its lines as its text, and the row that measures a run. Split from test_gui_progress.py; run directly: pytest tests/test_vt_progress.py"""
 """Progress-rendering regression tests for the GUI.
 
 THE BUG THESE LOCK DOWN
@@ -150,7 +150,7 @@ def test_pump_never_exposes_the_transient_row_guess():
         "a pos-0 bar was painted on row 1"
 
 def test_mutating_description_does_not_mint_a_row_per_iteration():
-    """core/SBI/Priors/{bp,hopf,nadrowski}_prior.py call set_description() with a live counter on
+    """The prior's sweeps (core/SBI/Priors/prior.py, user_prior.py) call set_description() with a live counter on
     EVERY iteration. Rows are keyed by tqdm `pos`, and the digit-normalised ident keeps the counter
     from reading as 'a different bar took this slot'."""
     def sweep():
@@ -309,72 +309,23 @@ def test_quiet_segment_bar_collapses_the_nest():
     assert quiet_peak == 3, f"QUIET_SEGMENT_BAR should leave 3 bars, got {quiet_peak}"
     assert rows == {}
 
-# ── the solver-performance meter ─────────────────────────────────────────────────────────────────
-def test_solver_rate_is_parsed_from_all_three_tqdm_renderings():
+# ── the rate ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+def test_a_rate_is_parsed_from_all_three_tqdm_renderings():
     """tqdm renders its rate three ways (std.py:550-559). The s/it form is the trap: it is SECONDS PER
-    ITERATION, so " 2.50s/it" is 0.4 it/s, not 2.5 -- read naively, a crawling solver reads as a fast
-    one and the meter would show MORE plus signs the slower it got."""
-    fast = parse_bar(("err", 2), 2, "step (batch=32):  88%|## | 13269/14999 [00:01<00:00, 13267.85it/s]")
-    slow = parse_bar(("err", 2), 2, "step (batch=32):  10%|#  | 3/30 [00:07<01:07,  2.50s/it]")
-    fresh = parse_bar(("err", 2), 2, "step (batch=32):   0%|   | 0/83190 [00:00<?, ?it/s]")
+    ITERATION, so " 2.50s/it" is 0.4 it/s, not 2.5 -- read naively, a crawling bar reads as a fast one."""
+    fast = parse_bar(("err", 2), 2, "Generating training data:  88%|## | 13269/14999 [00:01<00:00, 13267.85it/s]")
+    slow = parse_bar(("err", 2), 2, "Generating training data:  10%|#  | 3/30 [00:07<01:07,  2.50s/it]")
+    fresh = parse_bar(("err", 2), 2, "Generating training data:   0%|   | 0/83190 [00:00<?, ?it/s]")
 
-    assert fast.rate == 13267.85 and fast.is_solver
+    assert fast.rate == 13267.85
     assert slow.rate == 0.4, f"s/it must be inverted, got {slow.rate}"
     assert fresh.rate is None, "'?it/s' means no measurement yet -- it must not read as 0"
-
-def test_only_the_solver_bar_is_identified_as_the_solver():
-    """The meter keys on the desc prefix, never the row: the solver's tqdm `pos` is 0, 1 or 2 depending
-    on the phase and the panel."""
-    for row in (0, 1, 2):
-        assert parse_bar(("err", row), row, f"step (batch=2048):  50%|# | 1/2 [00:00<00:00, 9.0it/s]").is_solver
-    for desc in ("Generating training data", "Training neural posterior", "PPC simulations",
-                 "Campaign 2 (chi sweep, fpb<=64)", "Constructing latent prior..."):
-        state = parse_bar(("err", 1), 1, f"{desc}:  50%|# | 1/2 [00:00<00:00, 9.0it/s]")
-        assert not state.is_solver, f"{desc!r} must not be mistaken for the solver bar"
 
 def _model(stages=()):
     """A training's model, as a run of the window makes it, and the window's clock it reads, moved by hand."""
     from tests._runs import Clock
     clock = Clock(datetime(2026, 10, 8, 19, 2, 11, tzinfo=timezone(timedelta(hours=-7))))
     return RunModel(RunSpec("Training", None, stages=stages), clock=clock), clock
-
-def test_the_solver_bar_never_drives_and_never_counts_a_run():
-    """The solver bar must not decide what measures a run: its total is in the tens of thousands and it is the
-    deepest bar there is, so it would win every time and sweep through its count every second instead of the
-    top-level count. A run with no stages of its own says the top-level count, never the solver's."""
-    top = parse_bar(("err", 1), 1, "Generating training data:  38%|### | 1902/5000 [05:12<13:41,  6.1it/s]")
-    solver = parse_bar(("err", 2), 2, "step (batch=32):  88%|####| 13269/14999 [00:01<00:00, 13267.85it/s]")
-    assert driving_row((top, solver)) is top, "the solver bar measures the run"
-    assert driving_row((solver,)) is None, "the solver bar measures the run when it is the only row"
-    run, _clock = _model()
-    run.rows((top, solver))
-    assert run.sentence() == "Training is running: 1,902 of 5,000.", run.sentence()
-
-def test_a_moving_solver_count_is_a_sign_of_life_with_no_bar_drawn():
-    """THE REGRESSION THE OLD METER EXISTED TO KILL, kept as a rule of the run's model. The meter used to be scraped
-    from the rendered text of the solver's tqdm bar, so a solver call SHORTER than that bar's own `mininterval`
-    produced no rate at all -- and CUDA graphs made every call shorter than it. Whether the solver works is read
-    from the step count it publishes, core.progress.SOLVER: a run that integrates hard and prints nothing is not
-    silent, and a count that does not move is no sign of life. Not one bar is created below."""
-    from core import progress
-    from core.gui.run.model import moved
-
-    run, clock = _model()
-    run.feed([("the run's first line", "info")])
-    run.solver(progress.SOLVER.steps)
-    clock.advance(60)
-    run.tick()
-    assert [message.sentence for message in run.messages()] == ["No output for 1 minute."]
-    before = progress.SOLVER.steps
-    run.solver(before)                      # a count that did not move
-    clock.advance(60)
-    run.tick()
-    assert [message.sentence for message in run.messages()] == ["No output for 2 minutes."]
-    progress.SOLVER.add(120_000)
-    assert moved(before, progress.SOLVER.steps) and not moved(progress.SOLVER.steps, before)
-    run.solver(progress.SOLVER.steps)
-    run.tick()
-    assert run.messages() == (), "a solver count that moved did not count as a sign of life"
 
 def test_the_solver_bar_paints_a_rate_even_when_the_call_is_under_a_second():
     """The command-line half of the same regression, pinned at the tqdm layer.
@@ -425,7 +376,7 @@ def test_the_solver_bar_paints_a_rate_even_when_the_call_is_under_a_second():
         "the counterfactual rendered a rate, so this test no longer proves anything"
 
 def test_a_silent_run_says_so_on_its_page_and_its_next_line_clears_it(tmp_path):
-    """A run that writes nothing, its solver still, says so on its page after 45 seconds, in minutes and never in
+    """A run that writes nothing says so on its page after 45 seconds, in minutes and never in
     raw seconds, as an "Attention" message with the moment it began; its next line clears it, with no answer
     asked. The old spinner that twirled while the run lived went with the progress pane: a spinner that kept
     twirling on a wedged run asserted progress that was not happening."""
@@ -527,15 +478,13 @@ def test_the_solver_step_iterator_closes_its_bar_when_the_consumer_raises():
 def test_the_row_that_drives_is_the_largest_non_degenerate_total():
     """Largest total, not deepest. The per-time-segment bar wraps segs in {1,2,3}, so it is BOTH
     deeper and far coarser than "Generating training data" -- picking the deepest row would sweep the
-    run's count through 0 to 3 every couple of seconds. (config.QUIET_SEGMENT_BAR hides that bar under the
-    GUI today; the rule should not depend on it still being set.)"""
+    run's count through 0 to 3 every couple of seconds."""
     rounds = parse_bar(("err", 0), 0, "Training neural posterior:   0%|  | 0/1 [00:00<?, ?it/s]")
     data = parse_bar(("err", 1), 1, "Generating training data:  38%|### | 1902/5000 [05:12<13:41]")
     segs = parse_bar(("err", 2), 2, "Running time segments:  66%|##  | 2/3 [00:01<00:00]")
-    solver = parse_bar(("err", 3), 3, "step (batch=32):  88%|####| 13269/14999 [00:01<00:00, 13267.85it/s]")
-    assert driving_row((rounds, data, segs, solver)) is data, "the run is measured by the deepest bar"
+    assert driving_row((rounds, data, segs)) is data, "the run is measured by the deepest bar"
     run, _clock = _model()
-    run.rows((rounds, data, segs, solver))
+    run.rows((rounds, data, segs))
     assert run.sentence() == "Training is running: 1,902 of 5,000.", run.sentence()
 
 def test_leave_true_pos0_bar_is_retired_not_left_pegged_at_100():

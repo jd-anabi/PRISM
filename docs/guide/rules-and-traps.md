@@ -402,7 +402,7 @@ How `core/gui/` runs a stage off the GUI thread is in [The window](architecture.
   files. Guard: `ArtifactPicker.repoint`, called whenever a picker's model changes; records are
   listed by the store, not by folder.
 
-### Progress, the solver's sign of life and stopping
+### Progress and stopping
 
 The design is in [The window](architecture.md#the-window); these are the rules it depends on.
 
@@ -425,16 +425,13 @@ The design is in [The window](architecture.md#the-window); these are the rules i
   single step, and the deepest, the segment bar, would sweep the run's count from 0 to 3 every few
   seconds. Guard: `core.gui.run.model.driving_row`. Pinned by
   `tests/test_vt_progress.py::test_the_row_that_drives_is_the_largest_non_degenerate_total`.
-- **The solver's sign of life is the step counter, never the bar's text.** A solver call shorter
-  than its bar's refresh interval never paints a rate, which CUDA graphs made the norm. Guard: the
-  run's controller hands the run's model `core.progress.SOLVER`'s count on every tick
-  (`RunModel.solver`), and a count that moved is a sign of life. The solver bar is found by its
-  description (`config.SOLVER_BAR_DESC`) only to keep it from measuring the run, which it would
-  otherwise do every time; and it stays enabled, because the stop's checkpoint and the run's silence
-  warning depend on its writes. `vt.parse_rate` still inverts tqdm's `s/it`, though nothing acts on
-  the rate now. Pinned by
-  `tests/test_vt_progress.py::test_a_moving_solver_count_is_a_sign_of_life_with_no_bar_drawn` and
-  `tests/test_vt_progress.py::test_the_solver_bar_never_drives_and_never_counts_a_run`.
+- **Whether a run spent anything is told by its stages and the store alone.** A refusal made once
+  something is spent ends the run as failed and keeps its files; one made before is no run. Guard:
+  `RunController._spent` reads a stage after the run's first begun (`RunModel.began_after_first`) or a
+  record of a kind the run writes made since its start, and nothing else. `vt.parse_rate` still
+  inverts tqdm's `s/it`, though nothing acts on the rate now. Pinned by
+  `tests/test_run_states.py::test_a_refusal_after_something_was_spent_ends_the_run_as_failed` and
+  `tests/test_run_states.py::test_whether_something_was_spent_is_told_by_the_stages_and_the_records_alone`.
 - **Reset tqdm's lock after a cancel.** tqdm's `refresh()` releases its write lock by hand, so a
   cancel raised inside a redraw leaks it and the next bar deadlocks. Guard: `redirect_streams` calls
   `streams.reset_tqdm_lock` when the token fired. Pinned by

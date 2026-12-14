@@ -100,8 +100,7 @@ when it holds nothing but a docstring.
   `bounds`, when it is handed a component. The window does not reach it yet; the command line's
   [sets](command-line.md#sets) family does, through the recordings path (`core.SBI.recordings`) and
   the set modules, and so do the suites.
-- `progress.py`: `SOLVER`, the step counter the solver publishes, which a run's page reads as the
-  solver's sign of life.
+- `progress.py`: `SOLVER`, the step counter today's solver publishes; no page reads it.
 
 ### `core/SBI`
 
@@ -1123,16 +1122,12 @@ stage without freezing, shows its output and stops it.
   publishes to Qt at 15 Hz; that pump is load-bearing, because tqdm redraws without any time gate on
   every `set_description` and `reset`. `_SignalStream` must never gain a `fileno()` or an `encoding`
   attribute: tqdm probes for both, and finding them changes the frames `vt` parses.
-- **What the run's page reads.** A run is measured by the live row with the largest total above 1,
-  the solver's own row left out (`run.model.driving_row`). A training on sets of recordings reports
-  no percentage: the model follows it through the set trainer's own lines, a training of an average
-  begun and each pass ended (`run/readings.py` reads every engine line it knows by its whole shape).
-  - The solver's sign of life is `core.progress.SOLVER`, the step count the solver publishes, read on
-    the controller's one-second tick, and never the solver bar's text: a solver call shorter than the
-    bar's refresh interval never paints a rate, which is what CUDA graphs made happen.
-  - The solver bar is found by its description (`config.SOLVER_BAR_DESC`) only to keep it from
-    measuring the run. It stays enabled, unlike the segment bar `config.QUIET_SEGMENT_BAR` silences,
-    because the cooperative stop and the run's silence warning both depend on its writes.
+- **What the run's page reads.** A run is measured by the live row with the largest total above 1
+  (`run.model.driving_row`). A training on sets of recordings reports no percentage: the model follows
+  it through the set trainer's own lines, a training of an average begun and each pass ended
+  (`run/readings.py` reads every engine line it knows by its whole shape). Whether a run has spent
+  anything, which decides whether a refusal it makes is a failure, is read from its stages and the
+  store alone: a stage after its first begun, or a record of a kind it writes made since its start.
 - **Stopping** is cooperative, through a `streams.CancelToken`.
   - Its checkpoints are `_SignalStream.write`, `_SignalStream.record` and `_PumpLogHandler.emit`:
     every print, tqdm redraw, library record and `core` record of the run passes through one of them,

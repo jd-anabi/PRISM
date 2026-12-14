@@ -119,8 +119,8 @@ from core.gui.run import ends, model, questions, readings, retry
 moment = [datetime(2026, 10, 8, 19, 2, 11, tzinfo=timezone(timedelta(hours=2)))]
 def clock():
     return moment[0]
-def row(desc, stats="", total=None, depth=0, solver=False):
-    return held(desc=desc, stats=stats, total=total, row=depth, informative=bool(total and total > 1), is_solver=solver)
+def row(desc, stats="", total=None, depth=0):
+    return held(desc=desc, stats=stats, total=total, row=depth, informative=bool(total and total > 1))
 def passed(n, loss):
     return [(f"[sets] pass {n}: training loss {loss + 0.05:.4f}, validation loss {loss:.4f}, the best {loss:.4f}; "
              f"learning rate 0.0005; 4 calls of 8 batches, 0 rows and 0 recordings left out, 3 time scales drawn again; "
@@ -160,8 +160,6 @@ for run in runs:
                  "8 rows a pass, 4 validation rows, at most 9 passes, seed 1."):
         run.feed([(line, "info")])
         look(run)
-    run.solver(4)
-    look(run)
     run.stopping(True)
     look(run)
     run.stopping(False)
@@ -208,7 +206,7 @@ said += [readings.sentence(readings.read(text, "warning")) for text in (
     "[fit] saved after pass 3.", "[fit] the last save failed: OSError: no room; nothing is kept yet.")]
 said += [texts.duration_text(s) for s in (0, 61, 3700, 200000)] + [texts.number_text(2048.5)]
 said += [texts.date_text(clock()), texts.date_text(clock(), clock())]
-said += [model.driving_row([row("a", "1/3", 3)]), model.moved(1, 2)]
+said += [model.driving_row([row("a", "1/3", 3)])]
 said += [model.IDLE.live, model.RunStatus(state="ended").unacknowledged_end]
 oom = lambda error: "out of memory" in str(error)
 narrowing = model.RunSpec("Narrowing round", ("inference", "narrowing"), kwargs={"n_directions": 4, "level": 0.9})
@@ -333,7 +331,7 @@ def test_the_run_model_and_its_readings_import_no_toolkit_and_no_engine():
     the window's thread reads a run's lines through them while the run holds the engine, and they are tested with no
     window. Every import statement of each module is read, wherever it stands, with every statement of each module
     of this repository it imports; then a fresh interpreter imports every module those statements name, builds a
-    training's model and models of runs of other kinds, feeds them their lines, rows, solver counts and clock, and
+    training's model and models of runs of other kinds, feeds them their lines, rows and clock, and
     reads every read-out at each step, the questions of a stop and a close among them with the reason Windows is
     given against ending the session, the words of the run's failure and of its tries, the command line its page
     sets off, and the question of keeping a training a stop kept; the rules of the tries and of repeating a run's

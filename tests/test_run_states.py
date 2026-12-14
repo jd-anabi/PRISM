@@ -522,19 +522,18 @@ def test_a_silence_under_an_hour_never_reads_sixty_minutes():
             f"No output for {said}. This is normal during a pass."], quiet
 
 
-def test_the_progress_panes_three_rules_live_on_as_functions():
-    """The three rules of the old progress pane, as functions of rows read by their attributes: the row that drives
-    is the one with the largest total among those that can measure, the solver's own left out, a tie going to the
-    deeper row; a solver count that moved is a sign of life."""
+def test_the_progress_panes_rule_lives_on_as_a_function():
+    """The old progress pane's rule of the row that drives, as a function of rows read by their attributes: the row
+    with the largest total among those that can measure, a tie going to the deeper row; none when no row can
+    measure."""
     from core.gui import vt
     outer = vt.parse_bar(("err", 0), 0, "Training neural posterior:   0%|          | 0/1 [00:00<?, ?it/s]")
-    rows = (outer, _frame(6_150, row=1), _frame(25_000, 50_000, desc="step (batch=2048)", row=2))
-    assert rows[2].is_solver and not outer.informative
-    assert model.driving_row(rows) is rows[1]
-    assert model.driving_row((outer, rows[2])) is None
+    rows = (outer, _frame(6_150, row=1), _frame(25_000, 50_000, desc="Generating training data", row=2))
+    assert not outer.informative
+    assert model.driving_row(rows) is rows[2]
+    assert model.driving_row((outer,)) is None
     tie = (_frame(3, 8, desc="a", row=0), _frame(5, 8, desc="b", row=1))
     assert model.driving_row(tie) is tie[1]
-    assert (model.moved(5, 6), model.moved(6, 6), model.moved(6, 5)) == (True, False, False)
 
 
 def test_dates_numbers_and_durations_are_written_with_no_toolkit():
@@ -623,9 +622,8 @@ def test_one_run_at_a_time_in_the_whole_program():
 
 
 def test_a_refusal_before_anything_is_spent_is_no_run(tmp_path):
-    """A refusal the stage makes before anything is spent -- the solver has taken no step, no stage after the
-    run's first has begun, the store holds no record of a kind the run writes made since the start -- is no
-    run, though it came after the run's first line: the controller is idle again with nothing to acknowledge,
+    """A refusal the stage makes before anything is spent -- no stage after the run's first has begun, the store holds
+    no record of a kind the run writes made since the start -- is no run, though it came after the run's first line: the controller is idle again with nothing to acknowledge,
     the run's two files are removed, so nothing of the refusal stays in a file, and the page shows the refusal
     in its yellow box, as it shows one made at the click. A record of a kind the run writes that was made
     before its start is not the run's: the store here holds one."""
@@ -653,10 +651,23 @@ def test_a_refusal_before_anything_is_spent_is_no_run(tmp_path):
     assert (box.kind, box.sentence) == ("refusal", "The posterior name 'retrain_3' is taken."), box
 
 
-@pytest.mark.parametrize("spent", ["the solver stepped", "a record was written"])
-def test_a_refusal_after_something_was_spent_ends_the_run_as_failed(spent, tmp_path):
-    """A refusal that comes once something is spent -- the solver's count moved, or a record of a kind the run writes
-    was made since the start -- ends the run as failed: its files are
+def test_whether_something_was_spent_is_told_by_the_stages_and_the_records_alone():
+    """Whether a refusal ends a run as failed or leaves no run at all is told by the run's stages and the store's
+    records alone: the controller reads no count of a solver's steps, and the run's model keeps none, so a page is kept
+    or dropped by what the run began and what it wrote, never by a counter no simulation of the new design moves (the
+    behaviour, both ways: test_a_refusal_before_anything_is_spent_is_no_run and
+    test_a_refusal_after_something_was_spent_ends_the_run_as_failed)."""
+    import inspect
+    from core.gui.run.controller import RunController
+    source = inspect.getsource(RunController)
+    assert "SOLVER" not in source and "solver" not in source.lower(), "the controller reads a solver's count"
+    assert not hasattr(model.RunModel, "solver") and not hasattr(model, "moved"), "the run's model keeps a count"
+
+
+@pytest.mark.parametrize("spent", ["a later stage began", "a record was written"])
+def test_a_refusal_after_something_was_spent_ends_the_run_as_failed(spent, tmp_path, monkeypatch):
+    """A refusal that comes once something is spent -- a stage after the run's first began, or a record of a kind the
+    run writes was made since the start -- ends the run as failed: its files are
     kept, saying so, and the run's page says the refusal as the failure it now is, with no box, and with where to
     fix it, as the window says a refusal."""
     from core.artifacts import ArtifactStore, use_store
@@ -668,10 +679,12 @@ def test_a_refusal_after_something_was_spent_ends_the_run_as_failed(spent, tmp_p
     app = qt_app()
     held = _controller_on(tmp_path, Clock(_at(8, 19, 2, 11)))
     stand_in, run, host = StandIn(), "20261008T190211-training", build_run_host()
+    _other_rows(monkeypatch)
     with use_store(ArtifactStore(tmp_path / "Artifacts")) as store:
-        start_run(host, stand_in, spec=_training(kinds=("posterior", "fit", "observation")))
-        if spent == "the solver stepped":
-            stand_in.solver(5)
+        start_run(host, stand_in, spec=_training(kinds=("posterior", "fit", "observation"), stages=_PARTS))
+        if spent == "a later stage began":
+            stand_in.say("Part one begins.")
+            turn_until(app, lambda: held.model is not None and held.model.began_after_first())
         else:
             write_observation(store, None)
         stand_in.fail(Refusal("The read-back of the posterior was refused.", field="name"))
@@ -1486,11 +1499,9 @@ def test_a_resume_that_passes_no_name_still_says_when_the_kept_name_was_taken(tm
     assert ("without its name" not in said, result["asked"]) == (True, ""), said
 
 
-def test_the_controllers_look_hands_the_model_the_solvers_count_and_the_time(tmp_path):
-    """Each second the controller looks at a live run and hands its model the solver's count and the time. A
-    solver that stepped is a sign of life, so a run that prints nothing while its solver steps is not silent; a
-    run that does neither is, and is said to be from its first minute."""
-    from core.progress import SOLVER
+def test_the_controllers_look_hands_the_model_the_time(tmp_path):
+    """Each second the controller looks at a live run and hands its model the time: a run that prints nothing is
+    silent, and is said to be from its first minute."""
     from tests._fixtures import build_run_host, qt_app
     from tests._runs import Clock, StandIn, start_run, turn_until
     app = qt_app()
@@ -1498,12 +1509,6 @@ def test_the_controllers_look_hands_the_model_the_solvers_count_and_the_time(tmp
     held, stand_in = _controller_on(tmp_path, clock), StandIn()
     start_run(build_run_host(), stand_in, spec=_training())
     held.tick()
-    clock.advance(60)
-    before = SOLVER.steps
-    stand_in.solver(5)
-    turn_until(app, lambda: SOLVER.steps != before)
-    held.tick()
-    assert held.model.messages() == (), held.model.messages()
     clock.advance(60)
     held.tick()
     assert [(message.kind, message.sentence) for message in held.model.messages()] == [

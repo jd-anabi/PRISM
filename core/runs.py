@@ -181,8 +181,8 @@ def cancel_is_deferred() -> bool:
 
     A checkpoint reached this way used to fire mid-unwind and REPLACE whatever was propagating with a
     clean stop -- the residual race the explicit section alone left open, and not a rare
-    one: core/Solvers/sdeint.py's ``try ... finally: bar.close()`` sits on the graphed CUDA solver,
-    the likeliest GPU crash site. This rule defers there too, so the ORIGINAL failure reaches
+    one: a progress bar's ``try ... finally: bar.close()`` around a call on the card sits on the
+    likeliest crash site. This rule defers there too, so the ORIGINAL failure reaches
     ``Worker.run``'s generic handler and is reported as the crash it is, with the cancel noted rather
     than substituted.
 
