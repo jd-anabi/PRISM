@@ -14,53 +14,26 @@ links to them rather than repeating them.
 
 ## Rules the code keeps
 
-**The model and solver contract.** There is no model base class (`core/Models/__init__.py` is
-empty): a model is whatever the simulator and the solver can call, and a break in the contract fails
-silently.
+**The model contract.** A model is its model file: `core.Models.user_model.parse_user_model` compiles
+its texts into a `CompiledUserModel`, `core.Models.cuda_model` prints that as the fused simulator's
+C, and `core.Models.stepping` evaluates the same expressions in torch as the kernel's reference
+([The fused simulator](architecture.md#the-fused-simulator)).
 
-- `f(x, t)` is the drift, `(batch, d)` in and out. `t` is the solver's integer step index within the
-  current time segment, not a time, and the drive is folded into the drift, which reads
-  `self.force[:, channel, t]`: added to a drift by every built-in model and by a model of your own
-  that declares no entry point, and read wherever its drifts name an entry point by one that
-  declares some. There is no separate force method. `Simulator.simulate`
-  (`core.Simulator.simulator`) slices the drive to each segment, so that index reads the right
-  values.
-- `g()`, or `g(x)` when the noise depends on the state (`state_dep_drift=True`), returns a
-  `(batch, d)` vector of diagonal noise amplitudes, which the solver (`core.Solvers.sdeint`)
-  multiplies elementwise; a noiseless channel is 0. `core.Models.bp_model_steady.BPModelSteady.g`
-  still returns full `(batch, d, d)` matrices, which the solver does not consume: do not copy it. No
-  shipped bounds file reaches it, because every BP box declares 17 parameters, which selects the full
-  model (`core.Simulator.bp_simulator.BPSimulator`).
-- `force` is a plain attribute that the simulator overwrites once per segment
-  (`self.sde.force = ...`); assigning the simulator's own `force` property instead rebuilds the
-  whole model. The model also carries `device`, to which the solver moves the initial state.
-- Construction is positional, so the parameter order in the bounds file must equal the model's
-  argument order. Each built-in simulator's `_set_up_model` calls
-  `Model(*torch.unbind(params, dim=1), force, ...)`, and a failed construction raises
-  `core.Simulator.simulator.SimulationError`, chained to its cause.
-  `core.Simulator.user_simulator.UserSimulator` hands the same columns, in the same order, to
-  `UserModel` as one tuple after the compiled definition, and raises a plain `RuntimeError`.
-- The observable is state column 0 on every path: most `core.SBI.pipeline.gen_obs` callers ask for
-  `var_idx=0`, so that only that variable is copied; the identifiability Jacobians take row 0 of the
-  full result; and the prior screens index row 0 of what
-  `Simulator.simulate` returns. A user model's first variable is its observable.
-- The solver takes its step from its caller; it never derives one from times. A run on a recording's
-  frames hands `Simulator.simulate` the record clock's plan, the transient at `dt_nd_min` and the
-  recorded part at its own step, and `core.SBI.pipeline.gen_obs` refuses a call that names neither a
-  clock nor a step, so a step read off the time grid cannot slip back in. Handed a plan, it takes the
-  corrected step (stochastic Heun) for a model that declares `admits_corrected_step` and the plain Itô
-  Euler–Maruyama step for any other; a new model, or a model of your own whose noise for a variable
-  names that variable, directly or through the named intermediates it reads, keeps the plain step.
-  Only the prior's stability screens, which hand no plan,
-  take the plain step for every model and read the step once from the grid's first interval
-  ([The solver, CUDA graphs and reproducibility](architecture.md#the-solver-cuda-graphs-and-reproducibility),
-  [The record clock](architecture.md#the-record-clock)).
-- On CUDA a model that has a TorchScript `compiled_step` (and, for the corrected step,
-  `compiled_corrected_step`) takes the compiled path (`sdeint.Solver.euler_compiled`,
-  `heun_compiled`), which never calls `f`: it passes `compiled_params()` into the step by position,
-  the same tuple into both steps, so that tuple's order is load-bearing and a new parameter is only
-  ever appended (`NadrowskiModel.compiled_params`). A reordering binds parameters to the wrong names with no error,
-  and the CPU suites, which run the plain loop, never see it.
+- A parameter's column is its place in the model's own order (`CompiledUserModel.param_names`, the
+  order its texts first name the parameters in), in the kernel and in the stepping alike; a box that
+  lists the parameters in another order has its columns put in the model's order by name before
+  anything is simulated (`UserPrior.columns`, `core.SBI.set_training.to_typed`).
+- The first variable is the model's observable: the prior's stability screen keeps a candidate by
+  it. An experiment's recorded channels are expressions of the model's variables
+  ([An experiment's recordings](architecture.md#an-experiments-recordings)).
+- The drive enters at the entry points the drifts name, or, for a model that declares none, after
+  each variable's drift, as wide as the force-channel rule below says.
+- The step is the caller's, never derived from times: a recording's record clock hands the
+  settling's step and the recorded step ([The record clock](architecture.md#the-record-clock)). A
+  recording takes the corrected step (stochastic Heun) for a model whose noise for no variable names
+  that variable, directly or through the named intermediates it reads
+  (`CompiledUserModel.self_dependent_noise`), and the plain Itô Euler–Maruyama step otherwise; the
+  prior's stability screen takes the plain step for every model.
 
 **The force-channel rule.** How wide a drive tensor must be is a property of the model's drift, not
 of the drive a cell declares: a model's compiled definition's `n_drive_channels`, one per entry
@@ -419,7 +392,7 @@ The design is in [The window](architecture.md#the-window); these are the rules i
   with a live counter, so a description-keyed map would mint a row per iteration. Guard:
   `StreamRouter._key`.
 - **A run is measured by the live row with the largest total above 1.** The outermost bar wraps a
-  single step, and the deepest, the segment bar, would sweep the run's count from 0 to 3 every few
+  single step, and a deeper bar of a few steps would sweep the run's count through them every few
   seconds. Guard: `core.gui.run.model.driving_row`. Pinned by
   `tests/test_vt_progress.py::test_the_row_that_drives_is_the_largest_non_degenerate_total`.
 - **Whether a run spent anything is told by its stages and the store alone.** A refusal made once
@@ -1235,7 +1208,7 @@ The planner, the ladders and the recovery order are in
 ### Randomness and reproducibility
 
 What a seed buys, and on which devices, is in
-[The solver, CUDA graphs and reproducibility](architecture.md#the-solver-cuda-graphs-and-reproducibility).
+[Seeding and reproducibility](architecture.md#seeding-and-reproducibility).
 
 - **`SimConfig.chi_mode` is a plain `False`.** The other chi fields read `core/config.py` when a
   configuration is built; `chi_mode` does not, so a `SimConfig` built by hand is never in chi mode.
@@ -1252,21 +1225,6 @@ What a seed buys, and on which devices, is in
   a seeded run reproduces needs both seeded. Guard: `core.rng.seeded` seeds both, and a resume reads
   the initial states from the cache's header rather than drawing them again. Pinned by
   `tests/test_user_sbi.py::test_gen_training_data_is_reproducible_from_a_seed_in_every_mode`.
-- **Warm TorchScript up, three runs, before a bitwise comparison.** On CUDA a scripted step's first
-  runs are not bitwise-reproducible against later ones, so an unwarmed comparison measures the
-  compiler, not the change: ask whether the baseline reproduces against itself before concluding a
-  change broke it.
-  No guard in the code; the warm-up is shown in
-  `tests/test_user_sbi.py::test_the_cuda_graph_step_matches_the_eager_step_bitwise`.
-- **Start both sides of a card comparison in the same state of the solver's graph cache.** The
-  first simulation of a step at a shape of state captures the solver's CUDA graph, and the capture's
-  three warm-up passes draw from the card's generator before it
-  (`core.Solvers.sdeint._acquire_graph`), so under one seed a run that captures and one that replays
-  a graph already captured draw different noise: 43.2 nm apart at the largest, over 10 s of the
-  typed model's spontaneous recording. Compare both sides capturing
-  (`core.Solvers.sdeint.drop_graph_cache()` before each) or both replaying (a run of the same shape
-  before them). No guard in the code; the reason is in
-  [The solver, CUDA graphs and reproducibility](architecture.md#the-solver-cuda-graphs-and-reproducibility).
 - **The rotation is not reproducible across processes, so a resume reuses the stored one.** The
   Fisher draws its operating points from the caller's unseeded global stream, so a restarted process
   computes another rotation, and resumed rows would sit in a different coordinate from their stored
@@ -1341,7 +1299,7 @@ The narrowing-round rules themselves are in the table above.
   a caller sees ([Stages and compositions](architecture.md#stages-and-compositions) has the
   mechanism). No guard; the three fixes in use are not interchangeable: read through the module at
   the moment of use, for a process-wide
-  switch (`config.QUIET_SEGMENT_BAR`, `config.SIM_VRAM_CEILING_GIB`); carry it on the configuration,
+  switch (`config.SIM_VRAM_CEILING_GIB`); carry it on the configuration,
   for anything a trained record must describe (the chi fields, `reparam_rotate`); or take it as an
   argument that defaults to the constant, for a per-run setting (the stages' arguments).
 - **An edit inside the code a kept training names makes every kept training unresumable.**

@@ -5131,7 +5131,7 @@ def test_a_start_handed_over_builds_no_window_and_exits_zero(tmp_path, monkeypat
     widgets = found["top-level widgets"]
     with whole_program(held_by_another=True) as built:
         changed = sorted(key for key, value in process_state(app).items() if value != found[key])
-        assert set(changed) <= {"names", "root log handler", "quiet segment bar", "default store", "one-PRISM lock",
+        assert set(changed) <= {"names", "root log handler", "default store", "one-PRISM lock",
                                 "local servers"}, f"the start that was handed over set {changed}"
         held = one_instance.current()
         heard = []

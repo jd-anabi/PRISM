@@ -24,8 +24,7 @@ built by ``forcing.build_nondim_force_tensor`` at a force scale of 1, which retu
 formulas, in their operation order, are written in one place. A ``step`` is its amplitude from its onset on and 0
 before it; an ``exponential`` is amp * exp(sign * (t - onset) / tau) from its onset on, growing for a sign of 1 and
 decaying for -1, and 0 before it. Neither has an offset, which would be a second step at the onset. The forced mode
-keeps its own step and exponential, each with an offset and the step's onset named t0, in core/forcing.py, for the
-built-in models.
+keeps its own step and exponential, each with an offset and the step's onset named t0, in core/forcing.py.
 
 A BOX'S OFFSETS. The forced mode adds a box's ``t_offset`` to its drive's times and takes the box's ``f_offset`` off
 its drive before dividing it by the force scale (core/forcing.py). A drive built here reads neither: an experiment

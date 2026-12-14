@@ -303,7 +303,7 @@ class SimConfig:
     @property
     def has_forcing(self) -> bool:
         """Whether this model carries any external forcing parameters. False for a spontaneous model
-        (a no-forcing user model, or BP whose bounds file has no forcing section)."""
+        (a no-forcing user model)."""
         return len(self.force_params_dict) > 0
 
     @property
@@ -481,9 +481,9 @@ class SimConfig:
 
     @cached_property
     def force_unit(self) -> "str | None":
-        """Cell force unit token (e.g. "pN"); None for BP, which declares no force unit.
+        """Cell force unit token (e.g. "pN"); None for a model whose units file declares no force unit.
 
-        CAVEAT for a model with NO f_scale (Hopf): forcing.py then falls back to the Hopf-style nondim
+        CAVEAT for a model with NO f_scale: forcing.py then falls back to the Hopf-style nondim
         f_scale = x_scale / t_scale, so the EFFECTIVE force unit is length/time (nm/ms) regardless of
         what the units file declares. The declared token is still used to convert an experimental drive,
         so for such a model the declaration is a labelling convention, not a derived quantity."""
@@ -491,7 +491,7 @@ class SimConfig:
 
     @cached_property
     def freq_unit(self) -> "str | None":
-        """Cell frequency unit token (e.g. "Hz"); None for BP."""
+        """Cell frequency unit token (e.g. "Hz"); None for a model whose units file declares none."""
         return self._resolve_unit("Hz")
 
     def copy_for_run(self) -> "SimConfig":

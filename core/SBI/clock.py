@@ -26,7 +26,7 @@ apart in the cell's time, read with ``dt_exp`` as its true spacing.
 ``RECORD_CLOCK`` names this clock, and the step that integrates it, in a set training's identity and a set posterior's
 record, so that no training simulated on another is ever continued or read as one. "frame-exact/1" was this clock with
 the plain Euler-Maruyama step at every step; "frame-exact/2" takes the corrected step, settling included, wherever the model
-admits it (``core.Simulator.simulator.Simulator.simulate``).
+admits it (a model whose noise does not name its own variable).
 """
 from __future__ import annotations
 
@@ -94,8 +94,9 @@ class FrameClock:
         return self.n_transient + self.stride * self.n_points
 
     def segments(self) -> list:
-        """The solver's plan (``Simulator.simulate``): the transient as one segment at ``transient_step``,
-        then the recorded part at ``step``, split into at most ``chunk_len`` steps each."""
+        """The run cut into segments, as the memory planner counts them (``memory.largest_segment``): the transient
+        as one segment at ``transient_step``, then the recorded part at ``step``, split into at most ``chunk_len`` steps
+        each."""
         last = self.n_fine - 1
         out = []
         if self.n_transient > 0:

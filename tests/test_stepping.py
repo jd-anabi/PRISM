@@ -13,6 +13,9 @@ DOUBLE PRECISION. From each shipped cell of the typed 3D model, at its parameter
 then frames on the record clock at the cell's time scale, driven by the cell's tone where it has one, in double
 precision, every fine point is finite and every variable moves.
 
+ORDER. With the noise off (every normal zero) and a drive that changes every step, the typed 3D model's corrected
+step converges at order two and its plain step at order one.
+
 AND: the corrected step on a model whose noise names its own variable is a ValueError, as the kernel's build refuses it.
 
 Nothing here writes a file or needs a card. The shipped typed model is registered from its file and taken out again.
@@ -145,3 +148,29 @@ def test_the_corrected_step_is_refused_where_a_noise_names_its_own_variable(spec
         stepping.integrate(compiled, starts, params, 1, 0.001, normals=normals, corrected=True)
     assert torch.isfinite(stepping.integrate(compiled, starts, params, 1, 0.001, normals=normals,
                                              corrected=False)).all()
+
+
+def test_the_corrected_step_converges_at_order_two_with_the_noise_off(specs):
+    """The typed 3D model stepped with the noise off (every normal zero) and a drive that changes every step, in double
+    precision: the corrected step's error against the same rule at a step 32 times finer falls fourfold each time the
+    step halves (order two), and the plain step's twofold (order one), so the check tells the two apart. A corrector
+    that read the drive at the step's start twice, or no corrector at all, would fall twofold. The kernel takes the
+    stepping's steps (tests/test_fused_kernel.py)."""
+    spec = specs[_TYPED]
+    compiled, rows = spec.compiled, 3
+    params = _params(spec, rows, _CPU).double()
+    starts = torch.tensor([[-0.11, -1.32, 0.5]], dtype=torch.float64).repeat(rows, 1)
+
+    def observable(corrected: bool, m: int) -> torch.Tensor:
+        n, h = 200 * m, 0.02 / m
+        t = torch.arange(n + 1, dtype=torch.float64) * h
+        drive = (0.2 * torch.sin(2.0 * t)).reshape(1, 1, n + 1).repeat(rows, compiled.n_drive_channels, 1)
+        normals = torch.zeros((n, rows, len(compiled.var_names)), dtype=torch.float64)
+        path = stepping.integrate(compiled, starts, params, n, h, normals=normals, drive=drive, corrected=corrected)
+        return path[:, 0, ::m]
+
+    for corrected, order in ((True, 4.0), (False, 2.0)):
+        finest = observable(corrected, 32)
+        errors = [float((observable(corrected, m) - finest).abs().max()) for m in (1, 2, 4)]
+        ratios = [errors[0] / errors[1], errors[1] / errors[2]]
+        assert all(0.8 * order < r < 1.2 * order for r in ratios), (corrected, errors, ratios, order)

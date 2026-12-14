@@ -279,36 +279,6 @@ def test_plain_prints_are_not_eaten_by_the_cursor_logic():
         _ENDED,
     ], f"the run's lines mangled:\n{lines}"
 
-def test_quiet_segment_bar_collapses_the_nest():
-    """config.QUIET_SEGMENT_BAR (set by core.gui.app.build_app) drops the per-time-segment bar, taking
-    the nest from 4 deep to 3 -- and a disabled bar must SURRENDER its slot (tqdm/std.py:985-992 removes
-    it from _instances), not merely hide, or the solver would still sit at pos 3.
-
-    The solver bar itself stays ON: its it/s is the Solver Performance meter. It is hidden at the widget
-    layer, not the tqdm layer -- see test_solver_bar_is_not_rendered_as_a_row."""
-    from core import config
-
-    def nest():
-        for _ in tqdm(range(2), desc="Training neural posterior", leave=False):
-            for _ in tqdm(range(2), desc="Generating training data", leave=False):
-                for _ in tqdm(range(2), desc="Running time segments", leave=False,
-                              **({"disable": True} if config.QUIET_SEGMENT_BAR else {})):
-                    for _ in tqdm(range(2), desc="step (batch=64)", leave=False):
-                        pass
-
-    assert config.QUIET_SEGMENT_BAR is False, "the CLI default must be False"
-    _, loud_peak = _live(_drive(nest))
-
-    config.QUIET_SEGMENT_BAR = True
-    try:
-        rows, quiet_peak = _live(_drive(nest))
-    finally:
-        config.QUIET_SEGMENT_BAR = False
-
-    assert loud_peak == 4, f"expected a 4-deep nest when loud, got {loud_peak}"
-    assert quiet_peak == 3, f"QUIET_SEGMENT_BAR should leave 3 bars, got {quiet_peak}"
-    assert rows == {}
-
 # ── the rate ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 def test_a_rate_is_parsed_from_all_three_tqdm_renderings():
     """tqdm renders its rate three ways (std.py:550-559). The s/it form is the trap: it is SECONDS PER
@@ -476,9 +446,9 @@ def test_the_solver_step_iterator_closes_its_bar_when_the_consumer_raises():
         f"the solver bar was stranded by the generator wrapper ({before} -> {after} live tqdm instances)"
 
 def test_the_row_that_drives_is_the_largest_non_degenerate_total():
-    """Largest total, not deepest. The per-time-segment bar wraps segs in {1,2,3}, so it is BOTH
-    deeper and far coarser than "Generating training data" -- picking the deepest row would sweep the
-    run's count through 0 to 3 every couple of seconds."""
+    """Largest total, not deepest. A bar of three steps nested under the run's own is BOTH deeper and far
+    coarser than "Generating training data" -- picking the deepest row would sweep the run's count
+    through 0 to 3 every couple of seconds."""
     rounds = parse_bar(("err", 0), 0, "Training neural posterior:   0%|  | 0/1 [00:00<?, ?it/s]")
     data = parse_bar(("err", 1), 1, "Generating training data:  38%|### | 1902/5000 [05:12<13:41]")
     segs = parse_bar(("err", 2), 2, "Running time segments:  66%|##  | 2/3 [00:01<00:00]")

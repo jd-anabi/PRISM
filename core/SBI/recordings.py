@@ -470,7 +470,7 @@ class _CardCannotRun(Refusal):
 def card_kernel(compiled, model: str, channels: list[tuple[str, str]], noise: torch.Tensor, device, *,
                 conditions=((None,),), params: torch.Tensor | None = None,
                 peak: _CallPeak | None = None, mixed: bool = False) -> fused.Kernel:
-    """The card's kernel of ``compiled`` recording ``channels``, on the step today's simulator takes for the model,
+    """The card's kernel of ``compiled`` recording ``channels``, on the corrected step wherever the model admits it,
     built on ``device``'s card (torch's current one for a device that is not a card), its entry today's or with
     ``mixed`` the mixed-clock one (``fused.build``), and test-launched (``trial_launch``) for each of ``conditions``,
     each launch's slots' conditions (one launch of a spontaneous recording by default), at ``params``, a row of the
@@ -542,7 +542,7 @@ def _ready(engine: str, fallback: bool, compiled, model: str, channels: list[tup
             if not fallback:
                 raise
             failed_on_the_card = refused.__cause__
-    corrected = not compiled.self_dependent_noise           # the step today's simulator takes, as the kernel's
+    corrected = not compiled.self_dependent_noise           # the corrected step wherever the model admits it
     peak.refuse_past_the_budget(torch.device("cpu"), failed_on_the_card)
     try:
         kernel = cpu_kernel.build(compiled, channels, corrected=corrected)
@@ -654,8 +654,8 @@ def entry_scales(compiled, driven: list[int], nd, nd_idx: dict, rescale, rescale
     """Each entry point's scale for each row, ``(rows, entry points)`` in the cell's units and the box's dtype, read as
     ``drives.entry_drive`` reads the scale of an entry point its components drive (``drives.scale_source``: the box's
     column, the derived form or x_scale / t_scale) for each entry point in ``driven``. Any other holds 1, which its
-    drive of 0 is divided by, so that a box that gives no scale for an entry point nothing drives is not refused for it,
-    as it is not on today's simulator."""
+    drive of 0 is divided by, so that a box that gives no scale for an entry point nothing drives is not refused for
+    it."""
     scales = rescale.new_ones((rescale.shape[0], len(compiled.entry_points)))
     for k in driven:
         entry = compiled.entry_points[k]

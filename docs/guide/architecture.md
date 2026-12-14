@@ -291,17 +291,8 @@ when it holds nothing but a docstring.
 - `Priors/Product Prior/product_prior.py`: `ProductPrior`, the ND prior and the rescale prior as one
   distribution.
 
-### `core/Simulator`, `core/Solvers` and `core/Models`
+### `core/Solvers` and `core/Models`
 
-- `Simulator/simulator.py`: `Simulator`, which integrates a batch segment by segment, each segment
-  at the step its plan hands it, and picks the rule (`heun` or `heun_compiled` for a model that admits
-  the corrected step and is handed a plan, `euler` or `euler_compiled` otherwise), and `SimulationError`.
-- `Simulator/nadrowski_simulator.py`: binds the Nadrowski parameter columns, by position, to
-  `NadrowskiModel`.
-- `Simulator/hopf_simulator.py`: the same for `HopfModel`.
-- `Simulator/bp_simulator.py`: the same for the BP model, choosing the full or the steady-state form
-  by the number of parameters.
-- `Simulator/user_simulator.py`: the same for a user model.
 - `Solvers/sdeint.py`: the solver, two rules each in two forms: the plain Itô Euler–Maruyama step
   (`euler`, a Python loop, and `euler_compiled`, a TorchScript step replayed from CUDA graphs where it
   can be) and the corrected step, stochastic Heun (`heun` and `heun_compiled`, the same two forms); all
@@ -323,8 +314,7 @@ when it holds nothing but a docstring.
   name its recordings carry (`SIMULATOR_VERSION`); the mixed-clock entry, each recording of a
   launch at a stride and a length of its own (`MixedClock`, `simulate_mixed`, `build`'s `mixed`)
   ([The fused simulator](#the-fused-simulator)); and `SimulationError`, the error a launch that fails
-  is raised as, its own and not today's simulator's error of that name (importing the fused
-  simulator brings the drives with it, which only the recordings' path may reach).
+  is raised as.
 - `Solvers/cpu_kernel.py`: the fused simulator's kernel on the processor: the card's kernel's text
   compiled by Zig's C compiler, which the `ziglang` package ships, loaded with ctypes and run over the
   processor's cores (`build`, `simulate`), in a folder of the process's own under the system's
@@ -767,11 +757,9 @@ own namespace when the module is first imported. Assigning `core.config.CHUNK_LE
 changes nothing that module reads, and the run uses the default without a word. So the front ends pass
 every setting to the stage, some by keyword and some by position (the window's Prior step
 (`core/gui/panels/inference/prior_tab.py`) hands `set_prior.build_set_prior` each of its seven
-settings by keyword). The window assigns two module
-constants, and both
-are read through the module at the moment of use: `config.QUIET_SEGMENT_BAR`, which silences the
-per-segment progress bar, and `config.SIM_VRAM_CEILING_GIB`, the memory ceiling of
-[Memory planning](#memory-planning-and-out-of-memory-recovery). Neither is a science setting.
+settings by keyword). The window assigns one module constant, read through the module at the moment
+of use: `config.SIM_VRAM_CEILING_GIB`, the memory ceiling of
+[Memory planning](#memory-planning-and-out-of-memory-recovery). It is no science setting.
 
 **Refusals.** A bad input is refused before anything is spent, as a `core.refusals.Refusal` that
 names its setting by a field key each front end maps to its own control or flag
@@ -1167,128 +1155,20 @@ stage without freezing, shows its output and stops it.
 - **No third-party widget library.** The Fluent look is the app's own (`design`, `theming`):
   qfluentwidgets was rejected because it is GPLv3.
 
-## The solver, CUDA graphs and reproducibility
+## Seeding and reproducibility
 
-- **The solver.** `core.Solvers.sdeint` integrates the stochastic differential equations with
-  diagonal noise by one of two rules:
-  - **the plain step**, Itô Euler–Maruyama: x′ = x + f(x, Fᵢ) dt + g(x) dW;
-  - **the corrected step**, stochastic Heun: the plain step as a prediction x*, then
-    x′ = x + (f(x, Fᵢ) + f(x*, Fᵢ₊₁)) dt / 2 + (g(x) + g(x*)) dW / 2, on the same increment. Its
-    prediction is the plain step bit for bit (on the CPU), it draws the same one normal per variable
-    per step, and it reads the drive at the step's start and at its end. It corrects the drift to second
-    order. For the linear test equation its stable region contains the plain step's; the drifts are
-    nonlinear, so that is a reason to expect it stable wherever the plain step is, not a proof. A test
-    checks its noise, averaged at the step's two ends, against the formula on one fixed increment
-    (`tests/test_user_sbi.py::test_the_corrected_steps_noise_is_the_mean_of_its_two_ends_on_one_increment`).
-- **Which rule.** `Simulator.simulate` handed a plan, as every simulated row is, takes the corrected
-  step for a model that declares `admits_corrected_step` and the plain step for any other; handed none,
-  as the prior's stability screens call it, it takes the plain step for every model, so the screen and
-  the prior stay as they were. A model admits the corrected step when no variable's noise depends on
-  that variable itself: then the Itô–Stratonovich correction, half of g ∂g/∂x in each component, is
-  zero, and averaging the noise over the step integrates the same equation as the plain step. The
-  Nadrowski model (its channel's noise depends on the bundle and the motor only) and the Hopf model
-  (constant noise) declare it; a test checks Nadrowski's declaration against its noise by autograd at
-  random states, and Hopf's by its noise taking no state. BP declares nothing, and keeps the plain
-  step. A user model admits it unless some variable's D names that variable itself, directly or
-  through the named intermediates it reads, each written out in its place
-  (`CompiledUserModel.self_dependent_noise`, read off the typed expressions when the model is parsed);
-  one that does keeps the plain step. The typed 3D hair-bundle model's channel noise reads the
-  channels' open probability, an intermediate that depends on the bundle and the motor and never on
-  the channels' own variable, so it admits the corrected step.
-- **Which form.** `Simulator` takes the TorchScript form of its rule (`euler_compiled` with the model's
-  `compiled_step`, `heun_compiled` with its `compiled_corrected_step`) when the device is CUDA and the
-  model exposes it (Nadrowski, Hopf, and a user model whose steps could be generated; never BP), and
-  the Python loop (`euler`, `heun`) otherwise.
-- **The caller hands the step; the solver never derives one from times.** `Simulator.simulate` takes
-  a plan, `[(a, b, dt), ...]`: segment k takes b − a steps of dt from the state at index a, the
-  segments contiguous over the grid, each at its own constant step (the record clock's plan is the
-  transient at `dt_nd_min`, then the recorded segments at the recorded step;
-  [The record clock](#the-record-clock)). Every solver method takes the step as an argument,
-  and `step_tensors` makes it and its square root `(B, 1)` tensors of the state's dtype, one value per
-  row, each computed in double and rounded once, so a step given as a float and the same step given as
-  a tensor give the same numbers. Only `Simulator.simulate` handed no plan, as the prior's stability
-  screens call it, still reads a step from the grid: once, from its first interval, and uses it in
-  every segment (`legacy_plan`).
-- **CUDA graphs.** `euler_compiled` and `heun_compiled` capture `SOLVER_GRAPH_CHUNK` (50) steps into a
-  CUDA graph and replay it; the last steps that do not fill a chunk run the TorchScript step without a
-  graph, and so does the whole of a call shorter than one chunk. The corrected step's capture holds one
-  drive point more than its steps, step j reading points j and j + 1, and each replay is filled with
-  one point more than it integrates
-  (`tests/test_user_sbi.py::test_the_corrected_steps_cuda_graph_matches_its_eager_loop_bitwise`,
-  gpu-marked). `config.SOLVER_CUDA_GRAPHS` turns the
-  graphs off, and is read at each call. The reason: TorchScript removes Python overhead but not
-  kernel-launch overhead, and launch overhead was 88 % of solver time. Per step, at a batch of 2,048,
-  54.87 µs became 6.65 µs (8.25×); end to end, a simulator call at a batch of 2,048 and 100,000
-  steps went from 5,520 ms to 698 ms, a 7.9× gain. The physics checks on the graphed path are in
-  [The solver's physics check](science.md#the-solvers-physics-check).
-- **Rank a speed-up against a production run, not a smoke run.** Of a production retrain's
-  simulation:
-  - training generation is about 97 %;
-  - the calibration about 3 %;
-  - the Fisher rotation 1 to 2 %;
-  - `gen_stats`' 41 features about 0.3 %, about 7.5 minutes over the whole run.
-
-  So the Fisher's call structure and the duplicate FFTs in `core.SBI.statistics` are together worth
-  about 20 minutes of roughly 38 hours. On a four-batch smoke run the Fisher dominates instead, which
-  is why it looks like the target.
-- **The graph path's invariants.**
-  - The parameters, and the time step and its square root, are static buffers copied in on every
-    call, never captured by reference, which is what lets one capture serve every batch; a captured
-    reference would replay one model's physics, or one batch's step, for the next batch, silently.
-  - The cache is a module-level dictionary, `_GRAPH_CACHE`, keyed on the compiled step function, the
-    batch shape, the drive channels, the chunk, the number type and the device (`_graph_key`), and
-    bounded at `SOLVER_GRAPH_CACHE_MAX` (8) because graph memory lives in private pools `empty_cache`
-    cannot reclaim. The time step is not in the key, so batches at different time scales, whose
-    recorded steps differ, share one capture per batch width
-    (`test_two_batches_at_different_steps_share_one_capture`, gpu-marked). The cache is not held on
-    `Solver`, which is built once per segment and must stay patchable
-    (`test_the_graph_cache_is_not_hung_off_the_solver_class`).
-  - The graphed path advances the progress bar and the step counter together, by the chunk, through
-    `sdeint._advance`; never call `bar.update` alone. The ungraphed loops count through
-    `sdeint._step_iter`.
-  - The state is carried forward inside the graph: its state buffer is both the capture's input and
-    its output, so consecutive chunks need no copy between replays.
-- **A capture failure falls back to the ungraphed TorchScript loop**, with a warning, for the rest
-  of the process (`_acquire_graph`): a solver that refuses to run is worse than a slow one. On an
-  out-of-memory path `drop_graph_cache` releases the captured graphs, because the halving retry is
-  about to capture another at the smaller width.
-- **`Solver()` is built on every call, on purpose.** `Simulator.__sols` constructs it once per
-  segment, so resolving `sdeint.Solver` at call time is the seam a test uses to swap the solver out
-  (`test_solver_failure_raises_instead_of_killing_the_process`). A solver failure is raised as a
-  `SimulationError` chained to its cause.
-- **The segment seam.** Segment k starts from the state at the previous segment's last index and is
-  handed the drive from that index through its last, one point more than its steps; it integrates its
-  own steps and writes only its new states. So index g holds the state after g steps in every segment,
-  the plain step from g reads drive index g, the corrected step from g reads drive indices g and g + 1
-  (the drive at a seam ends one segment's last step and starts the next one's first), and a run cut
-  into segments equals one long run, bit for bit on the CPU with the same draws in the same order
-  (`tests/test_user_sbi.py::test_a_segmented_run_equals_one_long_run_bitwise`,
-  `::test_the_corrected_step_reads_the_drive_at_both_ends_across_seams`). A corrected run handed a
-  drive with fewer points than its grid raises an error (`ValueError`) before it integrates: a
-  programming error, which no setting reaches. Before the record
-  clock every seam repeated a sample, and every segment after the first took a step read off its own
-  float32 slice of the grid, up to 0.4 % away from the first segment's.
 - **Seeding.** `core.rng.seeded(seed, device)` seeds torch and numpy for a block and restores both
   afterwards; the set path's stages that draw (the prior's build, the training's draws, the
   calibration, the checks, the predictive check and the narrowing round's draws), the inferences of
   `sets smoke` run inside it. A run is seeded once and its streams run on: seeding each stage would
   start draws that must be independent from the same state.
-- **Runs are not bitwise-reproducible on CUDA or across devices.** A kernel's reduction order is not
-  fixed; the graphed path draws its noise in a different order from the ungraphed loop; and on a card
-  the planner and the halving ladders split a batch by the memory free at that moment, which redraws
-  its noise in other blocks. And the first simulation of a step at a shape of state captures the
-  solver's CUDA graph, whose three warm-up passes draw from the card's generator before the capture
-  (`core.Solvers.sdeint._acquire_graph`), so under one seed a run that captures and one that replays
-  a graph already captured draw different noise: 43.2 nm apart at the largest, over 10 s of the typed
-  model's spontaneous recording. A seed buys a repeatable experiment on one device, on a card only
-  from one state of the graph cache, and a bitwise repeat on the CPU only
+- **What a seed repeats.** The fused simulator draws its noise from a counter-based generator under a
+  key, and a key made from a seed repeats a call bit for bit, on the card and on the processor
+  ([The fused simulator](#the-fused-simulator)); the card and the processor's copy, on one key, are
+  not each other to the bit. A training repeats itself bit for bit on the processor only
+  ([The hybrid representation](#the-hybrid-representation)), so a seed buys a repeatable experiment
+  on one device, and a bitwise repeat on the processor
   ([Randomness and reproducibility](rules-and-traps.md#randomness-and-reproducibility)).
-- **TorchScript is not bitwise-reproducible on its first runs.** Its profiling executor runs the first
-  calls of a scripted step unoptimised, then fuses them, and the fused kernel differs by about one
-  unit in the last place: three ungraphed runs of one deterministic model gave a first run that
-  differed from the second, and a second equal to the third. What that asks of a bitwise comparison
-  is in [Randomness and reproducibility](rules-and-traps.md#randomness-and-reproducibility). The
-  TorchScript path runs only on CUDA, so the CPU suite's reproducibility checks are untouched.
 
 ## The record clock
 
@@ -1500,12 +1380,11 @@ compiles and launches that C on the card. Under `core/`, only `simulate_recordin
 simulation call (`core.SBI.set_simulation`, [The set simulation call](#the-set-simulation-call)) run
 them, and of the front ends the command line's [sets train](command-line.md#sets-train) and the
 window's Training step, whose averaged training runs the set trainer, run any of the three, the set
-simulation call, through the set trainer: everything else a user runs today, the observation, the
-built-in models' prior screens, the predictive check, chi, the forced mode and a narrowing round of
-today's design, keeps today's simulator (`core.Simulator`, `core.Solvers.sdeint`), which the fused
-simulator leaves as it was; the prior of a typed model, screened on its own kernel
+simulation call, through the set trainer; the prior of a typed model, screened on its own kernel
 (`core.SBI.set_prior`), which the window's Prior step and the command line's
-[prior](command-line.md#prior) build, runs the fused simulator, which today's prior stage does not. `tests/test_recordings.py::test_only_the_recordings_path_reaches_the_drives_of_an_experiment`
+[prior](command-line.md#prior) build, runs the fused simulator too. Today's simulator went with the
+models PRISM once built in; the model builder's check of a model integrates it with the plain
+stepping (`core.Models.stepping`). `tests/test_recordings.py::test_only_the_recordings_path_reaches_the_drives_of_an_experiment`
 holds that line: under `core/`, the files that import `core.drives`, directly or through other
 files that do, are exactly `core/SBI/recordings.py`, the trainer's call `core/SBI/training_rows.py`,
 the set simulation call `core/SBI/set_simulation.py`, the design draws `core/SBI/design_draws.py`,

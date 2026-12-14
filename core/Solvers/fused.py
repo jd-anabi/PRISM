@@ -4,22 +4,20 @@ the model's grammar and compiled at run time, on the card through NVIDIA's runti
 ONE THREAD A RECORDING. A thread reads its row's parameters into registers, its start, its drive's settings and its
 row's recorded step, and runs the whole record clock (core/SBI/clock.py) in registers: the settling, ``n_transient``
 steps of ``transient_step``, then ``stride`` steps of its row's ``step`` before each frame after the first, and no step
-past the last frame (today's solver integrates ``stride - 1`` more, which no frame keeps). At each frame it writes each
-recorded channel, ``scale * value + offset`` for its row plus its measurement noise, and the drive at that fine point;
-at the end, its final state. The frames are written frame-major, (frames, channels, recordings), so that the writes of
-a warp are coalesced, and returned as views, (recordings, channels, frames).
+past the last frame. At each frame it writes each recorded channel, ``scale * value + offset`` for its row plus its
+measurement noise, and the drive at that fine point; at the end, its final state. The frames are written frame-major,
+(frames, channels, recordings), so that the writes of a warp are coalesced, and returned as views, (recordings,
+channels, frames).
 
-THE STEPS are today's compiled steps' arithmetic, in their order of operations (``build_compiled_step`` and
-``build_corrected_step``, core/Models/user_model.py):
+THE STEPS are the plain stepping's arithmetic (core/Models/stepping.py, the small reference the kernel is checked
+against), in its order of operations:
     plain      x' = (x + f dt) + (g dW) sqdt
     corrected  e0 = (g dW) sqdt;  xp = (x + f dt) + e0;  x' = (x + (0.5 (f + f_end)) dt) + 0.5 (e0 + (g_end dW) sqdt)
 with f and g the model's drift and noise amplitude as core/Models/cuda_model.py prints them, the drive read at the
 step's start and, for the corrected step, at its end; the step and its square root each rounded once to single
-precision from double, as ``sdeint.step_tensors`` rounds them. Compiled with the compiler's default contraction into
-fused multiply-adds, as today's compiled step is fused on the card, the plain step is today's to the bit wherever the
-printed expressions are the ones torch's fuser computes, as in every shipped model. A power of exactly 4 is not: the
-fuser computes it as the square of a square, where the printer writes powf, as torch's own kernels compute it, and the
-two round apart in the last place.
+precision from double, as the plain stepping rounds them. Compiled without the contraction into fused multiply-adds,
+the kernel steps as the plain stepping does in single precision, to the bit; compiled with the compiler's default
+contraction, as every call's kernel is, it rounds otherwise by float32's rounding.
 
 THE NOISE is Philox4x32-10, a counter-based generator, its words drawn in registers and turned into normals by
 Box-Muller in single precision. The counter is four words: the fine step, counted from the settling's first; the block
@@ -124,9 +122,7 @@ class SimulationError(RuntimeError):
     ``isinstance(err.__cause__, torch.OutOfMemoryError)``; ``memory.is_oom`` reads an out-of-memory error wrapped in
     it as one.
 
-    Today's simulator raises an error of its own of the same name for a solver's failure
-    (``core.Simulator.simulator``), kept apart from this one: importing this module would bring the drives of an
-    experiment with it, which only the recordings' path may reach, and nothing catches either error by its class.
+    Nothing catches it by its class.
     """
 
 

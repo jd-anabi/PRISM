@@ -2258,7 +2258,6 @@ def process_state(app) -> dict:
         "top-level widgets": len(app.topLevelWidgets()),
         "error hook": sys.excepthook,
         "figure settings": {key: repr(value) for key, value in matplotlib.rcParams.items()},
-        "quiet segment bar": config.QUIET_SEGMENT_BAR,
         # The memory limit remembered for this computer, which the whole program puts in force as it starts.
         "memory limit": config.SIM_VRAM_CEILING_GIB,
         # The folder of plans a window built now lists and writes: the suites' own, which no test may leave another.
@@ -2350,7 +2349,7 @@ def whole_program(*, held_by_another: bool = False):
              "font": QFont(app.font()), "icon": app.windowIcon(),
              "names": (app.organizationName(), app.applicationName()),
              "appearance": theming.active_appearance(), "hook": sys.excepthook,
-             "quiet": config.QUIET_SEGMENT_BAR, "limit": config.SIM_VRAM_CEILING_GIB,
+             "limit": config.SIM_VRAM_CEILING_GIB,
              "handler": logging_root.installed(),
              "store": default_store(), "factor": design.text_scale(), "dark": design.is_dark(),
              "room": design._room, "bound": entry._bound is not None, "wish": controller().keep_awake_wish()}
@@ -2368,14 +2367,13 @@ def whole_program(*, held_by_another: bool = False):
             sys.excepthook = found["hook"]            # first: a slip below must not open a box
             if not found["bound"]:
                 entry.unbind_streams()                # then the streams, so that what follows writes where it did
-            # Then the six that cannot fail, so that a slip in the toolkit's lines below cannot
+            # Then the five that cannot fail, so that a slip in the toolkit's lines below cannot
             # leave a temporary folder as the process's store, a handler on the root logger, a limit
             # every later run would plan with, or a text factor or a room that sizes every later
             # test's widgets.
             set_default_store(found["store"])
             if not found["handler"]:
                 logging_root.remove()
-            config.QUIET_SEGMENT_BAR = found["quiet"]
             config.SIM_VRAM_CEILING_GIB = found["limit"]
             design.set_text_scale(found["factor"])
             design.set_room(found["room"])

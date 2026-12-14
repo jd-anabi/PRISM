@@ -6,7 +6,7 @@ one spontaneous recording of one channel. What the model, the box or the units c
 ``recordings.simulate_recordings`` refuses it, by that call's own helpers and in its order, before the card is touched;
 the recording's count of frames, its fine step and its settling are that call's (the frame interval in the cell's time
 unit over the box's longest time scale, and the configuration's settling at that step). Then the card's kernel is built
-(``fused.build``, on the step today's simulator takes for the model) and test-launched on two rows by the card's one
+(``fused.build``, on the corrected step wherever the model admits it) and test-launched on two rows by the card's one
 preparation, which the recordings call shares (``recordings.card_kernel``), with no fallback to the processor's copy:
 a card that cannot run its kernel (no CUDA device, a free memory that cannot be read, NVRTC refusing the source, the
 driver refusing to load or launch it) refuses the training under the model before it starts; but an out-of-memory error

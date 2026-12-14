@@ -28,11 +28,11 @@ from tests._runs import (Clock, RunText, StandIn, at as _at,
                          say as _say, set_spec as _training, start_run, turn_until)
 
 # the graphics card's own words for a failure that is no lack of memory, two lines of them; and the words the
-# simulator's error gives before the card's
+# simulation's error gives before the card's, naming the kernel the launch failed on
 _ILLEGAL = ("CUDA error: an illegal memory access was encountered\nCUDA kernel errors might be asynchronously reported "
             "at some other API call, so the stacktrace below might be incorrect.")
-_SOLVER = ("NadrowskiSDE euler_compiled failed after 4500 steps (batch=2048, segs=1, device=cuda:0, "
-           "dtype=torch.float32)")
+_KERNEL = ("The recordings of 4,096 frames failed on the card's simulation kernel (cuda:0), which had been built "
+           "and test-launched")
 
 
 def _to_the_sets(app, stand_in, text, passes=2) -> None:
@@ -54,10 +54,10 @@ def _card(message):
 
 
 def _simulated(card):
-    """``card``, the graphics card's own error, as the simulation raises it: under the simulator's error, whose
-    message gives the solver's words, then the card's error's kind and whole message."""
-    from core.Simulator.simulator import SimulationError
-    error = SimulationError(f"{_SOLVER}: {type(card).__name__}: {card}")
+    """``card``, the graphics card's own error, as the simulation raises it: under the simulation's error, whose
+    message names the kernel the launch failed on, then the card's error's kind and whole message."""
+    from core.Solvers.fused import SimulationError
+    error = SimulationError(f"{_KERNEL}: {type(card).__name__}: {card}")
     error.__cause__ = card
     return error
 

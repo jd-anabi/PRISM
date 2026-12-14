@@ -69,7 +69,6 @@ seconds.
 """
 import ast
 import contextlib
-import inspect
 import logging
 import math
 import re
@@ -836,9 +835,6 @@ def test_a_failed_launch_is_the_fused_simulators_own_error():
     so the recordings raise it from there."""
     assert fused.SimulationError.__module__ == "core.Solvers.fused" and issubclass(fused.SimulationError, RuntimeError)
     assert recordings.SimulationError is fused.SimulationError
-    imported = {node.module for node in ast.walk(ast.parse(inspect.getsource(recordings)))
-                if isinstance(node, ast.ImportFrom) and node.module}
-    assert sorted(name for name in imported if name.startswith("core.Simulator")) == [], imported
 
 
 def test_a_launch_that_fails_after_the_test_launch_stops_the_call_naming_its_engine(typed, monkeypatch):

@@ -80,8 +80,8 @@ records a cell at the bench:
 
 **The corrected step.** Every simulation that makes a recording, of a model that admits it, takes the
 stochastic Heun step
-(`core.Solvers.sdeint.Solver.heun`;
-[The solver, CUDA graphs and reproducibility](architecture.md#the-solver-cuda-graphs-and-reproducibility)),
+(the fused simulator's;
+[The fused simulator](architecture.md#the-fused-simulator)),
 through the settling as through the recorded part: the plain Euler–Maruyama step as a prediction,
 then the drift and the noise evaluated again where it lands, under the drive at the step's end, and
 the two averaged on the same random increment. Its prediction is the plain step bit for bit, and it
@@ -89,13 +89,13 @@ draws the same random numbers. It corrects the drift to second order: with the n
 falls fourfold each time the step halves, against twofold for the plain step. Averaging the noise
 integrates the same equation as the plain step only where no variable's noise depends on that
 variable itself (the Itô–Stratonovich correction, half of g ∂g/∂x in each component, is then zero),
-which the Nadrowski cell meets (the channel's noise depends on the bundle and the motor, never on the
-channel's own variable) and the Hopf model meets (its noise is constant). A model of your own takes
+which the typed hair-bundle model meets (its channel's noise depends on the bundle and the motor,
+never on the channel's own variable). A model of your own takes
 the corrected step unless the noise strength D of a variable names that variable itself, directly
 or through the named intermediates it reads
 ([The model file's version 4](recordings.md#the-model-files-version-4)); such a model keeps the
 plain Euler–Maruyama step, because averaging over the step a noise that depends on its own variable
-would integrate another equation than the one typed. BP keeps the plain step too.
+would integrate another equation than the one typed.
 The prior's stability screen keeps the plain step, so the prior stays as it was. For the linear test
 equation the corrected step's stable region contains the plain step's (its growth factor is
 (1 + w²) / 2 where the plain step's is w, so |w| ≤ 1 keeps it within 1); the drifts are nonlinear, so
@@ -1231,46 +1231,6 @@ calibration or informativeness exists for it, and its artifacts are gone too.
   sets of recordings, whose flow is the set trainer's own, 128 wide and 8 deep
   ([Decisions](retrain.md#decisions)).
 
-## The solver's physics check
-
-The solver replays its step loop, the plain step's and the corrected step's, from captured CUDA graphs
-by default
-(`core.config.SOLVER_CUDA_GRAPHS`;
-[The solver, CUDA graphs and reproducibility](architecture.md#the-solver-cuda-graphs-and-reproducibility)).
-Measured in August 2026 on the card (an RTX 5070 Ti, a batch of 2,048, 100,000 steps), it ran
-123,349 steps/s against 12,639 for the eager loop, about ten times faster. Two checks stand behind
-trusting it with the physics:
-
-- **A bitwise test, with the noise off.** `test_the_cuda_graph_step_matches_the_eager_step_bitwise`
-  and, for the corrected step, `test_the_corrected_steps_cuda_graph_matches_its_eager_loop_bitwise`
-  (both gpu-marked) integrate a Nadrowski model with every noise channel zeroed and a time-varying drive,
-  over two full graph chunks and a short eager tail, and require the graphed and eager trajectories
-  to be equal bit for bit. With noise live the two paths draw their random numbers in a different
-  order and can only be compared statistically, so the bitwise test covers only a noise-zeroed model.
-- **A statistical test, with the noise live.** In August 2026, for the plain step: graphs on against
-  graphs off, 3,072 rows per arm, both random streams seeded. Ω₀, the quantity that drives chi
-  masking, was indistinguishable: a two-sample z of −0.01, and a KS D of 0.0020 against a 5 % critical
-  value of 0.0347. The traces' mean and standard deviation agreed to 0.05 % and 0.025 % of one
-  standard deviation. It is the only evidence with noise live that the graphed solver did not change
-  the simulated physics. For the corrected step, its compiled form on the card was checked step by
-  step against the same rule written apart, from the same states with the same draws: 49 of 50 steps
-  bit for bit; on the 50th the two differed by 1.2e-7, one rounding at the scale of the state (its
-  largest value 1.55), about 60 units in the last place of the element it landed on. The plain
-  compiled step against the same rule's prediction reads the same: 49 of 50 steps bit for bit, and
-  1.2e-7 on the 50th.
-
-**Batch count against width.** The solver's time is set by its sequential steps, not by its rows, so
-a batch's width is nearly free in simulation time
-([The inference settings](window.md#the-inference-settings) gives the timings). The flow's fit is
-not: its time grows with the rows. The two budget numbers are therefore not interchangeable.
-
-- The batch count sets the diversity of (t_scale, T_obs): every row of a batch shares its batch's
-  pair.
-- The width is replication at that pair.
-- So 5,000 × 2,048 and 10,000 × 1,024 hold the same 10.24 million rows and are different training
-  sets: the second has twice the operating points, each simulated half as often. Both numbers are
-  part of the simulation cache's identity.
-
 ## The fused simulator against today's
 
 An experiment's recordings are simulated, by default, on the fused simulator: every recording by one
@@ -1280,11 +1240,11 @@ as a copy of the same text, on the processor
 [sets train](command-line.md#sets-train) simulates on it, through the set simulation call, and a
 typed model's prior is screened on it, with no drive (`core.SBI.set_prior.build_set_prior`, sharing
 `core.SBI.Priors.prior.Prior.construct_prior`), as the window's Prior step and the command line's
-[prior](command-line.md#prior) build it; today's training, the observation, the built-in models'
-prior screens, the predictive check, chi and the forced mode keep today's simulator. The trainer's
-simulation call of the hybrid representation, which no front end
-runs yet, runs it too ([The hybrid representation](#the-hybrid-representation)). What it
-computes, set against today's:
+[prior](command-line.md#prior) build it. The trainer's simulation call of the hybrid
+representation, which no front end runs yet, runs it too
+([The hybrid representation](#the-hybrid-representation)). Today's simulator, which it replaced,
+went with the models PRISM once built in. What the fused simulator computes, set against what
+today's computed while it was there:
 
 - **The printed arithmetic is today's compiled step's.** `core.Models.cuda_model` prints the model's
   drifts, noise amplitudes, intermediates and channels in the arithmetic of the TorchScript step
@@ -1402,7 +1362,7 @@ computes, set against today's:
   exponent is within float32's rounding of 2, 3 or −2, but not exactly it, by its base's layout:
   as the product for a contiguous base, which is what the card computes whatever the layout and
   what the printer writes, but as the power of the double exponent for a strided one, which is not
-  a number at a negative base. So today's simulator on the processor gives NaN there, where the
+  a number at a negative base. So today's simulator on the processor gave NaN there, where the
   fused simulator, on the card and on the processor, gives the product. No shipped model has such
   an exponent.
 
@@ -2346,8 +2306,7 @@ those axes the effective sample size is probably the batch count (5,000 at the A
 10,000 at the planned retrain), not the row count, which is 2,048 times larger. If so, a clean loss
 plateau says nothing about whether those axes converged. The test: train 5,000 × 2,048 and
 10,000 × 1,024, the same 10.24 million rows over 5,000 and over 10,000 operating points, and compare
-t_scale's rank test and posterior width ([The solver's physics check](#the-solvers-physics-check)
-has count against width). With today's tool each arm keys its own simulation cache, so the test
+t_scale's rank test and posterior width. With today's tool each arm keys its own simulation cache, so the test
 needs its own simulation, although both arms are subsets of a 10,000 × 2,048 cache's rows: a way to
 train on part of a cache would run it without simulating.
 

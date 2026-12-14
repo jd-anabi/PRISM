@@ -114,9 +114,8 @@ and the session guards).
 - **The markers**, registered in `pytest.ini` and turned into skips by the root `conftest.py`:
   - `slow`: left out of the fast gate;
   - `gpu`: needs CUDA, and is skipped when `torch.cuda.is_available()` is false; with a card
-    present, the gpu-marked tests run on it inside every fast gate: eight in
-    `tests/test_user_sbi.py` (among them that two batches at different steps share one graph
-    capture, and that the corrected step's graph equals its eager loop), the fused simulator's: 19 in `tests/test_kernel_printer.py`,
+    present, the gpu-marked tests run on it inside every fast gate: the fused simulator's, 19 in
+    `tests/test_kernel_printer.py`,
     all 37 of `tests/test_fused_kernel.py`, 5 in `tests/test_cpu_kernel.py` and 17 in
     `tests/test_recordings.py` ([The kernel's card tests](#the-kernels-card-tests)), and the hybrid
     representation's, the set simulation call's, the set encoder's, the set trainer's, the
@@ -1461,11 +1460,8 @@ are in [The hybrid representation](architecture.md#the-hybrid-representation).
 
 ## What a green suite does not certify
 
-- **The GPU path.** With a card present, the gpu-marked tests run on it inside every fast gate. Those
-  of today's simulator (some in `tests/test_user_sbi.py` and
-  `tests/test_diagnostics.py`) run nothing at real size, and they read no real bounds or cell file:
-  a tiny test model stands in. The card smoke gate covers those. The fused simulator's read the
-  shipped models' own files, but at small sizes, the largest, the law test, simulating 1,024
+- **The GPU path.** With a card present, the gpu-marked tests run on it inside every fast gate. The
+  fused simulator's read the shipped models' own files, but at small sizes, the largest, the law test, simulating 1,024
   recordings of 4 s a condition on each engine; and the smoke gate does not reach the kernel
   ([The kernel's card tests](#the-kernels-card-tests)). The hybrid representation's run the
   trainer's simulation call on at most nineteen rows of 1 s and the network on a tiny training of
@@ -1483,14 +1479,9 @@ are in [The hybrid representation](architecture.md#the-hybrid-representation).
   runs them at real size ([The representation's card tests](#the-representations-card-tests)). No
   suite runs the window's steps on the card: every window suite stands the engine in, so a press of
   the window on sets of recordings at full size is certified by a run from the window alone.
-- **TorchScript's first runs** are not bitwise-reproducible on CUDA; warm up before any bitwise
-  comparison
-  ([The solver, CUDA graphs and reproducibility](architecture.md#the-solver-cuda-graphs-and-reproducibility)).
-- **A seeded run on CUDA or across devices.** On today's simulator a seed repeats an experiment on
-  one device and gives a bitwise repeat on the CPU only; the suites' reproducibility checks of it
-  run on the CPU (same link). On the fused simulator a key made from a seed repeats a call bit for
-  bit on the card as on the processor, but the card and the processor's copy, on the same key, are
-  not each other to the bit: over a short integration they agree within 1e-4, and over recordings
+- **A seeded run on CUDA or across devices.** On the fused simulator a key made from a seed repeats
+  a call bit for bit on the card as on the processor, but the card and the processor's copy, on the
+  same key, are not each other to the bit: over a short integration they agree within 1e-4, and over recordings
   of seconds the suites compare them in law
   ([The fused simulator against today's](science.md#the-fused-simulator-against-todays)).
 - **Calibration at small sizes.** SBC at smoke or test sizes has no power: a pass or a FAIL there says
@@ -1498,9 +1489,9 @@ are in [The hybrid representation](architecture.md#the-hybrid-representation).
 - **The step's accuracy.** `tests/test_record_clock.py` pins the record clock's arithmetic: the
   stride and the recorded step at every time scale, the transient at the certified step, the drive's
   origin at the first frame, a probe and a forced drive read at their known phase, the schedule's
-  filter and the batch loop agreeing. `tests/test_user_sbi.py` pins the corrected step's order two
-  with the noise off, its prediction equal to the plain step bit for bit, and its drive read at both
-  ends of every step across seams. No suite measures how far either step's own error moves a feature;
+  filter and the batch loop agreeing. `tests/test_stepping.py` pins the plain stepping's corrected
+  step at order two with the noise off, and the kernel's suites hold the kernel's steps to the
+  stepping's ([The kernel's card tests](#the-kernels-card-tests)). No suite measures how far either step's own error moves a feature;
   that was measured by hand, and is stated in [Nondimensionalisation](science.md#nondimensionalisation).
 - **The window on a screen.** Offscreen tests cannot see layout, painting or a native dialog. Window
   features are checked by hand on a real screen, and the display-marked tests run only with

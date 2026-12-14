@@ -305,26 +305,7 @@ CHUNK_LEN = 100_000    # fine integration steps per segment (per-chunk memory ca
 N_ND_MAX = 300_000     # max total fine integration steps per batch (pre-filter ceiling)
 
 # === PROGRESS BARS ===
-# The per-time-segment bar (core/Simulator/simulator.py) wraps segs in {1,2,3} -- a three-step bar that
-# tells a user nothing, while nesting a whole extra level under the training-data bar.
-# core.gui.app.build_app() sets this True; the command-line tool never touches it and keeps both
-# bars.
-# Read this through the MODULE (`from core import config; config.QUIET_SEGMENT_BAR`) -- a
-# `from core.config import QUIET_SEGMENT_BAR` snapshots the value at import and would freeze it False.
-QUIET_SEGMENT_BAR = False
-
 # The SDE solver's per-step bar (core/Solvers/sdeint.py) is f"{SOLVER_BAR_DESC} (batch={batch_size})".
-# The GUI finds it by this desc prefix -- keyed on the DESC, never on the row, because the bar's tqdm
-# `pos` is 0, 1 or 2 depending on which phase and which panel is running.
-#
-# WHAT THE GUI DOES WITH IT: exclude it, and only that. Its total is in the tens of thousands, so it
-# would win the election of the row that measures the run (core.gui.run.model.driving_row) every time.
-# The window's sign of life is the solver's own count of steps, core.progress.SOLVER, because a solver
-# call shorter than its own bar's mininterval never paints a rate at all, which is exactly what CUDA
-# graphs made happen.
-#
-# The bar nevertheless stays ENABLED under the GUI, unlike QUIET_SEGMENT_BAR above: its redraws are the
-# stop's most frequent checkpoint inside a batch (core/Solvers/sdeint.py, _step_bar).
 SOLVER_BAR_DESC = "step"
 
 # === LOG-SPACE BOX ===
