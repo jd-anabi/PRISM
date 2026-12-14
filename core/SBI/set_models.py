@@ -20,7 +20,7 @@ from __future__ import annotations
 def is_typed(model) -> bool:
     """Whether ``model`` (an engine name) is a typed model: a registered model of one's own that runs at its entry
     points (compiled, with at least one non-dimensional parameter), whose prior is screened on its own kernel. Reads the
-    registry alone; False for a built-in model, for a name the registry does not hold and for anything not a name."""
+    registry alone; False for a name the registry does not hold and for anything not a name."""
     if not isinstance(model, str) or not model:
         return False
     from core import registry

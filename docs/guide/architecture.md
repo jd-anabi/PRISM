@@ -92,7 +92,7 @@ when it holds nothing but a docstring.
   written once, and runs through the settling; a `step`, its amplitude from its onset on, and an
   `exponential`, `amp * exp(sign * (t - onset) / tau)` from its onset on, by itself, each 0 before
   its onset and with no offset (the forced mode keeps its own step and exponential, each with an
-  offset and the step's onset named `t0`, in `core/forcing.py`, for the built-in models). An
+  offset and the step's onset named `t0`, in `core/forcing.py`). An
   experiment's condition becomes its components through `condition_components`, their settings
   still in the file's physical units, and a component's settings and the model's constants are put
   into the cell's units (`component_in_cell_units`, `constants_in_cell_units`). It reads no
@@ -252,9 +252,8 @@ when it holds nothing but a docstring.
   variable is finite at the horizon's end, which a plain step makes the same as finite at every step;
   a seed draws the whole build. Its record is a `prior` whose body's `stability` marks the screen
   (`"screen": "kernel"`) and the simulator, read back by `store.load_prior`. A bounds file of another
-  model's folder, that of the built-in model whose parameters the typed 3D model shares among them, is
-  refused under the bounds. The window's Prior step runs it for a typed model, and so does the
-  command line's [prior](command-line.md#prior).
+  model's folder is refused under the bounds. The window's Prior step runs it for a typed model, and
+  so does the command line's [prior](command-line.md#prior).
 - `set_inference.py`: the inference from sets of recordings (`infer_sets`): bench recordings, each
   made under one of an experiment's conditions or under none (`GivenRecording`), checked before
   anything is reduced (`checked`), reduced together as one row's set, a group of each length
@@ -1608,7 +1607,7 @@ reaches it through those.
   call, which has no fallback, into a refusal of the training
   ([The hybrid representation](#the-hybrid-representation)).
 - **No double precision but NVIDIA's trigonometry.** A card computes double precision at a small
-  fraction of its single-precision rate, and today's simulator computes in single precision, so a
+  fraction of its single-precision rate, and the fused simulator computes in single precision, so a
   double literal or function slipped into a kernel would make it slower and compute otherwise,
   unseen. `nvrtc.unexpected_double_precision` lists the lines of a kernel's PTX that use a double,
   but the three instructions inside NVIDIA's own sinf, cosf and tanf, on a branch taken only for an

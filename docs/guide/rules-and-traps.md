@@ -815,7 +815,7 @@ and what it computes against today's simulator in
 [The fused simulator against today's](science.md#the-fused-simulator-against-todays).
 
 - **A recording that blows up spoils its own frames alone.** A state that reaches a division by 0 or
-  an overflow gives frames that are not finite, as today's simulator gives them; in a kernel that
+  an overflow gives frames that are not finite, as the plain stepping gives them; in a kernel that
   simulates a whole batch it must leave every other recording of the call as it would be without it,
   and neither crash nor hang. Guard: each recording is one thread's (`core.Solvers.fused`'s entry
   point runs `prism_record` for it), its state held in that thread's registers and run for the
@@ -1172,12 +1172,6 @@ The planner, the ladders and the recovery order are in
   have and fails as a raw driver `AcceleratorError`. Read `nvidia-smi` when measuring by hand.
   Guard: `config.memory_budget_elements` is only a hint, `memory._BUDGET_CAP_ELEMENTS` learns the
   real ceiling from failures, and `memory.is_oom` accepts the raw error.
-- **An unwrapped out-of-memory error rules out the solver.** Guard: `Simulator.__sols` wraps what
-  the solver raises in a `SimulationError` that names the model, the method and the step count, so a
-  bare `CUDA error: out of memory` came from the batch's own tensors: read the prefix before
-  theorising. sbi's `append_simulations` is outside every retry, which is why `train.train_nn` keeps
-  the training data on the CPU and caps sbi's standardisation check
-  (`train._capped_zscore_check`).
 - **A recovery path logs before it releases and never raises; the batch-level retry restores
   first.** A release that raised inside a recovery once hid the out-of-memory error it was
   recovering from, and a release before a wait once gave away the memory the restore then needed.

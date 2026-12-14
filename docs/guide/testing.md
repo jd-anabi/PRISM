@@ -1126,7 +1126,7 @@ Nothing the card smoke gate runs reaches the fused simulator
 three callers, `simulate_recordings`, the trainer's simulation call and the set simulation call, a
 front end calls one alone, the set simulation call, which the command line's
 [sets train](command-line.md#sets-train) runs through the set trainer, and the window calls none.
-Its card tests are the 78 gpu-marked tests of the four suites written for it and
+Its card tests are the 74 gpu-marked tests of the four suites written for it and
 for `simulate_recordings`, which run inside every fast gate when a card is present.
 After touching `core/Models/cuda_model.py`, `core/Solvers/nvrtc.py`, `core/Solvers/fused.py`,
 `core/Solvers/cpu_kernel.py` or `core/SBI/recordings.py`, run them alone, from the repository root:
@@ -1137,7 +1137,7 @@ so after touching
 `core/Solvers/nvrtc.py`, `core/Solvers/fused.py` or `core/SBI/recordings.py` run
 [the representation's card tests](#the-representations-card-tests) as well.
 
-- `tests/test_kernel_printer.py`, 19: the printed text compiled by NVRTC against the plain
+- `tests/test_kernel_printer.py`, 15: the printed text compiled by NVRTC against the plain
   stepping's arithmetic, the scan of the PTX for double precision, the compiler's log, and the
   arguments a kernel takes.
 - `tests/test_fused_kernel.py`, all 37: the kernel itself, its PTX scanned as it is built among
@@ -1151,10 +1151,9 @@ so after touching
   compiled, its PTX holds double precision, it cannot be test-launched or the card's free memory
   cannot be read, an out-of-memory error in reading the card's free memory or in its test launch
   raised as it is, with the fallback and without it, a driven layout that cannot be built found
-  before any launch, a call's peak on the card within its count, and the law against today's
-  simulator
-  ([The fused simulator against today's](science.md#the-fused-simulator-against-todays)); the card's
-  engine and the law with no fallback, so that each runs on the card's kernel or fails.
+  before any launch, a call's peak on the card within its count, and the law between the card's
+  kernel and the processor's copy; the card's engine and the law with no fallback, so that each runs
+  on the card's kernel or fails.
 
 Run alone on 4 December 2026, the 78 card tests took 34 s; on 2 December, at commit 84bb1a27, the 74
 there were then took 39 s; on 30 November, the 70 there were then took 35 s. Each of the four files, run whole on 30 November,
@@ -1191,7 +1190,7 @@ round step's round, with each kept training's Resume and each average's Continue
 [The set encoder](science.md#the-set-encoder), [The set trainer](architecture.md#the-set-trainer)),
 and nothing the card smoke gate runs reaches them; the command line's card test of them,
 [sets smoke](command-line.md#sets-smoke) (`core/tool/sets.py`), runs them end to end. Their card
-tests are the 116 gpu-marked tests of their seventeen suites, the card test's own among them, which run
+tests are the 117 gpu-marked tests of their seventeen suites, the card test's own among them, which run
 inside every fast gate when a card is present. After touching one of the nineteen, or
 `core/tool/sets.py`, `core/Solvers/nvrtc.py`, `core/Solvers/fused.py` or `core/SBI/recordings.py`,
 which they run on the card, run them alone, from the repository root:

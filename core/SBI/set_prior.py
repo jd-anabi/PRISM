@@ -1,34 +1,32 @@
 """The prior of a model of one's own, screened on its own kernel (``build_set_prior``): the prior a training on sets of
 recordings draws from.
 
-WHAT IT BUILDS. The stability-screened prior today's prior stage builds (``core.SBI.Priors.prior.Prior``'s
-``construct_prior``): a scrambled Sobol sweep of the box in rounds, a random walk inside the box that densifies what the
-sweep kept, HDBSCAN in the box's latent coordinates for the number of the mixture's components, and a Gaussian mixture
-fitted there and pushed through the box's bijection, so that its support is the box. Each knob is an argument, its
-default the configuration's constant, as today's stage takes it.
+WHAT IT BUILDS. The stability-screened prior (``core.SBI.Priors.prior.Prior``'s ``construct_prior``): a scrambled Sobol
+sweep of the box in rounds, a random walk inside the box that densifies what the sweep kept, HDBSCAN in the box's latent
+coordinates for the number of the mixture's components, and a Gaussian mixture fitted there and pushed through the box's
+bijection, so that its support is the box. Each knob is an argument, its default the configuration's constant.
 
 THE SCREEN (``KernelScreen``). Each candidate is simulated by the model's own kernel, the fused simulator on a card and
 its processor copy otherwise (core/Solvers/fused.py, core/Solvers/cpu_kernel.py), on the plain step, with no drive, one
 recording a candidate, from a start drawn as the model declares its starts (``user_prior.drawn_inits``: the sweep's
-drawn once for all its rounds, the walk's anew), over the horizon today's screen integrates, at its fine step
-(``horizon``): every interval of the screen's grid, ``STABILITY_SWEEP_ND_UNITS`` of model time by default, each the
-first segment's step as today's simulator reads it from the grid. A candidate is kept when its first variable is finite
-at the end of the horizon, which it is exactly when it was finite at every fine step: the plain step adds the drift's
-and the noise's increments to the state, so a state that is not finite stays so. The noise is the kernel's own, keyed
-by a key drawn from torch's processor generator for each call; a build given a seed draws its Sobol points, its
-starts, its keys and its walk under it (``rng.seeded``), so that one seed builds one prior.
+drawn once for all its rounds, the walk's anew), over the screen's horizon, at its fine step (``horizon``): every
+interval of the screen's grid, ``STABILITY_SWEEP_ND_UNITS`` of model time by default, each the first segment's step as
+read from the grid. A candidate is kept when its first variable is finite at the end of the horizon, which it is exactly
+when it was finite at every fine step: the plain step adds the drift's and the noise's increments to the state, so a
+state that is not finite stays so. The noise is the kernel's own, keyed by a key drawn from torch's processor generator
+for each call; a build given a seed draws its Sobol points, its starts, its keys and its walk under it (``rng.seeded``),
+so that one seed builds one prior.
 
 ITS OWN ORDER. The box is the model's own bounds file, in the model's own folder, in whatever order it lists the
 parameters: the prior is built, drawn and recorded in that order, and the screen hands each candidate's columns to the
-kernel in the model's order, by name (``UserPrior.columns``). A bounds file of another model's folder is refused, that
-of the built-in model whose parameters the typed 3D model shares among them, whose files name the same parameters in
-that model's order; so is a box that does not name the model's parameters.
+kernel in the model's order, by name (``UserPrior.columns``). A bounds file of another model's folder is refused; so is
+a box that does not name the model's parameters.
 
-THE RECORD. A ``prior`` record as today's stage writes one: the mixture (``file_manager.save_mix_dist``), its figure,
-its fingerprint, the box and its log mask, and the knobs, each under the name the front ends give it, the walk's batch
-and the seed beside them; its body's ``stability`` marks the screen (``"screen": "kernel"``) and the simulator that
-ran it, and counts the sets the sweep kept and the sets the mixture was fitted to. It is read back by
-``store.load_prior``, as ``set_records.load_training_prior`` reads a prior made for the model itself.
+THE RECORD. A ``prior`` record: the mixture (``file_manager.save_mix_dist``), its figure, its fingerprint, the box and
+its log mask, and the knobs, each under the name the front ends give it, the walk's batch and the seed beside them; its
+body's ``stability`` marks the screen (``"screen": "kernel"``) and the simulator that ran it, and counts the sets the
+sweep kept and the sets the mixture was fitted to. It is read back by ``store.load_prior``, as
+``set_records.load_training_prior`` reads a prior made for the model itself.
 """
 from __future__ import annotations
 
@@ -60,10 +58,10 @@ SCREEN = "kernel"
 
 # ── the horizon ──────────────────────────────────────────────────────────────────────────────────────────────────────
 def horizon(t: torch.Tensor, segs: int) -> tuple[int, float]:
-    """The fine steps and the step a screen integrates over the grid ``t`` cut into ``segs`` segments, as today's
-    simulator integrates a screen handed no plan: every interval of the grid, ``len(t) - 1`` steps, each of the first
-    segment's step, read from the first segment's single-precision linspace over its end points on ``t``'s device (the
-    segments' bounds ``helpers.get_even_ids`` places). A ValueError for a grid of fewer than two points."""
+    """The fine steps and the step a screen integrates over the grid ``t`` cut into ``segs`` segments: every interval of
+    the grid, ``len(t) - 1`` steps, each of the first segment's step, read from the first segment's single-precision
+    linspace over its end points on ``t``'s device (the segments' bounds ``helpers.get_even_ids`` places). A ValueError
+    for a grid of fewer than two points."""
     n = int(t.shape[0])
     if n < 2:
         raise ValueError(f"A screen's grid holds two points at least, one fine step; got {n}.")

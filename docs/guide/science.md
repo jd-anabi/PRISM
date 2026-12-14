@@ -782,8 +782,7 @@ prior that training draws from and never infers (`core.SBI.prior_parts.build_for
 **The non-dimensional block is screened for stability**, in three stages, through
 `core.SBI.Priors.prior.Prior.construct_prior`: a typed model's, the prior the window's Prior step and
 the command line's `prior` build, on the model's own kernel, each parameter under its own name
-(`core.SBI.set_prior.build_set_prior`), and a built-in model's on today's simulator
-(`core.orchestrator.build_prior`):
+(`core.SBI.set_prior.build_set_prior`):
 
 1. **A census of the box.** Each round draws candidates from a scrambled Sobol sequence, uniformly
    over the linear box, and simulates them; a candidate is accepted when its trajectory stays
@@ -827,7 +826,7 @@ What the screen does, read from the code:
 - **For every model, one accepted set gives one prior.** The mixture's fit starts from a fixed
   random state (`core.SBI.Priors.prior.GMM_RANDOM_STATE`), and the walk returns the accepted set
   sorted, so the fit is reproducible from its points. Nothing before the fit is seeded: the census's
-  Sobol scramble, the walk's parent picks and steps and a built-in model's random starting points
+  Sobol scramble, the walk's parent picks and steps and the screen's drawn starting points
   draw from the global random streams, and `prior` seeds none of them, so two builds over one box
   differ. That is why a simulation cache names its prior by the mixture's fingerprint, not by its
   box.
@@ -2351,8 +2350,8 @@ Whether to size it so is a decision about the prior's shape; the `[prior] fill` 
 `_global_map` of every prior, `core.SBI.Priors.user_prior.UserPrior._global_map` included). A user
 model's per-parameter log box changes only the coordinate the mixture is fitted in, not where the
 census puts its candidates, so it moves no prior mass. Making the census geometric would move mass
-toward the low end of the wide parameters, and would have to move the built-in models too. It is a
-decision about what the prior should mean, not a measurement.
+toward the low end of the wide parameters. It is a decision about what the prior should mean, not a
+measurement.
 
 **Pooling rows across rounds.** A narrowing round trains only on the rows it simulates: the region is
 part of its cache's identity, so a round never resumes an amortized run's rows. Pooling rows across
