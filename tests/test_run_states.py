@@ -13,7 +13,6 @@ it shows is held to what the model reads, and it is drawn as the look's suite dr
 scaling (it is a part of the window, which the builders alone make, so the look's own suite cannot draw it).
 """
 import ast
-import importlib
 import importlib.util
 import re
 from datetime import datetime, timedelta
@@ -41,8 +40,6 @@ def _every_stop_is_asked_on_the_windows_thread(monkeypatch):
     yield
     assert off == [], f"a stop was asked of the run's controller off the window's thread, from {off}"
 
-# a simulation set's folder as the engine names it
-_FOLDER = r"C:\Users\J\PRISM\Artifacts\simulations\_unnamed__20261008T190211"
 # a training's stages, as the training's page hands them to its run
 _TRAINING = (Stage("Rotation", ("rotation_begins",)),
              Stage("Simulation", ("simulation_writing", "simulation_resuming"), SIMULATION_ROW),
@@ -123,7 +120,8 @@ _TEXT_ONLY = {
 # The engine's modules of the design before sets of recordings: the run's page reads none of their lines, so the
 # scan of the lines the engine writes passes over them while they are still there.
 _EARLIER_ENGINE = ("core.orchestrator", "core.SBI.pipeline", "core.SBI.train", "core.SBI.training_checkpoint")
-# How the engine's lines the window reads begin.
+# How the engine's lines the window read begin: the scan reads every line that begins so, so that one the table does
+# not read is named, of the sets of recordings' modules (``[fit]``) and of any other that still writes such a line.
 _PREFIXES = ("[fit]", "[checkpoint]", "[patho]", "[chi]", "[mem]")
 
 
@@ -221,8 +219,8 @@ def _strings(tree) -> list:
 
 
 def _source(module: str) -> Path:
-    """Where a module's source is: an engine module's by its path, never imported; the training library's by its
-    spec, which imports the packages above it."""
+    """Where a module's source is: a module of the repository's by its path, never imported; any other by its spec,
+    which imports the packages above it."""
     path = REPO / (module.replace(".", "/") + ".py")
     return path if path.is_file() else Path(importlib.util.find_spec(module).origin)
 
@@ -253,7 +251,8 @@ def _calls(tree) -> list:
 
 
 # What a row's message may be, by the call that writes its line: a logger's warning or a Python warning, an error,
-# a line of information (none, or one of the two that say a training is not saved as it goes), a print (none).
+# a line of information (none, or a line a training on sets of recordings says in the window's own words), a print
+# (none).
 _MESSAGES = {"warning": {"warning"}, "warn": {"warning"}, "error": {"error"}, "info": {None, "information"},
              "print": {None}}
 # The rows whose line is built before the call that writes it (assigned, or returned by a function), so no call is

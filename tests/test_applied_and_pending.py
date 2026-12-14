@@ -3980,8 +3980,9 @@ def test_the_sentences_beside_the_settings_are_the_pages_own(tmp_path, monkeypat
 def test_a_bounds_file_in_a_subfolder_of_its_models_folder_is_selected_by_a_chain_of_loads(tmp_path, monkeypatch):
     """A chain of loads names its bounds file by its path in its model's folder: with forward slashes, as a kept
     training's record gives it to a Resume, or with the computer's own separator, as the key remembered from last time
-    gives it to Home's "Continue with these". Either way a file in a subfolder of that folder is selected in step 2's list, whose entries are spelled
-    with the computer's own separator, as a file at the top of the folder is; Home's own press selects it too."""
+    gives it to Home's "Continue with these". Either way a file in a subfolder of that folder is selected in step 2's
+    list, whose entries are spelled with the computer's own separator, as a file at the top of the folder is; Home's own
+    press selects it too."""
     import os
     import shutil
     from core import config

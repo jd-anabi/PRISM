@@ -205,7 +205,7 @@ for others in ("Prior build", "Check", "Inference", "Run", "Narrowing round"):
 look(model.RunModel(model.RunSpec("Prior load", ("inference", "prior"), stop_asks=False), clock=clock))
 said = [questions.keep_question(held(passes=n, resumed=resumed, saved_here=here, processes=2))
         for n, resumed, here in ((1, False, True), (62, True, False), (64, True, True))]
-said += [readings.sentence(readings.read(text, "warning"), count=2) for text in (
+said += [readings.sentence(readings.read(text, "warning")) for text in (
     "[fit] saved after pass 3.", "[fit] the last save failed: OSError: no room; nothing is kept yet.")]
 said += [texts.duration_text(s) for s in (0, 61, 3700, 200000)] + [texts.number_text(2048.5)]
 said += [texts.date_text(clock()), texts.date_text(clock(), clock())]

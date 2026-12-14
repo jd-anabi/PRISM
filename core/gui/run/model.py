@@ -226,13 +226,12 @@ class HealthRow:
 
 @dataclass(frozen=True)
 class Message:
-    """One message: its kind (a marker: "warn", "err", "info"), its sentence, when it was last said, how many lines
-    it stands for, and whether its sentence says that count itself, so that nothing else says it again."""
+    """One message: its kind (a marker: "warn", "err", "info"), its sentence, when it was last said, and how many lines
+    it stands for (one for a pass's, whose number says how many passes there were)."""
     kind: str
     sentence: str
     when: datetime
     count: int
-    count_said: bool = False
 
 
 @dataclass(frozen=True)
@@ -973,7 +972,7 @@ class RunModel:
         else:
             return
         if reading is not None and reading.name == "sets_pass":
-            key, said, count = "sets_pass", True, 1   # one message, the newest pass's: its number says how many
+            key, count = "sets_pass", 1   # one message, the newest pass's: its number says how many
             best = self.best_pass()
             sentence = (readings.sentence(reading, given={"best_pass": best}) if best is not None
                         else f"Pass {number_text(reading.values['passes'])} ended.")
@@ -982,12 +981,12 @@ class RunModel:
             if sentence is None:
                 line = text.strip()
                 sentence = f"From the engine: {line}" + ("" if line.endswith((".", "!", "?", "…")) else ".")
-            key, said = _DIGITS.sub("#", sentence), False   # differing only in their numbers: one message, counted
+            key = _DIGITS.sub("#", sentence)   # differing only in their numbers: one message, counted
             if row is not None and row.name.startswith("sets_"):
                 key = sentence                     # each training's lines its own: only the same words are counted
             count = 1 + next((m.count for k, m in self._kept if k == key), 0)
-        self._kept = [(key, Message(kind, sentence, self._clock(), count, said))] + [(k, m) for k, m in self._kept
-                                                                                       if k != key]
+        self._kept = [(key, Message(kind, sentence, self._clock(), count))] + [(k, m) for k, m in self._kept
+                                                                                 if k != key]
         del self._kept[MESSAGES_KEPT:]
 
     # ── the stages ──

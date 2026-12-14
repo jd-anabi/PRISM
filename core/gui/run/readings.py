@@ -2,15 +2,16 @@
 sentence for each warning and error it can say in its own words.
 
 A row holds the line's exact form as the engine writes it, ``<name>`` standing for what varies, and the line is
-matched on its whole shape, never on how it begins: a pass saved and a save that failed both begin ``[fit]``. A line no row matches is text, never an error. Each row names the engine module that writes its line,
-as a dotted path written out: nothing of the engine is imported here, and neither is the toolkit, so the table can be read and tested with no window and no engine
-loaded. A test holds each row to the module it names, so a line reworded in the engine fails it.
+matched on its whole shape, never on how it begins: a pass saved and a save that failed both begin ``[fit]``. A line
+no row matches is text, never an error. Each row names the engine module that writes its line, as a dotted path
+written out: nothing of the engine is imported here, and neither is the toolkit, so the table can be read and tested
+with no window and no engine loaded. A test holds each row to the module it names, so a line reworded in the engine
+fails it.
 
-``message`` says which rows are messages on the run's page: a warning or an error, and the lines of information
-of a training on sets of recordings, each said in the window's own words: its start, each pass, its end, a resume, a
-training of an average begun and the averaging. Any
-other warning or error is a message too, said from the engine as it stands. A print (a line at ``info`` from the
-output stream, or at ``err``) never is.
+``message`` says which rows are messages on the run's page: a warning or an error, and the lines of information of a
+training on sets of recordings, each said in the window's own words: its start, each pass, its end, a resume, a
+training of an average begun and the averaging. Any other warning or error is a message too, said from the engine as
+it stands. A print (a line at ``info`` from the output stream, or at ``err``) never is.
 """
 import re
 from dataclasses import dataclass
@@ -177,14 +178,14 @@ def read(text: str, level: str) -> Reading | None:
     return None
 
 
-def sentence(reading: Reading, *, count: int = 1, given: dict | None = None) -> str | None:
+def sentence(reading: Reading, *, given: dict | None = None) -> str | None:
     """The window's own sentence for a reading, its placeholders filled in (a number as the window writes one), or
-    None when its row has none. ``count`` is how many such lines a message stands for; ``given`` what the sentence
-    says that the line does not hold, as the run's model reads it (a set training's best pass so far)."""
+    None when its row has none. ``given`` is what the sentence says that the line does not hold, as the run's model
+    reads it (a set training's best pass so far)."""
     row = _BY_NAME[reading.name]
     if row.sentence is None:
         return None
-    values = {**reading.values, **(given or {}), "count": count}
+    values = {**reading.values, **(given or {})}
     values.update(_SAID.get(row.name, lambda _: {})(values))
     return _PLACEHOLDER.sub(lambda found: _said(values[found.group(1)]), row.sentence)
 

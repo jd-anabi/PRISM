@@ -286,5 +286,5 @@ def _where(model) -> str:
 
 def _counted(count: int, unit: str) -> str:
     """``count`` of ``unit`` as the window writes it: "1 pass", "41 passes", "2 sessions"."""
-    plural = "es" if unit in ("batch", "pass") else "s"
+    plural = "es" if unit == "pass" else "s"
     return f"{number_text(count)} {unit}{'' if count == 1 else plural}"

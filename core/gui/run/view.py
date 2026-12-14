@@ -1126,10 +1126,9 @@ class RunView(QWidget):
     def _set_messages(self, messages, now) -> None:
         """The message rows, newest first, built again only when what they say has changed. Each is one paragraph:
         the line breaks and the runs of spaces of its words one space each, as a library's warning, written for a
-        console, comes with them. A message that came more than once says how many times in its opening, unless its
-        sentence says that count itself."""
-        rows = [(message.kind, " ".join(message.sentence.split()), message.when,
-                 1 if message.count_said else message.count) for message in messages]
+        console, comes with them. A message that came more than once says how many times in its opening."""
+        rows = [(message.kind, " ".join(message.sentence.split()), message.when, message.count)
+                for message in messages]
         said = tuple((kind, sentence, opening(LEADS[kind], when, now, times)) for kind, sentence, when, times in rows)
         if said == self._shown_messages:
             return
@@ -1369,7 +1368,7 @@ class RunView(QWidget):
 
     def _discard_kept(self) -> None:
         """"Discard" on the past view of a run whose kept training is offered: first the question the Training step's
-        list of kept trainings asks before it deletes one, of the epochs the offer holds, "Keep it" preselected and the
+        list of kept trainings asks before it deletes one, of the passes the offer holds, "Keep it" preselected and the
         other answer drawn as losing work; "Keep it" deletes nothing and leaves the offer as it stands, the other
         deletes the training as "Discard" does. While a run is live nothing is asked, read or deleted, and the page
         says a run is live."""
