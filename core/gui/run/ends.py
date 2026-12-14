@@ -12,7 +12,7 @@ tested with no window.
 """
 from datetime import datetime
 
-from ..check_readings import KEEPS_NOTHING, stop_kept_text
+from ..check_readings import stop_kept_text
 from ..texts import date_text, duration_text, is_size, number_text
 from .model import OUTCOMES, RunStatus, _gib
 from .questions import TRAINING_WORDS, what_a_stop_keeps
@@ -44,13 +44,6 @@ HOW = {"finished": ("done", "Finished"), "stopped": ("half", "Stopped"), "failed
 # The word for the record a run wrote, by the store's kind, as the end's sentence names it.
 _RECORDS = {"prior": "prior", "posterior": "posterior", "observation": "observation", "calibration": "calibration",
             "inference": "inference", "diagnostic": "check", "fdt": "record", "simulation": "simulation set"}
-# Where a training was when it was stopped, failed or was last heard, by the name of its stage. No stop is taken while
-# the posterior is saved: a training stopped in that stage was stopped as its fit ended by itself, at the save of the
-# fit's last pass, before the posterior's save began.
-_DURING = {"Rotation": "during the rotation", "Simulation": "during simulation", "Fitting": "during the fit",
-           "Saving": "as its fit ended"}
-_FAILED_AT = {"Rotation": "before its simulation", "Simulation": "during simulation", "Fitting": "during the fit",
-              "Saving": "while its posterior was being saved"}
 
 
 def words(record: dict, now: datetime, *, too_late: bool = False) -> tuple[str, str]:
@@ -59,12 +52,11 @@ def words(record: dict, now: datetime, *, too_late: bool = False) -> tuple[str, 
     against: within seven days a date carries its weekday. ``too_late``: a stop was asked of a run that had already
     finished, which its sentence then says.
 
-    Finished: when, after how long, the record it saved (and that it was saved without the name asked for, when
-    another record took that name while the run was going), and how the fit ended, when it ended by itself.
-    Stopped: when, and where the run was, or that Windows shut down, then what the stop kept. Failed: when, where,
-    the error's message, then what was kept. Not seen to end: when the run was last heard, and where it was. An averaged
-    training on sets of recordings (its history's ``sets``) says where it was by its training and its pass, and what
-    it kept by its trainings finished and the training it kept."""
+    Finished: when, after how long, and the record it saved (and that it was saved without the name asked for, when
+    another record took that name while the run was going). Stopped: when, and where the run was, or that Windows shut
+    down, then what the stop kept. Failed: when, where, the error's message, then what was kept. Not seen to end: when
+    the run was last heard, and where it was. A training on sets of recordings (its history's ``sets``) says where it
+    was by its training and its pass, and what it kept by its trainings finished and the training it kept."""
     word = str(record.get("word") or "Run")
     sets = record.get("sets") if isinstance(record.get("sets"), dict) else None
     outcome = record.get("outcome")
@@ -73,7 +65,7 @@ def words(record: dict, now: datetime, *, too_late: bool = False) -> tuple[str, 
     if outcome == "finished":
         took = (f", after {duration_text((ended - started).total_seconds())}"
                 if ended is not None and started is not None else "")
-        said = [f"{word} finished on {date}{took}."] + _saved(record) + _fit_ended(record)
+        said = [f"{word} finished on {date}{took}."] + _saved(record)
         if too_late:
             said.append(TOO_LATE_TEXT)
         return " ".join(said), ""
@@ -83,20 +75,17 @@ def words(record: dict, now: datetime, *, too_late: bool = False) -> tuple[str, 
             how = ", when Windows shut down."
         elif sets is not None:
             how = f", {_set_at(sets)}."
-        elif word in TRAINING_WORDS:
-            how = f", {_DURING.get(record.get('stage'), 'as it started')}."
         else:
             how = "."
         return " ".join(part for part in (f"{word} was stopped on {date}{how}", kept) if part), kept
     if outcome == "failed":
-        kept = _set_kept(record, sets) if sets is not None else _failure_kept(record)
-        where = (f", {_set_at(sets)}" if sets is not None else
-                 f", {_FAILED_AT.get(record.get('stage'), 'before its simulation')}" if word in TRAINING_WORDS else "")
+        kept = _set_kept(record, sets) if sets is not None else ""
+        where = f", {_set_at(sets)}" if sets is not None else ""
         said = f"{word} failed on {date}{where}: {_cause(record)}."
         return " ".join(part for part in (said, kept) if part), kept
     heard = _moment(record.get("last_heard"))
     when = date_text(heard, now) if heard is not None else "at a moment not known"
-    at = f", {_set_at(sets)}" if sets is not None else _last_heard_at(record, word)
+    at = f", {_set_at(sets)}" if sets is not None else _last_heard_at(record)
     kept = SAVED_BY_THEN_TEXT if word in TRAINING_WORDS else ""
     return f"PRISM closed while this {word.lower()} was running; last heard {when}{at}.", kept
 
@@ -192,63 +181,17 @@ def _saved(record: dict) -> list[str]:
     return said
 
 
-def _fit_ended(record: dict) -> list[str]:
-    """How a fit ended by itself: validation no longer improving for its patience, earlier than the estimate when
-    there was one; or its epoch limit reached before it had stopped improving. A check that keeps nothing kept no
-    network: of its fit, only the epochs it ran are said."""
-    fit = record.get("fit") if isinstance(record.get("fit"), dict) else {}
-    epochs, best, how, expected = fit.get("epochs"), fit.get("best_epoch"), fit.get("ended_by"), fit.get("expected")
-    check = record.get("check") if isinstance(record.get("check"), dict) else {}
-    if check.get("key") in KEEPS_NOTHING:
-        return [f"The fit ran {number_text(epochs)} epoch{'' if epochs == 1 else 's'}."] if _count(epochs) else []
-    if not _count(epochs) or not _count(best):
-        return []
-    if how == "patience":
-        earlier = (f", earlier than the estimate of about {number_text(expected)}"
-                   if _count(expected) and epochs < expected else "")
-        return [f"The fit ended at epoch {number_text(epochs)}{earlier}: validation had not improved for "
-                f"{number_text(epochs - best)} epochs (best at epoch {number_text(best)})."]
-    if how == "limit":
-        return [f"The fit stopped at its epoch limit after {number_text(epochs)} epochs, before it had stopped "
-                f"improving. The saved network is the last epoch's, not the best (epoch {number_text(best)})."]
-    return []
-
-
 def _stop_kept(record: dict) -> str:
-    """What a stopped run kept: a training's by the stage it was stopped in, any other run's what its stop's question
-    said it keeps: the words its page handed it, which its history keeps (``stop_keeps``), else, in a file written
-    before those were kept, a check's by its key where its stop keeps other than every check's, else its kind's. A
-    training whose end PRISM did not write (Windows ended PRISM first) kept what it had saved by then."""
+    """What a stopped run that is no training on sets of recordings kept: what its stop's question said it keeps, the
+    words its page handed it, which its history keeps (``stop_keeps``), else, in a file written before those were
+    kept, a check's by its key where its stop keeps other than every check's, else its kind's."""
     word = str(record.get("word") or "")
-    if word not in TRAINING_WORDS:
-        handed = record.get("stop_keeps")
-        if isinstance(handed, str) and handed:
-            return handed
-        check = record.get("check") if isinstance(record.get("check"), dict) else {}
-        own = stop_kept_text(check.get("key")) if word == "Check" else None
-        return own or what_a_stop_keeps(word, str(record.get("name") or ""))
-    if not _end_written(record):
-        return SAVED_BY_THEN_TEXT
-    stage, fit = record.get("stage"), record.get("fit") if isinstance(record.get("fit"), dict) else {}
-    if stage == "Simulation":
-        batches = _batches(record)
-        if not batches:
-            return "No simulation was saved."
-        return (f"The {_counted(batches, 'batch')} simulated so far {'is' if batches == 1 else 'are'} kept; you can "
-                f"continue from batch {number_text(batches)}.")
-    if stage == "Fitting":
-        simulations = _simulations(record)
-        held = f"The {number_text(simulations)} simulations are kept" if simulations else "The simulations are kept"
-        if fit.get("discarded"):
-            return f"{held}; the training was discarded, as you asked."
-        if fit.get("kept_id") and _count(fit.get("passes")):
-            return f"{held}; the training is kept up to epoch {number_text(fit['passes'])}, so you can resume it."
-        return f"{held}."
-    if stage == "Saving":
-        if fit.get("kept_id") and not fit.get("discarded"):
-            return "The training is kept with its fit complete; resuming it writes the posterior."
-        return "The simulations are kept."
-    return "Nothing was simulated."
+    handed = record.get("stop_keeps")
+    if isinstance(handed, str) and handed:
+        return handed
+    check = record.get("check") if isinstance(record.get("check"), dict) else {}
+    own = stop_kept_text(check.get("key")) if word == "Check" else None
+    return own or what_a_stop_keeps(word, str(record.get("name") or ""))
 
 
 def _set_at(sets: dict) -> str:
@@ -293,24 +236,6 @@ def _set_kept(record: dict, sets: dict) -> str:
     return joined + "."
 
 
-def _failure_kept(record: dict) -> str:
-    """What a failed training kept: its simulations, and its training up to the epoch kept, or, once that training is
-    discarded, what a stopped training keeps then (``_stop_kept``); nothing said for a run of another kind."""
-    if str(record.get("word") or "") not in TRAINING_WORDS:
-        return ""
-    fit = record.get("fit") if isinstance(record.get("fit"), dict) else {}
-    if fit.get("discarded"):
-        return _stop_kept(record)
-    if fit.get("kept_id") and _count(fit.get("passes")):
-        return f"The simulations and the training up to epoch {number_text(fit['passes'])} are kept."
-    batches = _batches(record)
-    if record.get("stage") == "Simulation" and batches:
-        return f"The simulations up to batch {number_text(batches)} are kept."
-    if record.get("stage") in ("Fitting", "Saving"):
-        return "The simulations are kept."
-    return "No simulation was saved."
-
-
 def _cause(record: dict) -> str:
     """Why a run failed, as a clause: the graphics card running out of memory, or the first line of the error's
     message."""
@@ -324,24 +249,13 @@ def _cause(record: dict) -> str:
     return said or NO_ERROR_MESSAGE
 
 
-def _last_heard_at(record: dict, word: str) -> str:
-    """Where a run not seen to end was when it was last heard, after a comma: a training's stage, with the batch of
-    its simulation or the epoch of its fit; another run's stage by its name; nothing when none had begun."""
+def _last_heard_at(record: dict) -> str:
+    """Where a run not seen to end was when it was last heard, after a comma: its stage by its name; nothing when none
+    had begun."""
     stage = record.get("stage")
     if not isinstance(stage, str) or not stage:
         return ""
-    if word not in TRAINING_WORDS:
-        return f", {stage[:1].lower()}{stage[1:]}"
-    if stage == "Simulation":
-        held = record.get("simulation_set") if isinstance(record.get("simulation_set"), dict) else {}
-        done, total = held.get("at_end"), held.get("batches")
-        if _count(done) and _count(total):
-            return f", simulation, batch {number_text(done)} of {number_text(total)}"
-        return ", simulation"
-    if stage == "Fitting":
-        fit = record.get("fit") if isinstance(record.get("fit"), dict) else {}
-        return f", the fit, epoch {number_text(fit['epochs'])}" if _count(fit.get("epochs")) else ", the fit"
-    return {"Rotation": ", the rotation", "Saving": ", saving its posterior"}.get(stage, f", {stage.lower()}")
+    return f", {stage[:1].lower()}{stage[1:]}"
 
 
 def _end_written(record: dict) -> bool:
@@ -349,31 +263,6 @@ def _end_written(record: dict) -> bool:
     stopped from that moment, with the moment it was last heard at each write, until its own end is written; a
     history that still holds that moment was left by a PRISM Windows ended first."""
     return record.get("last_heard") is None
-
-
-def _batches(record: dict) -> int:
-    """The batches a run's simulation set held at its end, as its last try left them; nothing when not known."""
-    tries = record.get("tries") if isinstance(record.get("tries"), list) else []
-    last = tries[-1] if tries and isinstance(tries[-1], dict) else {}
-    held = last.get("batches_after")
-    return held if _count(held) else 0
-
-
-def _simulations(record: dict) -> int | None:
-    """The simulations a training's fit was fitted on: as its fit counted them, or as its simulation set holds them."""
-    fit = record.get("fit") if isinstance(record.get("fit"), dict) else {}
-    if _count(fit.get("simulations")):
-        return fit["simulations"]
-    held = record.get("simulation_set") if isinstance(record.get("simulation_set"), dict) else {}
-    if _count(held.get("batches")) and _count(held.get("per_batch")):
-        return held["batches"] * held["per_batch"]
-    return None
-
-
-def _counted(count: int, unit: str) -> str:
-    """``count`` of ``unit`` as the window writes it: "1 batch", "6,150 batches"."""
-    plural = "es" if unit == "batch" else "s"
-    return f"{number_text(count)} {unit}{'' if count == 1 else plural}"
 
 
 def _count(value) -> bool:

@@ -1242,10 +1242,9 @@ stage without freezing, shows its output and stops it.
   every `set_description` and `reset`. `_SignalStream` must never gain a `fileno()` or an `encoding`
   attribute: tqdm probes for both, and finding them changes the frames `vt` parses.
 - **What the run's page reads.** A run is measured by the live row with the largest total above 1,
-  the solver's own row left out (`run.model.driving_row`). When nothing reports a percentage, as
-  during sbi's training, whose only output is a printed epoch counter, the model finds the fit
-  through that counter (`run.model.fit_counter`) and through the training stage's record of each
-  epoch (`run/readings.py` reads every engine line it knows by its whole shape).
+  the solver's own row left out (`run.model.driving_row`). A training on sets of recordings reports
+  no percentage: the model follows it through the set trainer's own lines, a training of an average
+  begun and each pass ended (`run/readings.py` reads every engine line it knows by its whole shape).
   - The solver's sign of life is `core.progress.SOLVER`, the step count the solver publishes, read on
     the controller's one-second tick, and never the solver bar's text: a solver call shorter than the
     bar's refresh interval never paints a rate, which is what CUDA graphs made happen.

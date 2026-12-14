@@ -48,8 +48,6 @@ STATE_MARKERS = {"Not run yet": "later", "Running": "now", "Passed": "fine", "Lo
 
 #: The one-run rule, as a check's run says it.
 ONE_AT_A_TIME_TEXT = "Nothing else can run until it ends."
-#: The checks that keep nothing but their result, which their run's history holds.
-KEEPS_NOTHING = ("timing", "card_test")
 
 
 def _is_whole(value) -> bool:

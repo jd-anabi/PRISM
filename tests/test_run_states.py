@@ -2377,39 +2377,29 @@ def test_the_reason_against_shutting_down_follows_the_runs_stage(tmp_path, windo
 
 # ── a run's end, in words ──
 def _ended_record(**changed) -> dict:
-    """A training's history as the window writes it at the training's end: stopped on Sun 11 Oct at 12:31, in its
-    fit, its 20,480,000 simulations kept and its training kept up to epoch 62; ``changed`` sets any field, and a
-    field of ``fit`` or ``simulation_set`` it does not name reads None."""
+    """An averaged training's history as the window writes it at its end: three trainings on sets of recordings,
+    stopped on Sun 11 Oct at 12:31 in the second after pass 40, the first finished and the second kept to its pass 40;
+    ``changed`` sets any field. A run of another word than a training's holds no ``sets`` unless ``changed`` names
+    them."""
     record = {"id": "20261008T190211-training", "word": "Training", "name": "retrain_3",
               "place": ["inference", "training"], "records_root": "records", "started": _at(8, 19, 2, 11),
               "ended": _at(11, 12, 31), "last_heard": None, "outcome": "stopped", "stop_reason": None,
-              "stage": "Fitting", "acknowledged": False,
-              "tries": [{"started": _at(8, 19, 2, 11), "ended": _at(11, 12, 31), "outcome": "stopped",
-                         "failure": None, "batches_before": 0, "batches_after": 10_000, "epochs_before": None,
-                         "epochs_after": 62}],
-              "simulation_set": {"folder": _FOLDER, "batches": 10_000, "at_start": 0, "at_end": 10_000,
-                                 "per_batch": 2_048, "seconds_per_batch": 9.7},
-              "fit": {"epochs": 62, "best_epoch": 60, "ended_by": None, "simulations": 20_480_000, "kept_id": "k1",
-                      "passes": 62, "expected": None, "discarded": False},
-              "result": None, "failure": None}
-    for field in ("fit", "simulation_set"):
-        if isinstance(changed.get(field), dict):
-            changed = {**changed, field: {**{name: None for name in record[field]}, **changed[field]}}
+              "stage": "Training 2", "acknowledged": False, "tries": [],
+              "sets": {"trainings": 3, "member": 2, "finished": 1, "passes": 40, "best_pass": 38,
+                       "seconds_per_pass": 74.0},
+              "fit": {"kept_id": "k1", "passes": 40, "discarded": False}, "result": None, "failure": None}
     record.update(changed)
+    if record["word"] not in ("Training", "Narrowing round") and "sets" not in changed:
+        record["sets"] = None
     return record
 
 
-def _ended_try(ended, outcome, batches) -> list:
-    """A run's one try, begun on Thu 8 Oct at 19:02, as its history keeps it at the run's end."""
-    return [{"started": _at(8, 19, 2, 11), "ended": ended, "outcome": outcome, "failure": None, "batches_before": 0,
-             "batches_after": batches, "epochs_before": None, "epochs_after": None}]
-
-
-_FINISHED = dict(outcome="finished", stage="Saving", started=_at(8, 19, 10), ended=_at(14, 14, 10),
-                 tries=_ended_try(_at(14, 14, 10), "finished", 10_000),
+_FINISHED = dict(outcome="finished", stage=None, started=_at(8, 19, 10), ended=_at(14, 14, 10), fit=None,
                  result={"kind": "posterior", "id": "q1", "name": "retrain_3", "asked": "retrain_3"})
 _SAVED = "Training finished on Wed 14 Oct, 14:10, after 5 days 19 hours. The posterior retrain_3 is saved."
-_FIT_KEPT = "The 20,480,000 simulations are kept; the training is kept up to epoch 62, so you can resume it."
+_SET_KEPT = "Training 1 is saved, and training 2 is kept up to pass 40, so you can resume it."
+_OUT_OF_MEMORY = {"type": "OutOfMemoryError", "message": "CUDA out of memory.", "kind": "out of memory",
+                  "reopen": False}
 # How each kind of end is said: what its history holds beyond ``_ended_record``'s, the moment it is said at, whether
 # a stop came too late, then its sentence and what the foot says was kept.
 _ENDS = {
@@ -2421,80 +2411,8 @@ _ENDS = {
         {**_FINISHED, "result": {"kind": "posterior", "id": "q1", "name": "", "asked": "retrain_3"}}, _at(14, 14, 10),
         False, "Training finished on Wed 14 Oct, 14:10, after 5 days 19 hours. The posterior is saved. It was saved "
                "without its name: 'retrain_3' was taken while the run was going.", ""),
-    "finished, the fit ended earlier than its estimate": (
-        {**_FINISHED, "fit": {"epochs": 84, "best_epoch": 64, "ended_by": "patience", "expected": 130}},
-        _at(14, 14, 10), False, f"{_SAVED} The fit ended at epoch 84, earlier than the estimate of about 130: "
-                                f"validation had not improved for 20 epochs (best at epoch 64).", ""),
-    "finished, the fit ended later than its estimate": (
-        {**_FINISHED, "fit": {"epochs": 140, "best_epoch": 120, "ended_by": "patience", "expected": 130}},
-        _at(14, 14, 10), False, f"{_SAVED} The fit ended at epoch 140: validation had not improved for 20 epochs "
-                                f"(best at epoch 120).", ""),
-    "finished, the fit ended with no estimate": (
-        {**_FINISHED, "fit": {"epochs": 84, "best_epoch": 64, "ended_by": "patience"}}, _at(14, 14, 10), False,
-        f"{_SAVED} The fit ended at epoch 84: validation had not improved for 20 epochs (best at epoch 64).", ""),
-    "finished, the fit stopped at its limit": (
-        {**_FINISHED, "fit": {"epochs": 51, "best_epoch": 49, "ended_by": "limit", "expected": 130}},
-        _at(14, 14, 10), False, f"{_SAVED} The fit stopped at its epoch limit after 51 epochs, before it had stopped "
-                                f"improving. The saved network is the last epoch's, not the best (epoch 49).", ""),
     "finished, a stop asked too late": (
         _FINISHED, _at(14, 14, 10), True, f"{_SAVED} A stop was asked for, but the run had already finished.", ""),
-    "stopped during the fit": (
-        {}, _at(11, 12, 31), False, f"Training was stopped on Sun 11 Oct, 12:31, during the fit. {_FIT_KEPT}",
-        _FIT_KEPT),
-    "stopped during the fit, its training discarded": (
-        {"fit": {"epochs": 62, "best_epoch": 60, "simulations": 20_480_000, "kept_id": "k1", "passes": 62,
-                 "discarded": True}}, _at(11, 12, 31), False,
-        "Training was stopped on Sun 11 Oct, 12:31, during the fit. The 20,480,000 simulations are kept; the training "
-        "was discarded, as you asked.",
-        "The 20,480,000 simulations are kept; the training was discarded, as you asked."),
-    "failed during the fit, its training discarded": (
-        {"outcome": "failed", "tries": _ended_try(_at(11, 12, 31), "failed", 10_000),
-         "fit": {"epochs": 62, "best_epoch": 60, "simulations": 20_480_000, "kept_id": "k1", "passes": 62,
-                 "discarded": True},
-         "failure": {"type": "RuntimeError", "message": "the fit's epoch 63 failed", "kind": "out of memory",
-                     "reopen": True}}, _at(11, 12, 31), False,
-        "Training failed on Sun 11 Oct, 12:31, during the fit: the graphics card ran out of memory. The 20,480,000 "
-        "simulations are kept; the training was discarded, as you asked.",
-        "The 20,480,000 simulations are kept; the training was discarded, as you asked."),
-    "stopped during the simulation": (
-        {"stage": "Simulation", "fit": None, "tries": _ended_try(_at(11, 12, 31), "stopped", 6_150)}, _at(11, 12, 31),
-        False, "Training was stopped on Sun 11 Oct, 12:31, during simulation. The 6,150 batches simulated so far are "
-               "kept; you can continue from batch 6,150.",
-        "The 6,150 batches simulated so far are kept; you can continue from batch 6,150."),
-    "stopped during the rotation": (
-        {"stage": "Rotation", "fit": None, "simulation_set": None, "tries": _ended_try(_at(11, 12, 31), "stopped", 0)},
-        _at(11, 12, 31), False, "Training was stopped on Sun 11 Oct, 12:31, during the rotation. Nothing was "
-                                "simulated.", "Nothing was simulated."),
-    "stopped when Windows shut down": (
-        {"stop_reason": "Windows shut down"}, _at(11, 12, 31), False,
-        f"Training was stopped on Sun 11 Oct, 12:31, when Windows shut down. {_FIT_KEPT}", _FIT_KEPT),
-    "stopped when Windows shut down, PRISM ended before the run": (
-        {"stop_reason": "Windows shut down", "last_heard": _at(11, 12, 33), "fit": {"simulations": 20_480_000},
-         "tries": _ended_try(_at(11, 12, 31), "stopped", 9_950)}, _at(11, 12, 40), False,
-        "Training was stopped on Sun 11 Oct, 12:31, when Windows shut down. What it had saved by then is kept.",
-        "What it had saved by then is kept."),
-    "stopped, in a history written before the stop's reason was kept": (
-        {"stop_reason": "left out"}, _at(11, 12, 31), False,
-        f"Training was stopped on Sun 11 Oct, 12:31, during the fit. {_FIT_KEPT}", _FIT_KEPT),
-    "failed": (
-        {"outcome": "failed", "stage": "Simulation", "fit": None, "tries": _ended_try(_at(11, 12, 31), "failed", 6_150),
-         "failure": {"type": "OutOfMemoryError", "message": "CUDA out of memory.", "kind": "out of memory",
-                     "reopen": False}}, _at(11, 12, 31), False,
-        "Training failed on Sun 11 Oct, 12:31, during simulation: the graphics card ran out of memory. The "
-        "simulations up to batch 6,150 are kept.", "The simulations up to batch 6,150 are kept."),
-    "failed, its tries ended when Windows shut down": (
-        {"outcome": "failed", "stop_reason": "Windows shut down", "stage": "Simulation", "fit": None,
-         "tries": _ended_try(_at(11, 12, 31), "failed", 6_150),
-         "failure": {"type": "OutOfMemoryError", "message": "CUDA out of memory.", "kind": "out of memory",
-                     "reopen": False}}, _at(11, 12, 31), False,
-        "Training failed on Sun 11 Oct, 12:31, during simulation: the graphics card ran out of memory. The "
-        "simulations up to batch 6,150 are kept.", "The simulations up to batch 6,150 are kept."),
-    "not seen to end": (
-        {"outcome": "not seen to end", "stage": "Simulation", "ended": None, "last_heard": _at(3, 3, 12), "fit": None,
-         "simulation_set": {"folder": _FOLDER, "batches": 10_000, "at_start": 0, "at_end": 6_150},
-         "tries": _ended_try(None, None, 6_150)}, _at(8, 19, 2), False,
-        "PRISM closed while this training was running; last heard Sat 3 Oct, 03:12, simulation, batch 6,150 of "
-        "10,000.", "What it had saved by then is kept."),
     "a measurement finished": (
         {"word": "Measurement", "name": "cell_a_3oct", "place": ["temperature", "one_cell"], "outcome": "finished",
          "stage": "Driven", "started": _at(11, 11, 19), "fit": None, "simulation_set": None,
@@ -2521,72 +2439,69 @@ _ENDS = {
         {"word": "Sweep study", "name": "sweep_a", "place": ["temperature", "sweep"], "outcome": "finished",
          "stage": None, "started": _at(11, 9, 1), "fit": None, "simulation_set": None, "result": None},
         _at(11, 12, 31), False, "Sweep study finished on Sun 11 Oct, 12:31, after 3 hours 30 minutes.", ""),
-    "stopped during the fit, no training kept": (
-        {"fit": {"epochs": 3, "best_epoch": 2, "simulations": 20_480_000}}, _at(11, 12, 31), False,
-        "Training was stopped on Sun 11 Oct, 12:31, during the fit. The 20,480,000 simulations are kept.",
-        "The 20,480,000 simulations are kept."),
-    "stopped as its fit ended, before its posterior was written": (
-        {"stage": "Saving"}, _at(11, 12, 31), False,
-        "Training was stopped on Sun 11 Oct, 12:31, as its fit ended. The training is kept with its fit complete; "
-        "resuming it writes the posterior.", "The training is kept with its fit complete; resuming it writes the "
-                                             "posterior."),
-    "failed during the fit, its training kept": (
-        {"outcome": "failed", "tries": _ended_try(_at(11, 12, 31), "failed", 10_000),
-         "failure": {"type": "RuntimeError", "message": "the fit's epoch 63 failed", "kind": "out of memory",
-                     "reopen": True}}, _at(11, 12, 31), False,
-        "Training failed on Sun 11 Oct, 12:31, during the fit: the graphics card ran out of memory. The simulations "
-        "and the training up to epoch 62 are kept.", "The simulations and the training up to epoch 62 are kept."),
-    "failed, its message ending in a full stop": (
-        {"outcome": "failed", "stage": "Simulation", "fit": None, "tries": _ended_try(_at(11, 12, 31), "failed", 6_150),
-         "failure": {"type": "RuntimeError", "message": "The simulation of batch 6151 failed.\nIts second line.",
-                     "kind": "other", "reopen": False}}, _at(11, 12, 31), False,
-        "Training failed on Sun 11 Oct, 12:31, during simulation: The simulation of batch 6151 failed. The "
-        "simulations up to batch 6,150 are kept.", "The simulations up to batch 6,150 are kept."),
-    "failed, the error with no message": (
-        {"outcome": "failed", "stage": "Simulation", "fit": None, "tries": _ended_try(_at(11, 12, 31), "failed", 6_150),
-         "failure": {"type": "RuntimeError", "message": "", "kind": "other", "reopen": False}}, _at(11, 12, 31),
-        False, "Training failed on Sun 11 Oct, 12:31, during simulation: the error gave no message. The simulations "
-               "up to batch 6,150 are kept.", "The simulations up to batch 6,150 are kept."),
-    "not seen to end in its fit": (
-        {"outcome": "not seen to end", "ended": None, "last_heard": _at(3, 3, 12),
-         "tries": _ended_try(None, None, 10_000)}, _at(8, 19, 2), False,
-        "PRISM closed while this training was running; last heard Sat 3 Oct, 03:12, the fit, epoch 62.",
-        "What it had saved by then is kept."),
-    "not seen to end in its rotation": (
-        {"outcome": "not seen to end", "stage": "Rotation", "ended": None, "last_heard": _at(3, 3, 12), "fit": None,
-         "simulation_set": None, "tries": _ended_try(None, None, 0)}, _at(8, 19, 2), False,
-        "PRISM closed while this training was running; last heard Sat 3 Oct, 03:12, the rotation.",
-        "What it had saved by then is kept."),
-    "not seen to end as its posterior was saved": (
-        {"outcome": "not seen to end", "stage": "Saving", "ended": None, "last_heard": _at(3, 3, 12),
-         "tries": _ended_try(None, None, 10_000)}, _at(8, 19, 2), False,
-        "PRISM closed while this training was running; last heard Sat 3 Oct, 03:12, saving its posterior.",
-        "What it had saved by then is kept."),
     "a measurement not seen to end": (
         {"word": "Measurement", "name": "cell_a_3oct", "place": ["temperature", "one_cell"],
          "outcome": "not seen to end", "stage": "Driven", "ended": None, "last_heard": _at(3, 3, 12), "fit": None,
          "simulation_set": None}, _at(8, 19, 2), False,
         "PRISM closed while this measurement was running; last heard Sat 3 Oct, 03:12, driven.", ""),
-    "not seen to end, at a moment not known": (
-        {"outcome": "not seen to end", "stage": "Simulation", "ended": None, "last_heard": None, "fit": None,
-         "simulation_set": {"folder": _FOLDER, "batches": 10_000, "at_start": 0, "at_end": 6_150},
-         "tries": _ended_try(None, None, 6_150)}, _at(8, 19, 2), False,
-        "PRISM closed while this training was running; last heard at a moment not known, simulation, batch 6,150 of "
-        "10,000.", "What it had saved by then is kept."),
     "a prior build stopped": (
         {"word": "Prior build", "name": "", "place": ["inference", "prior"], "stage": None, "fit": None,
          "simulation_set": None}, _at(11, 12, 31), False,
         "Prior build was stopped on Sun 11 Oct, 12:31. Nothing of the prior is kept; it is built again from the start "
         "next time.", "Nothing of the prior is kept; it is built again from the start next time."),
+    "stopped": (
+        {}, _at(11, 12, 31), False,
+        f"Training was stopped on Sun 11 Oct, 12:31, in training 2 of 3, after pass 40. {_SET_KEPT}", _SET_KEPT),
+    "stopped, its training discarded": (
+        {"fit": {"kept_id": "k1", "passes": 40, "discarded": True}}, _at(11, 12, 31), False,
+        "Training was stopped on Sun 11 Oct, 12:31, in training 2 of 3, after pass 40. Training 1 is saved, and "
+        "training 2 was discarded, as you asked.", "Training 1 is saved, and training 2 was discarded, as you asked."),
+    "stopped when Windows shut down": (
+        {"stop_reason": "Windows shut down"}, _at(11, 12, 31), False,
+        f"Training was stopped on Sun 11 Oct, 12:31, when Windows shut down. {_SET_KEPT}", _SET_KEPT),
+    "stopped when Windows shut down, PRISM ended before the run": (
+        {"stop_reason": "Windows shut down", "last_heard": _at(11, 12, 33)}, _at(11, 12, 40), False,
+        "Training was stopped on Sun 11 Oct, 12:31, when Windows shut down. What it had saved by then is kept.",
+        "What it had saved by then is kept."),
+    "stopped, in a history written before the stop's reason was kept": (
+        {"stop_reason": "left out"}, _at(11, 12, 31), False,
+        f"Training was stopped on Sun 11 Oct, 12:31, in training 2 of 3, after pass 40. {_SET_KEPT}", _SET_KEPT),
+    "a narrowing round stopped": (
+        {"word": "Narrowing round", "sets": {"trainings": 1, "member": 1, "finished": 0, "passes": 12},
+         "fit": {"kept_id": "k2", "passes": 12, "discarded": False}}, _at(11, 12, 31), False,
+        "Narrowing round was stopped on Sun 11 Oct, 12:31, after pass 12. The training is kept up to pass 12, so you "
+        "can resume it.", "The training is kept up to pass 12, so you can resume it."),
+    "failed": (
+        {"outcome": "failed", "failure": _OUT_OF_MEMORY}, _at(11, 12, 31), False,
+        f"Training failed on Sun 11 Oct, 12:31, in training 2 of 3, after pass 40: the graphics card ran out of "
+        f"memory. {_SET_KEPT}", _SET_KEPT),
+    "failed, its message ending in a full stop": (
+        {"outcome": "failed", "failure": {"type": "RuntimeError", "message": "The simulation of batch 6151 failed.\nIts "
+                                          "second line.", "kind": "other", "reopen": False}}, _at(11, 12, 31), False,
+        f"Training failed on Sun 11 Oct, 12:31, in training 2 of 3, after pass 40: The simulation of batch 6151 "
+        f"failed. {_SET_KEPT}", _SET_KEPT),
+    "failed, the error with no message": (
+        {"outcome": "failed", "failure": {"type": "RuntimeError", "message": "", "kind": "other", "reopen": False}},
+        _at(11, 12, 31), False,
+        f"Training failed on Sun 11 Oct, 12:31, in training 2 of 3, after pass 40: the error gave no message. "
+        f"{_SET_KEPT}", _SET_KEPT),
+    "not seen to end": (
+        {"outcome": "not seen to end", "ended": None, "last_heard": _at(3, 3, 12)}, _at(8, 19, 2), False,
+        "PRISM closed while this training was running; last heard Sat 3 Oct, 03:12, in training 2 of 3, after pass "
+        "40.", "What it had saved by then is kept."),
+    "not seen to end, at a moment not known": (
+        {"outcome": "not seen to end", "ended": None, "last_heard": None}, _at(8, 19, 2), False,
+        "PRISM closed while this training was running; last heard at a moment not known, in training 2 of 3, after "
+        "pass 40.", "What it had saved by then is kept."),
 }
 
 
 @pytest.mark.parametrize("case", list(_ENDS))
 def test_each_end_says_how_and_when_and_never_finished_after_a_stop_or_a_failure(case):
     """How a run ended is said from its history alone, in the words its page, the foot and Home say: when it
-    finished and after how long, the record it saved and that it was saved without its name, how its fit ended, a
-    stop that came too late; when it was stopped and where it was, or that Windows shut down, and what the stop kept,
-    a training's by its stage and any other run's as its stop's question said it; when it failed, where and why, and
+    finished and after how long, the record it saved and that it was saved without its name, a stop that came too
+    late; when it was stopped and where it was, or that Windows shut down, and what the stop kept, a training's by its
+    trainings and its pass and any other run's as its stop's question said it; when it failed, where and why, and
     what was kept; and a run PRISM did not see end, by when it was last heard and where it was. A date within seven
     days carries its weekday. A history written before the stop's reason was kept is read as one with none. Nothing
     says "finished" after a stop or a failure, and no line of the window says a measurement finished whatever its

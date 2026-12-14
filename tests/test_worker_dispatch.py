@@ -297,7 +297,7 @@ def test_dispatched_run_cancels_cleanly_and_a_later_run_still_works(monkeypatch)
     app = qt_app()
 
     panel = build_run_host()
-    panel.run_spec = lambda fn, *args, **kwargs: RunSpec("Training", None, stop_button="Stop training…",
+    panel.run_spec = lambda fn, *args, **kwargs: RunSpec("Prior build", None, stop_button="Stop the prior build…",
                                                          keeps_files=False)
     text = RunText(controller())
     started = {"v": False}
@@ -320,11 +320,11 @@ def test_dispatched_run_cancels_cleanly_and_a_later_run_still_works(monkeypatch)
     assert run.token is not None and run.worker.cancel is run.token and not run.token.requested.is_set()
     page = panel.run_view
     assert (page.stop_button.isVisibleTo(panel), page.stop_button.isEnabled(), page.stop_button.text()) == (
-        True, True, "Stop training…"), "the stop button is not there to press while the run goes"
+        True, True, "Stop the prior build…"), "the stop button is not there to press while the run goes"
 
-    choose(monkeypatch, words="Stop training")
+    choose(monkeypatch, words="Stop the build")
     page.stop_button.click()
-    assert asked().title == "Stop training?", "the stop asked nothing first"
+    assert asked().title == "Stop the prior build?", "the stop asked nothing first"
     assert controller().status.stop_requested and run.token.requested.is_set()
     assert (controller().status.state, controller().status.state_word) == ("stopping", "stopping")
     assert (page.stop_button.isEnabled(), page.sentence.text()) == (
@@ -342,7 +342,7 @@ def test_dispatched_run_cancels_cleanly_and_a_later_run_still_works(monkeypatch)
     assert not controller().is_live() and run.token is None, "the run's end did not let go of its token"
     assert (panel.results.currentWidget() is panel.figures, page.stop_button.isHidden()) == (True, True), (
         "the stop button stayed on the page after its run ended")
-    assert (page.sentence.text(), panel.log_pane.toPlainText()) == ("Training was stopped.", ""), (
+    assert (page.sentence.text(), panel.log_pane.toPlainText()) == ("Prior build was stopped.", ""), (
         "the stop's end was not said on the run's page, or was said among the page's own lines")
 
     later = []

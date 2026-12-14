@@ -393,6 +393,14 @@ def set_spec(word="Training", **changed):
     return replace(spec, **changed)
 
 
+def progress_frame(desc: str, done: int, total: int) -> str:
+    """One frame of a progress bar as the engine's bar writes it on the error stream, without the carriage return that
+    brings the cursor back to the start of its row: the description, the share done, the bar, ``done`` of ``total`` and
+    the time."""
+    pct = int(100 * done / total) if total else 0
+    return f"{desc}: {pct:3d}%|{'#' * (pct // 10):<10}| {done}/{total} [00:10<00:20,  9.70s/it]"
+
+
 def say(app, stand_in, text, *lines, level="info", again=True) -> None:
     """Have the stand-in run say ``lines``, and turn the event loop until the run's full text holds the last. With
     ``again`` the text must hold it once more than it did before the call, so that a run that follows an earlier one of

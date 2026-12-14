@@ -85,12 +85,10 @@ class Offer:
     @property
     def headline(self) -> str:
         """The first line of the offer's row: a training on sets of recordings by its place and how it stopped,
-        "Training 2 of 3 of 'tier1_avg', stopped after pass 41"; any other by its label and how it stopped."""
+        "Training 2 of 3 of 'tier1_avg', stopped after pass 41"; an average to continue by its label."""
         if self.kind == "average":
             return self.label
-        if self.sets:
-            return f"{self.label}, {self.how}" if self.how else self.label
-        return f"{self.label}: {self.how}"
+        return f"{self.label}, {self.how}" if self.how else self.label
 
     @property
     def button(self) -> str:

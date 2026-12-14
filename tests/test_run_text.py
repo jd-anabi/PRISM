@@ -1336,9 +1336,7 @@ def test_every_reader_of_a_history_treats_what_is_missing_as_no_information(tmp_
             del written[name]
         path.write_text(json.dumps(written), encoding="utf-8")
     now = _at(8, 19, 2)
-    sentence = ("Training finished on Sat 3 Oct, 09:00, after 8 hours. The posterior retrain_3 is saved. The fit ended "
-                "at epoch 62, earlier than the estimate of about 130: validation had not improved for 4 epochs (best "
-                "at epoch 58).")
+    sentence = "Training finished on Sat 3 Oct, 09:00, after 8 hours. The posterior retrain_3 is saved."
     record = history.read(path)
     assert ends.words(record, now) == (sentence, "")
     status = ends.status_of(record, now)
