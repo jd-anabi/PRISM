@@ -297,54 +297,6 @@ def _model(stages=()):
     clock = Clock(datetime(2026, 10, 8, 19, 2, 11, tzinfo=timezone(timedelta(hours=-7))))
     return RunModel(RunSpec("Training", None, stages=stages), clock=clock), clock
 
-def test_the_solver_bar_paints_a_rate_even_when_the_call_is_under_a_second():
-    """The command-line half of the same regression, pinned at the tqdm layer.
-
-    The GUI no longer reads this bar, but the command-line tool (`python -m core <subcommand>`) has
-    nothing else: with mininterval=1.0 a graphed 100k-step call (~0.7s) rendered its opening "?it/s"
-    frame and never a rate -- measured 123 chars of stderr containing none. Drives the REAL settings
-    from sdeint._bar_kwargs, and checks the
-    counterfactual so the test cannot go vacuous if someone puts mininterval back.
-    """
-    import re
-    from io import StringIO
-
-    from core.Solvers import sdeint
-
-    n, chunk, seconds = 100_000, 50, 0.4
-
-    def render(**override):
-        buf = StringIO()
-
-        class Sink:
-            def write(self, text):
-                buf.write(text)
-                return len(text)
-
-            def flush(self):
-                pass
-
-            def isatty(self):
-                return False
-
-        kw = sdeint._bar_kwargs(n, 2048)
-        kw.update(override)
-        bar = tqdm(total=n - 1, file=Sink(), **kw)
-        steps = (n - 1) // chunk
-        t0 = time.perf_counter()
-        for k in range(steps):
-            while time.perf_counter() - t0 < (k + 1) * seconds / steps:
-                pass
-            bar.update(chunk)
-        bar.close()
-        return re.findall(r"[0-9.]+(?:it/s|s/it)", buf.getvalue())
-
-    assert sdeint._bar_kwargs(n, 2048)["mininterval"] <= 0.2, \
-        "the solver bar's mininterval is back above a short call's duration"
-    assert render(), "the solver bar rendered NO rate over a 0.4s call -- the CLI meter is blind again"
-    assert not render(mininterval=1.0), \
-        "the counterfactual rendered a rate, so this test no longer proves anything"
-
 def test_a_silent_run_says_so_on_its_page_and_its_next_line_clears_it(tmp_path):
     """A run that writes nothing says so on its page after 45 seconds, in minutes and never in
     raw seconds, as an "Attention" message with the moment it began; its next line clears it, with no answer
@@ -403,47 +355,6 @@ def test_the_read_outs_keep_their_width_as_their_numbers_change():
         "the digits have one width without the feature as well: the lines above prove nothing"
     for untouched in (view.title, view.text_button, view.stop_button, view.back_button):
         assert not untouched.font().isFeatureSet(equal), "more than the read-outs was given the digits' feature"
-
-def test_the_solver_step_iterator_closes_its_bar_when_the_consumer_raises():
-    """`sdeint._step_iter` is a GENERATOR wrapping the tqdm bar, so it adds a frame to the cancel's tqdm-lock unwind
-    path -- a cancel raises from inside a bar redraw, and tqdm's own `finally: self.close()` has to run
-    anyway or its global write lock leaks and the NEXT `tqdm.__new__` DEADLOCKS.
-    (test_cancel_token_latches_and_leaves_tqdm_usable, in tests/test_worker_dispatch.py, hangs rather
-    than failing, which is why this cheap structural guard is worth having in front of it.)
-
-    Not a proof that the generator changed anything -- it is a guard on the property the generator put
-    at risk.
-    """
-    import gc
-
-    from core.Solvers import sdeint
-
-    class Quiet:
-        def write(self, text):
-            return len(text)
-
-        def flush(self):
-            pass
-
-        def isatty(self):
-            return False
-
-    real, sys.stderr = sys.stderr, Quiet()
-    try:
-        before = len(tqdm._instances)
-        try:
-            for i in sdeint._step_iter(5000, 32):
-                if i == 10:
-                    raise RuntimeError("the consumer blew up mid-integration")
-        except RuntimeError:
-            pass
-        gc.collect()
-        after = len(tqdm._instances)
-    finally:
-        sys.stderr = real
-
-    assert after == before, \
-        f"the solver bar was stranded by the generator wrapper ({before} -> {after} live tqdm instances)"
 
 def test_the_row_that_drives_is_the_largest_non_degenerate_total():
     """Largest total, not deepest. A bar of three steps nested under the run's own is BOTH deeper and far

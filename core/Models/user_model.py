@@ -1,20 +1,19 @@
-"""User-defined SDE models: sympy parsing + a generic torch model satisfying the solver contract.
+"""User-defined SDE models: sympy parsing into the compiled form the kernel's printer and the plain stepping read.
 
 A user declares state variables and, per variable, types (1) the deterministic RHS of dx/dt (first-order,
 nondimensional) and (2) a white-noise strength D (parameters and numbers give additive noise; a D that
-references a state variable gives multiplicative noise and sets ``state_dep_noise``; the solver diffusion
+references a state variable gives multiplicative noise and sets ``state_dep_noise``; the noise amplitude
 is g = sqrt(2*D), matching <xi(t)xi(t')> = 2 D delta(t-t')). A model may also declare (3) named intermediate
 expressions, each evaluated in its order from the state, the parameters and the intermediates before it, which
 the drifts and the noises read by name; (4) entry points, the names through which a drive enters the drifts,
 each with the unit its drive is given in and the scale that drive is divided by, a scale the box may declare or
 a derived expression may stand in for; and (5) named physical constants, which only a derived scale reads.
 
-``parse_user_model`` compiles the typed expressions into a ``CompiledUserModel``; ``UserModel`` is the ONE
-generic runtime class every user model shares -- it mirrors the duck-typed contract of
-core/Models/hopf_model.py (f(x, t) with the integer step index, g() returning a (batch, d) diagonal vector, a
-settable public ``force`` (batch, channels, T) attribute, device/dtype applied to every param tensor). A model
-with entry points takes one drive channel per entry point and reads each where the drifts name it; a model with
-none keeps one channel per state variable, added after that variable's drift, the drive chi mode fills.
+``parse_user_model`` compiles the typed expressions into a ``CompiledUserModel``: closures over one flat argument
+layout and the sympy expressions they were compiled from, which the fused simulator's printer
+(core/Models/cuda_model.py) and the plain stepping (core/Models/stepping.py) read. A model with entry points takes
+one drive channel per entry point and reads each where the drifts name it; a model with none keeps one channel per
+state variable, added after that variable's drift.
 ``compile_channel`` compiles what an experiment records of a model, a recorded channel's expression over the compiled
 model's variables, intermediates and parameters, into a function of a whole simulated trajectory, which computes the
 intermediates it needs elementwise over the frames.
@@ -23,8 +22,6 @@ Parsing is sandboxed: a token pre-filter rejects everything outside identifiers/
 sympy namespace is locked to an explicit whitelist, and evaluation of the parsed tree is a hand-rolled
 walk over a fixed set of node types -- no eval of arbitrary Python anywhere.
 """
-import itertools
-import linecache
 import math
 import re
 from collections.abc import Callable
@@ -178,155 +175,6 @@ def compile_expression(expr: sympy.Expr, names: list[str], where: str):
     return _compile_tree(expr, {sympy.Symbol(name): i for i, name in enumerate(names)}, where)
 
 
-# ── torchscript codegen (the euler_compiled fast path) ───────────────────────
-_STEP_ID = itertools.count()   # unique compile filenames so each model's linecache entry is distinct
-
-
-def _print_torch(expr: sympy.Expr, name_src: dict) -> str:
-    """Print a sympy expression as torch source, PARALLEL to _compile_tree (same node types, same
-    left-fold order). ``name_src`` maps a symbol NAME to its source ("x{j}" for a state column,
-    "p{k}" for a parameter arg, "f{k}" for an entry point's drive, "i{m}" for an intermediate).
-    Constant subexpressions -- incl. pi, E, and f(const) like exp(2) --
-    fold to a float literal (matching _compile_tree, which routes constant-arg functions to the python
-    fn), which also avoids torch.<fn>(<float>) calls that TorchScript rejects."""
-    if expr.is_number:
-        return repr(float(expr))
-    if isinstance(expr, sympy.Symbol):
-        return name_src[expr.name]
-    if isinstance(expr, sympy.Add):
-        return "(" + " + ".join(_print_torch(a, name_src) for a in expr.args) + ")"
-    if isinstance(expr, sympy.Mul):
-        return "(" + " * ".join(_print_torch(a, name_src) for a in expr.args) + ")"
-    if isinstance(expr, sympy.Pow):
-        return "(" + _print_torch(expr.base, name_src) + " ** " + _print_torch(expr.exp, name_src) + ")"
-    if isinstance(expr, sympy.Function):
-        name = expr.func.__name__
-        if name in _FUNCS:
-            torch_fn = _FUNCS[name][1]
-            return f"torch.{torch_fn.__name__}(" + _print_torch(expr.args[0], name_src) + ")"
-    raise ModelParseError(f"cannot print '{expr}' to torch source")
-
-
-def _step_sources(compiled: "CompiledUserModel") -> tuple:
-    """The sources a generated step is written from, over its local names (x{j} for a state column, p{k} for a
-    parameter, f{k} for an entry point's drive, i{m} for an intermediate): ``(m, source)`` for each intermediate
-    that keeps a line of its own, the source of each drift, whether each drift is a number, and the source of each
-    noise strength.
-
-    An intermediate whose value is a number -- it reads nothing, or only intermediates that are numbers themselves
-    -- is folded into every expression that reads it and keeps no line, so that the printer writes the number it
-    is: a float local is no tensor to stack, and TorchScript takes no absolute value or sign of a float."""
-    numbers: dict = {}
-    for name, expr in zip(compiled.intermediate_names, compiled.intermediate_exprs):
-        folded = expr.xreplace(numbers)
-        if folded.is_number:
-            numbers[sympy.Symbol(name)] = folded
-    name_src = {vn: f"x{j}" for j, vn in enumerate(compiled.var_names)}
-    name_src.update({pn: f"p{k}" for k, pn in enumerate(compiled.param_names)})
-    name_src.update({en: f"f{k}" for k, en in enumerate(compiled.entry_names)})
-    name_src.update({im: f"i{m}" for m, im in enumerate(compiled.intermediate_names)})
-    inter_src = [(m, _print_torch(expr.xreplace(numbers), name_src))
-                 for m, (name, expr) in enumerate(zip(compiled.intermediate_names, compiled.intermediate_exprs))
-                 if sympy.Symbol(name) not in numbers]
-    drifts = [expr.xreplace(numbers) for expr in compiled.drift_exprs]
-    return (inter_src, [_print_torch(e, name_src) for e in drifts], [e.is_number for e in drifts],
-            [_print_torch(e.xreplace(numbers), name_src) for e in compiled.diff_exprs])
-
-
-def _step_lines(compiled: "CompiledUserModel", sources: tuple, state: str, force: str, drift: str,
-                noise: str) -> list:
-    """The lines of a generated step that evaluate the drift and the noise at ``state`` under the drive ``force``
-    (the names of a (batch, d) and a (batch, channels) tensor) and stack them as ``drift`` and ``noise``: the state's
-    columns, each entry point's channel, the intermediates in declared order, the drifts, and the noise amplitudes
-    with the noise law of :func:`build_compiled_step`. A model without entry points adds each variable's channel
-    after its drift, as it always has; a model with entry points adds nothing after a drift, its drive being read
-    where the drifts name it, and anchors a drift that is a number to a tensor, as every noise strength is."""
-    inter_src, drift_src, drift_number, diff_src = sources
-    n_vars = len(compiled.var_names)
-    out = [f"    x{j} = {state}[:, {j}]" for j in range(n_vars)]
-    out += [f"    f{k} = {force}[:, {k}]" for k in range(len(compiled.entry_points))]
-    out += [f"    i{m} = {src}" for m, src in inter_src]
-    if compiled.implicit_drive:
-        out += [f"    dx{j} = ({drift_src[j]}) + {force}[:, {j}]" for j in range(n_vars)]
-    else:
-        anchor = f" + torch.zeros_like({state}[:, 0])"
-        out += [f"    dx{j} = {drift_src[j]}" + (anchor if drift_number[j] else "") for j in range(n_vars)]
-    out.append(f"    {drift} = torch.stack([" + ", ".join(f"dx{j}" for j in range(n_vars)) + "], dim=1)")
-    for j in range(n_vars):
-        two_d = f"2.0 * ({diff_src[j]}) + torch.zeros_like({state}[:, 0])"
-        out.append(f"    g{j} = torch.sqrt(torch.clamp({two_d}, min=0.0))"
-                   if compiled.state_dep_noise else f"    g{j} = torch.sqrt({two_d})")
-    out.append(f"    {noise} = torch.stack([" + ", ".join(f"g{j}" for j in range(n_vars)) + "], dim=-1)")
-    return out
-
-
-def build_compiled_step(compiled: "CompiledUserModel"):
-    """Best-effort: emit a @torch.jit.script one-step Euler-Maruyama function for the euler_compiled fast
-    path (core/Solvers/sdeint.py euler_compiled -- auto-selected only on CUDA + hasattr(compiled_step)),
-    or return None so the model falls back to the eager `euler` loop. Signature matches the built-ins:
-    ``step(x, force_step, dW, *params, dt, sqrt_dt) -> next_x``, recomputing g INLINE (Nadrowski-style) so
-    one codegen covers additive + state-dependent noise. The g math mirrors UserModel EXACTLY: additive
-    -> sqrt(2 D) (unclamped -- a negative constant D must still NaN so the stability sweep screens it),
-    state-dependent -> sqrt(clamp(2 D, 0)). The torch.zeros_like(x[:,0]) anchor keeps a purely-constant D
-    (e.g. "0") a tensor. ``force_step`` is the drive at the step's start, one channel per entry point, each
-    read where the drifts name it -- or, for a model without entry points, one per variable, added after its
-    drift; the intermediates are evaluated in declared order before the drifts. Any codegen/script failure
-    returns None (pure-speedup contract: never a correctness risk). The exec runs OUR printer output over the
-    already-sandboxed sympy tree, in a minimal {torch, math} namespace -- same trust level as the closure
-    interpreter."""
-    try:
-        sources = _step_sources(compiled)
-        params_sig = "".join(f", p{k}: torch.Tensor" for k in range(len(compiled.param_names)))
-        lines = [f"def _user_step(x: torch.Tensor, force_step: torch.Tensor, dW: torch.Tensor"
-                 f"{params_sig}, dt: torch.Tensor, sqrt_dt: torch.Tensor) -> torch.Tensor:"]
-        lines += _step_lines(compiled, sources, "x", "force_step", "drift", "g")
-        lines.append("    return x + drift * dt + g * dW * sqrt_dt")
-
-        src = "\n".join(lines)
-        # torch.jit.script needs (a) a qualified name -> __name__ in the exec globals gives __module__,
-        # and (b) SOURCE ACCESS via inspect/linecache -- an exec'd function has no source file, so
-        # register the generated source under a UNIQUE compile filename in linecache.
-        filename = f"<user_model_step_{next(_STEP_ID)}>"
-        linecache.cache[filename] = (len(src), None, [ln + "\n" for ln in src.split("\n")], filename)
-        g: dict = {"torch": torch, "math": math, "__name__": "core.Models._user_model_compiled"}
-        exec(compile(src, filename, "exec"), g, g)
-        return torch.jit.script(g["_user_step"])
-    except Exception:                                          # noqa: BLE001 -- any failure -> eager
-        return None
-
-
-def build_corrected_step(compiled: "CompiledUserModel"):
-    """Best-effort, as :func:`build_compiled_step`: emit a @torch.jit.script stochastic Heun step for the
-    heun_compiled fast path (core/Solvers/sdeint.py), or return None -- for a model that keeps the plain step
-    (``self_dependent_noise``) and on any codegen or script failure, when a model that takes the corrected step
-    runs it on the eager loop. Signature ``step(x, force_now, force_next, dW, *params, dt, sqrt_dt) -> next_x``,
-    the plain step's with the drive at the step's end after the drive at its start: the plain step's drift and
-    noise at ``x`` give the prediction, the same at the prediction under the drive at the step's end, and the two
-    are averaged on the same increment, with the noise law of :func:`build_compiled_step`. Each end reads every
-    entry point's channel, and evaluates the intermediates, anew from its own drive and state."""
-    if compiled.self_dependent_noise:
-        return None
-    try:
-        sources = _step_sources(compiled)
-        params_sig = "".join(f", p{k}: torch.Tensor" for k in range(len(compiled.param_names)))
-        lines = [f"def _user_corrected_step(x: torch.Tensor, force_now: torch.Tensor, force_next: torch.Tensor, "
-                 f"dW: torch.Tensor{params_sig}, dt: torch.Tensor, sqrt_dt: torch.Tensor) -> torch.Tensor:"]
-        lines += _step_lines(compiled, sources, "x", "force_now", "drift", "g")
-        lines.append("    e0 = g * dW * sqrt_dt")
-        lines.append("    xp = x + drift * dt + e0")
-        lines += _step_lines(compiled, sources, "xp", "force_next", "drift_end", "g_end")
-        lines.append("    return x + 0.5 * (drift + drift_end) * dt + 0.5 * (e0 + g_end * dW * sqrt_dt)")
-
-        src = "\n".join(lines)
-        filename = f"<user_model_step_{next(_STEP_ID)}>"
-        linecache.cache[filename] = (len(src), None, [ln + "\n" for ln in src.split("\n")], filename)
-        g: dict = {"torch": torch, "math": math, "__name__": "core.Models._user_model_compiled"}
-        exec(compile(src, filename, "exec"), g, g)
-        return torch.jit.script(g["_user_corrected_step"])
-    except Exception:                                          # noqa: BLE001 -- any failure -> eager
-        return None
-
-
 @dataclass(frozen=True)
 class EntryPoint:
     """One entry point: a name the drifts read, through which a drive enters the model on a channel of its own.
@@ -349,9 +197,8 @@ class EntryPoint:
 class CompiledUserModel:
     """The runnable form of a user model definition.
 
-    ``param_names`` order is LOAD-BEARING: it is the constructor positional order, the
-    ``torch.unbind(params, dim=1)`` column order, and the Bounds-file ND section order -- all three must
-    stay identical (the constructor is positional -- the model/solver contract).
+    ``param_names`` order is LOAD-BEARING: it is the parameters' column order every simulation of the model takes,
+    the kernel's and the plain stepping's, and the Bounds-file ND section order of a file the model builder writes.
 
     Every expression of the model compiles against ONE flat argument layout, (*states, *params, *entries,
     *intermediates): the state columns, the parameter columns, the drive at each entry point, and the intermediates,
@@ -364,10 +211,8 @@ class CompiledUserModel:
                                                       # an additive D with its intermediates written out
     state_dep_noise: bool = False                     # True if any D references a state variable ->
                                                       # multiplicative noise; g(x) is evaluated per step
-    drift_exprs: list = field(default_factory=list)   # sympy Expr per variable (for the torchscript codegen)
+    drift_exprs: list = field(default_factory=list)   # sympy Expr per variable (for the kernel's printer)
     diff_exprs: list = field(default_factory=list)    # sympy Expr per variable
-    compiled_step_fn: object = None                   # @torch.jit.script euler_compiled step, or None
-                                                      # (built lazily by build_compiled_step; eager fallback)
     # True if some variable's D names that variable itself. Averaging such a noise over a step integrates
     # another equation than the one typed (its Ito-Stratonovich correction, half of dD/dx, is not zero), so
     # the model keeps the plain Euler-Maruyama step; every other model takes the corrected one. Read off the
@@ -376,8 +221,6 @@ class CompiledUserModel:
     # compiled model built without reading its expressions keeps the plain step. (It cannot go without a
     # default: every field before it has one.)
     self_dependent_noise: bool = True
-    corrected_step_fn: object = None                  # @torch.jit.script heun_compiled step, or None
-                                                      # (built by build_corrected_step; eager fallback)
     intermediate_names: list = field(default_factory=list)   # declared order, the order they are evaluated in
     intermediate_exprs: list = field(default_factory=list)   # sympy Expr per intermediate, as typed
     intermediate_fns: list = field(default_factory=list)     # fn(args) per intermediate, reading those before it
@@ -392,7 +235,7 @@ class CompiledUserModel:
     @property
     def implicit_drive(self) -> bool:
         """True for a model that declares no entry point: it keeps one drive channel per state variable, added
-        after that variable's drift, which is how chi mode drives a model of one's own."""
+        after that variable's drift."""
         return not self.entry_points
 
     @property
@@ -510,8 +353,8 @@ def parse_user_model(variables: list, intermediates=(), entry_points=(), constan
     first appearance in the variables' texts (each drift, then its D, in declared order) and then in the
     intermediates' expressions, in their order. D MAY reference state variables, itself or through the
     intermediates it names: if any does, the model has multiplicative (state-dependent) noise and
-    ``state_dep_noise`` is set, so the solver evaluates g(x) = sqrt(2 D(x)) each step; otherwise D is a constant
-    amplitude cached once.
+    ``state_dep_noise`` is set, so g(x) = sqrt(2 D(x)) is evaluated at each step's state; otherwise D is a constant
+    amplitude.
 
     A name means one thing: it names one variable, intermediate, entry point, scale, input or constant, or one
     parameter, and x_scale and t_scale stay the two scales' (a variable or a parameter may take them, as always).
@@ -740,10 +583,10 @@ def parse_user_model(variables: list, intermediates=(), entry_points=(), constan
                  for name, expr in zip(inter_names, inter_exprs)]
     drift_fns = [_compile_tree(expr, arg_index, f"d{name}/dt")
                  for name, expr in zip(var_names, drift_exprs)]
-    # An additive noise is evaluated once, for the cache UserModel keeps, so it is compiled as the flag that chose it
-    # was read: written out, the parameters alone. As typed, its intermediates would be evaluated at the zero state
-    # the cache is made at, where one that cancels out of the noise may have no value (1/x at x = 0). For a model
-    # without intermediates the noise written out is the noise as typed.
+    # An additive noise is compiled as the flag that chose it was read: written out, the parameters alone, so that it
+    # takes a value at any state. As typed, its intermediates would be evaluated at the state it is handed, where one
+    # that cancels out of the noise may have no value (1/x at x = 0). For a model without intermediates the noise
+    # written out is the noise as typed.
     diff_fns = [_compile_tree(expr, arg_index, f"D of {name}")
                 for name, expr in zip(var_names, diff_exprs if state_dep_noise else diff_read)]
 
@@ -780,11 +623,11 @@ def compile_channel(compiled: CompiledUserModel, name: str, expr: str) -> Channe
     channel, and the name at fault where there is one.
 
     The function takes ``states``, (rows, the model's variables, frames), and ``params``, (rows, the model's
-    parameters), each in the model's order and non-dimensional, as the solver takes and returns them; a parameter is
+    parameters), each in the model's order and non-dimensional, as a simulation takes and returns them; a parameter is
     read as a column, (rows, 1), its row's value at every frame. It computes the intermediates the channel needs, those
     its expression names and those they name in turn, and no others, in their declared order, elementwise over the
     trajectory, by the model's own compiled functions, as a step computes them. It returns (rows, frames) in the states'
-    dtype and on their device, the parameters taken to them first, as UserModel takes its own; a channel of the
+    dtype and on their device, the parameters taken to them first; a channel of the
     parameters alone, or of a number, holds its row's value at every frame. Nothing is copied that need not be: a
     channel of one variable is a view of that variable's row of ``states``, and one of a parameter a view of its column
     of ``params`` spread over the frames, so a caller that writes into a result copies it first. States or parameters
@@ -863,111 +706,3 @@ def compile_channel(compiled: CompiledUserModel, name: str, expr: str) -> Channe
 
     return channel
 
-
-class UserModel:
-    """Generic runtime model for user-defined SDEs; satisfies the eager-solver duck-typed contract."""
-
-    def __init__(self, compiled: CompiledUserModel, params, force: torch.Tensor, batch_size: int,
-                 device: torch.device = torch.device('cpu'), dtype: torch.dtype = torch.float32):
-        self.batch_size = batch_size
-        self.device = device
-        self.dtype = dtype
-        self._compiled = compiled
-
-        params = tuple(params)
-        if len(params) != len(compiled.param_names):
-            raise ValueError(
-                f"UserModel expects {len(compiled.param_names)} parameter columns "
-                f"({compiled.param_names}), got {len(params)}.")
-        self.params = tuple(p.to(dtype=self.dtype, device=self.device) for p in params)
-
-        n_vars = len(compiled.var_names)
-        self._implicit_drive = compiled.implicit_drive
-        if force.shape[1] != compiled.n_drive_channels:
-            if self._implicit_drive:
-                raise ValueError(
-                    f"UserModel force tensor must have one channel per state variable "
-                    f"({n_vars}), got shape {tuple(force.shape)}.")
-            raise ValueError(
-                f"UserModel force tensor must have one channel per entry point "
-                f"({', '.join(compiled.entry_names)}), got shape {tuple(force.shape)}.")
-        self.force = force.to(dtype=self.dtype, device=self.device)
-        # The entry points' places in the argument layout where no drive is read: neither a noise nor an
-        # intermediate may name an entry point, so nothing evaluated without a step index reads them.
-        self._no_drive = (None,) * len(compiled.entry_points)
-
-        self.state_dep_noise = compiled.state_dep_noise
-        if self.state_dep_noise:
-            # Multiplicative noise: g depends on state, so it is recomputed per step in g(x). Nothing
-            # to cache; the solver takes the state_dep_drift=True branch and calls g(x_curr).
-            self._g = None
-        else:
-            # Additive noise: D depends on params only, so g = sqrt(2 D) is evaluated ONCE and cached
-            # (the solver's state_dep_drift=False path reads g() once before the loop). Such a D is compiled with
-            # its intermediates written out (parse_user_model), so it reads the parameters alone and never the
-            # zero state it is handed, nor an intermediate evaluated there. A NEGATIVE
-            # constant D yields NaN here (sqrt of a negative): per-sample this screens that parameter
-            # set out downstream -- the SBI stability sweep drops non-finite trajectories, and the
-            # builder smoke integration flags it as diverged -- rather than raising and killing an
-            # entire batch (the stability screen Sobol-samples a whole bounds box, negatives included).
-            zeros = torch.zeros(self.batch_size, dtype=self.dtype, device=self.device)
-            args = self._with_intermediates(tuple(zeros for _ in range(n_vars)) + self.params + self._no_drive)
-            cols = [torch.sqrt(2.0 * self._as_batch(fn(args))) for fn in compiled.diff_fns]
-            self._g = torch.stack(cols, dim=-1)                  # (batch, d) diagonal amplitudes
-
-        # The corrected step unless some variable's noise names that variable (CompiledUserModel's field).
-        self.admits_corrected_step = not compiled.self_dependent_noise
-
-        # Fast path: expose a @torch.jit.script step ONLY when one was built (registry.load_user_models).
-        # Its presence is what Simulator.__sols keys on to pick euler_compiled (or heun_compiled, for the
-        # corrected step's) on CUDA; absent -> eager.
-        if compiled.compiled_step_fn is not None:
-            self.compiled_step = compiled.compiled_step_fn
-        if compiled.corrected_step_fn is not None:
-            self.compiled_corrected_step = compiled.corrected_step_fn
-
-    def compiled_params(self) -> tuple:
-        """The param tuple passed to compiled_step after (x, force_step, dW); g is recomputed inline."""
-        return self.params
-
-    def _as_batch(self, val) -> torch.Tensor:
-        """Normalize a compiled-expression result (tensor or python number) to a (batch,) tensor."""
-        if not torch.is_tensor(val):
-            val = torch.tensor(float(val), dtype=self.dtype, device=self.device)
-        if val.dim() == 0:
-            val = val.expand(self.batch_size)
-        return val
-
-    def _with_intermediates(self, args: tuple) -> tuple:
-        """``args`` (states, params, entry points) with each intermediate appended in declared order, each
-        evaluated from the arguments before it."""
-        for fn in self._compiled.intermediate_fns:
-            args = args + (fn(args),)
-        return args
-
-    def f(self, x: torch.Tensor, t) -> torch.Tensor:
-        states = tuple(x[:, j] for j in range(len(self._compiled.var_names)))
-        if self._implicit_drive:
-            # One channel per variable, added after its drift: the drive a model without entry points has always had.
-            args = self._with_intermediates(states + self.params)
-            cols = [self._as_batch(fn(args)) + self.force[:, j, t]
-                    for j, fn in enumerate(self._compiled.drift_fns)]
-        else:
-            # Each entry point reads its own channel, where the drifts name it; nothing is added after a drift.
-            drive = tuple(self.force[:, k, t] for k in range(len(self._compiled.entry_points)))
-            args = self._with_intermediates(states + self.params + drive)
-            cols = [self._as_batch(fn(args)) for fn in self._compiled.drift_fns]
-        return torch.stack(cols, dim=1)
-
-    def g(self, x: torch.Tensor | None = None) -> torch.Tensor:
-        """Diagonal diffusion amplitudes (batch, d). Additive: the cached sqrt(2D) (``x`` ignored).
-        Multiplicative: sqrt(2 D(x)) recomputed from the state (the solver passes x_curr each step)."""
-        if not self.state_dep_noise:
-            return self._g
-        args = self._with_intermediates(tuple(x[:, j] for j in range(len(self._compiled.var_names)))
-                                        + self.params + self._no_drive)
-        # clamp at 0: a transient negative-D excursion from a badly-typed expression must not NaN the
-        # whole batch (a grossly-wrong D still surfaces via the builder smoke test / divergence guard).
-        cols = [torch.sqrt(torch.clamp(2.0 * self._as_batch(fn(args)), min=0.0))
-                for fn in self._compiled.diff_fns]
-        return torch.stack(cols, dim=-1)

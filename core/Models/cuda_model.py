@@ -2,19 +2,18 @@
 channels written as two functions in single precision, which a kernel compiled at run time calls, on the card through
 NVIDIA's runtime compiler (core.Solvers.nvrtc) and on the processor through a C compiler, from the same printed text.
 
-THE ARITHMETIC is today's compiled step's, the TorchScript step today's simulator integrates on the card, written from
-``user_model._step_sources``: each expression in the form that step computes, with each intermediate whose value is a
-number written into its readers as the step writes it, and a noise strength that is a number doubled as Python float
-arithmetic, in double, as the step doubles it; each form computed in single precision as ``_compile_tree``'s closure
-of it computes it on float32 tensors on the card. That equals the model's own closures, which read an intermediate as
-its own value, wherever writing a number in changes no rounding, as in every shipped model. It may differ from them,
-and a channel from ``compile_channel``'s, by float32 rounding where a number intermediate joins a run of numbers once
-written in (sympy merges it into the run, which is folded in double, where the closures meet it after a tensor); and
-the amplitude of a noise strength that is a number below float32's smallest normal number differs from theirs, which
-double its float32.
+THE ARITHMETIC is the plain stepping's (core/Models/stepping.py, the small reference the kernel is checked against):
+each expression with each intermediate whose value is a number written into its readers, and a noise strength that is
+a number doubled as Python float arithmetic, in double; each form computed in single precision as ``_compile_tree``'s
+closure of it computes it on float32 tensors on the card. That equals the model's own closures, which read an
+intermediate as its own value, wherever writing a number in changes no rounding, as in every shipped model. It may
+differ from them, and a channel from ``compile_channel``'s, by float32 rounding where a number intermediate joins a run
+of numbers once written in (sympy merges it into the run, which is folded in double, where the closures meet it after a
+tensor); and the amplitude of a noise strength that is a number below float32's smallest normal number differs from
+theirs, which double its float32.
 
-THE PRINTER (``print_c``) is the sibling of ``user_model._print_torch`` over exactly its node set, and prints one
-expression as ``user_model._compile_tree``'s closure of it computes on float32 tensors:
+THE PRINTER (``print_c``) takes exactly the node set ``user_model._compile_tree`` compiles, and prints one expression
+as that closure of it computes on float32 tensors:
   * a number prints as a literal (``f32_literal``): the nearest float32 to its double, which is what torch rounds a
     Python float to where it meets a float32 tensor, written by its shortest decimal that reads back as that float32,
     with an f suffix. A number with no value in single precision (infinite, not a number, past float32's largest, or an
@@ -38,11 +37,11 @@ THE MODEL'S SOURCE (``model_source``) holds two functions over float pointers:
       when dd and im are not null, each noise strength as typed into dd and each intermediate into im;
   prism_channels(x, p, ch)             each recorded channel into ch, from the state and the parameters alone.
 Each intermediate is computed once, in declared order, before the expressions that read it; one whose value is a number
-is folded into the expressions that read it, as the compiled step folds it. A channel computes only the
+is folded into the expressions that read it, as the plain stepping folds it. A channel computes only the
 intermediates it needs. A model without entry points adds each variable's drive after its drift, and a model with entry
-points anchors a drift that is a number with + 0, as the compiled step does. The noise law is the compiled step's:
+points anchors a drift that is a number with + 0, as the plain stepping does. The noise law is the plain stepping's:
 g = sqrt(2 D + 0), and sqrt(max(2 D + 0, 0)), NaN kept, for a model whose noise reads its state; a strength that is a
-number is doubled in double and rounded once, as the step doubles it.
+number is doubled in double and rounded once, as the plain stepping doubles it.
 
 THE PRELUDE. The printed text is C that compiles both as CUDA C++ under NVRTC and as plain C: nothing C++ alone has, and
 every qualifier and helper a target spells its own way named, for a prelude to define. A target's prelude, placed
@@ -179,7 +178,7 @@ def channel_exprs(compiled: CompiledUserModel, channels: list[tuple[str, str]]) 
 
 
 def _numbers(compiled: CompiledUserModel) -> dict:
-    """The intermediates whose value is a number, by symbol, each folded as the compiled step folds it: one that reads
+    """The intermediates whose value is a number, by symbol, each folded as the plain stepping folds it: one that reads
     nothing, or only intermediates that are numbers themselves, is the number it is."""
     numbers: dict = {}
     for name, expr in zip(compiled.intermediate_names, compiled.intermediate_exprs):
@@ -198,8 +197,8 @@ def _printed(expr: sympy.Expr, name_src: dict[str, str], where: str, field: str 
 
 
 def _doubled(strength: sympy.Expr) -> str:
-    """Twice the noise strength ``strength``, the printed ``_d``, as the compiled step computes it. A strength that is a
-    number the step doubles as Python float arithmetic, in double, and rounds once to float32, which below float32's
+    """Twice the noise strength ``strength``, the printed ``_d``, as the plain stepping computes it. A strength that is
+    a number it doubles as Python float arithmetic, in double, and rounds once to float32, which below float32's
     smallest normal number differs from twice its float32. Past float32's largest both are infinite, so there, as for
     a strength that is no number, the product is printed for the target to compute."""
     if strength.is_number:
@@ -237,8 +236,8 @@ def model_source(compiled: CompiledUserModel, channels: list[tuple[str, str]]) -
     slots.update({name: f"p{k}" for k, name in enumerate(compiled.param_names)})
     slots.update({name: f"f{k}" for k, name in enumerate(compiled.entry_names)})
     slots.update({name: f"i{m}" for m, name in enumerate(compiled.intermediate_names)})
-    # Every expression, the channels' too, in the form the compiled step computes: each number intermediate written in,
-    # where sympy merges it into a run of numbers beside it, a run then folded in double as the step folds it.
+    # Every expression, the channels' too, in the form the plain stepping computes: each number intermediate written in,
+    # where sympy merges it into a run of numbers beside it, a run then folded in double as the stepping folds it.
     inters = [expr.xreplace(numbers) for expr in compiled.intermediate_exprs]
     drifts = [expr.xreplace(numbers) for expr in compiled.drift_exprs]
     noises = [expr.xreplace(numbers) for expr in compiled.diff_exprs]

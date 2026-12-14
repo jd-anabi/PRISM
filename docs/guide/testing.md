@@ -244,9 +244,9 @@ and the session guards).
 - **The fused simulator's suites.** `tests/test_kernel_printer.py` (27 tests, 19 of them on the
   card): the C printer's rules node by node, on the processor, and a library the binding cannot
   load raised as the binding's own error, with no card; and on the card the printed text
-  compiled by NVRTC, against the plain stepping's arithmetic (`core.Models.stepping`), itself held
-  to today's compiled step's sources, at random points of each shipped typed model's box and of a synthetic model that uses every function and every power of
-  the grammar, the scan of a model's PTX for double precision, a compile error's log, and each kind
+  compiled by NVRTC, against the plain stepping's arithmetic (`core.Models.stepping`), at random
+  points of each shipped typed model's box and of a synthetic model that uses every function and
+  every power of the grammar, the scan of a model's PTX for double precision, a compile error's log, and each kind
   of argument reaching a kernel, from a thread that has run nothing on the card as from any other.
   `tests/test_fused_kernel.py` (37 tests, all on the card): the kernel's step against the plain
   stepping on shared normals, to the bit compiled without the contraction into fused multiply-adds

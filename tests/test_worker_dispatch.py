@@ -2306,9 +2306,9 @@ def test_a_cancel_never_reports_a_failure_as_a_clean_stop():
     token had been requested, the cancel NOTED on the page. The record and the print are the run's
     text.
 
-    (a2) THE RACE THE FIRST DESIGN CALLED RESIDUAL, and it is not rare: ``sdeint.euler_compiled``'s
-    ``try ... finally: bar.close()`` sits on the graphed CUDA solver, the likeliest GPU crash site,
-    and the bar's closing write is a checkpoint reached while the crash unwinds. It used to raise
+    (a2) THE RACE THE FIRST DESIGN CALLED RESIDUAL, and it is not rare: a ``try ... finally: bar.close()``
+    around a loop on the card, the likeliest GPU crash site, as the solver PRISM once had held its own,
+    makes the bar's closing write a checkpoint reached while the crash unwinds. It used to raise
     WorkerCancelled chained to the crash, and the crash was told as a stop. Now it is a
     crash, reported as one, with the cancel noted.
 
@@ -2356,9 +2356,9 @@ def test_a_cancel_never_reports_a_failure_as_a_clean_stop():
         stop()
         try:
             raise RuntimeError("the graphed solver failed")
-        finally:                               # sdeint.euler_compiled: `finally: bar.close()`
+        finally:                               # a loop's `finally: bar.close()`
             print("the bar's last frame")
-            logging.getLogger("core.Solvers.sdeint").info("closing the solver's bar")
+            logging.getLogger("core.Solvers").info("closing the solver's bar")
 
     def recovered_guard_then_normal_flow():
         stop()
@@ -2423,7 +2423,7 @@ def test_a_cancel_that_arrived_too_late_is_said_and_the_run_still_reports_succes
     the token stays REQUESTED so "the next check outside raises" -- which is true only if there IS a
     next check. ``Worker.run`` asked the token nothing on the SUCCESS path, so a Cancel that arrived
     inside a deferral window nothing re-checked (a stage whose last write happens in a ``finally`` an
-    exception entered -- ``core/Solvers/sdeint.py``'s bar teardown is on the graphed solver path) left
+    exception entered, as a progress bar's teardown does) left
     the run reported as a clean, completed success. The person who asked for the stop was told nothing
     at all.
 

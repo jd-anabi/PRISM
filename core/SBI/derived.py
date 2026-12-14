@@ -19,7 +19,7 @@ WHY f_scale AND NEVER beta. ``beta`` is a DRIFT parameter and the prior's stabil
 the ND block alone. Deriving beta would make the ND block depend on the rescale block and contaminate
 that screen -- every ND group would have to be re-swept. Deriving f_scale confines the change to the
 3-D rescale block and leaves all ten ND groups sampled exactly as they are today. The
-nondimensionalisation itself is untouched: T is not one of the four scales, ``NadrowskiModel`` never
+nondimensionalisation itself is untouched: T is not one of the four scales, the model never
 sees it, and only the prior-sampling layer knows it exists.
 
 HOW IT IS WIRED, and the shape was chosen to keep the prior a product of INDEPENDENTS. The inferred

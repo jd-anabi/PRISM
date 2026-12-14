@@ -1,8 +1,8 @@
 """The memory planner, core/SBI/memory.py: how much of a device one simulation may plan to occupy, the cap it learns
 from out-of-memory errors, and the helpers a simulation call recovers with.
 
-THE MODULE. It imports nothing of the code that trains, nor today's simulator or solver: a process that imports it
-holds none of them.
+THE MODULE. It imports nothing of the code that trains, nor today's summaries: a process that imports it holds none of
+them.
 
 THE LEARNED CAP. An out-of-memory error of N elements caps the budget at 0.8 N, a running minimum, and resets the count
 of clean units; after 32 clean units the cap climbs by a tenth. Inside a tagged training batch only the batch's own
@@ -20,7 +20,7 @@ never raised.
 THE HELPERS. The test of an out-of-memory error covers the allocator's form, the raw driver's and either wrapped in
 another error, and no ordinary failure; the one-line form of a failure never raises, an empty message and a broken
 ``__str__`` among them; the release of a device's memory clears the plans before it empties the allocator's cache, clears
-no plans when asked not to, does nothing on the processor, never raises, and drops no captured graph of today's solver.
+no plans when asked not to, does nothing on the processor and never raises.
 
 THE CADENCE. The batches between memory lines are read once, as the module is imported: a whole number of at least 1,
 or the default of 250 with one warning for anything else, which never stops the import.
@@ -54,9 +54,9 @@ def _child(code: str, tmp_path, **variables) -> subprocess.CompletedProcess:
 
 
 def test_the_planner_imports_nothing_of_todays_design(tmp_path):
-    """A process that imports the planner holds none of today's summaries, its simulator or its solver: every
-    simulation call, the window and the command line reach the planner alone."""
-    today = ("core.SBI.summaries", "core.Simulator.simulator", "core.Solvers.sdeint")
+    """A process that imports the planner holds none of today's summaries: every simulation call, the window and the
+    command line reach the planner alone."""
+    today = ("core.SBI.summaries",)
     child = _child(f"import sys, core.SBI.memory; print(sorted(set({today!r}) & set(sys.modules)))", tmp_path)
     assert child.returncode == 0, child.stderr[-2000:]
     assert child.stdout.splitlines()[-1] == "[]", child.stdout[-2000:]
@@ -278,8 +278,7 @@ class _Card:
 
 def test_the_release_clears_the_plans_then_empties_the_cache_and_nothing_on_the_processor(monkeypatch):
     """The cuFFT plan cache lives outside the allocator, so it is cleared first and the allocator's cache emptied
-    last; a hot loop that keeps its plans asks for the cache alone; on the processor nothing is released. The release
-    drops no captured graph of today's solver: those are that solver's own to drop."""
+    last; a hot loop that keeps its plans asks for the cache alone; on the processor nothing is released."""
     calls = []
     monkeypatch.setattr(torch.cuda, "empty_cache", lambda: calls.append("empty_cache"))
     monkeypatch.setattr(torch.backends.cuda, "cufft_plan_cache", SimpleNamespace(clear=lambda: calls.append("plans")))
@@ -290,7 +289,6 @@ def test_the_release_clears_the_plans_then_empties_the_cache_and_nothing_on_the_
     calls.clear()
     memory.release_device_memory(torch.device("cpu"))
     assert calls == [], calls
-    assert "drop_graph_cache" not in code_only(memory) and "sdeint" not in code_only(memory)
 
 
 def test_the_release_never_raises_and_says_what_failed(monkeypatch, caplog):

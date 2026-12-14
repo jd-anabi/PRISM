@@ -1145,8 +1145,8 @@ each.
 
 ## Identifiability limits
 
-**Three parameters are seen only through noise.** In `core.Models.nadrowski_model.NadrowskiModel`,
-n, temp (the adaptation motors' temperature relative to the bath, 1 being thermal) and tau_c appear
+**Three parameters are seen only through noise.** In the typed 3D hair-bundle model
+(`HAIRBUNDLEGATINGSPRING3D`), n, temp (the adaptation motors' temperature relative to the bath, 1 being thermal) and tau_c appear
 in no drift term.
 
 - n enters all three noise amplitudes: the bundle row's √(2/(n·beta)), the adaptation row's
@@ -1246,11 +1246,11 @@ representation, which no front end runs yet, runs it too
 went with the models PRISM once built in. What the fused simulator computes, set against what
 today's computed while it was there:
 
-- **The printed arithmetic is today's compiled step's.** `core.Models.cuda_model` prints the model's
-  drifts, noise amplitudes, intermediates and channels in the arithmetic of the TorchScript step
-  today's simulator integrates on the card: each expression in the form that step computes, each
-  intermediate whose value is a number written into its readers as the step writes it, and a noise
-  strength that is a number doubled as the step doubles it, in double, and rounded once. That equals
+- **The printed arithmetic is the plain stepping's, as today's compiled step's was.**
+  `core.Models.cuda_model` prints the model's drifts, noise amplitudes, intermediates and channels in
+  the arithmetic of the plain stepping (`core.Models.stepping`), the forms today's compiled step
+  computed on the card: each intermediate whose value is a number written into its readers, and a
+  noise strength that is a number doubled in double, and rounded once. That equals
   the model's own functions, which read an intermediate as its own value and double a strength's
   float32, wherever writing the number in changes no rounding, as in every shipped model. The two
   part by float32's rounding where a number intermediate joins a run of numbers once written in, the
@@ -1261,8 +1261,7 @@ today's computed while it was there:
   arithmetic to the bit at random points of its box; with the contraction a kernel is compiled
   with, it is within 1e-5 of the value and 1e-6 of its column's largest
   (`tests/test_kernel_printer.py`). The reference it is held to is the plain stepping's evaluation
-  (`core.Models.stepping`: the same forms as closures, in eager torch), which the same suite holds to
-  the step's own sources, bit for bit.
+  (`core.Models.stepping`: the same forms as closures, in eager torch).
 - **The step, on shared normals.** The kernel's reference is the plain stepping, which steps those
   forms one fine step at a time in eager torch, in the kernel's order of operations, on unit normals
   handed in. Handed the same unit normals and the same drive as the stepping, each shipped typed

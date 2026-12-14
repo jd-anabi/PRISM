@@ -103,22 +103,16 @@ def load_user_models() -> None:
     """Scan config.MODELS_PATH (at CALL time -- tests monkeypatch the path) and register every valid
     saved model; collect per-file failures into ``load_errors``. Idempotent; never raises."""
     from core.Helpers import model_store
-    from core.Models.user_model import build_compiled_step, build_corrected_step
 
     load_errors.clear()
     for path in model_store.list_user_models():
         try:
             doc = model_store.load_user_model(path)                 # the version-4 form, whatever the file's
             compiled = model_store.compile_model(doc)
-            # Best-effort JIT fast paths, one for each step (used only on CUDA; None -> that step's eager loop,
-            # euler or heun; a model that keeps the plain step builds no corrected one). Kept OUT of the
-            # builder's validate (correctness-only) so the GUI thread never pays the torch.jit.script cost.
-            compiled.compiled_step_fn = build_compiled_step(compiled)
-            compiled.corrected_step_fn = build_corrected_step(compiled)
             register(ModelSpec(
                 name=doc["name"],
                 labels=list(compiled.param_names),
-                state_dep_drift=compiled.state_dep_noise,   # multiplicative noise -> solver g(x) per step
+                state_dep_drift=compiled.state_dep_noise,   # multiplicative noise
                 is_user_model=True,
                 n_vars=len(compiled.var_names),
                 variables=doc["variables"],

@@ -293,10 +293,6 @@ when it holds nothing but a docstring.
 
 ### `core/Solvers` and `core/Models`
 
-- `Solvers/sdeint.py`: the solver, two rules each in two forms: the plain Itô Euler–Maruyama step
-  (`euler`, a Python loop, and `euler_compiled`, a TorchScript step replayed from CUDA graphs where it
-  can be) and the corrected step, stochastic Heun (`heun` and `heun_compiled`, the same two forms); all
-  take the step from their caller (`step_tensors`).
 - `Solvers/nvrtc.py`: PRISM's binding, through ctypes, to NVIDIA's runtime compiler and to the CUDA
   driver, over the libraries torch ships: CUDA C++ compiled to PTX at run time (`compile_ptx`, whose
   failure is a `CompileError` holding the compiler's log; a library it cannot load is a
@@ -320,20 +316,14 @@ when it holds nothing but a docstring.
   processor's cores (`build`, `simulate`), in a folder of the process's own under the system's
   temporary folder; `available` asks whether the compiler runs, and every failure to build or load a
   copy is a `CompileError`.
-- `Models/nadrowski_model.py`: the Nadrowski model's drift and noise, its two TorchScript steps
-  (`compiled_step`, `compiled_corrected_step`) and its declaration that it admits the corrected step
-  (`admits_corrected_step`).
-- `Models/hopf_model.py`: the same for the Hopf normal form.
 - `Models/bp_model.py`: the BP model in full; it has no TorchScript step, so BP runs the plain Python
   loop on every device.
-- `Models/bp_model_steady.py`: the BP model with its fourth time constant at zero.
 - `Models/user_model.py`: a user model: its texts compiled with sympy (`parse_user_model`) into a
   `CompiledUserModel`: the variables' drifts and noise strengths, the named intermediates they read,
   the entry points (`EntryPoint`, each with its unit, its scale and its derived scale, whose
-  dimension is checked against the unit through `core.Helpers.units`) and the constants; `UserModel`,
-  the torch model that meets the solver's contract, with one drive channel per entry point, read
-  where the drifts name it, or, for a model that declares none, one per variable added after its
-  drift; its two generated TorchScript steps; whether it admits the corrected step
+  dimension is checked against the unit through `core.Helpers.units`) and the constants, with one
+  drive channel per entry point, read where the drifts name it, or, for a model that declares none,
+  one per variable added after its drift; whether it admits the corrected step
   (`self_dependent_noise`, read through the intermediates); and `compile_channel`, which compiles
   an experiment's recorded channel, an expression that may name the model's variables,
   intermediates and parameters and no other name but the functions and `pi` (an entry point, a
@@ -343,7 +333,7 @@ when it holds nothing but a docstring.
   expression compiled into the same closures over a list of names.
 - `Models/cuda_model.py`: a model of one's own printed as C in single precision, for the fused
   simulator: its drifts, noise amplitudes, intermediates and recorded channels as two functions
-  (`model_source`, through the printer `print_c`), in the arithmetic of the model's compiled step,
+  (`model_source`, through the printer `print_c`), in the arithmetic of the plain stepping,
   one text that compiles both for the card and for the processor after a prelude of the target's
   own (`CARD_PRELUDE` is the card's).
 - `Models/stepping.py`: the plain stepping of a model of one's own, the fused simulator's reference:
@@ -1425,7 +1415,7 @@ reaches it through those.
   and its row's recorded step into registers, and runs the whole record clock there
   ([The record clock](#the-record-clock)): the settling, `n_transient` steps of `transient_step`,
   then `stride` steps of its row's step before each frame after the first, and no step past the last
-  frame (today's solver integrates `stride - 1` more, which no frame keeps). At each frame it writes
+  frame. At each frame it writes
   each recorded channel, `scale * value + offset` for its row plus its measurement noise, and the
   drive at that fine point; at the end, its final state. It keeps no time segment, no buffer of fine
   points and no drive tensor. The frames are written frame-major, so that the writes of a warp are
@@ -1434,10 +1424,10 @@ reaches it through those.
   `(recordings, variables)`), the recordings in the order of their global index.
 - **The model, printed** (`cuda_model.model_source`): its drifts and noise amplitudes, with the
   intermediates they read, as `prism_eval`, and its recorded channels as `prism_channels`, two C
-  functions in single precision. Their arithmetic is today's compiled step's, the TorchScript step
-  today's simulator integrates on the card: each expression in the form that step computes, each
-  intermediate whose value is a number written into its readers as the step writes it, a noise
-  strength that is a number doubled in double, and the step's noise law, `sqrt(2 D + 0)`, taken as
+  functions in single precision. Their arithmetic is the plain stepping's (`core/Models/stepping.py`,
+  the small reference the kernel is checked against): each intermediate whose value is a number
+  written into its readers, a noise strength that is a number doubled in double, and the stepping's
+  noise law, `sqrt(2 D + 0)`, taken as
   `sqrt(max(2 D + 0, 0))` with a NaN kept for a model whose noise reads its state
   ([The fused simulator against today's](science.md#the-fused-simulator-against-todays) says what
   that equals). The printer (`cuda_model.print_c`) writes a number as the float32 torch rounds it
@@ -1447,16 +1437,18 @@ reaches it through those.
   before anything is compiled, under the model, or under the experiment in a recorded channel. The
   text is C that compiles both as CUDA C++ under NVRTC and as plain C, and each target's prelude
   defines the few helpers it spells its own way.
-- **The steps** are today's compiled steps' arithmetic, in their order of operations: the plain step
+- **The steps** are the plain stepping's arithmetic, in its order of operations: the plain step
   `x' = (x + f dt) + (g dW) sqdt`, and the corrected step `e0 = (g dW) sqdt`,
   `xp = (x + f dt) + e0`, `x' = (x + (0.5 (f + f_end)) dt) + 0.5 (e0 + (g_end dW) sqdt)`, where `f`
   and `g` are the drift and the noise amplitude as printed, `f_end` and `g_end` the same at `xp`
   under the drive at the step's end, and `sqdt` the step's square root; the step and its square root
-  are each rounded once to single precision from double, as `sdeint.step_tensors` rounds them.
-  `simulate_recordings` builds a kernel on the step its model takes on today's simulator, the
-  corrected one unless some variable's noise names that variable; asking `build` for the corrected
-  step on such a model is a `ValueError`. On the card the kernel is compiled with the compiler's
-  default contraction into fused multiply-adds, as today's compiled step is fused there.
+  are each rounded once to single precision from double, as the plain stepping rounds them.
+  `simulate_recordings` builds a kernel on the corrected step unless some variable's noise names that
+  variable; asking `build` for the corrected step on such a model is a `ValueError`, as asking the
+  stepping for it is. Compiled without the contraction into fused multiply-adds, the kernel steps as
+  the plain stepping does in single precision, to the bit; every call's kernel is compiled with the
+  compiler's default contraction, and stays within 1e-4 of it over the suites' runs
+  (`tests/test_fused_kernel.py::test_the_plain_step_is_the_steppings`).
 - **The random numbers.** Philox4x32-10, a counter-based generator, with Random123's constants, its
   words drawn in registers and turned into normals by Box-Muller in single precision. The counter is
   four words: the fine step, counted from the settling's first; the block of four normals within
