@@ -7494,14 +7494,11 @@ def test_a_question_keeps_its_own_enter(tmp_path, monkeypatch):
 _READ_DURING_A_RUN = {}
 
 
-def _a_store_that_holds_a_set(tmp_path, monkeypatch) -> None:
-    """A store of this test's own in force until it ends, holding one simulation set: in a store with no set a reading
-    of the sets finds no file, and a test that counts such readings would count none whatever the page did."""
+def _a_store_of_its_own(tmp_path, monkeypatch) -> None:
+    """A store of this test's own in force until it ends."""
     from core.artifacts import ArtifactStore, store as stores
-    from tests._fixtures import write_simulation_set
     store = ArtifactStore(tmp_path / "Artifacts")
     monkeypatch.setattr(stores, "_DEFAULT", store)
-    write_simulation_set(store.root / "simulations", {"a": 1}, 4)
 
 
 def test_a_first_opening_during_a_run_reads_nothing_and_reads_at_its_end(tmp_path, monkeypatch):
@@ -7516,7 +7513,7 @@ def test_a_first_opening_during_a_run_reads_nothing_and_reads_at_its_end(tmp_pat
     from tests._fixtures import readings_of_a_run
     app = qt_app()
     _on_the_runs_clock(tmp_path)
-    _a_store_that_holds_a_set(tmp_path, monkeypatch)
+    _a_store_of_its_own(tmp_path, monkeypatch)
     window = build_window()
     runner = build_run_host()
     _shown_off_screen(window)
@@ -7578,7 +7575,7 @@ def test_a_store_change_during_a_run_changes_nothing_on_a_page_until_it_ends(tmp
     from tests._fixtures import readings_of_a_run
     app = qt_app()
     _on_the_runs_clock(tmp_path)
-    _a_store_that_holds_a_set(tmp_path, monkeypatch)
+    _a_store_of_its_own(tmp_path, monkeypatch)
     window = build_window()
     runner = window.panel(InferPanel)
     _shown_off_screen(window)
@@ -8451,7 +8448,7 @@ def test_home_reads_the_picks_once_until_something_changes(store, tmp_path, monk
         window.go_to("records")
         window.go_to("home")
         assert reads == ["picks"] and home.next_button.text() == "&Go to the run"
-        assert not {"read_checked", "taken", "a record's manifest", "kept_set_fits", "runs_of", "peek"} & set(
+        assert not {"read_checked", "taken", "a record's manifest", "kept_set_fits", "runs_of"} & set(
             calls), calls
         window._action("continue_with_these")
         assert "inference" not in window.built_parts(), "a press by code during a run built Parameter inference"
@@ -8607,20 +8604,18 @@ _HISTORY_ROWS = ({"name": "num_runs", "value": 7_000}, {"name": "hidden_features
                  {"name": "learning_rate", "value": "1,5e-3"}, {"name": "max_num_epochs", "value": None})
 
 
-def _a_failed_training(store, tmp_path, held, *, batches=236, outcome="failed", acknowledged=True, rows=_HISTORY_ROWS,
+def _a_failed_training(store, tmp_path, held, *, outcome="failed", acknowledged=True, rows=_HISTORY_ROWS,
                        settings=True, kept=None, handed=None, folder=None, ident=_REOPENED, day=3, stage=None,
                        passes=None):
     """A training of the records folder in use that ended ``outcome`` at 09:00 on ``day`` October, in ``stage`` when
-    one is handed, its history in the test's folder of runs and its simulation set in the test's store holding
-    ``batches`` of its 10,000, or the set ``folder`` when one is handed, named as the run's own line names it, by its
-    whole path; its settings those the Training page hands (Nadrowski, its options, master.txt, the prior of ``held``,
+    one is handed, its history in the test's folder of runs naming a simulation set's folder in the test's store, or
+    the folder ``folder`` when one is handed, by its whole path, as an earlier PRISM's history names its set; its settings those the Training page hands (Nadrowski, its options, master.txt, the prior of ``held``,
     its name and note and ``rows``, each of ``handed`` replacing its own), or none (``settings=False``), as a history
     written before they were kept; ``kept`` the kept training it names, kept up to the epoch ``passes`` when one is
     handed."""
-    from tests._fixtures import write_history, write_simulation_set
+    from tests._fixtures import write_history
     if folder is None:
-        folder = write_simulation_set(store.root / "simulations", {"reopened": "continue"}, batches,
-                                      complete=batches >= 10_000)
+        folder = store.root / "simulations" / "reopened"
     given = {"model": "NADROWSKI", "chi_mode": False,
              "options": {"chi_mode": False, "reparam_rotate": False, "units_override": None},
              "bounds": "master.txt", "prior": held.prior, "resume": "auto", "name": "retrain_3", "note": "a note",
@@ -8666,10 +8661,6 @@ def test_older_files_are_read_as_holding_no_settings(store, tmp_path, monkeypatc
     window.go_to("home")
     assert home.next_button.text() == "&Continue with these"
     assert "Unfinished" not in window.shell.rail.row("training").accessibleName()
-
-
-#: What the round's facts say while its page is set to continue its set.
-_CONTINUES = "Information. Continues this round's simulation set from batch 236."
 
 
 def test_the_training_steps_list_reads_once_and_never_while_a_run_is_live(store, tmp_path, monkeypatch, typed_listed):

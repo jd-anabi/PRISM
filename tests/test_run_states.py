@@ -105,9 +105,6 @@ _TEXT_ONLY = {
     ("core.SBI.fit_state", "[fit] could not write the kept training's log after pass"):
         "a warning said from the engine",
 }
-# The engine's modules of the design before sets of recordings: the run's page reads none of their lines, so the
-# scan of the lines the engine writes passes over them while they are still there.
-_EARLIER_ENGINE = ("core.SBI.training_checkpoint",)
 # How the engine's lines the window read begin: the scan reads every line that begins so, so that one the table does
 # not read is named, of the sets of recordings' modules (``[fit]``) and of any other that still writes such a line.
 _PREFIXES = ("[fit]", "[checkpoint]", "[patho]", "[chi]", "[mem]")
@@ -301,8 +298,6 @@ def test_every_reading_matches_the_line_the_engine_writes(name):
         if relative.startswith("core/gui/"):
             continue                     # the window writes none of these lines; its table holds their forms
         module = relative.removesuffix(".py").removesuffix("/__init__").replace("/", ".")
-        if module in _EARLIER_ENGINE:
-            continue
         for line, text in _strings(ast.parse(path.read_text(encoding="utf-8"))):
             if not text.lstrip().startswith(_PREFIXES):
                 continue
@@ -318,8 +313,6 @@ def test_every_reading_matches_the_line_the_engine_writes(name):
     for owner, start in _TEXT_ONLY:
         written = [text for _, text in _strings(ast.parse(_source(owner).read_text(encoding="utf-8")))]
         assert any(text.lstrip().startswith(start) for text in written), f"{owner} no longer writes {start!r}"
-    for module in _EARLIER_ENGINE:
-        assert (REPO / (module.replace(".", "/") + ".py")).is_file(), f"{module} is gone: its place here goes too"
 
 
 def test_the_engine_words_the_model_reads_beside_its_table_are_still_the_engines():

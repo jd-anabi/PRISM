@@ -752,7 +752,7 @@ def test_clamp_to_box_lands_strictly_inside_and_mutates_in_place():
     assert (theta > lows).all() and (theta < highs).all(), "clamp did not land strictly inside"
 
 
-# ── the training checkpoint (the simulation cache): the atomic write and the store (no simulation) ──
+# ── the atomic write (no simulation) ─────────────────────────────────────────────────────────────
 def _ckpt_ident(**over):
     base = {"model": "NADROWSKI", "run_size": 4, "n_runs": 6, "chi_mode": True, "chi_k_pad": 12,
             "t_scale_bounds": (1.0, 40.0), "nd_dim": 10}
@@ -797,111 +797,6 @@ def test_atomic_torch_save_never_leaves_a_partial_file():
     # writes every N batches, so a recurring failure would litter one per attempt beside the file it
     # failed to replace -- precisely where someone is trying to read a failing run.
     assert not (d / "state.pt.tmp").exists(), "a failed write left its temp file behind"
-
-
-def test_checkpoint_identity_digest_is_stable_and_field_sensitive():
-    """The digest routes a config to its directory, so it must not depend on dict order or on
-    tuple-vs-list, and must change when any identity field changes -- otherwise two different runs
-    share a directory and their rows interleave."""
-    from core.SBI import training_checkpoint as tc
-    a = _ckpt_ident()
-    assert tc.identity_digest(a) == tc.identity_digest(dict(reversed(list(a.items()))))
-    assert tc.identity_digest(a) == tc.identity_digest(_ckpt_ident(t_scale_bounds=[1.0, 40.0]))
-    for key, val in (("run_size", 8), ("n_runs", 123), ("chi_k_pad", 6), ("model", "HOPF"),
-                     ("chi_mode", False)):
-        assert tc.identity_digest(a) != tc.identity_digest(_ckpt_ident(**{key: val})), key
-    assert len(tc.identity_digest(a)) == 12
-
-
-def test_overlapping_shards_are_refused_by_name_and_never_read_twice(tmp_path):
-    """Two shards whose ranges overlap would repeat rows, so the read refuses -- also when a row cap
-    would have stopped the walk after the second of them, which is the read the conditioning-channel
-    diagnostics make. The refusal names both shards and the committed count; it does not claim that
-    batches are missing, and it does not advise deleting the directory, because the committed rows are
-    all on disk. A cap that stops before the overlap still reads."""
-    from core.SBI import training_checkpoint as tc
-    d = tmp_path / "cache"
-    (d / "shards").mkdir(parents=True)
-    for a, b in ((0, 2), (2, 3), (2, 4), (4, 6)):
-        torch.save(torch.full(((b - a) * 5, 3), float(a)), d / "shards" / f"x_{a:06d}_{b:06d}.pt")
-        torch.save(torch.full(((b - a) * 5, 2), float(a)), d / "shards" / f"th_{a:06d}_{b:06d}.pt")
-    for kw in ({}, {"x_only": True}, {"x_only": True, "max_rows": 20}):
-        with pytest.raises(ValueError) as e:
-            tc.load_rows(d, 6, 5, **kw)
-        msg = str(e.value)
-        for part in ("overlap", "x_000002_000003.pt", "x_000002_000004.pt", "batch 0 to 6",
-                     "th_000002_000003.pt", "th_000002_000004.pt", str(d / "uncommitted")):
-            assert part in msg, (kw, part, msg)
-        assert "present on disk" not in msg and "Delete the directory" not in msg, (kw, msg)
-    x, _ = tc.load_rows(d, 6, 5, x_only=True, max_rows=10)
-    assert tuple(x.shape) == (10, 3) and x.eq(0.0).all()
-
-
-def test_setting_shards_aside_twice_keeps_both_and_no_load_reads_them(tmp_path):
-    """Each set-aside gets a numbered folder of its own under ``uncommitted``, so the same range set
-    aside twice -- a second cancel's save killed at the same batch -- keeps both copies under their
-    own names instead of overwriting the first, each x_ file beside its th_ twin. The folder is a
-    sibling of the shards folder, so a load never reads it: a later commit over the same batches
-    loads without an overlap."""
-    from core.SBI import training_checkpoint as tc
-    d = tmp_path / "cache"
-    (d / "shards").mkdir(parents=True)
-
-    def _write(a, b, value):
-        for p, w in (("x", 3), ("th", 2)):
-            torch.save(torch.full(((b - a) * 5, w), float(value)), d / "shards" / f"{p}_{a:06d}_{b:06d}.pt")
-
-    _write(0, 2, 0)
-    _write(2, 3, 7)
-    first = [f.read_bytes() for f in sorted((d / "shards").glob("*_000002_000003.pt"))]
-    assert tc.set_aside_uncommitted(d, 2) == (d / "uncommitted" / "1",
-                                              ["th_000002_000003.pt", "x_000002_000003.pt"])
-    _write(2, 3, 8)
-    assert tc.set_aside_uncommitted(d, 2) == (d / "uncommitted" / "2",
-                                              ["th_000002_000003.pt", "x_000002_000003.pt"])
-    assert [(d / "uncommitted" / "1" / n).read_bytes()
-            for n in ("th_000002_000003.pt", "x_000002_000003.pt")] == first, "the first copy was overwritten"
-    assert torch.load(str(d / "uncommitted" / "2" / "x_000002_000003.pt")).eq(8.0).all()
-    assert tc.set_aside_uncommitted(d, 2) == (None, []), "nothing is past the commit now"
-    assert sorted(p.name for p in (d / "uncommitted").iterdir()) == ["1", "2"]
-
-    _write(2, 4, 2)
-    x, th = tc.load_rows(d, 4, 5)
-    assert tuple(x.shape) == (20, 3) and tuple(th.shape) == (20, 2)
-    assert not (x.eq(7.0).any() or x.eq(8.0).any()), "a load read a set-aside shard"
-
-
-def test_checkpoint_rng_snapshot_round_trips_the_streams_it_owns():
-    """The CPU stream and the dedicated chi generator come back bit-identical, and a CUDA state is
-    refused rather than half-applied on a CPU run -- silently skipping it would leave the SDE noise
-    coming from a different stream for every batch after the resume."""
-    from core.SBI import training_checkpoint as tc
-    cpu = torch.device("cpu")
-    chi_gen = torch.Generator(device="cpu")
-    chi_gen.manual_seed(20260805)
-    torch.manual_seed(1234)
-
-    snap = tc.rng_snapshot(cpu, chi_gen)
-    a_global = torch.rand(5)
-    a_chi = torch.rand(5, generator=chi_gen)
-
-    torch.manual_seed(999)                       # move both streams somewhere else
-    _ = torch.rand(3)
-    chi_gen.manual_seed(7)
-    _ = torch.rand(3, generator=chi_gen)
-
-    tc.rng_restore(snap, cpu, chi_gen)
-    assert torch.equal(torch.rand(5), a_global), "global CPU stream not restored"
-    assert torch.equal(torch.rand(5, generator=chi_gen), a_chi), "chi_gen not restored"
-
-    fake_cuda = {"cpu": torch.get_rng_state(), "cuda": [torch.zeros(16, dtype=torch.uint8)],
-                 "chi_gen": None}
-    try:
-        tc.rng_restore(fake_cuda, cpu, None)
-    except ValueError as e:
-        assert "same device type" in str(e), e
-    else:
-        raise AssertionError("a CUDA RNG state was accepted onto a CPU run")
 
 
 # ── the CUDA-graph solver fast path ───────────────────────────────────────────────────────────────

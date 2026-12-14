@@ -11,8 +11,8 @@ module (which pytest would then also collect a second time under a different nam
 
 It also holds what the GUI suites used to copy per file -- ``qt_app``, ``pump``, ``code_only``,
 ``PaneCapture``, ``page_lines``, ``card_and_programs``, ``readings_of_a_run``, the stubs
-``prior_stub``, ``forced_cfg`` and ``spont_cfg`` and the record writers
-``write_simulation_set`` and ``write_history`` -- and re-exports the two records
+``prior_stub``, ``forced_cfg`` and ``spont_cfg`` and the record writer
+``write_history`` -- and re-exports the two records
 tests/conftest.py's session guards append to, the
 dialogs in ``SHOWN`` and the file choosers in ``CHOOSER_CALLS``, with their helpers: they live in
 tests/_dialogs.py, whose import loads neither torch nor the program. ONE import spelling for each of
@@ -28,8 +28,7 @@ the rebuilt pages are held to.
 
 The records the Checks page and the narrowing round read are written here in seconds, through the store's own writer
 (``write_diagnostic``, ``write_calibration``, ``write_observation``, ``build_fit_record`` with a round's region), with
-the settings and results of each check as the engine writes them (``check_results``) and the unusable counts a
-simulation set's state carries (``write_simulation_set``).
+the settings and results of each check as the engine writes them (``check_results``).
 """
 import ast
 import importlib
@@ -661,31 +660,6 @@ def build_fit_record(store, *, passes: int = 3, stopped: "str | None" = "on_purp
     body = _fit_body(passes=passes, stopped=stopped, posterior_name=posterior_name, complete=complete,
                      unresumable=unresumable, identity=identity, saved_at=saved_at, region=region)
     return write_fit_manifest(store.new_fit_dir(), body=body, note=note, parents=parents).id
-
-
-def write_simulation_set(root, identity: dict, batches: int, *, complete: bool = False,
-                         chi_masked: "Sequence[tuple[int, int]] | None" = None) -> Path:
-    """A simulation set's folder under ``root``, written as the engine writes what it is known by: a header holding
-    ``identity``, a state saying ``batches`` batches are done (and whether the set is ``complete``), and an empty
-    folder of shards. The folder is named as the engine names the set of that identity (``resolve_dir``), so the engine
-    finds it as it finds a set it wrote; a set of another identity is another folder. Only what the engine's listing of
-    sets and its reading of a set's progress read is written: no rows, no rotation and no manifest, so the store's
-    listing shows it as interrupted. ``chi_masked``, the unusable driven recordings of a chi training, is one
-    ``(masked, total)`` pair for each of the ``batches`` batches done, kept in the state as the engine keeps them, one
-    ``[masked, total]`` per batch; a state without them has no such key, as a set written before the counts were kept.
-    ValueError, before anything is written, for a list of another length. Returns the folder."""
-    state = {"batches_done": batches, "complete": complete, "rng": None}
-    if chi_masked is not None:
-        if len(chi_masked) != batches:
-            raise ValueError(f"a simulation set's state holds one pair of counts for each batch done: {len(chi_masked)} "
-                             f"pairs were given for {batches} batches")
-        state["chi_masked"] = [[int(masked), int(total)] for masked, total in chi_masked]
-    from core.SBI import training_checkpoint
-    folder = training_checkpoint.resolve_dir(identity, root)
-    (folder / "shards").mkdir(parents=True, exist_ok=True)
-    torch.save({"identity": identity}, folder / "header.pt")
-    torch.save(state, folder / "state.pt")
-    return folder
 
 
 #: What a history keeps of a training on sets of recordings of one training that has ended no pass yet.
@@ -1346,8 +1320,7 @@ def card_and_programs(monkeypatch) -> list:
 
 
 # What ``readings_of_a_run`` stands in for, by the last word of the module that defines each.
-COUNTED_READINGS = {"training_checkpoint": ("peek",),
-                    "history": ("read", "latest", "newest_unseen", "last_on", "duration", "runs_of"),
+COUNTED_READINGS = {"history": ("read", "latest", "newest_unseen", "last_on", "duration", "runs_of"),
                     "plans": ("list_plans", "read_checked", "file_sha", "taken", "save_plan"),
                     "check_lineage": ("read_records",),
                     "cli": ("validate_gt_file",), "tsnpe_tab": ("observation_digests",),
@@ -1362,7 +1335,7 @@ CARD_READINGS = {"config": ("detect_device",), "cuda": ("is_available", "mem_get
 def readings_of_a_run(monkeypatch) -> list:
     """Every reading a page's first opening may not make while a run is live, from now to the test's end, each named in
     the list handed back: the card's and the programs' of ``card_and_programs``; a simulation set's files, whoever
-    reads them, by the one call that loads one, and ``peek``, which finds no file and loads nothing in a store with no set; the run history's readers, ``read``
+    reads them, by the one call that loads one; the run history's readers, ``read``
     among them, which every history file goes through, whichever reader asks; the check of a record's name, which reads
     every record of its kind; a list of the kept trainings or of the simulation sets, which reads every manifest of what
     a run may be writing; the epochs a run is expected to take, which reads the store's posteriors, counted only while
@@ -1382,7 +1355,6 @@ def readings_of_a_run(monkeypatch) -> list:
     import torch
     from core import cli
     from core.artifacts import ArtifactStore
-    from core.SBI import training_checkpoint
     from core.gui import check_lineage, plans
     from core.gui.run import history
     from core.gui.panels.inference import posterior_tab, tsnpe_tab
@@ -1402,8 +1374,7 @@ def readings_of_a_run(monkeypatch) -> list:
 
         monkeypatch.setattr(space, name, stand_in)
 
-    spaces = {"training_checkpoint": training_checkpoint,
-              "history": history, "plans": plans, "check_lineage": check_lineage, "cli": cli, "tsnpe_tab": tsnpe_tab,
+    spaces = {"history": history, "plans": plans, "check_lineage": check_lineage, "cli": cli, "tsnpe_tab": tsnpe_tab,
               "set_fit_state": set_fit_state, "set_average": set_average}
     for home, names in COUNTED_READINGS.items():
         for name in names:

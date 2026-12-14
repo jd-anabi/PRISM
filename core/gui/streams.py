@@ -308,8 +308,8 @@ class _PumpLogHandler(logging.Handler):
 
     It is the cancel checkpoint too, exactly as _SignalStream.write is -- a run that only logs must
     still stop at its next message, and the token's latch (one raise, then quiet) holds here as
-    well. That is why training_checkpoint's ordering rule reads "do not print() or log between steps
-    1 and 3". That rule is also a MECHANISM: the commit runs inside runs.cancel_deferred(), a
+    well. That is why a kept training's save says nothing while it writes (core.SBI.fit_state's rule).
+    That rule is also a MECHANISM: the commit runs inside runs.cancel_deferred(), a
     deferred-cancel section, and every checkpoint consults it before raising (a stream's write, a
     library's record the stream hands on, and this handler's record), so a record emitted
     between a shard's fsync and the state replace is carried rather than fatal. And a record reached

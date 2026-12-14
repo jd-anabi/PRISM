@@ -17,8 +17,7 @@ from core.refusals import Refusal
 
 from tests._fixtures import (CODE_FILES, CODE_ROOTS, _FakeDP, _gmm_in_box, _nad_cfg,
                              _posterior_artifact, _prior_artifact, _set_path, assert_cfg_unchanged,
-                             backdate_tree, build_fit_record, snapshot_cfg,
-                             write_simulation_set)
+                             backdate_tree, build_fit_record, snapshot_cfg)
 
 
 def _close(title, fig):
@@ -778,14 +777,6 @@ def test_default_store_is_swappable_and_resolves_from_the_root(monkeypatch, tmp_
         st.set_default_store(session_default)
 
 
-_IDENTITY_KEYS = {
-    "format", "model", "prior_fingerprint", "mode", "param_keys", "nd_lows", "nd_highs", "rescale_lows",
-    "rescale_highs", "log_params", "reparam_rotate", "run_size", "n_runs", "steady_idx", "dt_nd_min",
-    "dt_exp", "t_min_exp", "t_max_exp", "t_scale_bounds", "n_grid", "spontaneous_only", "summary_flags",
-    "feature_set_version", "chi_mode", "chi_layout", "chi_k_pad", "chi_elem_w", "chi_f0", "chi_freq_bounds",
-    "chi_max_cycles", "device", "dtype", "truncation", "units_sha256", "record_clock"}
-
-
 _CHECK_PARENTS = {"posterior": "20261001T100000", "prior": "20261001T090000"}
 
 
@@ -871,29 +862,6 @@ def test_the_check_record_writers_write_what_the_engine_writes(store, check, dia
         with pytest.raises(ValueError, match="smoke_prior"):
             write_calibration(store, None, posterior=_CHECK_PARENTS["posterior"], prior="smoke_prior")
         assert sorted(path.name for path in store.kind_dir("diagnostic").iterdir()) == before
-
-
-def test_a_simulation_sets_state_carries_its_unusable_counts(tmp_path):
-    """A simulation set written for a test carries, in the state file, the unusable driven-recording counts the engine
-    stores when it saves a chi training's batches: one ``[masked, total]`` pair for each batch done, none for a set
-    written without them (as the state of a set written before the counts were kept), and a complete set keeps them.
-    Counts that do not cover the batches done are refused before anything is written, since the engine never stores
-    counts for a batch nobody counted."""
-    from core.SBI import training_checkpoint
-    identity = {"format": "training-rows/2", "prior_fingerprint": "f" * 16, "n_runs": 4, "truncation": None}
-    counts = [(120, 400), (131, 410), (98, 380)]
-    folder = write_simulation_set(tmp_path, identity, 3, chi_masked=counts)
-    state = training_checkpoint.peek(folder)
-    assert state["chi_masked"] == [[120, 400], [131, 410], [98, 380]]
-    assert len(state["chi_masked"]) == state["batches_done"] == 3 and state["complete"] is False
-    done = write_simulation_set(tmp_path, {**identity, "n_runs": 5}, 3, complete=True, chi_masked=counts)
-    kept = training_checkpoint.peek(done)
-    assert kept["chi_masked"] == state["chi_masked"] and kept["complete"] is True
-    plain = write_simulation_set(tmp_path, {**identity, "n_runs": 6}, 2)
-    assert "chi_masked" not in training_checkpoint.peek(plain)
-    with pytest.raises(ValueError, match="for 2 batches"):
-        write_simulation_set(tmp_path, {**identity, "n_runs": 7}, 2, chi_masked=counts)
-    assert not training_checkpoint.resolve_dir({**identity, "n_runs": 7}, tmp_path).exists()
 
 
 def test_the_observation_and_kept_round_writers_write_what_the_engine_writes(store):
@@ -1422,83 +1390,6 @@ def test_make_sim_config_takes_the_device_as_an_argument():
     assert cfg.hw is hw and cfg.hw.device.type == "cpu"
     default = cli.make_sim_config("NADROWSKI", labels, registry.state_dep_drift("NADROWSKI"), bounds)
     assert default.hw.device.type == config.detect_device().device.type
-
-
-# ── what a training would do with the saved simulation sets ──────────────────────────────────────
-
-
-def test_every_differing_setting_of_a_saved_set_is_listed_with_both_values(tmp_path):
-    """The one-line account names a set's first difference and the near-miss question keeps only sets one setting
-    away, and a person deciding to simulate from zero is owed all of it: every other set with a batch, the most
-    batches first and then by name, each with whether it is complete and every setting it differs in, in key order,
-    both values raw and uncut. A narrowing round's set is listed, though it is never a near miss."""
-    from core.SBI import training_checkpoint as tc
-
-    lows = [float(i) for i in range(300)]
-    region = {"dims": [0], "level": 0.999, "lo": [-1.0], "hi": [1.0], "V_digest": "0" * 16}
-    mine = {"model": "X", "n_runs": 10000, "nd_lows": lows, "prior_fingerprint": "aaaa", "truncation": None}
-    two = {**mine, "n_runs": 5000, "prior_fingerprint": "bbbb"}
-    three = {**mine, "nd_lows": lows[:-1] + [-1.0], "prior_fingerprint": "cccc", "truncation": region}
-    one = {**mine, "n_runs": 400}
-    rounds = {**mine, "truncation": region}
-    lopsided = {**{key: value for key, value in mine.items() if key != "model"}, "added_since": 5}
-    said_two = ({"field": "n_runs", "mine": 10000, "theirs": 5000},
-                {"field": "prior_fingerprint", "mine": "aaaa", "theirs": "bbbb"})
-    said_three = ({"field": "nd_lows", "mine": lows, "theirs": lows[:-1] + [-1.0]},
-                  {"field": "prior_fingerprint", "mine": "aaaa", "theirs": "cccc"},
-                  {"field": "truncation", "mine": None, "theirs": region})
-    said_one = ({"field": "n_runs", "mine": 10000, "theirs": 400},)
-    # the set with more batches has the later name, so a list left in the folders' order is seen
-    (early, said_early), (late, said_late) = sorted(((two, said_two), (three, said_three)),
-                                                    key=lambda row: tc.identity_digest(row[0]))
-    write_simulation_set(tmp_path, late, 3989, complete=True)
-    write_simulation_set(tmp_path, early, 120)
-    write_simulation_set(tmp_path, one, 3989)
-    write_simulation_set(tmp_path, lopsided, 7)
-    write_simulation_set(tmp_path, rounds, 1, complete=True)
-
-    level = sorted([(tc.identity_digest(late), True, said_late), (tc.identity_digest(one), False, said_one)],
-                   key=lambda row: row[0])
-    assert tc.sibling_differences(mine, tmp_path) == (
-        *(tc.SiblingDifference(name, 3989, complete, said) for name, complete, said in level),
-        tc.SiblingDifference(tc.identity_digest(early), 120, False, said_early),
-        tc.SiblingDifference(tc.identity_digest(lopsided), 7, False,
-                             ({"field": "added_since", "mine": None, "theirs": 5},
-                              {"field": "model", "mine": "X", "theirs": None})),
-        tc.SiblingDifference(tc.identity_digest(rounds), 1, True,
-                             ({"field": "truncation", "mine": None, "theirs": region},)))
-    assert tc.near_miss_siblings(mine, tmp_path) == [
-        {"name": tc.identity_digest(one), "batches": 3989, "field": "n_runs", "mine": 10000, "theirs": 400}]
-
-
-def test_a_set_with_no_batches_or_an_unreadable_header_is_not_listed(tmp_path):
-    """Only a set that holds a batch and can say what it was made with is listed, and never the run's own. A set whose
-    newest state is torn is read from the one before it, as the run would read it. A folder that holds this run's very
-    identity under another name differs in nothing, and is listed so: only a hand can have moved it there."""
-    from core.SBI import training_checkpoint as tc
-
-    mine = {"model": "X", "n_runs": 10}
-    good = write_simulation_set(tmp_path, {**mine, "n_runs": 20}, 4)
-    write_simulation_set(tmp_path, {**mine, "n_runs": 30}, 0)
-    torn = write_simulation_set(tmp_path, {**mine, "n_runs": 40}, 4)
-    (torn / "header.pt").write_bytes(b"torn")
-    lost = write_simulation_set(tmp_path, {**mine, "n_runs": 50}, 4)
-    (lost / "state.pt").write_bytes(b"torn")
-    (tmp_path / "no_header").mkdir()
-    write_simulation_set(tmp_path, mine, 9)
-    assert [(row.name, row.batches) for row in tc.sibling_differences(mine, tmp_path)] == [(good.name, 4)]
-    assert tc.sibling_differences(mine, tmp_path / "does-not-exist") == ()
-
-    torch.save({"batches_done": 3, "complete": True, "rng": None}, lost / "state.prev.pt")
-    moved = write_simulation_set(tmp_path, {**mine, "n_runs": 60}, 2)
-    torch.save({"identity": mine}, moved / "header.pt")
-    assert tc.sibling_differences(mine, tmp_path) == (
-        tc.SiblingDifference(good.name, 4, False, ({"field": "n_runs", "mine": 10, "theirs": 20},)),
-        tc.SiblingDifference(lost.name, 3, True, ({"field": "n_runs", "mine": 10, "theirs": 50},)),
-        tc.SiblingDifference(moved.name, 2, False, ()))
-
-
-# ── the compositions: one flow under the GUI and the command line ────────────────────────────────
 
 
 def test_the_config_snapshot_counts_nan_equal_to_nan_inside_a_tensor():

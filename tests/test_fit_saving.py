@@ -285,27 +285,6 @@ def test_the_code_digest_kept_for_a_process_is_the_code_it_loaded(tmp_path, monk
         sys.modules.pop("fit_code_probe", None)         # for the reason the test above gives
 
 
-# Reads the digests of one name of the kept fit's machinery and compares two identities, then prints whether the
-# process holds the simulation set's checkpoint, the one module of today's training still in the program.
-_READS_NOTHING_OF_TODAY = (
-    "import json, sys\n"
-    "from core.SBI import fit_state\n"
-    "fit_state.code_digests(('core.SBI.fit_state.first_difference',))\n"
-    "fit_state.first_difference({'settings': {'a': 1.0}}, {'settings': {'a': 2.0}}, ('settings',))\n"
-    "print(json.dumps([m for m in ('core.SBI.training_checkpoint',) if m in sys.modules]))\n")
-
-
-def test_reading_a_codes_digests_imports_no_module_of_todays_training():
-    """The kept fit's machinery reads the digests of the code it is handed, importing each name's module as it is
-    named and nothing else, and compares two identities with its own canonical form: a set training, which holds its
-    own code to its digests, loads no module of today's training by doing so."""
-    env = dict(os.environ, KMP_DUPLICATE_LIB_OK="TRUE")
-    done = subprocess.run([sys.executable, "-c", _READS_NOTHING_OF_TODAY], cwd=str(config.REPO_ROOT), env=env,
-                          capture_output=True, text=True, timeout=300)
-    assert done.returncode == 0, done.stderr[-2000:]
-    assert done.stdout.strip().splitlines()[-1] == "[]", done.stdout
-
-
 def test_the_training_code_keeps_its_digests_as_it_finishes_loading():
     """Each module that builds or trains the network of a training on sets of recordings takes the digests of its
     named code as its last statement, once every named module has loaded, so the code a process keeps is the code it
@@ -474,17 +453,6 @@ def test_the_kept_trainings_log_is_written_whole_or_not_at_all(store, tmp_path, 
 
 
 # ── resuming a kept training ─────────────────────────────────────────────────────────────────────
-def test_every_refusal_of_a_simulation_set_that_no_longer_matches_is_of_the_one_class_a_resume_marks():
-    """A resumed training marks its kept record as one that cannot be resumed only for a simulation set
-    that no longer matches what it was trained on, which it tells from any other error by the error's
-    class; so every refusal the check of a set makes is of that class, and a refusal of another class
-    would leave the kept training to be tried again and again."""
-    from core.SBI import training_checkpoint
-    raised = [n for n in ast.walk(ast.parse(code_only(training_checkpoint.verify))) if isinstance(n, ast.Raise)]
-    assert raised and all(isinstance(n.exc, ast.Call) and ast.unparse(n.exc.func) == "CheckpointMismatch"
-                          for n in raised), [ast.unparse(n) for n in raised]
-
-
 # ── a kept training's session: its saves, its failures and its stops ────────────────────────────────────────────
 def _session(store):
     """A set training's session as the set trainer makes one, before its fit begins: the parts of its identity known

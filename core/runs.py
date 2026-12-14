@@ -225,8 +225,8 @@ def cancel_deferred():
 
     PER THREAD and COUNTED. Per thread, because the token only ever raises on the armed (worker)
     thread and a GUI-thread print must not be silenced by a worker's section. Counted, because the
-    sections nest: the pipeline's rescue block opens one and the ``training_checkpoint.save`` it calls
-    opens another, and a boolean would leave the rest of the outer block unprotected.
+    sections nest: a kept training's ``FitSession.save_pass`` opens one and the ``fit_state.save_state`` it
+    calls opens another, and a boolean would leave the rest of the outer block unprotected.
     """
     _deferred.depth = getattr(_deferred, "depth", 0) + 1
     try:

@@ -37,8 +37,8 @@ KIND_DIRS = {"prior": "priors", "posterior": "posteriors",
              # a training kept partway, until its posterior is written (core/SBI/fit_state.py)
              "fit": "fits"}
 MANIFEST = "manifest.json"
-# The run's records, written beside the manifest by ArtifactWriter. NOT a payload: not hashed, not in
-# ``payloads``, never read by a loader. A kept training never gets one: it has no writer.
+# The run's records, written beside the manifest by ArtifactWriter, and by a kept training's own session at every
+# pass (core/SBI/fit_state.py). NOT a payload: not hashed, not in ``payloads``, never read by a loader.
 LOG_FILE = "log.txt"
 # The ONE reason ``_entries`` gives a directory that carries no manifest.json AT ALL, and therefore
 # the only state a sweep may remove. A directory whose manifest
@@ -439,8 +439,8 @@ class ArtifactWriter:
         # The run's log so far, BEFORE the manifest: every ``core`` record and every Python warning
         # since the outermost public entry began (core/runs.py). A composition's first artifact
         # therefore holds the records up to its own commit and its last one the whole run. Written
-        # whenever a run is active, empty when it said nothing: every committed artifact but the
-        # simulation cache (which has no writer) carries the file. Outside any entry, no file.
+        # whenever a run is active, empty when it said nothing: every committed artifact carries the
+        # file. Outside any entry, no file.
         run_log = runs.current_run_log()
         if run_log is not None:
             text = self.log_prefix + run_log.text()
@@ -661,11 +661,8 @@ class ArtifactStore:
     def read_log(self, kind: str, ref: str, *, max_bytes: "int | None" = None) -> "tuple[str | None, bool]":
         """``(text, truncated)`` of the artifact's ``log.txt``; ``(None, False)`` when there is no file.
 
-        None and "" are DIFFERENT answers, deliberately. The simulation cache never gets a log: it has
-        no writer (``create`` refuses the kind), its manifest is refreshed batch by batch across
-        resumes, and one cache is shared by every posterior that names it -- so no single commit holds
-        one entry's records. An artifact written outside any public entry gets none either. But a run
-        that said NOTHING writes an EMPTY one: silence is a record too.
+        None and "" are DIFFERENT answers, deliberately. An artifact written outside any public entry
+        gets no log. But a run that said NOTHING writes an EMPTY one: silence is a record too.
 
         With ``max_bytes`` the TAIL is returned and ``truncated`` is True -- the end is where the
         failure is -- and its first line may be a partial one.

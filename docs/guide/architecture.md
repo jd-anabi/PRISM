@@ -126,9 +126,6 @@ when it holds nothing but a docstring.
 - `derived.py`: the force scale derived from temperature on a tier-1 box, and `for_simulation`.
 - `truncate.py`: a narrowing round's two defaults, the credible mass of its region (`DEFAULT_HPD`) and
   the directions it narrows (`DEFAULT_N_DIRECTIONS`).
-- `training_checkpoint.py`: the simulation cache on disk: its header, state and shards, the resume
-  check (`verify`), the set-aside of uncommitted shards (`set_aside_uncommitted`), the search for
-  caches one setting away and what differs in each (`sibling_differences`).
 - `fit_state.py`: a kept training on disk: its header, its two generations of state, its lock, and
   the digests of the code and the libraries that make up its identity (`code_digests` imports each
   named module as it is named and nothing else, and `canonical` is the form two identities are

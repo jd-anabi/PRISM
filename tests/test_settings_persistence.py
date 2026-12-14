@@ -28,8 +28,7 @@ matplotlib.use("Agg")                                            # match the app
 import torch                                                      # noqa: E402
 from tqdm import tqdm                                             # noqa: E402
 
-from tests._fixtures import (build_inference, build_part, build_run_host, code_only, qt_app,  # noqa: E402
-                             write_simulation_set)
+from tests._fixtures import build_inference, build_part, build_run_host, code_only, qt_app  # noqa: E402
 import contextlib                                                  # noqa: E402
 import pytest                                                      # noqa: E402
 
@@ -330,40 +329,6 @@ def test_the_free_vram_readout_does_not_use_mem_get_info():
     assert "nvidia-smi" in src, "the readout must come from nvidia-smi"
     got = it._nvidia_smi_free_gib()
     assert got is None or got >= 0.0, f"unexpected reading {got!r}"
-
-def test_a_one_field_near_miss_blocks_a_fresh_run_until_confirmed():
-    """A passive status line was not enough, three times over.
-
-    `_budget_checkpoint` already said "these settings match no checkpoint, so this starts a NEW run"
-    and named the differing field -- but it is a label on a tab the user has scrolled past by the
-    time they press Train. It failed to prevent 884 batches being lost outright on 2026-08-27, and a
-    3989-batch checkpoint being abandoned twice on 2026-08-28. So a run that would start from zero
-    while a committed checkpoint sits ONE identity field away now has to be confirmed.
-
-    Narrow on purpose: exactly one differing field is the signature of an accident. Two or more is
-    usually a genuinely different experiment, and warning there would make this noise."""
-    from core.SBI import training_checkpoint as tc
-
-    base = {"format": "training-rows", "model": "NADROWSKI", "n_runs": 10000,
-            "run_size": 2048, "prior_fingerprint": "aaaa", "chi_mode": True}
-    with tempfile.TemporaryDirectory() as root:
-        root = Path(root)
-        # A committed sibling that differs in exactly ONE field.
-        sib = dict(base, prior_fingerprint="bbbb")
-        d = write_simulation_set(root, sib, 3989)
-
-        near = tc.near_miss_siblings(base, root)
-        assert len(near) == 1, f"expected the one-field sibling, got {near}"
-        assert near[0]["field"] == "prior_fingerprint" and near[0]["batches"] == 3989, near[0]
-
-        # TWO differing fields is a different experiment -- it must NOT warn.
-        far = dict(base, prior_fingerprint="cccc", n_runs=5000)
-        d2 = write_simulation_set(root, far, 500)
-        names = {r["name"] for r in tc.near_miss_siblings(base, root)}
-        assert d2.name not in names, "a two-field difference must not be reported as a near miss"
-
-        # An identity that MATCHES a checkpoint is a resume, so there is nothing to confirm.
-        assert tc.near_miss_siblings(sib, root) == [] or             all(r["name"] != d.name for r in tc.near_miss_siblings(sib, root)),             "a checkpoint must never be a near miss of itself"
 
 def test_what_a_page_this_window_no_longer_has_wrote_is_read_by_nothing_and_left_as_it_was(monkeypatch):
     """A settings file an older PRISM wrote holds the groups of pages this window no longer has -- the effective

@@ -917,14 +917,14 @@ _LOADS = """
 import sys
 sys.path.insert(0, sys.argv[1])
 import core.gui.run.history
-print(sorted(name for name in ("torch", "core.SBI.training_checkpoint") if name in sys.modules))
+print(sorted(name for name in ("torch",) if name in sys.modules))
 """
 
 
 def test_the_runs_of_a_records_folder_are_read_oldest_first_and_the_history_loads_no_torch(tmp_path):
     """What a reopened window can offer is worked out from every run of the records folder in use, oldest start
     first: a run of another records folder is not among them, and a file that is no run's history is passed over. The
-    history itself loads no torch and no reading of a simulation set, as a fresh interpreter shows."""
+    history itself loads no torch, as a fresh interpreter shows."""
     from core.gui.run import history
     folder, root = tmp_path / "runs", str(tmp_path / "records")
     for run, day, records in (("20261005T120000-training", 5, root), ("20261003T120000-training", 3, root),

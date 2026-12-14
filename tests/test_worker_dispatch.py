@@ -1974,8 +1974,8 @@ def test_cancel_deferred_defers_a_cancel_and_never_discards_it():
     and the lines still flow. What must NOT happen is the cancel being lost: the token stays REQUESTED,
     its latch stays unfired, and the very next check OUTSIDE the block raises exactly as it would have.
 
-    Re-entrant, because the section nests: the pipeline's rescue block sits inside one and the
-    ``training_checkpoint.save`` it calls opens another, so a plain boolean would be cleared by the
+    Re-entrant, because the section nests: a kept training's ``FitSession.save_pass`` sits inside one and
+    the ``fit_state.save_state`` it calls opens another, so a plain boolean would be cleared by the
     inner block's exit and leave the rest of the outer block unprotected."""
     import logging
 
@@ -2022,27 +2022,20 @@ def test_cancel_deferred_defers_a_cancel_and_never_discards_it():
     assert token.fired is True, "the deferred cancel was discarded instead of deferred"
 
 
-def test_the_checkpoint_commit_runs_inside_the_deferred_cancel_section(tmp_path, monkeypatch):
-    """Steps 1-3 of a checkpoint save -- the shard writes, the state.prev copy and the atomic replace
-    of state.pt -- are the two-writes-that-must-both-happen case the section exists for: a record
-    emitted between the shard fsync and the state replace would raise mid-commit and leave a
-    checkpoint pointing at data still in the page cache. The rule in training_checkpoint's module
-    docstring stays, and so does the source-reading test that polices it
-    (tests/test_user_sbi.py::test_nothing_prints_or_logs_inside_a_checkpoint_commit): the section is
-    the guard, that test is the proof the guard is where it is claimed to be.
-
-    The WHOLE save is ONE section, the manifest refresh included (the test below says why that one is
-    inside): every step is recorded with the entry number of the section open around it, so a commit
-    split into two sections with a gap between them fails here as surely as a step left outside. Two
-    saves, because only the second finds a state.pt to copy to state.prev.pt."""
+def test_a_kept_trainings_save_runs_inside_the_deferred_cancel_section(tmp_path, monkeypatch):
+    """A kept training's save -- the state before it kept as the previous one, and the new state put in its place --
+    is the two-writes-that-must-both-happen case the section exists for: a record emitted between them would raise
+    mid-save and leave the fit with no state to resume from. The WHOLE save is ONE section: the write is recorded with
+    the entry number of the section open around it, so a save split into two sections, or a write left outside, fails
+    here. Two saves, because only the second finds a state to keep as the previous one."""
     import contextlib
     from pathlib import Path
 
     from core import runs
-    from core.SBI import training_checkpoint as tc
+    from core.SBI import fit_state
 
     entries, open_now, steps = [], [], []
-    real_section = tc.cancel_deferred
+    real_section = runs.cancel_deferred
 
     @contextlib.contextmanager
     def counted_section():
@@ -2054,36 +2047,28 @@ def test_the_checkpoint_commit_runs_inside_the_deferred_cancel_section(tmp_path,
         finally:
             open_now.pop()
 
-    def recorded(fn, name):
-        def wrapped(*args, **kwargs):
-            steps.append((name(*args), open_now[0] if open_now else None, runs.cancel_is_deferred()))
-            return fn(*args, **kwargs)
-        return wrapped
+    real_write = fit_state.atomic_torch_save
 
-    monkeypatch.setattr(tc, "cancel_deferred", counted_section)
-    monkeypatch.setattr(tc, "atomic_torch_save",
-                        recorded(tc.atomic_torch_save, lambda obj, dest: f"write {Path(dest).name}"))
-    monkeypatch.setattr(tc.shutil, "copyfile",
-                        recorded(tc.shutil.copyfile, lambda src, dst: f"copy {Path(src).name}"))
-    monkeypatch.setattr(tc, "_refresh_manifest", recorded(tc._refresh_manifest, lambda path: "manifest"))
+    def recorded(obj, dest, **kwargs):
+        previous = kwargs.get("previous")
+        steps.append((f"write {Path(dest).name}", None if previous is None else Path(previous).name,
+                      open_now[0] if open_now else None, runs.cancel_is_deferred()))
+        return real_write(obj, dest, **kwargs)
 
-    d = tmp_path / "commit"
-    x, th = torch.arange(12.).reshape(4, 3), torch.arange(8.).reshape(4, 2)
-    expected = {0: ["write x_000000_000001.pt", "write th_000000_000001.pt", "write state.pt",
-                    "manifest"],
-                1: ["write x_000001_000002.pt", "write th_000001_000002.pt", "copy state.pt",
-                    "write state.pt", "manifest"]}
-    for from_batch in (0, 1):
+    monkeypatch.setattr(runs, "cancel_deferred", counted_section)
+    monkeypatch.setattr(fit_state, "atomic_torch_save", recorded)
+    folder = tmp_path / "fit"
+    folder.mkdir()
+    for at in (1, 2):
         del steps[:]
         before = len(entries)
-        tc.save(d, from_batch=from_batch, batch_k=from_batch + 1, rng={},
-                x_buf=x, th_buf=th, run_size=2)
-        assert len(entries) == before + 1, \
-            f"save {from_batch}: the commit must be ONE section, not {len(entries) - before}"
-        assert [name for name, _, _ in steps] == expected[from_batch], steps
-        assert all(entry == before and deferred for _, entry, deferred in steps), \
-            f"save {from_batch}: every step must run inside that one section: {steps}"
-        assert runs.cancel_is_deferred() is False, "the section leaked past the commit"
+        fit_state.save_state(folder, {"pass": at})
+        assert len(entries) == before + 1, f"save {at}: the save must be ONE section, not {len(entries) - before}"
+        assert [(name, kept) for name, kept, _, _ in steps] == [(f"write {fit_state.STATE}", fit_state.STATE_PREV)], steps
+        assert all(entry == before and deferred for _, _, entry, deferred in steps), \
+            f"save {at}: the write must run inside that one section: {steps}"
+        assert runs.cancel_is_deferred() is False, "the section leaked past the save"
+    assert fit_state.load_state(folder)["pass"] == 2 and (folder / fit_state.STATE_PREV).is_file()
 
 
 def test_cancel_deferred_applies_only_to_the_thread_that_entered_it():

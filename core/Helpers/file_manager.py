@@ -95,9 +95,9 @@ def atomic_torch_save(obj, path, *, previous: Path | None = None, retries: int =
                       backoff_s: float = 0.1) -> Path:
     """``torch.save`` that a crash cannot leave half-written. Mechanism: :func:`_atomic_write`.
 
-    Added for the training checkpoint (the simulation cache), which rewrites its state file every N
-    batches and so turns "non-atomic torch.save against a cancel" from a catalogued low-priority risk
-    into a real one. It now also carries the END-OF-RUN artifacts -- ``save_mix_dist`` (the ND prior)
+    Added for the simulation cache of the design before sets of recordings, which rewrote its state file
+    every N batches and so turned "non-atomic torch.save against a cancel" from a catalogued low-priority
+    risk into a real one. It now also carries the END-OF-RUN artifacts -- ``save_mix_dist`` (the ND prior)
     and every artifact writer's payload (a posterior's ``posterior.pt``, through
     ``ArtifactWriter.payload``). The window there is one write rather than one every 50 batches, but
     what it protects is the product of a multi-day run, and a torn ``.pt`` is not detectably torn: it

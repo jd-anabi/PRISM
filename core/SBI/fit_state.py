@@ -231,8 +231,7 @@ def first_difference(kept: dict, now: dict, parts: tuple[str, ...] = IDENTITY_PA
     Parts are read in the order of ``parts``; a part ``now`` does not have is skipped (the present
     cannot say it yet). A part that is a dict on both sides is compared name by name, the kept dict's
     order first and then the names only ``now`` has; any other part is compared whole. Values are
-    compared as the simulation cache's identity compares them: floats by their exact text, tuples as
-    lists.
+    compared as floats by their exact text and tuples as lists.
     """
     for part in parts:
         if part not in now:
