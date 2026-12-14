@@ -95,17 +95,17 @@ def _trained(posterior, named: str) -> str:
 
 
 def _kept_words(kept, what: str) -> "tuple[str, str] | None":
-    """A kept training, or a kept narrowing round (``what``, its word), as its step says it: its detail and its words
-    in the rail, by its place in an average and the pass or the epoch it holds: "Training 2 of 3 kept after pass 41",
-    "Unfinished: training 2 of 3, pass 41"; "Training kept after pass 41", "Unfinished: pass 41" for one of its own.
-    None for one that holds no count."""
+    """A kept training on sets of recordings, or a kept narrowing round (``what``, its word), as its step says it: its
+    detail and its words in the rail, by its place in an average and the pass it holds: "Training 2 of 3 kept after
+    pass 41", "Unfinished: training 2 of 3, pass 41"; "Training kept after pass 41", "Unfinished: pass 41" for one of
+    its own. None for one that holds no count, and for one that is no training on sets of recordings."""
+    if not getattr(kept, "sets", False):
+        return None
     if not isinstance(getattr(kept, "epoch", None), int) or isinstance(kept.epoch, bool):
         return None
-    sets = getattr(kept, "sets", False)
-    unit = "pass" if sets else "epoch"          # a training on sets counts its passes
-    held = f"{unit} {kept.epoch:,}"
+    held = f"pass {kept.epoch:,}"
     member, trainings = getattr(kept, "member", None), getattr(kept, "trainings", None)
-    if sets and isinstance(member, int) and isinstance(trainings, int) and trainings > 1:
+    if isinstance(member, int) and isinstance(trainings, int) and trainings > 1:
         place = f"training {member:,} of {trainings:,}"
         whose = "" if what == "Training" else f" of the {what.lower()}"
         return f"T{place[1:]}{whose} kept after {held}", f"Unfinished: {place}, {held}"

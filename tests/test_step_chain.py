@@ -49,7 +49,7 @@ runs = (RunStatus(state="running", word="Check", place=("inference", "checks")),
 some = held(draft=held(model="NADROWSKI"), cfg=None, inf_prior=None, posterior=None, observation=None)
 every = held(draft=held(model="SHM"), cfg=None, inf_prior=held(name="p"), observation=held(name="o"),
              posterior=held(name="q", posterior=held(truncation=1)))
-for session, options in ((some, dict(live="prior", kept=held(kind="continue", batch=3, epoch=None),
+for session, options in ((some, dict(live="prior", kept=held(kind="resume", sets=True, epoch=3),
                                      pending=frozenset({"model"}))), (every, {}), (None, {}),
                          (some, dict(live="training", retrying=True))):
     states = chain.step_states(session, observation_on_offer=True, **options)
@@ -67,7 +67,7 @@ for picks in (last, held(model="SHM", experiment=None, bounds=None, prior=None, 
         chain.last_time_sentence(picks)
 said = [chain.model_label("HOPF"), keys.places_words(("training", "narrowing")), keys.place_words("inference/infer")]
 early = held(draft=held(model=""), cfg=None, inf_prior=held(name="p"), posterior=None, observation=None)
-chain.step_states(early, kept=held(kind="resume", epoch=9500, batch=None), label=str)
+chain.step_states(early, kept=held(kind="resume", epoch=9500, sets=True), label=str)
 whole = held(draft=held(model="BP"), cfg=None, inf_prior=held(name="p"), observation=held(name="o"),
              posterior=held(name="q", posterior=None))
 chain.next_step(whole, chain.step_states(whole, observation_on_offer=True))
@@ -150,11 +150,11 @@ def look(run):
         stopping = model.RunStatus(state="stopping", word=run.spec.word, stop_requested=True)
         said += (questions.stopping_line(stopping, run), questions.close_question(stopping, run))
     failed = model.RunStatus(state="ended", word=run.spec.word, name=run.spec.name, outcome="failed",
-                             ended=run.now(), continue_from=7, kept_fit=run.kept_fit)
+                             ended=run.now(), kept_fit=run.kept_fit)
     said += (retry.failure_words(failed, run, RuntimeError("CUDA out of memory"),
                                  is_oom=lambda error: "out of memory" in str(error)),
              retry.failure_words(failed, run, OSError("No space left on device.")), retry.message(ValueError()))
-    waiting = model.RunStatus(state="retrying", word=run.spec.word, name=run.spec.name, continue_from=7,
+    waiting = model.RunStatus(state="retrying", word=run.spec.word, name=run.spec.name,
                               kept_fit=run.kept_fit, trying=2, try_at=run.now() + timedelta(minutes=3))
     said += (retry.failure_words(waiting, run, None), questions.close_question(waiting, run),
              retry.failure_words(replace(failed, reopen=True), run, RuntimeError("x")),
@@ -235,7 +235,7 @@ narrowing = model.RunSpec("Narrowing round", ("inference", "narrowing"), kwargs=
 said += [retry.is_tried_again(RuntimeError("out of memory"), runs[0].spec, is_oom=oom),
          retry.only_reopening(RuntimeError("out of memory"), kept_before=(1, 0), kept_after=(1, 0), is_oom=oom,
                               tried=retry.TRIES),
-         retry.gained((1, 0), (1, 2)), retry.continued_call(runs[0].spec), retry.resumed_call(narrowing, "k"),
+         retry.gained((1, 0), (1, 2)), retry.set_resumed_call(narrowing, "k"),
          retry.is_device_failure(ValueError()), retry.PAUSES_S]
 at = moment[0]
 fit = {"epochs": 9, "best_epoch": 7, "ended_by": "limit", "expected": 12, "simulations": 320, "kept_id": "k",
@@ -878,7 +878,7 @@ def test_home_picks_its_one_next_step_in_order():
 def _offer(kind, **held):
     """An offer of a reopened window as the chain reads it: by its attributes, as ``continuing.Offer`` holds them."""
     from core.gui.continuing import Offer
-    return Offer(kind, held.pop("run", None), held.pop("kept", None), held.pop("batch", None),
+    return Offer(kind, held.pop("run", None), held.pop("kept", None),
                  held.pop("sentence", f"what the {kind} says"), held.pop("why_not", ""), **held)
 
 
@@ -1016,7 +1016,7 @@ def test_home_names_the_newest_offer_above_what_was_in_use_last_time():
     unnamed = _offer("resume", kept="k", epoch=41, label="Unnamed unfinished training, 3 Oct 2026, 01:00", named=False)
     assert chain.next_step(session, states, picks=last, offers=(unnamed,)).heading == (
         "Next: resume the unnamed unfinished training, 3 Oct 2026, 01:00"), "an unnamed one's heading is no sentence"
-    passed = (_offer("continue", run="r", batch=236), _offer("resume", kept="k", why_not="its record is torn"))
+    passed = (_offer("average", run="r"), _offer("resume", kept="k", why_not="its record is torn"))
     found = chain.next_step(session, states, picks=last, offers=passed)
     assert (found.button, found.action, found.offer) == ("Continue with these", "continue_with_these", None)
     found = chain.next_step(session, states, offers=passed)

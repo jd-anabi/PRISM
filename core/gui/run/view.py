@@ -613,7 +613,6 @@ class RunView(QWidget):
         self._retrying = ""                      # while the run waits to be tried again: what the page says
         self._refused = ""                       # the refusal of a run that repeated an offer of the page
         self._ended_words = ""                   # once its run has ended: how and when, and what it kept
-        self._continue_from: int | None = None   # the batch the page offers to continue its run from
         self._continue_average = False           # whether it offers to continue an average after its last training
         self._sets = False                       # whether its run is an averaged training on sets of recordings
         self._resumable = False                  # whether the page offers to resume the training its run kept
@@ -892,7 +891,7 @@ class RunView(QWidget):
         self._closing, self._run, self._answered, self._past_offer = False, None, False, None
         self._failed = self._noted = self._error_shown = self._resumable = self._close_saves = self._quoted = False
         self._retrying = self._refused = self._ended_words = ""
-        self._continue_from, self._continue_average, self._sets = None, False, bool(spec.members)
+        self._continue_average, self._sets = False, bool(spec.members)
         self.failure_row.sentence.set_text("")
         self.failure_message.setText("")
         self.full_error.setPlainText("")
@@ -989,14 +988,11 @@ class RunView(QWidget):
         if self.sentence.text() != sentence:
             self.sentence.setText(sentence)
 
-    def offer(self, continue_from: int | None, resume: bool, *, average: bool = False) -> None:
-        """What the page offers once its run has ended: "Continue from batch N" from ``continue_from`` (None: no
-        continuing), "Continue" when ``average`` (an averaged training's trainings left, after its last finished), and
-        "Resume the training" when ``resume``. Until the page's next run."""
-        self._continue_from, self._resumable, self._continue_average = continue_from, resume, average
-        if continue_from is not None:
-            self.continue_button.setText(retry.CONTINUE_TEXT.format(design.number_text(continue_from)))
-        elif average:
+    def offer(self, resume: bool, *, average: bool = False) -> None:
+        """What the page offers once its run has ended: "Continue" when ``average`` (an averaged training's trainings
+        left, after its last finished), and "Resume the training" when ``resume``. Until the page's next run."""
+        self._resumable, self._continue_average = resume, average
+        if average:
             self.continue_button.setText(continuing.CONTINUE_AVERAGE_BUTTON)
         self._arrange()
 
@@ -1196,7 +1192,7 @@ class RunView(QWidget):
         self.closing_line.setText(questions.CLOSING_SAVED_TEXT if keeps_open else questions.CLOSING_TEXT)
         failed = self._failed and self._mode == "ended"
         past = getattr(self._past_offer, "kind", None) if self._mode == "past" else None
-        continues = self._mode == "ended" and (self._continue_from is not None or self._continue_average)
+        continues = self._mode == "ended" and self._continue_average
         # a kept narrowing round is resumed from here too, but deleted only on its row of the round's page, which asks
         resumes = (self._mode == "ended" and self._resumable) or past in ("resume", "round")
         main = "" if keeps else "primary"        # while Keep is asked, Keep is the main button and Resume beside it
@@ -1351,9 +1347,8 @@ class RunView(QWidget):
         controller().stop_trying()
 
     def _continue(self) -> None:
-        """"Continue from batch N": the run's own call again, continuing its simulation set, as the page's next run; an
-        averaged training's "Continue", its own call again continued after its last finished training; while another
-        run is live, nothing starts and the page says so."""
+        """An averaged training's "Continue": its own call again, continued after its last finished training, as the
+        page's next run; while another run is live, nothing starts and the page says so."""
         from .controller import controller
         if self._mode == "past" and self._past_offer is not None:
             self._press_the_past()
@@ -1390,7 +1385,7 @@ class RunView(QWidget):
         if controller().is_live():
             self.say(LIVE_TEXT)
         else:
-            self.offer(None, False)
+            self.offer(False)
 
     def _keep(self) -> None:
         """"Keep": the training the stop kept stays kept, as a question nobody answers leaves it, and the question

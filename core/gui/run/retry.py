@@ -10,13 +10,12 @@ Under the sentence the page quotes the error's own message in the fixed-width fa
 traceback are shown only when asked for ("Show the full error"), and are in the run's file. No box is shown for a
 run's failure.
 
-The window tries a training or a narrowing round again after the graphics card ran out of memory, ``TRIES`` times
-in a row at most, after the pauses ``PAUSES_S``; a try that kept a batch or an epoch more than the failure before it
-starts the count again. A try is the run's own call: the simulation set continued once it holds a batch, or, when
-the run kept a training, that training resumed. A failure of the graphics card that is no lack of memory is never
-tried again, its first time included: the card is then usually lost to this copy of PRISM, and only reopening PRISM
-can help, which the page says, naming that cause, as it names the tries that did not help after the card ran out of
-memory, and what the reopened window will offer. Any other failure is said at once.
+The window tries a training again after the graphics card ran out of memory, ``TRIES`` times in a row at most,
+after the pauses ``PAUSES_S``; a try that kept a training or a pass more than the failure before it starts the count
+again. A failure of the graphics card that is no lack of memory is never tried again, its first time included: the
+card is then usually lost to this copy of PRISM, and only reopening PRISM can help, which the page says, naming that
+cause, as it names the tries that did not help after the card ran out of memory, and what the reopened window will
+offer. Any other failure is said at once.
 
 An averaged training on sets of recordings keeps no simulation set: a try of it trains nothing again that it
 finished. After a failure inside a training, the training it kept is resumed (``set_resumed_call``); after one
@@ -24,7 +23,7 @@ between two trainings, the average is continued after the last training finished
 before anything was kept is tried once more, its own call as it was (``SET_TRIES_UNKEPT``). Its page offers "Resume the
 training" for the training a stop or a failure kept, and "Continue" for the trainings left after the last finished.
 
-"Continue from batch N", "Continue" and "Resume the training" repeat the run's own call, made with the configuration
+"Continue" and "Resume the training" repeat the run's own call, made with the configuration
 and the prior its page's session held then: only into that session (``made_in``).
 """
 import math
@@ -73,19 +72,11 @@ HIDE_ERROR_TEXT = "Hide the full error"
 #: Said on the page of a run that failed after a stop had been asked for: the failure is told as a failure, never as
 #: the stop, and the person who asked for the stop is told both.
 NOTED_TEXT = "A stop was asked for before the run failed."
-#: The buttons that continue a run from the batches its simulation set holds, and resume the training it kept.
-CONTINUE_TEXT = "Continue from batch {}"
+#: The button that resumes the training a run kept.
 RESUME_TEXT = "Resume the training"
-#: The button a kept narrowing round's row offers after a reopening.
-RESUME_WORDS = "Resume"
 #: The cause, when the graphics card ran out of memory; and the error's message, when it gives none.
 OUT_OF_MEMORY = "the graphics card ran out of memory"
 NO_ERROR_MESSAGE = "the error gave no message"
-#: The page of a training whose fit finished but whose posterior could not be written: with the training kept, and
-#: with none kept (its fit was not saved as it went).
-SAVING_KEPT_TEXT = ("The fit finished but its record could not be written. The training is kept with its fit "
-                    "complete: resuming it writes the posterior without training again.")
-SAVING_LOST_TEXT = "The fit finished but its record could not be written; the training was not kept."
 
 
 def message(exc) -> str:
@@ -118,16 +109,16 @@ def is_tried_again(exc, spec, *, is_oom) -> bool:
 
 
 def gained(kept_before, kept_after) -> bool:
-    """Whether a try kept more than there was at the failure before it: a batch more in the simulation set, or an
-    epoch more in the training it kept. Each is a pair: the batches the set holds, and the epochs the kept training
-    holds (its note's passes), 0 for none."""
+    """Whether a try kept more than there was at the failure before it: a training more finished, or a pass more in
+    the training it kept. Each is a pair: the trainings finished, and the passes the kept training holds (its note's
+    passes), 0 for none."""
     return kept_after[0] > kept_before[0] or kept_after[1] > kept_before[1]
 
 
 def only_reopening(exc, *, kept_before, kept_after, is_oom, tried: int = TRIES, tries: int = TRIES) -> bool:
     """Whether only closing PRISM and opening it again can help a failure: the graphics card failed in a way that is
     not a lack of memory (its library's device error in the chain, not out of memory), at a run's first failure as at
-    a try's; or a try ran out of memory and kept neither a batch nor an epoch more than there was at the failure
+    a try's; or a try ran out of memory and kept neither a training nor a pass more than there was at the failure
     before it (``kept_before``, then ``kept_after``, each a pair as ``gained`` reads it; the same pair twice at a
     first failure), and it was the last of ``tries`` tries in a row that kept nothing more (``tried``: the tries made
     since the run last kept more); ``tries`` is ``TRIES`` but for an averaged training that has kept nothing, which is
@@ -135,27 +126,6 @@ def only_reopening(exc, *, kept_before, kept_after, is_oom, tried: int = TRIES, 
     if is_device_failure(exc) and not is_oom(exc):
         return True
     return bool(is_oom(exc)) and not gained(kept_before, kept_after) and tried >= tries
-
-
-def continued_call(spec) -> dict:
-    """The keywords of the run's own call, continued from the batches its simulation set holds: the policy that must
-    continue (``resume="require"``) is the one new argument, and the batch it continues from is the set's to say."""
-    return {**spec.kwargs, "resume": "require"}
-
-
-def resumed_call(spec, kept: str) -> dict:
-    """The keywords of the run's own call, resuming the training it kept: that training named (``resume_fit``) is the
-    one new argument. A call made with "Only start new" (``resume="never"``) hands "auto" instead: that policy guarded
-    the training's start, and a kept training is always resumed on the simulation set it made, which the stage reads
-    back first and which "never" refuses to read. A narrowing round resumes in the region it was trained in, which the
-    kept training's own record holds, so its call names no number of directions and no HPD level: the round refuses
-    both beside a kept training."""
-    kwargs = {**spec.kwargs, "resume_fit": kept}
-    if kwargs.get("resume") == "never":
-        kwargs["resume"] = "auto"
-    if spec.word == "Narrowing round":
-        kwargs.update({name: None for name in ("n_directions", "level") if name in kwargs})
-    return kwargs
 
 
 def _round_seed(spec, resumed: bool) -> dict:
@@ -214,60 +184,30 @@ def failure_words(status, model, exc, *, is_oom=None, boxed=False) -> tuple[str,
     run waits to be tried again (``status.state`` "retrying"): what failed, when the next try begins and which of
     the tries it is, and what is saved; once it has ended: what failed and when, what was saved and what was lost, or,
     when only reopening PRISM can help (``status.reopen``), that, why (the tries did not help, or the graphics card
-    failed, the first line of its error quoted), and how the run goes on after it. The numbers are the simulation
-    set's batches as the status holds them (``continue_from``, read from the set once the run's worker has ended) and
-    the epochs of the training it kept (its note's passes), never the records the run's text holds; but the batch that
-    was in progress when the graphics card ran out of memory is the one after the last the run's text counted, which
-    the set may not hold yet (``_failing``). ``is_oom`` is the engine's rule of a failure that is the graphics card
-    running out of memory; None: none is. ``boxed``: the words of the failure's own block, under the page's sentence
-    that says the run failed, which begin with when ("On Sat 3 Oct, 03:12, during simulation: ..."), the run's word
-    and "failed" left to that sentence. An averaged training on sets of recordings says the training and the pass it
-    failed in, and what it kept: the trainings finished, as its model reads them, and the training it kept, to its pass
-    (``set_kept_words``)."""
+    failed, the first line of its error quoted), and how the run goes on after it. ``is_oom`` is the engine's rule of
+    a failure that is the graphics card running out of memory; None: none is. ``boxed``: the words of the failure's
+    own block, under the page's sentence that says the run failed, which begin with when ("On Sat 3 Oct, 03:12, in
+    training 2 of 3, ..."), the run's word and "failed" left to that sentence. A training or a narrowing round on sets
+    of recordings says the training and the pass it failed in, and what it kept: the trainings finished, as its model
+    reads them, and the training it kept, to its pass (``set_kept_words``); any other run, what failed and when."""
     spec = model.spec
-    word, kind, note = spec.word, model.stage_kind(), status.kept_fit
+    word, note = spec.word, status.kept_fit
     finished = sum(1 for strip in model.members() if strip.word == "Done")
     if status.state == "retrying":
-        if spec.members:
-            return _set_retrying(status, model, note, finished), STOP_TRYING_TEXT
-        return _retrying(status, model, kind, note), STOP_TRYING_TEXT
+        return _set_retrying(status, model, note, finished), STOP_TRYING_TEXT
     when = date_text(status.ended, model.now())
     failed = "On" if boxed else f"{word} failed on"
     said = _clause(message(exc).splitlines()[0])
-    if word not in TRAINING_WORDS:
+    if word not in TRAINING_WORDS or not spec.members:
         return f"{failed} {when}: {said}.", ""
     oom = is_oom is not None and exc is not None and bool(is_oom(exc))
-    if spec.members:
-        kept, button = set_kept_words(model, note, finished)
-        if status.reopen:
-            device = exc is not None and is_device_failure(exc) and not oom
-            return _set_reopening(model, note, finished, DEVICE_TEXT.format(said) if device else REOPEN_TEXT), ""
-        lost = set_stop_words(model)[1]
-        return (f"{failed} {when}, {_set_where(model)}: {OUT_OF_MEMORY if oom else said}. Kept: {kept}. "
-                f"Lost: {lost[:1].lower()}{lost[1:]}", button)
+    kept, button = set_kept_words(model, note, finished)
     if status.reopen:
         device = exc is not None and is_device_failure(exc) and not oom
-        opening = DEVICE_TEXT.format(said) if device else REOPEN_TEXT
-        return _reopening(spec, kind, note, status.continue_from or 0, opening), ""
-    cause = OUT_OF_MEMORY if oom else said
-    if kind == "saving":
-        return (SAVING_KEPT_TEXT, RESUME_TEXT) if note is not None else (SAVING_LOST_TEXT, "")
-    if kind == "fit":
-        if note is not None:
-            epochs = number_text(note.passes)
-            return (f"{failed} {when}, during the fit, at epoch {epochs}: {cause}. Saved: the simulations, "
-                    f"and the training up to epoch {epochs}. Lost: at most the epoch in progress.", RESUME_TEXT)
-        lost = ("the fit, which is not saved as it goes" if model.fit_not_saved()
-                else "the epoch in progress; no epoch of the fit was kept")
-        return f"{failed} {when}, during the fit: {cause}. Saved: the simulations. Lost: {lost}.", ""
-    batches = status.continue_from or 0
-    where = "during simulation" if kind == "simulation" else "before its simulation"
-    if oom and kind == "simulation":
-        cause = f"{OUT_OF_MEMORY} at batch {number_text(_failing(batches, model))}"
-    if not batches:
-        return f"{failed} {when}, {where}: {cause}. No simulation was saved.", ""
-    return (f"{failed} {when}, {where}: {cause}. Saved: the simulations up to batch {number_text(batches)}. "
-            f"Lost: nothing else.", CONTINUE_TEXT.format(number_text(batches)))
+        return _set_reopening(model, note, finished, DEVICE_TEXT.format(said) if device else REOPEN_TEXT), ""
+    lost = set_stop_words(model)[1]
+    return (f"{failed} {when}, {_set_where(model)}: {OUT_OF_MEMORY if oom else said}. Kept: {kept}. "
+            f"Lost: {lost[:1].lower()}{lost[1:]}", button)
 
 
 def adds_to(sentence: str, message: str) -> bool:
@@ -275,29 +215,6 @@ def adds_to(sentence: str, message: str) -> bool:
     sentence says: it does unless the sentence holds it whole, its closing full stop aside, as it holds the one line
     of a full disk's message that it names as the cause."""
     return _clause(message.strip()) not in sentence
-
-
-def _retrying(status, model, kind, note) -> str:
-    """The sentence of a run that waits to be tried again: what failed, when the next try begins (the time left, in
-    whole minutes counted up) and which of the tries it is, and what is kept."""
-    left = 0.0 if status.try_at is None else max((status.try_at - model.now()).total_seconds(), 0.0)
-    minutes = max(1, math.ceil(left / 60))
-    when = (f"Trying again in {minutes} minute{'' if minutes == 1 else 's'}: the "
-            f"{_ORDINALS[max(status.trying, 1) - 1]} of {_COUNTS[TRIES]} tries.")
-    if kind == "saving":
-        kept = "The training is kept with its fit complete." if note is not None else "The simulations are saved."
-        return f"The graphics card ran out of memory as the posterior was being saved. {when} {kept}"
-    if kind == "fit":
-        if note is None:
-            return f"The graphics card ran out of memory during the fit. {when} The simulations are saved."
-        epochs = number_text(note.passes)
-        return (f"The graphics card ran out of memory during the fit, at epoch {epochs}. {when} The epochs up to "
-                f"{epochs} are kept.")
-    batches = status.continue_from or 0
-    at = f" at batch {number_text(_failing(batches, model))}" if kind == "simulation" else ""
-    saved = (f"The simulations up to batch {number_text(batches)} are saved." if batches
-             else "No simulation is saved yet.")
-    return f"{OUT_OF_MEMORY[0].upper()}{OUT_OF_MEMORY[1:]}{at}. {when} {saved}"
 
 
 def _set_where(model) -> str:
@@ -337,13 +254,6 @@ def _set_reopening(model, note, finished: int, opening: str) -> str:
     return f"{opening} {AGAIN_TEXT}, then start the same {word.lower()}."
 
 
-def _failing(batches: int, model) -> int:
-    """The batch that was in progress when a run failed in its simulation: the one after the last the run's text
-    counted, which the simulation set, saved only every so many batches, may not hold yet (``batches``, the set's);
-    never one the set holds."""
-    return max(batches, model.batches_done() or 0) + 1
-
-
 def made_in(spec, session) -> bool:
     """Whether ``session``, the session of the page that offers to continue or resume a run, still holds what the
     run's own call was made with: its configuration (the call's first argument) and its prior (a training's second
@@ -354,31 +264,6 @@ def made_in(spec, session) -> bool:
     if session is None or len(args) <= at:
         return True
     return args[0] is getattr(session, "cfg", None) and args[at] is getattr(session, "inf_prior", None)
-
-
-def _reopening(spec, kind, note, batches: int, opening: str) -> str:
-    """The page of a training that only reopening PRISM can help: ``opening``, which says why, then that PRISM is
-    closed and opened again, and how the training goes on after it: a training's kept training resumed from Home or
-    the Training step, a narrowing round's from its own step, to which Home leads; the saved simulations continued
-    from Home, when the run's settings name what Home fills the forms from and loads; or the same run started
-    again."""
-    word = spec.word
-    if note is not None and kind in ("fit", "saving"):
-        if word == "Training":
-            return (f"{opening} {AGAIN_TEXT}; Home and the Training step will offer to resume the training, kept up "
-                    f"to epoch {number_text(note.passes)}.")
-        return f"{opening} {AGAIN_TEXT}; the {word} step will offer '{RESUME_WORDS}', and Home will lead there."
-    settings = spec.settings if isinstance(spec.settings, dict) else {}
-    named = isinstance(settings.get("bounds"), str) and bool(settings["bounds"]) and (
-        word == "Training" or all(isinstance(settings.get(key), str) and settings[key]
-                                  for key in ("parent_posterior", "observation")))
-    if batches and word in TRAINING_WORDS and named:
-        # Home offers to continue only a run whose settings name what its forms fill from and its chain loads.
-        return f"{opening} {AGAIN_TEXT}; Home will offer '{CONTINUE_TEXT.format(number_text(batches))}'."
-    if batches:
-        return (f"{opening} {AGAIN_TEXT}, then start the same {word.lower()}: it continues the saved simulations from "
-                f"batch {number_text(batches)}.")
-    return f"{opening} {AGAIN_TEXT}, then start the same {word.lower()}."
 
 
 def _clause(text: str) -> str:

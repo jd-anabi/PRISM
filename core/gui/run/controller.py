@@ -17,9 +17,9 @@ record has no page of its own: its failure is told as a failure at a click is.
 
 After the graphics card ran out of memory, a training or a narrowing round is tried again (``core/gui/run/retry.py``
 says when): the run waits, Retrying, for a pause read on the run's clock, then its own call goes again in a new
-worker with a new token, in the same text and history files, the set continued or the kept training resumed;
-"Stop trying" (``stop_trying``) ends the tries, and the run ends failed, and so does a stop asked for in the turn
-the pause runs out. The page of a training that failed or was stopped offers "Continue from batch N"
+worker with a new token, in the same text and history files, the kept training resumed or the average continued
+after its last finished training; "Stop trying" (``stop_trying``) ends the tries, and the run ends failed, and so does
+a stop asked for in the turn the pause runs out. The page of a training that failed or was stopped offers "Continue"
 (``continue_run``) or "Resume the training" (``resume_training``): its own call again, as the page's next run, but
 only into the session the call was made with. Its call is kept for that, until the page starts its next run (a load,
 which is handed no page, leaves it kept) or goes, or the offer is pressed once the page's session holds another
@@ -207,12 +207,11 @@ class _Run:
         self.kept_fit = None
         self.finished: tuple = ()                  # an averaged training's finished trainings, as its trainer says
         self.kept_with = 0                         # how many were finished when its kept training was named
-        self.continue_from: int | None = None      # the batches its unfinished simulation set holds, read at its end
-        self.kept_now: tuple[int, int] | None = None    # (batches, epochs) its set and kept training held at its end
+        self.kept_now: tuple[int, int] | None = None    # (trainings finished, passes kept) at its end
         self.model = None                          # its model, which its page draws
         self.keywords: dict = {}                   # its start's own keywords, for each try and a repeat of its call
         self.tried = 0                             # the tries made since it last kept more
-        self.last_kept: tuple[int, int] | None = None   # (batches, epochs) kept at its last failure
+        self.last_kept: tuple[int, int] | None = None   # (trainings finished, passes kept) at its last failure
         self.attempts: list[dict] = []             # each try that failed, as its history keeps it
         self.attempt_started: datetime | None = None     # when the try running began; None: the run's first
         self.attempt_before: tuple[int, int] | None = None   # (batches, epochs) kept when it began
@@ -667,7 +666,7 @@ class RunController(QObject):
         history is. A failed run's sentence stays, beside its error: "" is handed back for it, as when the history
         cannot be read again or put into words."""
         offered = self._offers.get(run)
-        if offered is not None and offered.continue_from is None:
+        if offered is not None:
             del self._offers[run]
             self._let_go(offered)
         if run is None:
@@ -712,7 +711,7 @@ class RunController(QObject):
             return
         self._let_go(offered)
         if _alive(offered.view):
-            offered.view.offer(None, False)
+            offered.view.offer(False)
 
     def _page_gone(self, run: str, *_signalled) -> None:
         """The page of the run ``run`` has gone (its panel deleted): its offer goes, and the run's call with it."""
@@ -735,34 +734,24 @@ class RunController(QObject):
                 and retry.made_in(held.spec, getattr(held.host, "session", None)))
 
     def continue_run(self, run: str) -> bool:
-        """"Continue from batch N" on the page of the training ``run``, which failed or was stopped with batches in
-        its unfinished simulation set: its own call again, as its page's next run, the policy that must continue
-        (``resume="require"``) the one new argument; the batch it continues from is the set's own to say. "Continue"
-        on the page of an averaged training stopped or failed between two trainings, with none kept: its own call
-        again, continued after its last finished training (``retry.set_continued_call``). False, and nothing started,
-        while a run is live, for a run no page offers to continue, and once the page's session holds another model or
-        prior (``_repeat``)."""
+        """"Continue" on the page of the averaged training ``run``, stopped or failed between two trainings, with
+        none kept: its own call again, continued after its last finished training (``retry.set_continued_call``).
+        False, and nothing started, while a run is live, for a run no page offers to continue, and once the page's
+        session holds another model or prior (``_repeat``)."""
         offered = self._offers.get(run)
-        if offered is not None and offered.spec.members:
-            if offered.kept_fit is not None or not offered.finished:
-                return False
-            return self._repeat(offered, retry.set_continued_call(offered.spec, offered.finished[-1]), "continue")
-        if offered is None or offered.continue_from is None:
+        if offered is None or not offered.spec.members or offered.kept_fit is not None or not offered.finished:
             return False
-        return self._repeat(offered, retry.continued_call(offered.spec), "continue")
+        return self._repeat(offered, retry.set_continued_call(offered.spec, offered.finished[-1]), "continue")
 
     def resume_training(self, run: str) -> bool:
-        """"Resume the training" on the page of the training ``run``, which was stopped and kept its training, or
-        failed during its fit or while its posterior was saved: its own call again, as its page's next run, the kept
-        training named (``resume_fit``) the one new argument, but for a call made with "Only start new", which is handed
-        "auto" (``retry.resumed_call``). False, and nothing started, while a run is live, for a run no page offers to
+        """"Resume the training" on the page of the training on sets of recordings ``run``, which was stopped or failed
+        and kept its training: its own call again, as its page's next run, the kept training named
+        (``retry.set_resumed_call``). False, and nothing started, while a run is live, for a run no page offers to
         resume, and once the page's session holds another model or prior (``_repeat``)."""
         offered = self._offers.get(run)
-        if offered is None or offered.kept_fit is None:
+        if offered is None or offered.kept_fit is None or not offered.spec.members:
             return False
-        if offered.spec.members:
-            return self._repeat(offered, retry.set_resumed_call(offered.spec, offered.kept_fit.id), "resume")
-        return self._repeat(offered, retry.resumed_call(offered.spec, offered.kept_fit.id), "resume")
+        return self._repeat(offered, retry.set_resumed_call(offered.spec, offered.kept_fit.id), "resume")
 
     def _repeat(self, offered: _Run, kwargs: dict, how: str) -> bool:
         """The call of the ended run ``offered`` started again from its page, with ``kwargs``, the keywords of its
@@ -1069,21 +1058,14 @@ class RunController(QObject):
             run.kept_now = (len(run.finished), int(getattr(run.kept_fit, "passes", 0) or 0))
             if run.outcome == "failed" and failure is not None and self._tried_again(run):
                 return
-        elif run.spec.simulation_set and run.outcome in ("failed", "stopped") and not refused_early:
-            batches, complete = self._set_holds(run)
-            run.continue_from = batches if batches and not complete else None
-            run.kept_now = (batches, int(getattr(run.kept_fit, "passes", 0) or 0))
-            if run.outcome == "failed" and failure is not None and self._tried_again(run):
-                return
         self._end(run, refused_early)
 
     def _tried_again(self, run: _Run) -> bool:
         """After a training's failure: whether the window tries it again, and if so the run's pause begun. What the
-        run kept now (``kept_now``: the set's batches, the kept training's epochs) is held to what it kept at its last
-        failure: a try that kept more starts the count of tries again. Only reopening PRISM can help a failure as
-        ``retry.only_reopening`` says, a first failure as well as a try's, and the run then ends; a stop asked for
-        before the failure, and any failure not tried again, end it too. An averaged training's ``kept_now`` is its
-        trainings finished and its kept training's passes; one that kept neither is tried once more."""
+        run kept now (``kept_now``: its trainings finished and its kept training's passes) is held to what it kept at
+        its last failure: a try that kept more starts the count of tries again. Only reopening PRISM can help a failure
+        as ``retry.only_reopening`` says, a first failure as well as a try's, and the run then ends; a stop asked for
+        before the failure, and any failure not tried again, end it too. One that kept neither is tried once more."""
         exc = run.failure[0]
         is_oom = _out_of_memory()
         kept = run.kept_now
@@ -1151,10 +1133,6 @@ class RunController(QObject):
             kwargs = (retry.set_resumed_call(run.spec, run.kept_fit.id) if run.kept_fit is not None
                       else retry.set_continued_call(run.spec, run.finished[-1]) if run.finished
                       else dict(run.spec.kwargs))
-        elif run.kept_fit is not None:
-            kwargs = retry.resumed_call(run.spec, run.kept_fit.id)
-        elif run.last_kept is not None and run.last_kept[0]:
-            kwargs = retry.continued_call(run.spec)
         else:
             kwargs = dict(run.spec.kwargs)
         run.worker, run.token = self._worker(run, kwargs)
@@ -1188,7 +1166,7 @@ class RunController(QObject):
         last = RunStatus(state="idle" if idle else "ended", word=spec.word, name=spec.name,
                          run=None if refused_early else run.id, place=spec.place, loading=spec.loads_only,
                          stage=model.stage, outcome=None if refused_early else run.outcome, started=model.started,
-                         ended=run.ended, continue_from=run.continue_from, kept_fit=run.kept_fit,
+                         ended=run.ended, kept_fit=run.kept_fit,
                          closing=run.closing, kinds=spec.kinds, records=spec.records, reopen=run.reopen)
         page = said = None
         if failure is not None and not refused_early and not spec.loads_only:
@@ -1201,15 +1179,11 @@ class RunController(QObject):
                 sentence, kept = model.sentence(), ""
             last = replace(last, sentence=sentence if page is None else said, kept=kept)
         run.last = last
-        offers = (not refused_early and not idle and spec.simulation_set and run.outcome in ("failed", "stopped")
-                  and not run.reopen and (run.continue_from is not None or run.kept_fit is not None)
-                  and _alive(run.host))
-        continues_sets = (not refused_early and not idle and bool(spec.members)
+        offers = (not refused_early and not idle and bool(spec.members)
                           and spec.word in ("Training", "Narrowing round")
                           and not run.reopen
                           and run.outcome in ("failed", "stopped") and _alive(run.host)
                           and (run.kept_fit is not None or bool(run.finished)))
-        offers = offers or continues_sets
         self._status = (run.waiting or IDLE) if idle else last
         if not idle:
             self._set_aside(run)
@@ -1246,9 +1220,7 @@ class RunController(QObject):
         if _alive(run.view):
             if page is not None:
                 run.view.show_failure(*page)
-            run.view.offer(run.continue_from if offers and not continues_sets else None,
-                           offers and run.kept_fit is not None,
-                           average=continues_sets and run.kept_fit is None)
+            run.view.offer(offers and run.kept_fit is not None, average=offers and run.kept_fit is None)
             run.view.show_status(last, model)
         host = run.host
         said_on_the_page = refused_early and run.repeats is not None and _alive(run.view)
@@ -1283,22 +1255,6 @@ class RunController(QObject):
         said = retry.message(exc)
         quoted = self._refusal_words(exc, run) if isinstance(exc, Refusal) else said
         return sentence, (boxed, quoted, trace or f"{type(exc).__name__}: {said}", bool(noted), run.text is not None)
-
-    def _set_holds(self, run: _Run) -> tuple[int, bool]:
-        """The batches the run's simulation set holds, and whether it is complete, read from the set itself, in the
-        folder its run named: once the run's worker has ended and never while it runs, since the engine replaces
-        what is read here at each save. No batch, and not complete, when the run named no set or none can be read
-        there."""
-        folder = self._model.simulation_folder()
-        if folder is None:
-            return 0, False
-        try:
-            from core.SBI.training_checkpoint import peek
-            state = peek(run.store.kind_dir("simulation") / folder) or {}
-            done, complete = int(state.get("batches_done") or 0), bool(state.get("complete"))
-        except Exception:                        # noqa: BLE001 -- a set that cannot be read holds nothing to offer
-            return 0, False
-        return max(done, 0), complete
 
     @staticmethod
     def _remove_files(run: _Run) -> None:
@@ -1344,7 +1300,6 @@ class RunController(QObject):
                          state_word=("loading" if spec.loads_only else "stopping" if state == "stopping"
                                      else "trying again" if waits else "running"),
                          stage=stage, stage_words=words, needs_you=model.needs_you(), started=model.started,
-                         continue_from=run.continue_from if waits else None,
                          kept_fit=run.kept_fit if waits else None, stop_requested=run.stop_requested,
                          closing=run.closing, kinds=spec.kinds, records=spec.records,
                          trying=run.tried + 1 if waits else 0, try_at=run.try_at)

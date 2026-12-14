@@ -180,7 +180,6 @@ class RunStatus:
     last_heard: datetime | None = None
     kept: str = ""
     acknowledged: bool = False
-    continue_from: int | None = None
     kept_fit: object | None = None
     stop_requested: bool = False
     closing: bool = False

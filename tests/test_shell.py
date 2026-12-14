@@ -1718,7 +1718,7 @@ def test_the_chain_says_running_and_stopping_on_the_step_of_the_run(tmp_path, mo
     stand_in.say("a line of the run")
     turn_until(app, lambda: not held.is_live())
     setting_up = ["Step 3, Training. Now: setting up"]
-    assert (held.status.continue_from, spoken("training")) == (None, setting_up)
+    assert spoken("training") == setting_up
     held.acknowledge(held.status.run)
     window.go_to("home")
     assert spoken("training") == setting_up and "batch" not in repr(_cells(home.steps_table)[2]), (

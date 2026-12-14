@@ -59,17 +59,15 @@ CONTINUE_TEXT = "Continue trains the trainings left from their own seeds, with i
 class Offer:
     """One thing a reopened window can offer. ``kind`` is one of ``KINDS``; ``run`` the id of the run whose history it
     comes from, or for a kept training the newest run that kept it, None when no history names it; ``kept`` the kept
-    training's id; ``batch`` the batches its simulation set holds, read from the set; ``epoch`` the epochs a kept
-    training holds; ``sentence`` what Home and the Training step say of it; ``why_not`` why a kept training cannot be
-    resumed now, "" when it can; ``label`` its name, or a kept training's label; ``how`` how it stopped, in words;
-    ``at`` the moment it is ordered by; ``named`` whether a kept training has a name of its own; ``step`` the step whose
-    page takes it, "training", or "narrowing" for a narrowing round's. ``sets`` marks a training on sets of recordings;
-    ``member``, ``trainings`` and ``average`` its place in an average; ``continued_as`` which route continues an average
-    begun and not finished."""
+    training's id; ``epoch`` the passes a kept training holds; ``sentence`` what Home and the Training step say of it;
+    ``why_not`` why a kept training cannot be resumed now, "" when it can; ``label`` its name, or a kept training's
+    label; ``how`` how it stopped, in words; ``at`` the moment it is ordered by; ``named`` whether a kept training has a
+    name of its own; ``step`` the step whose page takes it, "training", or "narrowing" for a narrowing round's.
+    ``sets`` marks a training on sets of recordings; ``member``, ``trainings`` and ``average`` its place in an average;
+    ``continued_as`` which route continues an average begun and not finished."""
     kind: str
     run: "str | None"
     kept: "str | None"
-    batch: "int | None"
     sentence: str
     why_not: str
     epoch: "int | None" = None
@@ -242,7 +240,7 @@ def _set_kept_offer(kept, runs: dict, prior_label, gone, label_of=lambda _kind, 
             said.append(SET_FOLLOW_TEXT)
     name = getattr(kept, "posterior_name", "")
     at = _moment(getattr(kept, "saved_at", None)) or _moment(getattr(kept, "created", None))
-    return Offer("round" if round_ else "resume", runs.get(ident), ident, None,
+    return Offer("round" if round_ else "resume", runs.get(ident), ident,
                  " ".join(part for part in said if part), why, epoch=passes, label=label, how=set_how(state, passes),
                  at=at, named=isinstance(name, str) and bool(name),
                  step="narrowing" if round_ else "training", sets=True,
@@ -265,7 +263,7 @@ def average_offer(manifest, continued_as: str) -> "Offer | None":
     made = _when(at)
     sentence = " ".join(part for part in (f"Its last finished training was saved {made}." if made else "",
                                           CONTINUE_TEXT) if part)
-    return Offer("average", None, getattr(manifest, "id", None), None, sentence, "", label=label, at=at,
+    return Offer("average", None, getattr(manifest, "id", None), sentence, "", label=label, at=at,
                  step="training", sets=True, member=place["member"], trainings=place["trainings"],
                  average=place["average"], continued_as=continued_as)
 
