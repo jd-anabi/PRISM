@@ -24,6 +24,8 @@ recordings of 1 to 2 s, its networks fresh:
       them at half the step and then at the step, its control, both ranked from one seed and read into one record,
       an observation unreadable at either step left out of both and each reading's in-distribution shares counting
       the recordings finite at both steps alone; without it, a calibration is today's, bit for bit;
+    * the guard a given truth is held to is the set trainer's fine-step guard at the trainer's clock, which it holds
+      alone, and finds past it exactly the rows the trainer's draws find past it;
     * each of the set trainer's refusals of a narrowing round's region reaches a calibration under the posterior, its
       reason kept apart from the trainer's advice to raise the level, which is left out;
     * a check of a narrowed average, the trainings of one round averaged, draws its truths inside the round's region
@@ -1056,6 +1058,32 @@ def test_a_given_truth_is_simulated_from_the_checks_generator_inside_the_trainer
         else:
             assert not past, t_scale
         verdicts.append(past)
+    assert any(verdicts) and not all(verdicts), verdicts
+
+
+def test_the_clock_guard_reads_only_the_frame_and_least_step(cfg, held, monkeypatch):
+    """The guard a given truth is held to (``_GuardAtTheClock``) is the set trainer's fine-step guard alone, at the
+    clock the trainer's draws read: it holds the frame interval and the least fine step, in the cell's time unit, that
+    the set simulation call reads for the posterior's experiment, and nothing else of the trainer's draws, no prior and
+    no family; and across the box's time scales, those that are no number above 0 among them, and recordings of one
+    frame to a few thousand, with the guard brought down so that some are past it, it finds past the guard exactly the
+    rows the trainer's draws find past it. Were the trainer's guard to read anything of its draws but the two, this one,
+    which holds nothing else, would fail."""
+    from core.Solvers import fused
+    experiment = held.posterior.experiment
+    guard = set_calibration._GuardAtTheClock.for_experiment(cfg, None, experiment, (), log_params=(), model_names=())
+    dt_exp, dt_nd_min, _steady = set_training._clock_of(cfg, experiment)
+    assert vars(guard) == {"dt_exp": float(dt_exp), "dt_nd_min": float(dt_nd_min)}
+    monkeypatch.setattr(fused, "MAX_FINE_STEPS", 20 * 1999)
+    draws = set_calibration.row_draws(cfg, held.posterior, held.prior)
+    t_scales = torch.cat([torch.linspace(0.5, 40.0, 80, dtype=torch.float64),
+                          torch.tensor([0.0, -1.0, math.nan, math.inf], dtype=torch.float64)])
+    verdicts = []
+    for frames in (1, 2, 1000, 2000, 4000):
+        longest = torch.full(t_scales.shape, frames, dtype=torch.int64)
+        past = draws.past_the_guard(t_scales, longest)
+        assert torch.equal(guard.past_the_guard(t_scales, longest), past), frames
+        verdicts.extend(past[:80].tolist())
     assert any(verdicts) and not all(verdicts), verdicts
 
 
