@@ -48,7 +48,7 @@ BODY_KEYS = {
     # ``identity`` holds every part of ``fit_state.IDENTITY_PARTS``, or, for a set training's kept fit
     # (``core.SBI.set_fit_state``), every part of ``set_fit_state.IDENTITY_PARTS``, its ``design``
     # among them, by which today's lists of kept trainings skip it; ``region`` is a narrowing round's
-    # region (``region_to_json``), None for an amortized training; ``progress`` is the passes, the best
+    # region, None for an amortized training; ``progress`` is the passes, the best
     # and the last validation loss, the passes since the best, when it was saved, the wall time and the
     # number of processes that trained it, a loss that is not finite recorded as None; ``stopped`` is
     # None or how and when it stopped and why; ``unresumable`` and ``save_error`` are None or a
@@ -87,22 +87,6 @@ class Manifest:
     def dir_name(self) -> str:
         """``<name>__<id>`` (``_unnamed__<id>`` when unnamed)."""
         return f"{self.name or UNNAMED_DIR}__{self.id}"
-
-
-def tensor_to_json(t):
-    """A tensor (or None) as nested float64 lists."""
-    if t is None:
-        return None
-    import torch
-    return t.detach().cpu().to(torch.float64).tolist()
-
-
-def json_to_tensor(x, dtype=None, device=None):
-    """The inverse of tensor_to_json; None stays None. Default dtype float64 (exact)."""
-    if x is None:
-        return None
-    import torch
-    return torch.tensor(x, dtype=dtype or torch.float64, device=device or "cpu")
 
 
 def tensor_digest(t) -> str | None:
@@ -182,50 +166,11 @@ def from_json_text(text: str) -> Manifest:
         raise ManifestError(f"manifest is not valid JSON: {e}") from None
 
 
-def conditioning_block(cfg) -> dict:
-    """The conditioning geometry a posterior/observation is frozen into, and the record clock its rows are
-    simulated on (``core.SBI.clock.RECORD_CLOCK``); one derivation."""
-    from core import config as _config
-    from core.SBI.clock import RECORD_CLOCK
-    from core.SBI.prior_parts import expected_forcing_dim
-    from core.SBI.statistics import FEATURE_SET_VERSION, SUMMARY_WIDTH, VALID_FLAG_LABELS
-    fdim = int(expected_forcing_dim(cfg))
-    chi = bool(cfg.chi_mode)
-    return {
-        "input_dim": SUMMARY_WIDTH + 1, "forcing_dim": fdim, "width": SUMMARY_WIDTH + 1 + fdim,
-        "chi_layout": _config.CHI_LAYOUT if chi else None,
-        "chi_k_pad": int(cfg.chi_k_pad) if chi else None,
-        "chi_elem_w": _config.CHI_ELEM_W if chi else None,
-        "chi_n_freqs": int(cfg.chi_n_freqs) if chi else None,
-        "chi_f0": float(cfg.chi_f0) if chi else None,
-        "chi_freq_bounds": [float(v) for v in cfg.chi_freq_bounds] if chi else None,
-        "chi_max_cycles": float(cfg.chi_max_cycles) if chi else None,
-        "summary_flags": list(VALID_FLAG_LABELS),
-        "feature_set_version": int(FEATURE_SET_VERSION),
-        "record_clock": RECORD_CLOCK,
-    }
-
-
-def region_to_json(region) -> dict:
-    """``TruncationRegion.to_dict()`` with its tensors (lo, hi, V, probe) as float64 lists."""
-    d = dict(region.to_dict())
-    for key in ("lo", "hi", "V", "probe"):
-        d[key] = tensor_to_json(d.get(key))
-    d["level"] = float(d["level"])
-    return d
-
-
-def region_from_json(d: dict) -> dict:
-    """The inverse: the dict ``TruncationRegion.from_dict`` takes (lists back to float64 tensors)."""
-    out = dict(d)
-    for key in ("lo", "hi", "V", "probe"):
-        out[key] = json_to_tensor(d.get(key))
-    return out
-
-
 def config_from_cfg(cfg) -> dict:
     """The SimConfig-derived identity vocabulary every manifest's ``config`` starts from. Stages
-    ``.update()`` their own resolved knobs on top.
+    ``.update()`` their own resolved knobs on top. It names no key of the design before sets of
+    recordings (its observation mode, its rotation switch, its frequency-response settings): a record's
+    mode, where its kind has one, is its body's.
 
     On a box that declares temperature in place of the force scale, the block also carries ``tier1``
     -- the relation the force scale is derived by, Boltzmann's constant in the cell's units and the
@@ -239,24 +184,17 @@ def config_from_cfg(cfg) -> dict:
     from core.SBI.prior_parts import log_params_for
     block = {
         "model": cfg.model,
-        "mode": cfg.observation_mode,
         "param_keys": list(cfg.params_dict) + list(cfg.rescale_params),
         "nd_lows": [float(b[0]) for _, b in cfg.params_dict.values()],
         "nd_highs": [float(b[1]) for _, b in cfg.params_dict.values()],
         "rescale_lows": [float(b[0]) for _, b in cfg.rescale_params.values()],
         "rescale_highs": [float(b[1]) for _, b in cfg.rescale_params.values()],
         "log_params": list(resolved_log_params(cfg, log_params=log_params_for(cfg))),
-        "reparam_rotate": bool(cfg.reparam_rotate),
         "state_dep_drift": bool(cfg.state_dep_drift),
         "steady_idx": int(cfg.steady_idx), "dt_nd_min": float(cfg.dt_nd_min),
         "dt_exp": float(cfg.dt_exp), "t_min_exp": float(cfg.t_min_exp), "t_max_exp": float(cfg.t_max_exp),
         "t_scale_bounds": [float(v) for v in cfg.t_scale_bounds], "n_grid": int(cfg.t.shape[0]),
         "spontaneous_only": not cfg.has_forcing,
-        "chi_mode": bool(cfg.chi_mode),
-        "chi_k_pad": int(cfg.chi_k_pad) if cfg.chi_mode else None,
-        "chi_f0": float(cfg.chi_f0) if cfg.chi_mode else None,
-        "chi_freq_bounds": [float(v) for v in cfg.chi_freq_bounds] if cfg.chi_mode else None,
-        "chi_max_cycles": float(cfg.chi_max_cycles) if cfg.chi_mode else None,
         "units": list(cfg.units_dict) if isinstance(cfg.units_dict, (list, tuple)) else None,
         "device": cfg.hw.device.type, "dtype": str(cfg.hw.dtype),
     }

@@ -355,10 +355,40 @@ def _set_path(w, path, value):
     target[path[-1]] = value
 
 
+#: The conditioning block a record of the design before sets of recordings holds, by its kind of observation, as its
+#: last build wrote it: the summary's part, then a forced observation's four forcing values, or a frequency-response
+#: one's probe settings (its width the summary's part alone, the probe set's code having gone first).
+TODAYS_CONDITIONING = {
+    mode: {"input_dim": 50, "forcing_dim": 4 if mode == "forced" else 0, "width": 54 if mode == "forced" else 50,
+           "chi_layout": 2 if mode == "chi" else None, "chi_k_pad": 12 if mode == "chi" else None,
+           "chi_elem_w": 6 if mode == "chi" else None, "chi_n_freqs": 6 if mode == "chi" else None,
+           "chi_f0": 0.15 if mode == "chi" else None, "chi_freq_bounds": [0.03, 0.3] if mode == "chi" else None,
+           "chi_max_cycles": 64.0 if mode == "chi" else None,
+           "summary_flags": ["V_B1_Q", "V_B7_secondary", "V_C6_slowenv_tau", "V_C7_slowenv", "V_E1_tau_fast",
+                             "V_E1_tau_slow", "V_E2_h2", "V_E2_h3"],
+           "feature_set_version": 1, "record_clock": "frame-exact/2"}
+    for mode in ("spontaneous", "forced", "chi")}
+
+
+def _region_as_recorded(region):
+    """A narrowing round's region as a record holds it: a dict as it is, and the region class's own dict with its
+    tensors as float64 lists, as the last build of the design before sets of recordings wrote it."""
+    if region is None or isinstance(region, dict):
+        return region
+    held = dict(region.to_dict())
+    for key in ("lo", "hi", "V", "probe"):
+        value = held.get(key)
+        held[key] = None if value is None else torch.as_tensor(value).detach().cpu().to(torch.float64).tolist()
+    held["level"] = float(held["level"])
+    return held
+
+
 def _posterior_artifact(store, cfg, *, name="post", amortized=True, region=None, V=None, prior=None, over=None,
                         parents=None):
-    """A posterior artifact with a _FakeDP payload, laid out exactly as build_posterior writes it; ``parents`` adds to,
-    or replaces, the parents it names."""
+    """A posterior artifact of the design before sets of recordings, with a _FakeDP payload, laid out as its training
+    wrote one, its conditioning the literal form of its kind of observation; ``parents`` adds to, or replaces, the
+    parents it names. ``region`` is a narrowing round's region, a dict as ``region_dict`` writes it or the region
+    class itself."""
     keys = list(cfg.params_dict) + list(cfg.rescale_params)
     with store.create("posterior", cfg, name=name) as w:
         dp = _FakeDP()
@@ -366,15 +396,16 @@ def _posterior_artifact(store, cfg, *, name="post", amortized=True, region=None,
         torch.save(dp, str(w.payload("posterior.pt")))
         w.parents = {"prior": "20260910T100000", **(parents or {})}
         w.body = {
-            "mode": cfg.observation_mode, "conditioning": mf.conditioning_block(cfg),
+            "mode": cfg.observation_mode, "conditioning": dict(TODAYS_CONDITIONING[cfg.observation_mode]),
             "transform": {"param_keys": keys, "log_params": [],
                           "nd_lows": [float(b[0]) for _, b in cfg.params_dict.values()],
                           "nd_highs": [float(b[1]) for _, b in cfg.params_dict.values()],
                           "rescale_lows": [float(b[0]) for _, b in cfg.rescale_params.values()],
                           "rescale_highs": [float(b[1]) for _, b in cfg.rescale_params.values()],
-                          "V": mf.tensor_to_json(V), "V_orientation": "columns",
+                          "V": None if V is None else V.detach().to(torch.float64).tolist(),
+                          "V_orientation": "columns",
                           "fisher_eigenvalues": None, "V_digest": mf.tensor_digest(V)},
-            "amortized": amortized, "truncation": None if region is None else mf.region_to_json(region),
+            "amortized": amortized, "truncation": _region_as_recorded(region),
             "training": {}}
         for path, value in (over or {}).items():
             _set_path(w, path, value)
@@ -595,7 +626,7 @@ def _fit_body(*, passes: int = 3, stopped: "str | None" = "on_purpose", posterio
     each of its parts (the one handed in, else one whose parts are zeros), a progress of ``passes`` passes with
     finite losses, last saved at ``saved_at`` (now when it is None), and the stop ``stopped`` names ("on_purpose",
     "error", or None for a record whose process never wrote how it stopped), and ``region`` the region of a narrowing
-    round as ``region_to_json`` writes it (``region_dict``), None for a training that is not a round."""
+    round as a record holds it (``region_dict``), None for a training that is not a round."""
     from datetime import datetime, timezone
     if stopped is not None and stopped not in _FIT_STOPS:
         raise ValueError(f"stopped must be one of {sorted(_FIT_STOPS)} or None, not {stopped!r}")
@@ -785,30 +816,17 @@ def write_calibration(store, cfg, *, posterior: str, prior: str, results: "dict 
     return writer.id
 
 
-def _conditioning_of(mode: str) -> dict:
-    """The conditioning block the engine writes for an observation of ``mode`` on a configuration of ``config.py``'s
-    settings, built by the engine's own function: the summary's part, then a frequency-response observation's probe
-    slots, a forced one's four forcing values, or a spontaneous one's nothing."""
-    from types import SimpleNamespace
-    from core import config
-    forcing = {key: (0.0, (0.0, 1.0)) for key in ("amp", "freq", "phase", "offset")} if mode == "forced" else {}
-    return mf.conditioning_block(SimpleNamespace(
-        chi_mode=mode == "chi", chi_k_pad=config.CHI_K_PAD, chi_n_freqs=config.CHI_N_FREQS, chi_f0=config.CHI_F0,
-        chi_freq_bounds=config.CHI_FREQ_BOUNDS, chi_max_cycles=config.CHI_MAX_CYCLES, force_params_dict=forcing))
-
-
 def write_observation(store, cfg, *, name: str = "", note: str = "", digest: str = "0123456789abcdef",
                       mode: "str | None" = None, width: "int | None" = None) -> str:
     """One ``observation`` record, its manifest alone (no payload, so a loader refuses it; the readers of manifests
     read it): every key of its kind, ``note`` as its note, ``digest`` as the observation's digest and as the
     fingerprint the engine records, ``mode`` the kind of observation (the configuration's when None, else
-    "spontaneous"), the conditioning block the engine writes for ``cfg``, or for ``mode`` on ``config.py``'s settings
-    when ``cfg`` is None, with its width replaced by ``width`` when that is handed (the forcing part then the width
+    "spontaneous"), the conditioning block its last build wrote for that kind of observation, with its width replaced by ``width`` when that is handed (the forcing part then the width
     less the summary's part), and an experimental source whose recordings are not listed. One of frequency response
     holds the frequencies its driven recordings were made at, one for each of the block's driven recordings, as the
     engine records them in the cell's units; one of another kind holds none. Returns the record's id."""
     mode = mode or getattr(cfg, "observation_mode", "spontaneous")
-    conditioning = mf.conditioning_block(cfg) if cfg is not None else _conditioning_of(mode)
+    conditioning = dict(TODAYS_CONDITIONING[mode])
     if width is not None:
         conditioning = {**conditioning, "width": int(width),
                         "forcing_dim": int(width) - int(conditioning["input_dim"])}
@@ -903,13 +921,12 @@ def set_region_dict(*, level: float = 0.999, n_directions: int = 5, digest: str 
 
 def region_dict(dims=(0, 1), *, level: float = 0.9, n_latent: int = 4,
                 x_obs_digest: str = "0123456789abcdef") -> dict:
-    """A narrowing round's region as ``region_to_json`` writes it into a posterior's record and a kept training's: the
-    real region class, an unrotated box of -1 to 1 along each of ``dims``, then its own conversion, so the shape is the
-    engine's. For ``build_fit_record(region=)``."""
-    from core.SBI.truncate import TruncationRegion
-    box = TruncationRegion(list(dims), [-1.0] * len(dims), [1.0] * len(dims), level=level, n_latent=n_latent,
-                           x_obs_digest=x_obs_digest)
-    return mf.region_to_json(box)
+    """A narrowing round's region of the design before sets of recordings, as its last build wrote it into a posterior's
+    record and a kept training's: an unrotated box of -1 to 1 along each of ``dims``. For ``build_fit_record(region=)``
+    and ``_posterior_artifact(region=)``."""
+    return {"basis": "fisher-latent", "dims": list(dims), "level": float(level), "lo": [-1.0] * len(dims),
+            "hi": [1.0] * len(dims), "n_latent": int(n_latent), "V": None, "probe": None, "V_digest": None,
+            "x_obs_digest": x_obs_digest, "prior_fingerprint": None, "excluded": [], "t_scale_idx": None}
 
 
 # What a check's record holds, by the check's key, as the engine writes it. Only the fields the Checks page reads are

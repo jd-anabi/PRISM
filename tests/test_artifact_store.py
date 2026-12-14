@@ -28,11 +28,9 @@ def _close(title, fig):
     plt.close(fig)
 
 
-def test_manifest_json_round_trips_tensors_exactly():
+def test_a_tensors_digest_is_its_bytes_and_short():
     V = torch.linalg.qr(torch.randn(13, 13, dtype=torch.float64))[0]
-    as_list = mf.tensor_to_json(V)
-    assert isinstance(as_list, list) and isinstance(as_list[0][0], float)
-    back = mf.json_to_tensor(json.loads(json.dumps(as_list)))
+    back = torch.tensor(json.loads(json.dumps(V.tolist())), dtype=torch.float64)
     assert torch.equal(back, V), "float64 must survive repr -> json -> float64 bit for bit"
     assert mf.tensor_digest(back) == mf.tensor_digest(V)
     assert len(mf.tensor_digest(V)) == 16
@@ -253,8 +251,6 @@ def test_sim_config_records_its_sources_and_the_feature_set_is_versioned():
     assert inputs["model"] == "NADROWSKI" and len(inputs["bounds"]["sha256"]) == 64
     assert inputs["bounds"]["path"] == "Models/nadrowski/bounds/master.txt"       # relative to Resources/
     assert isinstance(FEATURE_SET_VERSION, int) and FEATURE_SET_VERSION >= 1
-    block = mf.conditioning_block(cfg)
-    assert block["feature_set_version"] == FEATURE_SET_VERSION and block["width"] == block["input_dim"] + block["forcing_dim"]
     c = mf.config_from_cfg(cfg)
     assert c["model"] == "NADROWSKI" and c["param_keys"][0] == list(cfg.params_dict)[0]
     assert math.isfinite(c["dt_exp"])
@@ -904,13 +900,13 @@ def test_the_observation_and_kept_round_writers_write_what_the_engine_writes(sto
     """An observation's record holds every key of its kind, with the digest, the kind of observation and the width of the
     conditioning it was handed (the digest also as the fingerprint the engine records), and its note. Written with no
     configuration, an observation of each kind holds the conditioning block the engine writes for a real configuration
-    of that kind (the summary's part and the forcing part; of a frequency-response one its probe settings, its width
-    having been the probe set's, whose code went with today's training), its forcing part following a width handed; one of frequency response, made from recordings, holds the frequencies of its driven
+    of that kind as its last build wrote it (the summary's part and the forcing part; of a frequency-response one its
+    probe settings), its forcing part following a width handed; one of frequency response, made from recordings,
+    holds the frequencies of its driven
     recordings, and one of another kind none. A kept training's record holds the region of a narrowing round exactly as
-    the engine writes one, beside the parents the round names, and none for a training that is not a round. Written in
+    its last build wrote one, beside the parents the round names, and none for a training that is not a round. Written in
     seconds; no payload."""
-    from core import cli, registry
-    from tests._fixtures import region_dict, write_observation
+    from tests._fixtures import TODAYS_CONDITIONING, region_dict, write_observation
     seen = write_observation(store, None, name="obs_a", digest="fedcba9876543210", mode="chi", width=122, note="a note")
     manifest = store.get("observation", seen)
     assert mf.validate(manifest.to_dict()).id == seen and manifest.payloads == {}
@@ -920,22 +916,16 @@ def test_the_observation_and_kept_round_writers_write_what_the_engine_writes(sto
     assert manifest.note == "a note"
     default = store.get("observation", write_observation(store, None))
     assert default.body["x_obs_digest"] == "0123456789abcdef" and default.body["mode"] == "spontaneous"
-    labels = config.VALID_LABELS[config.VALID_MODELS.index("NADROWSKI")]
-    spontaneous = cli.make_sim_config("NADROWSKI", labels, registry.state_dep_drift("NADROWSKI"),
-                                      str(config.bounds_folder("nadrowski") / "master_spont.txt"))
-    for mode, cfg in (("spontaneous", spontaneous), ("forced", _nad_cfg()), ("chi", _nad_cfg(chi_mode=True))):
-        assert cfg.observation_mode == mode
+    for mode in ("spontaneous", "forced", "chi"):
         body = store.get("observation", write_observation(store, None, mode=mode)).body
-        block, got = mf.conditioning_block(cfg), body["conditioning"]
-        if mode == "chi":
-            block, got = ({k: v for k, v in b.items() if k not in ("forcing_dim", "width")} for b in (block, got))
-        assert got == block, mode
+        assert body["conditioning"] == TODAYS_CONDITIONING[mode], mode
         freqs = body["chi_obs_freqs"]
         if mode == "chi":
-            assert len(freqs) == cfg.chi_n_freqs and all(isinstance(f, float) and f > 0 for f in freqs), freqs
+            assert len(freqs) == TODAYS_CONDITIONING["chi"]["chi_n_freqs"], freqs
+            assert all(isinstance(f, float) and f > 0 for f in freqs), freqs
         else:
             assert freqs is None, (mode, freqs)
-    assert default.body["conditioning"] == mf.conditioning_block(spontaneous)
+    assert default.body["conditioning"] == TODAYS_CONDITIONING["spontaneous"]
     wider = store.get("observation", write_observation(store, None, mode="chi", width=130)).body["conditioning"]
     assert (wider["input_dim"], wider["forcing_dim"], wider["width"]) == (50, 80, 130), wider
     region = region_dict((0, 2), level=0.8)
@@ -3366,7 +3356,7 @@ def test_the_lineage_report_prints_the_acceptance_a_calibration_and_a_narrowing_
 
 def _obs_artifact(store, cfg, *, name, x_obs, digest=None):
     """An observation artifact whose payload is exactly the row handed in: the real writer, the real
-    body, ``conditioning_block(cfg)`` for the geometry, and by default the row's own digest.
+    body, today's conditioning block of its kind of observation, and by default the row's own digest.
 
     Cheap ON PURPOSE. ``generate_observations`` simulates a trace and plots it, and neither guard
     below needs one: both fire after ``torch.load`` and before anything is used. ``digest`` records a
@@ -3374,13 +3364,14 @@ def _obs_artifact(store, cfg, *, name, x_obs, digest=None):
     committed manifest.
     """
     from core.Helpers import file_manager
+    from tests._fixtures import TODAYS_CONDITIONING
     d = mf.tensor_digest(x_obs) if digest is None else digest
     with store.create("observation", cfg, name=name) as w:
         file_manager.atomic_torch_save({"x_obs": x_obs, "obs_data": torch.zeros(1, 4, dtype=torch.float64),
                                         "t_dim": torch.zeros(1, 4, dtype=torch.float64)},
                                        w.payload("observation.pt"))
         w.fingerprints["x_obs"] = d
-        w.body = {"mode": cfg.observation_mode, "conditioning": mf.conditioning_block(cfg),
+        w.body = {"mode": cfg.observation_mode, "conditioning": dict(TODAYS_CONDITIONING[cfg.observation_mode]),
                   "x_obs_digest": d, "T_obs_cell": 1.0, "n_obs": 4, "forcing_vals": {},
                   "chi_obs_freqs": None, "source": {"kind": "simulated"}}
     return w

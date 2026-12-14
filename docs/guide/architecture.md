@@ -386,7 +386,7 @@ when it holds nothing but a docstring.
 - `store.py`: `ArtifactStore`, `ArtifactWriter`, the loaders, `Accept`, `KIND_DIRS` and the default
   store (`default_store`, `use_store`, `resolve_store`).
 - `manifest.py`: the manifest's schema: the header keys, each kind's body keys, `validate`, and the
-  config and conditioning blocks.
+  config block.
 - `provenance.py`: who made a record and from what: git, package versions, input files and their
   hashes.
 - `earlier.py`: records made by an earlier PRISM: the one sentence every refusal of one ends in
@@ -863,9 +863,13 @@ is how the store is built, in `core/artifacts/`.
   a key that is missing or unknown, a schema other than the current one, a non-finite number, and a
   posterior whose amortized flag disagrees with its truncation region. Small tensors are recorded as
   float64 lists; large payloads stay binary beside the manifest, with their sha256 in `payloads`. A
-  stage's settings start from `config_from_cfg` and it adds its resolved knobs; a posterior's and an
-  observation's conditioning geometry, and the record clock its rows were simulated on, is
-  `conditioning_block`.
+  stage's settings start from `config_from_cfg` and it adds its resolved knobs. That block names the
+  model, the parameters and their boxes, the log-box parameters, the time grid's settings, whether the
+  box declares a drive, the units, the device and the number type, and, on a box that derives the
+  force scale from the temperature, the tier-1 block; it names no key of the design before sets of
+  recordings (its observation mode, its rotation switch, its frequency-response settings), and a
+  record's mode, where its kind has one, is its body's. A posterior's and an observation's
+  conditioning on sets of recordings is the set path's own (`set_records`, `set_inference`).
 - **Writing.** `ArtifactStore.create` refuses a taken name and returns an `ArtifactWriter`. The writer
   creates the directory on entry and hands out payload and figure paths (`payload`, `figure_path`);
   at the commit it hashes the payloads, writes `log.txt`, then the manifest, last and atomically.

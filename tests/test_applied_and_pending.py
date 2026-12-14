@@ -842,7 +842,7 @@ def test_a_units_file_chosen_is_the_third_choice_and_what_is_applied_reads_it(mo
     import hashlib
     from PySide6.QtCore import Qt
     from core import config
-    from core.artifacts.identity import _units_sha256
+    from core.artifacts.provenance import inputs_from_cfg
     from core.gui import settings
     from tests._dialogs import answer_chooser
     rig = _units_file(tmp_path / "rig", "rig units.txt", b"# Units\nHz nm pN s\n")
@@ -873,7 +873,7 @@ def test_a_units_file_chosen_is_the_third_choice_and_what_is_applied_reads_it(mo
     bounds_file = folder / (bounds or sorted(path.name for path in folder.glob("*.txt"))[0])
     cfg = draft.make_config(str(bounds_file), hw=config.cpu_device())
     assert (cfg.sources["units"], sorted(cfg.units_dict)) == (str(rig), ["Hz", "nm", "pN", "s"])
-    assert _units_sha256(cfg) == hashlib.sha256(rig.read_bytes()).hexdigest()
+    assert inputs_from_cfg(cfg)["units"]["sha256"] == hashlib.sha256(rig.read_bytes()).hexdigest()
     answer_chooser(monkeypatch, str(bench))
     page.choose_units_button.click()
     assert _items(page.units_choice) == ["From the model's units file", "Typed here", "From the file bench units.txt"]
@@ -3334,13 +3334,13 @@ def _an_observation(name="cell_a") -> str:
     from core.artifacts import default_store
     from core.artifacts import manifest as mf
     from core.Helpers import file_manager
-    from tests._fixtures import _nad_cfg
+    from tests._fixtures import TODAYS_CONDITIONING, _nad_cfg
     cfg = _nad_cfg()
     x_obs = torch.zeros(1, 4, dtype=torch.float64)
     with default_store().create("observation", cfg, name=name) as w:
         file_manager.atomic_torch_save({"x_obs": x_obs, "obs_data": x_obs, "t_dim": x_obs}, w.payload("observation.pt"))
         w.fingerprints["x_obs"] = mf.tensor_digest(x_obs)
-        w.body = {"mode": cfg.observation_mode, "conditioning": mf.conditioning_block(cfg),
+        w.body = {"mode": cfg.observation_mode, "conditioning": dict(TODAYS_CONDITIONING[cfg.observation_mode]),
                   "x_obs_digest": mf.tensor_digest(x_obs), "T_obs_cell": 1.0, "n_obs": 4, "forcing_vals": {},
                   "chi_obs_freqs": None, "source": {"kind": "simulated"}}
     return w.id
