@@ -472,7 +472,7 @@ when it holds nothing but a docstring.
   constants opens read-only (`model_store.builder_view`).
 - `screens/settings_screen.py`: Settings: the appearance, and This computer: the memory limit and
   the keep-awake switch, each remembered for this computer (`memory_limit.py`), with the free
-  graphics-card memory read on request and what the last run on this computer measured.
+  graphics-card memory read on request and what the last run on this computer ran with.
 - `screens/help_screen.py`: Help: the reference assembled from each part's help text, and the
   window's keys.
 - `panels/run_host.py`: `RunHost`, the mixin that makes a page the host of a run: `dispatch()` to the
@@ -556,13 +556,13 @@ when it holds nothing but a docstring.
 - `run/questions.py`: what a stop and a close ask, the question of keeping a training a stop kept,
   and the reason Windows is given not to end the session while a run is live.
 - `run/ends.py`: how a run ended, in words, the rail's foot in each state of a run, and the sentence
-  that says what the last run on this computer did and measured.
+  that says what the last run on this computer ran with and whether it ran out of memory.
 - `run/retry.py`: a failure as the run's page says it, and the window's tries after the card ran out
   of memory.
 - `run/loss.py`: the fit's loss by epoch, drawn by the window itself from the epoch records.
 - `run/history.py`: a run's history file, `<run id>.json` in the folder `runs` beside the settings
-  file, written whole, by the window alone, and its readers: the last run on this computer, the last
-  that measured its batches, the pace of a training of a given size, and every run the offers read.
+  file, written whole, by the window alone, and its readers: the last run on this computer, the pace of
+  a training of a given size, and every run the offers read.
   Every reader passes over a file it cannot read, and a training's or a narrowing round's file of the
   design before sets of recordings, which holds no `sets` entry.
 - `run/textfile.py`: a run's dated text file, `<run id>.txt` beside it: every finished line the run

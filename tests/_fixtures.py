@@ -1574,7 +1574,7 @@ def card_and_programs(monkeypatch) -> list:
 
 # What ``readings_of_a_run`` stands in for, by the last word of the module that defines each.
 COUNTED_READINGS = {"training_checkpoint": ("peek",),
-                    "history": ("read", "latest", "newest_unseen", "last_on", "last_measured_on", "duration",
+                    "history": ("read", "latest", "newest_unseen", "last_on", "duration",
                                 "estimate", "runs_of"),
                     "plans": ("list_plans", "read_checked", "file_sha", "taken", "save_plan"),
                     "check_lineage": ("read_records",),

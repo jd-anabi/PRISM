@@ -2325,7 +2325,7 @@ def _each_reading_of_the_last_run(monkeypatch):
     """Every reading of the run history for the last run on this computer from now on, each as what it was handed."""
     from core.gui.run import history
     reads = []
-    for name in ("last_on", "last_measured_on"):
+    for name in ("last_on",):
         monkeypatch.setattr(history, name, lambda *args, read=getattr(history, name): reads.append(args) or read(*args))
     return reads
 
@@ -2630,29 +2630,25 @@ _ENDED = _at(5, 9, 12).isoformat()
 
 
 @pytest.mark.parametrize("fields, sentence", (
-    ({"name": "retrain", "ended": _ENDED, "memory_limit": {"gib": 6.0, "source": "setting", "computer": "LAB-PC"},
-      "health": {"memory_peak": 5.4}},
-     "The last run on this computer (retrain, ended 5 Oct 2026, 09:12) ran with a limit of 6 GiB. Its largest batch "
-     "held 5.4 GiB."),
+    ({"name": "retrain", "ended": _ENDED, "memory_limit": {"gib": 6.0, "source": "setting", "computer": "LAB-PC"}},
+     "The last run on this computer (retrain, ended 5 Oct 2026, 09:12) ran with a limit of 6 GiB."),
     ({"name": "retrain", "ended": _ENDED, "memory_limit": {"gib": None, "source": "none", "computer": "LAB-PC"}},
      "The last run on this computer (retrain, ended 5 Oct 2026, 09:12) ran with no limit."),
     ({"name": "retrain", "ended": _ENDED, "memory_limit": {"gib": 6.5, "source": "setting", "computer": "LAB-PC"},
-      "health": {"memory_peak": 5.4, "out_of_memory": True}},
-     "The last run on this computer (retrain, ended 5 Oct 2026, 09:12) ran with a limit of 6.5 GiB. Its largest batch "
-     "held 5.4 GiB. It ended for lack of graphics-card memory."),
-    ({"name": "", "ended": _ENDED, "memory_limit": {"gib": 6.0, "source": "environment", "computer": "LAB-PC"},
-      "health": {"memory_peak": None, "out_of_memory": False}},
+      "outcome": "failed", "failure": {"type": "OutOfMemoryError", "message": "CUDA out of memory.",
+                                       "kind": "out of memory", "reopen": False}},
+     "The last run on this computer (retrain, ended 5 Oct 2026, 09:12) ran with a limit of 6.5 GiB. It ended for lack "
+     "of graphics-card memory."),
+    ({"name": "", "ended": _ENDED, "memory_limit": {"gib": 6.0, "source": "environment", "computer": "LAB-PC"}},
      "The last run on this computer (ended 5 Oct 2026, 09:12) ran with a limit of 6 GiB."),
     ({"name": "retrain", "last_heard": _ENDED, "outcome": "not seen to end",
       "memory_limit": {"gib": 6.0, "source": "setting", "computer": "LAB-PC"}},
      "The last run on this computer (retrain, last heard 5 Oct 2026, 09:12) ran with a limit of 6 GiB."),
     ({"memory_limit": {"gib": 6.0, "source": "setting", "computer": "LAB-PC"}},
      "The last run on this computer ran with a limit of 6 GiB."),
-    ({"name": "retrain", "ended": _ENDED, "memory_limit": {"gib": 6.25, "source": "setting", "computer": "LAB-PC"},
-      "health": {"memory_peak": 5.43}},
-     "The last run on this computer (retrain, ended 5 Oct 2026, 09:12) ran with a limit of 6.25 GiB. Its largest batch "
-     "held 5.4 GiB.")),
-    ids=("limited", "no limit", "out of memory", "unnamed", "not seen to end", "no name and no end", "the two figures"))
+    ({"name": "retrain", "ended": _ENDED, "memory_limit": {"gib": 6.25, "source": "setting", "computer": "LAB-PC"}},
+     "The last run on this computer (retrain, ended 5 Oct 2026, 09:12) ran with a limit of 6.25 GiB.")),
+    ids=("limited", "no limit", "out of memory", "unnamed", "not seen to end", "no name and no end", "two decimals"))
 def test_the_last_run_sentence_reads_the_newest_run_of_this_computer(fields, sentence, tmp_path, monkeypatch):
     """What the last run on this computer ran with is read as the page is shown, from the newest history file that names
     this computer: a newer file of another computer is passed over, and so are a newer file of the older shape, which
@@ -2686,7 +2682,7 @@ def test_the_last_run_sentence_reads_the_newest_run_of_this_computer(fields, sen
         window.go_to("home")
         window.go_to("settings")
         QApplication.processEvents()
-        assert reads == [(folder, "LAB-PC")] * 2, "the history was read again though no run has ended"
+        assert reads == [(folder, "LAB-PC")], "the history was read again though no run has ended"
     finally:
         window.hide()
 
@@ -2708,56 +2704,39 @@ def test_no_run_of_this_computer_is_said_for_older_files_and_for_none(tmp_path, 
                   health={"memory_peak": 5.0}, memory_limit={"gib": 6.0, "source": "setting", "computer": ""})
     assert history.last_on(folder, "LAB-PC") is None
     assert history.last_on(folder, "") is None, "a computer with no name took a file that names none for its own"
-    assert history.last_measured_on(folder, "") is None, "the same, of a run that measured"
 
 
-def test_the_last_run_that_measured_its_batches_is_said_when_the_last_did_not(tmp_path, monkeypatch):
-    """An inference after a training measures no batch, and what the training measured is what a person setting the
-    limit wants: the page says it, with which run it was, the newest of this computer that measured, not an older one,
-    not another computer's, and not one that said 0 or what is no size, which measured nothing. A last run that measured
-    its own says only that, and the sentence that one ended for lack of memory stays with the run it is said of. A
-    measured run of neither name nor date takes no brackets."""
+def test_the_last_run_that_ran_out_of_memory_says_so_from_its_failure_and_no_batch_is_said(tmp_path, monkeypatch):
+    """No run of the window measures its batches' memory now: the page says what the last run of this computer ran
+    with and, when its failure was the graphics card running out of memory, that it ended for lack of it, as its
+    history's failure says it; a file written when runs measured their batches is read for neither, its largest batch
+    never said, an older run's no more than its own. A failure of another kind says nothing of memory."""
     import socket
     from core.gui.run import ends
-    from tests._fixtures import write_history
+    from tests._fixtures import ONE_TRAINING, write_history
     _on_the_runs_clock(tmp_path, _at(20, 12, 0))
     monkeypatch.setattr(socket, "gethostname", lambda: "LAB-PC")
     folder = tmp_path / "runs"
     limit = {"gib": 6.0, "source": "setting", "computer": "LAB-PC"}
-    training = {"name": "retrain", "ended": _ENDED, "memory_limit": limit, "health": {"memory_peak": 5.4}}
-    write_history(folder, id="20261001T090000-training", word="Training", started=_at(1, 9, 0), name="older",
-                  ended=_at(1, 12, 0), memory_limit=limit, health={"memory_peak": 1.0})
-    write_history(folder, id="20261005T080000-training", word="Training", started=_at(5, 8, 0), **training)
-    write_history(folder, id="20261005T100000-training", word="Training", started=_at(5, 10, 0), name="elsewhere",
-                  ended=_at(5, 11, 0), health={"memory_peak": 9.0},
-                  memory_limit={"gib": 9.0, "source": "setting", "computer": "OTHER-PC"})
-    write_history(folder, id="20261005T120000-training", word="Training", started=_at(5, 12, 0), name="said nought",
-                  ended=_at(5, 13, 0), memory_limit=limit, health={"memory_peak": 0})
-    write_history(folder, id="20261005T140000-training", word="Training", started=_at(5, 14, 0), name="said words",
-                  ended=_at(5, 15, 0), memory_limit=limit, health={"memory_peak": "a lot"})
-    write_history(folder, id="20261006T080000-inference", word="Inference", started=_at(6, 8, 0), name="cell_3",
-                  ended=_at(6, 9, 0), memory_limit=limit)
+    write_history(folder, id="20261001T090000-inference", word="Inference", started=_at(1, 9, 0), name="older",
+                  ended=_at(1, 12, 0), memory_limit=limit, health={"memory_peak": 5.4})
+    lacked = {"type": "OutOfMemoryError", "message": "CUDA out of memory.", "kind": "out of memory", "reopen": False}
+    write_history(folder, id="20261005T080000-training", word="Training", started=_at(5, 8, 0), name="retrain",
+                  ended=_ENDED, outcome="failed", memory_limit=limit, sets=ONE_TRAINING, failure=lacked)
     window = build_window()
     try:
         _shown_off_screen(window)
         window.go_to("settings")
         QApplication.processEvents()
         assert window.part("settings").last_run.plain_text() == (
-            "The last run on this computer (cell_3, ended 6 Oct 2026, 09:00) ran with a limit of 6 GiB. The last run "
-            "that measured its batches (retrain, ended 5 Oct 2026, 09:12): the largest held 5.4 GiB.")
+            "The last run on this computer (retrain, ended 5 Oct 2026, 09:12) ran with a limit of 6 GiB. It ended for "
+            "lack of graphics-card memory.")
     finally:
         window.hide()
-    assert ends.last_run_sentence(training, training) == (
-        "The last run on this computer (retrain, ended 5 Oct 2026, 09:12) ran with a limit of 6 GiB. Its largest batch "
-        "held 5.4 GiB.")
-    failed = {"name": "cell_4", "memory_limit": limit, "health": {"out_of_memory": True}}
-    assert ends.last_run_sentence(failed, training) == (
-        "The last run on this computer (cell_4) ran with a limit of 6 GiB. It ended for lack of graphics-card memory. "
-        "The last run that measured its batches (retrain, ended 5 Oct 2026, 09:12): the largest held 5.4 GiB.")
-    assert ends.last_run_sentence(failed, None).endswith("It ended for lack of graphics-card memory.")
-    assert ends.last_run_sentence(failed, {"health": {"memory_peak": 5.4}}) == (
-        "The last run on this computer (cell_4) ran with a limit of 6 GiB. It ended for lack of graphics-card memory. "
-        "The last run that measured its batches: the largest held 5.4 GiB.")
+    measured = {"name": "cell_3", "memory_limit": limit, "health": {"memory_peak": 5.4, "out_of_memory": False}}
+    assert ends.last_run_sentence(measured) == "The last run on this computer (cell_3) ran with a limit of 6 GiB."
+    device = {"name": "cell_4", "memory_limit": limit, "failure": {**lacked, "kind": "device"}}
+    assert ends.last_run_sentence(device) == "The last run on this computer (cell_4) ran with a limit of 6 GiB."
 
 
 def test_a_settings_page_built_during_a_run_comes_up_locked(tmp_path, monkeypatch):
@@ -2794,7 +2773,7 @@ def test_a_settings_page_built_during_a_run_comes_up_locked(tmp_path, monkeypatc
             assert page.last_run.plain_text() == "A run is live. Not read yet; read when it ends."
         turn_until(app, lambda: not held.is_live())
         QApplication.processEvents()
-        assert len(reads) == 2, "the page did not read once as the run ended"
+        assert len(reads) == 1, "the page did not read once as the run ended"
         assert page.last_run.plain_text() == (
             "The last run on this computer (ended 8 Oct 2026, 20:02) ran with a limit of 6 GiB.")
     finally:
@@ -3038,27 +3017,16 @@ def test_a_size_is_a_number_above_nought_that_a_float_can_hold(value, a_size):
 _LIMIT_OF_SIX = {"gib": 6.0, "source": "setting", "computer": "LAB-PC"}
 
 
-@pytest.mark.parametrize("record, measured, sentence", (
-    ({"memory_limit": {"gib": 10 ** 400, "computer": "LAB-PC"}}, None,
-     "The last run on this computer ran with no limit."),
-    ({"memory_limit": _LIMIT_OF_SIX, "health": {"memory_peak": 10 ** 400}}, None,
-     "The last run on this computer ran with a limit of 6 GiB."),
-    ({"memory_limit": _LIMIT_OF_SIX}, {"name": "y", "health": {"memory_peak": 10 ** 400}},
-     "The last run on this computer ran with a limit of 6 GiB."),
-    ({"memory_limit": {"gib": 0, "computer": "LAB-PC"}}, None, "The last run on this computer ran with no limit."),
-    ({"memory_limit": _LIMIT_OF_SIX, "health": {"memory_peak": 0}}, None,
-     "The last run on this computer ran with a limit of 6 GiB."),
-    ({"memory_limit": _LIMIT_OF_SIX, "health": {"memory_peak": 0}}, {"name": "y", "health": {"memory_peak": 5.4}},
-     "The last run on this computer ran with a limit of 6 GiB. The last run that measured its batches (y): the largest "
-     "held 5.4 GiB."),
-    ({"memory_limit": 6.0, "health": "a lot"}, None, "The last run on this computer ran with no limit.")),
-    ids=("a limit too long for a float", "a peak too long for a float", "the other run's peak too long for a float",
-         "a limit of nought", "a peak of nought", "a peak of nought and another run's", "no shape a reader can use"))
-def test_what_is_no_size_is_left_out_of_the_last_run_sentence(record, measured, sentence):
-    """What is no size is said as nothing: no number written from a value that cannot be written, no "held 0 GiB" and no
-    "a limit of 0 GiB"."""
+@pytest.mark.parametrize("record, sentence", (
+    ({"memory_limit": {"gib": 10 ** 400, "computer": "LAB-PC"}}, "The last run on this computer ran with no limit."),
+    ({"memory_limit": {"gib": 0, "computer": "LAB-PC"}}, "The last run on this computer ran with no limit."),
+    ({"memory_limit": 6.0, "failure": "a lot"}, "The last run on this computer ran with no limit.")),
+    ids=("a limit too long for a float", "a limit of nought", "no shape a reader can use"))
+def test_what_is_no_size_is_left_out_of_the_last_run_sentence(record, sentence):
+    """What is no size is said as nothing: no number written from a value that cannot be written, and no "a limit of 0
+    GiB"."""
     from core.gui.run import ends
-    assert ends.last_run_sentence(record, measured) == sentence
+    assert ends.last_run_sentence(record) == sentence
 
 
 @pytest.mark.parametrize("ways", ("a number too long for a float", "a reading that raises", "a sentence that raises"))
@@ -3083,14 +3051,14 @@ def test_a_history_no_reading_foresaw_does_not_hold_up_a_runs_end(ways, tmp_path
         folder = tmp_path / "runs"
         folder.mkdir(exist_ok=True)
         file = {"id": "20261001T090000-training", "word": "Training", "name": "edited", "started": _at(1, 9, 0).isoformat(),
-                "ended": _at(1, 10, 0).isoformat(), "health": {"memory_peak": 10 ** 400},
-                "memory_limit": {"gib": 6.0, "source": "setting", "computer": memory_limit.computer()}}
+                "ended": _at(1, 10, 0).isoformat(),
+                "memory_limit": {"gib": 10 ** 400, "source": "setting", "computer": memory_limit.computer()}}
         (folder / "20261001T090000-training.json").write_bytes(json.dumps(file).encode("utf-8"))
         def raises(*_args):
             raise KeyError("what no reading foresaw")
 
         if ways == "a reading that raises":
-            monkeypatch.setattr(history, "last_measured_on", raises)
+            monkeypatch.setattr(history, "last_on", raises)
         elif ways == "a sentence that raises":
             monkeypatch.setattr(ends, "last_run_sentence", raises)
         with running(stand_in=StandIn(word="Inference")):
@@ -7595,7 +7563,7 @@ def test_a_first_opening_during_a_run_reads_nothing_and_reads_at_its_end(tmp_pat
     turn_until(app, lambda: not controller().is_live())
     app.processEvents()
     assert inference.posterior_panel.stale and inference.tsnpe_panel.stale, "a step not in sight at the run's end read"
-    assert (calls.count("last_on"), calls.count("last_measured_on")) == (1, 1), calls
+    assert calls.count("last_on") == 1, calls
     assert window.part("settings").last_run.plain_text() != NOT_READ_YET_TEXT
     calls.clear()
     window.go_to("inference", "narrowing")

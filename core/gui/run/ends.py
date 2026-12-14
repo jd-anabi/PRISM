@@ -14,7 +14,7 @@ from datetime import datetime
 
 from ..check_readings import stop_kept_text
 from ..texts import date_text, duration_text, is_size, number_text
-from .model import OUTCOMES, RunStatus, _gib
+from .model import OUTCOMES, RunStatus
 from .questions import TRAINING_WORDS, what_a_stop_keeps
 from .retry import NO_ERROR_MESSAGE, OUT_OF_MEMORY, WAITING_LINE, WAITING_TITLE
 
@@ -90,26 +90,19 @@ def words(record: dict, now: datetime, *, too_late: bool = False) -> tuple[str, 
     return f"PRISM closed while this {word.lower()} was running; last heard {when}{at}.", kept
 
 
-def last_run_sentence(record: dict | None, measured: dict | None = None) -> str:
-    """What the history ``record`` says of the last run on this computer, for Settings and "Before you start": its name
-    and when it ended, or was last heard, the limit it ran with and, when it measured one, its largest batch, and that
-    it ended for lack of memory when it did; for no record, that none has been recorded. What a file does not hold is
-    left out. When the run measured no batch, ``measured``, the last run that did, says what it measured: a run that
-    only reads a record, or draws from a posterior, says none."""
+def last_run_sentence(record: dict | None) -> str:
+    """What the history ``record`` says of the last run on this computer, for Settings: its name and when it ended, or
+    was last heard, the limit it ran with, and that it ended for lack of graphics-card memory when its failure says so
+    (the failure's kind, as the history keeps it); for no record, that none has been recorded. What a file does not
+    hold is left out."""
     if record is None:
         return NO_LAST_RUN_TEXT
     limit = record.get("memory_limit") if isinstance(record.get("memory_limit"), dict) else {}
-    gib, health = limit.get("gib"), record.get("health") if isinstance(record.get("health"), dict) else {}
+    gib, failure = limit.get("gib"), record.get("failure") if isinstance(record.get("failure"), dict) else {}
     said = [f"The last run on this computer{_which_run(record)} ran with "
             f"{f'a limit of {gib:g} GiB' if is_size(gib) else 'no limit'}."]
-    if is_size(health.get("memory_peak")):
-        said.append(f"Its largest batch held {_gib(health['memory_peak'])} GiB.")
-    if health.get("out_of_memory"):
+    if failure.get("kind") == "out of memory":
         said.append(ENDED_FOR_LACK_TEXT)
-    other = None if measured is None else (measured.get("health") or {}).get("memory_peak")
-    if is_size(other) and not is_size(health.get("memory_peak")):
-        said.append(f"The last run that measured its batches{_which_run(measured)}: the largest held "
-                    f"{_gib(other)} GiB.")
     return " ".join(said)
 
 

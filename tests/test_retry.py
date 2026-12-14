@@ -270,9 +270,9 @@ def test_a_try_that_ends_with_no_outcome_is_not_the_lack_of_memory_before_it(tmp
         "failed", 1, "failed", None), record
     assert [(one["outcome"], one["failure"]) for one in record["tries"]] == [
         ("failed", "RuntimeError"), ("failed", None)], record["tries"]
-    lacked = (record["health"] or {}).get("out_of_memory") is True
+    lacked = (record["failure"] or {}).get("kind") == "out of memory"
     assert (lacked, ends.ENDED_FOR_LACK_TEXT in ends.last_run_sentence(record)) == (False, False), (
-        "a try with no outcome was taken for the lack of memory before it", record["health"])
+        "a try with no outcome was taken for the lack of memory before it", record["failure"])
 
 
 _REPORTED_AT_ONCE = {

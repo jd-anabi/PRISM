@@ -295,7 +295,7 @@ def test_the_narrowed_question_says_what_loading_it_means():
 
 
 # ── the third step's training ──
-def test_the_memory_lines_say_what_is_in_force_and_what_the_last_run_measured():
+def test_the_memory_lines_say_what_is_in_force_and_what_the_last_run_ran_with():
     """The memory limit as the run's line says it, where it was set, and the last run's sentence after it, led by
     "Information."; the build of a prior says no memory line."""
     from core.gui.memory_limit import InForce, limit_words
@@ -306,13 +306,11 @@ def test_the_memory_lines_say_what_is_in_force_and_what_the_last_run_measured():
                          (InForce(4.5, "environment", "4.5"),
                           "Memory limit: 4.5 GiB for each batch of simulations (set by PRISM_VRAM_CEILING_GIB).")):
         assert limit_words(force) == words
-    last = {"name": "retrain", "memory_limit": {"gib": 6.0, "source": "setting", "computer": "here"},
-            "health": {"memory_peak": 5.4}}
+    last = {"name": "retrain", "memory_limit": {"gib": 6.0, "source": "setting", "computer": "here"}}
     memory = f"{limit_words(InForce(6.0, 'setting', ''))} {ends.last_run_sentence(last)}"
     facts = set_training_facts(memory=memory)
     assert ("info", memory) in _said(facts)
-    assert memory.endswith("The last run on this computer (retrain) ran with a limit of 6 GiB. Its largest batch held "
-                           "5.4 GiB.")
+    assert memory.endswith("The last run on this computer (retrain) ran with a limit of 6 GiB.")
     assert not any("Memory limit" in fact.sentence for fact in prior_facts(**BUILD))
 
 

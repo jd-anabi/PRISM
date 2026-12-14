@@ -323,8 +323,7 @@ class SettingsScreen(QWidget):
         held = controller()
         try:
             record = history.last_on(held.folder(), memory_limit.computer())
-            measured = history.last_measured_on(held.folder(), memory_limit.computer())
-            said = ends.last_run_sentence(record, measured)
+            said = ends.last_run_sentence(record)
         except Exception as error:           # noqa: BLE001 -- a history no reading foresaw opens no window's end
             log.warning(_LAST_RUN_NOT_READ, f"{type(error).__name__}: {error}")
             said = ends.NO_LAST_RUN_TEXT
