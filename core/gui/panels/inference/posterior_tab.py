@@ -819,7 +819,7 @@ class PosteriorPanel(StepPage):
         if controller().is_live():
             return
         offer = next((offer for offer in self.kept_offers() if offer.kept == ident), None)
-        question = questions.delete_kept_question(getattr(offer, "epoch", None), sets=getattr(offer, "sets", False))
+        question = questions.delete_kept_question(getattr(offer, "epoch", None))
         if not ask(self, question.title, question.sentence, question.safe, question.other,
                    loses_work=question.loses_work):
             return

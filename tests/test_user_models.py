@@ -3169,8 +3169,8 @@ def test_on_a_real_windows_display_a_reason_against_shutting_down_is_registered_
         assert user32.ShutdownBlockReasonQuery(handle, words, ctypes.byref(size)), ctypes.get_last_error()
         return True, words.value
 
-    reason = ("Training retrain_3 is fitting. Shutting down loses the epoch in progress; the epochs finished so far "
-              "are kept.")
+    reason = ("Training retrain_3 is running. Shutting down stops it. Kept. The training to pass 40. Resume trains on "
+              "from there. Lost. The pass in progress, about 1 minute of work. The posterior is not made.")
     try:
         assert this_computer.block_shutdown(window, reason) is True
         assert registered() == (True, reason)

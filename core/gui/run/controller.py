@@ -54,7 +54,6 @@ at every change the model hears and at each look; the run's full text reaches it
 loads a record is handed no page: it never takes the page's place, nor the page of a run that shows there. Nothing
 here draws: a figure a run hands over goes to its page's stack of pictures as the picture it already is.
 """
-import copy
 import json
 import logging
 import math
@@ -840,28 +839,6 @@ class RunController(QObject):
             record.clear()
             record.update(new)
         return history.amend(folder, run, made)
-
-    def amend(self, run: str, change) -> dict | None:
-        """The one way to change the history of a run that has ended (an acceptance of a difference, the answer "Keep
-        training"): ``change``, handed the run's record, changes it in place. For the run the controller still holds,
-        once its end is written, the change is made to the history it holds and written as its end's writes are, so
-        that a later write of that run's end (its end seen, its kept training discarded) keeps it; for any other run,
-        to its file in the folder of runs (``history.amend``). The history now held is handed back; None for a run
-        still live, which is answered on its run's page, and for a file that is gone or cannot be read. Never
-        raises."""
-        held = self._run
-        if held is not None and held.id == run:
-            if held.record is None:
-                return None
-            def made(record: dict) -> dict:
-                new = copy.deepcopy(record)
-                try:
-                    change(new)
-                except Exception:                # noqa: BLE001 -- an amendment never stops what asked for it
-                    return record
-                return new
-            return self._write_ended(held, made)
-        return history.amend(self.folder(), run, change)
 
     def recall(self, records_root: str) -> None:
         """As a window is opened with no run live and no end waiting to be seen: the newest run of the records folder

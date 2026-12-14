@@ -680,7 +680,7 @@ def test_discard_of_a_resumed_training_says_it_deletes_every_pass_kept_since_it_
         view.discard_button.click()
         assert [summary.id for summary in store.list("fit")] == [] and view.notice.text() == (
             "The training was discarded.")
-    assert questions.keep_question(_note("x", passes=1), "pass") == (
+    assert questions.keep_question(_note("x", passes=1)) == (
         "Keep this training so you can resume it later?", "It stopped after pass 1; the 1 pass is kept until you "
                                                           "discard it.")
 

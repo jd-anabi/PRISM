@@ -1129,7 +1129,7 @@ class RunView(QWidget):
             self._fit_shown = bool(epochs)
         self._set_messages(model.messages(), now)
         if model.outcome == "stopped" and model.kept_fit is not None:
-            words, beneath = questions.keep_question(model.kept_fit, "pass" if self._sets else "epoch")
+            words, beneath = questions.keep_question(model.kept_fit)
             self.keep_words.setText(words)
             self.keep_beneath.setText(beneath)
         self._arrange()
@@ -1410,8 +1410,7 @@ class RunView(QWidget):
         if controller().is_live():
             self.say(LIVE_TEXT)
             return
-        question = questions.delete_kept_question(getattr(self._past_offer, "epoch", None),
-                                                  sets=getattr(self._past_offer, "sets", False))
+        question = questions.delete_kept_question(getattr(self._past_offer, "epoch", None))
         if not ask(self.window(), question.title, question.sentence, question.safe, question.other,
                    loses_work=question.loses_work):
             return
