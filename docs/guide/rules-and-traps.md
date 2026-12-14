@@ -704,7 +704,7 @@ The rules themselves are in
   `parse_user_model` writes each intermediate out in its place before it sets `state_dep_noise` and
   `self_dependent_noise`, and compiles an additive noise from that written-out form. Pinned by
   `tests/test_user_models.py::test_noise_read_through_intermediates_sets_the_noise_flags` and
-  `::test_the_additive_noise_cache_reads_the_noise_through_its_intermediates`.
+  `::test_an_additive_noise_reads_its_intermediates_written_out`.
 - **An older model file is refused wherever it was, in the same words, and reading it rewrites
   nothing.** Migrated first, a malformed driven drift would parse otherwise (the bracket the
   migration adds can close an unbalanced one), and the drive settings the old rules check would be
@@ -754,15 +754,10 @@ The rules themselves are in
   same everywhere. Pinned by `tests/test_user_models.py::test_a_variable_may_start_at_random_from_a_range`,
   which draws a start from both edges.
 - **A model without intermediates or entry points computes as it always did.** Every model saved
-  before version 4 without a drive is one, and chi mode drives it. Guard:
-  `CompiledUserModel.implicit_drive`, under which `UserModel.f` and the generated steps
-  (`core.Models.user_model._step_lines`) add each variable's channel after its drift, as they always
-  did. Pinned by
-  `tests/test_user_models.py::test_the_generated_steps_of_a_model_without_the_new_parts_are_unchanged`,
-  which compares the source TorchScript prints for such a model's two steps with the source recorded
-  before intermediates and entry points existed, so a torch upgrade that prints it otherwise fails it
-  with no change of arithmetic, and by
-  `::test_a_model_without_entry_points_keeps_one_drive_channel_per_variable`.
+  before version 4 without a drive is one. Guard: `CompiledUserModel.implicit_drive`, under which
+  the plain stepping (`core.Models.stepping`) and the simulation kernel's printed model
+  (`core.Models.cuda_model`) add each variable's channel after its drift, as they always did. Pinned
+  by `tests/test_user_models.py::test_a_model_without_entry_points_keeps_one_drive_channel_per_variable`.
 - **The typed 3D hair-bundle model's files are written by hand.** Its parameters stand in another
   order than the built-in Nadrowski model's, which it replaced, so a slip would bind a value to the
   wrong name with no error. No guard in the code: `tests/test_typed_hair_bundle.py` checks its

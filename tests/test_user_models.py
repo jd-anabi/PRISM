@@ -2,15 +2,15 @@
 and the appearance: the palette and the sheet from the look's table, and the application's font.
 
 WHAT THESE LOCK DOWN
-    * The sympy parse -> torch compile path reproduces a hand-written model (HopfModel) numerically,
-      rejects everything outside the locked-down namespace, and pins g = sqrt(2*D).
+    * The sympy parse -> torch compile path computes a model's drift and noise as typed, read through the plain
+      stepping (core/Models/stepping.py), rejects everything outside the locked-down namespace, and pins
+      g = sqrt(2*D).
     * A recorded channel's expression, compiled over a model's names, is evaluated over a whole
       trajectory: a variable is its row, exactly; an intermediate is computed elementwise by the model's
       own function, only those the channel needs; a parameter holds for its row; and a name that is no
       variable, intermediate or parameter of the model is refused, keyed to the experiment.
     * core/forcing.py's step/triangular/exponential kinds follow the nondimensionalization of its sine.
-    * registry appends user models WITHOUT moving the built-ins (positional VALID_LABELS consumers),
-      and model_store's emitted bounds/cells/units triple round-trips through the untouched config path.
+    * model_store's emitted bounds/cells/units triple round-trips through the untouched config path.
     * model_store reads the model file's versions 1 to 4 -- an older file checked by the rules it has
       always been checked by, then migrated in memory, nothing on disk rewritten; a version-4 file
       checked strictly -- and writes version 4; the builder opens a model that uses a part it cannot
@@ -43,10 +43,11 @@ from PySide6.QtGui import QPalette                                # noqa: E402
 
 from core import config, forcing, registry                        # noqa: E402
 from core.Helpers import file_manager, model_store                # noqa: E402
-from core.Models.hopf_model import HopfModel                      # noqa: E402
-from core.Models.user_model import (ModelParseError, UserModel,   # noqa: E402
+from core.Models import stepping                                  # noqa: E402
+from core.Models.user_model import (ModelParseError,              # noqa: E402
                                     compile_channel, parse_user_model)
-from tests._fixtures import build_part, build_window, qt_app      # noqa: E402
+from tests._fixtures import (SMALL_MODELS, build_part, build_window, qt_app,  # noqa: E402
+                             small_typed_model)
 
 
 def _remove_user_model(name: str):
@@ -57,27 +58,41 @@ def _remove_user_model(name: str):
     registry.unregister(name)
 
 
+def _drift_and_noise(compiled, params, state, drive=None):
+    """The drift and the noise amplitude of ``compiled`` at ``state`` (rows, variables), with the parameters ``params``
+    (a column for each, in the model's order) under the drive ``drive`` (rows, drive channels; none when None), as the
+    plain stepping evaluates them (``stepping.evaluate``), in the state's dtype."""
+    columns = (torch.stack([torch.as_tensor(v, dtype=state.dtype).expand(state.shape[0]) for v in params], dim=1)
+               if len(params) else state.new_zeros((state.shape[0], 0)))
+    said = stepping.evaluate(compiled, state, columns, drive)
+    return said.drift, said.amplitude
+
+
 # ── parser / codegen ─────────────────────────────────────────────────────────────────────────────
-def test_user_model_parse_matches_hopf():
-    """A typed Hopf reproduces HopfModel.f/g numerically, and D -> sqrt(2*D) pins the noise map."""
+def test_a_typed_hopf_oscillator_computes_its_drift_and_noise_as_written():
+    """A typed Hopf oscillator's drift is its expressions with the drive added after each, and its noise amplitude
+    sqrt(2*D), which pins the noise map: D = s^2/2 gives s."""
     compiled = parse_user_model([
         {"name": "x", "drift": "mu*x - y - (x - beta*y)*(x^2 + y^2)", "D": "sx^2/2"},
         {"name": "y", "drift": "x + mu*y - (beta*x + y)*(x^2 + y^2)", "D": "sy^2/2"},
     ])
     assert compiled.var_names == ["x", "y"]
-    assert compiled.param_names == ["mu", "beta", "sx", "sy"]     # first-appearance order (ctor order)
+    assert compiled.param_names == ["mu", "beta", "sx", "sy"]     # first-appearance order (the columns' order)
 
     torch.manual_seed(0)
     batch = 4
     mu, beta = torch.rand(batch), torch.rand(batch)
     sx, sy = torch.rand(batch) + 0.1, torch.rand(batch) + 0.1
     force = torch.randn(batch, 2, 5)
-    um = UserModel(compiled, (mu, beta, sx, sy), force, batch_size=batch)
-    hm = HopfModel(mu, beta, sx, sy, force, batch_size=batch)
-    x = torch.randn(batch, 2)
+    state = torch.randn(batch, 2)
+    x, y = state[:, 0], state[:, 1]
+    r2 = x ** 2 + y ** 2
     for t in range(5):
-        assert torch.allclose(um.f(x, t), hm.f(x, t), atol=1e-6)
-    assert torch.allclose(um.g(), hm.g(), atol=1e-6)              # sqrt(2 * s^2/2) == s
+        drift, g = _drift_and_noise(compiled, (mu, beta, sx, sy), state, force[:, :, t])
+        want = torch.stack([mu * x - y - (x - beta * y) * r2 + force[:, 0, t],
+                            x + mu * y - (beta * x + y) * r2 + force[:, 1, t]], dim=1)
+        assert torch.allclose(drift, want, atol=1e-6), t
+        assert torch.allclose(g, torch.stack([sx, sy], dim=1), atol=1e-6)
 
 
 def test_user_model_parser_rejects_bad_input():
@@ -100,77 +115,36 @@ def test_user_model_parser_rejects_bad_input():
 
 
 def test_state_dependent_noise_detection_and_gx():
-    """A D that references state -> state_dep_noise True, g(None)==None cache skipped, g(x)=sqrt(2 D(x))
-    per column, and state_dep_drift=True integrates finitely. Additive models keep g() cached and
-    x-invariant (backward compatible)."""
+    """A D that references state -> state_dep_noise True, g(x) = sqrt(2 D(x)) per column, a transient negative D
+    clamped to no noise rather than NaN, and a path stepped under such a noise finite. An additive model's g reads no
+    state."""
     # multiplicative: D = 0.5*x^2 -> g = sqrt(2*0.5*x^2) = |x|
     c = parse_user_model([{"name": "x", "drift": "-k*x", "D": "0.5*x^2"}])
     assert c.state_dep_noise is True and c.param_names == ["k"]
-    m = UserModel(c, (torch.ones(3),), torch.zeros(3, 1, 4), batch_size=3)
-    assert m._g is None                                              # nothing cached for state-dep
     xq = torch.tensor([[2.0], [3.0], [-4.0]])
-    assert torch.allclose(m.g(xq)[:, 0], xq[:, 0].abs())
+    assert torch.allclose(_drift_and_noise(c, (torch.ones(3),), xq)[1][:, 0], xq[:, 0].abs())
     # a transient negative D is clamped, never NaN
     cneg = parse_user_model([{"name": "x", "drift": "-x", "D": "x"}])   # D=x can go negative
-    mneg = UserModel(cneg, (), torch.zeros(2, 1, 4), batch_size=2)
-    assert torch.isfinite(mneg.g(torch.tensor([[-5.0], [5.0]]))).all()
-    # euler runs finite under the state-dependent branch
-    from core.Solvers import sdeint
-    res = sdeint.Solver().euler(
-        UserModel(c, (torch.ones(1),), torch.zeros(1, 1, 101), batch_size=1),
-        torch.tensor([[0.1]]), torch.full((1, 1), 0.5 / 100), 101, state_dep_drift=True)
-    assert torch.isfinite(res).all()
+    assert torch.isfinite(_drift_and_noise(cneg, (), torch.tensor([[-5.0], [5.0]]))[1]).all()
+    # a path stepped under the state-dependent noise stays finite
+    generator = torch.Generator().manual_seed(3)
+    path = stepping.integrate(c, torch.tensor([[0.1]]), torch.ones(1, 1), 100, 0.5 / 100,
+                              normals=torch.randn(100, 1, 1, generator=generator), corrected=False)
+    assert torch.isfinite(path).all()
 
-    # additive stays False + cached + x-invariant
+    # additive stays False and x-invariant
     c2 = parse_user_model([{"name": "x", "drift": "-k*x", "D": "d0"}])
     assert c2.state_dep_noise is False
-    m2 = UserModel(c2, (torch.ones(3), torch.full((3,), 0.02)), torch.zeros(3, 1, 4), batch_size=3)
-    assert m2._g is not None and torch.allclose(m2.g(xq), m2.g())
+    params = (torch.ones(3), torch.full((3,), 0.02))
+    assert torch.allclose(_drift_and_noise(c2, params, xq)[1], _drift_and_noise(c2, params, torch.zeros(3, 1))[1])
 
 
-def test_compiled_step_matches_eager():
-    """The @torch.jit.script compiled_step (euler_compiled fast path) must reproduce the eager `euler`
-    trajectory for additive AND state-dependent models -- same seed => same dW => identical math. Also:
-    a model whose step wasn't built (None) exposes no compiled_step attr and falls back to eager."""
-    from core.Models.user_model import build_compiled_step
-    from core.Solvers import sdeint
-    solver = sdeint.Solver()
-    cases = [
-        ([{"name": "x", "drift": "mu*x - x^3", "D": "d0"}], [0.5, 0.05], False),
-        ([{"name": "x", "drift": "v", "D": "0"},
-          {"name": "v", "drift": "-k*x - c*v", "D": "d0"}], [1.0, 0.2, 0.05], False),
-        ([{"name": "x", "drift": "-k*x", "D": "0.5*x^2 + d0"}], [1.0, 0.01], True),
-    ]
-    for variables, pvals, sdd in cases:
-        c = parse_user_model(variables)
-        c.compiled_step_fn = build_compiled_step(c)
-        assert c.compiled_step_fn is not None, variables
-        n_vars, B = len(c.var_names), 5
-        um = UserModel(c, tuple(torch.full((B,), v) for v in pvals), torch.zeros(B, n_vars, 50),
-                       batch_size=B)
-        assert hasattr(um, "compiled_step") and um.compiled_params() == um.params
-        inits = torch.full((B, n_vars), 0.2)
-        torch.manual_seed(3); a = solver.euler(um, inits, 0.25 / 49, 50, state_dep_drift=sdd)
-        torch.manual_seed(3); b = solver.euler_compiled(um, inits, 0.25 / 49, 50, state_dep_drift=sdd)
-        assert torch.allclose(a, b, atol=1e-4, rtol=1e-4), (variables, (a - b).abs().max().item())
-
-    # No compiled step built -> no compiled_step attr -> __sols stays on eager euler (safe fallback).
-    c0 = parse_user_model([{"name": "x", "drift": "-x", "D": "d0"}])   # compiled_step_fn stays None
-    um0 = UserModel(c0, (torch.full((4,), 0.02),), torch.zeros(4, 1, 10), batch_size=4)
-    assert not hasattr(um0, "compiled_step")
-    assert torch.isfinite(solver.euler(um0, torch.zeros(4, 1), 0.05 / 9, 10)).all()
-
-
-def test_a_user_model_takes_the_corrected_step_unless_a_noise_names_its_own_variable(monkeypatch):
+def test_a_user_model_takes_the_corrected_step_unless_a_noise_names_its_own_variable():
     """A model of your own takes the corrected step unless the noise strength D of some variable names that
     variable itself: averaging such a noise over the step would integrate another equation than the one typed,
     so that model keeps the plain step. Read off the typed expressions when the model is parsed; a D that names
-    another variable is fine. Simulator.simulate follows it, and a model that keeps the plain step has no
-    compiled corrected step."""
-    from core.Models.user_model import build_corrected_step
-    from core.Simulator.user_simulator import UserSimulator
-    from core.Solvers import sdeint
-
+    another variable is fine. The plain stepping, the kernel's reference, takes the corrected step where the model
+    admits it and refuses it otherwise, as the kernel's build refuses it."""
     cases = {
         "additive noise": ([{"name": "x", "drift": "-k*x", "D": "d0"}], True),
         "no noise": ([{"name": "x", "drift": "v", "D": "0"}, {"name": "v", "drift": "-k*x", "D": "0"}], True),
@@ -180,223 +154,19 @@ def test_a_user_model_takes_the_corrected_step_unless_a_noise_names_its_own_vari
         "one noise of its own variable": ([{"name": "x", "drift": "v", "D": "d0*x^2"},
                                            {"name": "v", "drift": "-k*x", "D": "d0"}], False),
     }
-    calls = []
-    real = sdeint.Solver
-
-    class Recording:
-        def __init__(self):
-            self._real = real()
-
-        def __getattr__(self, method):
-            fn = getattr(self._real, method)
-
-            def recorded(*a, **k):
-                calls.append(method)
-                return fn(*a, **k)
-            return recorded
-
-    monkeypatch.setattr(sdeint, "Solver", Recording)
-    B, n = 3, 30
+    B = 3
     for what, (variables, takes) in cases.items():
         c = parse_user_model(variables)
         assert c.self_dependent_noise is (not takes), what
-        assert (build_corrected_step(c) is None) is (not takes), what
         params = torch.full((B, len(c.param_names)), 0.5)
-        um = UserModel(c, torch.unbind(params, dim=1), torch.zeros(B, len(variables), 4), batch_size=B)
-        assert um.admits_corrected_step is takes, what
-        calls.clear()
-        sim = UserSimulator(c, params, torch.zeros(B, len(variables), n), torch.full((B, len(variables)), 0.2),
-                            torch.zeros(n), segs=1, batch_size=B)
-        out = sim.simulate(state_dep_drift=c.state_dep_noise, plan=[(0, n - 1, 0.01)])
-        assert torch.isfinite(out).all(), what
-        assert calls == ["heun" if takes else "euler"], (what, calls)
-
-
-def test_the_compiled_corrected_step_matches_the_eager_one():
-    """The @torch.jit.script corrected step (the heun_compiled fast path) reproduces the eager corrected step under a
-    changing drive, for additive noise and for a noise that depends on another variable: same seed => same dW =>
-    the same arithmetic; the drive is read at each step's start and at its end in both."""
-    from core.Models.user_model import build_corrected_step
-    from core.Solvers import sdeint
-    solver = sdeint.Solver()
-    cases = [
-        ([{"name": "x", "drift": "mu*x - x^3", "D": "d0"}], [0.5, 0.05], False),
-        ([{"name": "x", "drift": "v", "D": "0"},
-          {"name": "v", "drift": "-k*x - c*v", "D": "d0"}], [1.0, 0.2, 0.05], False),
-        ([{"name": "x", "drift": "v", "D": "0"},
-          {"name": "v", "drift": "-k*x - c*v", "D": "d0*x^2 + d1"}], [1.0, 0.2, 0.05, 0.01], True),
-    ]
-    T = 50
-    for variables, pvals, sdd in cases:
-        c = parse_user_model(variables)
-        c.corrected_step_fn = build_corrected_step(c)
-        assert c.corrected_step_fn is not None, variables
-        n_vars, B = len(c.var_names), 5
-        drive = (0.2 * torch.sin(torch.arange(T) * 0.3)).reshape(1, 1, T).repeat(B, n_vars, 1)
-        um = UserModel(c, tuple(torch.full((B,), v) for v in pvals), drive, batch_size=B)
-        assert hasattr(um, "compiled_corrected_step") and um.compiled_params() == um.params
-        inits = torch.full((B, n_vars), 0.2)
-        torch.manual_seed(3); a = solver.heun(um, inits, 0.25 / 49, T, state_dep_drift=sdd)
-        torch.manual_seed(3); b = solver.heun_compiled(um, inits, 0.25 / 49, T, state_dep_drift=sdd)
-        assert float((a[-1] - a[0]).abs().max()) > 1e-3, variables
-        assert torch.allclose(a, b, atol=1e-5, rtol=1e-5), (variables, (a - b).abs().max().item())
-
-
-# Two models that declare no intermediate and no entry point, and the source TorchScript prints for their two
-# generated steps, recorded from the generators before either part existed.
-_PINNED_STEP_MODELS = {
-    "noise of another variable": [{"name": "x", "drift": "-k*x + y", "D": "d0"},
-                                  {"name": "y", "drift": "x - y", "D": "0.5*x^2"}],
-    "additive noise": [{"name": "x", "drift": "-k*x", "D": "d0"}],
-}
-_PINNED_PLAIN_STEPS = {
-    "noise of another variable": """\
-def _user_step(x: Tensor,
-    force_step: Tensor,
-    dW: Tensor,
-    p0: Tensor,
-    p1: Tensor,
-    dt: Tensor,
-    sqrt_dt: Tensor) -> Tensor:
-  x0 = torch.select(torch.slice(x), 1, 0)
-  x1 = torch.select(torch.slice(x), 1, 1)
-  _0 = torch.add(x1, torch.mul(torch.mul(p0, -1.), x0))
-  _1 = torch.select(torch.slice(force_step), 1, 0)
-  dx0 = torch.add(_0, _1)
-  _2 = torch.add(x0, torch.mul(x1, -1.))
-  _3 = torch.select(torch.slice(force_step), 1, 1)
-  dx1 = torch.add(_2, _3)
-  drift = torch.stack([dx0, dx1], 1)
-  _4 = torch.mul(p1, 2.)
-  _5 = torch.zeros_like(torch.select(torch.slice(x), 1, 0))
-  g0 = torch.sqrt(torch.clamp(torch.add(_4, _5), 0.))
-  _6 = torch.mul(torch.mul(torch.pow(x0, 2.), 0.5), 2.)
-  _7 = torch.zeros_like(torch.select(torch.slice(x), 1, 0))
-  g1 = torch.sqrt(torch.clamp(torch.add(_6, _7), 0.))
-  g = torch.stack([g0, g1], -1)
-  _8 = torch.add(torch.add(x, torch.mul(drift, dt)), torch.mul(torch.mul(g, dW), sqrt_dt))
-  return _8
-""",
-    "additive noise": """\
-def _user_step(x: Tensor,
-    force_step: Tensor,
-    dW: Tensor,
-    p0: Tensor,
-    p1: Tensor,
-    dt: Tensor,
-    sqrt_dt: Tensor) -> Tensor:
-  x0 = torch.select(torch.slice(x), 1, 0)
-  _0 = torch.mul(torch.mul(p0, -1.), x0)
-  _1 = torch.select(torch.slice(force_step), 1, 0)
-  dx0 = torch.add(_0, _1)
-  drift = torch.stack([dx0], 1)
-  _2 = torch.mul(p1, 2.)
-  _3 = torch.zeros_like(torch.select(torch.slice(x), 1, 0))
-  g0 = torch.sqrt(torch.add(_2, _3))
-  g = torch.stack([g0], -1)
-  _4 = torch.add(torch.add(x, torch.mul(drift, dt)), torch.mul(torch.mul(g, dW), sqrt_dt))
-  return _4
-""",
-}
-_PINNED_CORRECTED_STEPS = {
-    "noise of another variable": """\
-def _user_corrected_step(x: Tensor,
-    force_now: Tensor,
-    force_next: Tensor,
-    dW: Tensor,
-    p0: Tensor,
-    p1: Tensor,
-    dt: Tensor,
-    sqrt_dt: Tensor) -> Tensor:
-  x0 = torch.select(torch.slice(x), 1, 0)
-  x1 = torch.select(torch.slice(x), 1, 1)
-  _0 = torch.add(x1, torch.mul(torch.mul(p0, -1.), x0))
-  _1 = torch.select(torch.slice(force_now), 1, 0)
-  dx0 = torch.add(_0, _1)
-  _2 = torch.add(x0, torch.mul(x1, -1.))
-  _3 = torch.select(torch.slice(force_now), 1, 1)
-  dx1 = torch.add(_2, _3)
-  drift = torch.stack([dx0, dx1], 1)
-  _4 = torch.mul(p1, 2.)
-  _5 = torch.zeros_like(torch.select(torch.slice(x), 1, 0))
-  g0 = torch.sqrt(torch.clamp(torch.add(_4, _5), 0.))
-  _6 = torch.mul(torch.mul(torch.pow(x0, 2.), 0.5), 2.)
-  _7 = torch.zeros_like(torch.select(torch.slice(x), 1, 0))
-  g1 = torch.sqrt(torch.clamp(torch.add(_6, _7), 0.))
-  g = torch.stack([g0, g1], -1)
-  e0 = torch.mul(torch.mul(g, dW), sqrt_dt)
-  xp = torch.add(torch.add(x, torch.mul(drift, dt)), e0)
-  x00 = torch.select(torch.slice(xp), 1, 0)
-  x10 = torch.select(torch.slice(xp), 1, 1)
-  _8 = torch.add(x10, torch.mul(torch.mul(p0, -1.), x00))
-  _9 = torch.select(torch.slice(force_next), 1, 0)
-  dx00 = torch.add(_8, _9)
-  _10 = torch.add(x00, torch.mul(x10, -1.))
-  _11 = torch.select(torch.slice(force_next), 1, 1)
-  dx10 = torch.add(_10, _11)
-  drift_end = torch.stack([dx00, dx10], 1)
-  _12 = torch.mul(p1, 2.)
-  _13 = torch.zeros_like(torch.select(torch.slice(xp), 1, 0))
-  g00 = torch.sqrt(torch.clamp(torch.add(_12, _13), 0.))
-  _14 = torch.mul(torch.mul(torch.pow(x00, 2.), 0.5), 2.)
-  _15 = torch.zeros_like(torch.select(torch.slice(xp), 1, 0))
-  g10 = torch.sqrt(torch.clamp(torch.add(_14, _15), 0.))
-  g_end = torch.stack([g00, g10], -1)
-  _16 = torch.mul(torch.add(drift, drift_end), 0.5)
-  _17 = torch.add(x, torch.mul(_16, dt))
-  _18 = torch.mul(torch.mul(g_end, dW), sqrt_dt)
-  _19 = torch.add(_17, torch.mul(torch.add(e0, _18), 0.5))
-  return _19
-""",
-    "additive noise": """\
-def _user_corrected_step(x: Tensor,
-    force_now: Tensor,
-    force_next: Tensor,
-    dW: Tensor,
-    p0: Tensor,
-    p1: Tensor,
-    dt: Tensor,
-    sqrt_dt: Tensor) -> Tensor:
-  x0 = torch.select(torch.slice(x), 1, 0)
-  _0 = torch.mul(torch.mul(p0, -1.), x0)
-  _1 = torch.select(torch.slice(force_now), 1, 0)
-  dx0 = torch.add(_0, _1)
-  drift = torch.stack([dx0], 1)
-  _2 = torch.mul(p1, 2.)
-  _3 = torch.zeros_like(torch.select(torch.slice(x), 1, 0))
-  g0 = torch.sqrt(torch.add(_2, _3))
-  g = torch.stack([g0], -1)
-  e0 = torch.mul(torch.mul(g, dW), sqrt_dt)
-  xp = torch.add(torch.add(x, torch.mul(drift, dt)), e0)
-  x00 = torch.select(torch.slice(xp), 1, 0)
-  _4 = torch.mul(torch.mul(p0, -1.), x00)
-  _5 = torch.select(torch.slice(force_next), 1, 0)
-  dx00 = torch.add(_4, _5)
-  drift_end = torch.stack([dx00], 1)
-  _6 = torch.mul(p1, 2.)
-  _7 = torch.zeros_like(torch.select(torch.slice(xp), 1, 0))
-  g00 = torch.sqrt(torch.add(_6, _7))
-  g_end = torch.stack([g00], -1)
-  _8 = torch.mul(torch.add(drift, drift_end), 0.5)
-  _9 = torch.add(x, torch.mul(_8, dt))
-  _10 = torch.mul(torch.mul(g_end, dW), sqrt_dt)
-  _11 = torch.add(_9, torch.mul(torch.add(e0, _10), 0.5))
-  return _11
-""",
-}
-
-
-def test_the_generated_steps_of_a_model_without_the_new_parts_are_unchanged():
-    """A model that declares no intermediate and no entry point compiles to the steps it compiled to before either
-    was added: the source TorchScript prints for its plain step and for its corrected step equals the literal
-    recorded from the generators as they stood, for a model whose noise depends on the state but on no variable's
-    own and for one whose noise is additive. So every model saved before the two parts existed runs the same
-    arithmetic, in the same order, with its drive added after each drift as before."""
-    from core.Models.user_model import build_compiled_step, build_corrected_step
-    for what, variables in _PINNED_STEP_MODELS.items():
-        compiled = parse_user_model(variables)
-        assert build_compiled_step(compiled).code == _PINNED_PLAIN_STEPS[what], what
-        assert build_corrected_step(compiled).code == _PINNED_CORRECTED_STEPS[what], what
+        state = torch.full((B, len(variables)), 0.2)
+        normals = torch.full((B, len(variables)), 0.3)
+        if takes:
+            assert torch.isfinite(stepping.step(c, state, params, normals, 0.01, None, corrected=True)).all(), what
+        else:
+            with pytest.raises(ValueError):
+                stepping.step(c, state, params, normals, 0.01, None, corrected=True)
+        assert torch.isfinite(stepping.step(c, state, params, normals, 0.01, None, corrected=False)).all(), what
 
 
 # ── intermediates, entry points, derived scales and constants ───────────────────────────────────────
@@ -474,12 +244,13 @@ def test_intermediates_are_evaluated_in_order_and_feed_drifts_and_noise():
         B, T = 6, 4
         value = {name: torch.rand(B, generator=generator, dtype=f64) + 0.5 for name in model.param_names}
         force = torch.randn(B, model.n_drive_channels, T, generator=generator, dtype=f64)
-        um = UserModel(model, tuple(value[n] for n in model.param_names), force, batch_size=B, dtype=f64)
-        hm = UserModel(by_hand, tuple(value[n] for n in by_hand.param_names), force, batch_size=B, dtype=f64)
         for t in range(T):
             state = torch.randn(B, len(model.var_names), generator=generator, dtype=f64)
-            assert torch.allclose(um.f(state, t), hm.f(state, t), rtol=0, atol=1e-12), (what, t)
-            assert torch.allclose(um.g(state), hm.g(state), rtol=0, atol=1e-12), (what, t)
+            drift, g = _drift_and_noise(model, tuple(value[n] for n in model.param_names), state, force[:, :, t])
+            by_hand_drift, by_hand_g = _drift_and_noise(by_hand, tuple(value[n] for n in by_hand.param_names), state,
+                                                        force[:, :, t])
+            assert torch.allclose(drift, by_hand_drift, rtol=0, atol=1e-12), (what, t)
+            assert torch.allclose(g, by_hand_g, rtol=0, atol=1e-12), (what, t)
 
 
 def test_an_intermediate_may_use_only_those_listed_before_it():
@@ -721,32 +492,23 @@ def test_noise_read_through_intermediates_sets_the_noise_flags():
     assert hair_bundle.state_dep_noise and not hair_bundle.self_dependent_noise
 
 
-def test_the_additive_noise_cache_reads_the_noise_through_its_intermediates():
-    """A noise strength that reads no state once its intermediates are written out in their places is additive, and
-    its amplitude is computed once, for every step, from that written-out noise: the expression the flag that chose
-    it was read from. Computed from the noise as typed, at a zero state, an intermediate that reads the state would be
-    evaluated where it may have no value: D = d0 + q - r, with q and r both 1/x, is d0 written out, and additive, but
-    q - r at x = 0 is inf - inf. The eager model caches sqrt(2 d0), and the generated step, which evaluates the noise
-    as typed at the state, takes the eager model's step at the states here, each one where the noise as typed has a
-    value: the computer and the card compute one noise wherever the noise as typed has a value, and at x = 0, where it
-    has none, the card's would be no number."""
-    from core.Models.user_model import build_compiled_step
+def test_an_additive_noise_reads_its_intermediates_written_out():
+    """A noise strength that reads no state once its intermediates are written out in their places is additive: D =
+    d0 + q - r, with q and r both 1/x, is d0 written out. The plain stepping, the kernel's reference, evaluates the
+    noise as typed at the state, and at each state here, where the noise as typed has a value, its amplitude is
+    sqrt(2 d0) to rounding, and a plain step is x + f dt + g dW sqrt(dt) from it."""
     f64 = torch.float64
     compiled = parse_user_model([{"name": "x", "drift": "-k*x", "D": "d0 + q - r"}],
                                 [{"name": "q", "expr": "1/x"}, {"name": "r", "expr": "1/x"}])
     assert compiled.param_names == ["k", "d0"] and not compiled.state_dep_noise
     B = 4
     k, d0 = torch.full((B,), 0.8, dtype=f64), torch.tensor([0.01, 0.02, 0.05, 0.1], dtype=f64)
-    um = UserModel(compiled, (k, d0), torch.zeros(B, 1, 2, dtype=f64), batch_size=B, dtype=f64)
-    torch.testing.assert_close(um.g()[:, 0], torch.sqrt(2.0 * d0), rtol=1e-15, atol=0.0)
-
-    plain = build_compiled_step(compiled)
-    assert plain is not None
     x = torch.tensor([[0.5], [-1.2], [2.0], [0.7]], dtype=f64)
+    drift, g = _drift_and_noise(compiled, (k, d0), x)
+    torch.testing.assert_close(g[:, 0], torch.sqrt(2.0 * d0), rtol=1e-12, atol=0.0)
     dW = torch.tensor([[0.3], [-0.4], [1.1], [-2.0]], dtype=f64)
-    dt = torch.full((B, 1), 1e-3, dtype=f64)
-    got = plain(x, torch.zeros(B, 1, dtype=f64), dW, *um.compiled_params(), dt, dt.sqrt())
-    want = x + um.f(x, 0) * dt + um.g(x) * dW * dt.sqrt()
+    got = stepping.step(compiled, x, torch.stack([k, d0], dim=1), dW, 1e-3, None, corrected=False)
+    want = x + drift * 1e-3 + g * dW * math.sqrt(1e-3)
     torch.testing.assert_close(got, want, rtol=1e-12, atol=0.0)
 
 
@@ -762,20 +524,19 @@ def test_a_model_with_entry_points_reads_its_drive_where_the_drifts_name_it():
     B, T = 4, 5
     k, c, m, d0 = (torch.rand(B, generator=generator) + 0.5 for _ in range(4))
     force = torch.randn(B, 2, T, generator=generator)
-    um = UserModel(compiled, (k, c, m, d0), force, batch_size=B)
     for t in range(T):
         state = torch.randn(B, 3, generator=generator)
         x, v, y = state[:, 0], state[:, 1], state[:, 2]
         F, G = force[:, 0, t], force[:, 1, t]
         want = torch.stack([v, -k * x - c * v + F / m, -y - F + G], dim=1)
-        assert torch.allclose(um.f(state, t), want, atol=1e-6), t
+        assert torch.allclose(_drift_and_noise(compiled, (k, c, m, d0), state, force[:, :, t])[0], want, atol=1e-6), t
     with pytest.raises(ValueError):
-        UserModel(compiled, (k, c, m, d0), torch.zeros(B, 3, T), batch_size=B)
+        _drift_and_noise(compiled, (k, c, m, d0), torch.zeros(B, 3), torch.zeros(B, 3))
 
 
 def test_a_model_without_entry_points_keeps_one_drive_channel_per_variable():
-    """A model that declares no entry point keeps the drive it always had, the one chi mode fills: one channel per
-    variable, added after that variable's drift, whether the model has intermediates or not."""
+    """A model that declares no entry point keeps the drive it always had: one channel per variable, added after that
+    variable's drift, whether the model has intermediates or not."""
     cases = {
         "without intermediates": (
             parse_user_model([{"name": "x", "drift": "-k*x + y", "D": "d0"},
@@ -795,12 +556,12 @@ def test_a_model_without_entry_points_keeps_one_drive_channel_per_variable():
         B, T = 3, 4
         k, d0 = torch.rand(B, generator=generator) + 0.5, torch.full((B,), 0.02)
         force = torch.randn(B, 2, T, generator=generator)
-        um = UserModel(compiled, (k, d0), force, batch_size=B)
         for t in range(T):
             state = torch.randn(B, 2, generator=generator)
             dx, dy = drift(k, state[:, 0], state[:, 1])
             want = torch.stack([dx + force[:, 0, t], dy + force[:, 1, t]], dim=1)
-            assert torch.allclose(um.f(state, t), want, atol=1e-6), (what, t)
+            got = _drift_and_noise(compiled, (k, d0), state, force[:, :, t])[0]
+            assert torch.allclose(got, want, atol=1e-6), (what, t)
 
 
 def test_the_unit_helpers_read_dimensions():
@@ -828,70 +589,20 @@ def test_the_unit_helpers_read_dimensions():
         units.dimension("furlongz")
 
 
-def test_the_generated_steps_match_the_eager_model_with_intermediates_and_entry_points():
-    """The generated steps compute what the eager model computes, for a model with intermediates and an entry point
-    (the hair bundle, whose noise depends on the state), for one with two entry points (whose noise is additive),
-    and for two whose parts are numbers: with an entry point, a drift that is a number, another that is an
-    intermediate whose value is one, and intermediates that are numbers, one through the other, read inside a
-    function and by a noise; and with the drive implicit, a number intermediate read inside functions, the absolute
-    value among them, which TorchScript does not take of a float. Each takes its steps without falling back to the
-    eager loop. On the CPU, in float32 and in float64, at random states,
-    increments, drives at the step's two ends and steps, the plain step is x + f dt + g dW sqrt(dt) from the eager
-    drift and noise under the drive at the start, and the corrected step is the stochastic Heun step built from them
-    at its two ends on the same increment, the drive at the start, then the drive at the end."""
-    from core.Models.user_model import build_compiled_step, build_corrected_step
-    cases = {"the hair bundle": _hair_bundle(),
-             "two entry points": parse_user_model(_TWO_ENTRY_VARIABLES, (), _TWO_ENTRY_POINTS),
-             "numbers with an entry point": parse_user_model(
-                 [{"name": "x", "drift": "-k*x + exp(a)*F", "D": "d0*b"},
-                  {"name": "v", "drift": "1.5", "D": "d0"},
-                  {"name": "y", "drift": "b", "D": "0"}],
-                 [{"name": "a", "expr": "exp(1)/2"}, {"name": "b", "expr": "2*a + 1"}], [{"name": "F"}]),
-             "a number with the drive implicit": parse_user_model(
-                 [{"name": "x", "drift": "-k*x + sin(a) + abs(a - 1)", "D": "d0"}], [{"name": "a", "expr": "pi/6"}])}
-    for what, compiled in cases.items():
-        plain, corrected = build_compiled_step(compiled), build_corrected_step(compiled)
-        assert plain is not None and corrected is not None, what
-        n_vars, n_drive = len(compiled.var_names), compiled.n_drive_channels
-        for dtype, rtol in ((torch.float32, 1e-5), (torch.float64, 1e-12)):
-            # its own generator: torch's global stream is never seeded here
-            drawn = {"generator": torch.Generator().manual_seed(7), "dtype": dtype}
-            B = 8
-            params = tuple(torch.rand(B, **drawn) + 0.5 for _ in compiled.param_names)
-            x, dW = torch.randn(B, n_vars, **drawn), torch.randn(B, n_vars, **drawn)
-            force_now, force_next = torch.randn(B, n_drive, **drawn), torch.randn(B, n_drive, **drawn)
-            dt = 1e-3 + 1e-2 * torch.rand(B, 1, **drawn)
-            sqrt_dt = dt.sqrt()
-            um = UserModel(compiled, params, torch.stack([force_now, force_next], dim=2), batch_size=B, dtype=dtype)
-
-            got = plain(x, force_now, dW, *um.compiled_params(), dt, sqrt_dt)
-            want = x + um.f(x, 0) * dt + um.g(x) * dW * sqrt_dt
-            assert torch.allclose(got, want, rtol=rtol, atol=0), (what, dtype, float((got - want).abs().max()))
-
-            e0 = um.g(x) * dW * sqrt_dt
-            xp = x + um.f(x, 0) * dt + e0
-            want = x + 0.5 * (um.f(x, 0) + um.f(xp, 1)) * dt + 0.5 * (e0 + um.g(xp) * dW * sqrt_dt)
-            got = corrected(x, force_now, force_next, dW, *um.compiled_params(), dt, sqrt_dt)
-            assert torch.allclose(got, want, rtol=rtol, atol=0), (what, dtype, float((got - want).abs().max()))
-            assert float((um.f(xp, 1) - um.f(xp, 0)).abs().max()) > 1e-3, what   # the two ends' drives differ
-
-
 def test_user_model_constant_and_zero_noise_normalization():
     """Constant/param-only expressions come back as scalars -- they must normalize to (batch,), zero-D
-    channels must zero-pad g (the BP convention), and a negative constant D yields NaN g (so the SBI
-    stability screen / builder smoke test drops that parameter set, rather than raising per-batch)."""
+    channels must zero-pad g, and a negative constant D yields NaN g (so the SBI stability screen / builder smoke
+    test drops that parameter set, rather than raising per-batch)."""
     compiled = parse_user_model([{"name": "x", "drift": "-x", "D": "0"},
                                  {"name": "y", "drift": "1.5", "D": "d0"}])
     d0 = 0.02
-    um = UserModel(compiled, (torch.full((3,), d0),), torch.zeros(3, 2, 4), batch_size=3)
-    assert um.g().shape == (3, 2)
-    assert torch.all(um.g()[:, 0] == 0)
-    assert torch.allclose(um.g()[:, 1], torch.full((3,), math.sqrt(2 * d0)))
-    fx = um.f(torch.randn(3, 2), 0)
+    fx, g = _drift_and_noise(compiled, (torch.full((3,), d0),), torch.randn(3, 2))
+    assert g.shape == (3, 2)
+    assert torch.all(g[:, 0] == 0)
+    assert torch.allclose(g[:, 1], torch.full((3,), math.sqrt(2 * d0)))
     assert fx.shape == (3, 2) and torch.all(fx[:, 1] == 1.5)
     # negative constant D -> NaN in that channel (screened downstream), no raise
-    umn = UserModel(compiled, (torch.full((3,), -1.0),), torch.zeros(3, 2, 4), batch_size=3)
-    assert torch.isnan(umn.g()[:, 1]).all()
+    assert torch.isnan(_drift_and_noise(compiled, (torch.full((3,), -1.0),), torch.randn(3, 2))[1][:, 1]).all()
 
 
 def test_parameter_discovery_ignores_numeric_literals():
@@ -899,9 +610,9 @@ def test_parameter_discovery_ignores_numeric_literals():
     mantissa tail, and parameters sympy simplifies away must be dropped from the positional list."""
     compiled = parse_user_model([{"name": "x", "drift": "-k*x + 1e-3", "D": "2.5e-4"}])
     assert compiled.param_names == ["k"], compiled.param_names
-    um = UserModel(compiled, (torch.ones(2),), torch.zeros(2, 1, 3), batch_size=2)
-    assert torch.allclose(um.f(torch.zeros(2, 1), 0)[:, 0], torch.full((2,), 1e-3))
-    assert torch.allclose(um.g()[:, 0], torch.full((2,), math.sqrt(2 * 2.5e-4)))
+    drift, g = _drift_and_noise(compiled, (torch.ones(2),), torch.zeros(2, 1))
+    assert torch.allclose(drift[:, 0], torch.full((2,), 1e-3))
+    assert torch.allclose(g[:, 0], torch.full((2,), math.sqrt(2 * 2.5e-4)))
 
     compiled = parse_user_model([{"name": "x", "drift": "2.5e-3*x", "D": "0"}])
     assert compiled.param_names == []
@@ -913,12 +624,11 @@ def test_E_is_an_ordinary_parameter():
     """'E' must be a user parameter, not silently Euler's constant (physics names E are common)."""
     compiled = parse_user_model([{"name": "x", "drift": "E*x", "D": "0"}])
     assert compiled.param_names == ["E"]
-    um = UserModel(compiled, (torch.full((2,), 3.0),), torch.zeros(2, 1, 3), batch_size=2)
-    assert torch.allclose(um.f(torch.full((2, 1), 2.0), 0)[:, 0], torch.full((2,), 6.0))
+    assert torch.allclose(_drift_and_noise(compiled, (torch.full((2,), 3.0),), torch.full((2, 1), 2.0))[0][:, 0],
+                          torch.full((2,), 6.0))
     # exp() still covers the constant: exp(1) folds to Euler's number in the compiled tree.
     compiled = parse_user_model([{"name": "x", "drift": "exp(1) + 0*x", "D": "0"}])
-    um = UserModel(compiled, (), torch.zeros(1, 1, 3), batch_size=1)
-    assert abs(um.f(torch.zeros(1, 1), 0)[0, 0].item() - math.e) < 1e-6
+    assert abs(_drift_and_noise(compiled, (), torch.zeros(1, 1))[0][0, 0].item() - math.e) < 1e-6
 
 
 def test_parser_internal_names_are_rejected():
@@ -1158,12 +868,6 @@ def test_model_store_round_trip_emits_a_parseable_triple():
         assert doc["params"]["k1"] == model_store._param_entry(1.0)    # scalar -> placeholder box
         assert doc["params"]["d0"] == model_store._param_entry(0.05)
         assert doc["params"]["k1"]["box"] == "linear"                  # v3 default, the old behaviour
-        try:
-            model_store.validate_name("NADROWSKI")
-        except ValueError:
-            pass
-        else:
-            raise AssertionError("built-in name not refused")
     finally:
         _remove_user_model(name)
     assert not config.model_file(name).exists() and not config.model_folder(folder).exists()
@@ -1370,9 +1074,9 @@ def test_a_log_box_reaches_the_registry_and_the_prior_mask():
             model = name
         assert prior_parts.log_params_for(_Cfg()) == ["k1"]
 
-        class _Builtin:
-            model = "NADROWSKI"
-        assert prior_parts.log_params_for(_Builtin()) is None       # falls back to REPARAM_LOG_PARAMS
+        class _Unregistered:
+            model = "UMTESTNOSUCH"
+        assert prior_parts.log_params_for(_Unregistered()) is None  # falls back to REPARAM_LOG_PARAMS
 
         # ...and the MASK it produces is right. Everything above is plumbing; this is the thing the
         # plumbing exists for, and it is what build_prior hands to gen_prior as `log_mask`.
@@ -1636,18 +1340,19 @@ def test_the_builder_refuses_at_validate_what_save_would_refuse():
 def test_a_negative_drive_amplitude_is_refused_at_load(tmp_path):
     """A drive amplitude is a magnitude -- its sign is the phase's (or, for an exponential drive, its
     ``sign``'s) -- so a version-1-to-3 file whose drive has a negative one is refused at load, by the
-    rules such a file has always been checked by (the shipped SHM and SHM2 carry no drive). A zero
-    amplitude is still a legitimate "no drive"."""
+    rules such a file has always been checked by (the small test model's version-1 file carries no drive). A
+    zero amplitude is still a legitimate "no drive"."""
     import json
 
     assert model_store.forcing_value_problem("x", "amp", 0.0) is None, "amp = 0 is 'no drive'"
     said = model_store.forcing_value_problem("x", "amp", -0.5)
     assert said and said.startswith("Variable 'x': forcing amp must be >= 0 (got -0.5)"), said
 
-    doc = json.loads(config.model_file("SHM").read_text(encoding="utf-8"))
+    small = small_typed_model(tmp_path / "small")
+    doc = json.loads((tmp_path / "small" / small.lower() / f"{small}.json").read_text(encoding="utf-8"))
     doc["variables"][0]["forcing"] = {"kind": "sin", "params": {"amp": -0.5, "freq": 10.0,
                                                                 "phase": 0.0, "offset": 0.0}}
-    saved = tmp_path / "SHM.json"                  # a copy: nothing under Resources/ is written
+    saved = tmp_path / f"{small}.json"
     saved.write_text(json.dumps(doc), encoding="utf-8")
     with pytest.raises(ValueError, match="forcing amp must be >= 0"):
         model_store.load_user_model(saved)
@@ -1694,13 +1399,14 @@ def test_a_migrated_entry_point_never_takes_a_taken_name():
 
 def test_a_version_3_file_is_checked_by_todays_rules_before_it_migrates(tmp_path):
     """A version-1-to-3 file is checked by the rules it has always been checked by before it migrates, so it is
-    refused wherever it was, in the same words, though the migration drops the drive's settings those rules check. A
-    copy of a shipped model with a valid drive on x loads as version 4, the drive an entry point; with a negative
-    amplitude, or a sinusoidal drive missing three of its settings, it is refused at load with the sentence it has
-    always been refused with."""
+    refused wherever it was, in the same words, though the migration drops the drive's settings those rules check. The
+    small test model's version-1 file with a valid drive on x loads as version 4, the drive an entry point; with a
+    negative amplitude, or a sinusoidal drive missing three of its settings, it is refused at load with the sentence it
+    has always been refused with."""
     import json
-    shm = json.loads(config.model_file("SHM").read_text(encoding="utf-8"))
-    saved = tmp_path / "SHM.json"                  # a copy: nothing under Resources/ is written
+    small = small_typed_model(tmp_path / "small")
+    shm = json.loads((tmp_path / "small" / small.lower() / f"{small}.json").read_text(encoding="utf-8"))
+    saved = tmp_path / f"{small}.json"
 
     def load_with(drive):
         doc = copy.deepcopy(shm)
@@ -1761,16 +1467,18 @@ def test_a_version_3_drift_with_a_drive_is_compiled_as_written_before_it_migrate
 
 
 def test_reading_a_model_file_rewrites_nothing_on_disk(tmp_path):
-    """Reading a model file never writes it: loading a copy of each model shipped with PRISM (SHM and SHM2, both
-    version 1, and the typed hair-bundle model, version 4, which every start reads), compiling it and taking its view
-    for the model builder leave its bytes and its modification time as they were, and so do those of a version-3 file
-    with a drive, which reads as version 4. An older file becomes version 4 only when it is saved."""
+    """Reading a model file never writes it: loading a copy of the typed hair-bundle model, shipped with PRISM in
+    version 4, which every start reads, and the two small test models' version-1 files, compiling each and taking its
+    view for the model builder leave its bytes and its modification time as they were, and so do those of a version-3
+    file with a drive, which reads as version 4. An older file becomes version 4 only when it is saved."""
     import json
     import shutil
     files = []
-    for name in ("HAIRBUNDLEGATINGSPRING3D", "SHM", "SHM2"):
+    for name in ("HAIRBUNDLEGATINGSPRING3D", *SMALL_MODELS):
         copied = tmp_path / f"{name}.json"
-        shutil.copy2(config.model_file(name), copied)
+        source = (config.model_file(name) if name == "HAIRBUNDLEGATINGSPRING3D"
+                  else tmp_path / "small" / name.lower() / f"{small_typed_model(tmp_path / 'small', name)}.json")
+        shutil.copy2(source, copied)
         files.append(copied)
     assert json.loads(files[0].read_text(encoding="utf-8"))["schema_version"] == 4
     driven = tmp_path / "UMTESTTHREE.json"
@@ -1782,8 +1490,8 @@ def test_reading_a_model_file_rewrites_nothing_on_disk(tmp_path):
         model_store.compile_model(doc)
         model_store.builder_view(path)
         assert (path.read_bytes(), path.stat().st_mtime_ns) == held, f"reading {path.name} rewrote it"
-    assert sorted(p.name for p in tmp_path.iterdir()) == [
-        "HAIRBUNDLEGATINGSPRING3D.json", "SHM.json", "SHM2.json", "UMTESTTHREE.json"]
+    assert sorted(p.name for p in tmp_path.iterdir() if p.is_file()) == sorted(
+        ["HAIRBUNDLEGATINGSPRING3D.json", *(f"{name}.json" for name in SMALL_MODELS), "UMTESTTHREE.json"])
 
 
 def test_a_version_4_file_is_checked_strictly(tmp_path):
@@ -2203,10 +1911,9 @@ def test_the_builder_opens_a_model_that_uses_version_4_parts_read_only(tmp_path,
 def test_the_builder_opens_a_version_4_file_without_those_parts_for_editing(tmp_path):
     """A version-4 file that uses none of the parts the builder cannot show opens for editing, as an older file does,
     the form assembling the document the file holds, and its Save writes version 4 again. An older file becomes
-    version 4 only when it is saved there: a version-1 file, as an older builder wrote it, and a shipped model are
-    each opened without a byte or a modification time changing, and the first, saved, is version 4. The two models
-    written here are written into a folder of models of this test's own, so that the real inputs are never touched;
-    the shipped model is only read, where it stands."""
+    version 4 only when it is saved there: a version-1 file, as an older builder wrote it, is opened without a byte or
+    a modification time changing, and, saved, is version 4. The two models written here are written into a folder of
+    models of this test's own, so that the real inputs are never touched."""
     import json
     from core.gui.screens.model_builder_screen import ModelBuilderScreen
     qt_app()
@@ -2251,48 +1958,48 @@ def test_the_builder_opens_a_version_4_file_without_those_parts_for_editing(tmp_
             _remove_user_model(older)
             registry.load_user_models()
 
-    shipped = config.model_file("SHM")
-    held = (shipped.read_bytes(), shipped.stat().st_mtime_ns)
-    mb.load_existing("SHM")
-    assert mb.status.text() == "Editing 'SHM'. Renaming saves a copy under the new name.", mb.status.text()
-    assert mb.name_edit in _live_inputs(mb)
-    assert (shipped.read_bytes(), shipped.stat().st_mtime_ns) == held, "opening SHM rewrote it"
 
-
-def test_a_model_opened_after_a_read_only_one_is_editable_and_shows_its_own_fields():
+def test_a_model_opened_after_a_read_only_one_is_editable_and_shows_its_own_fields(tmp_path, monkeypatch):
     """The list's Edit opens a model in the one builder Your own models holds, with no blank form between two
     openings. So a model the builder may edit, opened after one it opens read-only, must take back every input the
     read-only one disabled and show its own fields, none left from the first: Edit pressed on the typed hair-bundle
-    model, which opens read-only, then on SHM2 leaves the form exactly as Edit on SHM2 alone leaves it, every input
-    taking typing again, Validate and Save among them, and each box holding SHM2's name, variables, equations,
-    parameters and scales. Both files are only read."""
+    model, which opens read-only, then on the small test model SPRINGTEST2 leaves the form exactly as Edit on
+    SPRINGTEST2 alone leaves it, every input taking typing again, Validate and Save among them, and each box holding
+    SPRINGTEST2's name, variables, equations, parameters and scales. Both files, a copy of the typed model's and the
+    small model's, in a folder of models of this test's own, are only read."""
+    import shutil
     from PySide6.QtWidgets import QComboBox
     from core.gui.screens.models_screen import ModelsScreen
     qt_app()
+    typed = config.model_file("HAIRBUNDLEGATINGSPRING3D")
+    monkeypatch.setattr(config, "MODELS_PATH", tmp_path / "Models")
+    config.model_file("HAIRBUNDLEGATINGSPRING3D").parent.mkdir(parents=True)
+    shutil.copy2(typed, config.model_file("HAIRBUNDLEGATINGSPRING3D"))
+    small_typed_model(config.MODELS_PATH, "SPRINGTEST2")
 
     def form(builder) -> list:
         """What a person could type into or press on the builder now, each with what it shows."""
         return sorted((type(w).__name__, w.currentText() if isinstance(w, QComboBox) else w.text())
                       for w in _live_inputs(builder))
 
-    paths = [config.model_file(name) for name in ("HAIRBUNDLEGATINGSPRING3D", "SHM2")]
+    paths = [config.model_file(name) for name in ("HAIRBUNDLEGATINGSPRING3D", "SPRINGTEST2")]
     held = [(path.read_bytes(), path.stat().st_mtime_ns) for path in paths]
     models = build_part(ModelsScreen, on_saved=lambda name: None)
     builder = models.builder
     models._edit_user_model("HAIRBUNDLEGATINGSPRING3D")
     assert models.current_page() == "builder" and _live_inputs(builder) == [], "the premise: it opens read-only"
-    models._edit_user_model("SHM2")
+    models._edit_user_model("SPRINGTEST2")
     alone = build_part(ModelsScreen, on_saved=lambda name: None)
-    alone._edit_user_model("SHM2")
+    alone._edit_user_model("SPRINGTEST2")
 
-    editing = "Editing 'SHM2'. Renaming saves a copy under the new name."
+    editing = "Editing 'SPRINGTEST2'. Renaming saves a copy under the new name."
     assert builder.status.text() == alone.builder.status.text() == editing, builder.status.text()
-    assert form(builder) == form(alone.builder), "the form is not what Edit on SHM2 alone gives"
+    assert form(builder) == form(alone.builder), "the form is not what Edit on SPRINGTEST2 alone gives"
     live = set(_live_inputs(builder))
     assert {builder.name_edit, builder.vars_edit, builder.x_scale, builder.t_scale, builder.btn_validate,
             builder.btn_save} <= live, "an input the read-only model disabled stayed disabled"
     assert all({row.drift, row.noise, row.init} <= live for row in builder._var_rows)
-    assert (builder.name_edit.text(), builder.vars_edit.text()) == ("SHM2", "x, v")
+    assert (builder.name_edit.text(), builder.vars_edit.text()) == ("SPRINGTEST2", "x, v")
     assert [(row.drift.text(), row.noise.text(), row.init.text()) for row in builder._var_rows] == [
         ("v", "0", "1.0"), ("-k/m * x", "0", "1.0")]
     assert list(builder._param_fields) == ["k", "m"] and builder._param_fields["k"].value in live
@@ -2462,23 +2169,12 @@ def test_combo_refresh_preserves_picker_selections(monkeypatch):
 
 # ── the model builder's check: a short integration on the plain stepping ────────────────────────────────────────────
 @pytest.fixture
-def builder_without_todays_solver(tmp_path, monkeypatch):
-    """The model builder's screen class, its module imported afresh while today's solver cannot be imported, and every
-    model's folder a folder of the test's own; the solver, the screen's module and the folder are put back after."""
-    import importlib
-
-    import core.gui.screens as screens
-    import core.Solvers as solvers
+def builder_screen(tmp_path, monkeypatch):
+    """The model builder's screen class, every model's folder a folder of the test's own, put back after."""
+    from core.gui.screens.model_builder_screen import ModelBuilderScreen
     monkeypatch.setattr(config, "MODELS_PATH", tmp_path / "Models")
-    monkeypatch.setitem(sys.modules, "core.Solvers.sdeint", None)
-    monkeypatch.delattr(solvers, "sdeint", raising=False)
-    module = "core.gui.screens.model_builder_screen"
-    held = sys.modules.get(module)
-    monkeypatch.delitem(sys.modules, module, raising=False)
-    if held is not None:
-        monkeypatch.setattr(screens, "model_builder_screen", held)
     qt_app()
-    return importlib.import_module(module).ModelBuilderScreen
+    return ModelBuilderScreen
 
 
 def _typed_in(screen_class, name: str, drift: str, noise: str, init: str, boxes: dict):
@@ -2511,13 +2207,13 @@ def _spied(monkeypatch) -> list:
     return calls
 
 
-def test_a_model_whose_short_integration_diverges_is_refused(builder_without_todays_solver, monkeypatch):
+def test_a_model_whose_short_integration_diverges_is_refused(builder_screen, monkeypatch):
     """dx/dt = k x^2 from x = 1 at k = 1 runs off to infinity within the check's 100 steps of 0.05 (the frame interval
     over twice the builder's time scale, 0.01 s): Save refuses it with the check's sentence and writes nothing, the
-    check run on the plain stepping in double precision while today's solver cannot be imported."""
+    check run on the plain stepping in double precision."""
     calls = _spied(monkeypatch)
     name = "UMTESTBLOWUP"
-    mb = _typed_in(builder_without_todays_solver, name, "k*x^2", "0", "1", {"k": (1.0, 0.5, 2.0)})
+    mb = _typed_in(builder_screen, name, "k*x^2", "0", "1", {"k": (1.0, 0.5, 2.0)})
     try:
         mb._save()
         assert "Validation integration diverged (NaN/inf)" in mb.status.text(), mb.status.text()
@@ -2527,7 +2223,7 @@ def test_a_model_whose_short_integration_diverges_is_refused(builder_without_tod
         _remove_user_model(name)
 
 
-def test_a_model_whose_short_integration_overflows_single_precision_is_refused(builder_without_todays_solver,
+def test_a_model_whose_short_integration_overflows_single_precision_is_refused(builder_screen,
                                                                                monkeypatch):
     """dx/dt = k x at k = 40, noiseless, from x = 1: at the check's step of 0.05 each plain step triples x, and the 100
     steps reach 3^100, about 5e47, finite in double precision but past single precision's largest number, the precision
@@ -2536,7 +2232,7 @@ def test_a_model_whose_short_integration_overflows_single_precision_is_refused(b
     assert math.isfinite(3.0 ** 100) and 3.0 ** 100 > torch.finfo(torch.float32).max
     calls = _spied(monkeypatch)
     name = "UMTESTSINGLE"
-    mb = _typed_in(builder_without_todays_solver, name, "k*x", "0", "1", {"k": (40.0, 20.0, 60.0)})
+    mb = _typed_in(builder_screen, name, "k*x", "0", "1", {"k": (40.0, 20.0, 60.0)})
     try:
         mb._save()
         assert "Validation integration diverged (NaN/inf)" in mb.status.text(), mb.status.text()
@@ -2546,12 +2242,12 @@ def test_a_model_whose_short_integration_overflows_single_precision_is_refused(b
         _remove_user_model(name)
 
 
-def test_a_sound_model_saves(builder_without_todays_solver, monkeypatch):
+def test_a_sound_model_saves(builder_screen, monkeypatch):
     """dx/dt = -k x with a noise strength d0, from x = 0.5: the check's short integration on the plain stepping stays
-    finite, and Save writes the model and registers it, while today's solver cannot be imported."""
+    finite, and Save writes the model and registers it."""
     calls = _spied(monkeypatch)
     name = "UMTESTSOUND"
-    mb = _typed_in(builder_without_todays_solver, name, "-k*x", "d0", "0.5",
+    mb = _typed_in(builder_screen, name, "-k*x", "d0", "0.5",
                    {"k": (1.0, 0.5, 2.0), "d0": (0.05, 0.01, 0.1)})
     try:
         mb._save()
