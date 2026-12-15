@@ -113,6 +113,16 @@ def test_every_kind_dir_has_a_selector_label(tmp_path):
     assert screen.kind_combo.count() == len(KIND_DIRS)
 
 
+def test_the_screens_heading_is_the_rails_name_for_it(tmp_path):
+    """The page the rail's "Records" opens is headed "Records", the rail's own word, never the store's word for what
+    it holds."""
+    from PySide6.QtWidgets import QLabel
+    from core.gui import keys
+    screen = artifact_screen(ArtifactStore(tmp_path))
+    headings = [label.text() for label in screen.findChildren(QLabel) if label.property("type") == "heading"]
+    assert headings == [keys.part("records").name] == ["Records"], headings
+
+
 def test_a_kind_with_nothing_in_it_is_not_a_root_that_cannot_be_read(tmp_path):
     """StorePicker.refresh swallows the exception and lists nothing, so in a picker an empty store
     and an unreadable one are the same picture. The browser is the one place that difference has to
@@ -1418,8 +1428,15 @@ def _set_records(store):
 def test_records_mode_names_an_average_and_a_narrowed_posterior(store):
     """Records' posterior rows say their kind in Mode: "sets" for a training on sets of recordings of its own, "sets,
     average of 3" for an average of three, "sets, narrowed" for a posterior from a narrowing round (amortized
-    "narrowed"); a posterior of today's design keeps its kind of observation."""
+    "narrowed"), and "sets, narrowed average of 3" for a round's average of three; a posterior of today's design keeps
+    its kind of observation. The command line's list says the same."""
+    from core.tool import browse
+    from tests._fixtures import averaged_record, set_posterior_record, set_region_dict
     ids = _set_records(store)
+    members = [set_posterior_record(store, _master_cfg(), prior=ids["prior"], name=f"round_avg_{at}",
+                                    amortized=False, region=set_region_dict()).id for at in (1, 2, 3)]
+    ids["narrowed_average"] = averaged_record(store, _master_cfg(), prior=ids["prior"], members=members,
+                                              name="round_avg", region=set_region_dict()).id
     scr = artifact_screen(store)
     _show_kind(scr, "posterior")
     assert [scr.table.headerItem().text(c) for c in range(scr.table.columnCount())] == [
@@ -1428,6 +1445,11 @@ def test_records_mode_names_an_average_and_a_narrowed_posterior(store):
     assert _cells_of(scr.table, ids["average"])["Mode"] == "sets, average of 3"
     narrowed = _cells_of(scr.table, ids["narrowed"])
     assert (narrowed["Mode"], narrowed["Amortized"]) == ("sets, narrowed", "narrowed")
+    narrowed = _cells_of(scr.table, ids["narrowed_average"])
+    assert (narrowed["Mode"], narrowed["Amortized"]) == ("sets, narrowed average of 3", "narrowed")
+    rows = {row.id: row for row in store.list("posterior")}
+    assert [browse._mode(rows[ids[word]]) for word in ("one", "average", "narrowed", "narrowed_average")] == [
+        "sets", "sets, average of 3", "sets, narrowed", "sets, narrowed average of 3"]
     todays = _cells_of(scr.table, ids["todays"])
     assert todays["Mode"] == store.get("posterior", ids["todays"]).body["mode"] and todays["Mode"] != "sets"
 
@@ -1466,8 +1488,16 @@ def test_calibrations_and_diagnostics_show_their_check_and_design(store):
     """Records' calibration and diagnostic rows show which check each is, the design it was read at and its result,
     read from their results, in the Checks step's words: "Calibration", "The bench design", "Passed"; a predictive
     check flagged, "Failed"; the pass rule at each of its designs; the step check at its design; the timing of a short
-    fit at its experiment. A check of today's design shows its own words where its record says them, and no result."""
+    fit at its experiment. A check that informs states no result, even where its results hold a verdict's word: only
+    the calibration, the predictive check and the pass rule decide. A check of today's design shows its own words where
+    its record says them, and no result."""
+    from tests._fixtures import write_diagnostic
     ids = _set_records(store)
+    for variant, verdict in (("step", True), ("input use", False)):
+        ids[f"{variant} saying passes"] = write_diagnostic(store, _master_cfg(), diagnostic="sets", variant=variant,
+                                        parents={"posterior": ids["one"], "prior": ids["prior"]},
+                                        results={"mode": "sets", "design": {"name": "bench", "sha256": "0" * 64},
+                                                 "passes": verdict})
     scr = artifact_screen(store)
     _show_kind(scr, "calibration")
     assert [scr.table.headerItem().text(c) for c in range(scr.table.columnCount())] == [
@@ -1488,6 +1518,9 @@ def test_calibrations_and_diagnostics_show_their_check_and_design(store):
     assert (cells["Check"], cells["Design"]) == ("Step check", "The largest design")
     cells = _cells_of(scr.table, ids["timing"])
     assert (cells["Check"], cells["Design"]) == ("Timing of a short fit", "development")
+    for variant in ("step", "input use"):
+        cells = _cells_of(scr.table, ids[f"{variant} saying passes"])
+        assert (cells["Design"], cells["Result"]) == ("The bench design", ""), (variant, cells)
     cells = _cells_of(scr.table, ids["todays_diagnostic"])
     assert (cells["Check"], cells["Design"], cells["Result"]) == ("laplace", "", "")
 

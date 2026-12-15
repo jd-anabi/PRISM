@@ -29,13 +29,16 @@ from core.artifacts.earlier import refused_as_earlier
 from core.artifacts.store import KIND_DIRS, NO_MANIFEST_REASON
 from core.refusals import NOTE_MAX_CHARS, Refusal, require_note
 
-from .. import fonts, settings
+from .. import fonts, keys, settings
 from ..design import SPACE
 from ..file_chooser import choose_file
 from ..run.controller import controller
 from ..reported import reported
 from ..widgets.artifact_table import DEFAULT_SORT, ArtifactTable, columns_for
 from ..widgets.refusal_box import show_refusal
+
+# The screen's heading: the rail's name for the part, read from the table of places, so the page says where it is.
+HEADING_TEXT = keys.part("records").name
 
 # The kind selector's visible text, in KIND_DIRS order; each item's userData is the kind key itself,
 # which is what the store, the settings key and the table all speak.
@@ -144,7 +147,7 @@ class ArtifactScreen(QWidget):
         # changes that rebuild produces. Set here, not in _build_actions: showEvent can refresh.
         self._relisting = False
 
-        heading = QLabel("Artifacts")
+        heading = QLabel(HEADING_TEXT)
         heading.setProperty("type", "heading")     # Fluent type ramp (global QSS)
 
         self.kind_combo = QComboBox()

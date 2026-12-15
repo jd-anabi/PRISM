@@ -115,12 +115,14 @@ def _design(s) -> str:
 
 def _mode(s) -> str:
     """A record's kind of observation; for a posterior on sets of recordings, whether it was narrowed or averages
-    trainings, as the window's table says it: "sets", "sets, average of 3", "sets, narrowed"."""
+    trainings, as the window's table says it: "sets", "sets, average of 3", "sets, narrowed", "sets, narrowed average
+    of 3"."""
     if s.mode != "sets" or s.kind != "posterior":
         return _flat(s.mode)
+    averaged = isinstance(s.members, int) and s.members > 1
     if s.amortized is False:
-        return "sets, narrowed"
-    return f"sets, average of {s.members}" if isinstance(s.members, int) and s.members > 1 else "sets"
+        return f"sets, narrowed average of {s.members}" if averaged else "sets, narrowed"
+    return f"sets, average of {s.members}" if averaged else "sets"
 
 
 def _cells(kind: str, s) -> tuple:

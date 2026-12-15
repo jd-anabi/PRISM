@@ -79,6 +79,9 @@ _PARENT_KEYS = {"prior": ("prior",),
                 "fit": ()}
 # The kind each ``parents`` key names, for the walk that tells a record of an earlier PRISM by its parents.
 _KIND_OF_PARENT_KEY = {key: kind for kind, keys in _PARENT_KEYS.items() for key in keys}
+# The checks on sets of recordings that decide, by the check a calibration's results name or a diagnostic's variant:
+# a row's result is read as passed or failed for these alone, never for a check that informs.
+_DECIDING_CHECKS = ("calibration", "predictive", "pass rule")
 
 
 class StoreError(Refusal):
@@ -635,7 +638,9 @@ class ArtifactStore:
                 design = ", ".join(filter(None, (name_of(entry) for entry in results["designs"]))) or None
             if design is None:                   # the timing of a short fit is read at an experiment
                 design = name_of(results.get("experiment"))
-            return None, design, check if isinstance(check, str) and check else None, passed(results)
+            # Only a check that decides states a verdict: one that informs reads no "passed" whatever its results hold.
+            return (None, design, check if isinstance(check, str) and check else None,
+                    passed(results) if check in _DECIDING_CHECKS else None)
         return None, None, None, None
 
     def _find(self, kind: str, ref: str):

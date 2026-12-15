@@ -110,13 +110,14 @@ def _amortization(s) -> str:
 
 def _mode(s) -> str:
     """A record's kind of observation; for a posterior on sets of recordings, whether it was narrowed or averages
-    trainings: "sets", "sets, average of 3", "sets, narrowed"."""
+    trainings: "sets", "sets, average of 3", "sets, narrowed", "sets, narrowed average of 3"."""
     if s.mode != "sets" or s.kind != "posterior":
         return s.mode or ""
-    if s.amortized is False:
-        return "sets, narrowed"
     members = getattr(s, "members", None)
-    return f"sets, average of {members:,}" if isinstance(members, int) and members > 1 else "sets"
+    averaged = isinstance(members, int) and members > 1
+    if s.amortized is False:
+        return f"sets, narrowed average of {members:,}" if averaged else "sets, narrowed"
+    return f"sets, average of {members:,}" if averaged else "sets"
 
 
 def _design(s) -> str:
