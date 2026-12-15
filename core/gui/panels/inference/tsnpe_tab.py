@@ -215,13 +215,13 @@ class TSNPEPanel(StepPage):
 
     def _listed(self, summary) -> bool:
         """Whether the list offers the observation ``summary``: one on sets of recordings, of the model the configuration
-        in use is of, an observation of another model being of no use to the round; of any model while no configuration
-        names one."""
+        in use is of, case aside (``resume.same_model``), an observation of another model being of no use to the round;
+        of any model while no configuration names one."""
         if not _of_sets(summary):
             return False
         model = getattr(getattr(getattr(self, "_screen", None), "session", None), "cfg", None)
         model = getattr(model, "model", None)
-        return not isinstance(model, str) or not model or getattr(summary, "model", None) == model
+        return not isinstance(model, str) or not model or resume.same_model(getattr(summary, "model", None), model)
 
     def _trainings(self) -> "int | None":
         """The trainings the round trains: as many as the posterior in use averages, 1 for one of its own; None with no

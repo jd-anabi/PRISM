@@ -4734,8 +4734,8 @@ def _round_posterior(ident="20261113T160000"):
 def test_the_round_lists_the_observations_of_the_model_in_use_alone(tmp_path, monkeypatch):
     """With another model's configuration in use (the typed model's under Hopf's name) beside the typed model's
     observations on sets of recordings none of them is listed, an observation of another model being of no use to the
-    round, and none is on offer; back to the typed model's, they are listed again; with no configuration in use, every
-    observation on sets of recordings is."""
+    round, and none is on offer; back to the typed model's, they are listed again, its name compared case aside as
+    a resume compares it; with no configuration in use, every observation on sets of recordings is."""
     from dataclasses import replace
     with _sixth_step(tmp_path, monkeypatch) as (_window, screen, page, _run, made):
         hopf = replace(screen.session.cfg, model="HOPF")
@@ -4753,6 +4753,9 @@ def test_the_round_lists_the_observations_of_the_model_in_use_alone(tmp_path, mo
         screen.refresh_gates()
         page.read_facts()
         assert listed() == set(made.values())
+        screen.session.cfg = replace(typed, model=typed.model.lower())
+        page.read_facts()
+        assert listed() == set(made.values()), "the model's name was compared with its case"
         screen.session.cfg = None
         page.read_facts()
         assert listed() == set(made.values())

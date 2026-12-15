@@ -39,6 +39,11 @@ NO_PRIOR_HELD_TEXT = "Load the prior it was trained with in step 2 first."
 OTHER_PRIOR_TEXT = "It was trained with another prior than the one in use: load its own in step 2 first."
 
 
+def same_model(one, other) -> bool:
+    """Whether two names name one model, as a model's folder is found: case aside."""
+    return str(one).upper() == str(other).upper()
+
+
 def read_offers(store, folder) -> tuple:
     """What a reopened window can offer, read now: the kept trainings on sets of recordings of ``store`` (none read when
     the store lists no kept training of that design), the kept narrowing rounds among them, the averages begun and not
@@ -225,7 +230,7 @@ def set_round_problems(kept, *, draft, prior, store) -> tuple[str, ...]:
     held_model = getattr(draft, "model", None)
     if held_model is None:
         found.append(NO_MODEL_HELD_TEXT.format(model))
-    elif str(held_model).upper() != str(model).upper():
+    elif not same_model(held_model, model):
         found.append(OTHER_MODEL_TEXT.format(model, held_model))
     prior_id = (getattr(kept, "parents", None) or {}).get("prior")
     if not _in_records(store.get, "prior", prior_id):
@@ -283,7 +288,7 @@ def _held_problems(model, prior_id, *, draft, prior, store) -> list:
     held_model = getattr(draft, "model", None)
     if not experiment:
         found.append(NO_EXPERIMENT_HELD_TEXT.format(model))
-    elif str(held_model).upper() != str(model).upper():
+    elif not same_model(held_model, model):
         found.append(OTHER_MODEL_TEXT.format(model, held_model))
     elif not (config.experiments_folder(held_model) / f"{experiment}.json").is_file():
         found.append(EXPERIMENT_GONE_TEXT.format(f"{experiment}.json"))
