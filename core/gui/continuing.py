@@ -62,7 +62,8 @@ class Offer:
     training's id; ``epoch`` the passes a kept training holds; ``sentence`` what Home and the Training step say of it;
     ``why_not`` why a kept training cannot be resumed now, "" when it can; ``label`` its name, or a kept training's
     label; ``how`` how it stopped, in words; ``at`` the moment it is ordered by; ``named`` whether a kept training has a
-    name of its own; ``step`` the step whose page takes it, "training", or "narrowing" for a narrowing round's.
+    name of its own; ``step`` the step whose page takes it, "training", or "narrowing" for a narrowing round's, kept
+    or an average's to continue.
     ``sets`` marks a training on sets of recordings; ``member``, ``trainings`` and ``average`` its place in an average;
     ``continued_as`` which route continues an average begun and not finished."""
     kind: str
@@ -250,7 +251,8 @@ def _set_kept_offer(kept, runs: dict, prior_label, gone, label_of=lambda _kind, 
 def average_offer(manifest, continued_as: str) -> "Offer | None":
     """An average begun and not finished as an offer (``manifest``, the record of its newest finished training, as
     ``set_average.unfinished_averages`` lists it; ``continued_as``, "training" or "round", which continues it): "Training
-    1 of 3 of 'tier1_avg' finished; 2 to come", with Continue. None for a record whose place cannot be read."""
+    1 of 3 of 'tier1_avg' finished; 2 to come", with Continue, on the step that continues it: the Training step, or the
+    Narrowing round step for a narrowing round's. None for a record whose place cannot be read."""
     place = _place(manifest)
     if place is None:
         return None
@@ -262,8 +264,8 @@ def average_offer(manifest, continued_as: str) -> "Offer | None":
     sentence = " ".join(part for part in (f"Its last finished training was saved {made}." if made else "",
                                           CONTINUE_TEXT) if part)
     return Offer("average", None, getattr(manifest, "id", None), sentence, "", label=label, at=at,
-                 step="training", sets=True, member=place["member"], trainings=place["trainings"],
-                 average=place["average"], continued_as=continued_as)
+                 step="narrowing" if continued_as == "round" else "training", sets=True, member=place["member"],
+                 trainings=place["trainings"], average=place["average"], continued_as=continued_as)
 
 
 def offers(histories: Iterable[dict], *, records_root: str,
@@ -299,20 +301,21 @@ def offers(histories: Iterable[dict], *, records_root: str,
 
 
 def for_home(found: Iterable[Offer]) -> "Offer | None":
-    """The offer Home's next step names: the newest kept training or kept narrowing round that can be resumed, or
+    """The offer Home's next step names: the newest kept training or kept narrowing round that can be resumed, or an
     average begun and not finished that can be continued."""
     return next((offer for offer in found if not offer.why_not and offer.kind in ("resume", "round", "average")), None)
 
 
 def for_the_steps(found: Iterable[Offer]) -> "Offer | None":
     """The offer the Training step's state says: the newest kept training on sets of recordings that can be resumed,
-    or average begun and not finished that can be continued; a kept narrowing round changes no step of it."""
+    or an averaged training's average begun and not finished that can be continued; what is offered to the Narrowing
+    round step, a kept narrowing round or a round's average, changes nothing of it."""
     return next((offer for offer in found if not offer.why_not and offer.step == "training"
                  and offer.kind in ("resume", "average")), None)
 
 
 def for_the_round(found: Iterable[Offer]) -> "Offer | None":
-    """The offer the Narrowing round step's state says: the newest kept narrowing round that can be resumed; None for
-    none."""
-    return next((offer for offer in found if not offer.why_not and offer.step == "narrowing" and offer.kind == "round"),
-                None)
+    """The offer the Narrowing round step's state says: the newest kept narrowing round that can be resumed, or
+    narrowing round's average begun and not finished that can be continued; None for none."""
+    return next((offer for offer in found if not offer.why_not and offer.step == "narrowing"
+                 and offer.kind in ("round", "average")), None)

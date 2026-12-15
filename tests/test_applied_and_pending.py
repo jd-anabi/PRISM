@@ -5868,14 +5868,15 @@ def test_pass_rule_of_reads_a_verdict_only_from_true_or_false():
     assert not any(one.unread for one in set_readings.pass_rule_of(manifests[:1], "post").designs)
 
 
-def test_continue_on_a_rounds_unfinished_average_dispatches_the_round(tmp_path, monkeypatch):
-    """An average begun and not finished stands in the list with Continue: a narrowing round's reads "Training 1 of 3
-    of the round 'x' finished; 2 to come", and its Continue hands the round the posterior it narrows and the observation
-    its record names, by their ids, each read in the run, continued after its finished training at the level and the
-    sizes its record holds; an averaged training's hands the averaged training the training to continue after, with the
-    experiment step 1 holds."""
+def test_the_training_steps_list_continues_an_averaged_training_and_leaves_a_rounds_to_its_own_step(
+        tmp_path, monkeypatch):
+    """An averaged training's average begun and not finished stands in the Training step's list with Continue,
+    "Training 1 of 2 of 'y' finished; 1 to come", and its Continue hands the averaged training the training to continue
+    after, with the experiment step 1 holds. A narrowing round's stands on the Narrowing round step, whose list and
+    Continue take it (pinned there), so that its run stands on that page: the Training step's list leaves it out, and
+    the Training step's Continue, handed one all the same, starts nothing and says on its row where it is continued."""
     from core.artifacts import default_store
-    from core.SBI import set_average, set_inference, set_records, set_rounds
+    from core.SBI import set_average
     from tests._fixtures import averaging_block, set_posterior_record, write_set_observation
     with training_of_the_typed_model(tmp_path, monkeypatch) as (screen, page, cfg, prior):
         store = default_store()
@@ -5895,29 +5896,20 @@ def test_continue_on_a_rounds_unfinished_average_dispatches_the_round(tmp_path, 
                                   "max_passes": 100}}).id
         page.read_facts()
         rows = {offer.kept: (offer, parts) for offer, parts in page._kept_rows}
-        assert set(rows) == {rounds, averaged}, rows
-        offer, parts = rows[rounds]
-        assert (offer.kind, offer.continued_as) == ("average", "round")
-        assert parts["label"].text() == "Training 1 of 3 of the round 'x' finished; 2 to come"
+        assert set(rows) == {averaged}, rows
+        offer, parts = rows[averaged]
+        assert (offer.kind, offer.continued_as, offer.step) == ("average", "training", "training")
+        assert parts["label"].text() == "Training 1 of 2 of 'y' finished; 1 to come"
         assert parts["resume"].text() == "Continue" and parts["delete"].isHidden()
-        assert rows[averaged][1]["label"].text() == "Training 1 of 2 of 'y' finished; 1 to come"
-        parent_read, observation_read = object(), object()
-        monkeypatch.setattr(set_records, "load_set_posterior", lambda st, c, ref, **_kw: (
-            parent_read if ref == parent else None))
-        monkeypatch.setattr(set_inference, "load_set_observation", lambda st, c, ref: (
-            observation_read if ref == observation else None))
+        # the round's stands on its own step, by its own words
+        (elsewhere,) = (one for one in screen.offers() if one.kept == rounds)
+        assert (elsewhere.kind, elsewhere.continued_as, elsewhere.step) == ("average", "round", "narrowing")
+        assert elsewhere.label == "Training 1 of 3 of the round 'x' finished; 2 to come"
+        assert [one.kept for one in screen.tsnpe_panel.kept_offers()] == [rounds]
         seen = recording_dispatch(monkeypatch)
+        assert page.continue_pressed(rounds) is False and seen == []
+        assert page._said_on_row.get(rounds) == "It is continued on step 6, Narrowing round.", page._said_on_row
         parts["resume"].click()
-        (fn, args, kwargs), = seen
-        assert fn is set_rounds.round_sets and (args[0], args[2]) == (cfg, prior), args
-        assert [(handed.kind, handed.id, handed.field) for handed in (args[1], args[3])] == [
-            ("posterior", parent, "continue_after"), ("observation", observation, "continue_after")], args
-        assert (args[1].read(), args[3].read()) == (parent_read, observation_read)
-        assert _without_the_run(kwargs) == {
-            "continue_after": rounds, "seed": None, "device": "cuda", "if_name_taken": "unnamed", "hpd_level": 0.999,
-            "n_directions": 5, "wall_s": 3600.0, "pass_rows": 8192, "validation_rows": 1024, "max_passes": 300}
-        assert kwargs["spec"].word == "Narrowing round"
-        rows[averaged][1]["resume"].click()
         fn, args, kwargs = seen[-1]
         assert fn is set_average.train_averaged_sets and args[:2] == (cfg, prior) and args[2].name == "development"
         assert _without_the_run(kwargs) == {

@@ -9092,6 +9092,31 @@ def test_a_kept_rounds_offer_resumes_from_its_record_while_this_launch_still_off
     assert pressed == [("round", offer.kept)], pressed
 
 
+def test_a_rounds_unfinished_average_is_continued_on_the_narrowing_round_page(monkeypatch):
+    """An average begun and not finished that a narrowing round continues is taken on its own step: the window's press
+    of its offer, from Home, opens the Narrowing round step and presses that page's Continue, so that its run stands on
+    that page; never the Training page's Continue, and never a kept round's Resume, which would read it as a kept
+    training. An averaged training's is taken on the Training step's page."""
+    from core.gui.panels.inference.posterior_tab import PosteriorPanel
+    from core.gui.panels.inference.tsnpe_tab import TSNPEPanel
+    from core.gui.screens.inference_screen import InferenceScreen
+    qt_app()
+    window = build_window()
+    pressed = []
+    monkeypatch.setattr(TSNPEPanel, "continue_pressed", lambda page, ident: pressed.append(("round page", ident)))
+    monkeypatch.setattr(PosteriorPanel, "continue_pressed",
+                        lambda page, ident: pressed.append(("training page", ident)))
+    monkeypatch.setattr(InferenceScreen, "resume_round", lambda screen, ident: pressed.append(("kept round", ident)))
+    rounds = SimpleNamespace(kind="average", run=None, kept="20261003T090000", step="narrowing")
+    window.offer_pressed(rounds, where="home")
+    assert pressed == [("round page", rounds.kept)], pressed
+    assert window.current_place() == ("inference", "narrowing")
+    averaged = SimpleNamespace(kind="average", run=None, kept="20261004T090000", step="training")
+    window.offer_pressed(averaged, where="home")
+    assert pressed[1:] == [("training page", averaged.kept)], pressed
+    assert window.current_place() == ("inference", "training")
+
+
 @pytest.mark.parametrize("gone", ["the posterior it narrows", "its prior", "its observation"])
 def test_a_kept_round_whose_records_are_gone_is_offered_nowhere_and_says_why(gone, store, tmp_path, monkeypatch):
     """A kept narrowing round whose posterior it narrows, whose prior or whose observation is no longer in Records,

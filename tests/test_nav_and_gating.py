@@ -3200,10 +3200,11 @@ def test_resume_of_a_round_reads_nothing_on_the_windows_thread(tmp_path, monkeyp
 
 def test_continue_on_a_rounds_unfinished_average_on_its_step_dispatches_the_round(tmp_path, monkeypatch):
     """A narrowing round of an average begun and not finished stands on the Narrowing round step with Continue, reading
-    "Training 1 of 3 of the round 'x' finished; 2 to come", as on the Training step's list; its Continue is the Training
-    step's: it hands the round the posterior it narrows and the observation its record names, read in the run, continued
-    after its finished training at the level, the directions and the sizes its record holds, with no seed, on the
-    card, as a narrowing round of three trainings. An averaged training's unfinished average is not listed there."""
+    "Training 1 of 3 of the round 'x' finished; 2 to come", and on no other step's list; its Continue hands the round
+    the posterior it narrows and the observation its record names, read in the run, continued after its finished
+    training at the level, the directions and the sizes its record holds, with no seed, on the card, as a narrowing
+    round of three trainings, its run standing on this page and its result taken by this page, which says the round's
+    own result words. An averaged training's unfinished average is not listed here."""
     from types import SimpleNamespace
     from core.artifacts import default_store
     from core.SBI import set_inference, set_records, set_rounds
@@ -3245,6 +3246,9 @@ def test_continue_on_a_rounds_unfinished_average_on_its_step_dispatches_the_roun
                           "validation_rows": 1024, "max_passes": 300}, handed
         spec = seen[0][2]["spec"]
         assert (spec.word, spec.members, spec.retries) == ("Narrowing round", 3, False)
+        # its run stands on the round's page, and its result is the round page's
+        assert spec.place == ("inference", "narrowing") and seen[0][2]["on_result"] == page._on_round, spec.place
+        assert rounds not in [one.kept for one in _screen.posterior_panel.kept_offers()], "listed on the Training step"
 
 
 def test_a_kept_round_of_one_training_with_no_name_or_a_name_taken_since_asks_for_one_and_an_averages_does_not(

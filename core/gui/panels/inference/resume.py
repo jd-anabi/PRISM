@@ -7,7 +7,7 @@ its experiment the ones step 1 holds, its prior the one in use, each checked bef
 since the trainer compares them with its record. A kept narrowing round is resumed the same way on the Narrowing round
 step, in the region its rows were drawn in (``set_round_problems``, ``set_round_resume_call``). An average begun and not
 finished is continued after its last finished training the same way (``continue_problems``, ``set_continue_call``), by
-one press on either step's list (``continue_an_average``). The posterior a round narrows and the observation it
+one press on its own step's list (``continue_an_average``). The posterior a round narrows and the observation it
 trains around are handed to its run by their ids and read whole there, as it begins (``round_records``): the window's
 thread reads their records' manifests alone. A kept training of today's design is offered by no step: Records lists it
 and deletes it.
@@ -17,6 +17,7 @@ from pathlib import Path
 from core import config
 
 from ... import continuing
+from ...keys import place_words
 from ...run import history
 from ...run.retry import round_resume_seed
 
@@ -37,6 +38,8 @@ EXPERIMENT_GONE_TEXT = "The experiment file {} is no longer in the model's folde
 OTHER_EXPERIMENT_TEXT = "Its average was trained for the experiment {}; step 1 holds {}."
 NO_PRIOR_HELD_TEXT = "Load the prior it was trained with in step 2 first."
 OTHER_PRIOR_TEXT = "It was trained with another prior than the one in use: load its own in step 2 first."
+#: What a step's Continue says of an average begun and not finished that another step continues.
+CONTINUED_ON_TEXT = "It is continued on {}."
 
 
 def same_model(one, other) -> bool:
@@ -361,17 +364,18 @@ def round_records(store, cfg, posterior_ref: str, observation_ref: str, *, field
     return parent, observation
 
 
-def continue_an_average(page, ident: str, *, cfg, prior, round_with, otherwise=None) -> bool:
+def continue_an_average(page, ident: str, *, cfg, prior, round_with=None, otherwise=None) -> bool:
     """"Continue" on an average begun and not finished, the same press on the Training step's list and on the
     Narrowing round step's (``page``, which says on its rows): the record of its last finished training, ``ident``,
-    read again; what stops it (step 1's model or experiment, step 2's prior) said on its row; then the route its record
-    names continued after it. A narrowing round of an average is the round, handed the posterior it narrows and the
-    observation its record names, each read in the run (``round_records``), with no seed, on the card:
-    ``round_with(parent, observation, call)``, the page's own dispatch of the round, ``call`` holding the rest of the
-    round's arguments; an averaged training is ``otherwise(manifest)``, which only the Training step gives. The page's
-    ``_last_resumed`` is the record's id before anything is dispatched, so a refusal of the call, or of the reading of
-    either record in the run, is said on its row; a record no longer there is said there at the press. True when its
-    run was started."""
+    read again; the route its record names, each continued on its own step's page alone, so that its run stands there,
+    else where it is continued said on its row; what stops it (step 1's model or experiment, step 2's prior) said on
+    its row; then the route continued after it. A narrowing round of an average is the round, handed the posterior it
+    narrows and the observation its record names, each read in the run (``round_records``), with no seed, on the card:
+    ``round_with(parent, observation, call)``, the Narrowing round step's own dispatch of the round, ``call`` holding
+    the rest of the round's arguments; an averaged training is ``otherwise(manifest)``, which only the Training step
+    gives. The page's ``_last_resumed`` is the record's id before anything is dispatched, so a refusal of the call, or
+    of the reading of either record in the run, is said on its row; a record no longer there is said there at the
+    press. True when its run was started."""
     from core.artifacts import default_store
     from core.SBI import set_average
     from ...run.controller import controller
@@ -383,12 +387,16 @@ def continue_an_average(page, ident: str, *, cfg, prior, round_with, otherwise=N
     except Exception as error:           # noqa: BLE001 -- gone or torn since the list was read
         page.say_on_row(ident, str(getattr(error, "message", None) or error))
         return False
+    rounds = set_average.continued_as(manifest) == "round"
+    if (round_with if rounds else otherwise) is None:
+        page.say_on_row(ident, CONTINUED_ON_TEXT.format(place_words("narrowing" if rounds else "training")))
+        return False
     problems = continue_problems(manifest, draft=page._draft(), prior=prior, store=store)
     if problems:
         page.say_on_row(ident, " ".join(problems))
         return False
     page._last_resumed = ident
-    if otherwise is not None and set_average.continued_as(manifest) != "round":
+    if not rounds:
         return otherwise(manifest)
     try:
         parents = manifest.parents or {}

@@ -748,7 +748,7 @@ class PosteriorPanel(StepPage):
 
     def kept_offers(self) -> tuple:
         """The kept trainings and the averages to continue the list shows, as the screen last read them, newest first:
-        a kept narrowing round standing on its own page."""
+        a narrowing round's, kept or an average to continue, standing on its own page."""
         return tuple(offer for offer in (getattr(self._screen, "offers", tuple)() or ())
                      if offer.kind in ("resume", "average") and offer.step == "training")
 
@@ -903,20 +903,13 @@ class PosteriorPanel(StepPage):
             self._resuming = None
 
     def continue_pressed(self, ident: str) -> bool:
-        """"Continue" on an average begun and not finished: its last finished training's record read again; what stops
-        it (step 1's model or experiment, step 2's prior) said on its row; then the route its record names continued
-        after it: the averaged training, or for a narrowing round of an average the round, handed the posterior it
-        narrows and the observation its record names, each read in the run (``continue_an_average``, the Narrowing
-        round step's Continue too). True when its run was started."""
-        from core.SBI import set_rounds
+        """"Continue" on an averaged training's average begun and not finished: its last finished training's record read
+        again; what stops it (step 1's model or experiment, step 2's prior) said on its row; then the averaged training
+        continued after it (``continue_an_average``, the Narrowing round step's Continue too). A narrowing round's is
+        continued on the Narrowing round step, whose list holds it: handed one, this page starts nothing and says so on
+        its row. True when its run was started."""
         cfg, prior = self._held()
-
-        def round_with(parent, observation, call) -> bool:
-            return self.dispatch(set_rounds.round_sets, cfg, parent, prior, observation,
-                                 on_result=self._on_posterior, **call)
-
-        return continue_an_average(self, ident, cfg=cfg, prior=prior, round_with=round_with,
-                                   otherwise=self._continue_the_average)
+        return continue_an_average(self, ident, cfg=cfg, prior=prior, otherwise=self._continue_the_average)
 
     def _continue_the_average(self, manifest) -> bool:
         """An averaged training continued after its last finished training, ``manifest``, with the experiment step 1
@@ -1099,23 +1092,18 @@ class PosteriorPanel(StepPage):
 
     def run_spec(self, fn, *args, **kwargs) -> RunSpec:
         """An averaged training (started, resumed or continued), tried again by the window after the graphics card ran
-        out of memory, or a narrowing round of an average continued, never tried again, each writing its posterior and
-        keeping its fit after every pass, with the plan in use and the settings it was started with; the average of
-        saved trainings, which writes a posterior; or a posterior's load, which writes nothing, keeps no file and stops
-        without a question."""
-        averaging, rounds, records = _engine("set_average"), _engine("set_rounds"), _engine("set_records")
-        trained = averaging is not None and fn is getattr(averaging, "train_averaged_sets", None)
-        rounded = rounds is not None and fn is getattr(rounds, "round_sets", None)
-        if trained or rounded:
+        out of memory, writing its posterior and keeping its fit after every pass, with the plan in use and the
+        settings it was started with; the average of saved trainings, which writes a posterior; or a posterior's load,
+        which writes nothing, keeps no file and stops without a question. A narrowing round, a round of an average
+        continued among them, is the Narrowing round step's run, never this page's."""
+        averaging, records = _engine("set_average"), _engine("set_records")
+        if averaging is not None and fn is getattr(averaging, "train_averaged_sets", None):
             kept = self._resuming
             record = (getattr(kept, "config", None) or {}) if kept is not None else {}
             fresh = kept is None and "continue_after" not in kwargs
-            parent = args[1] if rounded and len(args) > 1 else None
-            members = (kwargs.get("trainings") or len(getattr(parent, "members", None) or ())
-                       or set_readings.members_of(getattr(parent, "manifest", None)) or 1)
-            return set_training_spec("Narrowing round" if rounded else "Training", _PLACE,
+            return set_training_spec("Training", _PLACE,
                                      kwargs.get("name") or getattr(kept, "posterior_name", "") or "", STOP_WORDS,
-                                     trainings=members,
+                                     trainings=kwargs.get("trainings") or 1,
                                      wall_s=kwargs.get("wall_s") or record.get("wall_s") or set_readings.WALL_S,
                                      max_passes=kwargs.get("max_passes") or record.get("max_passes")
                                      or set_readings.MAX_PASSES,

@@ -155,9 +155,9 @@ def step_states(session, *, live: str | None = None, stopping: bool = False, pen
     while one is open; with none open and one that no run can pass for the posterior in use, "Attention" with its count,
     never in hand; with none it reads as before the checks were counted. ``kept`` is what the run history and the kept
     trainings offer step 3 (read by its attributes, as ``core.gui.continuing.Offer`` holds them; None for nothing): a
-    kept training to resume, by its place in an average and the pass it holds (the epoch, for one of today's design);
-    anything else it offers changes no step. ``kept_round`` is what they offer step 6, the same way: a kept narrowing
-    round to resume.
+    kept training to resume, by its place in an average and the pass it holds, or an average begun and not finished,
+    by the trainings it finished; anything offered to step 6 changes nothing of step 3. ``kept_round`` is what they
+    offer step 6, the same way: a kept narrowing round to resume, or a narrowing round's average to continue.
 
     For each step the first rule that holds decides: a live run, a change not applied, what the step holds, for steps
     3 and 6 what is offered to them, which needs nothing first since a kept training names its own records and a
@@ -231,32 +231,36 @@ def step_states(session, *, live: str | None = None, stopping: bool = False, pen
 
 def _unfinished(kept) -> "tuple[str, str] | None":
     """What step 3 says of what is offered to it, its detail and its words in the rail: a kept training to resume, by
-    its place in an average and its pass (``_kept_words``); None for nothing it says, and for anything offered to step
-    6."""
+    its place in an average and its pass (``_kept_words``), or an average begun and not finished, by the trainings it
+    finished (``_average_words``); None for nothing it says, and for anything offered to step 6."""
     if getattr(kept, "step", "training") != "training":
         return None
     if getattr(kept, "kind", None) == "average":
-        return _average_words(kept)
+        return _average_words(kept, "Average")
     if getattr(kept, "kind", None) != "resume":
         return None
     return _kept_words(kept, "Training")
 
 
-def _average_words(offer) -> "tuple[str, str] | None":
-    """An average begun and not finished as step 3 says it, its detail and its words in the rail, by the trainings it
-    finished: "Average stopped after training 1 of 3", "Unfinished: 1 of 3 trainings done"; None for one that holds no
-    count."""
+def _average_words(offer, what: str) -> "tuple[str, str] | None":
+    """An average begun and not finished as its step says it, its detail and its words in the rail, by the trainings it
+    finished, ``what`` naming it: "Average stopped after training 1 of 3" on step 3, "Narrowing round stopped after
+    training 1 of 3" on step 6, and "Unfinished: 1 of 3 trainings done"; None for one that holds no count."""
     member, trainings = getattr(offer, "member", None), getattr(offer, "trainings", None)
     if not all(isinstance(value, int) and not isinstance(value, bool) and value > 0 for value in (member, trainings)):
         return None
-    return (f"Average stopped after training {member:,} of {trainings:,}",
+    return (f"{what} stopped after training {member:,} of {trainings:,}",
             f"Unfinished: {member:,} of {trainings:,} trainings done")
 
 
 def _round_unfinished(kept) -> "tuple[str, str] | None":
     """What step 6 says of what is offered to it, its detail and its words in the rail: a kept narrowing round to
-    resume, the same way; None for nothing it says."""
-    if getattr(kept, "step", None) != "narrowing" or getattr(kept, "kind", None) != "round":
+    resume, or a narrowing round's average begun and not finished, the same ways; None for nothing it says."""
+    if getattr(kept, "step", None) != "narrowing":
+        return None
+    if getattr(kept, "kind", None) == "average":
+        return _average_words(kept, "Narrowing round")
+    if getattr(kept, "kind", None) != "round":
         return None
     return _kept_words(kept, "Narrowing round")
 
@@ -319,7 +323,8 @@ def next_step(session, states, *, run=None, picks=None, offers=(), checks=None) 
     its page and acknowledges it: "See the result" for a finished run, "Go to the run" for a stopped one, "See what
     happened" for a failure or a run not seen to end; but for a failure or a run not seen to end that something is
     offered for, the button takes the offer and "See what happened" stands beside it). Then the newest offer that can be
-    taken: resume a kept training, or for a kept narrowing round the page that lists it. Then, with no model chosen and
+    taken: resume a kept training, for a kept narrowing round the page that lists it, or continue an average begun and
+    not finished on its own step, a narrowing round's on the Narrowing round step. Then, with no model chosen and
     a model in use last time, what was in use last time, which the button applies and loads, staying on Home. Then the step in
     hand among ``states``, which reads the steps in their order (no model, no prior, no posterior, a deciding check that
     applies still open, no observation); otherwise nothing is waiting, and the narrowing round is offered, or Records
@@ -367,7 +372,8 @@ def next_step(session, states, *, run=None, picks=None, offers=(), checks=None) 
 #: The words of the link beside the button that takes the offer of a run whose end has not been seen.
 SEE_WHAT_HAPPENED = "See what happened"
 #: What the button does for each offer it takes, by the offer's kind and the step whose page takes it.
-_ACTIONS = {("resume", "training"): "resume", ("round", "narrowing"): "open_round", ("average", "training"): "continue"}
+_ACTIONS = {("resume", "training"): "resume", ("round", "narrowing"): "open_round", ("average", "training"): "continue",
+            ("average", "narrowing"): "continue"}
 #: Home's button for a kept narrowing round: it opens the round's page on its row.
 OPEN_ROUND_WORDS = "Open Narrowing round"
 
@@ -398,9 +404,12 @@ def _offered(offer) -> Next:
     # 'tier1_avg'", "Next: resume training 2 of 3 of the round 'tier1_round'".
     placed = getattr(offer, "sets", False) and isinstance(trainings, int) and trainings > 1 and bool(label)
     if offer.kind == "average":
+        # continued on its own step: a narrowing round's on the Narrowing round step, named as the round
+        step = getattr(offer, "step", "training")
+        what = "narrowing round" if step == "narrowing" else "average"
         name = getattr(offer, "average", "")
-        heading = f"Next: continue the average '{name}'" if name else "Next: continue the unnamed average"
-        return Next(heading, offer.sentence, offer.button, "inference", "training", action=action, offer=offer)
+        heading = f"Next: continue the {what} '{name}'" if name else f"Next: continue the unnamed {what}"
+        return Next(heading, offer.sentence, offer.button, "inference", step, action=action, offer=offer)
     if offer.kind == "round":
         heading = (f"Next: resume {label[:1].lower()}{label[1:]}" if placed
                    else f"Next: resume the narrowing round {label}" if getattr(offer, "named", True)

@@ -639,19 +639,24 @@ class MainWindow(QMainWindow):
         inference = self.part("inference")
         if not isinstance(inference, InferenceScreen):
             return
-        if getattr(offer, "step", "training") == "narrowing":
-            inference.resume_round(offer.kept)
-            return
-        page = inference.posterior_panel
-        if offer.kind == "resume":
-            inference.resume_kept(offer.kept)
-        elif offer.kind == "average":
-            inference.navigate.emit("inference", "training")
+        step = getattr(offer, "step", "training")
+        if offer.kind == "average":
+            # Continued on its own step's page, whose run then stands there: a narrowing round's on the Narrowing round
+            # step, never taken for a kept round.
+            page = inference.tsnpe_panel if step == "narrowing" else inference.posterior_panel
+            inference.navigate.emit("inference", step)
             page.to_the_form()
             page.continue_pressed(offer.kept)
+        elif step == "narrowing":
+            inference.resume_round(offer.kept)
+            return
+        else:
+            page = inference.posterior_panel
+            if offer.kind == "resume":
+                inference.resume_kept(offer.kept)
         if page._past_view is not None:
             # The press clears what an earlier press left; pressed on the past view, it says there what it set itself.
-            page.past_view.say(inference.notice_on("training") if where == "training" else "")
+            page.past_view.say(inference.notice_on(step) if where == step else "")
 
     def _states_changed(self, states) -> None:
         """The six steps' states were worked out again: the rail shows them, and Home reads now while it is
@@ -860,8 +865,9 @@ class MainWindow(QMainWindow):
         inference = self._built.get("inference")
         if (part, step) != ("inference", "narrowing") or not isinstance(inference, InferenceScreen):
             return
-        offer = continuing.for_the_round(inference.offers())
-        if offer is not None and offer.kind == "round":
+        # a kept round's alone, as Home's "Open Narrowing round" opens one; a round's average stands in the list too
+        offer = continuing.for_the_round(one for one in inference.offers() if one.kind == "round")
+        if offer is not None:
             inference.tsnpe_panel.show_kept(offer.kept)
 
     def _rail_left(self) -> None:

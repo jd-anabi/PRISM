@@ -40,7 +40,8 @@ keyboard between the rail and the page, and Escape, in a question, is the safe a
 Home's first opening, with nothing made yet, offers **Begin parameter inference** and **Read what
 each part is for**. After that it shows the next step ("Next: start a training", with the button
 that opens it; "Next: continue the average 'tier1_avg'", with **Continue**, for an average stopped
-between two of its trainings), the six steps with what each holds or waits for, the parts, the five
+between two of its trainings, and "Next: continue the narrowing round 'tier1_round'" for a narrowing
+round's, continued on the Narrowing round step), the six steps with what each holds or waits for, the parts, the five
 latest records and the three last runs; a run whose end has not been seen comes first. A training an earlier PRISM
 ran on the design before sets of recordings is not among them, nor anywhere the window lists runs.
 When something was in use last time, **Continue with these** loads it again: the model and the
@@ -289,14 +290,17 @@ by its place in it.
 - **Until PRISM is closed**, the run's page of a training that stopped or failed in its fit offers
   **Resume the training**; of an average stopped between two of its trainings, **Continue**.
 - **After a reopening**, the Training step's "Kept trainings" lists each kept training, "Training 2
-  of 3 of 'tier1_avg', stopped after pass 41", with **Resume** and **Delete**, and each average begun
-  and not finished, "Training 1 of 3 of 'tier1_avg' finished; 2 to come", with **Continue**; Home
-  offers the same. A kept training this window is training reads "Running: a run of this window is
+  of 3 of 'tier1_avg', stopped after pass 41", with **Resume** and **Delete**, and each averaged
+  training's average begun and not finished, "Training 1 of 3 of 'tier1_avg' finished; 2 to come",
+  with **Continue**; Home offers the same, and the rail says "Unfinished: 1 of 3 trainings done" of
+  Training. A kept training this window is training reads "Running: a run of this window is
   training it." A kept training of the earlier design, a narrowing round's among them, is not listed:
   Records lists it and deletes it.
 - **A kept narrowing round** is listed on the Narrowing round step's "Kept narrowing rounds", with
   **Resume** and **Delete**, and a round of an average stopped between two trainings with
-  **Continue**; Home's "Open Narrowing round" leads there, and the round's past view offers **Resume
+  **Continue**, which only that step lists and runs, the rail saying "Unfinished: 1 of 3 trainings
+  done" of Narrowing round and Home's **Continue** opening that step; Home's "Open Narrowing round"
+  leads there, and the round's past view offers **Resume
   the training**. "Resume trains on in the region it was drawn in; the region is never drawn again."
 - A Resume takes the settings the kept record holds, the seed among them, never the boxes' current
   values, and works only while the code that trains the network, the libraries, the card's kernel

@@ -482,8 +482,8 @@ class TSNPEPanel(StepPage):
         """"Continue" on a round of an average begun and not finished: its last finished training's record read again;
         what stops it (step 1's model, step 2's prior) said on its row; then the round continued after it, handed the
         posterior it narrows and the observation its record names, each read in the run, and the level, the directions
-        and the sizes it was trained with: the Training step's own Continue (``resume.continue_an_average``). True when
-        its run was started."""
+        and the sizes it was trained with, the same press as the Training step's Continue
+        (``resume.continue_an_average``), its run standing on this page. True when its run was started."""
         from core.SBI import set_rounds
         cfg, prior, _posterior = self._held()
 

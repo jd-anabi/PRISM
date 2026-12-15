@@ -250,8 +250,9 @@ all** withdraws it.
 training** on the run's page until PRISM is closed; one stopped between two of its trainings is
 continued by **Continue** there. After a reopening, the Training step's "Kept trainings" lists each
 kept training, "Training 2 of 3 of 'tier1_avg', stopped after pass 41", with **Resume** and
-**Delete**, and each average begun and not finished, "Training 1 of 3 of 'tier1_avg' finished; 2 to
-come", with **Continue**; Home offers the same. A Resume takes the settings the kept record holds,
+**Delete**, and each averaged training's average begun and not finished, "Training 1 of 3 of
+'tier1_avg' finished; 2 to come", with **Continue**; Home offers the same. A narrowing round's is
+listed and continued on the Narrowing round step alone. A Resume takes the settings the kept record holds,
 the seed among them, whatever the boxes hold, reads nothing back first and makes its next pass at
 once; the full text says "The kept training … resumes after pass …". A Continue trains the trainings
 left, with the seeds and names a run that never stopped would have used, then averages them. Either

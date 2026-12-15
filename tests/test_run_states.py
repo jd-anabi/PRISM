@@ -557,11 +557,10 @@ _DISPATCHES = {("core/gui/panels/inference/infer_tab.py", "InferPanel", "set_inf
                ("core/gui/panels/inference/infer_tab.py", "InferPanel", "set_inference.infer_cell_sets"),
                ("core/gui/panels/inference/infer_tab.py", "InferPanel", "set_predictive.predictive_check_sets"),
                # an averaged training on sets of recordings, started, resumed or continued; the average of saved
-               # trainings; the load of a saved set posterior; and a narrowing round of an average continued
+               # trainings; and the load of a saved set posterior
                ("core/gui/panels/inference/posterior_tab.py", "PosteriorPanel", "set_average.train_averaged_sets"),
                ("core/gui/panels/inference/posterior_tab.py", "PosteriorPanel", "set_average.average_sets"),
                ("core/gui/panels/inference/posterior_tab.py", "PosteriorPanel", "set_records.load_set_posterior"),
-               ("core/gui/panels/inference/posterior_tab.py", "PosteriorPanel", "set_rounds.round_sets"),
                # the build of a typed model's prior on its own kernel, and the load of the prior a training on sets of
                # recordings draws from
                ("core/gui/panels/inference/prior_tab.py", "PriorPanel", "set_prior.build_set_prior"),
@@ -810,10 +809,6 @@ def test_every_place_that_starts_a_run_hands_the_controller_a_spec():
                               {"trainings": 3, "wall_s": 7200.0, "max_passes": 400, "name": "tier1_avg"},
                               ("Training", ("inference", "training"), "Stop training…", ("posterior", "fit"), no, yes,
                                yes, yes)),
-        "a round of an average continued": (inference.posterior_panel, set_rounds.round_sets, (cfg, None, None, None),
-                                            {"continue_after": "20261003T130500"},
-                                            ("Narrowing round", ("inference", "training"), "Stop training…",
-                                             ("posterior", "fit"), no, yes, no, yes)),
         "average of saved trainings": (inference.posterior_panel, set_average.average_sets, (cfg, ["a", "b"]),
                                        {"name": "tier1_avg"},
                                        ("Average", ("inference", "training"), "Stop averaging", ("posterior",), no,
@@ -864,6 +859,11 @@ def test_every_place_that_starts_a_run_hands_the_controller_a_spec():
                                     {"resume_fit": "20261003T130500"},
                                     ("Narrowing round", ("inference", "narrowing"), "Stop the narrowing round…",
                                      ("posterior", "fit"), no, yes, no, yes)),
+        # on its own step's page, never the Training step's
+        "a round of an average continued": (inference.tsnpe_panel, set_rounds.round_sets, (cfg, None, None, None),
+                                            {"continue_after": "20261003T130500"},
+                                            ("Narrowing round", ("inference", "narrowing"),
+                                             "Stop the narrowing round…", ("posterior", "fit"), no, yes, no, yes)),
     }
     specs = {}
     for kind, (panel, fn, args, kwargs, row) in kinds_of.items():
@@ -922,6 +922,8 @@ def test_every_place_that_starts_a_run_hands_the_controller_a_spec():
         inference.tsnpe_panel.run_spec(set_average.train_averaged_sets, cfg)
     with pytest.raises(NotImplementedError, match="has no run spec for"):
         inference.posterior_panel.run_spec(set_prior.build_set_prior, cfg)
+    with pytest.raises(NotImplementedError, match="has no run spec for"):
+        inference.posterior_panel.run_spec(set_rounds.round_sets, cfg)       # a round's run stands on its own page
     with pytest.raises(NotImplementedError, match="has no run spec for"):
         inference.prior_panel.run_spec(set_rounds.round_sets, cfg)
     held = {type(panel).__name__: window._places[panel] for panel in window._places}

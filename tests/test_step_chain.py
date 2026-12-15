@@ -954,6 +954,39 @@ def test_an_unfinished_average_makes_step_three_unfinished_and_home_and_the_step
     assert continuing.for_home((refused,)) is None and continuing.for_the_steps((refused,)) is None
 
 
+def test_a_rounds_unfinished_average_stands_on_step_six_and_home_continues_it_there():
+    """A narrowing round of an average begun and not finished, as the window reads it from its last finished training's
+    record, is the Narrowing round step's: step 6 turns "Unfinished" by the trainings it finished, step 3 says nothing
+    of it and still says an older averaged training's, and Home names it as a narrowing round and continues it on step
+    6, an unnamed one as unnamed; an averaged training's average stays step 3's."""
+    from core.gui import continuing
+
+    def manifest(average, created):
+        return SimpleNamespace(id=f"{average}_1", created=created,
+                               config={"averaging": {"trainings": 3, "member": 1, "average": average}})
+
+    rounds = continuing.average_offer(manifest("tier1_round", "2026-12-02T10:00:00+00:00"), "round")
+    averaged = continuing.average_offer(manifest("tier1_avg", "2026-12-01T10:00:00+00:00"), "training")
+    assert (rounds.step, averaged.step) == ("narrowing", "training")
+    found = (rounds, averaged)                       # newest first, as the window reads them
+    assert continuing.for_home(found) is rounds
+    assert continuing.for_the_steps(found) is averaged, "a round's average hid an averaged training's from step 3"
+    assert continuing.for_the_round(found) is rounds and continuing.for_the_round((averaged,)) is None
+    states = chain.step_states(_session(**_MODEL), kept=continuing.for_the_steps((rounds,)),
+                               kept_round=continuing.for_the_round((rounds,)))
+    assert states[2].marker != "half", "a round's average made step 3 unfinished"
+    assert (states[5].marker, states[5].detail, states[5].rail_words, states[5].can_start, states[5].done) == (
+        "half", "Narrowing round stopped after training 1 of 3", "Unfinished: 1 of 3 trainings done", True, False), (
+        states[5])
+    session = _session()
+    found = chain.next_step(session, chain.step_states(session), offers=(rounds,))
+    assert (found.heading, found.button, found.part, found.page, found.action, found.offer) == (
+        "Next: continue the narrowing round 'tier1_round'", "Continue", "inference", "narrowing", "continue", rounds)
+    unnamed = continuing.average_offer(manifest("", "2026-12-02T10:00:00+00:00"), "round")
+    assert chain.next_step(session, chain.step_states(session), offers=(unnamed,)).heading == (
+        "Next: continue the unnamed narrowing round")
+
+
 def test_home_picks_a_kept_round_in_its_order():
     """A kept round is one of the offers Home takes by their age: the newest offer that can be taken stands first,
     a kept round's like any other, above what was in use last time and the step in hand; one that cannot be resumed is
@@ -975,7 +1008,8 @@ def test_an_offers_action_is_read_from_its_kind_and_its_step():
     from its kind alone: a kept training resumes, a kept round opens its page and an average begun and not finished
     continues; the kinds of today's design, which the window offers no more, no button of Home's takes."""
     for kind, step, want in (("resume", "training", "resume"), ("round", "narrowing", "open_round"),
-                             ("average", "training", "continue"), ("round", "training", None),
+                             ("average", "training", "continue"), ("average", "narrowing", "continue"),
+                             ("round", "training", None),
                              ("resume", "narrowing", None),
                              ("continue", "training", None), ("fit_again", "training", None),
                              ("continue", "narrowing", None), ("stopped", "training", None)):
