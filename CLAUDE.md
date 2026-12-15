@@ -112,8 +112,8 @@ tests the fast gate runs, every session guard and per-test check in `tests/conft
 - Every pre-spend refusal is a `core.refusals.Refusal` with a field key; the front ends name
   the control or flag from their own tables (`core/gui/fields.py`, `core/tool/fields.py`). In
   the converted modules no message names a box, tab, flag or button. Stage messages are
-  `logging` records at info/warning/error; never print or log between steps 1 and 3 of a
-  checkpoint save.
+  `logging` records at info/warning/error; never print or log inside a kept training's save
+  (`core.SBI.fit_state.save_state`, which runs whole in the deferred-cancel section).
 - Nothing shippable cites the working record: no file under `core/` or `tests/`, nor
   `conftest.py`, `README.md`, `requirements.txt`, `pyproject.toml`, `uv.lock`, `.python-version`,
   `pytest.ini`, `run.bat`, `run.sh` or
