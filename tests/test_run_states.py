@@ -4414,6 +4414,42 @@ def test_an_averaged_training_reads_a_strip_per_training_and_the_averaging_last(
     assert [name for name, *_rest in shown.read()] == ["Training"]
 
 
+def test_a_reopened_averaged_training_shows_its_strips_and_loss_by_pass(tmp_path):
+    """An averaged training reopened from its two files after PRISM was closed (its history's ``sets`` entry and its
+    text file) is drawn as the averaged training it was, never as one training: a strip per training and the
+    averaging last, the first done with its passes and what stopped it, the second by the passes it ended before its
+    stop, the third and the averaging not made; and the loss of the training it stopped in by pass, named after that
+    training, with the first training's best as the dotted line."""
+    from tests._fixtures import build_run_host
+    record = {"id": "20261212T091500-training", "word": "Training", "name": "dev_avg",
+              "place": ["inference", "training"], "started": "2026-12-12T09:15:00-08:00",
+              "ended": "2026-12-12T12:02:00-08:00", "last_heard": None, "outcome": "stopped", "stop_reason": None,
+              "stage": None, "stages": [], "acknowledged": False, "tries": [], "plan": None, "settings": None,
+              "stop_keeps": None, "memory_limit": {"gib": 6.0, "source": "setting", "computer": "DESK"},
+              "sets": {"trainings": 3, "member": 2, "finished": 1, "passes": 40, "best_pass": 38,
+                       "seconds_per_pass": 74.0},
+              "fit": {"kept_id": "k2", "passes": 40, "discarded": False}, "check": None, "result": None,
+              "failure": None, "text": "20261212T091500-training.txt"}
+    lines = [_runs.set_member(1, 3), *_runs.set_passes(30, best_at=25), _runs.set_stopped(30, best=-3.25),
+             _runs.set_member(2, 3), *_runs.set_passes(40, best_at=38, low=-3.5)]
+    text = tmp_path / record["text"]
+    start = datetime.fromisoformat(record["started"])
+    text.write_text("".join(f"{(start + timedelta(seconds=10 * at)).astimezone():%Y-%m-%d %H:%M:%S} info {said}\n"
+                            for at, said in enumerate(lines)), encoding="utf-8")
+    view = build_run_host().run_view
+    view.show_past(record, text, clock=lambda: datetime.fromisoformat("2026-12-12T13:00:00-08:00"))
+    assert view.mode == "past"
+    assert view.strips.isVisibleTo(view), "a reopened averaged training's page shows no strips"
+    assert [(name, word) for name, word, _words, _due in view.strips.read()] == [
+        ("Training 1", "Done"), ("Training 2", "Stopped"), ("Training 3", "Not made"), ("Averaging", "Not made")], (
+        view.strips.read())
+    assert view.loss.isVisibleTo(view), "a reopened averaged training's page draws no loss by pass"
+    drawn = view.loss.drawn()
+    assert (drawn["epochs"], view.loss.plot.label) == (list(range(1, 41)), "training 2"), drawn["epochs"]
+    assert drawn["earlier"] is not None and view.loss.plot.earlier[1] == "training 1, its best", view.loss.plot.earlier
+    assert not view.stage_line.isVisibleTo(view), "a reopened averaged training's page draws a stage line"
+
+
 def test_the_sentence_and_the_stage_line_say_which_training_of_how_many_and_its_pass():
     """While an averaged training runs, its sentence names the training of how many and the pass in progress, and when
     the training stops; its stage line holds each training and the averaging last, the one in progress with its pass

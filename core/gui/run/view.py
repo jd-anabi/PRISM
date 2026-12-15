@@ -979,15 +979,21 @@ class RunView(QWidget):
         run's model heard it from the run's controller, so that its stage line is drawn as it stood at its end; its
         sentence says how and when it ended and what it
         kept, as its history says it, dated against the moment ``clock`` gives (the computer's own clock when none is
-        handed)."""
+        handed). An averaged training on sets of recordings is drawn as one, by its history's ``sets``: a strip per
+        training and the averaging last, and the loss by pass of the training it ended in."""
+        from ..set_readings import STOP_AFTER
         place = record.get("place")
         stages = []
         for stage in record.get("stages") or ():
             if (isinstance(stage, list) and len(stage) == 3 and isinstance(stage[0], str)
                     and isinstance(stage[1], list) and (stage[2] is None or isinstance(stage[2], str))):
                 stages.append(Stage(stage[0], tuple(str(begins) for begins in stage[1]), stage[2]))
+        sets = record.get("sets") if isinstance(record.get("sets"), dict) else {}
+        members = sets.get("trainings")
+        members = members if isinstance(members, int) and not isinstance(members, bool) and members > 0 else 0
         spec = RunSpec(str(record.get("word") or ""), tuple(place) if isinstance(place, list) and len(place) == 2
-                       else None, name=str(record.get("name") or ""), stages=tuple(stages))
+                       else None, name=str(record.get("name") or ""), stages=tuple(stages), members=members,
+                       patience=STOP_AFTER if members else None)
         entries = [] if text is None else _entries(text)
         written = [entries[0][0] if entries else _local_now()]           # the moment of the line read now
         self.begin(spec, text=text, folder=None if text is None else Path(text).parent, clock=clock)
@@ -1161,7 +1167,7 @@ class RunView(QWidget):
         self.title.setVisible(True)
         self.text_button.setVisible(True)
         self.stage_line.setVisible(bool(self.stage_line.words()))
-        self.strips.setVisible(self._sets and self._mode != "past")
+        self.strips.setVisible(self._sets)
         stop_now = self._sets and stops
         self.stop_now.setVisible(stop_now)
         self._stop_now_gap.setVisible(stop_now)
