@@ -1,6 +1,6 @@
 # The science behind the settings
 
-Checked against commit ff7f5cb7.
+Checked against commit 368b6782.
 
 ## Nondimensionalisation
 
@@ -28,9 +28,8 @@ declares. The units file declares what the numbers mean and is never used to con
 hand.
 
 **Frequency is inverse cell time, by construction.** The forcing evaluates sin(2π·freq·t) with t
-in cell time units, and the summary statistics and the chi lock-in index their spectra with a time
-step in cell time units. So a frequency is cycles per cell time unit everywhere in the simulator,
-the statistics and chi. A drive given in hertz is converted through the time unit alone
+in cell time units, and the summary statistics index their spectra with a time step in cell time
+units. So a frequency is cycles per cell time unit everywhere in the simulator and the statistics. A drive given in hertz is converted through the time unit alone
 (`core.sim_config.SimConfig.freq_si_to_cell`, 0.001 for a millisecond cell), which gives the right
 factor whatever frequency token the units file declares, or none. It is never converted by matching
 the frequency token: a millisecond cell whose units file declared Hz would resolve that match to 1,
@@ -39,7 +38,7 @@ disagreement is reported, is in [Input files](recordings.md#input-files); how to
 frequencies is in
 [Recording files and drive frequencies](recordings.md#recording-files-and-drive-frequencies).
 
-**The integration step comes from a prior bound.** The solver's largest non-dimensional step is
+**The integration step comes from a prior bound.** The simulator's largest non-dimensional step is
 `SimConfig.dt_nd_min`, the camera frame interval divided by the upper bound of `t_scale`'s box:
 1 ms / 40 = 0.025 on the master boxes. It is the step the prior's stability screen integrates every
 parameter set at, so no simulation of a screened set takes a coarser one: an explicit
@@ -57,14 +56,14 @@ records a cell at the bench:
   master boxes, 100 model time units), with the drive already on. That stretch is discarded, and the
   recording starts at its end.
 - **The recorded part.** A frame covers Δ = frame interval / t_scale of the model's time, which is
-  r = Δ / dt_nd_min steps of `dt_nd_min`. The solver takes s steps per frame, the smallest whole
+  r = Δ / dt_nd_min steps of `dt_nd_min`. The simulator takes s steps per frame, the smallest whole
   number at least r (computed as ceil((1 − 1e-6) r), so that a float32 time scale on a whole r does
   not step up), each of h = Δ / s. Every kept point is then exactly one frame after the last in the
   cell's own time, the cell runs at exactly the time scale its row is labelled with, and h lies
   between half of `dt_nd_min` and all of it: 40 steps per frame at t_scale 1 ms, 11 at the master
   cells' 3.73 ms (h = 0.0244), 2 at 30 ms (h = 0.0167), one at the top of the box.
-- **The drive's clock** starts at the first kept frame, as a bench drive and its camera do: a chi
-  probe's cosine stands at its top there, and a forced drive at its drawn phase. Through the
+- **The drive's clock** starts at the first kept frame, as a bench drive and its camera do: a tone
+  stands at its given phase there. Through the
   settling it runs at negative times, so the cell is in its driven steady state when the recording
   starts.
 - **Before this clock** each frame took the nearest whole number of steps of exactly `dt_nd_min`, so
@@ -75,8 +74,8 @@ records a cell at the bench:
   the first frame, which scrambled the phase every lock-in reads, the probes' and the forced
   response's; and every stretch of a long simulation after the first ran at a step a little off
   `dt_nd_min` (up to 0.4 %) and repeated one sample where two stretches met. A simulation set made
-  then is kept but never continued or trained on as one of today's
-  ([The artifact store](architecture.md#the-artifact-store)).
+  then was never continued or trained on as one of the earlier design's, and the store keeps no
+  simulation sets now ([The artifact store](architecture.md#the-artifact-store)).
 
 **The corrected step.** Every simulation that makes a recording, of a model that admits it, takes the
 stochastic Heun step
@@ -101,7 +100,7 @@ equation the corrected step's stable region contains the plain step's (its growt
 (1 + w²) / 2 where the plain step's is w, so |w| ≤ 1 keeps it within 1); the drifts are nonlinear, so
 that is the reason to expect every parameter set the screen admits to stay stable, not a proof, and
 no row of the measurement below went non-finite. On the card a corrected step costs about 1.67 times
-a plain one (13.9 against 8.3 µs at a batch of 2,048), and a 10,000-batch training set of today's
+a plain one (13.9 against 8.3 µs at a batch of 2,048), and a 10,000-batch training set of the earlier
 design about 46 card hours instead of 29: an estimate, not measured on a full set, from the solver's
 steps counted over a fresh draw of 10,000 batches, a count that gives the last full-size set's
 measured 26.85 hours at the earlier fixed step, with the solver's share of a batch's card time made
@@ -140,7 +139,7 @@ over a training set. A difference larger than 0.05 of a spread counts as a bias.
 **The plain step's error, as first measured** (each against a reference whose settling took the plain
 step, at h and at a quarter of h on one Brownian path):
 
-- **The chi block does not see the step.** log |χ| moved by at most 0.002 of its spread at every
+- **The earlier design's chi block did not see the step.** log |χ| moved by at most 0.002 of its spread at every
   probe and time scale; the phase's sine carried a small, consistent lag, at most 0.016 of its spread
   pooled over a time scale's probes. One probe, above the box's top, crossed the bound.
 - **The passive features do, on stiff cells.** 71 of the 360 (feature, time scale) pairs carried a
@@ -183,24 +182,13 @@ corrected one wherever the model admits it.
 
 ## Conditioning features
 
-The flow never sees a trace (the hybrid representation reads one, and so does the set encoder built
-on it, which the command line's [sets](command-line.md#sets) family and the window's steps reach:
-[The hybrid representation](#the-hybrid-representation)). It conditions on one row per
-observation, built by `core.SBI.statistics.conditioning_rows`. That function is the one constructor
-of the layout: training, the simulated observation, the posterior predictive check and the
-experimental builders all call it, so a change cannot reach one of them and miss another. The row is
-
-`[ 41 summary features | 8 valid flags | log T_obs | forcing or chi block ]`
-
-The features and the flags are `core.SBI.statistics.SUMMARY_WIDTH` = 49 columns. With log T_obs
-they feed the conditioning network's summary pathway; the last block feeds its second pathway.
-
-**The 41 features** are `core.SBI.statistics.FEATURE_LABELS`, computed by
-`core.SBI.statistics.SummaryStatistics`. Groups A to F describe the passive trace. Group G is a
-lock-in to the known drive on the driven trace. Positive quantities are logged, phases are
-(cos, sin) pairs, and only `A1_mean` keeps the trace's mean; every other feature is computed on the
-demeaned trace. The width never changes: a feature that is undefined for a trace is given a
-sentinel value, which is what the valid flags are for.
+The hand-made features, the features set of the [statistic sets](#the-statistic-sets) (the window calls
+them today's hand-made features), are `core.SBI.statistics.FEATURE_LABELS`: 30 features in groups A to F,
+computed by `core.SBI.statistics.SummaryStatistics` on one spontaneous trace, and their eight valid flags,
+`core.SBI.statistics.VALID_FLAG_LABELS` (`core.SBI.summaries.gen_stats` returns the two together).
+Positive quantities are logged, phases are (cos, sin) pairs, and only `A1_mean` keeps the trace's mean;
+every other feature is computed on the demeaned trace. The width never changes: a feature that is
+undefined for a trace is given a sentinel value, which is what the valid flags are for.
 
 | group | describes | features |
 |---|---|---|
@@ -210,33 +198,14 @@ sentinel value, which is what the valid flags are for.
 | D | marginal distribution | `D1_excess_kurt`, `D2_skew`, `D3_bimodality` |
 | E | several timescales, waveform | `E1_log_tau_fast`, `E1_log_tau_slow`, `E1_w_fast`, `E2_log_h2`, `E2_log_h3` |
 | F | phase-amplitude coupling | `F1_noniso_slope`, `F2_corr_omega_A2` |
-| G | forced response | `G1_log_gain`, `G2_cos`, `G2_sin`, `G3_log_h2_ratio`, `G4_log_h3_ratio`, `G5_cos`, `G5_sin`, `G6_plv`, `G7_log_amp`, `G7_orient_cos`, `G7_orient_sin` |
 
-Group G is all zeros in spontaneous mode, which has no drive, and in chi mode, where the chi block
-replaces it.
-
-**The three modes and their widths.** The width of the last block is
-`core.orchestrator.expected_forcing_dim`:
-
-| mode | last block | conditioning width | inferred parameters on the master boxes |
-|---|---|---|---|
-| spontaneous | none | 49 + 1 = 50 | 12, on `master_spont.txt` |
-| forced | the drive, one column per forcing parameter (4 on `master.txt`) | 49 + 1 + 4 = 54 | 13, on `master.txt` |
-| chi | the probe set: 6 channels in each of `CHI_K_PAD` = 12 slots, 72 columns | 49 + 1 + 72 = 122 | 13, on `master.txt` |
-
-- A spontaneous bounds file leaves out `f_scale`. It only ever divides a force, this mode builds
-  none, and so its marginal would just return the prior.
-- The chi width depends on the number of slots, never on the number of probes. That is what lets
-  one posterior read an observation with any probe count up to 12.
-- Which mode to choose, and what each needs at the bench, is in
-  [Observation modes](recordings.md#recording-files-and-drive-frequencies).
 
 **Why eight valid flags.** For several features the sentinel is far from small: log(1e-12) ≈ −27.6,
 five decades below any real value. Without a flag the flow cannot tell "the peak has no measurable
 width" from "the peak is extremely sharp", and the sentinel mass drags the channel's scale with it.
 The flags (`core.SBI.statistics.VALID_FLAG_LABELS`, derived by
 `core.SBI.statistics.derive_valid_flags`) are 1 where the feature is a measurement and 0 where it
-was substituted, the same convention as the chi mask. There are eight because a census over the
+was substituted, There are eight because a census over the
 10.24 million rows of an earlier training cache found substitution in six single channels and in
 two pairs of columns, not in `B1_log_Q` alone, the one case first suspected:
 
@@ -265,513 +234,28 @@ two pairs of columns, not in `B1_log_Q` alone, the one case first suspected:
   back 0: a clean table saying the problem did not exist. `derive_valid_flags` compares in the
   data's own type.
 
-**The flags never reach the Fisher.** The Fisher rotation
-(`core.SBI.decorrelate.build_latent_fisher_rotation`) divides each feature's derivative by its
-ensemble spread, floored at 1e-9. A flag is constant almost everywhere, but one that steps between
-the two arms of a central difference divides a step of 1 by that floor and writes about 1e9 into the
-matrix that defines the flow's coordinates. So the rotation, and the degeneracy map
-(`identifiability jacobian`), build over the statistics without their flags
-(`core.SBI.summaries.gen_stats_features`). A flag says which features are real: a statement about
-the observation, with no gradient in the parameters.
+**The earlier design's conditioning row.** The earlier design conditioned its flow on one row per
+observation: these 30 features, eleven more of a forced response (group G, a lock-in to the known drive
+on a driven trace), the eight flags, log T_obs, and a last block that held the drive in forced mode or a
+chi probe set in chi mode ([The chi mode of the earlier design](#the-chi-mode-of-the-earlier-design)).
+Its training clipped each summary column at its own 0.1 % and 99.9 % percentiles (winsorisation), and in
+chi mode rank-Gaussianised them in place of sbi's standardisation; the row, its standardisations and
+its counts of pathological trajectories went with that design.
 
-**Rank-Gaussianisation, in chi mode.** Under chi the conditioning network standardises its own
-inputs (next paragraph). Each of the summary pathway's 50 columns that varies in training is
-rank-Gaussianised (`core.SBI.embedded_network.EmbeddedNet.rank_gaussianize`): the column's
-empirical quantile function, sampled at `core.config.RANK_GAUSS_KNOTS` = 1024 levels, mapped through
-the probit. A column constant in training, such as Group G's under chi, passes as 0.
+## The chi mode of the earlier design
 
-- It replaced a mean-and-standard-deviation standardisation that a handful of pathological traces
-  had contaminated. Fitted on an earlier training run, `A1_mean`'s standard deviation came out at
-  4.19e11 against a physical range of about 1e3, and `D3_bimodality`'s at 4.42e8 against (0, 1].
-  Sweeping either channel across its whole physical range moved the embedding by about 1e-7,
-  against about 1.4 for a healthy channel: an attenuation of about 1e7, below one float32 step. The
-  flow could not see two of its own channels.
-- The transform is monotone and invertible, so nothing is lost. Being invariant to any monotone
-  change, it settles the log-or-linear question for every column at once. A sentinel point mass
-  becomes a point mass at a known quantile, which the flow can key on, instead of a scale factor.
-- 1024 levels put the finest quantile step near 0.1 %, well under the smallest flagged point mass
-  (`E2_log_h2`, 2.8 %).
-- Spontaneous and forced modes keep sbi's own per-column standardisation, which the winsorisation
-  below protects.
-
-**Chi trains with no per-column z-score.** sbi's default fits one affine map per column of the
-conditioning vector. Over probe slots that breaks permutation invariance: two orderings of one
-probe set would be scaled differently. And the mask column, nearly constant, becomes an amplifier of
-about 1e7 under sbi's 1e-7 floor on a standard deviation. So under chi `core.SBI.train.train_nn`
-turns sbi's standardisation off, and the network standardises itself: the probe encoder
-(`core.SBI.chi_encoder.ChiSetEncoder`) per channel over live probes only, and the summary block by
-rank as above.
-
-**Per-column winsorisation, in every mode.** Before training, each summary column (the flags and
-log T_obs included) is clipped to its own 0.1 % and 99.9 % percentiles (`core.config.WINSOR_PCT`,
-applied by `core.SBI.summaries.winsorize_summary_block`), and, when any element moves, a `[winsor]`
-line says how many. It replaced a row filter that dropped any row holding a value above 1e15. That
-filter threw a whole row away for one bad value, and the outliers it let through, below its
-threshold, were what dragged `A1_mean`'s fitted standard deviation to 4.19e11; clipping each column
-at its own percentiles removes the leverage without removing a row. The chi block is never clipped,
-for the reason given under the chi block below.
-
-**Pathological trajectories are counted as they are simulated**
-(`core.SBI.summaries.count_pathological`): non-finite, exactly constant, or over 1e15 in magnitude.
-The passive trace is always counted, and the driven trace in forced mode; chi's probe traces are
-not counted. A `[patho]` warning names each batch in which new ones appear, since they cluster in
-particular (`t_scale`, T_obs) strata, and a `[patho]` run total closes the generation. Read it
-before trusting a flag histogram: the statistics map a non-finite value to 0, so a non-finite
-trace's flags read as valid.
-
-**The chi block.** Each slot is six channels: u = log(f/Ω₀), log|χ|, cos, sin, logcyc = log(f × T)
-with T the duration actually locked in over, and a mask. The probe's frequency is carried in u, not
-implied by its slot, and the encoder is permutation-invariant, so both the number of probes and
-their placement are free. Two rules hold throughout (`core.SBI.chi.pack_probe_block`):
-
-- **A dead slot is exactly 0.0** in all six channels, whether a pad or a masked probe. It is then
-  bitwise inert, and no finite-value filter drops its row. This is also why winsorisation never
-  touches the chi block: the magnitude and phase columns are dense over live probes, so their
-  0.1 % percentile is not zero, and clipping would move every pad off 0.0 and turn it into a
-  phantom probe.
-- **A failed probe is masked, never a phantom.** An earlier packer turned a non-finite lock-in into
-  a live-looking (0, 0, 0) triple, which cos² + sin² = 1 says no real probe can produce. The mask is
-  the one verdict: simulated, finite, resolvable and in band.
-
-Live probes are packed first, in ascending frequency, so the simulated and experimental paths
-produce byte-comparable blocks.
-
-**`CHI_K_PAD` is frozen into every artifact.** sbi bakes the conditioning shape into a saved
-posterior, so the posterior's manifest records the slot count with the layout version
-(`core.config.CHI_LAYOUT`), and the store refuses a mismatch when it loads one. Width alone cannot
-identify a layout: 6 × 5 = 3 × 10 = 30, an exact collision with the retired layout of three
-channels per probe.
-
-## Chi probe design
-
-A chi observation is one passive recording plus K single-tone driven recordings, the probes. Ω₀,
-the peak frequency of the passive trace's own oscillation (`core.SBI.chi.peak_freq`), sets the
-frame. Each probe sits at a multiple of Ω₀ and is locked in at its drive frequency, which gives one
-complex χ.
-
-- A simulated observation places `CHI_N_FREQS` = 6 probes on a log-spaced grid across the band
-  (`core.SBI.chi.chi_multipliers`).
-- Training draws its probe count per batch, from 2 to 12, and jitters the placement within strata
-  of the band (`core.SBI.chi.sample_multipliers`). A fixed training grid would leave the network's
-  frequency channel with only six values, and a bench recording at 0.07 × Ω₀ would be outside
-  everything it was trained on.
-
-Each value below was fixed by a measurement on the master cells, whose Ω₀ is about 23 Hz.
-[The chi assumptions, and checking them](recordings.md#recording-files-and-drive-frequencies) says
-what the values mean for a recording and how a lab checks them on its own cell.
-
-**Every measurement below was made on the old clock**
-([Nondimensionalisation](#nondimensionalisation)), and the values may in part be its artefact. On it
-the master cells, whose time scale is 3.73 ms, ran at 3.64 ms, eleven steps of `dt_nd_min` to a
-frame, so a probe's response ran 2.6 % off the frequency the lock-in was told. A lock-in of a signal
-2.6 % off its frequency decays on its own as |sinc(π · n · 0.0258)| over n drive cycles: 0.62 at 20
-cycles, 0.23 at 31, and nothing near 39. The wall at about 31 cycles below, whose spread climbs to a
-first failure at 36, is what that mismatch predicts; so is the recovery when the same traces are
-locked in again over a shorter prefix, and so is the phase scatter read as the oscillation's own
-diffusion. Measured again on the record clock, the wall is gone: a longer lock-in reads better
-up to the whole recording, so the ceiling is now 64 cycles (the lock-in ceiling, below, sets the
-two measurements side by side). The
-band's top edge (0.3) and the drive (0.15) hold for the master cell on the record clock as they
-did on the old one; the cycle floor (2) was not measured again. The band's and the drive's
-reasoning below is the old clock's measurement, which the new one agrees with.
-
-**The band, (0.03, 0.3) × Ω₀** (`core.config.CHI_FREQ_BOUNDS`). Every probe sits between 0.03 and
-0.3 times its own row's Ω₀, below resonance. The band was first fixed from a sweep of drive strength
-against probe frequency at a single 5 s recording length. There |χ| was reproducible only below
-about 0.25 × Ω₀, and at the higher multipliers it did not improve from 5 s to 25 s, which was read
-as a frequency limit. A second sweep, with the recording length as a third axis and a re-lock of
-the same traces over shorter prefixes, separated two different failures:
-
-- **Inside the band, failure tracks drive cycles, not frequency.** Every in-band probe that failed
-  at full length had been locked in over more than about 31 drive cycles, and every probe that
-  survived over fewer. The boundary runs along constant multiplier × T_obs: 0.3 × fails at 5.2 s
-  (35.5 cycles), 0.0646 × at 26.9 s (39.8 cycles). A fixed 5 s slice reaches that wall soonest at
-  the high multipliers, which is why it looked like a frequency limit.
-- **Re-locking recovers the in-band probes.** Locking the same traces in again over a prefix of at
-  most 20 cycles restored every failing in-band point. At 0.139 × Ω₀ and 11.8 s, for example, the
-  spread of |χ| between runs fell from 0.63 to 0.056 of its mean, and the driven lock-in rose from
-  2.3 to 18 times the same lock-in on undriven runs. No new simulation was involved, only fewer
-  samples in the sum, and a stationary, noise-limited lock-in cannot behave that way. So the
-  bundle's response at fixed parameters wanders on the scale of tens of drive cycles, and a longer
-  lock-in accumulates the wander instead of averaging it away. The mechanism is inferred, not
-  established; phase diffusion of the free-running oscillation is the obvious candidate, and it has
-  not been tested.
-- **From half of Ω₀ upward, no shortening helps.** Capped at 20 cycles, probes of the band's first
-  setting still failed: at 0.5 × and 2 × Ω₀ the drive entrains the bundle, and at 1 × and 10 × the
-  driven response is no larger than the bundle's own activity at that frequency (the driven lock-in
-  was 0.12 times the undriven one at 1 ×). Entrainment belongs to the driven trace's spectrum, not
-  to the lock-in window, so a cap cannot reach it.
-
-So on the old clock the band's interior was a duration problem, which a 20-cycle ceiling fixed
-there (on the record clock it does not arise; the lock-in ceiling, below). Its high edge is a
-different problem. With that ceiling in force, eleven multipliers from 0.03 to 0.6 × Ω₀ (32 runs
-each, at five lengths) showed where the edge belongs:
-
-- **Reproducibility and signal do not discriminate.** The |χ| spread stays at 0.06 to 0.10 of its
-  mean throughout (0.16 at the low edge, a few-cycles effect), and the driven lock-in never falls
-  below 9 times the undriven one. The ceiling solves reproducibility over twice the band's width.
-- **Entrainment has a knee at 0.35 to 0.4 × Ω₀.** The share of the bundle's own peak power that
-  survives the drive erodes gently up to 0.35 × (0.67 at 0.3 ×, 0.57 at 0.35 ×), then falls fast:
-  0.44, 0.26 and 0.11 at 0.4, 0.5 and 0.6 ×, each step keeping only 77, 60 and 43 % of the last.
-  That is a change of character, not a threshold crossing, so it belongs to the cell. It sets the
-  band's edge at 0.3, below the knee with margin.
-- **Phase scatter has no knee.** It grows smoothly, from 0.13 to 1.52 rad across the sweep, so
-  wherever a threshold cuts it reports the threshold, not the cell. A 0.5 rad screen would have put
-  the edge at 0.12 ×, a band 2.5 times narrower. Phase is therefore advisory:
-  [probes band](command-line.md#probes-band) reports it and judges it only when given a threshold.
-
-The judgement inside this is reasoning, not measurement. A probe whose phase scatters has lost its
-cos and sin channels but keeps a reproducible magnitude (spread about 0.08, signal about 12), so it
-is half useful; an entrained probe reports the drive back to itself, so it carries information about
-the drive instead of the bundle. That asymmetry is why entrainment sets the edge and phase does not.
-Settling it would take two posteriors, trained over (0.03, 0.12) and over (0.03, 0.3): two multi-day
-runs, not yet made. The band's first setting, (0.1, 10), put eight of its ten probes above
-0.25 × Ω₀, each locked in with no cycle ceiling; an earlier chi posterior trained over it calibrated
-well and stayed at the prior, because the flow correctly learned that those probes carried nothing.
-
-**The drive, `CHI_F0` = 0.15**, non-dimensional. Every probe is driven at this fixed
-non-dimensional amplitude, a physical drive of `CHI_F0` × `f_scale`, so the lock-in's signal is the
-same across the `f_scale` prior. χ, the response over the drive, cancels the amplitude in the
-linear regime. But an oscillating bundle has no clean linear regime near its own frequency, so the
-value was chosen by reproducibility, and it is bounded from both sides:
-
-- too weak, and |χ| stops being reproducible: at 0.05 × Ω₀ the spread was 0.090 of the mean at a
-  drive of 0.05, against 0.026 at 0.15;
-- too strong, and the drive entrains the bundle, which abandons its own rhythm and follows the
-  drive. Measured with the drive at 1.4 × Ω₀, on a grid of strengths with no point between 0.1 and
-  0.2, the onset fell between those two and was read as 0.2, the previous default.
-
-0.15 is the strongest drive that stays reproducible across the band and leaves the bundle running
-free: its own peak kept at least 84 % of its undriven power at every probe from 0.05 to 0.2 × Ω₀.
-
-**The cycle floor, `CHI_MIN_CYCLES` = 2.** A lock-in over less than two drive cycles returns the
-demeaned trace's residual drift plus the bundle's own low-frequency content: finite, in range and
-reproducible, which is how such probes once passed a reproducibility screen, but not a
-susceptibility. Such a probe is masked, never moved and never dropped, and the count is reported.
-(An earlier version clamped probes to the sampling limit, which silently relabelled a probe as a
-frequency it was not driven at.) The floor is 2 and not higher because measurement refuses a higher
-one: at 5 s the 0.03 × probe has 3.39 cycles and gave the best |χ| spread in the sweep, 0.024, so a
-floor of 8 would delete the best probe in the experiment.
-
-**The lock-in ceiling, `CHI_MAX_CYCLES` = 64.** On the record clock a longer lock-in is a better
-one, at every length and probe frequency measured, up to the whole of the longest recording training
-draws. [probes band](command-line.md#probes-band) with a grid of ceilings re-locks the same traces at
-each: its five lengths from 1 s to the cell's training ceiling (26.9 s), the band's four multipliers
-(0.03 to 0.3 × Ω₀, Ω₀ about 22 Hz), 48 runs per point, the configured drive, each probe's drive at
-the top of its cosine at the first frame. The rows are the worst over the in-band points each
-ceiling shortens; the master cell and its tier-1 twin are the same cell declared two ways:
-
-| ceiling (cycles) | 8 | 12 | 16 | 20 | 24 | 28 | 32 | 36 | 48 | 64 | 96 | 128 |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| points it shortens (of 20) | 10 | 10 | 9 | 6 | 6 | 6 | 6 | 5 | 3 | 3 | 1 | 1 |
-| master cell, worst \|χ\| spread | 0.062 | 0.053 | 0.048 | 0.041 | 0.037 | 0.032 | 0.030 | 0.029 | 0.029 | 0.023 | 0.020 | 0.017 |
-| master cell, worst driven / undriven | 12.1 | 15.3 | 17.5 | 19.9 | 23.8 | 27.5 | 27.9 | 28.9 | 34.9 | 38.6 | 47.2 | 50.5 |
-| master cell, worst phase scatter (rad) | 0.067 | 0.059 | 0.051 | 0.047 | 0.046 | 0.040 | 0.036 | 0.031 | 0.029 | 0.028 | 0.018 | 0.015 |
-| tier-1 twin, worst \|χ\| spread | 0.062 | 0.055 | 0.048 | 0.038 | 0.040 | 0.038 | 0.035 | 0.029 | 0.026 | 0.022 | 0.017 | 0.015 |
-| tier-1 twin, worst driven / undriven | 12.6 | 15.4 | 17.2 | 19.6 | 23.4 | 26.6 | 27.6 | 28.9 | 34.2 | 38.4 | 47.3 | 49.6 |
-| tier-1 twin, worst phase scatter (rad) | 0.072 | 0.054 | 0.044 | 0.043 | 0.040 | 0.037 | 0.034 | 0.028 | 0.025 | 0.022 | 0.017 | 0.016 |
-| the old clock, worst \|χ\| spread | 0.042 | 0.039 | 0.047 | 0.062 | 0.086 | 0.123 | 0.198 | 0.456 | | | | |
-| the old clock, worst driven / undriven | 18.8 | 22.0 | 21.9 | 18.3 | 15.9 | 12.8 | 7.9 | 3.6 | | | | |
-
-- **There is no wall.** Every point improves with every longer ceiling, its spread falling and its
-  signal rising roughly as the square root of the cycles locked in: the longest, 26.9 s at 0.3 × Ω₀
-  (180 cycles), reads a spread of 0.041 and a signal of 22 at 20 cycles, 0.023 and 39 at 64, and
-  0.015 and 65 over the whole recording. The points a ceiling shortens change down the table, which
-  is why its rows are not one population; each point's own readings fall steadily. The band and the
-  drive hold for the cell on the record clock as they did on the old one.
-- **The corrected step changes none of it.** Measured again with every step corrected (20 November
-  2026), the wall still lies above 128 cycles for both cells, and at 64 cycles the worst spread,
-  signal and phase scatter read 0.027, 38.5 and 0.023 on the master cell and 0.026, 38.6 and 0.024 on
-  its twin, against the table's 0.023, 38.6 and 0.028 and 0.022, 38.4 and 0.022: within the runs'
-  own noise, about a tenth of a spread estimated from 48 runs. The band and the drive hold, and the
-  weakest drive that captures the cell is still 0.15.
-- **The old clock's wall was its own.** The last two rows are the same re-lock measurement on the
-  old clock (in-band probes only, 48 runs), where the spread climbed from 0.06 at 20 cycles to 0.46
-  at 36 and the ceiling was 20, below the climb. The climb is what that clock's 2.6 % frequency
-  mismatch makes of a long lock-in (see above).
-- **What a longer lock-in costs.** Nothing in simulation: every probe is simulated over its whole
-  recording, and the ceiling only decides how much of it the lock-in reads. It costs frequency
-  selectivity: over n cycles a response whose frequency is off by a fraction e reads at
-  |sinc(π · n · e)| of its size. Training simulates every probe at exactly its frequency, but at the
-  bench e is how far the camera's frame interval is from the one assumed: 1 % off reads 0.45 of |χ|
-  at 64 cycles (0.94 at 20), 0.1 % off reads 0.993 (a drive frequency known to a signal generator's
-  accuracy costs nothing at any ceiling here). So **a bench recording is read at its camera's own
-  measured frame interval before any inference on it**
-  ([Recording files and drive frequencies](recordings.md#recording-files-and-drive-frequencies)).
-- **Why 64, not more.** The gain flattens (the worst spread 0.023 at 64, 0.017 at 128) while the
-  cost of a frame-interval error keeps growing with n, and 64 keeps the lock-in's bandwidth at about
-  1.6 % of the probe frequency. At 64 a long recording is read over about a third of its length at
-  the band's top (9 of 26.9 s), against a ninth at 20; the encoder's `logcyc` channel, the log of
-  each probe's cycles, runs from log 2 to log 64.
-- What the measurement does not settle: it is one cell, a sharper or noisier preparation may differ
-  ([The chi assumptions, and checking them](recordings.md#recording-files-and-drive-frequencies)),
-  and it measures reproducibility and signal, not how much a posterior narrows.
-- The ceiling is not a filter: nothing is masked or dropped by it; the segment is shortened. It
-  applies per row, inside `core.SBI.chi_probes.gen_chi_raw`, which training, the Fisher rotation,
-  the posterior predictive check and a simulated observation all go through; the experimental path
-  applies the same ceiling to a real recording through `core.SBI.chi.probe_verdict`, which truncates
-  it. A ceiling applied in only one of them would have the network read an observable it was not
-  trained on, silently.
-- A posterior records its ceiling, because the ceiling sets the logcyc channel the encoder weighs a
-  probe by. `SimConfig` refuses a ceiling at or under the floor, which would shorten every probe
-  below two cycles and mask them all.
-- **The experimental path truncates an over-long probe instead of refusing it**: the recording is
-  sound, only its tail lies past the length training locked in over. What each probe verdict means
-  at the bench is in
-  [Recording files and drive frequencies](recordings.md#recording-files-and-drive-frequencies).
-
-**The Ω₀ physics of masking.** An early end-to-end chi training run masked three quarters of its
-probes. An audit that separated the masking predicates, over a real screened prior, found why:
-
-- **Only the cycle floor masks.** The sampling limit, non-finite frequencies and the band filter
-  masked nothing.
-- **The driver is each row's own Ω₀.** The live fraction was flat across recording lengths and
-  across the band's multipliers, and sharp in Ω₀:
-
-  | Ω₀ (Hz) | under 0.3 | 0.3 to 1 | 1 to 3 | 3 to 10 | 10 to 30 | over 30 |
-  |---|---|---|---|---|---|---|
-  | live probes | 0 % | 0 % | 0 % | 14 % | 69 % | 98 % |
-  | median peak power over median power | not measured | 6,202 | 2,378 | 273,350 | 143,863 | 7,516 |
-
-- **Down to 0.3 Hz the slow draws are real oscillators.** Their spectral peaks stand thousands of
-  times above the median power, so they are not a peak finder's argmax landing on a featureless
-  spectrum, and screening them out of the prior would be wrong. The mask is correct physics: the
-  prior spans about four decades of Ω₀, and a band relative to Ω₀, with recordings of at most 60 s,
-  reaches only its fast end.
-- **The slowest bucket is open.** Under 0.3 Hz, about 16 % of rows, the audit returned no
-  measurable peak-to-median ratio, and those rows have not been examined, so whether a prior screen
-  is right for them is an open question.
-- **About a third of rows keep no live probe** even after both fixes below. A row resolves no probe
-  at any placement when Ω₀ × T_obs is under 2 / 0.3, about 6.7 cycles. Only a change to the prior
-  can reach those rows: restricting its Ω₀ range is defensible if the slow draws lie outside the
-  regime of interest, but it changes the question the posterior answers and would have to be
-  declared with it.
-- **Raising the longest recording was rejected.** Resolving the whole band on a 0.1 Hz bundle takes
-  two cycles at 0.003 Hz, about 670 s (a single probe at the band's top would need about 67 s, still
-  past the longest recording, and would measure no frequency spread): outside experimental reality,
-  and it
-  would dominate the simulation budget.
-
-**Per-row placement** (`core.SBI.chi.resolvable_multipliers`, training only). Each row's multipliers
-are lifted into the sub-band its own Ω₀ can resolve at the recording's length,
-[max(0.03, 2 / (Ω₀ × T_obs)), 0.3], by an affine map in log frequency that keeps their order,
-spacing and jitter. It costs nothing: the probe frequencies were always per row; only the
-multipliers had been shared.
-
-- **Placement is judged by frequency span, not by live count.** A rule tuned on the live count
-  alone would park every probe on one frequency: perfectly resolved, and measuring no shape. On its
-  own, placement raised the live fraction from 41 % to 46 % with a median live span of 5.0 × out
-  of the band's 10 ×, and only 7.9 % of rows left with a single probe.
-- **The rejected variant bounded placement by the ceiling as well as the floor.** It collapses the
-  band: the band's two edges are a factor of 10 apart, and so are the ceiling and the floor
-  (20 / 2), so satisfying both leaves a row one feasible multiplier for all but one value of
-  Ω₀ × T_obs. The asymmetry decides it: under the floor a probe is masked outright, while over the
-  ceiling it is only shortened.
-- A slow row still ends up probed near the band's top, so it gains resolution but loses frequency
-  spread. Placement turns inert rows into weakly informative ones, not into good ones.
-
-**Per-row lock-in durations** (`core.SBI.chi.lock_in_batched` with `n_samples`). With one lock-in
-duration per batch, keyed on its fastest row so that no row passed the ceiling, the slow rows that
-placement had rescued were cut back under the floor. Each row is now integrated over its own prefix,
-by masking the columns past it rather than slicing, so the batch stays rectangular.
-
-| | shared placement and duration | per-row placement | and per-row durations |
-|---|---|---|---|
-| live probes | 41.1 % | 46.1 % | 64.2 % |
-| rows with no live probe | 55.1 % | 47.9 % | 32.6 % |
-| median live span | | 4.99 × | 5.38 × |
-| rows with one live probe | | 7.9 % | 1.4 % |
-
-Per-row durations took rows at 1 to 3 Hz from 4 % live (after placement) to 48 %, and rows at 0.3
-to 1 Hz from none to 9 %. The span and the single-probe rows improved with the count, so this was
-not a trade of shape for count. Two invariants had to survive the masking, and both fail silently:
-
-- **The mean is taken over each row's own prefix.** A mean over the full width subtracts a level the
-  row's samples never had, and the residual lands at zero frequency, where a sub-resonance lock-in
-  is most sensitive.
-- **The mask is applied after demeaning.** Zeroing first leaves minus the mean standing in every
-  dead column: a step at the prefix boundary, again with its energy near zero frequency.
-
-`test_lock_in_per_row_durations_match_locking_each_row_alone` pins both, against the one
-unambiguous reference: each row locked in on its own.
-
-**The masked fraction, and how precise it is.** Training's masked fraction settled at about 37 %:
-36.8 % on the run that confirmed the two fixes, and a mean of about 36 % over seven runs on the
-corrected band (31.7 % to 44.9 %). A smoke run's reading was judged against that, within ±12 points,
-and the band is that wide for a reason:
-
-- every row in a batch shares one (`t_scale`, T_obs) draw and one probe set, so the effective
-  sample size is the number of batches, not of probes;
-- per-batch fractions ran from 13.5 % to 57.3 %, a standard deviation of 12.2 points over 12
-  batches;
-- a smoke run has four batches, so its standard deviation is about 12.2 / √4 ≈ 6.1 points, not the
-  1.8 a binomial count over its 704 probes would suggest, and ±12 points is about two of them.
-  Compare the mean of two or three runs against 37 %; one run inside the band says little.
-
-On the GPU a single run's count can also move by one row's probes from process to process (260 and
-254 of 704 have both been read with identical settings), which is one more reason the criterion is a
-±12-point band and not an exact count. [probes mask](command-line.md#probes-mask) measures the same
-fraction over any prior, with its batch count as the effective sample size.
-
-The reference is itself uncertain, by about 3 points (one standard deviation). It rests on short
-smoke-size runs, four batches of 32 rows each, most with the same seed and, because the probe
-generator is seeded with a fixed number whatever the run's seed, with the same probe layouts, so the
-runs are far from independent. No band around 37 % can be much narrower than about ±8 points.
-
-The [tier-1 box](#the-tier-1-constraint-and-temperature) cannot move the fraction. Every probe is
-driven at the same non-dimensional amplitude, so the force scale that temperature sets cancels, and
-whether a probe is masked depends only on its row's own oscillation frequency (from the row's
-non-dimensional parameters and the batch's `t_scale`), the recording length and the probe layout.
-The two boxes share the non-dimensional block, the `t_scale` range and the recording lengths. Only a
-new prior fit can shift the fraction, as any rebuild of a prior can; how much two builds differ has
-not been measured, and up to about 2 points is not excluded. Every reading behind 37 % was also made
-on priors of the older construction, before the prior's walk was made even and confined to the box
-([The prior](#the-prior)). The older walk's clumps sat on census points spread evenly over the box,
-so no systematic shift was expected, and the readings made on the new construction bear that out:
-the audit of the retrain's prior over 100 batches read 37.9 % on 1 October 2026, on the clock of the
-time, 36.8 % on 18 November 2026, on the record clock, and 36.8 % again on 20 November 2026, with
-every step corrected.
-
-A full-size training of today's design checks the fraction twice:
-
-- **Before the run, against 37 %.** `probes mask` runs training's own generator over the retrain's
-  own prior for 100 batches, which brings its reading's own spread from about 3.5 points at the
-  default 12 batches to about 1.2. With the reference's 3 points and up to 2 for the prior's build,
-  the combined uncertainty is about 3.5 to 4 points: within ±8 points, about two standard
-  deviations, the reading passes; beyond ±12, about three, the retrain stops; in between, the owner
-  decides from the audit's per-row peak frequencies and its split by cause.
-- **When generation ends, against that audit.** The full run's total is judged against the audit's
-  reading, not against 37 %. Both read the same prior, so neither the reference's uncertainty nor the
-  prior's build enters, and the full run's own spread over 10,000 batches is far smaller: the
-  difference spreads as the audit does, about 1.2 to 1.6 points. Within 3 points the fit goes on;
-  between 3 and 5 it is looked at more closely; beyond 5 the window advises a stop and asks for an
-  answer, but never stops the fit itself. When the training keeps its simulation set, a stop then
-  keeps the set complete, so the fit can be run again later without simulating, and the fit, saved
-  after every epoch, loses at most the epoch in progress and can be resumed; a training that keeps no
-  simulation set loses its simulations and its fit.
-
-The posterior predictive check at inference masks about 80 %, by design, because it reads the
-posterior rather than the probe machinery. It drives every posterior sample at the observation's
-own absolute frequencies, deliberately never re-placed, since moving the probes would simulate a
-different experiment. A sample whose Ω₀ is far from the observation's cannot resolve those
-frequencies, so the fraction reports how well the posterior constrains Ω₀: near the prior on a
-smoke-sized run, and expected to fall on a real one.
-
-**Re-measured on the GPU on 29 September 2026**, with the `probes` checks on the `master_spont`
-cell:
-
-- [probes band](command-line.md#probes-band): the configured band (0.03, 0.3) and the drive 0.15
-  both hold, and the 0.6 × control is captured at every length (its own peak keeps 0.12 to 0.18 of
-  its power).
-- [probes drive](command-line.md#probes-drive), with the drive at 1.4 × Ω₀: Ω₀ 22.600 Hz. At the
-  original own-peak window of 0.018 over the original sixteen strengths, the strongest free-running
-  drive is 0.02 and the weakest captured is 0.2, as first measured. On the check's default grid and
-  window it is free-running at 0.02 and captured from 0.15. The two readings agree at every
-  strength both grids contain; the original grid has no point between 0.1 and 0.2, and at this
-  detune 0.15 is already captured. Capture is read at 1.4 × Ω₀, above resonance, never at a probe's
-  frequency, and its onset depends on that detune, which is why this check does not judge the chi
-  drive and [probes band](command-line.md#probes-band) does.
-- [probes mask](command-line.md#probes-mask), over a prior built at the smoke run's size: 753 of
-  2,144 probes masked (35.1 %), the cycle floor the only cause: 31.2 % too slow even at the band's
-  top, 4.0 % shortened below it by the draw of lock-in durations. On 1 October 2026, over the
-  smoke prior of the current construction ([The prior](#the-prior)), the first reading on it: 831
-  of 2,144 (38.8 %), again the cycle floor alone (35.5 % too slow, 3.2 % shortened), the per-batch
-  standard deviation 11.8 points over 12 batches.
-
-## What chi buys
-
-Chi was designed to separate parameters that a passive trace and one forced trace see only in
-combination: those two traces see two products, one setting the amplitude and one the timescale,
-and the shape of χ(ω) over frequency was meant to separate `k`, `lam`, `x_scale` and `t_scale` one
-by one. Measured with the degeneracy map (`identifiability jacobian`), part of that holds and part
-does not.
-
-**The measurement.** Made in August 2026 on the master cell at T_obs 4.5 s, with 32 runs per
-perturbation arm, 128 for the noise floor and seed 0: forced mode on `master_weak` against chi mode
-with six probes on `master_spont`. The two cells differ only in their drive, which chi ignores. A
-unique-handle score is the fraction of a parameter's feature gradient that the other parameters'
-gradients cannot explain: 1 alone, 0 fully aliased.
-
-| parameter | forced, 4.5 s | chi, 4.5 s | forced, 1.0 s (control) |
-|---|---|---|---|
-| `k` | 0.040 | 0.091 | 0.076 |
-| `x_scale` | 0.043 | 0.125 | 0.082 |
-| `t_scale` | 0.219 | 0.447 | 0.206 |
-| `lam` | 0.278 | 0.472 | 0.270 |
-| `delta_E` | 0.091 | 0.102 | |
-| `f_scale` | 0.871 | 0.695 | |
-
-- **Every parameter's unique handle improves**, `f_scale`'s included, although its score falls. A
-  score is a ratio, and a parameter with no gradient is trivially unique: forced mode barely
-  measures `f_scale` at this weak drive (gradient norm 0.018), so its 0.871 is noise being unique.
-  Under chi the norm is 3.789, 213 times larger, and `f_scale` becomes a real, partly correlated
-  handle.
-- **The phase channels carry `lam` and `f_scale`; the magnitude channel carries `t_scale`.** A sin
-  channel is the top feature for `lam`, all five of `f_scale`'s top features are chi channels, and
-  magnitude channels are three of `t_scale`'s top five, the top two above `A3_log_fpeak`.
-- **`lam`~`t_scale` was never degenerate on this cell**: their gradients' |cos| is 0.59 in forced
-  mode, before chi does anything.
-- **`k`~`x_scale` survives chi**: |cos| 0.98 forced; under chi, 0.95 in an earlier map made at
-  another band, probe count and recording length, and 0.97 in the one tabulated above. The two keep
-  the worst unique handles. Both are led by `A1_mean`:
-  stiffness and displacement scale move the trace's mean together, and a sub-resonance
-  susceptibility does not touch the mean. Three measurements agree. Chi will not break this pair,
-  and no retraining will change that.
-- **The control.** Forced mode's Group G lock-in has no cycle ceiling, so at 4.5 s it ran 142 drive
-  cycles, far past the wall of about 31 that the old clock put on a lock-in
-  ([Chi probe design](#chi-probe-design)). That inflated its noise in this map and flattered chi.
-  The 1.0 s column (31.6 cycles) is a control on that lock-in, not a chi comparison: there the
-  forced `k` and `x_scale` scores roughly double, which shrinks chi's gain on them to +0.015 and
-  +0.043. Chi helps `k` and `x_scale` a little, within the effect of recording
-  length. The `t_scale`, `lam` and `f_scale` gains are untouched by the control, and they are chi's
-  real product.
-- **Compare only maps made at the same T_obs, and read a unique-handle score beside its gradient
-  norm.** A scalar summary of the whole map does not measure chi: recording length alone moved the
-  forced map's condition number further than chi did.
-
-**The rotation is on under chi.** It was once switched off in chi mode, on the argument that chi
-already attacks the degeneracy the rotation targets. The measurement above shows it does not, so
-`core.orchestrator.build_posterior` rotates in every mode.
-
-- Under chi the Fisher builds its Jacobian over 41 + 3K features: the statistics without their
-  flags (Group G is then all zero, which costs nothing) and three channels per probe,
-  `core.SBI.chi.CHI_FISHER_CHANNELS` = (logmag, cos, sin). K is the run's configured probe
-  count, `CHI_N_FREQS` = 6 by default.
-- Each of the other three conditioning channels would corrupt the Jacobian. u is fixed by the
-  multiplier grid and varies only by rounding, so dividing by its spread amplifies that rounding.
-  The mask steps between the arms of a central difference, over the 1e-9 floor. logcyc duplicates
-  `A3_log_fpeak` exactly below the ceiling, and is a quantisation sawtooth where the ceiling binds.
-- The chi simulations are seeded again immediately before the chi block, so the two arms of each
-  central difference share their chi noise; without that the derivative is swamped and the rotation
-  meaningless. `test_chi_fisher_rotation_builds_over_the_chi_feature_set` pins it.
-- The cost is K + 1 simulations per Fisher evaluation instead of 2.
-
-**Six probes into twelve slots is an untested lever.** A simulated observation supplies
-`CHI_N_FREQS` = 6 probes into `CHI_K_PAD` = 12 slots, so half the chi block is padding before
-anything is masked, while training draws its probe count from 2 to 12. What would settle it is
-under [Open questions](#open-questions), "Probes against slots".
-
-**Running the comparison.** `identifiability jacobian` measures the map at a cell's ground truth and
-needs no posterior; its flags are in
-[identifiability jacobian](command-line.md#identifiability-jacobian). Run it once per mode:
-
-```bash
-python -m core identifiability jacobian --no-chi --bounds Resources/Models/nadrowski/bounds/master.txt --cell Resources/Models/nadrowski/cells/master_weak.txt --t-obs 4.5
-python -m core identifiability jacobian --chi --chi-k 6 --bounds Resources/Models/nadrowski/bounds/master.txt --cell Resources/Models/nadrowski/cells/master_spont.txt --t-obs 4.5
-```
-
-- **Match T_obs across the pair.** The map is in signal-to-noise units, and the feature noise falls
-  roughly as 1/√T, so a 1.0 s map against a 4.5 s one is not a chi-versus-forced comparison at all.
-  Measure above T*, the length at which the band's low edge first clears the floor; 4.5 s is above
-  it on the master cells ([Recording length](recordings.md#recording-files-and-drive-frequencies)).
-- **The chi map is an unmasked upper bound.** It is built without the cycle-floor mask, which
-  depends on Ω₀ and so on the parameters, and would put a step of 1 over a 1e-9 floor into the
-  Jacobian. It therefore counts every probe, while training masks about a third of them.
-- **The lock-in ceiling is applied**, so the probes are as long as training's; without it the map
-  would measure a lock-in longer than the network ever sees.
-- **Per-row placement is off.** It would make the placement depend on the parameters, the same
-  defect as the mask; above T* it would change nothing anyway, and the run prints the threshold so
-  this can be checked rather than trusted.
+The earlier design had a third kind of observation besides the spontaneous and the forced: chi, one
+passive recording plus K single-tone driven recordings, the probes, each locked in at its drive
+frequency to read the bundle's linear response χ. Its probes were placed in a band of 0.03 to 0.3 times
+Ω₀, the peak frequency of the passive trace's own oscillation, driven at 0.15 times the force scale,
+locked in over at most 64 cycles and masked below two, and packed into twelve slots that a
+permutation-invariant encoder read. The last full chi retrain supplied six probes into those twelve
+slots, and after masking about four were live ([The August 2026 retrain](#the-august-2026-retrain)).
+Chi mode, its settings, its measurements and the commands that checked them (`probes`,
+`identifiability`) went with the earlier design
+([Commands that are gone](command-line.md#commands-that-are-gone)); git history keeps the measurements
+this page once gave. A set posterior reads driven recordings as its experiment describes them
+([The experiment file](recordings.md#the-experiment-file)).
 
 ## The prior
 
@@ -828,8 +312,7 @@ What the screen does, read from the code:
   sorted, so the fit is reproducible from its points. Nothing before the fit is seeded: the census's
   Sobol scramble, the walk's parent picks and steps and the screen's drawn starting points
   draw from the global random streams, and `prior` seeds none of them, so two builds over one box
-  differ. That is why a simulation cache names its prior by the mixture's fingerprint, not by its
-  box.
+  differ. That is why a set posterior names its prior by the mixture's fingerprint, not by its box.
 
 The walk's step is an open question ([Open questions](#open-questions)).
 
@@ -880,32 +363,31 @@ f_scale = n · beta · k_B · T / x_scale
 
 **The derived force scale is a new distribution, not a relabelling.** Over the box's corners it runs
 from about 0.19 to about 12,840 pN (0.21 to 12,426 pN at 300 K), where `master.txt` declares f_scale
-in (1, 1000). Every chi probe is driven at 0.15 times the force scale, so the physical drive a probe
-needs moves with it. On the card run of 29 September 2026, over a prior built at the smoke run's
+in (1, 1000). The earlier design's chi probes were driven at 0.15 times the force scale, so the
+physical drive a probe needed moved with it. On the card run of 29 September 2026, over a prior built at the smoke run's
 size, the derived scale's median was about 714 pN, against about 32 pN for the master box's
 log-uniform f_scale.
 
-- A training run on the box prints a `[tier1]` line before its first simulation: the derived force
-  scale over the prior's draws at the 1st, 50th and 99th percentiles. In chi mode a second gives the
-  drive amplitudes they imply ([train](command-line.md#train)).
-- The lines report and never refuse. Whether a drive of that size is reasonable is a judgement about
+- The earlier design's training printed a `[tier1]` line before its first simulation: the derived
+  force scale over the prior's draws at the 1st, 50th and 99th percentiles.
+- The lines reported and never refused. Whether a drive of that size is reasonable is a judgement about
   the preparation, not a threshold for the code.
 
 **Temperature enters only through the force scale.**
 
-- In spontaneous mode it has no effect: nothing is driven, and the force scale only ever divides a
+- On a spontaneous recording it has no effect: nothing is driven, and the force scale only ever divides a
   force.
-- In forced mode it sets the non-dimensional amplitude of the cell's drive, the physical amplitude
+- On a driven recording it sets the non-dimensional amplitude of the cell's drive, the physical amplitude
   over the force scale, so the driven trace depends on it.
-- In chi mode every probe is driven at a fixed non-dimensional amplitude, and χ is the
+- In the earlier design's chi mode every probe was driven at a fixed non-dimensional amplitude, and χ was the
   redimensionalised response over the physical drive: x_scale / f_scale times the non-dimensional
-  response (`core.SBI.chi_probes.gen_chi_raw`). So T divides every probe's |χ| by one common factor
-  and does nothing else. Over its prior that factor moves log|χ| by at most log(310/280) ≈ 0.10.
+  response (`core.SBI.chi_probes.gen_chi_raw`). So T divided every probe's |χ| by one common factor
+  and did nothing else. Over its prior that factor moved log|χ| by at most log(310/280) ≈ 0.10.
 - n and T enter the force scale only as their product n · T.
 
-So in chi mode temperature may be only weakly informed, and it is nearly degenerate with n.
+So in chi mode temperature was only weakly informed, and it is nearly degenerate with n.
 
-**Measured on the tier-1 box at smoke size**, on the card run of 29 September 2026 (four training
+**Measured on the tier-1 box at smoke size, on the earlier design**, on the card run of 29 September 2026 (four training
 batches, a network of 256 hidden features × 10 transforms). These are indications at a tiny training
 size, not the retrain's result:
 
@@ -953,6 +435,12 @@ data. Both are open, and so is the alternative of fixing T at 300 K for a 12-dim
 ([Open questions](#open-questions)).
 
 ## Reading calibration honestly
+
+This section is the earlier design's calibration (`validate`: SBC, TARP and one verdict), which went
+with that design; it stands as the record of how those calibrations were read, and the commands
+and modules it names are gone. A set posterior is calibrated at a design
+([Calibration at a design, and the floor](#calibration-at-a-design-and-the-floor)) and judged by
+[The pass rule](#the-pass-rule).
 
 **The verdict** (`core.orchestrator.calibration_verdict`) is PASS when both of these hold:
 
@@ -1057,6 +545,10 @@ stream never replays the one a training run seeded with the same number started 
 
 ## Narrowing rounds
 
+This section is the earlier design's narrowing round, which went with that design; the commands and
+modules it names are gone. A set posterior is narrowed as
+[Narrowing a set posterior](#narrowing-a-set-posterior) says, for every reason given here but one.
+
 A narrowing round (TSNPE) draws a region around one observation along a posterior's Fisher
 directions, trains a new posterior on the prior restricted to that region, and is valid only near
 that observation ([tsnpe](command-line.md#tsnpe)).
@@ -1145,6 +637,9 @@ each.
 
 ## Identifiability limits
 
+The limits below were measured on the earlier design's posteriors and features; the reasons that
+come from the model itself hold for any design.
+
 **Three parameters are seen only through noise.** In the typed 3D hair-bundle model
 (`HAIRBUNDLEGATINGSPRING3D`), n, temp (the adaptation motors' temperature relative to the bath, 1 being thermal) and tau_c appear
 in no drift term.
@@ -1188,8 +683,8 @@ probably the batch count, a plateau may say nothing about convergence
 
 The last full chi retrain before the conditioning repair and the tier-1 box: 5,000 batches × 2,048
 rows, 10.24 million simulations, finished on 23 August 2026. It ran on the master box with f_scale
-inferred, at the chi band, drive and lock-in ceiling that [Chi probe design](#chi-probe-design)
-settles, with six probes supplied into twelve slots. Its artifacts no longer exist, so none of this
+inferred, at the chi band, drive and lock-in ceiling that [The chi mode of the earlier design](#the-chi-mode-of-the-earlier-design)
+describes, with six probes supplied into twelve slots. Its artifacts no longer exist, so none of this
 can be re-run; the numbers stand as a record. A second run, 10,000 × 2,048 on the master box with the
 repaired conditioning, completed on 29 August 2026 and was never characterised: no full-size
 calibration or informativeness exists for it, and its artifacts are gone too.
@@ -1222,16 +717,19 @@ calibration or informativeness exists for it, and its artifacts are gone too.
   is given here. Loading now refuses a posterior whose recorded rotation is not the one inside its
   own training prior (`core.SBI.reparam.assert_rotation_consistent`).
 - **Only 6 of the 12 chi slots were filled**, and after masking, the predictive check's zero-variance
-  count came to about four live probes ([What chi buys](#what-chi-buys)).
+  count came to about four live probes ([The chi mode of the earlier design](#the-chi-mode-of-the-earlier-design)).
 - **Its "more capacity will not help" was measured on the broken conditioning.** The plateau was read
   to mean that more epochs, a larger flow or more simulations would not help. But that flow could not
   see two of its own channels ([Conditioning features](#conditioning-features)), and a larger network
-  may use what the repair restored. A retrain of today's design was therefore to train a larger
+  may use what the repair restored. A retrain of the earlier design was therefore to train a larger
   network, 256 hidden features × 10 transforms. None was made: the next retrain is of the design of
   sets of recordings, whose flow is the set trainer's own, 128 wide and 8 deep
   ([Decisions](retrain.md#decisions)).
 
 ## The fused simulator against today's
+
+The earlier simulator, in this section's heading, is the earlier simulator: the comparison was made
+while it still ran, and it went with the earlier design.
 
 An experiment's recordings are simulated, by default, on the fused simulator: every recording by one
 thread of one kernel, generated from a model of one's own and compiled at run time, on the card or,
@@ -1242,7 +740,7 @@ typed model's prior is screened on it, with no drive (`core.SBI.set_prior.build_
 `core.SBI.Priors.prior.Prior.construct_prior`), as the window's Prior step and the command line's
 [prior](command-line.md#prior) build it. The trainer's simulation call of the hybrid
 representation, which no front end runs yet, runs it too
-([The hybrid representation](#the-hybrid-representation)). Today's simulator, which it replaced,
+([The hybrid representation](#the-hybrid-representation)). The earlier simulator, which it replaced,
 went with the models PRISM once built in. What the fused simulator computes, set against what
 today's computed while it was there:
 
@@ -1302,11 +800,11 @@ today's computed while it was there:
   also holds today's tone off its exact form by more than that and by less than 2 % of its
   amplitude, and `::test_the_drive_is_exact_at_a_time_scale_for_each_row_and_onsets_in_the_settling`).
   In the full-size comparison below, over 10 s at 31.64 Hz, the drive the card's kernel recorded at
-  the frames differed from today's simulator's, whose record evaluates the tone at the frames' times
+  the frames differed from the earlier simulator's, whose record evaluates the tone at the frames' times
   in single precision, by at most 1.81e-4 of its amplitude, and the processor's copy's from the
   card's by at most 1.08e-7 of it.
-- **The law, against today's.** The comparison below was run against today's simulator while it was
-  there; with today's simulator gone,
+- **The law, against today's.** The comparison below was run against the earlier simulator while it was
+  there; with the earlier simulator gone,
   `tests/test_recordings.py::test_the_processor_s_copy_records_what_the_card_s_kernel_records_in_law`,
   marked for the card and so run in every fast gate that has one, keeps its second half. It simulates the typed 3D model at three parameter
   sets (the master cell's, and two drawn from the master box that the stability screen keeps):
@@ -1317,7 +815,7 @@ today's computed while it was there:
   frequency from 1 to 450 Hz, five quantiles, its mean and its spread, and at the tone the amplitude
   and the phase of its lock-in. For each statistic the difference of the two sides' means over its
   standard error must be below 4.5 in size, for the processor's copy against the card's kernel: 120
-  statistics (240 with the card's kernel against today's simulator). When it was written the largest in
+  statistics (240 with the card's kernel against the earlier simulator). When it was written the largest in
   size was 2.67 for the card against today (the log power from 270 to 450 Hz, the first of the two
   drawn sets, spontaneous) and 3.27 for the copy against the card (the log power from 12.7 to
   21.2 Hz, the same set, at the tone). The copy is set against the card on samples of its own
@@ -1330,7 +828,7 @@ today's computed while it was there:
   condition, each side's starts and noise drawn under seeds of its own. Its statistics were finer:
   the log of the spectrum in 24 bands from 1 to 450 Hz; the quantiles 0.01, 0.05, 0.25, 0.5, 0.75,
   0.95 and 0.99; the mean; the standard deviation; and at the tone the lock-in's amplitude and phase.
-  The card's kernel against today's simulator gave 544 statistics, the largest 3.818 in size (the log
+  The card's kernel against the earlier simulator gave 544 statistics, the largest 3.818 in size (the log
   power from 58.7 to 75.7 Hz of a spontaneous recording), and every one of the 65,536 recordings
   finite; the processor's copy against the card's kernel, at the master cell's set with 256
   recordings a side, 68 statistics, the largest 1.963 in size. Both are below the bar of 4.5.
@@ -1350,18 +848,18 @@ today's computed while it was there:
   rows of one spontaneous recording on the master box at the master cell's values, at the kept
   draws nearest the median and the 99th percentile of a recording's fine steps (6,809 frames at a
   time scale of 6.96 ms, and 23,333 at 3.55 ms). The kernel's own launch took 17.0 ms and 105.7 ms,
-  against today's simulator's 0.727 s and 17.05 s on the card (its captured graphs replayed, under
+  against the earlier simulator's 0.727 s and 17.05 s on the card (its captured graphs replayed, under
   a memory limit of 6 GiB, the longer in four batches of 512): 42.7 and 161 times as fast. A whole
   call through `simulate_recordings` took 25.0 ms and 118.4 ms: 29 and 144 times. A call costs more
   than its kernel, the most at many recordings a row
   ([The fused simulator](architecture.md#the-fused-simulator), its "Memory"). On the processor, 64
   rows of one recording at the median geometry took the processor's copy 33.3 ms through the call,
-  against today's simulator's 25.0 s on the processor: about 750 times as fast.
+  against the earlier simulator's 25.0 s on the processor: about 750 times as fast.
 - **A power near 2, 3 or −2 on the processor.** torch's own processor `pow` takes a power whose
   exponent is within float32's rounding of 2, 3 or −2, but not exactly it, by its base's layout:
   as the product for a contiguous base, which is what the card computes whatever the layout and
   what the printer writes, but as the power of the double exponent for a strided one, which is not
-  a number at a negative base. So today's simulator on the processor gave NaN there, where the
+  a number at a negative base. So the earlier simulator on the processor gave NaN there, where the
   fused simulator, on the card and on the processor, gives the product. No shipped model has such
   an exponent.
 
@@ -1388,7 +886,7 @@ window's step 1, Model and options, under "Rarely changed".
   26; the set chosen without `driven` reads version 2's 47 numbers, bit for bit.
 - **Today's features** (`features`, version `core.SBI.statistics.FEATURE_SET_VERSION`, 1) are groups
   A to F of [Conditioning features](#conditioning-features), 30 features, and their eight flags,
-  computed by calling today's code as today's training computes them, on the recording in the
+  computed by calling today's code as the earlier design's training computes them, on the recording in the
   channel's units at the frame interval in the cell's time unit; its groups are the letters `A` to
   `F`. Group G, the response to a tone, has nothing to read in a spontaneous recording and is left
   out. They keep today's definitions, sentinels and flags, and are not held to what the generic set
@@ -1543,11 +1041,11 @@ log scale alone carry.
   read together and beside the chosen sets' numbers. The learned part can be switched off, leaving
   the numbers alone; a choice holds at least one of the two.
 - **The scaling.** Every chosen number, the offset and the log scale is clipped at its 0.1 and 99.9
-  percentiles over a training's rows, the percentiles today's winsorisation clips at
+  percentiles over a training's rows, the percentiles the earlier design's winsorisation clipped at
   ([Conditioning features](#conditioning-features)), and standardised by the clipped values' mean and
   standard deviation, with no rank-Gaussianisation. The network holds these as constants no training
-  step moves, fitted on the training rows (a fixed set's own, or, for rows made fresh every pass, the
-  first pass's), so that a recording is read at inference as the training rows were read.
+  step moves, fitted on the training rows (a set training's on its first pass's finite recordings),
+  so that a recording is read at inference as the training rows were read.
 - **The step check**, which the comparison below ran. Halving the clock's fine step changes the
   simulated law only by the step's own error ([Nondimensionalisation](#nondimensionalisation) has
   its size), so a representation of the cell should not tell the two apart, and one that does reads
@@ -1592,7 +1090,7 @@ from the command line, under a memory limit of 6 GiB and a scratch records root.
 trained the same flow ([The hybrid representation](#the-hybrid-representation), above, says what
 the trainer kept of it) on spontaneous recordings of the built-in Nadrowski model:
 102,400 recordings of 10 s at 1 ms on the spontaneous master box (`master_spont.txt`, 12 inferred
-parameters), simulated by today's training's own row generator in 400 batches of 256 rows, each
+parameters), simulated by the earlier design's training's own row generator in 400 batches of 256 rows, each
 batch at one time scale. The last 20 batches were the test (5,108 rows), the 36 before them the
 validation (9,199) and the rest the training (87,914), a row kept when its recording, its features,
 its coordinates, its offset and its log scale were finite (179 were not); so every test row had a
@@ -1612,7 +1110,7 @@ those two encoders and the generic statistics.
   anew every pass would be information the features never had, so a training on fresh rows is
   reported beside the bar and not judged: 87,914 rows a pass, drawn one by one from the earlier
   measurement's prior (each time scale log-uniform in the box and kept when a recording of 10 s at
-  its stride fits the ceiling of fine steps today's training's schedule keeps its draws under,
+  its stride fits the ceiling of fine steps the earlier design's training's schedule kept its draws under,
   `pipeline._batch_schedule`), its scaling fitted on its first pass.
 - **The bar**, fixed before any training: the hybrid's held-out log density on the test rows,
   averaged over three seeds, at least −12.54 nats, the features' two-seed mean, −12.24, less their
@@ -2103,7 +1601,7 @@ card.
 
 A set posterior is narrowed at one observation by a round of its own
 (`core.SBI.set_rounds.round_sets`; the command line's [sets round](command-line.md#sets-round)). It
-keeps every reason of today's rounds ([Narrowing rounds](#narrowing-rounds)) but one: a set posterior
+keeps every reason of the earlier design's rounds ([Narrowing rounds](#narrowing-rounds)) but one: a set posterior
 has no rotation to cut its region in, so the region is cut along the posterior's own axes.
 [Narrowing-round safety rules for a set posterior](rules-and-traps.md#narrowing-round-safety-rules-for-a-set-posterior)
 says where each rule is enforced on this path and the test that pins it.
@@ -2115,7 +1613,7 @@ says where each rule is enforced on this path and the test that pins it.
   entry is positive, so that the same draws give the same axes. Along each of the first K axes the
   region is the draws' central interval at the level; the rest keep the prior's full width. A draw
   that is not finite is left out of both and counted.
-- **Why the posterior's axes.** Today's rounds cut along the Fisher rotation's leading directions,
+- **Why the posterior's axes.** The earlier design's rounds cut along the Fisher rotation's leading directions,
   where the posterior is close to axis-aligned. A set posterior has no rotation, and its own draws'
   principal axes are where it lies: along the axes of smallest variance it is best constrained, and
   those are the ones worth cutting, while a box in the physical parameters would cut the barely
@@ -2130,7 +1628,7 @@ says where each rule is enforced on this path and the test that pins it.
   recording would run past the simulator's fine-step guard. Inside a region that would carry the row
   out of it along any axis the time scale loads on, turning the restriction into a reweighting, which
   NPE does not correct. A round draws such a row again whole, inside the region, so no direction is
-  skipped, as today's rounds skip one loaded on t_scale. The share of the prior the region keeps, and
+  skipped, as the earlier design's rounds skip one loaded on t_scale. The share of the prior the region keeps, and
   the share of that inside the guard at the design's longest recording, are measured before anything
   is simulated and recorded, and a region whose rows could not be drawn is refused: one that keeps
   none of the prior; one that keeps so little that the rejection's most rounds of its most draws, a
@@ -2288,8 +1786,8 @@ Each is unknown today; each paragraph says what would settle it.
 **M-replicate conditioning, first.** A posterior's width mixes a real degeneracy in the parameters
 with the sampling noise of summary statistics computed from one realisation, and nothing here
 separates the two. Simulating M independent passive traces for each parameter set, and conditioning
-on the set with a permutation-invariant encoder like the probes' (`core.SBI.chi_encoder.ChiSetEncoder`),
-would. Widths falling as M^−1/2 mean estimator noise, which longer or repeated recordings fix; widths
+on the set with a permutation-invariant encoder, as the set encoder reads a set of recordings
+([The set encoder](#the-set-encoder)), would. Widths falling as M^−1/2 mean estimator noise, which longer or repeated recordings fix; widths
 that saturate mean a real degeneracy, which only a new observable reaches. It comes before any
 experiment design, or an experiment could be designed for a parameter whose width was never
 degeneracy.
@@ -2304,20 +1802,11 @@ above the corner, with a valid flag for rows whose tail is unresolved. It pairs 
 constraint is what makes the prefactor absolute. What would settle it: add the feature and read its
 handles in the degeneracy map; a change to the feature set forces a full re-simulation.
 
-**The strata test.** Every row of a training batch shares one t_scale, T_obs and probe set, so along
-those axes the effective sample size is probably the batch count (5,000 at the August 2026 retrain,
-10,000 at the planned retrain), not the row count, which is 2,048 times larger. If so, a clean loss
-plateau says nothing about whether those axes converged. The test: train 5,000 × 2,048 and
-10,000 × 1,024, the same 10.24 million rows over 5,000 and over 10,000 operating points, and compare
-t_scale's rank test and posterior width. With today's tool each arm keys its own simulation cache, so the test
-needs its own simulation, although both arms are subsets of a 10,000 × 2,048 cache's rows: a way to
-train on part of a cache would run it without simulating.
-
 **New observables: a step for k, intermodulation for the nonlinearity.** Only after the
 M-replicate study.
 
 - For k, a step or force-clamp transient, which is read without a lock-in and so without its
-  ceiling or its frequency selectivity ([Chi probe design](#chi-probe-design)).
+  ceiling or its frequency selectivity ([The chi mode of the earlier design](#the-chi-mode-of-the-earlier-design)).
 - For the parameters that shape the model's nonlinearity (delta_E and beta in the channels' open
   probability, and f_max and s in the motor force and its calcium feedback, which set where on it the
   bundle sits), two-tone intermodulation at 2ω₁ − ω₂, with both drives inside the sub-resonance
@@ -2326,11 +1815,6 @@ M-replicate study.
 
 Nothing in the tool measures either. Settling each means simulating the protocol and reading its
 handles in the degeneracy map.
-
-**Probes against slots.** A simulated observation supplies six probes into twelve slots
-([What chi buys](#what-chi-buys)), and the retrain keeps both numbers. Whether more probes, or a slot
-count matched to what is supplied, would buy information has never been measured. Two trainings that
-differ only there, compared by informativeness, would settle it.
 
 **Tiers 2 and 3, and fixing T.** Tier 2 would take x_scale from the instrument's calibration and the
 sampling interval and recording length from the protocol; tier 3 would restrict the prior to the Ω₀
@@ -2365,21 +1849,6 @@ proposals, and their mixture is proportional to the prior, with one constant, on
 round's region at once. Settling it takes that argument made for this code's regions and its t_scale
 override, and a test with a known answer like the one that pins the truncated-prior rule.
 
-**The batch-by-scale t_scale override.** Training draws one (t_scale, T_obs) pair per batch and
-overwrites every row's t_scale with it ([Narrowing rounds](#narrowing-rounds)). It is why
-t_scale-loaded directions cannot be truncated, and why t_scale sees only one value per batch. A
-schedule that respected a round's region along those directions would let them be cut.
-Settling it means changing how batches draw their t_scale, and showing, with the post-override
-containment a round already prints, that the recorded training targets stay inside the box.
-
-**Changes to the Fisher eigenbasis.** The rotation comes from a simulated Fisher averaged over eight
-operating points drawn from unseeded random streams, so it is not reproducible from one process to
-the next, and a narrowing round inherits its parent's ([Narrowing rounds](#narrowing-rounds)).
-Whether to change how it is built (its operating points, its feature set, a seeded computation) is
-left open, because any change moves the coordinates a trained flow, its eigenvalues and every region
-drawn from it live in. The honest test of a change is to build the rotation both ways at several
-operating points and compare the eigenbases.
-
 **The step the dynamics need.** The solver's largest non-dimensional step comes from a prior bound,
 not from the dynamics. On cells with a stiff gating nonlinearity the plain step left a bias of up to
 about half a spread in several passive features and a lag in the forced response's phase; the
@@ -2389,52 +1858,6 @@ rows have a measurable third harmonic (`E2_log_h3`'s valid flag, near the frames
 at the shortest time scales) is not settled at the clock's step under either rule. And a model of
 your own whose noise depends on its own variable keeps the plain step: the corrected step would serve
 it once its drift carries the correction −½ ∂D/∂x for that variable, which nobody has measured.
-
-**Two chi measurements left open** ([Chi probe design](#chi-probe-design)):
-
-- the band's top edge, set at 0.3 by reasoning about entrainment against phase scatter, which two
-  posteriors trained over (0.03, 0.12) and over (0.03, 0.3) would settle;
-- the rows under 0.3 Hz, about 16 % of the masking audit's, whose spectra have not been examined;
-  looking at them decides whether a prior screen is right for them.
-
-**Clarity against the whole band.** [probes drive](command-line.md#probes-drive) counts the undriven
-cell as an oscillation when the power of its spectrum's highest bin above zero frequency, over the
-median power of the whole band, reaches the clarity threshold (`core.diagnostics.probes.probe_drive`).
-
-- An overdamped, low-pass spectrum has its power at low frequency and its median far down the tail,
-  so its highest bin can clear the threshold with no oscillation at all.
-- The one guard that catches it is the window's reach: a drive less than one frequency bin from the
-  own-peak window is not judged. That fires only when the maximum sits in the lowest bins (the lowest
-  seven, at the default detune and window), so it catches a monotone low-pass spectrum, whose maximum
-  is the lowest bin.
-- A low-pass spectrum whose maximum sits above the lowest few bins may not be rejected, and its
-  strengths are then judged as if it oscillated.
-
-A clarity measured against a local baseline around the peak, or a test on a quiescent cell whose
-spectrum has a mid-band hump, would settle it.
-
-**A NaN in the degeneracy map.** In `identifiability jacobian`, a NaN in a measurable column of the
-Jacobian makes the least-squares step raise after every simulation has been spent. The choice is
-between excluding that column and zeroing that row.
-
-**One probe layout for every repeat.** The probe generator is seeded with one fixed number on every
-call that generates rows (`core.SBI.pipeline.gen_training_data`): training, a calibration and each
-`sbc` repeat alike. So in chi mode every repeat draws the same probe design whatever `--seed` says,
-and repeat-SBC cannot see probe-design variance. Seeding the probe draw from the run's seed would
-let it.
-
-**One-probe simulated observations.** The tool accepts `--chi-k 1`: the configuration's own check
-allows one probe, while training draws at least
-two per batch (`core.config.CHI_K_MIN_TRAIN`). Training rows do end with a single live probe, since
-half of each batch's rows keep only a random number of their live probes
-(`core.SBI.chi_probes._subset_probe_rows`), and a one-probe simulated observation puts its probe at
-the band's low edge. Whether such an observation is in distribution is not established.
-`sbc --chi-k-fixed 1`, the rank test on one-probe calibration sets ([sbc](command-line.md#sbc)),
-answers this only in part: a calibration set jitters its single probe across the band, while a
-one-probe simulated observation always puts it at the band's low edge, one placement among many. If
-such an
-observation is not in distribution, a floor of 2 in the configuration's check would close it; the
-bench path, which rightly takes a single recording, never re-runs that check.
 
 **Truncating every direction.** A round may ask for as many directions as the posterior's latent
 width, and is refused only above that. It then truncates every direction the t_scale rule allows,

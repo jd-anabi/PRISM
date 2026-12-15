@@ -1044,7 +1044,7 @@ the window's Training, Checks, Inference and Narrowing round steps.
 
 ### The chi probe set and its Fisher
 
-The chi block's design and measurements are in [Chi probe design](science.md#chi-probe-design) and
+The chi block's design and measurements are in [The chi mode of the earlier design](science.md#the-chi-mode-of-the-earlier-design) and
 [Conditioning features](science.md#conditioning-features). `tests/test_chi_set_encoder.py` runs in
 seconds with no simulation: run it first after touching anything chi.
 
@@ -1091,7 +1091,7 @@ seconds with no simulation: run it first after touching anything chi.
   is recorded with every chi posterior and observation, the loaders refuse another, and the
   simulation cache's identity carries it.
 - **The lock-in ceiling is per row, inside the probe loop.** The ceiling (64 cycles,
-  [Chi probe design](science.md#chi-probe-design)) defines the measurement, so training, the Fisher,
+  [The chi mode of the earlier design](science.md#the-chi-mode-of-the-earlier-design)) defines the measurement, so training, the Fisher,
   the predictive check and the experimental path must all apply it the same way. A single duration
   for a whole batch is a regression: keyed on the fastest row, it once left about 48 % of rows with no live
   probe. Faced with a chi failure, ask for the cycle count before the frequency. Guard:
