@@ -132,6 +132,11 @@ def _cell_rescale(cfg) -> torch.Tensor:
     return torch.tensor([[value for value, _limits in cfg.rescale_params.values()]], dtype=cfg.hw.dtype)
 
 
+def _nd_idx(cfg) -> dict:
+    """The box's non-dimensional parameters by their place in it."""
+    return {name: k for k, name in enumerate(cfg.params_dict)}
+
+
 def _run(spec, experiment, cfg, **given):
     """``simulate_recordings`` of ``experiment`` at the loaded cell of ``cfg``, one row from the cell's initial
     conditions, in the box's units, at its longest time scale and in the configuration's dtype, but for what ``given``
@@ -140,7 +145,7 @@ def _run(spec, experiment, cfg, **given):
                   tokens=cfg.units_dict, t_scale_hi=cfg.t_scale_bounds[1], dtype=cfg.hw.dtype)
     kwargs.update(given)
     nd, rescale, rescale_idx = kwargs.pop("nd"), kwargs.pop("rescale"), kwargs.pop("rescale_idx")
-    return recordings.simulate_recordings(spec, experiment, nd, cfg.nd_idx, rescale, rescale_idx, **kwargs)
+    return recordings.simulate_recordings(spec, experiment, nd, _nd_idx(cfg), rescale, rescale_idx, **kwargs)
 
 
 def _never(*args, **kwargs):
@@ -1048,7 +1053,7 @@ def _law_figures(spec, monkeypatch) -> dict:
     for k, values in enumerate(_LAW_SETS):
         nd = cfg.params_tensor.clone()
         for name, value in values.items():
-            nd[0, cfg.nd_idx[name]] = value
+            nd[0, _nd_idx(cfg)[name]] = value
         box = dict(recordings=design, nd=nd.expand(_LAW_ROWS, -1), rescale=rescale, inits=None)
         card = _run(spec, acceptance, cfg, rng=np.random.RandomState(2000 + k), device=_CARD, engine="card",
                     fallback=False, seed=2000 + k, **box)

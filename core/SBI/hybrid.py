@@ -1,34 +1,24 @@
-"""The hybrid representation of one spontaneous recording: a network that reads a recording's standardised trace, its
-offset and log scale and the chosen statistic sets' numbers, and maps them to the representation a posterior's flow is
-conditioned on; the scaling the network holds; and the check of whether a recording is like the rows the network was
-trained on.
+"""What the set encoder keeps of the hybrid representation of a recording: the flat input of a recording's reduced
+rows, the scaling's type, the convolutions the encoder's learned branches are built of, and the check of whether a
+recording is like the rows a network was trained on.
 
 WHAT IT READS. Recordings reduced as the trainer's simulation call reduces them: a ``Reduced``, which lives in a module
 of its own (core/SBI/reduced.py) so that this module reads it without importing that call (through it
 the drives of an experiment are reached, and they are reached from the recordings' path alone). Each row holds its
 trace, the recording less its mean over its standard deviation; its offset, the mean; its log scale, the log of the
 deviation; the chosen sets' numbers, in the order chosen; and whether all of these are finite. ``pack`` lays the rows a
-caller names out as the one flat input sbi hands a posterior's embedding, on the device asked for: each row's trace,
+caller names out as one flat input, which the element spread's reader reads, on the device asked for: each row's trace,
 then its numbers, then its offset and its log scale, so that its last columns are in the scaling's order. Rows whose
 traces are in pinned memory, as a pass leaves them, are gathered into pinned memory and copied to a card without
 waiting; others are copied as they are.
 
-THE SCALING. Each number, the offset and the log scale is clipped at its 0.1 and 99.9 percentiles over a training's
-finite rows (the fixed set's own, or the first pass's for fresh rows), as numpy's linear percentile computes them, and
-standardised by the clipped values' mean and population standard deviation, a deviation of 0 (a number that never
-moves) read as 1 (``fit_scaling``). The network holds these as buffers alone, never trained: a training moves its
-parameters alone, and the scaling the network reports is read back from its buffers, so that a state loaded into it
-brings its own.
+THE SCALING (``Scaling``): each number's, the offset's and the log scale's bounds, at which it is clipped, and the
+clipped values' mean and standard deviation, by which it is standardised. The set encoder fits it
+(core/SBI/set_encoder.py, ``fit_set_scaling``) and holds it in its buffers; the in-distribution check measures a
+recording's excursions against its range.
 
-THE NETWORK (``HybridEmbedding``). Two learned branches read the trace, each pooled by its mean and its maximum over
-time: one-dimensional convolutions over the trace itself (widths 16, 32, 64, 64, 64 and 64, each of kernel 9, stride 4
-and padding 4 and followed by a GELU), and convolutions over its log-magnitude spectrogram (a short-time Fourier
-transform of windows of 1,024 frames, 256 apart, under a Hann window, the log of one plus each magnitude; the 513
-frequency bins are the channels of convolutions over time of widths 128, 64 and 64, kernel 3, each followed by a GELU).
-Beside the branches' four pooled codes, the numbers, the offset and the log scale, each clipped at the scaling's bounds
-and standardised. All of these are joined and mapped by Linear(-, 128), GELU, Linear(128, width) to the
-representation, 32 wide by default. Without its learned part the network reads the scaled numbers, offset and log scale
-alone. A choice holds at least one part, the learned part or a set's numbers: one that holds neither is refused.
+THE CONVOLUTIONS (``convolutions``): one-dimensional convolutions of the widths asked for, each padded by half its
+kernel and followed by a GELU, of which the set encoder builds its learned branches.
 
 THE IN-DISTRIBUTION CHECK, in two parts. The representation's: its mean and covariance over a training's finite rows
 (``fit_spread``) and a recording's squared Mahalanobis distance from them (``distances``). Its inputs': how far each of
@@ -43,8 +33,8 @@ by both, and so does a finite row whose score is not finite (a network that retu
 not a number): a NaN score would lie past no threshold, and NaN among a validation's scores would make the threshold
 NaN.
 
-A batch runs through the network at once, in float32 on its device; outside a training its representations are computed
-1,024 rows at a time, and its distances and excursions in double precision on the processor. Nothing here writes a
+A network's representations are computed 1,024 rows at a time, in float32 on its device, and its distances and
+excursions in double precision on the processor. Nothing here writes a
 file. Both front ends reach this module through the set encoder, the set records and the inference from sets of
 recordings: the command line's ``sets`` family (core/tool/sets.py), and the window's steps on sets of recordings.
 """
@@ -63,15 +53,7 @@ from core.SBI.reduced import Reduced
 
 log = logging.getLogger(__name__)
 
-# The network's shape.
-_TRACE_WIDTHS = (16, 32, 64, 64, 64, 64)
-_TRACE_KERNEL, _TRACE_STRIDE = 9, 4
-_N_FFT, _HOP = 1024, 256
-_SPECTROGRAM_WIDTHS = (128, 64, 64)
-_SPECTROGRAM_KERNEL = 3
-_HIDDEN = 128
-# The percentiles each input is clipped at, and the one each check's threshold is set at.
-_CLIPPED_AT = (0.1, 99.9)
+# The percentile each check's threshold is set at.
 _THRESHOLD_AT = 99.9
 # The rows whose representations are computed at once outside a training.
 _CHUNK = 1024
@@ -118,20 +100,6 @@ def _finite_rows(reduced: Reduced, reader: str) -> torch.Tensor:
     return finite
 
 
-def fit_scaling(reduced: Reduced) -> Scaling:
-    """The scaling of ``reduced``'s rows (a ``Reduced``), over its finite rows alone: each number's, the offset's and the
-    log scale's 0.1 and 99.9 percentiles, numpy's linear percentile in double precision, as the bounds; the values
-    clipped at them, and their mean and population standard deviation, a deviation of 0 read as 1. A ValueError when
-    no row is finite."""
-    columns = _inputs(reduced)[_finite_rows(reduced, "The scaling")].to("cpu", torch.float64).numpy()
-    lo, hi = np.percentile(columns, _CLIPPED_AT, axis=0)
-    clipped = np.clip(columns, lo, hi)
-    std = clipped.std(axis=0)
-    std[std == 0] = 1.0
-    return Scaling(*(torch.from_numpy(np.ascontiguousarray(part)).to(torch.float32)
-                     for part in (lo, hi, clipped.mean(axis=0), std)))
-
-
 # ── the input ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 def pack(reduced: Reduced, index, device) -> torch.Tensor:
     """The rows ``index`` of ``reduced`` (a ``Reduced``), in that order, as the flat input the network reads: ``(rows,
@@ -150,7 +118,7 @@ def pack(reduced: Reduced, index, device) -> torch.Tensor:
     return packed.to(device, non_blocking=staged)
 
 
-# ── the network ───────────────────────────────────────────────────────────────────────────────────────────────────────
+# ── the convolutions ──────────────────────────────────────────────────────────────────────────────────────────────────
 def convolutions(channels: int, widths: tuple[int, ...], kernel: int, stride: int) -> nn.Sequential:
     """One-dimensional convolutions of ``widths`` from ``channels``, each of ``kernel`` and ``stride``, padded by half
     its kernel, and each followed by a GELU."""
@@ -159,60 +127,6 @@ def convolutions(channels: int, widths: tuple[int, ...], kernel: int, stride: in
         layers += [nn.Conv1d(channels, width, kernel, stride=stride, padding=kernel // 2), nn.GELU()]
         channels = width
     return nn.Sequential(*layers)
-
-
-class HybridEmbedding(nn.Module):
-    """The network (the module's account), for recordings of ``frames`` frames and ``n_numbers`` chosen numbers: its
-    input is ``pack``'s, ``(rows, frames + n_numbers + 2)``, its output the representation, ``(rows, width)``.
-    ``scaling`` (``fit_scaling``'s, of ``n_numbers + 2`` columns) is held as the buffers ``lo``, ``hi``, ``mean`` and
-    ``std`` alone, and read back from them as ``scaling``; ``learned`` keeps the two learned branches over the trace. A
-    ValueError for a choice with nothing to read (no learned part and no numbers) and for a scaling of another width."""
-
-    def __init__(self, frames: int, n_numbers: int, scaling: Scaling, *, learned: bool = True, width: int = 32):
-        super().__init__()
-        if not learned and n_numbers == 0:
-            raise ValueError("A choice with nothing to read: it holds neither the learned part nor any statistic "
-                             "set's numbers, and the offset and the log scale alone are no choice. Choose the learned "
-                             "part, a set, or both.")
-        columns = n_numbers + 2
-        if any(tuple(part.shape) != (columns,) for part in (scaling.lo, scaling.hi, scaling.mean, scaling.std)):
-            raise ValueError(f"The scaling holds {scaling.lo.numel()} columns; a network of {n_numbers} numbers reads "
-                             f"{columns}: its numbers, then the offset and the log scale.")
-        self.frames, self.n_numbers, self.learned, self.width = int(frames), int(n_numbers), bool(learned), int(width)
-        for name in ("lo", "hi", "mean", "std"):
-            self.register_buffer(name, getattr(scaling, name).detach().to(torch.float32).clone())
-        joined = columns
-        if learned:
-            self.trace_branch = convolutions(1, _TRACE_WIDTHS, _TRACE_KERNEL, _TRACE_STRIDE)
-            self.register_buffer("window", torch.hann_window(_N_FFT), persistent=False)
-            self.spectrogram_branch = convolutions(_N_FFT // 2 + 1, _SPECTROGRAM_WIDTHS, _SPECTROGRAM_KERNEL, 1)
-            joined += 2 * _TRACE_WIDTHS[-1] + 2 * _SPECTROGRAM_WIDTHS[-1]
-        self.join = nn.Sequential(nn.Linear(joined, _HIDDEN), nn.GELU(), nn.Linear(_HIDDEN, self.width))
-
-    @property
-    def scaling(self) -> Scaling:
-        """The scaling the network holds, read back from its buffers as float32 copies on the processor: the one it
-        was built with, or the one a state loaded into it brought."""
-        return Scaling(**{name: getattr(self, name).detach().to("cpu", torch.float32, copy=True)
-                          for name in ("lo", "hi", "mean", "std")})
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """The representation of ``x``, laid out as ``pack`` lays it out; a ValueError for an input of another
-        shape."""
-        if x.dim() != 2 or x.shape[1] != self.frames + self.n_numbers + 2:
-            raise ValueError(f"The network reads rows of {self.frames:,} frames, {self.n_numbers} numbers, the offset "
-                             f"and the log scale, {self.frames + self.n_numbers + 2:,} columns; got "
-                             f"{tuple(x.shape)}.")
-        inputs = x[:, self.frames:]
-        scaled = (torch.minimum(torch.maximum(inputs, self.lo), self.hi) - self.mean) / self.std
-        parts = []
-        if self.learned:
-            trace = x[:, :self.frames]
-            coded = self.trace_branch(trace.unsqueeze(1))
-            spectrum = torch.stft(trace, _N_FFT, _HOP, window=self.window, return_complex=True)
-            heard = self.spectrogram_branch(torch.log1p(spectrum.abs()))
-            parts = [coded.mean(dim=-1), coded.amax(dim=-1), heard.mean(dim=-1), heard.amax(dim=-1)]
-        return self.join(torch.cat([*parts, scaled], dim=1))
 
 
 # ── the in-distribution check ─────────────────────────────────────────────────────────────────────────────────────────

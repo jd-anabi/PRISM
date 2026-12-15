@@ -897,16 +897,16 @@ the window's Training, Checks, Inference and Narrowing round steps.
   network's weights would clip and standardise a recording otherwise from one pass to the next, and
   otherwise at inference than the network learned to read, and the excursion check would measure
   against a range the network no longer clips at, without a word. Guard:
-  `core.SBI.hybrid.fit_scaling` fits each input's 0.1 and 99.9 percentiles, and the clipped values'
-  mean and standard deviation, once, over a training's finite rows (the fixed set's own, or the first
-  pass's for fresh rows); `HybridEmbedding` holds them as buffers alone, which are no parameters and
-  which no training step moves; and `fit_spread` measures the excursions against the scaling the
-  network holds (`HybridEmbedding.scaling`, read back from its buffers, so that a state loaded into
-  the network brings its own and no second copy is left behind). Pinned by
-  `tests/test_hybrid.py::test_the_scaling_clips_at_the_percentiles_and_is_frozen` (an input far past
-  the bound read exactly as one at it, and the buffers unmoved by an optimiser's step),
-  `::test_the_embedding_reads_its_scaling_from_its_buffers_alone` and
-  `::test_the_scaling_ignores_non_finite_rows_and_refuses_when_none_are_left`.
+  `core.SBI.set_encoder.fit_set_scaling` fits each input's 0.1 and 99.9 percentiles, and the clipped
+  values' mean and standard deviation, once, over a training's finite recordings; `SetEncoder` holds
+  them as buffers alone, which are no parameters and which no training step moves; and the element
+  spread measures the excursions against the scaling the encoder holds (`SetEncoder.scaling`, read
+  back from its buffers, so that a state loaded into the encoder brings its own and no second copy is
+  left behind). Pinned by
+  `tests/test_set_encoder.py::test_the_set_scaling_reads_a_flagged_number_where_its_flag_is_up` (the
+  percentiles over the finite recordings alone, and a batch with none finite refused), and
+  `::test_the_encoder_trains_forward_and_backward_on_the_card` (the buffers unmoved by Adam's steps,
+  on the card).
 - **A recording that is not finite is dropped and counted.** A recording that blew up has frames
   that are not numbers, and a constant one a log scale of minus infinity; read as rows, either would
   reach the scaling's percentiles, the flow's loss, whose gradient would carry the NaN into every
@@ -921,8 +921,8 @@ the window's Training, Checks, Inference and Narrowing round steps.
   `tests/test_statistic_sets.py::test_a_non_finite_recording_gives_a_row_of_nan`,
   `tests/test_training_rows.py::test_a_recording_that_blows_up_is_marked_not_finite`,
   `::test_a_constant_recording_is_marked_not_finite`,
-  `tests/test_hybrid.py::test_the_scaling_ignores_non_finite_rows_and_refuses_when_none_are_left` and
-  `::test_the_spread_reads_finite_rows_only_and_refuses_when_none_are_left`.
+  `tests/test_set_encoder.py::test_the_set_scaling_reads_a_flagged_number_where_its_flag_is_up` and
+  `tests/test_hybrid.py::test_the_spread_reads_finite_rows_only_and_refuses_when_none_are_left`.
 - **The inputs' excursion check stands behind the clipping.** The clipping maps an input beyond the
   training rows' range to the range's edge, so a recording whose amplitude lies outside the box,
   which only its log scale carries, or whose flag takes a value the training rows did not hold,

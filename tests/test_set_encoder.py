@@ -5,8 +5,8 @@ WHAT THESE LOCK DOWN, on synthetic batches laid out as the set simulation call l
 longest first, each recording's row and slot, its trace, its drive, the generic set's 73 numbers with their flags, its
 offset and its log scale), for designs of the typed 3D model's development family at 600 and 1,000 frames of 1 ms, on
 the processor unless marked:
-    * The learned part's branches and the clipping are the hybrid representation's, and given its weights each branch
-      reads a recording as the hybrid's does, bit for bit.
+    * The learned part's branches and the clipping are of their widths, kernels, strides and percentiles, and each
+      branch reads a recording's trace, or the log of one plus its spectrogram's magnitudes, bit for bit.
     * The representation ignores the order of a row's recordings, within 1e-6; an empty slot changes nothing, bit for
       bit, wherever it lies; and the same batch gives the same bits: each on the processor and on the card.
     * A recording that is not finite is out of its row's pool and out of its count, and nothing of it reaches the
@@ -57,9 +57,9 @@ from torch.utils._python_dispatch import TorchDispatchMode
 
 from core import config, rng
 from core.experiments import Box, read_experiment
-from core.SBI import hybrid, set_encoder, statistic_sets
+from core.SBI import set_encoder, statistic_sets
 from core.SBI.design_draws import Designs, designs_of, draw_designs, length_grid, tag_features
-from core.SBI.hybrid import HybridEmbedding, Scaling
+from core.SBI.hybrid import Scaling
 from core.SBI.set_encoder import FEWEST_LEARNED_FRAMES, SetEncoder, fit_set_scaling, flags_of
 from core.SBI.set_simulation import SetBatch, SetGroup
 
@@ -237,20 +237,20 @@ def _shapes(network, kind) -> list[tuple]:
 
 
 # ── the network ───────────────────────────────────────────────────────────────────────────────────────────────────────
-def test_the_branches_and_the_clipping_are_the_hybrid_representations(development, family):
-    """The learned part's two branches and the scaling's percentiles are the hybrid representation's: the same widths,
-    kernels, strides and padding, the same spectrogram (windows of 1,024 frames, 256 apart, under a Hann window, the
-    log of one plus each magnitude) and the same clipping; given the hybrid network's weights, each branch reads a
-    recording as the hybrid's does, bit for bit. The trace branch reads the response and each drive track, a channel
-    each; the tag, element and final networks are of their widths, a GELU between their two layers; and the shortest
+def test_the_branches_and_the_clipping_are_of_their_shapes(development, family):
+    """The learned part's two branches and the scaling's percentiles: convolutions of widths 16, 32, 64, 64, 64 and 64,
+    kernel 9, stride 4 and padding 4 over the trace, and of widths 128, 64 and 64, kernel 3, over its spectrogram
+    (windows of 1,024 frames, 256 apart, under a Hann window, the log of one plus each magnitude), each input clipped at
+    its 0.1 and 99.9 percentiles; each branch reads a spontaneous recording's trace, and the log of one plus its
+    spectrogram's magnitudes, bit for bit. The trace branch reads the response and each drive track, a channel each;
+    the tag, element and final networks are of their widths, a GELU between their two layers; and the shortest
     recording the learned part reads is 513 frames."""
-    assert set_encoder._TRACE_WIDTHS == hybrid._TRACE_WIDTHS == (16, 32, 64, 64, 64, 64)
-    assert ((set_encoder._TRACE_KERNEL, set_encoder._TRACE_STRIDE) == (hybrid._TRACE_KERNEL, hybrid._TRACE_STRIDE)
-            == (9, 4))
-    assert (set_encoder._N_FFT, set_encoder._HOP) == (hybrid._N_FFT, hybrid._HOP) == (1024, 256)
-    assert set_encoder._SPECTROGRAM_WIDTHS == hybrid._SPECTROGRAM_WIDTHS == (128, 64, 64)
-    assert set_encoder._SPECTROGRAM_KERNEL == hybrid._SPECTROGRAM_KERNEL == 3
-    assert set_encoder._CLIPPED_AT == hybrid._CLIPPED_AT == (0.1, 99.9)
+    assert set_encoder._TRACE_WIDTHS == (16, 32, 64, 64, 64, 64)
+    assert (set_encoder._TRACE_KERNEL, set_encoder._TRACE_STRIDE) == (9, 4)
+    assert (set_encoder._N_FFT, set_encoder._HOP) == (1024, 256)
+    assert set_encoder._SPECTROGRAM_WIDTHS == (128, 64, 64)
+    assert set_encoder._SPECTROGRAM_KERNEL == 3
+    assert set_encoder._CLIPPED_AT == (0.1, 99.9)
     assert FEWEST_LEARNED_FRAMES == 513
 
     encoder = _encoder()
@@ -266,32 +266,23 @@ def test_the_branches_and_the_clipping_are_the_hybrid_representations(developmen
         assert isinstance(network[1], torch.nn.GELU)
     assert torch.equal(encoder.window, torch.hann_window(1024))
 
-    # An encoder of no numbers and no drive, against the hybrid network of no numbers, sharing its weights, each reading
-    # three spontaneous recordings of 1,000 frames.
+    # An encoder of no numbers and no drive reading three spontaneous recordings of 1,000 frames: its trace branch reads
+    # each trace as one channel, its spectrogram branch the log of one plus the magnitudes of the trace's transform.
     frames = 1_000
     trace = torch.randn((3, frames), generator=torch.Generator().manual_seed(1))
-    with rng.seeded(0, _CPU):
-        theirs = HybridEmbedding(frames, 0, _wide(0))
     mine = _encoder(_wide(0), n_numbers=0, flags=(), n_entries=0)
-    mine.trace_branch.load_state_dict(theirs.trace_branch.state_dict())
-    mine.spectrogram_branch.load_state_dict(theirs.spectrogram_branch.state_dict())
     alone = designs_of(development, [(None, frames)])
     designs = _stacked(alone, alone, alone)
     batch = SetBatch(groups=(SetGroup(frames=frames, row=torch.arange(3), slot=torch.zeros(3, dtype=torch.int64),
                                       traces=trace, drive=torch.zeros((3, 0, frames)), statistics=torch.zeros((3, 0)),
                                       offset=torch.zeros(3), log_scale=torch.zeros(3),
                                       finite=torch.ones(3, dtype=torch.bool)),), designs=designs, rows=3)
-    read = {}
-    for name, network in (("theirs", theirs), ("mine", mine)):
-        read[name] = [_inputs_to(branch) for branch in (network.trace_branch, network.spectrogram_branch)]
-    theirs(torch.cat([trace, torch.zeros((3, 2))], dim=1))
+    hooks = [_inputs_to(branch) for branch in (mine.trace_branch, mine.spectrogram_branch)]
     mine(batch, tag_features(designs, family))
-    for (their_seen, their_hook), (my_seen, my_hook) in zip(read["theirs"], read["mine"]):
-        their_hook.remove()
-        my_hook.remove()
-        assert torch.equal(my_seen[0], their_seen[0])
-    trace_outputs = [theirs.trace_branch(trace[:, None, :]), mine.trace_branch(trace[:, None, :])]
-    assert torch.equal(*trace_outputs)
+    spectrum = torch.stft(trace, 1024, 256, window=torch.hann_window(1024), return_complex=True)
+    for (seen, hook), expected in zip(hooks, (trace[:, None, :], torch.log1p(spectrum.abs()))):
+        hook.remove()
+        assert torch.equal(seen[0], expected)
 
 
 @pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])

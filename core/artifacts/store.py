@@ -193,7 +193,6 @@ class Loaded:
 @dataclass
 class LoadedPrior(Loaded):
     prior: object = None            # the physical ProductPrior (ND x rescale)
-    force_prior: object = None      # None for a no-forcing model
     nd_prior: object = None         # the TransformedDistribution over the latent GMM
     fingerprint: "str | None" = None
 
@@ -1251,8 +1250,7 @@ class ArtifactStore:
                              f"({m.fingerprints.get('gmm')}); the artifact is inconsistent")
         prior = prior_parts.ProductPrior(distributions=[nd_prior, prior_parts.build_rescale_prior(cfg)],
                                          dims=[len(cfg.params_dict), len(cfg.rescale_params)])
-        return LoadedPrior("prior", m.id, m.name, m, sub, prior=prior,
-                           force_prior=prior_parts.build_forcing_prior(cfg), nd_prior=nd_prior, fingerprint=fp)
+        return LoadedPrior("prior", m.id, m.name, m, sub, prior=prior, nd_prior=nd_prior, fingerprint=fp)
 
     def load_calibration(self, ref: str) -> LoadedCalibration:
         sub, m = self._find("calibration", ref)

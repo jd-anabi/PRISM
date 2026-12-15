@@ -288,8 +288,8 @@ and the session guards).
   the caller's order and the reduction of recordings a caller holds; a pass that reads no set; what
   is not finite; what is refused or raised before anything is spent, a time scale too short for its
   stride among it; and the memory, a pass's one credit among it.
-  `tests/test_hybrid.py` (15 tests): the network, its scaling and the in-distribution check, on
-  synthetic rows, and what the network reads of a recording imported without the trainer's
+  `tests/test_hybrid.py` (9 tests): the flat input and the in-distribution check, on synthetic
+  rows, and what a network reads of a recording imported without the trainer's
   simulation call; it runs nothing on the card. `tests/test_set_simulation.py` (29
   tests, 23 of them on the card): the set simulation call for the typed 3D model on its master box,
   six rows of the development family's designs at 240 and 480 frames: a batch the same however
@@ -312,8 +312,9 @@ and the session guards).
   from 1 refused. `tests/test_set_encoder.py` (50 tests, 10
   of them on the card): the set encoder ([The set encoder](science.md#the-set-encoder)) on synthetic
   batches laid out as the set simulation call lays one out, of the development family's designs at
-  600 and 1,000 frames: its branches and its clipping the hybrid representation's, each branch
-  reading a recording as the hybrid's does given its weights, bit for bit; the order of a row's
+  600 and 1,000 frames: its branches and its clipping of their widths, kernels, strides and
+  percentiles, each branch reading a recording's trace or the log of one plus its spectrogram's
+  magnitudes, bit for bit; the order of a row's
   recordings, an empty slot, bit for bit, and the same batch giving the same bits, each on the
   processor and on the card; a recording that is not finite out of the pool and out of its count, a
   row with none finite unreadable, and rows of one recording and of thirty-two; the pool and the

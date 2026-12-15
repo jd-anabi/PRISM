@@ -58,7 +58,7 @@ class ConfigDraft:
 class SbiSession:
     draft: Any = None               # ConfigDraft from step 1, Model and options (model + units + knobs)
     cfg: Any = None                 # SimConfig (built at the Prior stage, once bounds are chosen)
-    inf_prior: Any = None           # artifacts.LoadedPrior -- .prior (ProductPrior), .force_prior, .id, .manifest
+    inf_prior: Any = None           # artifacts.LoadedPrior -- .prior (ProductPrior), .id, .manifest
     posterior: Any = None           # set_records.LoadedSetPosterior -- .encoder, .estimator, .experiment,
                                     # .region (a narrowed one's), .members, .id, .manifest
     observation: Any = None         # set_inference.LoadedSetObservation -- the Inference step's last product; the

@@ -272,17 +272,6 @@ def artifacts_root() -> Path:
 VALID_MODELS = []
 VALID_LABELS = []
 
-# === FORCING PARAMETER UNITS (single source of truth) ===
-# SI unit per forcing-parameter name, used to convert an experimenter's values into cell-file units.
-# "Hz" is SPECIAL-CASED at the conversion site: a drive frequency is INVERSE CELL TIME by construction
-# (forcing.py evaluates sin(2*pi*freq*t_dim) with t_dim in cell time units), so it converts via
-# SimConfig.freq_si_to_cell -- never by matching a declared frequency token, which resolves to 1.0
-# against an `ms` cell. None = dimensionless (phase, in radians).
-# The display map is DERIVED from this one so the prompt/label hints can never drift from the
-# authoritative conversion table (they were separately maintained and had already started to).
-FORCING_SI_UNITS = {"amp": "N", "amp_y": "N", "freq": "Hz", "phase": None, "offset": "N"}
-FORCING_DISPLAY_UNITS = {n: ("rad" if u is None else u) for n, u in FORCING_SI_UNITS.items()}
-
 # === ENSEMBLE CONSTANTS ===
 K_B = 1.380649e-23  # m^2 kg s^-2 K^-1
 

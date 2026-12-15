@@ -1033,16 +1033,6 @@ def test_the_input_use_record_holds_every_summary_channel_as_the_engine_sorts_th
         check_results("input_use", invisible=30)
 
 
-def test_the_prior_parts_forcing_width_is_todays_with_chi_off():
-    """The prior's parts give the width of the drive's block of a row of conditioning as today's training gave it
-    with chi off, which the store's loaders of today's records compare: one place for each of the drive's parameters,
-    driven and spontaneous."""
-    from core.SBI import prior_parts
-    for bounds in ("master.txt", "master_spont.txt"):
-        cfg = _master_cfg(bounds)
-        assert prior_parts.expected_forcing_dim(cfg) == len(cfg.force_params_dict), bounds
-
-
 def test_load_prior_refuses_model_param_order_and_box_and_returns_a_wrapper(store):
     """Priors this PRISM made, marked by their kernel screen (one without the mark is refused before anything is
     compared: test_a_record_of_todays_design_is_refused_with_one_sentence), on a box of the twin's bounds file, a
@@ -1051,7 +1041,7 @@ def test_load_prior_refuses_model_param_order_and_box_and_returns_a_wrapper(stor
     ok = _prior_artifact(store, cfg, name="ok", screen="kernel")
     lp = store.load_prior(cfg, "ok")
     assert lp.id == ok.id and lp.name == "ok" and lp.fingerprint == store.get("prior", ok.id).fingerprints["gmm"]
-    assert lp.prior.distributions[0] is lp.nd_prior and lp.force_prior is not None   # master.txt has a drive
+    assert lp.prior.distributions[0] is lp.nd_prior
     keys = list(cfg.params_dict)
     hi = [b[1] for _, b in cfg.params_dict.values()]
     from core.SBI.reparam import nd_log_mask
@@ -1561,7 +1551,7 @@ class _EntryStore:
 
 def _prior_stub():
     """The LoadedPrior shape with no GMM: fails open through every fingerprint check."""
-    return SimpleNamespace(prior=None, force_prior=None, id="prior", name="", fingerprint=None)
+    return SimpleNamespace(prior=None, id="prior", name="", fingerprint=None)
 
 
 # One leg per public entry: leg(case, monkeypatch, tmp_path) -> (the object the pin watches, the call).

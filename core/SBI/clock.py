@@ -93,42 +93,6 @@ class FrameClock:
         """Fine points of the whole run: the transient's steps plus ``stride`` per frame."""
         return self.n_transient + self.stride * self.n_points
 
-    def segments(self) -> list:
-        """The run cut into segments: the transient as one segment at ``transient_step``, then the recorded part at
-        ``step``, split into at most ``chunk_len`` steps each."""
-        last = self.n_fine - 1
-        out = []
-        if self.n_transient > 0:
-            out.append((0, self.n_transient, self.transient_step))
-        a = self.n_transient
-        while a < last:
-            b = min(a + self.chunk_len, last)
-            out.append((a, b, self.step))
-            a = b
-        return out
-
-    @property
-    def n_segments(self) -> int:
-        return len(self.segments())
-
-    def nd_grid(self, dtype=torch.float32, device=None) -> torch.Tensor:
-        """The model time of every fine point, built in float64 and cast. Defined for a one-step clock only:
-        a per-row clock has a grid per row, and its :meth:`grid` is a length alone."""
-        if self.per_row:
-            raise ValueError("a clock with a step per row has no single model-time grid; use grid()")
-        g = torch.arange(self.n_fine, dtype=torch.float64)
-        t = torch.where(g <= self.n_transient, g * self.transient_step,
-                        self.n_transient * self.transient_step + (g - self.n_transient) * float(self.step))
-        return t.to(dtype=dtype, device=device)
-
-    def grid(self, dtype=torch.float32, device=None) -> torch.Tensor:
-        """The clock's grid: the model time for a one-step clock, a length-only grid (zeros) for a per-row one,
-        its length the fine steps, the steps themselves in :meth:`segments`. No simulator reads it: the fused
-        simulator is handed the clock's strides, its steps and its transient."""
-        if self.per_row:
-            return torch.zeros(self.n_fine, dtype=dtype, device=device)
-        return self.nd_grid(dtype, device)
-
     def drive_times(self, dtype=torch.float32, device=None) -> torch.Tensor:
         """The physical time of every fine point, counted from the first kept frame (a row's ``t_offset`` is
         added by the force builder): through the transient ``(j - n_transient) * transient_step * t_scale``,

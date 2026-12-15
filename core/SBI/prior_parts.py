@@ -4,7 +4,7 @@ A saved prior is its fitted mixture over the box of the inferred parameters; loa
 cell's rescaling parameters (``build_rescale_prior``) and the prior of the drive's parameters (``build_forcing_prior``),
 in one ``ProductPrior``. ``gmm_fingerprint`` identifies which mixture a record holds (``find_nd_gmm`` finds it inside
 any of the wrappers a prior travels in), ``log_params_for`` says which inferred parameters a model's box takes in log
-space, and ``expected_forcing_dim`` is the width of the drive's block of a row of conditioning.
+space.
 
 This module imports nothing of the code that trains, so that the store loads a prior without it.
 """
@@ -57,12 +57,6 @@ def build_forcing_prior(cfg: SimConfig) -> Distribution:
     )
     forcing = ForcingPrior(cfg.hw.dtype, cfg.hw.device)
     return forcing.construct_prior(bounds, types)
-
-
-def expected_forcing_dim(cfg: SimConfig) -> int:
-    """Width of the conditioning vector's forcing block for this config: one place for each of the drive's parameters
-    the bounds file declares."""
-    return len(cfg.force_params_dict)
 
 
 def find_nd_gmm(obj, _depth: int = 0):

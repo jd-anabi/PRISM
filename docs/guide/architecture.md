@@ -111,7 +111,7 @@ when it holds nothing but a docstring.
   recovers with ([Memory planning and out-of-memory recovery](#memory-planning-and-out-of-memory-recovery));
   it imports nothing of the earlier design's training.
 - `clock.py`: the record clock, how a simulated cell is put on a recording's frames: `FrameClock`
-  (the stride, the recorded step, the transient, the segments, the frames and the drive's times),
+  (the stride, the recorded step, the transient, the frames and the drive's times),
   its constructors `frame_clock` and `rows_clock`, and `RECORD_CLOCK`, the name a set training's identity
   carries
   ([The record clock](#the-record-clock)).
@@ -134,7 +134,7 @@ when it holds nothing but a docstring.
   of a resume and of a stop before the first pass; `set_fit_state.py` lists the kept trainings.
 - `prior_parts.py`: what the store puts a saved prior back together from (the rescale block's prior,
   the drive's prior and `ProductPrior`), the prior's fingerprint (`gmm_fingerprint`), a model's log
-  box (`log_params_for`) and the drive block's width (`expected_forcing_dim`); it imports
+  box (`log_params_for`); it imports
   nothing of the earlier design's training, so loading a prior loads none of it.
 - `recordings.py`: an observation's recordings simulated from an experiment, for a model of one's
   own (`simulate_recordings`, `SimulatedRecording`), on the engine the call names: the fused
@@ -184,7 +184,7 @@ when it holds nothing but a docstring.
   [sets](command-line.md#sets) family reaches it, and so do the window's steps, through the set
   stages ([The set simulation call](#the-set-simulation-call)).
 - `set_encoder.py`: the set encoder (`SetEncoder`), the network that reads a batch's rows of
-  recordings as sets: each recording an element, from the hybrid network's two branches over its
+  recordings as sets: each recording an element, from two convolutional branches over its
   trace and its drive's tracks, the chosen sets' numbers, its offset and its log scale, its
   condition's tag and the log of its length, and a row's elements pooled by their mean, their
   maximum and their count, each element written at its own row and slot and the slots summed in
@@ -272,10 +272,10 @@ when it holds nothing but a docstring.
   its design and its seed in its source. The command line's
   [sets infer](command-line.md#sets-infer) reaches it, and so does the window's Inference step, in
   both its forms.
-- `hybrid.py`: the hybrid network (`HybridEmbedding`), a trace branch and a spectrogram branch
-  joined with the chosen sets' numbers, the offset and the log scale; its frozen scaling (`Scaling`,
-  `fit_scaling`), read back from the network's buffers; the flat input it reads (`pack`); and the
-  in-distribution check (`Spread`, `fit_spread`, `distances`, `excursions`).
+- `hybrid.py`: what the set encoder keeps of the hybrid representation: the scaling's type
+  (`Scaling`), the convolutions its learned branches are built of (`convolutions`), the flat input
+  of a recording's reduced rows (`pack`), and the in-distribution check (`Spread`, `fit_spread`,
+  `distances`, `excursions`).
 - `hybrid_training.py`: the flow a set posterior is trained with (`FLOW`, sbi's neural spline flow)
   and its building on an embedding handed in (`build_flow`, which `set_records.build_networks` calls).
 - `Priors/prior.py`: `Prior`, the stability-screened prior: a global census of the box, a random
@@ -1077,10 +1077,8 @@ runs on one: an experiment's recordings, a set training's rows and a predictive 
 - **A `FrameClock`** holds the stride s, the recorded step h (one value, or one per row), the
   transient (`steady_idx` steps of `dt_nd_min`), the frame count, the frame interval and the longest
   recorded segment (`CHUNK_LEN`, handed in by the caller). From them it gives `n_fine` (the
-  transient plus s steps per frame), `segments()` (the transient as one segment, however long, then
-  the recorded part in segments of at most `CHUNK_LEN` steps), `frames(x)` (`x[..., ::s][..., :N]`,
-  for a trajectory whose transient is already dropped), `nd_grid()` (the model time of every fine
-  step, for a clock with one step) and `drive_times()`. Only the tests read those now: the fused
+  transient plus s steps per frame), `frames(x)` (`x[..., ::s][..., :N]`, for a trajectory whose
+  transient is already dropped) and `drive_times()`. Only the tests read those now: the fused
   simulator reads the clock's fields (its stride, its transient, its frame count and its frame
   interval) and forms the drive's times as `drive_times()` forms them.
 - **The constructors.** `frame_clock(dt_exp, t_scale, n_points, dt_nd_min, steady_idx, chunk_len, *,
@@ -1778,29 +1776,16 @@ network imports and annotates with
   overwritten by a later call. `reduce_recordings` reduces recordings a caller already holds by the
   same code, in sub-batches from its first row, with no final states
   (`::test_the_pass_s_own_recordings_reduce_to_the_pass_bit_for_bit`).
-- **The network** (`hybrid.HybridEmbedding`) reads the flat input `hybrid.pack` lays out: each row's
-  trace, then its numbers, then its offset and its log scale, so that its last columns are in the
-  scaling's order. Rows whose traces are in pinned memory, as a pass leaves them, are gathered into
-  pinned memory and copied to a card without waiting. Two learned branches read the trace, each
-  pooled by its mean and its maximum over time: one-dimensional convolutions over the trace itself
-  (widths 16, 32, 64, 64, 64 and 64, each of kernel 9 and stride 4, each followed by a GELU), and
-  convolutions over time of its log-magnitude spectrogram (a short-time Fourier transform of windows
-  of 1,024 frames, 256 apart, under a Hann window, the log of one plus each magnitude, its 513
-  frequency bins the channels; widths 128, 64 and 64, kernel 3, each followed by a GELU). Beside the
-  four pooled codes, the numbers, the offset and the log scale, each clipped at the scaling's bounds
-  and standardised, are joined and mapped by `Linear(-, 128)`, GELU, `Linear(128, width)` to the
-  representation, 32 wide by default. Without its learned part (`learned=False`) the network reads
-  the scaled numbers, offset and log scale alone; a choice with neither the learned part nor a
-  number, and a scaling of another width, are each a `ValueError`.
-- **The scaling** (`hybrid.fit_scaling`) is each number's, the offset's and the log scale's 0.1 and
-  99.9 percentiles over a training's finite rows (the fixed set's own, or the first pass's for fresh
-  rows), numpy's linear percentile in double precision, and the clipped values' mean and population
-  standard deviation, a deviation of 0 read as 1; with no finite row it is a `ValueError`. The network
-  holds it as buffers alone, which are no parameters, so that a training moves its parameters alone
-  (`tests/test_hybrid.py::test_the_scaling_clips_at_the_percentiles_and_is_frozen`), and reads the
-  `Scaling` it reports, against whose range the in-distribution check measures, back from them, so
-  that a state loaded into it brings its own
-  (`::test_the_embedding_reads_its_scaling_from_its_buffers_alone`).
+- **The flat input** (`hybrid.pack`) holds each row's trace, then its numbers, then its offset and
+  its log scale, so that its last columns are in the scaling's order; the element spread's reader
+  (`set_records.ElementReader`) reads it
+  (`tests/test_hybrid.py::test_the_flat_input_holds_trace_numbers_offset_and_scale`). Rows whose
+  traces are in pinned memory, as a pass leaves them, are gathered into pinned memory and copied to a
+  card without waiting.
+- **The scaling** (`hybrid.Scaling`), against whose range the in-distribution check measures, is the
+  set encoder's: fitted by `set_encoder.fit_set_scaling` over a training's finite recordings and held
+  in the encoder's buffers, which no training step moves
+  (`tests/test_set_encoder.py::test_the_set_scaling_reads_a_flagged_number_where_its_flag_is_up`).
 - **The in-distribution check** has two parts (`hybrid.fit_spread`, `distances`, `excursions`): the
   representation's mean and covariance over a training's finite rows, and a recording's squared
   Mahalanobis distance from them; and how far each of a recording's numbers, its offset and its log

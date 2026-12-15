@@ -110,9 +110,14 @@ def _experiment(noise: float = 0.0):
                    recordings=(replace(recording, length=1.0),))
 
 
+def _nd_idx(cfg) -> dict:
+    """The box's non-dimensional parameters by their place in it."""
+    return {name: k for k, name in enumerate(cfg.params_dict)}
+
+
 def _simulator(typed, cfg, chosen, experiment=None, device="cuda") -> training_rows.RowSimulator:
     """The trainer's call for the typed 3D model on the master_spont box, reading ``chosen``."""
-    return training_rows.RowSimulator(typed, _experiment() if experiment is None else experiment, nd_idx=cfg.nd_idx,
+    return training_rows.RowSimulator(typed, _experiment() if experiment is None else experiment, nd_idx=_nd_idx(cfg),
                                       rescale_idx=cfg.rescale_idx, tokens=cfg.units_dict,
                                       t_scale_hi=cfg.t_scale_bounds[1], chosen=chosen, device=device)
 
@@ -522,7 +527,7 @@ def test_a_recording_that_blows_up_is_marked_not_finite(both, cfg):
     t_scales = (30.0, 25.0, 22.0, 35.0, 28.0, 24.0)
     nd, rescale = _rows(cfg, t_scales)
     blown_nd = nd.clone()
-    blown_nd[2, cfg.nd_idx["tau"]] = 1e-4
+    blown_nd[2, _nd_idx(cfg)["tau"]] = 1e-4
     sane = _pass(both, nd, rescale, 41)
     blown = _pass(both, blown_nd, rescale, 41)
     assert bool(sane.finite.all())
@@ -705,7 +710,7 @@ def test_the_row_maker_and_the_recordings_call_prepare_the_card_by_one_function(
     with pytest.raises(Prepared):
         _simulator(typed, cfg, _GENERIC)
     with pytest.raises(Prepared):
-        recordings.simulate_recordings(typed, _experiment(), nd, cfg.nd_idx, rescale, cfg.rescale_idx,
+        recordings.simulate_recordings(typed, _experiment(), nd, _nd_idx(cfg), rescale, cfg.rescale_idx,
                                        tokens=cfg.units_dict, t_scale_hi=cfg.t_scale_bounds[1], engine="card",
                                        fallback=False)
     assert called == [(typed.compiled, _NAME, [("x", "x")], [0.0], "cuda"),

@@ -134,8 +134,6 @@ def test_every_step_opens_and_its_state_follows_the_session(store):
                             (("draft",), [True, True, False, False, False, False]),
                             (("cfg",), [True, True, False, False, False, False]),
                             (("posterior",), [True, True, False, False, True, False]),
-                            # force_prior stays None on purpose: it is None for every no-forcing model, and
-                            # requiring it used to make the checks permanently unreachable for them
                             (("inf_prior",), [True, True, True, True, True, False])):
         for name in held:
             setattr(inf.session, name, object())

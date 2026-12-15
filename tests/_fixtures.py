@@ -234,11 +234,10 @@ def _master_cfg(bounds: str = "master.txt", **over):
 
 
 def prior_stub(id_="p1", name="retrain_prior"):
-    """A LoadedPrior-shaped stub: the pages read ``.prior``/``.force_prior`` off session.inf_prior rather than
-    carrying the physical prior and forcing prior as separate session fields, so a bare ``object()`` no longer stands
+    """A LoadedPrior-shaped stub: the pages read ``.prior`` off session.inf_prior rather than
+    carrying the physical prior as a separate session field, so a bare ``object()`` no longer stands
     in wherever a dispatched call is actually reached. ``.id`` and ``.name`` are what a record is known by."""
-    return type("LoadedPriorStub", (), {"prior": object(), "force_prior": object(),
-                                         "id": id_, "name": name})()
+    return type("LoadedPriorStub", (), {"prior": object(), "id": id_, "name": name})()
 
 
 def forced_cfg(names=("amp", "freq", "phase", "offset")):
@@ -404,7 +403,7 @@ def _posterior_artifact(store, cfg, *, name="post", amortized=True, region=None,
 
 class _LoadedStub:
     """The LoadedPrior shape with no GMM: fails open through every fingerprint check."""
-    id, name, fingerprint, force_prior = None, "", None, None
+    id, name, fingerprint = None, "", None
     def __init__(self, prior=None): self.prior = prior if prior is not None else object()
 
 

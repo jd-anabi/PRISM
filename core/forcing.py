@@ -26,21 +26,6 @@ FORCING_PARAM_NAMES = {
 }
 
 
-def zero_force(batch: int, n_channels: int, n_steps: int, dtype, device) -> torch.Tensor:
-    """A driveless force tensor that costs ``batch x n_channels`` elements instead of ``x n_steps``.
-
-    Every consumer only ever READS ``force[:, ch, t]``, so a stride-0 expansion along time is
-    indistinguishable from a materialised block of zeros (an end-to-end run of the earlier simulator
-    was bit-identical through it, its peak 2.29 -> 1.82 GiB): a materialised block at a full-size
-    geometry is ~2.3 GiB a run, to hold nothing but zeros.
-
-    ⚠ The result is a VIEW with a zero stride: it must never be written into. Every hand-built force
-    that IS written builds its own real tensor and does
-    not come through here. Slicing (``[s:e]``, ``[:, :, a:b]``) is fine and stays expanded.
-    """
-    return torch.zeros((batch, n_channels, 1), dtype=dtype, device=device).expand(batch, n_channels, n_steps)
-
-
 def require_simulator_index(rescale_idx: dict) -> None:
     """Raise RuntimeError when ``rescale_idx`` names T and no f_scale: a tier-1 box's INFERRED index.
 

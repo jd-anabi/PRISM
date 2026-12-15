@@ -1,7 +1,7 @@
 """The record clock (core/SBI/clock.py): how a simulated cell is put on a recording's frames. The stride and the
 recorded step at every time scale, and the strides of many ratios at once within what 64-bit whole numbers hold; a
 clock with a step per row, and its every fine step divided once by a step divisor;
-the transient at the step the prior's screen certified, as a segment of its own; and the drive's time counted from
+the transient at the step the prior's screen certified; and the drive's time counted from
 the first kept frame."""
 import math
 
@@ -52,16 +52,12 @@ def test_the_recorded_step_is_never_coarser_than_the_certified_one():
 
 
 def test_the_transient_runs_at_the_certified_step_and_the_drive_starts_at_the_first_frame():
-    """The transient is today's: steady_idx steps at exactly dt_nd_min, a segment of its own; the step switches to
+    """The transient runs steady_idx steps at exactly dt_nd_min; the step switches to
     Delta / s at the first kept frame, which is the transient's end. The drive's time is 0 exactly there, negative
     through the transient (from the transient's own step), and one frame per stride after it."""
     for ts in (3.73, 13.9, 30.0):
         c = _clk(ts, n_points=25000)
-        seg = c.segments()
-        assert seg[0] == (0, STEADY, DT_MIN)
-        assert seg[1][0] == STEADY and all(st == c.step for _, _, st in seg[1:])
-        assert all(b - a <= config.CHUNK_LEN for a, b, _ in seg[1:]) and seg[-1][1] == c.n_fine - 1
-        assert c.n_segments == 1 + math.ceil((c.n_fine - 1 - STEADY) / config.CHUNK_LEN)
+        assert (c.n_transient, c.transient_step, c.n_fine) == (STEADY, DT_MIN, STEADY + c.stride * c.n_points)
         t = c.drive_times(dtype=torch.float64)
         assert t.shape == (c.n_fine,) and float(t[STEADY]) == 0.0
         assert torch.allclose(t[1:STEADY + 1] - t[:STEADY], torch.full((STEADY,), DT_MIN * ts, dtype=torch.float64))
@@ -69,10 +65,6 @@ def test_the_transient_runs_at_the_certified_step_and_the_drive_starts_at_the_fi
                               torch.full((c.n_fine - 1 - STEADY,), DT_EXP / c.stride, dtype=torch.float64))
         frames = c.frames(t[STEADY:].unsqueeze(0))[0]
         assert torch.allclose(frames, torch.arange(c.n_points, dtype=torch.float64) * DT_EXP, rtol=0, atol=1e-9)
-        nd = c.nd_grid(dtype=torch.float64)
-        assert float(nd[STEADY]) == STEADY * DT_MIN
-        assert torch.allclose(nd[STEADY:][::c.stride][:c.n_points] - STEADY * DT_MIN,
-                              torch.arange(c.n_points, dtype=torch.float64) * (DT_EXP / ts), rtol=1e-12, atol=1e-9)
 
 
 def test_a_clock_with_a_step_per_row_shares_one_stride():
@@ -87,12 +79,6 @@ def test_a_clock_with_a_step_per_row_shares_one_stride():
     assert t.shape == (4, c.n_fine) and bool((t[:, STEADY] == 0).all())
     assert torch.equal(t[0, STEADY:], t[3, STEADY:])
     assert torch.allclose(t[:, 0], -STEADY * DT_MIN * ts)
-    assert c.grid().shape == (c.n_fine,)
-    try:
-        c.nd_grid()
-        raise AssertionError("a per-row clock gave one model-time grid")
-    except ValueError:
-        pass
 
 
 def test_a_divided_clock_equals_one_built_at_the_divided_step():

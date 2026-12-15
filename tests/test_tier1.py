@@ -59,7 +59,7 @@ def test_the_tier1_box_parses_to_temperature_in_place_of_the_force_scale():
     cfg = tier1_cfg()
     assert list(cfg.rescale_params) == ["x_scale", "t_scale", "T"]
     assert derived.uses_derived_f_scale(cfg.rescale_idx)
-    assert {"n", "beta"} <= set(cfg.nd_idx)
+    assert {"n", "beta"} <= set(cfg.params_dict)
     assert cfg.k_b_cell == pytest.approx(1.380649e-2, rel=1e-9)
     assert cfg.observation_mode == "forced"
     assert derived_force_scale(with_truth(tier1_cfg())) == pytest.approx(46.99, abs=0.01)

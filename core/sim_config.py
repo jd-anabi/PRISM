@@ -331,13 +331,6 @@ class SimConfig:
         return {name: i for i, name in enumerate(self.rescale_params.keys())}
 
     @property
-    def nd_idx(self) -> dict[str, int]:
-        """Maps ND param names to column indices. The counterpart to rescale_idx/forcing_idx: a derived drive
-        scale, such as the tier-1 force scale, reads ``n`` and ``beta`` BY NAME -- a bounds file's ORDER is the
-        source of truth for columns, so only its names are safe to reference."""
-        return {name: i for i, name in enumerate(self.params_dict.keys())}
-
-    @property
     def k_b_cell(self) -> float:
         """Boltzmann's constant in CELL units: (cell force) x (cell length) per kelvin.
 
