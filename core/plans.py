@@ -53,7 +53,8 @@ from dataclasses import dataclass, replace
 from itertools import groupby
 from pathlib import Path
 
-from core.refusals import FIELDS, Refusal, _what, require_at_least, require_between, require_positive
+from core.refusals import (FIELDS, MOST_TRAININGS, Refusal, _what, require_at_least, require_between,
+                           require_positive)
 
 # The number form of the cell and bounds files, read with float(): the decimal mark is a point whatever
 # Windows' number format is.
@@ -117,8 +118,6 @@ CLASSES: dict[str, str] = {key: reason for reason, keys in _REASONS.items() for 
 # The kinds. Every allowed name not listed here is a whole number.
 _SWITCHES = ("learned",)
 _NUMBERS = ("walk_step", "stability_units", "hpd_level", "wall_s")
-# The most trainings an averaged training averages (core/SBI/set_average.py's, which this module may not import).
-MOST_TRAININGS = 8
 # The least a whole number may be, where that is not 1: the step check's fewest observations and the fewest rows the use
 # of each part of the input reads among them (core/SBI/set_checks.py's, which this module may not import).
 _FLOORS = {"sweep_batch": 0, "min_cluster_size": 2, "observations": 4, "rows": 2}

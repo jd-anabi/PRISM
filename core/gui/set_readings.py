@@ -15,6 +15,10 @@ rows say the designs do not apply and one row at its round's design decides.
 """
 from dataclasses import dataclass
 
+# The most trainings an averaged training averages, and the fewest saved trainings an average is made of: the engine's,
+# read where it reads them, in a module that loads no torch.
+from core.refusals import FEWEST_AVERAGED, MOST_TRAININGS  # noqa: F401  (read as set_readings' own)
+
 #: The set trainer's built-in sizes: the rows of a pass, of the validation, the most passes, the time each training
 #: may take in seconds, and the passes without improvement after which a training stops.
 PASS_ROWS = 32_768
@@ -22,9 +26,6 @@ VALIDATION_ROWS = 4_096
 MAX_PASSES = 1000
 WALL_S = 21_600.0
 STOP_AFTER = 20
-#: The most trainings an averaged training averages, and the fewest saved trainings an average is made of.
-MOST_TRAININGS = 8
-FEWEST_AVERAGED = 2
 
 #: The kinds a saved set posterior is, as the saved view's column says them.
 ONE_TRAINING = "One training"

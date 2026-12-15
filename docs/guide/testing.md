@@ -605,7 +605,7 @@ and the session guards).
   narrowed at a simulated observation, two passes a member, into a narrowed average of two members,
   read back with the consent; and a round of an average of two tiny trainings stopped between its two
   trainings and continued after the first, on real records, to its narrowed average.
-  `tests/test_set_average.py` (73 tests, 3 of them on the card): the averaged set posterior, which the
+  `tests/test_set_average.py` (74 tests, 3 of them on the card): the averaged set posterior, which the
   command line's [sets average](command-line.md#sets-average) writes
   ([An averaged set posterior](science.md#an-averaged-set-posterior)), for set posteriors of the
   typed 3D model's development family cut to recordings of 1 to 2 s, their networks fresh, each of
@@ -628,7 +628,9 @@ and the session guards).
   narrowed beside amortized ones, refused from their records; an average whose member was changed or
   deleted refused naming it, and a member the store will not delete while an average names it; the
   command line's `sets average`, each refusal of its members naming `--posterior` and narrowed members
-  averaged only with `--accept-truncated`; and a posterior of one training read, drawn from and its
+  averaged only with `--accept-truncated`; the fewest and the most trainings an average holds one
+  number each, read by the engine, the window, a run plan and the store's keys, and said in words by
+  the command line's help; and a posterior of one training read, drawn from and its
   density given bit for bit
   as before. The averaged training, the trainer standing in and writing its records as the trainer
   does (the wall-clock budget in its training's recipe alone): one training handed to the trainer as

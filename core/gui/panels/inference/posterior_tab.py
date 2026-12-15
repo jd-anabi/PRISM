@@ -100,7 +100,8 @@ SAVED_HEAD = "Saved posteriors"
 SAVED_COUNT_TEXT = "Made with the model in use: {:,}"
 SAVED_COLUMNS = ("Name", "Created", "Kind", "Experiment", "Passed the pass rule")
 AVERAGE_HEAD = "Average saved trainings"
-AVERAGE_TEXT = ("Tick 2 to 8 finished single trainings of one experiment. Their average is saved as a new posterior; "
+AVERAGE_TEXT = (f"Tick {set_readings.FEWEST_AVERAGED} to {set_readings.MOST_TRAININGS} finished single trainings of "
+                "one experiment. Their average is saved as a new posterior; "
                 "the trainings stay as they are.")
 AVERAGE_NONE_TEXT = "No finished single training of the experiment {} is saved yet."
 AVERAGE_ROW = "{}: made {}, for {}, {} passes"
@@ -1206,8 +1207,9 @@ class PosteriorPanel(StepPage):
     def restore_settings(self, qs) -> None:
         """The trainings and the time for each the last training started with, put back in their boxes, never read
         anywhere else, and the set posterior last in use or last checked, which Home's "Continue with these" loads too,
-        put back as the list's choice, never loaded; each marked kept from last time until it is touched. A count that is no whole number
-        from 1 to 8, a time that is no positive number of seconds, and a posterior no longer listed, are passed over."""
+        put back as the list's choice, never loaded; each marked kept from last time until it is touched. A count that is
+        no whole number from 1 to the most an average holds, a time that is no positive number of seconds, and a
+        posterior no longer listed, are passed over."""
         posterior = settings.get_str(qs, SETS_POSTERIOR_KEY, "")
         self.post_picker.restore_key(posterior)
         self.form.rows["posterior"].kept = bool(posterior) and self.post_picker.key() == posterior

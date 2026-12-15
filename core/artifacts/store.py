@@ -25,7 +25,7 @@ from pathlib import Path
 
 from core import config, runs
 from core.Helpers import file_manager
-from core.refusals import PreflightWarning, Refusal
+from core.refusals import MOST_TRAININGS, PreflightWarning, Refusal
 
 from . import earlier
 from . import manifest as mf
@@ -62,9 +62,9 @@ RECENT_WRITE_SECONDS = 300.0
 LEGACY_DIRS: tuple = ("crossval",)
 # Which ``parents`` keys can name an artifact of a given kind.
 _PARENT_KEYS = {"prior": ("prior",),
-                # An averaged set posterior names each of its members, in their order, member_1 to member_8, so that
-                # none of them can be deleted under it.
-                "posterior": ("posterior", "parent_posterior", *(f"member_{k}" for k in range(1, 9))),
+                # An averaged set posterior names each of its members, in their order, member_1 and on, one key for
+                # each of the most trainings an average holds, so that none of them can be deleted under it.
+                "posterior": ("posterior", "parent_posterior", *(f"member_{k}" for k in range(1, MOST_TRAININGS + 1))),
                 "observation": ("observation",),
                 # The pass rule of a set posterior names the calibration and the predictive check it read at each
                 # design, its check and its design joined by an underscore (core/SBI/set_pass_rule.py's

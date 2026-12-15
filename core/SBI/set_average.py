@@ -136,16 +136,17 @@ from torch import nn
 from core import experiments, rng
 from core.artifacts import earlier
 from core.artifacts.store import Accept, StoreError, check_if_name_taken, resolve_store
-from core.refusals import Refusal
+from core.refusals import FEWEST_AVERAGED, MOST_TRAININGS, Refusal
 from core.runs import public_entry
 from core.SBI import set_fit_state, set_records, set_training
 from core.SBI.set_records import LoadedSetPosterior
 
 log = logging.getLogger(__name__)
 
-#: The fewest and the most members an average holds: every recording it reads is read by every member's encoder.
-MIN_MEMBERS = 2
-MAX_MEMBERS = 8
+#: The fewest and the most members an average holds: every recording it reads is read by every member's encoder. Kept
+#: in ``core.refusals``, which the window and a run plan read them from without torch.
+MIN_MEMBERS = FEWEST_AVERAGED
+MAX_MEMBERS = MOST_TRAININGS
 #: The sizes of a member's ``training`` the checks read their batches and their simulation calls by.
 SIZES = ("batch_frames", "call_frames")
 #: The parts of the conditioning the members are held to, in the order a difference is looked for, each said in words.

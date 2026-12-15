@@ -265,6 +265,13 @@ def require_file(key: str, path, what: str | None = None) -> str:
 # config.py by tests/test_refusals.py, and a one-line description's length is not a science constant.
 NOTE_MAX_CHARS = 200
 
+# The fewest and the most trainings an average holds, HERE for the same reason: the engine that averages and trains
+# them (core/SBI/set_average.py), the window and a run plan each read them, and this is the one module all of them can
+# import without torch. The most bounds the work, since every recording an average reads is read by each of its
+# members' encoders; the fewest is two, since one training is no average.
+FEWEST_AVERAGED = 2
+MOST_TRAININGS = 8
+
 
 def require_note(key: str, text: str) -> str:
     """The trimmed note, or a Refusal. One LINE, at most NOTE_MAX_CHARS characters; "" clears it.

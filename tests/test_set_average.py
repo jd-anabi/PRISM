@@ -26,6 +26,8 @@ own:
     * the command line's ``sets average`` writes the record, each refusal of its members names --posterior, and narrowed
       members are averaged only given --accept-truncated;
     * a posterior of one training reads, draws and gives its density as it always did, holding no members;
+    * the fewest and the most trainings an average holds are one number each, which the engine, the window, a run
+      plan and the store's keys read and the command line's help says in words;
     * an averaged training, the trainer's training standing in: one training is the trainer's own, handed every
       argument as given; several are trained in turn, each from its own seed (the seed given and those after it, or as
       many drawn distinct) under its own name and handed its place in the average, then averaged; a count of trainings
@@ -274,6 +276,29 @@ def test_an_average_is_written_with_its_members_as_parents_and_read_back_by_name
     assert [one.names for one in loaded.sets] == [one.names for one in a.sets]
     assert torch.equal(loaded.spread.mean, loaded.members[0].spread.mean)
     assert loaded.region is None and loaded.accepted == []
+
+
+def test_the_fewest_and_the_most_trainings_of_an_average_are_one_number_each():
+    """The fewest and the most trainings an average holds are one number each, kept where nothing imports torch
+    (``core.refusals``) so that the window and a plan read them without the engine: the engine's bounds, the window's,
+    a plan's, the Training step's rule for its count, the saved view's words, the keys the store keeps an average's
+    members under, and the words of the command line's help, each read from them or tied to them here."""
+    from core import plans, refusals
+    from core.artifacts import store as store_module
+    from core.gui import set_readings, step_facts
+    from core.gui.panels.inference import posterior_tab
+    from core.tool import sets as tool_sets
+    fewest, most = refusals.FEWEST_AVERAGED, refusals.MOST_TRAININGS
+    assert (set_average.MIN_MEMBERS, set_average.MAX_MEMBERS) == (fewest, most)
+    assert (set_readings.FEWEST_AVERAGED, set_readings.MOST_TRAININGS) == (fewest, most)
+    assert plans.MOST_TRAININGS == most and step_facts.SET_FIT_RULES["trainings"] == (1, most)
+    assert posterior_tab.AVERAGE_TEXT.startswith(f"Tick {fewest} to {most} "), posterior_tab.AVERAGE_TEXT
+    members = [key for key in store_module._PARENT_KEYS["posterior"] if key.startswith("member_")]
+    assert members == [f"member_{k}" for k in range(1, most + 1)], members
+    # the command line's help says the bounds in words: a change of either number fails here until they are said anew
+    words = {1: "one", 2: "two", 8: "eight"}
+    source = inspect.getsource(tool_sets)
+    assert f"one to {words[most]}" in source and f"{words[fewest]} to {words[most]}" in source
 
 
 def test_an_inference_with_an_average_writes_an_observation_the_predictive_check_reads(cfg, held):

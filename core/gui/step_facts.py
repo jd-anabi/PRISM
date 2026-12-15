@@ -14,7 +14,7 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
-from core.refusals import default_clause
+from core.refusals import MOST_TRAININGS, default_clause
 
 from .chain import model_label
 
@@ -554,7 +554,7 @@ def parameter_units(rescale_kinds, units, assumed=()) -> dict:
 # ── the third step on sets of recordings: an averaged training ──
 #: The rules of the settings an averaged training reads, by field key: the least and the most for the count of
 #: trainings, the least for each size. ONE table, read by the line under each field as it is typed and at the press.
-SET_FIT_RULES: dict = {"trainings": (1, 8), "pass_rows": 1, "validation_rows": 1, "max_passes": 1}
+SET_FIT_RULES: dict = {"trainings": (1, MOST_TRAININGS), "pass_rows": 1, "validation_rows": 1, "max_passes": 1}
 NO_POSTERIOR_SETS_TEXT = "Start a new training, resume a kept one, or use a saved posterior."
 NEEDS_AN_EXPERIMENT = ("Needs an experiment: apply a model and an experiment for training in step 1, Model and "
                        "options.")

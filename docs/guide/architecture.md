@@ -69,7 +69,9 @@ when it holds nothing but a docstring.
 - `runs.py`: the run boundary: `public_entry`, the per-run buffer that becomes `log.txt`, and the
   deferred-cancel sections; sets the `core` logger's level once, at import.
 - `refusals.py`: `Refusal`, `PreflightWarning`, the field registry (`FIELDS`) and the rules that
-  refuse a bad input before anything is spent; it imports only the standard library.
+  refuse a bad input before anything is spent, and the fewest and the most trainings an average
+  holds (`FEWEST_AVERAGED`, `MOST_TRAININGS`), which the engine, the window and a run plan read;
+  it imports only the standard library.
 - `rng.py`: the one seeding context (`seeded`) and the seed rule (`require_seed`).
 - `logging_root.py`: the one root-logger handler both front ends install, so a library's record is
   shown once and a `core` record is never shown twice.
