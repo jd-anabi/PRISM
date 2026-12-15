@@ -1358,7 +1358,7 @@ def test_a_record_handed_by_its_id_is_read_in_the_run_and_then_hears_the_result_
     def reader(word):
         def read():
             seen.append(("read", word, here()))
-            return word.upper()
+            return f"{word} read"
         return read
 
     def stage(first, *, second):
@@ -1370,9 +1370,9 @@ def test_a_record_handed_by_its_id_is_read_in_the_run_and_then_hears_the_result_
                           on_result=lambda made: seen.append(("result", made, here())))
     turn_until(app, lambda: not controller().is_live(), 10)
     pump(app, 0.1)
-    assert seen == [("read", "p1", False), ("read", "o1", False), ("call", ("P1", "O1"), False),
+    assert seen == [("read", "p1", False), ("read", "o1", False), ("call", ("p1 read", "o1 read"), False),
                     ("then", "made", False), ("result", "made", True)], seen
-    assert (as_read(first), as_read(second), as_read("as handed")) == ("P1", "O1", "as handed")
+    assert (as_read(first), as_read(second), as_read("as handed")) == ("p1 read", "o1 read", "as handed")
 
     refused, faults, called = [], [], []
     panel._refusal = lambda exc: refused.append(exc)
