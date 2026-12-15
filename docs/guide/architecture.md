@@ -1,6 +1,6 @@
 # Architecture
 
-Checked against commit ff7f5cb7.
+Checked against commit 368b6782.
 
 This page is for whoever maintains the code: how `core/` is laid out, how a run flows through it,
 and why the load-bearing parts are built the way they are. Code is cited by module and function name.
@@ -30,7 +30,7 @@ when it holds nothing but a docstring.
 ### The top of `core`
 
 - `config.py`: the constants every default comes from, device detection (`detect_device`,
-  `cpu_device`), the inputs root and the records root, the folders of a model's inputs, each a
+  `cpu_device`, and `named_device`, which turns a device's name into the device), the inputs root and the records root, the folders of a model's inputs, each a
   function of the model's name that reads the folder of every model's when it is called
   (`model_folder`, `bounds_folder`, `cells_folder`, `units_file`, `plans_folder`,
   `experiments_folder`, `model_file`), the place now of an input a record named before every
@@ -99,16 +99,17 @@ when it holds nothing but a docstring.
   still in the file's physical units, and a component's settings and the model's constants are put
   into the cell's units (`component_in_cell_units`, `constants_in_cell_units`). It reads no
   `t_offset` and no `f_offset` column, and `entry_drive` refuses a box that declares either, field
-  `bounds`, when it is handed a component. The window does not reach it yet; the command line's
-  [sets](command-line.md#sets) family does, through the recordings path (`core.SBI.recordings`) and
-  the set modules, and so do the suites.
+  `bounds`, when it is handed a component. The window reaches it through its steps on sets of
+  recordings (the Training, Checks, Inference and Narrowing round steps), and the command line's
+  [sets](command-line.md#sets) family likewise, each through the recordings path
+  (`core.SBI.recordings`) and the set modules; so do the suites.
 
 ### `core/SBI`
 
 - `memory.py`: the memory planner: the budget a simulation plans against, the cap it learns from
   out-of-memory errors, the memory limit, the peak's arithmetic, and the helpers a simulation call
   recovers with ([Memory planning and out-of-memory recovery](#memory-planning-and-out-of-memory-recovery));
-  it imports nothing of today's training.
+  it imports nothing of the earlier design's training.
 - `clock.py`: the record clock, how a simulated cell is put on a recording's frames: `FrameClock`
   (the stride, the recorded step, the transient, the segments, the frames and the drive's times),
   its constructors `frame_clock` and `rows_clock`, and `RECORD_CLOCK`, the name a set training's identity
@@ -133,8 +134,8 @@ when it holds nothing but a docstring.
   of a resume and of a stop before the first pass; `set_fit_state.py` lists the kept trainings.
 - `prior_parts.py`: what the store puts a saved prior back together from (the rescale block's prior,
   the drive's prior and `ProductPrior`), the prior's fingerprint (`gmm_fingerprint`), a model's log
-  box (`log_params_for`) and the drive block's width with chi off (`expected_forcing_dim`); it imports
-  nothing of today's training, so loading a prior loads none of it.
+  box (`log_params_for`) and the drive block's width (`expected_forcing_dim`); it imports
+  nothing of the earlier design's training, so loading a prior loads none of it.
 - `recordings.py`: an observation's recordings simulated from an experiment, for a model of one's
   own (`simulate_recordings`, `SimulatedRecording`), on the engine the call names: the fused
   simulator's kernel, on the card or as its copy on the processor; it writes nothing
@@ -249,10 +250,10 @@ when it holds nothing but a docstring.
   averaged training, **Average these** and its list of averages begun
   ([An averaged set posterior](science.md#an-averaged-set-posterior)).
 - `set_prior.py`: the prior of a model of one's own screened on its own kernel (`build_set_prior`),
-  over the model's own bounds file in the file's order: today's sweep, walk, clusters and mixture,
+  over the model's own bounds file in the file's order: the earlier prior stage's sweep, walk, clusters and mixture,
   each knob an argument, each candidate simulated by the fused simulator on a card or its processor
   copy otherwise (`KernelScreen`), on the plain step, with no drive, from the starts the model
-  declares, over today's screen's horizon at its fine step (`horizon`), and kept when its first
+  declares, over the earlier screen's horizon at its fine step (`horizon`), and kept when its first
   variable is finite at the horizon's end, which a plain step makes the same as finite at every step;
   a seed draws the whole build. Its record is a `prior` whose body's `stability` marks the screen
   (`"screen": "kernel"`) and the simulator, read back by `store.load_prior`. A bounds file of another
@@ -403,9 +404,8 @@ when it holds nothing but a docstring.
 - `screens/inference_screen.py`: Parameter inference: six steps over one shared `SbiSession`, each a
   page of its own, and the step gates (`refresh_gates`). It owns what the six pages share: the one way
   a record comes into use (`take_prior`, `take_posterior`, `take_observation`; `new_draft` replaces
-  the session), which choices are changed and not applied (`pending`), the plan in use (`plan_source`,
-  `take_plan`), the chain of loads (`load_chain`), the offers a reopened window makes (`read_offers`,
-  `continue_from`, `continue_round`, `resume_kept`, `resume_round`) and Home's "Continue with these"
+  the session), which choices are changed and not applied (`pending`), the plan in use (`take_plan`), the chain of loads (`load_chain`), the offers a reopened window makes (`read_offers`,
+  `resume_kept`, `resume_set`, `resume_round`) and Home's "Continue with these"
   (`continue_with`).
 - `screens/artifact_screen.py`: the part Records, over `core.artifacts`.
 - `screens/models_screen.py`: Your own models: the list of the user models, and the model builder.
@@ -502,8 +502,8 @@ when it holds nothing but a docstring.
   that says what the last run on this computer ran with and whether it ran out of memory.
 - `run/retry.py`: a failure as the run's page says it, and the window's tries after the card ran out
   of memory.
-- `run/loss.py`: a training's validation loss by pass, drawn by the window itself from its pass
-  records.
+- `run/loss.py`: a training's validation loss by pass, its best pass ringed and an earlier training's
+  best a dotted line, drawn by the window itself from its pass records.
 - `run/history.py`: a run's history file, `<run id>.json` in the folder `runs` beside the settings
   file, written whole, by the window alone, and its readers: the last run on this computer, how long the
   last finished run of a kind took, and every run the offers read.
@@ -665,68 +665,11 @@ when it holds nothing but a docstring.
 
 ## Stages and compositions
 
-**The flow of today's design.** Its stages went with today's training engine (their module,
-`core/orchestrator.py`, is deleted; the sets of recordings' stages are in
-[The set trainer](#the-set-trainer)); what follows says how they ran. A bounds file and a units file
-became one configuration, and four stages ran on it in order:
-
-```
-bounds + units -> cli.make_sim_config (a bounds-only configuration) -> build_prior
-               -> build_posterior -> validate_calibration -> infer_and_visualize
-```
-
-A cell's truth enters only where it is needed, through `cli.load_and_validate_gt`: inside
-`simulated_inference` (which takes hand-entered values through `SimConfig.inject_ground_truth`
-instead). A narrowing round
-puts back its observation's recorded truth (`LoadedObservation.install`), which it uses only to
-report whether the truth lies inside the region. The training rows never depend on the cell.
-
-- `build_prior` builds the stability-screened prior over the ND box (`pipeline.gen_prior`) and
-  writes a prior record.
-- `build_posterior` trains a neural posterior in latent coordinates and writes a posterior record.
-  With the rotation on, a fresh run first computes the Fisher rotation (`decorrelate`). A resume, or
-  a refit of a complete cache, reuses the rotation stored in its simulation cache's header, and a
-  narrowing round reuses the parent's rotation carried in its region, so neither runs the Fisher.
-  Then `train.train_nn`, handed a `TrainingPlan`, runs `pipeline.gen_training_data` and trains the
-  flow on its rows. Each batch takes one (t_scale, T_obs) pair from a Sobol schedule, shared by every
-  row of the batch, simulates at a fine ND step and downsamples to the experiment's sampling; in chi
-  mode each batch draws its probe count, placement and lock-in lengths, and
-  `chi_probes.gen_chi_block` builds the probe block. `statistics.conditioning_rows` assembles every
-  row.
-- `validate_calibration` runs SBC and the joint coverage test (TARP) on data simulated from the
-  posterior's own prior (`analysis.gen_cal_data`, which calls `gen_training_data` with no cache) and
-  writes a calibration record.
-- `infer_and_visualize` samples the posterior for one observation, draws the corner plot, runs the
-  posterior predictive check (`ppc`) and the overlay figures, and writes an inference record.
-
-**The observation builders** each write an observation record, which an inference and a narrowing
-round name as a parent. `generate_observations` simulates a cell's ground truth at a fine step and
-downsamples it as training does a row; `build_experiment_observation` builds one from bench
-recordings (`RecordingSet`, through the builders in `core.SBI.observations`).
-
-**The compositions** chain stages for the front ends and refuse every bad input before the first of
-them spends anything.
-
-- `simulated_inference`: the sample count, the observation length, the name and the cell are checked
-  first, then `generate_observations` and `infer_and_visualize`; it returns both records.
-- `experimental_inference`: the same for recordings, through `build_experiment_observation`.
-- `build_truncation_region`: the narrowing round's region, drawn from a posterior around a recorded
-  observation.
-- `tsnpe_round`: `build_truncation_region`, then `build_posterior(truncation=region)` on the same
-  prior; the proposal is the truncated prior, never the posterior.
-- Four readers once served the window, and none does now, its steps training on sets of recordings;
-  none is a public entry: they copy nothing and write nothing.
-  `training_preview` reports what `build_posterior` would do at a budget (the width, the peak memory
-  against the planner's budget, whether it resumes) and never raises. `training_reading` is its half
-  that asks the graphics card nothing: whether the simulation cache would resume, the batches saved,
-  the other saved sets and everything each differs in (the same facts as
-  `training_checkpoint.sibling_differences`, worked out from its two helpers), and the preview calls
-  it. `matching_fits` names the kept trainings `build_posterior` could resume instead of the training
-  at hand, from the same settings the stage compares; it never raises. `fresh_run_near_misses` is the
-  older reader of the near-miss question of [The artifact store](#the-artifact-store).
-
-A composition looks its stages up in the module's globals at call time, so a patched stage takes
-effect inside it.
+**The flow of the earlier design.** Its stages (a prior, a training over a simulation cache with an
+optional Fisher rotation, a calibration, an inference from one observation and a narrowing round)
+went with its training engine, `core/orchestrator.py` and `core/SBI/pipeline.py` among it; git
+history keeps them. The stages of sets of recordings are in [The set trainer](#the-set-trainer) and
+the modules that follow it.
 
 **`core.runs.public_entry`.** Every public stage and composition carries this decorator, and
 nothing else does (`test_the_public_entries_carry_public_entry_and_nothing_else_does` in
@@ -744,8 +687,9 @@ nothing else does (`test_the_public_entries_carry_public_entry_and_nothing_else_
 constant by name (`from core.config import CHUNK_LEN`, as `core.SBI.memory` does) binds it in its
 own namespace when the module is first imported. Assigning `core.config.CHUNK_LEN` later
 changes nothing that module reads, and the run uses the default without a word. So the front ends pass
-every setting to the stage, some by keyword and some by position (the window's Prior step
-(`core/gui/panels/inference/prior_tab.py`) hands `set_prior.build_set_prior` each of its seven
+every setting to the stage, some by position (the Prior step reads a saved prior with
+`set_records.load_training_prior(store, cfg, ref)`) and some by keyword (the window's Prior step,
+`core/gui/panels/inference/prior_tab.py`, hands `set_prior.build_set_prior` each of its seven
 settings by keyword). The window assigns one module constant, read through the module at the moment
 of use: `config.SIM_VRAM_CEILING_GIB`, the memory ceiling of
 [Memory planning](#memory-planning-and-out-of-memory-recovery). It is no science setting.
@@ -760,7 +704,7 @@ level `core.runs` sets once. The handlers belong to the front ends: the window's
 `streams._PumpLogHandler` for one run, the tool's `logging_console.console_handlers` for one handler
 call, `runs._RunLogHandler` for the record's `log.txt`, and `core.logging_root`'s one root handler for
 library records. A judgement or a count that must not stop the run is a Python warning (a
-`PreflightWarning` among them, or the masked-probe notice), and the run log captures those too. The
+`PreflightWarning` among them), and the run log captures those too. The
 only prints left under `core` are the command-line tool's own output (its banner, record and success
 lines, and the `artifacts` family's listings) and the two asset build scripts under
 `core/gui/assets`.
@@ -779,33 +723,6 @@ A typed model's drive reads the box's own index, temperature and all, and derive
   with an index of its own that names `f_scale`, raises `RuntimeError`, through
   `forcing.require_simulator_index`, on an index that names T and no `f_scale`, before it builds a
   drive.
-
-**The probe observer and the per-batch probe tally.**
-
-- `gen_training_data(probe_observer=...)` takes an optional callable that receives one
-  `chi_probes.ProbeRecord` per committed chi row range, in batch order: the rows' own peak
-  frequencies, each probe's log frequency over that peak (`u`), the log of the cycles it was locked
-  in over (`logcyc`), each probe's verdict and the packer's mask, all detached copies on the CPU.
-  Nothing attaches one today. Attached, it adds one peak estimate per range on the
-  device, so on a card short of memory the rows match an unobserved run bit for bit only when no
-  halving happens.
-- The tally is `pipeline._BatchProbeLedger`, installed as `pipeline._ACTIVE_LEDGER` for the life of
-  one chi-mode `gen_training_data` call. It is a module global because its producer,
-  `gen_chi_block`, sits several calls below the batch loop.
-- `gen_chi_block` reports each row range's masked and simulated probe counts with `add`, which
-  drops any pending report for an overlapping range, so a batch re-run in halves is counted once.
-  The batch-level retry calls `discard` before it re-runs an abandoned attempt. The batch loop calls
-  `commit` only after it has stored the batch's rows, which is also when the observer is handed the
-  batch's records.
-- A cache commit stores the per-batch counts in `state.pt` as `"chi_masked"`
-  (`training_checkpoint.save`) only when the tally covers every committed batch
-  (`pipeline._chi_counts`). A resume restores them when they describe exactly the committed batches;
-  otherwise, after a resume of a cache committed without counts or with a list of another length,
-  the tally starts at the resume point, and that cache stores no counts from then on.
-- At the end of the call the tally logs the masked-probe run total, the `[chi] masked probes` line,
-  and names its scope: every committed batch of the simulation cache, only the batches this process
-  generated, or this process alone when there is no cache. The calibration logs one of its own,
-  scoped to this process.
 
 ## The artifact store
 
@@ -859,8 +776,8 @@ is how the store is built, in `core/artifacts/`.
   (and, for a narrowing round, its observation and parent posterior) as parents, so none of them can be deleted under it; a running one cannot be deleted. Its
   removal (`ArtifactStore.delete`) takes its lock and holds it while the record goes, so that no
   resume can begin on it meanwhile.
-  - A kept training of today's design was saved after every pass while its rows were in a kept
-    simulation set; that training went with today's training engine, and Records lists such a record
+  - A kept training of the earlier design was saved after every pass while its rows were in a kept
+    simulation set; that training went with the earlier design's training engine, and Records lists such a record
     and deletes it. Its state is two generations, `state.pt` and `state.prev.pt`, rotated by renaming
     inside a deferred-cancel section, so a save torn at any step leaves a whole pass; an
     operating-system lock on `running.lock`, held while a process trains it and let go by the system
@@ -883,12 +800,11 @@ is how the store is built, in `core/artifacts/`.
     refused first by every loader of a prior, a posterior or an observation, in one sentence under the
     field of its kind ("The posterior 'p' was made by an earlier PRISM, which this one cannot read."),
     before any payload is read: the twin's priors and the built-in models' among them, every posterior
-    and observation of today's design, and a set posterior trained from such a prior. It is listed and
+    and observation of the earlier design, and a set posterior trained from such a prior. It is listed and
     deleted as any record is, and Records and `artifacts show` say that sentence first, above its
     manifest.
   - `load_prior`: the model, the ND parameter set and its order, the ND box and the log-box mask; then
-    the payload's mixture must be the one the manifest fingerprinted. The mode is not checked, so one
-    prior serves every mode over its box.
+    the payload's mixture must be the one the manifest fingerprinted.
   - `set_records.load_set_posterior`, a set posterior's: under the posterior, before any file but the
     manifest is read, another model, another set of inferred parameters or another
     order of them, another box, another simulator version, record clock or step divisor, and a
@@ -906,18 +822,9 @@ is how the store is built, in `core/artifacts/`.
     - a posterior's and an observation's `feature_set_version` and `summary_flags`; only a change of
       width is caught;
     - an observation's box (the configuration block);
-    - an observation's chi drive, band and lock-in ceiling (a posterior's are compared), so a
-      narrowing round can be drawn around an observation made at another drive;
     - an observation's record clock (a posterior's is compared, an observation's is not);
     - a posterior's and an observation's time grid (the configuration block) and units file hash
       (`inputs`).
-  - Recorded in no record a load compares (no record PRISM writes now carries them; a `probes`
-    diagnostic record an earlier PRISM wrote does):
-    - the cycle floor below which a probe is masked (`CHI_MIN_CYCLES`, read by
-      `chi_probes.gen_chi_raw` when it runs);
-    - the smallest probe count training draws (`CHI_K_MIN_TRAIN`, read by `gen_training_data`).
-
-    Neither is recorded in a posterior's manifest, so a change to either is not caught at load.
 - **The two acceptances.** `Accept(truncated, other_observation)` holds the only escape hatches on
   the load path, and a loaded posterior carries the ones it was loaded under (`accepted`). Each use is
   recorded where the number it produced lives: an inference's `results.accepted` (with its own
@@ -1074,6 +981,9 @@ stage without freezing, shows its output and stops it.
     saying that Windows shut down, and the window waits for the run's end
     (`MainWindow.session_asked`, `session_ending`).
 - **Worker threads.** `Worker` is a `QRunnable` on the global thread pool.
+  - A record handed to a run by its id (`worker.ReadInTheRun`) is read on the worker's thread before
+    the call, a failure to read it refused under the field it names; a run's `then` hears the call's
+    result on the worker's thread before `on_result` hears it on the window's.
   - The run controller keeps the run's worker, with auto-delete off, until the run has ended and its
     signals have been heard; otherwise Qt deletes the signal sender as soon as `run()` returns and
     drops the result still queued. At the run's end it lets go of the run's call and its arguments,
@@ -1101,16 +1011,12 @@ stage without freezing, shows its output and stops it.
 - **Stopping** is cooperative, through a `streams.CancelToken`.
   - Its checkpoints are `_SignalStream.write`, `_SignalStream.record` and `_PumpLogHandler.emit`:
     every print, tqdm redraw, library record and `core` record of the run passes through one of them,
-    sbi's per-epoch print and the training stage's record of each epoch included.
+    a set training's line of each pass included.
   - The raise is `WorkerCancelled`, which derives from `BaseException`, so it passes every
-    `except Exception` in the pipeline and in sbi; `Worker.run` catches it by name.
+    `except Exception` in the set path and in the libraries; `Worker.run` catches it by name.
   - Latency is about a second almost everywhere, and longer only where a run writes nothing for a
-    while: up to one training epoch while the flow trains, the calibration's C2ST block, and in the
-    repeated calibration each repeat's ranks (sbi's `run_sbc`) and its check (the reference sample,
-    then sbi's `check_sbc` with its C2ST), each run to its end once begun, with a line before each: a
-    stop waits for the one in progress.
-    `pipeline._cancellable_wait` sleeps in one-second slices and logs every five, so a waiting retry
-    is cancellable too.
+    while: a stop asked for then waits for the run's next line, which a set training writes at least
+    once a pass.
   - A stop asked for can be withdrawn until it is taken (`CancelToken.withdraw`): the token reads the
     request again under its lock before it raises, so a withdraw and a raise are one decision.
   - tqdm's `refresh()` releases its write lock by hand, so a stop raised inside a redraw leaks the
@@ -1164,24 +1070,23 @@ stage without freezing, shows its output and stops it.
 `core.SBI.clock` puts a simulated cell on a recording's frames; what it means for the science, and
 what the recorded step costs in accuracy, is in
 [Nondimensionalisation](science.md#nondimensionalisation). Every simulation that makes a recording
-runs on one: training's rows, a simulated observation and its central trajectories, the posterior
-predictive check's bins, the Fisher rotation and an experiment's recordings ([An experiment's recordings](#an-experiments-recordings)).
+runs on one: an experiment's recordings, a set training's rows and a predictive check's among them
+([An experiment's recordings](#an-experiments-recordings)).
 
 - **A `FrameClock`** holds the stride s, the recorded step h (one value, or one per row), the
   transient (`steady_idx` steps of `dt_nd_min`), the frame count, the frame interval and the longest
   recorded segment (`CHUNK_LEN`, handed in by the caller). From them it gives `n_fine` (the
   transient plus s steps per frame), `segments()` (the transient as one segment, however long, then
-  the recorded part in segments of at most `CHUNK_LEN` steps, the solver's plan), `frames(x)`
-  (`x[..., ::s][..., :N]`, since `gen_obs` already drops the transient), `nd_grid()` (the model time
-  of every fine step, for a clock with one step) and `drive_times()`.
+  the recorded part in segments of at most `CHUNK_LEN` steps), `frames(x)` (`x[..., ::s][..., :N]`,
+  for a trajectory whose transient is already dropped), `nd_grid()` (the model time of every fine
+  step, for a clock with one step) and `drive_times()`. Only the tests read those now: the fused
+  simulator reads the clock's fields (its stride, its transient, its frame count and its frame
+  interval) and forms the drive's times as `drive_times()` forms them.
 - **The constructors.** `frame_clock(dt_exp, t_scale, n_points, dt_nd_min, steady_idx, chunk_len, *,
   stride=None)` builds one batch's clock, at a given stride when asked. `rows_clock(dt_exp, t_scales,
   n_points, dt_nd_min, steady_idx, chunk_len)` gives several rows one stride, from the smallest of
-  their time scales, and each row its own step. A predictive-check bin runs its draws on one. The
-  Fisher rotation's central differences take its stride for a point
-  and all its arms, each arm then on `frame_clock(..., stride=)`, so every arm takes the same number
-  of steps and its seed gives it the same draws. A per-row step travels with its rows through
-  `gen_obs`' split and its out-of-memory halving.
+  their time scales, and each row its own step: a predictive check's rows and a set training's run on
+  one (`core.SBI.recordings`, `core.SBI.training_rows`).
 - **The drive's times** (`drive_times()`) are (j − n_tr) · `dt_nd_min` · t_scale through the
   transient and (j − n_tr) · `dt_exp` / s after it: zero at the first kept frame, negative before.
   The force builder (`core.forcing.build_nondim_force_tensor` and its sine wrapper) takes them as
@@ -1191,11 +1096,6 @@ predictive check's bins, the Fisher rotation and an experiment's recordings ([An
   exponential on them itself, so that drive reads no `t_offset`, and `core.drives.entry_drive`
   refuses a box that declares one. The builder's older path from model
   time, `t_dim` left out, is taken by no caller under `core/` now, only by tests.
-- **`gen_obs` requires a clock (`clock=`) or a step (`dt=`)** and refuses a call with neither, or
-  with both. With a clock, the grid's length, `steady_idx` and the segment count must be the clock's,
-  so a call site handing a stale geometry fails there instead of running on a plausible step.
-  `tests/test_record_clock.py::test_every_simulation_in_core_hands_gen_obs_a_clock_or_a_step` scans
-  every call under `core/`.
 - **`RECORD_CLOCK`** (`"frame-exact/2"`) names this clock and the step that integrates it, and is
   recorded in a set training's identity and in a set posterior's record; a set posterior whose record
   names another clock is refused when it is read (`set_records`), so that no training simulated on
@@ -1247,7 +1147,7 @@ does.
   reads a box's `t_offset` or `f_offset`, which the forced mode applies to its drive
   ([Experiments and their recordings](rules-and-traps.md#experiments-and-their-recordings)).
 - **The channels.** Each channel is computed inside the kernel at every frame, times its row's scale
-  plus its row's offset, taken from the box as today's arithmetic takes them
+  plus its row's offset, taken from the box as the recordings path takes them
   (`recordings.channel_columns`), then its noise is added. A
   recording's channels are `(rows, channels, frames)`, each in its unit, its scale's, which the box
   holds in the cell's units; its drive is `(rows, entry points, frames)`.
@@ -1271,7 +1171,7 @@ does.
   (`fused.simulate`'s `Result.final` holds a kernel's).
 - **What is refused, before anything is simulated**, in this order, on either engine: a condition
   with a component on an entry point the model does not declare, and any condition for a model that
-  declares none, whose drive is the one channel per variable that chi mode fills (field
+  declares none, whose drive is the one channel per variable (field
   `experiment`, naming the condition, the entry point and the model); a channel's expression that
   `compile_channel` refuses (field `experiment`); a channel scaled or offset by a parameter the box
   does not declare among its dimensional parameters (field `bounds`, naming the channel and the
@@ -1372,7 +1272,7 @@ them, and of the front ends the command line's [sets train](command-line.md#sets
 window's Training step, whose averaged training runs the set trainer, run any of the three, the set
 simulation call, through the set trainer; the prior of a typed model, screened on its own kernel
 (`core.SBI.set_prior`), which the window's Prior step and the command line's
-[prior](command-line.md#prior) build, runs the fused simulator too. Today's simulator went with the
+[prior](command-line.md#prior) build, runs the fused simulator too. The earlier simulator went with the
 models PRISM once built in; the model builder's check of a model integrates it with the plain
 stepping (`core.Models.stepping`). `tests/test_recordings.py::test_only_the_recordings_path_reaches_the_drives_of_an_experiment`
 holds that line: under `core/`, the files that import `core.drives`, directly or through other
@@ -1533,7 +1433,7 @@ reaches it through those.
   outweigh a short recording's frames; the parameters and the channels' scales and offsets, a few
   numbers a row, are left out). Its outputs are its result, so a call is held
   whole, in one launch: no split inside a call could lower what it holds. Before allocating anything,
-  `simulate` checks the call against the budget today's planner plans against on the kernel's device
+  `simulate` checks the call against the budget the planner plans against on the kernel's device
   (`memory.sim_memory_budget_elements`: on the card the free memory reported less its headroom, on
   the processor a fixed 4 GiB, either within the learned cap and the memory limit); over it, it
   raises `torch.OutOfMemoryError`, which `memory.is_oom` recognises, naming the rows asked for and
@@ -1770,8 +1670,8 @@ network imports and annotates with
   model, the box or the units cannot take is refused as `simulate_recordings` refuses it, by that
   call's own helpers and in its order, before the card is touched
   ([An experiment's recordings](#an-experiments-recordings)), and the recording's count of frames,
-  its fine step and its settling are that call's. Then the card's kernel is built, on the step today's
-  simulator takes for the model, and test-launched on two rows (`recordings.trial_launch`), by the
+  its fine step and its settling are that call's. Then the card's kernel is built, on the step the earlier
+  simulator took for the model, and test-launched on two rows (`recordings.trial_launch`), by the
   card's one preparation, which the recordings call shares (`recordings.card_kernel`,
   `tests/test_training_rows.py::test_the_row_maker_and_the_recordings_call_prepare_the_card_by_one_function`),
   with no fallback to the processor's copy: a card that cannot run its kernel (no CUDA device, a free
@@ -1823,7 +1723,7 @@ network imports and annotates with
   as they were, so no cut changes a number
   (`tests/test_training_rows.py::test_each_row_runs_the_clock_it_would_run_alone`,
   `::test_rows_of_another_stride_leave_a_strides_rows_unchanged`). Rows that share a time scale, as
-  each batch of today's training does, share one stride, and so the clock today's training gives
+  each batch of the earlier design's training does, share one stride, and so the clock the earlier design's training gives
   their batch.
 - **The memory.** A stride's rows are simulated in parts, each launched at its rows' global place. A
   part's whole peak is counted against the budget the kernel's own check reads
@@ -2089,10 +1989,10 @@ argument, and the store's records are the only files it writes.
 - **Its prior** (`set_records.load_training_prior`). The prior made for the configuration's model
   by this PRISM on the model's own kernel, each parameter under its own name
   (`set_prior.build_set_prior`, which the window's Prior step and the command line's
-  [prior](command-line.md#prior) run), its record's body marking that screen: today's loader loads
+  [prior](command-line.md#prior) run), its record's body marking that screen: the loader loads
   it, and refuses one made for another model, or one whose non-dimensional parameters, their order,
   their ends or its log mask are not the box's. A prior without the mark was made by an earlier
-  PRISM, today's prior stage among them, which screened a box with today's simulator and handed its
+  PRISM, the earlier design's prior stage among them, which screened a box with the earlier simulator and handed its
   model the box's columns by their place: it is refused under the prior as one this PRISM cannot
   read (`core.artifacts.earlier`), whatever model it was made for, before anything else is compared.
   The training's identity
@@ -2100,7 +2000,7 @@ argument, and the store's records are the only files it writes.
 - **A row.** Its parameters are drawn from the prior's latent product
   (`latent_prior_and_transform`): the prior's mixture, in the coordinates it was fitted in, for the
   non-dimensional parameters, and the box's prior of the dimensional ones pulled back through their
-  part of the box, as today's training assembles its latent prior; the box's bijection takes them
+  part of the box, as the earlier design's training assembles its latent prior; the box's bijection takes them
   to the simulator's parameters (`to_typed`). The flow learns the latent coordinates z-scored by the
   mean and the standard deviation of 65,536 draws made from the seed when the training begins
   (`RowDraws.z_score`). Its design is drawn from the family (`design_draws.draw_designs`), each
@@ -2269,41 +2169,26 @@ argument, and the store's records are the only files it writes.
 
 The memory planner is `core.SBI.memory`: the budget, the learned cap, the memory limit, the test
 of an out-of-memory error (`is_oom`), a failure in one line (`short_err`) and the release of the
-cuFFT plans and the allocator's cache (`release_device_memory`). It imports nothing of today's
-training, so every simulation call,
-the window and the command line reach it alone. Today's training's recovery, everything else
-here unless named otherwise, is in `core.SBI.pipeline`, which re-imports the planner's names under
-the names its own code reads. The settings (`SIM_VRAM_CEILING_GIB`, the batch-retry attempts and
-delays, the allocator policy) are in `core/config.py`; the planner's constants (`_SIM_MEM_FRACTION`,
-the learned budget's back-off and recovery) are module constants of
-`core.SBI.memory`, and `_MIN_SIM_CHUNK` and `_FORCE_BUILD_PEAK_MULTIPLE` of `core.SBI.pipeline`.
+cuFFT plans and the allocator's cache (`release_device_memory`, which never raises). Every simulation
+call, the window and the command line reach it alone. The settings (`SIM_VRAM_CEILING_GIB`, the
+allocator policy) are in `core/config.py`; the planner's constants (`_SIM_MEM_FRACTION`, the learned
+budget's back-off and recovery) are module constants of `core.SBI.memory`.
 
-- **The planner.** `gen_obs` asks `_max_sim_batch` for the largest batch whose peak fits the budget.
-  - The budget is `sim_memory_budget_elements`: `config.memory_budget_elements` (the free memory plus
-    the allocator's reusable cache, times `_SIM_MEM_FRACTION`, 0.85; a failed reading falls back to a
-    small, safe 1 GiB), capped by the learned cap below, then by `vram_ceiling_gib()` when that is
-    above 0. The ceiling is `PRISM_VRAM_CEILING_GIB` when it holds a number the planner can plan
-    with, else `config.SIM_VRAM_CEILING_GIB`, and is read on every plan. `vram_ceiling_from_text`
-    reads the variable for the planner and the window alike: a word, an infinity, a NaN or more GiB
-    than can be counted in bytes is no number there, and is passed over with a warning, as the
-    window's own field refuses it. The window sets that constant in one
-    place, `core/gui/memory_limit.py` (`apply_remembered` as the program starts, `set_memory_limit`
-    from Settings, This computer), from the limit remembered for the computer it runs on; the
-    command-line tool never assigns it, so it keeps `config.py`'s value (0) and only the variable sets
-    it. The screens say what is in force
-    from the planner's own answer (`memory_limit_in_force`), so the screen and the run cannot
-    disagree, and the limit changes how a batch is split and never what is simulated. How to size
-    it is in [The inference settings](window.md#the-inference-settings).
-  - A batch that does not fit is split into power-of-two chunks, because the solver specialises on the
-    batch width, no smaller than `_MIN_SIM_CHUNK` (256), each writing into one preallocated result.
-    When not even a 256-row chunk fits beside the result, the batch runs as asked, and an
-    out-of-memory error is left to the ladders below.
-    Off CUDA the planner never splits.
+- **The planner.** The set simulation call (`core.SBI.set_simulation`), the trainer's simulation
+  call (`core.SBI.training_rows.RowSimulator`) and the prior's screen on the model's own kernel
+  (`set_prior.KernelScreen`) split their rows into the parts the budget holds (`fused.rows_that_fit`,
+  against `memory.sim_memory_budget_elements`: on the card the free memory reported, less its headroom,
+  on the processor a fixed budget, either within the learned cap and the memory limit). An experiment's
+  recordings (`core.SBI.recordings`) raise an out-of-memory error as it is, for the caller to simulate
+  fewer.
+- **The halving.** A part of the set simulation call or of the trainer's that runs out of memory on
+  the card is noted in the learned cap, logged as a warning, its memory released
+  (`release_device_memory`, after the warning) and run again in two halves, down to one recording (one
+  row, for the trainer's call), where the error is raised as `torch.OutOfMemoryError`.
 - **The learned budget.** On Windows, `torch.cuda.mem_get_info` counts other processes' evictable
   surfaces as free (measured: 15,037 MiB reported against the 5,814 MiB `nvidia-smi` showed), so the
   reading is only an upper bound. `_BUDGET_CAP_ELEMENTS` learns the real ceiling from outcomes:
-  - an out-of-memory error at N elements caps the budget at 0.8 N (`budget_note_oom`); the row
-    ladder charges it at `_per_row`, the element cost of one row at that batch's geometry;
+  - an out-of-memory error at N elements caps the budget at 0.8 N (`budget_note_oom`);
   - after 32 clean units the cap rises by 10 % (`budget_note_ok`), still clamped by the reading;
   - the credit is per unit of work, not per part: the set simulation call credits once a batch and
     the trainer's simulation call once a pass, however many their parts (`set_simulation`,
@@ -2312,76 +2197,18 @@ the learned budget's back-off and recovery) are module constants of
   - it adapts the budget in elements, not the batch width, because whether a batch fits depends on its
     geometry, which the planner already handles; and it is never persisted, because the right cap
     depends on what else is on the card now.
-- **The drive's build peak.** `_FORCE_BUILD_PEAK_MULTIPLE` is 4: building a drive holds four
-  tensors the size of the one it returns (measured 4.10× on the card). `_per_row` charges it, so an
-  out-of-memory error teaches the cap what really failed.
-- **The ladders.** Each catches `RuntimeError` alone, so a `WorkerCancelled` passes straight through,
-  and re-raises anything that is not an out-of-memory error at once, traceback intact. `is_oom`
-  accepts `torch.OutOfMemoryError`, a raw driver `AcceleratorError`, and either wrapped in a
-  `SimulationError`.
-  - `_gen_obs_retry`, inside `gen_obs`, halves the simulator batch and re-runs it, down to 256 rows;
-    a per-row step is halved with its rows.
-  - `_rows_with_oom_retry` halves a training batch's rows and re-runs everything for them (the
-    spontaneous run, the statistics, every probe). It catches what the simulator-level split cannot
-    see: the drive tensors and the stitched result. The halves share the batch's
-    (t_scale, T_obs) and its probe set, so together they are the batch that would have been produced,
-    apart from how its noise was drawn.
-  - `retry_on_oom`, for newer call sites, waits and retries: the Fisher rotation wraps each operating
-    point in it (`decorrelate`; there `cudaErrorUnknown` is retryable too, and an exhausted point is
-    skipped) and the posterior predictive check each bin (`ppc`).
-- **The batch-level retry**, inline in `gen_training_data`, is the outermost: when both halving
-  ladders are exhausted it waits and re-runs the whole batch, up to `TRAINING_BATCH_RETRY_ATTEMPTS`
-  (3) times, waiting `TRAINING_BATCH_RETRY_DELAYS_S` (15, 60 and 180 s) before each. Tests assert the
-  order of its statements on the parsed source, so it stays inline.
-- **Restore, then release, then wait.** The retry restores the random streams first, from a snapshot
-  taken just before the rows were made: a few KB, served from the allocator's cache while the process
-  still holds it. It then hands the cache back (`_release_device_memory`), logs one `[mem]` line, and
-  only then waits. Released first, the few KB became a fresh driver request on a contended card, and
-  that request killed a run. The restore is best-effort (`_try_rng_restore`): skipping it makes the
-  re-run a different, equally valid draw.
-- **Notice first, release outside the handler.** Every ladder logs its warning before it releases,
-  and releases after the `except` clause has closed, when the failed attempt's tensors are gone.
-  `_release_device_memory` never raises: the allocator cache, the cuFFT plan cache and the captured
-  graphs are released under separate guards; the planner's own release (`memory.release_device_memory`),
-  which empties the allocator's cache last, hands back the plans and the cache alone, since the
-  captured graphs are today's solver's. The plan cache and the graphs go first and the
-  allocator's cache last, so that what the graph drop lets go is in what it returns: emptied first,
-  the dropped graphs' pools stayed reserved until the next capture emptied the cache as it began
-  (`torch.cuda.graph` does), and the `[mem]` line, `_we_are_the_holder`, the wait and the retry's
-  own allocations that follow a release ran with them still held. It is a few MiB a graph, at most
-  eight. A hot loop passes `plans=False, graphs=False`, and the per-batch tail clears the cuFFT plan
-  cache but keeps the captured graphs.
-- **The rows matter more than the restore point.** Resuming without a restore point draws fresh
-  noise from that batch on, a reproducibility loss; a skipped write throws away hours of simulation.
-  So a failed per-batch snapshot leaves that batch with no restore point rather than a wrong one
-  (`_pending_rng` is paired with its batch index), a failed snapshot at a cadence boundary defers the
-  write to the next one, and the rescue write on a cancel or crash commits the completed batches
-  without a restore point rather than skipping them.
-- **`_we_are_the_holder`.** Waiting helps only when someone else holds the memory. When this process's
-  reserved pool is larger than every other process's usage combined, the retry goes straight back to
-  the halving ladders instead of sleeping; a run was once found waiting for memory it held itself,
-  about 15 GiB. The captured graphs could not have been that memory: the cache holds at most eight,
-  whose static buffers come to about 1.7 MB each at 2,048 rows, and even at a generous 20 MB per
-  private pool the total is about 174 MB, so the graph cache cannot be the memory a stalled batch
-  waits for.
 - **WDDM spills into shared memory.** On Windows a batch larger than the card's memory pages into
   shared system memory instead of failing: a 21.67 GiB allocation completed on a 15.92 GiB card,
   9× slower than unpressured. So a slow run is the warning sign, long before any out-of-memory error,
   and the allocator's peak reserved memory is what shows it. What does kill a run is a transient, a moment
-  when the desktop takes the memory, which is why waiting beats shrinking; the ceiling's value is
-  keeping a batch inside the card's own memory.
+  when the desktop takes the memory; the ceiling's value is keeping a batch inside the card's own
+  memory.
 - **The allocator policy.** `core.config` gives `PYTORCH_CUDA_ALLOC_CONF` an allocator policy when
   it is imported, unless one is exported (the value is under
   [Environment variables](command-line.md#environment-variables)). It recovers about 6 GiB: a
   batch's fine-step count runs from a median of about 40,000 to a 99th percentile of about 283,000,
   and without the policy one large batch carved segments the smaller ones could not reuse. The trap
   in the variable's name is in [Memory and devices](rules-and-traps.md#memory-and-devices).
-- **Accepted gaps.**
-  - The prior's stability sweep simulates through `Simulator.simulate` directly
-    (`core/SBI/Priors/*_prior.py`), so no out-of-memory ladder protects it.
-  - The Fisher rotation wraps each feature evaluation in `torch.random.fork_rng`, whose exit restores
-    the card's generator state, a device call, while an out-of-memory error unwinds; on a starved card
-    that restore can fail, and its error then replaces the out-of-memory traceback.
-  - On a resume, copying the stored initial states to the device and restoring the generators run
-    before the generation loop's `try`, so a failure there gets no rescue write; nothing has been
-    generated yet, so it costs only a restart (`core.SBI.pipeline.gen_training_data`).
+- **The earlier design's recovery** (its halving ladders, its batch-level retry that restored the
+  random streams before it released and waited, and its wait that knew when this process held the
+  memory itself) went with its training engine; git history keeps it.
