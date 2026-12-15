@@ -2024,7 +2024,7 @@ argument, and the store's records are the only files it writes.
   before it is let go, its batches with it, and then the card's cached memory: what torch's
   allocator keeps of a call, cut into blocks by its batches' steps, is not found whole by the next
   call's results and launches, which would take more of the card beside it
-  (`::test_each_call_is_let_go_and_the_cards_cache_with_it_before_the_next_is_simulated`). The
+  (`tests/test_set_training.py::test_each_call_is_let_go_and_the_cards_cache_with_it_before_the_next_is_simulated`). The
   designs and the keys come from the training's own generator, seeded from the seed, the
   recordings' starts from a `numpy` generator seeded alike, and the parameters from torch's
   generators, seeded for the call (`core.rng.seeded`).
@@ -2174,13 +2174,23 @@ call, the window and the command line reach it alone. The settings (`SIM_VRAM_CE
 allocator policy) are in `core/config.py`; the planner's constants (`_SIM_MEM_FRACTION`, the learned
 budget's back-off and recovery) are module constants of `core.SBI.memory`.
 
-- **The planner.** The set simulation call (`core.SBI.set_simulation`), the trainer's simulation
-  call (`core.SBI.training_rows.RowSimulator`) and the prior's screen on the model's own kernel
-  (`set_prior.KernelScreen`) split their rows into the parts the budget holds (`fused.rows_that_fit`,
-  against `memory.sim_memory_budget_elements`: on the card the free memory reported, less its headroom,
-  on the processor a fixed budget, either within the learned cap and the memory limit). An experiment's
-  recordings (`core.SBI.recordings`) raise an out-of-memory error as it is, for the caller to simulate
-  fewer.
+- **The planner.** Each simulation call on the fused simulator reads the budget
+  (`memory.sim_memory_budget_elements`: on the card the free memory reported, less its headroom, on
+  the processor a fixed budget, either within the learned cap and the memory limit) and sizes its parts
+  against it, each in its own way:
+  - The set simulation call (`core.SBI.set_simulation`) counts a part at `fused.peak_elements` for
+    its first, longest, recording, plus what is held beside it (the statistics' graphs and one
+    sub-batch's reduction). It reads the budget again for each part, and under the memory limit takes
+    the batch's results, allocated first, off it.
+  - The trainer's simulation call (`core.SBI.training_rows.RowSimulator`) counts each row at
+    `fused.peak_elements` plus its recording copied out, beside the reduction's working memory
+    measured when it is prepared, and makes a part as many whole sub-batches as the budget holds.
+  - The prior's screen on the model's own kernel (`set_prior.KernelScreen`) splits its candidates with
+    `fused.rows_that_fit`.
+
+  Each of the three raises an out-of-memory error before anything is spent when not one row fits. An
+  experiment's recordings (`core.SBI.recordings`) raise an out-of-memory error as it is, for the
+  caller to simulate fewer.
 - **The halving.** A part of the set simulation call or of the trainer's that runs out of memory on
   the card is noted in the learned cap, logged as a warning, its memory released
   (`release_device_memory`, after the warning) and run again in two halves, down to one recording (one
