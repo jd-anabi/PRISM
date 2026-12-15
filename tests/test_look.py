@@ -3362,7 +3362,7 @@ def test_the_ring_of_a_typed_limit_is_whole_on_the_real_grid():
     window, body = QWidget(), QWidget()
     column = QVBoxLayout(body)
     column.setContentsMargins(0, 0, 0, 0)
-    grid = BoundsGrid(scrolls=False)
+    grid = BoundsGrid()
     grid.load(OrderedDict((f"p{n}", (None, (0.1 * n, 1.0 + n))) for n in range(10)),
               OrderedDict((name, (None, (1.0, 40.0))) for name in ("x_scale", "t_scale", "T")),
               OrderedDict(amp=(None, (0.0, 6.0))))

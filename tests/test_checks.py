@@ -804,6 +804,34 @@ def test_the_result_page_reports_the_references_and_says_the_check_is_not_sharp(
         assert not page.blocks["pass_rule:largest"].name_link.isVisibleTo(page)
 
 
+def test_all_checks_hands_the_keyboard_back_to_the_designs_link(tmp_path, monkeypatch):
+    """On the live Checks page a design's result page takes the keyboard on "All checks", and "All checks" pressed
+    hands it back to the link of the design that page showed, so that the keyboard goes on from where it was."""
+    from PySide6.QtWidgets import QApplication
+    from core.artifacts import default_store
+    from tests._fixtures import build_pass_rule_record
+    from tests._window_helpers import in_front, shown_off_screen
+    with _checks_of_a_set_posterior(tmp_path, monkeypatch) as (screen, page, _cfg, prior, posterior):
+        build_pass_rule_record(default_store(), None, posterior=posterior.id, prior=prior.id, designs={"bench": True})
+        page.read_facts()
+        window = screen.window()
+        shown_off_screen(window, 1400, 900)
+        screen.show_step("checks")
+        QApplication.processEvents()
+        try:
+            with in_front(window):
+                assert page.isVisible()
+                link = page.blocks["pass_rule:bench"].name_link
+                link.click()
+                QApplication.processEvents()
+                assert page.open_key == "pass_rule:bench" and page.back.hasFocus()
+                page.back.click()
+                QApplication.processEvents()
+                assert page.open_key is None and link.hasFocus(), QApplication.focusWidget()
+        finally:
+            window.hide()
+
+
 def test_a_designs_own_sentence_passes_over_a_file_the_reader_refuses_and_nothing_else(tmp_path, monkeypatch):
     """A design whose experiment file the reader refuses says nothing of itself; any other error in the reading is no
     such file's, and is raised, never passed over in silence."""

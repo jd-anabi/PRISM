@@ -406,6 +406,8 @@ def test_the_direct_entry_grid_round_trips_its_bounds_file():
 
     p, r, f, _ = file_manager.parse_bounds_file(str(bounds))
     grid = BoundsGrid()
+    from PySide6.QtWidgets import QScrollArea
+    assert grid.findChildren(QScrollArea) == [], "the grid scrolls in a box of its own inside its scrolling page"
     assert grid.problems(), "an unloaded grid must report a problem rather than build nothing"
     grid.load(p, r, f)
     assert grid.problems() == []

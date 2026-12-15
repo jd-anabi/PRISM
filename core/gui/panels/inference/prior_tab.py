@@ -315,7 +315,7 @@ class PriorPanel(StepPage):
                                             hint=CHOOSE_BOUNDS)
         self.prior_picker = StorePicker("prior", parent=self, keeps_selection=True, hint=CHOOSE_PRIOR)
         self.typed_tick = QCheckBox()
-        self.bounds_grid = BoundsGrid(scrolls=False)
+        self.bounds_grid = BoundsGrid()
         form = self.form
         # Heard before their rows hear them: the limits typed by hand stand, from the file selected, before the page
         # judges them.

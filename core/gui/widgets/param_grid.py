@@ -14,14 +14,13 @@ import math
 from collections import OrderedDict
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import (QFormLayout, QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QFormLayout, QHBoxLayout, QLabel, QVBoxLayout, QWidget)
 
 from .. import design, fonts
 from .field_row import LabeledFieldRow
 from .labeled_inputs import FloatField
 from .forms import make_form
 
-_MAX_VISIBLE_HEIGHT = 320          # keep a 13-parameter grid from swallowing the controls column
 NOT_LOADED_TEXT = "No limits are loaded: choose a bounds file to start them from."
 NOT_NUMBERS_TEXT = "The limits of {} must both be numbers."
 CROSSED_TEXT = "The lower limit of {}, {:g}, must be less than its upper limit, {:g}."
@@ -56,41 +55,6 @@ def _num(field) -> "float | None":
     return field.value_or_none()
 
 
-class _PassThroughScrollArea(QScrollArea):
-    """A scroll area that hands the wheel back to its parent once it cannot scroll any further.
-
-    It is made only for a grid asked to scroll (``scrolls=True``), and no page asks for one today: the
-    Prior step's bounds grid stands in its page's own scrolling body. Qt's default is for an inner area
-    to swallow every wheel event it receives, so scrolling over such a grid would move the grid and then
-    simply stop, and the page below it could not be reached by scrolling from there, which reads as the
-    page being stuck.
-
-    Ignoring the event at the limit lets it propagate to the outer area, which is the behaviour
-    people expect from nested scrollers everywhere else.
-    """
-
-    def wheelEvent(self, event):
-        bar = self.verticalScrollBar()
-        going_up = event.angleDelta().y() > 0
-        at_limit = (bar.value() == bar.minimum()) if going_up else (bar.value() == bar.maximum())
-        if at_limit or bar.maximum() == 0:
-            event.ignore()               # -> outer scroll area handles it
-            return
-        super().wheelEvent(event)
-
-
-def _scrollable(inner: QWidget) -> QScrollArea:
-    area = _PassThroughScrollArea()
-    area.setWidgetResizable(True)
-    area.setWidget(inner)
-    # Sized to CONTENT up to a ceiling, rather than a flat 320px for everything: a 3-parameter grid
-    # and a 13-parameter grid used to reserve exactly the same box.
-    area.setMaximumHeight(_MAX_VISIBLE_HEIGHT)
-    inner.adjustSize()
-    area.setMinimumHeight(min(inner.sizeHint().height() + 4, _MAX_VISIBLE_HEIGHT))
-    return area
-
-
 class _BoundsRow(LabeledFieldRow):
     """min / max for one parameter."""
 
@@ -105,14 +69,14 @@ class BoundsGrid(QWidget):
     Produces exactly what ``file_manager.parse_bounds_file`` produces -- ``{name: (None, (lo, hi))}``
     per section, in the loaded order -- so downstream code cannot tell the difference.
 
-    ``scrolls`` puts the rows in a scroll area of their own, as a form that does not scroll needs. A page that scrolls
-    as a whole asks for none: its grid stands at its full height, and every field is reached by the page's own scroll,
-    which keeps the room a field's ring needs round what it holds. Its fields then stand as a rebuilt page's number
-    fields stand: right aligned, their digits of equal width, the look's width."""
+    The grid stands at its full height, with no scroll area of its own: the page it stands in scrolls as a whole, so
+    every field is reached by the page's own scroll, which keeps the room a field's ring needs round what it holds. Its
+    fields stand as a rebuilt page's number fields stand: right aligned, their digits of equal width, the look's
+    width."""
 
     changed = Signal()                             # a limit was typed or refused, or the rows were made again
 
-    def __init__(self, parent=None, *, scrolls: bool = True):
+    def __init__(self, parent=None):
         super().__init__(parent)
         self._rows = OrderedDict()                 # (section, name) -> _BoundsRow
         self._sections = OrderedDict()             # section -> [names] (preserves file order)
@@ -120,9 +84,8 @@ class BoundsGrid(QWidget):
         self._form = make_form(inner)
         self._form.setContentsMargins(0, 0, 0, 0)
         outer = QVBoxLayout(self)
-        self._dressed = not scrolls
         outer.setContentsMargins(0, 0, 0, 0)
-        outer.addWidget(_scrollable(inner) if scrolls else inner)
+        outer.addWidget(inner)
         self._placeholder = QLabel("(load a bounds file to edit its values)")
         self._placeholder.setProperty("type", "caption")
         self._form.addRow(self._placeholder)
@@ -147,10 +110,9 @@ class BoundsGrid(QWidget):
                 self._rows[(section, name)] = row
                 self._form.addRow(name, row)
                 for field in (row.lo, row.hi):
-                    if self._dressed:
-                        field.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-                        field.setFont(fonts.inter("body", tabular=True))
-                        field.setFixedWidth(design.scaled(design.SIZE["number_w"]))
+                    field.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                    field.setFont(fonts.inter("body", tabular=True))
+                    field.setFixedWidth(design.scaled(design.SIZE["number_w"]))
                     field.textChanged.connect(self.changed)
                     field.error_changed.connect(self.changed)
         self.changed.emit()
