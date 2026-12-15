@@ -381,7 +381,7 @@ log-uniform f_scale.
   over the force scale, so the driven trace depends on it.
 - In the earlier design's chi mode every probe was driven at a fixed non-dimensional amplitude, and χ was the
   redimensionalised response over the physical drive: x_scale / f_scale times the non-dimensional
-  response (`core.SBI.chi_probes.gen_chi_raw`). So T divided every probe's |χ| by one common factor
+  response. So T divided every probe's |χ| by one common factor
   and did nothing else. Over its prior that factor moved log|χ| by at most log(310/280) ≈ 0.10.
 - n and T enter the force scale only as their product n · T.
 
@@ -391,13 +391,13 @@ So in chi mode temperature was only weakly informed, and it is nearly degenerate
 batches, a network of 256 hidden features × 10 transforms). These are indications at a tiny training
 size, not the retrain's result:
 
-- The degeneracy map at the tier-1 cell (`identifiability jacobian`, chi, 4.5 s, six probes) gives
+- The degeneracy map at the tier-1 cell (chi, 4.5 s, six probes) gave
   temperature a gradient norm of 0.214 per kelvin, in units of the feature noise, and a unique handle
-  of 0.134. Its |cos| with n is 0.92, a near-degenerate pair, as the product n · T predicts; with
-  t_scale it is 0.49, and with x_scale 0.44. Its strongest features are the chi log-magnitudes.
+  of 0.134. Its |cos| with n was 0.92, a near-degenerate pair, as the product n · T predicts; with
+  t_scale it was 0.49, and with x_scale 0.44. Its strongest features were the chi log-magnitudes.
 - The calibration verdict was FAIL, which is expected at that size. Temperature's own rank test
   passed there (KS p 0.479) and failed in the calibration of the narrowing round on the same card, a
-  round capped at `--max-epochs 5`, which trains six epochs ([train](command-line.md#train));
+  round capped at five epochs, which trained six;
   neither reading decides anything at this size.
 
 The Jacobian column and the product n · T together say that temperature is weakly informed in chi
@@ -442,12 +442,11 @@ and modules it names are gone. A set posterior is calibrated at a design
 ([Calibration at a design, and the floor](#calibration-at-a-design-and-the-floor)) and judged by
 [The pass rule](#the-pass-rule).
 
-**The verdict** (`core.orchestrator.calibration_verdict`) is PASS when both of these hold:
+**The verdict** was PASS when both of these held:
 
-- every inferred parameter's rank-uniformity test (SBC) reaches KS p ≥ 0.05 ÷ the number of inferred
+- every inferred parameter's rank-uniformity test (SBC) reached KS p ≥ 0.05 ÷ the number of inferred
   parameters, temperature included, which keeps one 5 % false-alarm rate across all of them;
-- the joint coverage test (TARP) reaches KS p ≥ 0.05, over a coverage curve of a fixed 30 bins
-  (`core.config.TARP_NUM_BINS`).
+- the joint coverage test (TARP) reached KS p ≥ 0.05, over a coverage curve of a fixed 30 bins.
 
 The bin count is fixed because the test's KS p-value compares the binned coverage curve with the
 diagonal point by point: more bins make the same miscalibration fail harder, and sbi's own default
@@ -464,16 +463,13 @@ old ATC cannot be converted: TARP figures recorded before 1 October 2026, under 
 
 Three things follow:
 
-- **A FAIL is a result, not an error.** The calibration is written and returned all the same.
-- **Temperature is judged like every other parameter** (`calibration_verdict`). Its rank test is
-  valid whether or not the data inform it, and a temperature the flow mis-models is a real flaw. It
-  is marked, not excused.
-- **Every verdict carries one caveat.** t_scale's rank test rests on the calibration's
+- **A FAIL is a result, not an error.** The calibration was written and returned all the same.
+- **Temperature is judged like every other parameter.** Its rank test is valid whether or not the
+  data inform it, and a temperature the flow mis-models is a real flaw. It was marked, not excused.
+- **Every verdict carried one caveat.** t_scale's rank test rested on the calibration's
   (t_scale, T_obs) operating points, 200 by default, not on its 2,000 datasets, because every
-  dataset in a batch shares its batch's t_scale. It has less power than the others
+  dataset in a batch shared its batch's t_scale. It had less power than the others
   ([Settings that are not speed dials](window.md#settings-that-are-not-speed-dials)).
-
-[validate](command-line.md#validate) lists what the verdict prints and records.
 
 **Reading the tests.**
 
@@ -495,28 +491,27 @@ Three things follow:
   values. The honest claim is "no detectable overconfidence shared by many parameters"; a flaw in one
   parameter is its rank test's to find.
 
-**The best-fit table is not a recovery measurement.** Inference draws a figure, "Best fit — summary
-stats": the posterior draw whose simulated summary statistics lie closest to the observation's, with
-its parameter values and an RMS z.
+**The best-fit table was not a recovery measurement.** The earlier design's inference drew a
+figure, "Best fit — summary stats": the posterior draw whose simulated summary statistics lay closest
+to the observation's, with its parameter values and an RMS z.
 
-- `core.SBI.overlay.rank_by_stats` standardises each feature by its spread across the posterior's own
-  draws, not by measurement noise. The score says the draw sits inside the predictive cloud, not that
-  it is indistinguishable from the truth.
-- It weights every live feature equally, so along a degenerate direction the best draw is close to a
-  free draw. In one run n came back within 4.5 % of its truth while its marginal ramped to the top of
-  its box.
+- Its ranking standardised each feature by its spread across the posterior's own draws, not by
+  measurement noise. The score said the draw sat inside the predictive cloud, not that it was
+  indistinguishable from the truth.
+- It weighted every live feature equally, so along a degenerate direction the best draw was close to
+  a free draw. In one run n came back within 4.5 % of its truth while its marginal ramped to the top
+  of its box.
 - Trust the table only where a marginal is sharp; elsewhere, read where the truth falls in the
   marginal.
 
-**Informativeness** (`core.SBI.analysis.informativeness`). Every test above measures calibration, and
-a posterior that returns the prior passes them all. The number for whether a run learned anything is
-the expected prior-to-posterior KL, estimated as the mean of log q(θ* | x) − log p(θ*) over the
-calibration set just simulated, so it costs no simulation. `validate` prints it as the
-`Informativeness` block and records it.
+**Informativeness.** Every test above measures calibration, and a posterior that returns the prior
+passes them all. The earlier design's number for whether a run learned anything was the expected
+prior-to-posterior KL, estimated as the mean of log q(θ* | x) − log p(θ*) over the calibration set
+just simulated, so it cost no simulation; the calibration printed and recorded it.
 
 - **Read its sign first.** It is not bounded below by zero: a flow that gives the truth less density
-  than the prior does scores negative. A smoke-sized train (`--max-epochs 5`, which trains six
-  epochs) measured −23.1 nats, the right answer for it: worse than the prior.
+  than the prior does scores negative. A smoke-sized training (capped at five epochs, which trained
+  six) measured −23.1 nats, the right answer for it: worse than the prior.
 - **Never compare it with a figure measured on training rows.** The flow has fitted those rows, so a
   figure there is optimistic by an unknown amount. Compare posteriors on fresh calibration sets only.
 - **It is joint:** one log-density ratio over every parameter together, temperature included.
@@ -524,24 +519,23 @@ calibration set just simulated, so it costs no simulation. `validate` prints it 
   not adjusted.
 - **The breakdown is not a set of KLs.** The per-parameter figures are entropy reductions estimated
   from draws, how much narrower each marginal got: a marginal that moves without narrowing scores 0,
-  and a widened one scores below 0. The per-direction figures are in the Fisher eigenbasis, in the
-  order `identifiability rotation` reports.
+  and a widened one scores below 0. The per-direction figures were in the Fisher eigenbasis, in the
+  order of its directions.
 - For a narrowed posterior the total is still measured against the full prior, and is inflated by
   −log P(A) nats ([Narrowing rounds](#narrowing-rounds)).
 
-**Pooled SBC over mixed probe counts.** In chi mode a calibration draws its probe count per batch,
-over the mixture training saw, so its rank test pools across counts. A pooled test can be flat while
+**Pooled SBC over mixed probe counts.** In chi mode a calibration drew its probe count per batch,
+over the mixture training saw, so its rank test pooled across counts. A pooled test can be flat while
 each count is miscalibrated in compensating directions.
 
-- `sbc --chi-k-fixed` holds the count, one stratum at a time ([sbc](command-line.md#sbc)).
-- `sbc`'s per-repeat verdict is the rank-uniformity half only; the joint coverage half runs in
-  `validate`.
-- Every repeat draws the same probe layout ([Open questions](#open-questions)).
+- A repeated calibration could hold the count, one stratum at a time.
+- A repeat's own verdict was the rank-uniformity half only; the joint coverage half ran in the full
+  calibration.
+- Every repeat drew the same probe layout ([Open questions](#open-questions)).
 
-**Repeating a calibration.** `validate --seed` repeats one. Every draw but the chi probe layout runs
-on a stream derived from the seed and a fixed calibration tag (`core.rng.calibration_seed`), so the
-stream never replays the one a training run seeded with the same number started on.
-[validate](command-line.md#validate) says how exactly a repeat reproduces.
+**Repeating a calibration.** A calibration was repeated by its seed. Every draw but the chi probe
+layout ran on a stream derived from the seed and a fixed calibration tag, so the stream never replayed
+the one a training run seeded with the same number started on.
 
 ## Narrowing rounds
 
@@ -560,9 +554,9 @@ that observation ([tsnpe](command-line.md#tsnpe)).
   L = 4 they are 2.2 times narrower than the data support.
 - SBC comes out flat all the same, because it validates the flow against the proposal it trained on,
   so no diagnostic here would notice.
-- A test pins the proposal instead: a wide prior, a narrow posterior and a region, and the proposal's
-  width must be the prior's over the region, neither the posterior's nor the posterior's over √2
-  (`test_the_proposal_is_the_TRUNCATED_PRIOR_and_not_the_posterior`).
+- A test pinned the proposal instead: a wide prior, a narrow posterior and a region, and the
+  proposal's width had to be the prior's over the region, neither the posterior's nor the posterior's
+  over √2.
 - Restricted to a region, the proposal is the prior up to a constant, so the round needs no proposal
   correction.
 
@@ -596,44 +590,40 @@ and the test that pins it. The reasoning:
   prior, so calibration draws from that prior, and a flat result certifies calibration on the region
   only.
 
-**The t_scale override turns a box into a reweighting.** Every training batch shares one
-(t_scale, T_obs) pair from a stratified Sobol schedule, and overwrites each row's t_scale with it
-after the draw (`core.SBI.pipeline.gen_training_data`).
+**The t_scale override turned a box into a reweighting.** Every training batch of the earlier design
+shared one (t_scale, T_obs) pair from a stratified Sobol schedule, and overwrote each row's t_scale
+with it after the draw.
 
 - Along a direction that loads on t_scale, that carries rows out of the box. The proposal becomes the
   smooth reweighting p(θ) · P(A | θ₋ₜ) / P(A), θ₋ₜ being every parameter but t_scale, and NPE does
   not correct a reweighting.
 - The box stays an exact restriction only when no truncated direction loads on t_scale, and its
   interval along a direction that is the t_scale axis itself is a no-op.
-- So a direction whose |V[t_scale, j]| exceeds 1/√d, the root-mean-square entry of a random rotation
-  (0.277 at d = 13), is left full width, and the next eligible direction is truncated instead
-  (`core.SBI.truncate.t_scale_loading_max`). On the card run's tier-1 round the first direction
-  loaded 0.960 on t_scale and was skipped.
+- So a direction whose |V[t_scale, j]| exceeded 1/√d, the root-mean-square entry of a random rotation
+  (0.277 at d = 13), was left full width, and the next eligible direction was truncated instead. On
+  the card run's tier-1 round the first direction loaded 0.960 on t_scale and was skipped.
 
 **The region's mass has a bound, not an equality.** The region is a box of per-direction intervals at
 level q over k directions, and its mass is not the joint HPD region's. By the union bound it misses
 at most k(1 − q) of the posterior's mass, so it holds at least 1 − k(1 − q): 99.5 % for five
 directions at 99.9 %.
 
-**The region is generous.** The default level is 99.9 %, and a level below 0.99 raises a pre-flight
-warning, never a refusal (`core.orchestrator.tsnpe_round`).
+**The region was generous.** The default level was 99.9 %, and a level below 0.99 raised a
+pre-flight warning, never a refusal.
 
-**Every round reports its truth, inside and outside.** A round drawn around an observation simulated
-from a cell reports, for every truncated direction, where the truth lies against the interval
-(`core.SBI.truncate.TruncationRegion.containment`), and records the answers in the new posterior's
-`training.truth_containment` ([tsnpe](command-line.md#tsnpe) lists what the round records and warns).
-Each round's answer is kept, and a rate across rounds is not. The round also prints how many of its
-recorded training targets lie inside the region after the t_scale override, beside the fraction the
-rejection sampler accepted before it.
+**Every round reported its truth, inside and outside.** A round drawn around an observation simulated
+from a cell reported, for every truncated direction, where the truth lay against the interval, and
+recorded the answers in the new posterior's record. Each round's answer was kept, and a rate across
+rounds was not. The round also printed how many of its recorded training targets lay inside the
+region after the t_scale override, beside the fraction the rejection sampler accepted before it.
 
-**The −log P(A) inflation is printed, not corrected.** A narrowed posterior's informativeness is
-still measured against the full prior, so its joint KL is inflated by −log P(A) nats. The
-calibration prints the amount beside the kept fraction, and nothing subtracts it.
+**The −log P(A) inflation was printed, not corrected.** A narrowed posterior's informativeness was
+still measured against the full prior, so its joint KL was inflated by −log P(A) nats. The
+calibration printed the amount beside the kept fraction, and nothing subtracted it.
 
-**Deliberately open:** pooling rows across rounds, the batch-by-scale t_scale override, and changes
-to how the Fisher eigenbasis is built (`core.SBI.decorrelate.build_latent_fisher_rotation`,
-`core.SBI.reparam.fisher_eigenbasis`). [Open questions](#open-questions) says what is unknown about
-each.
+**Left open when the design went:** pooling rows across rounds, the batch-by-scale t_scale override,
+and changes to how the Fisher eigenbasis was built. [Open questions](#open-questions) says what is
+unknown about each.
 
 ## Identifiability limits
 
@@ -1116,8 +1106,8 @@ those two encoders and the generic statistics.
   anew every pass would be information the features never had, so a training on fresh rows is
   reported beside the bar and not judged: 87,914 rows a pass, drawn one by one from the earlier
   measurement's prior (each time scale log-uniform in the box and kept when a recording of 10 s at
-  its stride fits the ceiling of fine steps the earlier design's training's schedule kept its draws under,
-  `pipeline._batch_schedule`), its scaling fitted on its first pass.
+  its stride fits the ceiling of fine steps the earlier design's training's schedule kept its draws
+  under), its scaling fitted on its first pass.
 - **The bar**, fixed before any training: the hybrid's held-out log density on the test rows,
   averaged over three seeds, at least −12.54 nats, the features' two-seed mean, −12.24, less their
   seed-to-seed difference, 0.30.
