@@ -2636,6 +2636,22 @@ def test_the_drives_fill_from_a_saved_bench_experiment(tmp_path, monkeypatch):
         assert page.form.rows["drive_phase"].value() == 0.0
 
 
+def test_a_refusal_under_a_row_follows_its_number_and_goes_with_its_row(tmp_path, monkeypatch):
+    """A refusal's sentence under a file row names the row by its number; a row above it taken away renumbers the rows,
+    and the sentence names its row by its new number; the row itself taken away takes its sentence with it."""
+    with _inference_on_sets(tmp_path, monkeypatch) as (_screen, page, _cfg, _posterior, _bench):
+        groups = page.groups
+        for _ in range(2):
+            groups.add_file()
+        rows = [row for row, _group in groups.rows()]
+        assert len(rows) == 3 and groups.mark(3, "Recording 3 ('c.npy') was not found: no file is there.")
+        groups.spontaneous.table.remove(rows[1])
+        moved = "Recording 2 ('c.npy') was not found: no file is there."
+        assert (groups.marked(), groups.reading(2)) == ([(2, moved)], ("err", f"Error. {moved}"))
+        groups.spontaneous.table.remove(rows[2])
+        assert groups.marked() == [] and groups._marked == {}, "a gone row's refusal stayed"
+
+
 def test_fill_sets_the_drives_phase_its_saved_tones_share(tmp_path, monkeypatch):
     """The drive's phase is one for every tone of the table: filled from a saved bench experiment whose tones share a
     phase, the phase box takes it; one whose tones' phases differ, which the window never writes, leaves it as it

@@ -152,7 +152,7 @@ class HoursAndMinutes(QWidget):
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(design.scaled(design.SIZE["row_gap"]))
         for field, unit in ((self.hours, self.HOURS), (self.minutes, self.MINUTES)):
-            _dress(field)
+            dress(field)
             row.addWidget(field)
             row.addWidget(QLabel(unit))
             field.textChanged.connect(self.changed)
@@ -208,7 +208,7 @@ def _number_of(widget: QWidget) -> "_NumberField | None":
     return field if isinstance(field, _NumberField) else None
 
 
-def _dress(widget: QWidget) -> None:
+def dress(widget: QWidget) -> None:
     """A number field as a form stands it: right aligned, its digits of equal width, the look's width. The font is given
     here, as the field is built into its form: a font handed to a widget a sheet has dressed is dropped at the next
     change of sheet."""
@@ -287,7 +287,7 @@ class Row:
         if widget is not None:
             self.label.setBuddy(widget.field if isinstance(widget, TickedField) else
                                 widget.edit if isinstance(widget, labeled_inputs.PathField) else widget)
-            _dress(widget)
+            dress(widget)
             self._listen(widget)
 
     def _listen(self, widget: QWidget) -> None:

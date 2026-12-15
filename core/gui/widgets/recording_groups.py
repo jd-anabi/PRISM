@@ -13,6 +13,7 @@ is new or has changed. ``entries`` says what the table holds as typed, for a pag
 (``remembered``): they open blank at every launch.
 """
 import math
+import re
 from dataclasses import dataclass
 
 from PySide6.QtCore import Qt, Signal
@@ -24,7 +25,7 @@ from core.refusals import Refusal
 from .. import design, style
 from ..step_facts import RemoveQuestion
 from .ask import ask
-from .form import RowTable, _dress
+from .form import RowTable, dress
 from .labeled_inputs import FloatField, PathField
 from .message_row import MessageRow
 
@@ -108,7 +109,7 @@ class FileRow(QWidget):
         self.path = PathField()
         self.path.edit.setMinimumWidth(design.scaled(PATH_LEAST))
         self.interval = FloatField(None)
-        _dress(self.interval)
+        dress(self.interval)
         self.interval.setAccessibleName(INTERVAL_WORDS)
         line = QHBoxLayout(self)
         line.setContentsMargins(0, 0, 0, 0)
@@ -175,7 +176,7 @@ class Group(QWidget):
             for _at in range(2):
                 frequency, amplitude = FloatField(None), FloatField(None)
                 for field in (frequency, amplitude):
-                    _dress(field)
+                    dress(field)
                     field.textChanged.connect(self.changed)
                 self.frequencies.append(frequency)
                 self.amplitudes.append(amplitude)
@@ -347,12 +348,7 @@ class RecordingGroups(QWidget):
         if group.typed() and not ask(self, DRIVE_REMOVE.title, DRIVE_REMOVE.sentence, DRIVE_REMOVE.keep,
                                      DRIVE_REMOVE.remove):
             return
-        self.groups.remove(group)
-        for row in group.table.rows():
-            self._marked.pop(row, None)
-        self._box.removeWidget(group)
-        group.hide()
-        group.deleteLater()
+        self._take_away(group)
         if self.isVisible():
             self.add_drive_button.setFocus(Qt.TabFocusReason)
         self._joined()
@@ -375,9 +371,29 @@ class RecordingGroups(QWidget):
         rows = self.rows()
         return rows[number - 1][0] if 1 <= number <= len(rows) else None
 
+    def _take_away(self, group: Group) -> None:
+        """The drive ``group`` out of the table, its files with it; what was said under them goes at the next
+        numbering."""
+        self.groups.remove(group)
+        self._box.removeWidget(group)
+        group.hide()
+        group.deleteLater()
+
     def _numbered(self) -> None:
-        for number, (row, _group) in enumerate(self.rows(), start=1):
+        """Each file row numbered in the order made. A refusal's sentence under a row that is gone goes with it, and one
+        under a row whose number changed names the row by its new number ("Recording 3" becomes "Recording 2")."""
+        rows = [row for row, _group in self.rows()]
+        for row in [row for row in self._marked if row not in rows]:
+            del self._marked[row]
+        for number, row in enumerate(rows, start=1):
+            old = row.number.text()
             row.number.setText(str(number))
+            said = self._marked.get(row)
+            if said is not None and old and old != str(number):
+                renamed = re.sub(rf"\bRecording {re.escape(old)}\b", f"Recording {number}", said)
+                if renamed != said:
+                    self._marked[row] = renamed
+                    self._group_of(row).table.set_reading(row, "err", renamed)
 
     def _changed(self) -> None:
         self._numbered()
@@ -518,10 +534,7 @@ class RecordingGroups(QWidget):
         amplitudes blank, and their files, every frame interval blank; anything that cannot be read is passed over,
         and with nothing the table holds one blank spontaneous row."""
         for group in list(self.drives()):
-            self.groups.remove(group)
-            self._box.removeWidget(group)
-            group.hide()
-            group.deleteLater()
+            self._take_away(group)
         self.spontaneous.table.set_value([])
         self._marked = {}
         drives = held.get("drives") if isinstance(held, dict) else None
@@ -543,10 +556,7 @@ class RecordingGroups(QWidget):
         """The table filled from a saved bench experiment: one drive a condition, its tones' frequencies and amplitudes,
         and a blank file row a recording, under its condition's group, in the experiment's order."""
         for group in list(self.drives()):
-            self.groups.remove(group)
-            self._box.removeWidget(group)
-            group.hide()
-            group.deleteLater()
+            self._take_away(group)
         self.spontaneous.table.set_value([])
         self._marked = {}
         groups = {}
