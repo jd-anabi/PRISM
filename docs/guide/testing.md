@@ -334,7 +334,7 @@ and the session guards).
   changing only what reads it, none replaced reading as before, bit for bit, a part that cannot be
   replaced refused, each part's sums over the recordings that read it, and a set chosen twice two
   parts, the second named by its turn, each replaced changing only its own numbers; and, on the card, a batch
-  read as on the processor and steps of training. `tests/test_set_training.py` (94 tests, 12 of them on the card): the set trainer, its kept
+  read as on the processor and steps of training. `tests/test_set_training.py` (103 tests, 12 of them on the card): the set trainer, its kept
   trainings and its posterior's record ([The set trainer](architecture.md#the-set-trainer)), for the
   typed 3D model on its master box and its development family cut to recordings of 1 to 2 s: on the
   card, a training batch of the frames measured fitting its share of the room measured in, and a
@@ -354,7 +354,13 @@ and the session guards).
   the recording the step is measured beside padded in whole frames; the range the training read
   widened by each training batch and by nothing else (the scaling's pass, the validation, the
   representation, the elements, a check of a batch's recordings), the best state put back with the
-  range of every pass; the element spread's thresholds fitted on the validation set; a timing's
+  range of every pass; the trainer's rules on a stand-in training that simulates nothing (a pass
+  better than the best by more than the least change kept as the best, both counts of passes
+  without an improvement started again, one within it no improvement; the rate halved after the
+  recipe's passes, the halving counted once a pass runs at it; the stop for patience first, never
+  halving on that pass, then past the wall-clock cap, warned, then at the most passes; the best
+  state put back at the end with the range every pass read, the last state kept, warned, when no
+  validation loss was finite; a kept pass putting back the counts, the best and the rate); the element spread's thresholds fitted on the validation set; a timing's
   estimate running to the first pass that ends past its cap, one at least, the most passes when they
   come first and the cap on a tie, and a timed loss that is not finite recorded as none and warned
   about; and a set posterior of another format refused by its format; a refusal of a narrowing

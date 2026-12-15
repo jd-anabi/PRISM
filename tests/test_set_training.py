@@ -72,6 +72,13 @@ On the processor:
     * the code a kept set training is held to names every function and class of the trainer, and the code its draws,
       its simulation call, its encoder and its networks run: a module whose own helpers decide a bit named whole, none
       of its members besides, and every name read;
+    * the trainer's rules, on a stand-in training that builds and simulates nothing: a pass whose validation loss is
+      below the best by more than the least change keeps its state as the best and starts both counts of passes
+      without an improvement again, and one within it does not; the rate is halved after the passes the recipe says,
+      the halving counted once a pass runs at it; the training stops for its patience, never halving on that pass,
+      else past its wall-clock cap, warned, else at its most passes; the end puts back the best state and keeps the
+      range every pass read, or keeps the last state, warned, when no validation loss was finite; and a kept pass puts
+      back the counts, the best and the rate;
     * a training given none of its sizes takes the built-in ones: a pass of 32,768 rows, a validation of 4,096, a cap of
       six hours and at most 1,000 passes;
     * a training's place in an average is recorded in its kept training's record and in its posterior's, and a kept
@@ -1953,6 +1960,282 @@ def test_the_code_a_kept_set_training_is_held_to_is_kept_as_loaded_whichever_mod
     assert set(got["loaded"]) <= set(got["kept"]), sorted(set(got["loaded"]) - set(got["kept"]))
     if first == "core.SBI.set_rounds":
         assert set(set_fit_state.SET_FIT_CODE) <= set(got["kept"])
+
+
+# ── the trainer's rules: the best state, the rate and the stop ───────────────────────────────────────────────────────
+class _Encoder(torch.nn.Module):
+    """A stand-in for the set encoder as the trainer's rules read it: one weight, and the range the training read
+    (``seen_lo`` and ``seen_hi``, empty at the start, as the encoder holds them)."""
+
+    def __init__(self):
+        super().__init__()
+        self.weight = torch.nn.Parameter(torch.zeros(1))
+        self.register_buffer("seen_lo", torch.full((2,), math.inf))
+        self.register_buffer("seen_hi", torch.full((2,), -math.inf))
+
+
+class _Flow(torch.nn.Module):
+    """A stand-in for the flow as the trainer's rules read it: one weight."""
+
+    def __init__(self):
+        super().__init__()
+        self.weight = torch.nn.Parameter(torch.zeros(1))
+
+
+_HISTORIES = ("training_loss", "validation_loss", "epoch_durations_sec", "learning_rate", "rows_dropped",
+              "recordings_dropped", "batches", "calls", "time_scales_redrawn")
+
+
+def _ruled(recipe: set_training.SetRecipe, *, max_passes: int = 1_000):
+    """A stand-in for one set training (``set_training._Training``), made without its preparation, holding what the
+    trainer's rules read and building and simulating nothing: an encoder and a flow of one weight each, a real Adam
+    over the encoder's weight at the recipe's rate, the histories and counters a new training starts with, passes of
+    no calls, and a clock read through ``elapsed`` that the test sets (``now``, in seconds)."""
+    training = object.__new__(set_training._Training)
+    training.encoder, training.estimator = _Encoder(), _Flow()
+    training.params = [training.encoder.weight]
+    training.optimizer = torch.optim.Adam(training.params, lr=recipe.lr)
+    training.recipe, training.max_passes, training.redrawn_what = recipe, max_passes, "time scales"
+    training.passes, training.best, training.best_state, training.stop = 0, math.inf, None, None
+    training.since_best = training.since_change = training.halvings = 0
+    training.halved = False
+    training.history = {name: [] for name in _HISTORIES}
+    training.validation_dropped = {"recordings": 0, "rows": 0}
+    training.draws = SimpleNamespace(redrawn=0)
+    training.calls = lambda: iter(())
+    training.now = 0.0
+    training.elapsed = lambda: training.now
+    return training
+
+
+def _pass(training, loss: float) -> None:
+    """One pass as the trainer runs one (``_Training.run``): the pass, of no calls, its validation loss ``loss``, and
+    the decision after it. The pass's training stands in: it sets the encoder's weight to the pass's number, the flow's
+    to its negative, and widens the range read to that number either side, so that each pass's state is told by its
+    number."""
+    number = training.passes + 1
+    with torch.no_grad():
+        training.encoder.weight.fill_(number)
+        training.estimator.weight.fill_(-number)
+        training.encoder.seen_lo.fill_(-number)
+        training.encoder.seen_hi.fill_(number)
+    training.one_pass()
+    training.history["validation_loss"].append(loss)
+    training.history["epoch_durations_sec"].append(0.0)
+    training.decide()
+
+
+def _passes(training, *losses: float) -> None:
+    for loss in losses:
+        _pass(training, loss)
+
+
+def _numbers(state: dict) -> tuple[float, float]:
+    """The pass a kept state was taken at, told by its weights: the encoder's and the flow's."""
+    return float(state["encoder"]["weight"]), float(state["estimator"]["weight"])
+
+
+def _rate(training) -> float:
+    return training.optimizer.param_groups[0]["lr"]
+
+
+def _counts(training) -> tuple:
+    """The passes without an improvement, for the patience and for the halving; the halvings counted; whether the rate
+    was halved after the last pass; the stop."""
+    return training.since_best, training.since_change, training.halvings, training.halved, training.stop
+
+
+def _spread_stands_in(monkeypatch, training, fitted: list) -> None:
+    """The end's element spread stands in: the validation's calls are none, and its fit records the rows handed to it
+    and the encoder's weight and mode as it reads them."""
+    training.validated = lambda: iter(())
+    monkeypatch.setattr(set_records, "joined_rows", lambda parts: list(parts))
+    monkeypatch.setattr(set_records, "fit_element_spread", lambda rows, encoder: fitted.append(
+        (rows, encoder.weight.item(), encoder.training)) or "the spread")
+
+
+def test_a_pass_better_by_more_than_the_least_change_keeps_its_state_as_the_best_and_resets_both_counts():
+    """A pass whose validation loss is below the best by more than the recipe's least change is an improvement: its
+    loss is the best, its encoder's and flow's states are kept as the best state, a copy the passes after it leave as
+    it is, and both counts of passes without an improvement, the patience's and the halving's, start again at 0 from
+    where each stood. The first finite loss is an improvement on none."""
+    training = _ruled(set_training.SetRecipe(halve_after=2, stop_after=10, min_delta=0.25))
+    _pass(training, 4.0)
+    assert (training.best, _numbers(training.best_state), training.since_best, training.since_change) == \
+        (4.0, (1.0, -1.0), 0, 0)
+    # Three passes without an improvement, the rate halved after the second of them: the two counts stand apart.
+    _passes(training, 4.0, 3.9, 4.0)
+    assert (training.best, training.since_best, training.since_change, training.halvings) == (4.0, 3, 1, 1)
+    _pass(training, 3.5)
+    assert (training.best, _numbers(training.best_state), training.since_best, training.since_change) == \
+        (3.5, (5.0, -5.0), 0, 0)
+    best = training.best_state
+    _passes(training, 3.5, 3.4)
+    assert training.best_state is best and _numbers(best) == (5.0, -5.0)
+    assert (training.passes, training.stop) == (7, None)
+
+
+def test_a_pass_within_the_least_change_of_the_best_is_no_improvement():
+    """A pass whose validation loss is below the best by the recipe's least change or by less is no improvement: the
+    best and its state stay, and both counts go on by one. Below it by more, it is one."""
+    training = _ruled(set_training.SetRecipe(halve_after=10, stop_after=20, min_delta=0.25))
+    _pass(training, 4.0)
+    best = training.best_state
+    for count, loss in enumerate((3.9, 3.75), start=1):
+        _pass(training, loss)
+        assert training.best_state is best
+        assert (training.best, training.since_best, training.since_change) == (4.0, count, count)
+    _pass(training, 3.5)
+    assert (training.best, _numbers(training.best_state), training.since_best, training.since_change) == \
+        (3.5, (4.0, -4.0), 0, 0)
+
+
+def test_the_rate_halves_after_halve_after_passes_without_improvement_and_the_halving_counts_once_a_pass_runs_at_it():
+    """After the recipe's ``halve_after`` passes in a row without an improvement the rate is halved and the halving's
+    count starts again, the patience's going on; the halving is counted once a pass runs at the halved rate, so that
+    one made after the training's last pass is never counted. Each pass records the rate it ran at."""
+    training = _ruled(set_training.SetRecipe(lr=1e-3, halve_after=2, stop_after=10, min_delta=0.25), max_passes=5)
+    _passes(training, 1.0, 1.0)
+    assert (_rate(training), _counts(training)) == (1e-3, (1, 1, 0, False, None))
+    _pass(training, 1.0)
+    assert (_rate(training), _counts(training)) == (5e-4, (2, 0, 0, True, None))
+    _pass(training, 1.0)
+    assert (_rate(training), _counts(training)) == (5e-4, (3, 1, 1, False, None))
+    # The fifth pass is the last: the halving after it is made, and never counted.
+    _pass(training, 1.0)
+    assert (_rate(training), _counts(training)) == (2.5e-4, (4, 0, 1, True, "max_passes"))
+    assert training.history["learning_rate"] == [1e-3, 1e-3, 1e-3, 5e-4, 5e-4]
+
+
+def test_the_training_stops_for_patience_after_stop_after_passes_without_improvement_and_does_not_halve_on_that_pass():
+    """After the recipe's ``stop_after`` passes in a row without an improvement the training stops for its patience,
+    not a pass sooner, and the rate is not halved on that pass, though the halving's count has come round on it too."""
+    training = _ruled(set_training.SetRecipe(lr=1e-3, halve_after=2, stop_after=4, min_delta=0.25))
+    _passes(training, 1.0, 1.0, 1.0, 1.0)
+    assert (training.passes, _rate(training), _counts(training)) == (4, 5e-4, (3, 1, 1, False, None))
+    _pass(training, 1.0)
+    assert (training.passes, _rate(training), _counts(training)) == (5, 5e-4, (4, 2, 1, False, "patience"))
+
+
+def test_the_wall_clock_stops_a_training_past_its_cap_only_when_patience_has_not_and_warns(caplog):
+    """A pass that ends past the recipe's wall-clock cap, the training's time read through ``elapsed``, stops it for
+    the clock, warned as a training cut short; one that ends on the cap does not. A pass that ends past the cap and
+    runs out the patience stops it for the patience, and nothing is warned."""
+    recipe = set_training.SetRecipe(halve_after=10, stop_after=2, min_delta=0.25, wall_s=100.0)
+    with caplog.at_level(logging.INFO, logger="core.SBI.set_training"):
+        clocked = _ruled(recipe)
+        clocked.now = 100.0
+        _pass(clocked, 1.0)
+        assert clocked.stop is None
+        clocked.now = 100.5
+        _pass(clocked, 1.0)
+        assert (clocked.passes, clocked.stop) == (2, "wall_clock")
+        warned = [record.getMessage() for record in caplog.records if record.levelno >= logging.WARNING]
+        assert len(warned) == 1, warned
+        assert "wall-clock cap of 100 s, after 2 passes" in warned[0] and "cut short" in warned[0], warned
+        caplog.clear()
+        patient = _ruled(recipe)
+        _passes(patient, 1.0, 1.0)
+        patient.now = 500.0
+        _pass(patient, 1.0)
+        assert (patient.passes, patient.stop) == (3, "patience")
+        assert [record.getMessage() for record in caplog.records if record.levelno >= logging.WARNING] == []
+
+
+def test_the_most_passes_stop_a_training_last():
+    """A training stops for its most passes after that many passes, not before, and only when neither its patience nor
+    its wall-clock cap stops it on the same pass."""
+    recipe = set_training.SetRecipe(halve_after=10, stop_after=2, min_delta=0.25, wall_s=100.0)
+    improving = _ruled(recipe, max_passes=3)
+    _passes(improving, 3.0, 2.0)
+    assert improving.stop is None
+    _pass(improving, 1.0)
+    assert (improving.passes, improving.stop) == (3, "max_passes")
+    patient = _ruled(recipe, max_passes=3)
+    _passes(patient, 1.0, 1.0, 1.0)
+    assert (patient.passes, patient.stop) == (3, "patience")
+    clocked = _ruled(recipe, max_passes=3)
+    _passes(clocked, 3.0, 2.0)
+    clocked.now = 100.5
+    _pass(clocked, 1.0)
+    assert (clocked.passes, clocked.stop) == (3, "wall_clock")
+
+
+def test_the_end_puts_back_the_best_state_and_keeps_the_range_every_pass_read(monkeypatch):
+    """At the end the best pass's encoder and flow are put back, and the range the training read is kept as the last
+    pass left it, every pass's widening in it, not as the best pass's state held it; both are left in evaluation, and
+    the element spread is fitted after, on the encoder put back."""
+    training = _ruled(set_training.SetRecipe(halve_after=10, stop_after=20, min_delta=0.25))
+    _passes(training, 3.0, 2.0, 2.5, 1.9)
+    assert _numbers(training.best_state) == (2.0, -2.0)
+    assert (float(training.best_state["encoder"]["seen_hi"][0]), float(training.encoder.seen_hi[0])) == (2.0, 4.0)
+    fitted = []
+    _spread_stands_in(monkeypatch, training, fitted)
+    assert training.finish() == "the spread"
+    encoder, estimator = training.encoder, training.estimator
+    assert (encoder.weight.item(), estimator.weight.item()) == (2.0, -2.0)
+    assert torch.equal(encoder.seen_lo, torch.full((2,), -4.0)) and torch.equal(encoder.seen_hi, torch.full((2,), 4.0))
+    assert not encoder.training and not estimator.training
+    assert fitted == [([], 2.0, False)]
+
+
+def test_with_no_finite_validation_loss_the_end_keeps_the_last_state_and_warns(monkeypatch, caplog):
+    """A validation loss that is not finite, infinite as when no row of the validation held a finite recording, or not
+    a number, is never an improvement: when no pass's was finite there is no best state, and the end keeps the last
+    pass's encoder and flow and the range they read, warned once, and fits the element spread all the same."""
+    training = _ruled(set_training.SetRecipe(halve_after=10, stop_after=20, min_delta=0.25))
+    _passes(training, math.inf, math.nan, math.inf)
+    assert (training.best, training.best_state, training.since_best, training.since_change) == (math.inf, None, 3, 3)
+    fitted = []
+    _spread_stands_in(monkeypatch, training, fitted)
+    with caplog.at_level(logging.WARNING, logger="core.SBI.set_training"):
+        assert training.finish() == "the spread"
+    encoder = training.encoder
+    assert (encoder.weight.item(), training.estimator.weight.item()) == (3.0, -3.0)
+    assert torch.equal(encoder.seen_hi, torch.full((2,), 3.0))
+    assert fitted == [([], 3.0, False)]
+    warned = [record.getMessage() for record in caplog.records if record.levelno >= logging.WARNING]
+    assert len(warned) == 1 and "no validation loss of the training was finite" in warned[0], warned
+    assert "last state is kept" in warned[0], warned
+
+
+def test_a_kept_pass_puts_back_the_counts_the_best_and_the_rate(tmp_path):
+    """A pass kept as the trainer keeps one (``take``, saved and read back as a kept training's state is) and put back
+    into a new training (``restore``) gives it the passes, the best loss and state, both counts of passes without an
+    improvement, the halvings with the halving made after the pass and not yet counted, the stop, the rate and the
+    optimiser's moments, the networks, the histories, the validation's dropped counts, the time trained so far and the
+    generators; the next pass then goes as it goes in the training never stopped."""
+    recipe = set_training.SetRecipe(lr=1e-3, halve_after=2, stop_after=10, min_delta=0.25)
+    kept = _ruled(recipe)
+    _passes(kept, 2.0, 1.0, 1.0, 1.0)
+    kept.encoder.weight.grad = torch.ones(1)
+    kept.optimizer.step()
+    kept.validation_dropped = {"recordings": 3, "rows": 2}
+    kept.generators = lambda: {"training": "its state"}
+    kept.settings, kept.network, kept.started_at = {"seed": 5}, "0" * 16, 1.0
+    snapshot, start = kept.take()
+    assert start == {"settings": {"seed": 5}, "network": "0" * 16, "started": 1.0}
+    fit_state.save_state(tmp_path, {**snapshot, "wall_seconds": 321.0, "processes": 1})
+    resumed, put = _ruled(recipe), []
+    resumed.put_generators = put.append
+    resumed.restore(fit_state.load_state(tmp_path))
+    assert (resumed.passes, resumed.best, _numbers(resumed.best_state)) == (4, 1.0, (2.0, -2.0))
+    assert _counts(resumed) == _counts(kept) == (2, 0, 0, True, None)
+    assert _rate(resumed) == _rate(kept) == 5e-4
+    mine, theirs = resumed.optimizer.state_dict(), kept.optimizer.state_dict()
+    assert mine["param_groups"] == theirs["param_groups"] and list(mine["state"]) == list(theirs["state"]) == [0]
+    assert set(mine["state"][0]) == set(theirs["state"][0])
+    assert all(torch.equal(mine["state"][0][name], theirs["state"][0][name]) for name in theirs["state"][0])
+    _same_state(resumed.encoder, kept.encoder)
+    _same_state(resumed.estimator, kept.estimator)
+    np.testing.assert_equal(resumed.history, kept.history)
+    assert resumed.validation_dropped == {"recordings": 3, "rows": 2}
+    assert (resumed.wall_before, put) == (321.0, [{"training": "its state"}])
+    for training in (kept, resumed):
+        _pass(training, 1.0)
+    assert _counts(resumed) == _counts(kept) == (3, 1, 1, False, None)
+    assert _rate(resumed) == _rate(kept) == 5e-4
+    np.testing.assert_equal(resumed.history, kept.history)
 
 
 # ── the built-in sizes, and a training's place in an average ─────────────────────────────────────────────────────────
