@@ -3311,10 +3311,9 @@ def test_no_page_reads_the_kind_of_observation_or_the_rotation():
                 found.append(f"{where}:{node.lineno}: {node.id}")
             elif isinstance(node, ast.Attribute) and node.attr in ("todays_rotation", "resumed_on", "resumed_words"):
                 found.append(f"{where}:{node.lineno}: {node.attr}")
-            elif isinstance(node, ast.Attribute) and node.attr in names:
+            elif isinstance(node, ast.Attribute) and node.attr in names:     # off any owner, a configuration's too
                 owner = node.value.attr if isinstance(node.value, ast.Attribute) else getattr(node.value, "id", "")
-                if owner != "cfg":
-                    found.append(f"{where}:{node.lineno}: {owner}.{node.attr}")
+                found.append(f"{where}:{node.lineno}: {owner}.{node.attr}")
             elif isinstance(node, ast.Constant) and node.value in names:
                 found.append(f"{where}:{node.lineno}: {node.value!r}")
             elif isinstance(node, ast.keyword) and node.arg in names:
