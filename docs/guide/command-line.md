@@ -1,6 +1,6 @@
 # The command-line tool
 
-Checked against commit ff7f5cb7.
+Checked against commit 368b6782.
 
 `python -m core <subcommand> [<mode>] <flags>` is PRISM's command-line tool (`core.tool`). It takes
 flags only and never prompts, so a run can be written down and repeated. This page lists every
@@ -65,22 +65,19 @@ flag's entry here ends with the same clause. The examples are run from the repos
 
 ## Shared flags
 
-Three groups of flags mean the same on every command that takes them; a fourth, the training
-cache's, no command takes any more. Each command's section lists them again, briefly, with the default its own
-`--help` states.
+Three groups of flags mean the same on every command that takes them. Each command's section lists them again,
+briefly, with the default its own `--help` states; a fourth section says how a training is kept.
 
 ### Configuration flags
 
 Taken by `prior` and the `sets` modes (`core.tool.config_args.add_config_flags`), all but
 `sets smoke`, which takes `--device` alone: its model and bounds file are its own. `artifacts` takes
-none of them. No command takes a chi flag: the prior is no observation, and recordings of an
-experiment are no chi observation.
+none of them.
 
 - `--bounds PATH` — required. The bounds file declares which parameters are inferred, in what order
   and over what box. What a command loads
   is checked against it before anything is spent
-  ([The artifact store](architecture.md#the-artifact-store) lists every check each loader makes). A
-  prior's mode is not checked, so one prior serves every mode over the same box.
+  ([The artifact store](architecture.md#the-artifact-store) lists every check each loader makes).
 - `--model NAME` — the model. Without it, the model folder the bounds file is in, upper-cased: a
   file in `Models/hairbundlegatingspring3d/bounds/` gives HAIRBUNDLEGATINGSPRING3D, the folder above
   `bounds/`, and a file in a folder of any other name, such as `elsewhere/duffing/`, gives that
@@ -108,18 +105,18 @@ the other `sets` modes.
   the command does anything else (`core.tool.main`): a longer or multi-line note is refused
   `(--note)`, never trimmed.
 
-### Training-cache flags
+### Kept trainings
 
-No command takes them any more. They were the resume policy of today's training's simulation cache,
-whose rows were committed batch by batch, and the consent to start a new cache beside one a setting
-away; the commands that trained today's design are gone ([Commands that are gone](#commands-that-are-gone)).
+No command keeps a simulation cache: the earlier design's training kept one, committed batch by batch,
+and the flags of its resume policy went with the commands that trained it
+([Commands that are gone](#commands-that-are-gone)).
 
-**Kept trainings.** `sets train` keeps its trainings after every pass, with no simulation cache,
+`sets train` keeps its trainings after every pass, with no simulation cache,
 since it draws its rows fresh every pass: a record of the kind `fit`, which `artifacts list fit`
 lists with the posterior it is for, the passes saved and its state; [sets train](#sets-train) says
 how it resumes one. Once the posterior is written, the kept training is removed. No command resumes
-a kept training of today's design that an earlier run left; `artifacts rm fit <id>` removes one by
-hand, and refuses one a process is training.
+a kept training an earlier PRISM made; `artifacts rm fit <id>` removes one by hand, and refuses one
+a process is training.
 
 ### Acceptance flags
 
@@ -320,8 +317,7 @@ runs the whole route end to end at small sizes on the card.
 `experiments/` folder, read when the command runs; or `bench/NAME` (`bench\NAME` alike), the file
 `NAME.json` in its `experiments/bench/` folder, where a bench experiment written from a table of bench
 recordings stands ([The bench experiment](recordings.md#the-bench-experiment)). A name with any other
-folder in it is a usage error. The eleven build their
-configuration with chi mode off and take no chi flag, and their `[cfg]` line says `mode=SETS`. Each
+folder in it is a usage error. The eleven say `mode=SETS` on their `[cfg]` line. Each
 mode is a parser of its own, and none takes an abbreviated flag. The window's steps run the same
 stages: the Training step `train` and `average`; the Checks step `pass-rule`, which runs `sbc` and
 `ppc` at each design, `step`, `input-use`, `timing` and, as its card test, `smoke`; the Inference
@@ -380,8 +376,8 @@ pass rule at two seeds of three, and averages of three passed it
 ([The pass rule](science.md#the-pass-rule)).
 
 **Writes** a set posterior, a record of the kind `posterior` whose mode is `sets`, its parent the
-prior, and prints `[prism] posterior <name>__<id>  <path>`. Today's posterior loader refuses it by
-its mode; `sets infer` and the other `sets` modes load it with their own. Its
+prior, and prints `[prism] posterior <name>__<id>  <path>`. `sets infer` and the other `sets` modes
+load it with the loader of set posteriors. Its
 fit is kept after every pass as a record of the kind `fit` (`artifacts list fit`), removed once the
 posterior is written. After a Ctrl-C, a crash or a power cut, the same command with
 `--resume-fit <id>` continues it from its last saved pass; without `--seed`, the tool takes the
@@ -543,8 +539,8 @@ cell" it is `--cell` and `--design`, the design one of the pass rule's three.
 unnamed, `[prism] observation <name>__<id>  <path>`, then `[prism] inference <name>__<id>  <path>`. The
 observation's mode is `sets`, which `artifacts list observation` shows; it holds each recording's
 file and its hash, its condition with its components and their settings, its channel, its frame
-interval, its frames and its length, and the recordings themselves. Today's observation loader
-refuses it by its mode; `sets ppc --observation` takes it. The inference holds the samples
+interval, its frames and its length, and the recordings themselves. `sets ppc --observation` takes
+it. The inference holds the samples
 and `results`: each parameter's summary, logged as `[sets] posterior summary (5 % / median / 95 %):`
 and kept as `results.posterior_summary`, and each recording's reading against the recordings the
 posterior was trained on, kept as `results.recordings`. A recording that lies outside them is
@@ -1197,12 +1193,13 @@ The columns are the window's, lower-cased: name and created for every kind; then
 amortized for a posterior, mode and design for an
 observation, check, design and result for a calibration and a diagnostic, and, for a kept training
 (`fit`), "for", passes and state; then the note. A record on sets of recordings says its mode as
-"sets", "sets, average of 3" or "sets, narrowed" and its design as the experiment it was made for (a
+"sets", "sets, average of 3", "sets, narrowed" or "sets, narrowed average of 3" and its design as
+the experiment it was made for (a
 narrowed posterior's with the observation it was narrowed around, by its name, or by its id once that
 observation is gone; an observation's with its count of recordings; a check's as the design it was read
 at); a record of
-today's design shows its width as its design and a diagnostic of today's design its variant as its
-check. A directory with no usable manifest
+the earlier design, which an earlier PRISM made, shows its width as its design and a diagnostic of
+that design its variant as its check. A directory with no usable manifest
 comes last, as `incomplete  <dir>  -- <reason>`. With no kind, the kinds that hold nothing are
 named on a trailing `nothing in:` line.
 
@@ -1305,45 +1302,46 @@ prior. Running `sets sbc` again with `--seed 7` repeats its calibration set on t
 
 ## Commands that are gone
 
-The command line once ran the stages and the checks of today's design too. These commands are
-gone; the records they wrote stay in the store, which [artifacts](#artifacts) lists, shows and
-deletes, and the links other pages make to them land here.
+The command line once ran the stages and the checks of the design PRISM trained before sets of
+recordings, the earlier design, too. These commands are gone with it; the records they wrote stay in
+the store, where [artifacts](#artifacts) lists, shows and deletes them and no loader reads them,
+and the links other pages make to them land here.
 
 ### train
 
-Trained an amortized posterior of today's design on a stored prior, over a simulation cache it kept.
+Trained an amortized posterior of the earlier design on a stored prior, over a simulation cache it kept.
 [sets train](#sets-train) trains a set posterior in its place.
 
 ### validate
 
-Calibrated a posterior of today's design without an observation: SBC, TARP and one verdict.
+Calibrated a posterior of the earlier design without an observation: SBC, TARP and one verdict.
 [sets sbc](#sets-sbc) calibrates a set posterior at a design, and [sets pass-rule](#sets-pass-rule)
 judges one by the pass rule.
 
 ### infer
 
-Ran a posterior of today's design on one observation, simulated from a cell or built from recordings.
+Ran a posterior of the earlier design on one observation, simulated from a cell or built from recordings.
 [sets infer](#sets-infer) runs a set posterior on bench recordings or on a cell simulated at a design.
 
 ### tsnpe
 
-One narrowing round of today's design: a region around an observation, then a training on the prior
+One narrowing round of the earlier design: a region around an observation, then a training on the prior
 restricted to it. [sets round](#sets-round) narrows a set posterior.
 
 ### smoke
 
-Ran today's design's stages end to end at tiny sizes, the prior, a training, its calibration and an
+Ran the earlier design's stages end to end at tiny sizes, the prior, a training, its calibration and an
 inference on a simulated cell, as the card's check after a change to code that moves tensors.
 [sets smoke](#sets-smoke) runs the route of sets of recordings end to end on the card.
 
 ### sbc
 
-Repeated the rank-uniformity test (SBC) on one posterior of today's design, each repeat on a fresh
+Repeated the rank-uniformity test (SBC) on one posterior of the earlier design, each repeat on a fresh
 calibration set, to measure its run-to-run spread. [sets sbc](#sets-sbc) calibrates a set posterior.
 
 ### identifiability
 
-Three checks of what a posterior of today's design measured, or whether the information was there at
+Three checks of what a posterior of the earlier design measured, or whether the information was there at
 all. [sets input-use](#sets-input-use) reads how much a set posterior uses each part of its input.
 
 ### identifiability rotation
@@ -1361,12 +1359,12 @@ The degeneracy map at a cell's ground truth, with no posterior.
 
 ### ablation
 
-Which conditioning channels a posterior of today's design could see.
+Which conditioning channels a posterior of the earlier design could see.
 [sets input-use](#sets-input-use) answers the same question of a set posterior.
 
 ### probes
 
-Checks of today's chi probe settings on a lab's own cell or prior.
+Checks of the earlier design's chi probe settings on a lab's own cell or prior.
 
 ### probes band
 
@@ -1389,7 +1387,7 @@ interactive prompt interface. `smoke_train.py` became `smoke`, `sbc_characterize
 `identifiability` modes, and `channel_ablation.py` `ablation`; `chi_f0_sweep.py`, `chi_mask_audit.py`
 and `build_master_cells.py`, which measured the chi band and drive, audited masked probes and chose
 the master cells, were archived and rebuilt as the three `probes` modes. Those commands checked
-today's design, and they are gone with it ([Commands that are gone](#commands-that-are-gone)): of
+the earlier design, and they are gone with it ([Commands that are gone](#commands-that-are-gone)): of
 what they did, the `sets` family keeps the card test ([sets smoke](#sets-smoke)), a calibration
 ([sets sbc](#sets-sbc)) and the use of each part of a posterior's input
 ([sets input-use](#sets-input-use)), for a set posterior; nothing keeps the probe checks. The

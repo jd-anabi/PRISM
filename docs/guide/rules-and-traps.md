@@ -1139,7 +1139,7 @@ seconds with no simulation: run it first after touching anything chi.
     prior is the only difference, the first training run is refused as one setting away from the old
     cache and goes ahead on consent (`--new-run`).
   - Remove the old cache. `--resume never` refuses rather than start over it
-    ([Training-cache flags](command-line.md#training-cache-flags)), and
+    ([Training-cache flags](command-line.md#kept-trainings)), and
     [artifacts rm](command-line.md#artifacts-rm) refuses while any record names it as a parent, so
     delete from the leaves up: the calibrations, inferences, diagnostics and narrowing rounds built
     on each posterior trained from the cache, then those posteriors and the kept trainings that name
@@ -1225,7 +1225,7 @@ What a seed buys, and on which devices, is in
   computes another rotation, and resumed rows would sit in a different coordinate from their stored
   targets. Guard: `orchestrator.build_posterior` resolves the cache before the rotation and reuses
   the rotation in its header; a narrowing round reuses its parent's
-  ([Training-cache flags](command-line.md#training-cache-flags)).
+  ([Training-cache flags](command-line.md#kept-trainings)).
 - **`torch.save` of a view writes the whole storage.** A row slice of a preallocated buffer is
   already contiguous, so `.contiguous()` does not help; without `.clone()` every cache commit would
   write the whole multi-GiB buffer, which shows only as slow checkpointing. Guard:
