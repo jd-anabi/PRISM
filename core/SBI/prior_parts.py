@@ -1,8 +1,7 @@
 """The prior's loading parts: what a saved prior is put back together from, and what identifies it.
 
 A saved prior is its fitted mixture over the box of the inferred parameters; loading it puts beside that the prior of the
-cell's rescaling parameters (``build_rescale_prior``) and the prior of the drive's parameters (``build_forcing_prior``),
-in one ``ProductPrior``. ``gmm_fingerprint`` identifies which mixture a record holds (``find_nd_gmm`` finds it inside
+cell's rescaling parameters (``build_rescale_prior``), in one ``ProductPrior``. ``gmm_fingerprint`` identifies which mixture a record holds (``find_nd_gmm`` finds it inside
 any of the wrappers a prior travels in), ``log_params_for`` says which inferred parameters a model's box takes in log
 space.
 

@@ -315,7 +315,7 @@ def for_the_steps(found: Iterable[Offer]) -> "Offer | None":
 
 
 def for_the_round(found: Iterable[Offer]) -> "Offer | None":
-    """The offer the Narrowing round step's state says: the newest kept narrowing round that can be resumed, or
+    """The offer the Narrowing round step's state says: the newest kept narrowing round that can be resumed, or a
     narrowing round's average begun and not finished that can be continued; None for none."""
     return next((offer for offer in found if not offer.why_not and offer.step == "narrowing"
                  and offer.kind in ("round", "average")), None)

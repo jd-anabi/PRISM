@@ -384,7 +384,8 @@ sentence: "The posterior 'p' was made by an earlier PRISM, which this one cannot
 - A name starts with a letter or a digit, holds letters, digits, `_`, `.` and `-`, runs to at most 64
   characters, and may not be shaped like an id. Names are unique within a kind.
 - A reference to a record, wherever a flag asks for one (`--prior`, `--posterior`, `--observation`,
-  `--resume-fit`, `--continue-after`, an `artifacts` mode's `<ref>`), is its name or its bare id. The directory name
+  `--continue-after`, an `artifacts` mode's `<ref>`), is its name or its bare id; `--resume-fit` takes a kept
+  training's bare id alone. The directory name
   `_unnamed__<id>` is not a reference.
 - A taken name is refused when the stage starts, before anything is spent; the window checks it as it
   is typed, and every step that writes a record asks for its name before the run.

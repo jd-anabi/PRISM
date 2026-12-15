@@ -260,8 +260,7 @@ this page once gave. A set posterior reads driven recordings as its experiment d
 ## The prior
 
 The inferred prior is the product of two independent blocks, the non-dimensional parameters and the
-rescale parameters (`core.SBI.prior_parts.ProductPrior`). A forced-mode drive has a third, separate
-prior that training draws from and never infers (`core.SBI.prior_parts.build_forcing_prior`).
+rescale parameters (`core.SBI.prior_parts.ProductPrior`).
 
 **The non-dimensional block is screened for stability**, in three stages, through
 `core.SBI.Priors.prior.Prior.construct_prior`: a typed model's, the prior the window's Prior step and

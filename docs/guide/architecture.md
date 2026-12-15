@@ -133,8 +133,8 @@ when it holds nothing but a docstring.
   processes, its wall time and a failed save (`KeptFit`). Its session (`FitSession`) is the one a
   trainer on sets of recordings keeps its fits through, with that design's identity and its own lines
   of a resume and of a stop before the first pass; `set_fit_state.py` lists the kept trainings.
-- `prior_parts.py`: what the store puts a saved prior back together from (the rescale block's prior,
-  the drive's prior and `ProductPrior`), the prior's fingerprint (`gmm_fingerprint`), a model's log
+- `prior_parts.py`: what the store puts a saved prior back together from (the rescale block's prior
+  and `ProductPrior`), the prior's fingerprint (`gmm_fingerprint`), a model's log
   box (`log_params_for`); it imports
   nothing of the earlier design's training, so loading a prior loads none of it.
 - `recordings.py`: an observation's recordings simulated from an experiment, for a model of one's
