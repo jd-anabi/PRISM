@@ -186,8 +186,7 @@ tests the fast gate runs, every session guard and per-test check in `tests/conft
   keeps on the command line only what the window cannot do (the set path's card tests, the calibration
   at half the step, git, and `nvidia-smi` while a run is live).
   - A long run has the card to itself: while one is live, no pytest (the fast gate runs its
-    gpu-marked tests on the card), no card gate and no second window (opening the window touches
-    the card).
+    gpu-marked tests on the card) and no second window (opening the window touches the card).
   - A full-size generation on this card needs the memory limit set (with none the 1 October run died
     at batch 237; at 6 GiB 9,500 batches went through): it is set once in Settings, "This computer",
     is remembered for this computer, and is shown in the Training step's "Before you start";
