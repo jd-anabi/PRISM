@@ -737,9 +737,10 @@ def test_the_stop_question_says_what_an_averaged_training_keeps_and_loses(tmp_pa
         "Lost. The pass in progress, about 74 seconds of work. Training 3 and the average are not made."), (
         "between two trainings the page did not say the finished ones are kept")
     _runs.say(app, stand_in, text, *_runs.set_passes(3), _runs.set_averaged(3))
-    assert _stop_words(view)[1:5] == ("Kept. All 3 trainings, finished. Continue writes the average.",
-                                      "Lost. The average, which is not made.", "Stop training?",
-                                      "It stops at the averaging's next line of output.")
+    assert _stop_words(view)[1:5] == (
+        "Kept. All 3 trainings, finished. Continue writes the average if the stop is taken before it is saved.",
+        "Lost. The average, unless it is saved before the stop is taken: Records then lists it.", "Stop training?",
+        "It stops at the averaging's next line of output.")
     stand_in.release()
     _ended(app, held)
 
@@ -753,6 +754,56 @@ def test_the_stop_question_says_what_an_averaged_training_keeps_and_loses(tmp_pa
                                       "Lost. The pass in progress, about 75 seconds of work. The posterior is not "
                                       "made.")
     alone.release()
+    _ended(app, held)
+
+
+def test_an_averaged_training_ended_in_its_averaging_says_what_became_of_the_average(tmp_path, monkeypatch):
+    """An averaged training that ended as its trainings were averaged is read by the averaging's own state, never by
+    its strip's word, which an ended run sets to "Not made". A failure there keeps every training and loses only the
+    average, which is not made. A stop is taken at the averaging's next line of output, which may come once the average
+    is saved: its page and its end sentence say the average is lost unless it was saved first, Records then listing it.
+    Once the average is saved, a stop loses nothing."""
+    app = qt_app()
+    clock = Clock(_at(8, 13, 0))
+    held, host = _controller_on(tmp_path, clock), build_run_host()
+    text, view = RunText(held), host.run_view
+    lines = [line for member in (1, 2, 3)
+             for line in (_runs.set_member(member, 3), *_runs.set_passes(5), _runs.set_stopped(5))]
+    lines.append(_runs.set_averaged(3))
+    finished = ("20261208T130000", "20261208T140000", "20261208T150000")
+
+    failing = StandIn()
+    start_run(host, failing, spec=_averaged(), trainings=3, name="dev_avg")
+    _runs.say(app, failing, text, *lines)
+    failing.finished = finished
+    failing.fail(RuntimeError("the disk is full"))
+    _ended(app, held)
+    said = view.failure_row.sentence.plain_text()
+    assert said.endswith("Kept: every training, finished. Lost: the average, which is not made."), said
+    assert (view.stop_now_kept.sentence.plain_text(), view.stop_now_lost.sentence.plain_text()) == (
+        "Kept. All 3 trainings, finished. Continue writes the average.", "Lost. The average, which is not made.")
+
+    stopped = StandIn()
+    start_run(host, stopped, spec=_averaged(), trainings=3, name="dev_avg")
+    _runs.say(app, stopped, text, *lines)
+    stopped.finished = finished
+    choose(monkeypatch, words="Stop training")
+    view.stop_button.click()
+    _ended(app, held)
+    said = view.sentence.text()
+    assert (held.status.outcome, said.endswith(
+        "Every training is saved; the average is not written unless it was saved before the stop was taken: Records "
+        "then lists it.")) == ("stopped", True), said
+    assert (view.stop_now_kept.sentence.plain_text(), view.stop_now_lost.sentence.plain_text()) == (
+        "Kept. All 3 trainings, finished. Continue writes the average if the stop is taken before it is saved.",
+        "Lost. The average, unless it is saved before the stop is taken: Records then lists it.")
+
+    saved = StandIn()
+    start_run(host, saved, spec=_averaged(), trainings=3, name="dev_avg")
+    _runs.say(app, saved, text, *lines, _runs.set_average_written(3))
+    assert (view.stop_now_kept.sentence.plain_text(), view.stop_now_lost.sentence.plain_text()) == (
+        "Kept. All 3 trainings, finished, and their average, saved.", "Lost. Nothing.")
+    saved.release()
     _ended(app, held)
 
 

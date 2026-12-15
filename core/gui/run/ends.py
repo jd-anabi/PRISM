@@ -225,7 +225,11 @@ def _set_kept(record: dict, sets: dict) -> str:
     if len(said) == 1 and _count(finished) and finished and not fit.get("kept_id"):
         whole = _count(trainings) and finished >= trainings
         after = "it" if finished == 1 else "them"
-        return joined + ("; the average is not written." if whole else f"; the average can be continued after {after}.")
+        if not whole:
+            return joined + f"; the average can be continued after {after}."
+        # A stop is taken at the averaging's next line of output, which may come once the average is saved.
+        return joined + ("; the average is not written unless it was saved before the stop was taken: Records then "
+                         "lists it." if record.get("outcome") == "stopped" else "; the average is not written.")
     return joined + "."
 
 

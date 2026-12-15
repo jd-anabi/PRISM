@@ -30,6 +30,7 @@ import math
 
 from ..continuing import CONTINUE_AVERAGE_BUTTON
 from ..texts import date_text, number_text
+from .model import AVERAGING_DOING
 from .questions import TRAINING_WORDS, set_stop_words
 
 #: The tries the window makes in a row, after the graphics card ran out of memory, before only reopening PRISM can
@@ -220,7 +221,7 @@ def adds_to(sentence: str, message: str) -> bool:
 def _set_where(model) -> str:
     """Where an averaged training was as it failed: in which training, at which pass; or in its averaging."""
     doing = model.doing()
-    if doing == "Averaging the trainings":
+    if doing == AVERAGING_DOING:
         return "as its trainings were averaged"
     if doing == "Running":
         return "as it started"

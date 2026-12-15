@@ -43,6 +43,8 @@ MESSAGES_KEPT = 50
 #: it: a few minutes; and how its strip says it.
 AVERAGING_S = 300.0
 AVERAGING_TEXT = "a few minutes"
+#: What an averaged training is doing once its trainings are being averaged, as the foot of the rail says it.
+AVERAGING_DOING = "Averaging the trainings"
 #: What stopped a training on sets of recordings, as its strip says it, by the trainer's own word for it, the
 #: patience filled in; a word not here is said as the trainer wrote it.
 SET_STOPPED_ON = {"patience": "{} passes with no improvement", "wall_clock": "its time limit",
@@ -905,7 +907,7 @@ class RunModel:
 
     def _set_doing(self) -> str:
         if self._averaging is not None:
-            return "Averaging the trainings"
+            return AVERAGING_DOING
         if self._first_member is None:
             return "Running"
         who = (f"Training {number_text(self._member)} of {number_text(self.spec.members)}"

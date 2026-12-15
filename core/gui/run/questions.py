@@ -11,6 +11,7 @@ nothing (a run that only loads a record) is stopped with no question.
 from dataclasses import dataclass
 
 from ..texts import duration_text, number_text
+from .model import AVERAGING_DOING
 
 #: The page's button that withdraws a stop asked for, and the close that waits for it.
 WITHDRAW_TEXT = "Don't stop after all"
@@ -176,15 +177,22 @@ def set_stop_words(model) -> tuple[str, str]:
     """What a stop of a training on sets of recordings keeps and what it loses, as it lands: the set trainer takes a
     stop as the pass in progress ends, before that pass is saved, so the training in progress is kept to its last saved
     pass and the pass in progress is lost (about its pace's worth of work); every training finished is kept; the
-    trainings after it, and the average, are not made. During the averaging every training is kept and only the
-    average is lost. Each is a sentence or two, after ``KEPT_LEAD`` and ``LOST_LEAD``; what goes on from what is kept
-    is said for a training and for a narrowing round, whose run pages offer it."""
+    trainings after it, and the average, are not made. During the averaging, live or ended, every training is kept and
+    only the average is lost: a failure loses it; a stop is taken at the averaging's next line of output, which may
+    come once the average is saved, so a stop loses it unless it is saved first; once it is saved nothing is lost.
+    Each is a sentence or two, after ``KEPT_LEAD`` and ``LOST_LEAD``; what goes on from what is kept is said for a
+    training and for a narrowing round, whose run pages offer it."""
     count, member, saved = model.spec.members, model.member(), model.saved_pass()
     strips = model.members()
     done = [strip.number for strip in strips if strip.word == "Done"]
-    if model.averaging() is not None and model.averaging()[0] == "Now":
-        return (f"All {number_text(count)} trainings, finished. Continue writes the average.",
-                "The average, which is not made.")
+    if count > 1 and model.doing() == AVERAGING_DOING:
+        trainings = f"All {number_text(count)} trainings, finished"
+        if model.averaging()[0] == "Done":
+            return f"{trainings}, and their average, saved.", "Nothing."
+        if model.outcome == "failed":
+            return f"{trainings}. Continue writes the average.", "The average, which is not made."
+        return (f"{trainings}. Continue writes the average if the stop is taken before it is saved.",
+                "The average, unless it is saved before the stop is taken: Records then lists it.")
     one = count == 1
     kept = []
     if done:
@@ -279,7 +287,7 @@ def _where(model) -> str:
     if not model.spec.members:
         return ""
     doing = model.doing()
-    if doing == "Averaging the trainings":
+    if doing == AVERAGING_DOING:
         return " and is averaging its trainings"
     return "" if doing == "Running" else f" and is in {doing[:1].lower()}{doing[1:]}"
 

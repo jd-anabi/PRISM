@@ -476,6 +476,12 @@ def set_averaged(trainings: int, name: str = "dev_avg") -> str:
             f"[sets] the {trainings} trainings are averaged, the average unnamed.")
 
 
+def set_average_written(trainings: int) -> str:
+    """The averaged training's line once the average of its ``trainings`` trainings is written."""
+    return (f"[sets] every recording a check reads is read by all {trainings} members' encoders: its sizes are the "
+            f"members' least over {trainings}, frames 4,096, recordings 12.")
+
+
 def set_resuming(kept: str, passes: int, since: int = 0, best: float = -3.1) -> str:
     """The set trainer's line as it resumes the kept training ``kept`` after pass ``passes``."""
     return (f"[sets] resuming the kept training {kept} after pass {passes} (best validation loss {best:.4g}, {since} "
