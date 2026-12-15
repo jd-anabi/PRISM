@@ -457,7 +457,8 @@ class ValidatePanel(StepPage):
         self._draw(read=True)
 
     def _read_abouts(self) -> dict:
-        """Each design's own sentence, from its experiment's file; none for a file that cannot be read."""
+        """Each design's own sentence, from its experiment's file; none for a file the reader refuses (missing,
+        unreadable or not an experiment). Any other error is no such file's, and is raised."""
         cfg = getattr(getattr(self._screen, "session", None), "cfg", None)
         model = getattr(cfg, "model", None)
         if not isinstance(model, str) or not model:
@@ -467,7 +468,7 @@ class ValidatePanel(StepPage):
         for name in DESIGNS:
             try:
                 found[name] = experiments.read_experiment(config.experiments_folder(model) / f"{name}.json").about
-            except Exception:                # noqa: BLE001 -- a design whose file cannot be read says nothing of itself
+            except experiments.ExperimentRefusal:   # a design whose file cannot be read says nothing of itself
                 continue
         return found
 

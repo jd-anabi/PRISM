@@ -804,6 +804,24 @@ def test_the_result_page_reports_the_references_and_says_the_check_is_not_sharp(
         assert not page.blocks["pass_rule:largest"].name_link.isVisibleTo(page)
 
 
+def test_a_designs_own_sentence_passes_over_a_file_the_reader_refuses_and_nothing_else(tmp_path, monkeypatch):
+    """A design whose experiment file the reader refuses says nothing of itself; any other error in the reading is no
+    such file's, and is raised, never passed over in silence."""
+    from core import experiments
+    with _checks_of_a_set_posterior(tmp_path, monkeypatch) as (_screen, page, _cfg, _prior, _posterior):
+        def refused(path):
+            raise experiments.ExperimentRefusal(f"This experiment cannot be used in {path}.", ())
+
+        def broken(_path):
+            raise TypeError("a fault of the reading's own")
+
+        monkeypatch.setattr(experiments, "read_experiment", refused)
+        assert page._read_abouts() == {}
+        monkeypatch.setattr(experiments, "read_experiment", broken)
+        with pytest.raises(TypeError):
+            page._read_abouts()
+
+
 def test_the_page_says_the_headline_the_blocks_and_the_informing_rows(tmp_path, monkeypatch):
     """The page says the pass rule's headline over the designs with the rule under it, the posterior in use as the
     Training step names it, each design's state and figures, and each check that informs with its state and its
