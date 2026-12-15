@@ -153,13 +153,16 @@ tests the fast gate runs, every session guard and per-test check in `tests/conft
   Everything generated lives
   under `Artifacts/<kind>/<name>__<id>/` with a `manifest.json` and a `log.txt` of that run's records
   — every `core` record and Python warning since the outermost public entry began, stamped
-  `HH:MM:SS info/warning/error` (`core/runs.py`) — for every kind but the simulation cache, which has
-  no writer. The store's code is `core/artifacts/`; the `Artifacts/` tree is gitignored. The kinds
-  are priors, simulations (the training cache, keyed by identity digest), posteriors, observations,
-  calibrations, inferences, diagnostics and fits (a training kept partway; removed when its posterior
-  is written); an `fdt/` folder an older PRISM left is no kind, and the store never lists or touches
-  it. Every stage writes its artifact at completion and returns a `Loaded*` wrapper,
-  except the training cache, which commits batch by batch and has no writer at all. Save is a rename;
+  `HH:MM:SS info/warning/error` (`core/runs.py`). The store's code is `core/artifacts/`; the
+  `Artifacts/` tree is gitignored. The kinds are priors, posteriors, observations, calibrations,
+  inferences, diagnostics and fits (a training kept partway; removed when its posterior is written);
+  an `fdt/` folder an older PRISM left, and a `simulations/` folder its training cache left, are no
+  kind, and the store never lists or touches them. A record an earlier PRISM made, told by its marks
+  (`core/artifacts/earlier.py`), never by its model's name, is listed and deleted as any record is;
+  every loader of a prior, a posterior or an observation refuses it in one sentence before anything is
+  unpickled, and Records and `artifacts show` say that sentence for every kind. Every stage writes its
+  artifact at completion and returns a `Loaded*` wrapper, except a kept training (`fit`), which is
+  saved after every pass. Save is a rename;
   loading refuses a mismatch in what it compares (`docs/guide/architecture.md`'s "The artifact
   store" lists the checks and the keys no loader compares yet — the open list's load-check audit),
   and `Accept(truncated, other_observation)` are the only escape hatches (each use is recorded
