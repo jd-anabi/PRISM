@@ -1,8 +1,8 @@
 """The user-defined model builder (reached from the list under Your own models).
 
 Declare state variables, then per variable type the deterministic RHS of dx/dt and the white-noise
-strength D (the solver diffusion is g = sqrt(2*D); parameters and numbers give additive noise, a state
-variable multiplicative noise). Equations are NONDIMENSIONAL (nothing auto-nondimensionalizes). x_scale /
+strength D (each step of the simulation scales its noise by g = sqrt(2*D); parameters and numbers give additive
+noise, a state variable multiplicative noise). Equations are NONDIMENSIONAL (nothing auto-nondimensionalizes). x_scale /
 t_scale redimensionalize the model's displacement and time, and for a model eligible for inference (at least
 one parameter) both are also inferred, within half to twice the values given. Variable 1 is the observable,
 the one a recording measures. The builder writes the model file's version 4.
@@ -48,8 +48,8 @@ HELP = {
     "drift": "The deterministic right-hand side of dx/dt (nondimensional; may be nonlinear). Use the "
              "declared variables, parameters (any new name), numbers, + - * / ^ ( ) and "
              "sin cos tan asin acos atan sinh cosh tanh exp log sqrt abs sign, pi.",
-    "D": "White-noise strength D (<xi(t)xi(t')> = 2 D delta): the solver's noise amplitude is "
-         "sqrt(2*D). Use parameters/numbers for additive noise, or reference state variables for "
+    "D": "White-noise strength D (<xi(t)xi(t')> = 2 D delta): each step of the simulation scales its "
+         "noise by sqrt(2*D). Use parameters/numbers for additive noise, or reference state variables for "
          "multiplicative (state-dependent) noise; 0 = noiseless.",
     "init": "Initial condition for this variable (nondimensional).",
     "x_scale": "Length scale (nm per ND unit). It redimensionalizes the model's displacement, and "

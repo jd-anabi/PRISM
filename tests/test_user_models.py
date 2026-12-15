@@ -1110,6 +1110,15 @@ def test_a_zero_drive_frequency_is_refused():
     assert not config.model_file(name).exists()
 
 
+def test_the_builders_noise_help_says_what_the_simulation_does_with_d():
+    """The builder's help on the noise strength says what the simulation does with it, each step's noise scaled by
+    sqrt(2*D), as the plain stepping of a typed model does; it names no solver, which the model's simulation is not."""
+    from core.gui.screens import model_builder_screen
+    said = model_builder_screen.HELP["D"]
+    assert "each step of the simulation scales its noise by sqrt(2*D)" in said
+    assert "solver" not in said.lower() and "solver" not in model_builder_screen.__doc__.lower()
+
+
 def test_builder_param_row_preserves_and_defaults():
     """The builder's per-parameter row: 'auto' reproduces nd_bounds, a custom (min,max) AND the box
     coordinate survive a re-detect, and _validate refuses a value outside its bounds."""
