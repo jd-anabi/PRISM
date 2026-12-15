@@ -726,7 +726,7 @@ A typed model's drive reads the box's own index, temperature and all, and derive
 
 ## The artifact store
 
-What a record is, the eight kinds, names and ids, and where each run saves are in
+What a record is, the seven kinds, names and ids, and where each run saves are in
 [The artifact store](getting-started.md#the-artifact-store) on the getting-started page. This section
 is how the store is built, in `core/artifacts/`.
 

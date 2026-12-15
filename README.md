@@ -175,8 +175,17 @@ One row per subcommand, and per mode where a subcommand has modes; each name lin
 |---|---|---|
 | [`prior`](docs/guide/command-line.md#prior) | Builds a stability-screened prior over the bounds file's parameters | `prior` |
 | [`sets train`](docs/guide/command-line.md#sets-train) | Trains a set posterior on a stored prior, over sets of recordings drawn fresh every pass from an experiment's family | `posterior` (its mode `sets`); as it runs, a kept training (`fit`, removed once the posterior is written) |
+| [`sets average`](docs/guide/command-line.md#sets-average) | Averages several set trainings of one design into one posterior that draws from each in turn | `posterior` (its mode `sets`) |
+| [`sets timing`](docs/guide/command-line.md#sets-timing) | Times a short set training and estimates the training's length up to its cap | `diagnostic` (its variant `timing`) |
 | [`sets infer`](docs/guide/command-line.md#sets-infer) | Runs a set posterior on bench recordings, each made under one of an experiment's conditions or under none | `observation` (its mode `sets`), `inference` |
-| [`artifacts list`](docs/guide/command-line.md#artifacts-list) | One line per record of a kind, or of all eight | nothing |
+| [`sets sbc`](docs/guide/command-line.md#sets-sbc) | Calibrates a set posterior at a design, on observations simulated there | `calibration` |
+| [`sets ppc`](docs/guide/command-line.md#sets-ppc) | Checks a set posterior's draws against observations by statistics a person can read | `calibration` |
+| [`sets pass-rule`](docs/guide/command-line.md#sets-pass-rule) | Judges a set posterior by the pass rule: a calibration and a predictive check at each of its designs, and the floor | `calibration` (one for each check), `diagnostic` (the rule's) |
+| [`sets step`](docs/guide/command-line.md#sets-step) | Checks whether a set posterior reads observations simulated at half the step as it reads them at the step | `diagnostic` |
+| [`sets input-use`](docs/guide/command-line.md#sets-input-use) | Reads how far a set posterior's loss rises when each part of its input is replaced by its mean | `diagnostic` |
+| [`sets round`](docs/guide/command-line.md#sets-round) | Narrows a set posterior at an observation an inference wrote and trains a posterior inside that region | `posterior` (its mode `sets`, not amortized); as it runs, a kept training (`fit`) |
+| [`sets smoke`](docs/guide/command-line.md#sets-smoke) | Runs sets of recordings end to end at small sizes on the card, as a test | every kind but `fit`, into a store of its own |
+| [`artifacts list`](docs/guide/command-line.md#artifacts-list) | One line per record of a kind, or of all seven | nothing |
 | [`artifacts show`](docs/guide/command-line.md#artifacts-show) | One record's manifest and the log of the run that wrote it | nothing |
 | [`artifacts note`](docs/guide/command-line.md#artifacts-note) | Sets or clears one record's note | nothing new (the note in the manifest) |
 | [`artifacts rm`](docs/guide/command-line.md#artifacts-rm) | Deletes one record; refused while another record depends on it | nothing (removes a record) |

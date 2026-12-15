@@ -447,7 +447,7 @@ record goes, so a resume cannot begin on it meanwhile (`core.SBI.fit_state.FitLo
 
 | command | what it does |
 |---|---|
-| `python -m core artifacts list [<kind>]` | one line per record of a kind, or of all eight kinds under headings |
+| `python -m core artifacts list [<kind>]` | one line per record of a kind, or of all seven kinds under headings |
 | `python -m core artifacts show <kind> <ref>` | the record's manifest and its run's log |
 | `python -m core artifacts note <kind> <ref> --note TEXT` | sets the note; `--note ''` clears it |
 | `python -m core artifacts rm <kind> <ref>` | deletes one record; refused while anything depends on it |

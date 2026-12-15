@@ -1175,7 +1175,7 @@ screen. [Browsing the store](getting-started.md#browsing-the-store) sets the two
   `PRISM_ARTIFACTS` names. A listing must not be able to fail on a bounds file it does not need, so
   the family loads nothing and cannot tell you whether a posterior matches your bounds file; loading
   it does.
-- `<kind>` is one of the eight kinds of [The artifact store](getting-started.md#the-artifact-store),
+- `<kind>` is one of the seven kinds of [The artifact store](getting-started.md#the-artifact-store),
   named in the singular. It is a plain positional, so an unknown kind is a refusal (exit 1), not a
   usage error. `<ref>` is a record's name or its id.
 - Its output is plain aligned text on stdout, meant for a person or a script. It is not a record and
