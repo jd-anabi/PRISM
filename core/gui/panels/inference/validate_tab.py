@@ -68,6 +68,8 @@ INFORMING_COLUMNS = ("Informs, and a tool", "State", "Reading")
 TIMED_SETTINGS = ("wall_s", "pass_rows", "validation_rows", "max_passes")
 #: The overall verdict's marker: every design passed, one failed, some passed, none yet.
 _VERDICT_MARKERS = {"passed": "fine", "failed": "err", "some": "half", "none": "later"}
+#: What a drawing holds of the pass rule's records until a block first asks for them.
+_NOT_READ = object()
 
 
 class _InformingRow:
@@ -306,12 +308,16 @@ class ValidatePanel(StepPage):
         self.verdict_marker.set_kind(_VERDICT_MARKERS[self._verdict(summary)])
         by_key = self._by_key()
         narrowed = self._narrowed()
+        readings = _NOT_READ                 # what the pass rule's records say, read once for every block
         for key, block in self.blocks.items():
             row = by_key.get(key)
             name = design_of(key)
             figures = ()
             if row is not None and row.state != "Does not apply":
-                reading = self._design_reading(name)
+                if readings is _NOT_READ:
+                    readings = self._design_readings()
+                reading = (next((one for one in readings.designs if one.design == name), None)
+                           if readings is not None else None)
                 figures = check_readings.design_figures(
                     name, *((reading.least, reading.floor, reading.flagged, reading.read) if reading is not None
                             else (None, None, None, None)))
@@ -333,14 +339,14 @@ class ValidatePanel(StepPage):
             return "passed"
         return "some" if summary.passed else "none"
 
-    def _design_reading(self, name: str):
-        """What the pass rule's records say of the design ``name``, from the screen's last reading."""
+    def _design_readings(self):
+        """What the pass rule's records say of the posterior in use, design by design, from the screen's last reading;
+        None when nothing is read or nothing is in use."""
         kept = getattr(self._screen, "checks_held", None)
         held = getattr(self._screen, "set_in_use", lambda: None)()
         if kept is None or held is None:
             return None
-        reading = check_lineage.design_readings(held, kept.records)
-        return next((one for one in reading.designs if one.design == name), None) if reading is not None else None
+        return check_lineage.design_readings(held, kept.records)
 
     def _enable_buttons(self) -> None:
         """Each button greyed while a run is live or what its check reads is not in use: a posterior trained on sets of

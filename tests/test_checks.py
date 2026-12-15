@@ -847,6 +847,32 @@ def test_the_page_says_the_headline_the_blocks_and_the_informing_rows(tmp_path, 
         assert "sharpen" not in shown and "more recordings" not in shown
 
 
+def test_the_pass_rules_records_are_read_once_a_drawing(tmp_path, monkeypatch):
+    """A drawing of the page reads what the pass rule's records say of the posterior in use once, for every design's
+    block together, not once a block; and the blocks say what that one reading says."""
+    from core.artifacts import default_store
+    from core.gui import check_lineage
+    from tests._fixtures import build_pass_rule_record
+    with _checks_of_a_set_posterior(tmp_path, monkeypatch) as (screen, page, cfg, prior, posterior):
+        build_pass_rule_record(default_store(), cfg, posterior=posterior.id, prior=prior.id,
+                               designs={"spontaneous-pair": True, "bench": False})
+        page.read_facts()
+        read = []
+        real = check_lineage.design_readings
+
+        def counted(held, records):
+            read.append(held.posterior)
+            return real(held, records)
+
+        monkeypatch.setattr(check_lineage, "design_readings", counted)
+        page.refresh_local_gates()
+        assert read == [posterior.id], read
+        states = {key: block.state_line.sentence.plain_text().split(",")[0].split(".")[0]
+                  for key, block in page.blocks.items() if block.isVisibleTo(page)}
+        assert states == {"pass_rule:spontaneous-pair": "Passed", "pass_rule:bench": "Failed",
+                          "pass_rule:largest": "Not run yet"}, states
+
+
 def test_the_checks_sizes_are_the_set_paths_own():
     """The two sizes the Checks step's form opens at, and the fewest each takes, are the set path's own, which the form
     and the plan reader write as numbers because that module loads torch."""
