@@ -115,14 +115,18 @@ def _stamp_of(folder: str) -> tuple:
 
 class UncommittedFiles:
     """The files under a folder git does not hold as committed (``provenance.uncommitted_under``), asked of git on a
-    thread of their own, never the window's, and held by the folder until it changes: until a file under it comes, goes
-    or is written (its path, its modification time or its size), or the repository's index or head moves (an add and
-    a commit write the index). ``held`` answers at once, from what it holds, and starts the asking when the folder has
-    changed since it was last asked or was never asked of, and no asking of it is under way. Inside a repository an
-    asking git could not answer (its time ran out, or it could not start) is held as nothing: which files are not
-    committed is not known, nothing is said of them, and the next reading asks again. The asking touches nothing of the
-    toolkit: a page that holds an answer looks for it on its own timer (``StepPage.uncommitted_files``), which asks
-    nothing itself."""
+    thread of their own, never the window's, and held by the folder as it stood when the asking began, until it changes:
+    until a file under it comes, goes or is written (its path, its modification time or its size), or the repository's
+    index or head moves (an add, a commit and a removal from the index write the index). A change that lands while git
+    is asked is asked of again at the next reading, and so is git's own write of the index as it reads it, the cost of
+    seeing every other change. What the stamp does not hold is seen only once something it holds moves: a branch's ref
+    moved with neither the index nor the head written, a rule of what git ignores changed outside the folder, a file
+    written again within the same modification time at the same size. ``held`` answers at once, from what it holds, and
+    starts the asking when the folder has changed since it was last asked or was never asked of, and no asking of it is
+    under way. Inside a repository an asking git could not answer (its time ran out, or it could not start) is held as
+    nothing: which files are not committed is not known, nothing is said of them, and the next reading asks again. The
+    asking touches nothing of the toolkit: a page that holds an answer looks for it on its own timer
+    (``StepPage.uncommitted_files``), which asks nothing itself."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -153,20 +157,19 @@ class UncommittedFiles:
         return answer, True
 
     def _ask(self, key: str, stamp: tuple) -> None:
-        """Git asked of the folder ``key``, on this thread; the answer held at the stamp the folder has once git has
-        answered, when only the repository's index or head moved meanwhile (git's own reading of the index may write
-        it), else at the stamp it was asked at, so that a file written meanwhile is asked of again. An asking git could
-        not answer inside a repository (the stamp names its ``.git``) is held as nothing, so that the next asking is
-        made; outside one, git's None is the answer, held."""
+        """Git asked of the folder ``key``, on this thread; the answer held at ``stamp``, the folder as it stood when the
+        asking began, so that whatever changed it meanwhile, a file written or the index (git's own write of it
+        included), is asked of again at the next reading. An asking git could not answer inside a repository (the stamp
+        names its ``.git``) is held as nothing, so that the next asking is made; outside one, git's None is the answer,
+        held."""
         from core.artifacts import provenance
         try:
             answer = provenance.uncommitted_under(key)
-            after = _stamp_of(key)
             with self._lock:
                 if answer is None and stamp[1]:
                     self._held.pop(key, None)
                 else:
-                    self._held[key] = (after if after[0] == stamp[0] else stamp, answer)
+                    self._held[key] = (stamp, answer)
         finally:
             with self._lock:
                 self._asking.pop(key, None)

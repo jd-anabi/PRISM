@@ -665,6 +665,22 @@ def _not_committed(page) -> list:
     return [words for _kind, words in _page_said(page) if "is not committed" in words]
 
 
+def _settled(app, page, limit: float = 10.0) -> None:
+    """Readings made until one asks git nothing: git's own write of the index as it reads it moves the folder's stamp,
+    and the reading after that asks again; for a moment after a file was written git may write the index at every
+    reading (seen here for up to a second or so), so the readings go on until one asks nothing, ``limit`` seconds at
+    most."""
+    import time
+    from tests._runs import turn_until
+    began = time.monotonic()
+    while time.monotonic() - began < limit:
+        page.read_facts()
+        if page._uncommitted_of is None:
+            return
+        turn_until(app, lambda: page._uncommitted_of is None, limit)
+    raise AssertionError("git is asked again at every reading of a folder that does not change")
+
+
 def test_before_you_start_gives_the_total_time_and_names_uncommitted_files_as_attention(tmp_path, monkeypatch):
     """"Before you start" says the prior in use and the experiment with its family, the trainings and how long they may
     take on the card ("3 trainings of up to 6 hours each: about 18 hours on the graphics card"), and the memory limit;
@@ -715,9 +731,10 @@ def test_before_you_start_gives_the_total_time_and_names_uncommitted_files_as_at
 def test_the_files_not_committed_are_asked_of_git_off_the_windows_thread_until_the_folder_changes(tmp_path,
                                                                                                   monkeypatch):
     """Git is asked which files under the model's folder are not committed on a thread of its own, never the
-    window's, and its answer is held until the folder changes: a reading of the folder as it was asks nothing and says
-    what was answered; a file added under it is asked of again, and so is a commit, which moves the repository's
-    index; the page is drawn again when each answer comes in."""
+    window's, and its answer is held until the folder changes: once git's own write of the index as it read it has been
+    asked of again (once), a reading of the folder as it was asks nothing and says what was answered; a file added under
+    it is asked of again, and so is a commit, which moves the repository's index; the page is drawn again when each
+    answer comes in."""
     import threading
     from core import config
     from core.artifacts import provenance
@@ -743,17 +760,52 @@ def test_the_files_not_committed_are_asked_of_git_off_the_windows_thread_until_t
         page.read_facts()
         turn_until(app, lambda: _not_committed(page), 10.0)
         assert asked == [False] and "development.json" in _not_committed(page)[0], (asked, _page_said(page))
+        _settled(app, page)
+        settled = len(asked)
         page.read_facts()
-        assert asked == [False] and page._uncommitted_of is None and _not_committed(page), asked
+        assert (len(asked), page._uncommitted_of, any(asked)) == (settled, None, False) and _not_committed(page), asked
         (folder / "notes.txt").write_text("a note\n", encoding="utf-8")
         page.read_facts()
         turn_until(app, lambda: len(_not_committed(page)) == 2, 10.0)
-        assert asked == [False, False], asked
+        assert len(asked) == settled + 1 and not any(asked), asked
+        _settled(app, page)
+        settled = len(asked)
         git("add", "-A")
         git("commit", "-q", "-m", "changed")
         page.read_facts()
         turn_until(app, lambda: not _not_committed(page), 10.0)
-        assert asked == [False, False, False], asked
+        assert len(asked) == settled + 1 and not any(asked), asked
+
+
+def test_a_change_landing_while_git_is_asked_is_asked_of_again_at_the_next_reading(tmp_path, monkeypatch):
+    """Git's answer is held at the folder as it stood when the asking began: a commit that lands while git is asked
+    (here, right after git has answered) leaves the folder changed since, so the answer is said as git gave it and the
+    next reading asks again, off the window's thread, and the line it no longer holds goes."""
+    from core import config
+    from tests._fixtures import qt_app, training_of_the_typed_model
+    from tests._runs import turn_until
+    app = qt_app()
+    folder, git = _a_repository(tmp_path)
+    with training_of_the_typed_model(tmp_path, monkeypatch) as (screen, page, cfg, prior):
+        experiments = config.experiments_folder(screen.session.draft.model)
+        monkeypatch.setattr(config, "experiments_folder", lambda model: experiments)
+        monkeypatch.setattr(config, "model_folder", lambda model: folder)
+
+        def committed_meanwhile(real):
+            answer = real()
+            if len(asked) == 1:
+                git("add", "-A")
+                git("commit", "-q", "-m", "landed while git was asked")
+            return answer
+
+        asked = _git_stood_in(monkeypatch, folder, committed_meanwhile)
+        page.names.name.setText("dev_avg")
+        page.read_facts()
+        turn_until(app, lambda: _not_committed(page), 10.0)
+        assert asked == [False] and "development.json" in _not_committed(page)[0], (asked, _page_said(page))
+        page.read_facts()
+        turn_until(app, lambda: not _not_committed(page), 10.0)
+        assert asked == [False, False], asked
 
 
 def _git_stood_in(monkeypatch, folder, answer) -> list:
