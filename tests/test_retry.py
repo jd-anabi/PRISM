@@ -533,6 +533,33 @@ def test_resume_on_the_run_page_repeats_the_call_with_the_kept_training_named(tm
     _ended(app, held)
 
 
+def test_a_resume_stopped_before_its_next_pass_says_the_pass_it_began_after(tmp_path, monkeypatch):
+    """An averaged training whose second training was resumed after its pass 5, stopped before its next pass ended,
+    says on its page and in its history that it was stopped after pass 5, the pass the resume began after, beside that
+    training kept up to pass 5; never that it stopped before its first pass ended."""
+    from core.gui.run import history
+    app = qt_app()
+    spec, call = _averaged_call(tmp_path, monkeypatch)
+    choose(monkeypatch, words="Stop training")
+    clock = Clock(_at(8, 13, 0))
+    held, host = _controller_on(tmp_path, clock), build_run_host()
+    text, view = RunText(held), host.run_view
+    stand_in = StandIn()
+    start_run(host, stand_in, spec=spec, **call)
+    kept = "20261208T140000"
+    _say(app, stand_in, text, _runs.set_member(1, 3), *_runs.set_passes(10), _runs.set_stopped(10),
+         _runs.set_member(2, 3, seed=7), _runs.set_resuming(kept, 5))
+    stand_in.kept_fit, stand_in.finished = _note(kept, 5), ("20261208T130000",)
+    view.stop_button.click()
+    _ended(app, held)
+    said = view.sentence.text()
+    assert (held.status.outcome, said.split(", ", 2)[-1]) == (
+        "stopped", "in training 2 of 3, after pass 5. Training 1 is saved, and training 2 is kept up to pass 5, so "
+                   "you can resume it."), said
+    (path,) = (tmp_path / "runs").glob("*.json")
+    assert history.read(path)["sets"]["passes"] == 5
+
+
 def test_a_stop_between_two_trainings_says_the_finished_ones_are_saved_and_offers_continue(tmp_path, monkeypatch):
     """An averaged training stopped between two trainings, its next having kept no pass, says on its page that it was
     stopped in that training before its first pass, that the trainings finished are saved and that the average can be

@@ -1286,7 +1286,7 @@ class RunController(QObject):
             ran = [(b.minutes - a.minutes) * 60.0 for a, b in zip(records, records[1:]) if b.number > a.number]
             sets = {"trainings": spec.members, "member": model.member(),
                     "finished": max(len(run.finished), sum(1 for strip in strips if strip.word == "Done")),
-                    "passes": records[-1].number if records else None, "best_pass": model.best_pass(),
+                    "passes": model.pass_reached(), "best_pass": model.best_pass(),
                     "seconds_per_pass": float(statistics.median(ran[-FIT_PACE_RECORDS:])) if ran else None}
         tries = list(run.attempts)               # each try that failed and was tried again
         if run.attempt_open:                     # the try running, or the one the run ended with

@@ -486,6 +486,14 @@ class RunModel:
         run that is no training on sets of recordings."""
         return self._member
 
+    def pass_reached(self) -> int | None:
+        """The last pass the training in progress ended: its newest pass read, or, before any here, the pass its
+        resume began after; None before either."""
+        records = self._passes.get(self._member)
+        if records:
+            return records[-1].number
+        return self._resumed_after(self._member) or None
+
     def saved_pass(self) -> int | None:
         """The last saved pass of the training in progress: the one a stop keeps it to; None before its first."""
         return self._member_saved.get(self._member)
