@@ -211,6 +211,10 @@ class PosteriorPanel(StepPage):
         self._saved_ids = None               # their ids, which the list offers; None before the first reading: every
                                              # set posterior
         self._rules: list = []               # the pass rule's records, as last read
+        self._readings: dict = {}            # what the pass rule said of each saved posterior, by its id, as last read
+        self._labels: dict = {}              # the labels of the records a saved posterior names, by kind and id, read
+                                             # once each since the list was last read
+        self._list_read = False              # the load view's list read since the view was last shown
         self._unread: list = []              # what the last reading of them could not read, each as a sentence
         self._experiment = None              # the experiment step 1 holds, as the last reading read it
         self._experiment_error = ""          # why it could not be read
@@ -520,14 +524,18 @@ class PosteriorPanel(StepPage):
         """What the run history and the kept trainings offer, and what the checks need, each read by the screen; in the
         load view the saved posteriors and what the pass rule said of each; else the experiment step 1 holds and the
         files under the model's folder git does not hold as committed. The reading after the typing stops reads neither
-        what is offered nor what the checks need, nor git: typing makes no record and no file."""
+        what is offered nor what the checks need, nor git, and in the load view, once it is listed, no list: typing makes
+        no record and no file, and the record chosen is said from what the listing read."""
         if not self._lists_wait and self._screen is not None and hasattr(self._screen, "read_offers"):
             self._said_on_row = {}
             self._screen.read_offers()
         if not self._lists_wait and self._screen is not None and hasattr(self._screen, "read_checks"):
             self._screen.read_checks()
         if self.view == "load":
-            self._read_the_saved()
+            if self._lists_wait and self._list_read:
+                self._read_the_record()
+            else:
+                self._read_the_saved()
             return
         self._read_the_experiment()
         if not self._lists_wait:
@@ -560,12 +568,13 @@ class PosteriorPanel(StepPage):
         pass rule said of each; the finished single trainings of step 1's experiment that can be averaged; the list of
         saved posteriors read again, keeping the one selected; and its record, as the line under the list says it and
         the load's facts read it. Each kind is listed once, and each record of it read once, from the folder its
-        listing names: the posteriors of the model in use, then the pass rule's records of those alone. What cannot be
-        read is said, never raised, record by record: a kind that cannot be listed, and each record whose manifest
-        cannot be read, torn when it was listed or since; every record that can be read stays listed."""
+        listing names: the posteriors of the model in use, then the pass rule's records of those alone; what the pass
+        rule said of each posterior is worked out once, for its row and its facts. What cannot be read is said, never
+        raised, record by record: a kind that cannot be listed, and each record whose manifest cannot be read, torn when
+        it was listed or since; every record that can be read stays listed."""
         store = default_store()
         draft = self._draft()
-        self._saved, self._rules, self._unread = [], [], []
+        self._saved, self._rules, self._unread, self._labels = [], [], [], {}
         if self._trains():
             model = str(getattr(draft, "model", "")).upper()
             listed = self._listing(store, "posterior", POSTERIORS_UNLISTED_TEXT, POSTERIOR_UNREAD_TEXT)
@@ -581,6 +590,9 @@ class PosteriorPanel(StepPage):
                                                and row.variant == set_readings.VARIANT
                                                and (row.parents or {}).get("posterior") in ids], RULE_UNREAD_TEXT)
         self._saved_ids = frozenset(m.id for m in self._saved)
+        self._readings = {m.id: set_readings.pass_rule_of(self._rules, m.id, narrowed=set_readings.is_narrowed(m))
+                          for m in self._saved}
+        self._list_read = True
         self._fill_the_table()
         self._fill_the_average()
         self.post_picker.refresh()
@@ -614,7 +626,7 @@ class PosteriorPanel(StepPage):
     def _fill_the_table(self) -> None:
         rows = []
         for m in self._saved:
-            reading = set_readings.pass_rule_of(self._rules, m.id, narrowed=set_readings.is_narrowed(m))
+            reading = self._readings[m.id]
             rows.append([TextCell(_label_of("posterior", m), elide="middle"), TextCell(_made(m.created)),
                          TextCell(set_readings.posterior_kind(m)), TextCell(set_readings.experiment_of(m)),
                          TextCell(reading.words)])
@@ -696,7 +708,8 @@ class PosteriorPanel(StepPage):
         """The record of the saved posterior selected, as the line under the list says it and the load's facts read it:
         when it was made and for which model, its kind and the experiment it was trained for, the prior it was trained
         with by its label, from a narrowing round the observation it was narrowed around, and what the pass rule said
-        of it. What cannot be read is said, never raised."""
+        of it: a record listed is taken as the listing read it, and the prior and the observation are each read once
+        since the list was. What cannot be read is said, never raised."""
         key = self.post_picker.key()
         self._record = {"key": key}
         self.posterior_line.set_text("")
@@ -705,7 +718,7 @@ class PosteriorPanel(StepPage):
             return
         store = default_store()
         try:
-            manifest = store.get("posterior", key)
+            manifest = next((m for m in self._saved if m.id == key), None) or store.get("posterior", key)
             dict(manifest.body)                  # a record whose body is no mapping cannot be read
         except Exception as error:           # noqa: BLE001 -- a record that cannot be read is said, not raised
             self._record["error"] = f"The posterior cannot be read: {type(error).__name__}: {error}"
@@ -719,12 +732,15 @@ class PosteriorPanel(StepPage):
                                 ("observation", parents.get("observation") if record["narrowed"] else None,
                                  "observation")):
             if ref:
-                try:
-                    record[slot] = _label_of(kind, store.get(kind, ref))
-                except Exception:            # noqa: BLE001 -- a record no longer in Records is said so
-                    pass
+                if (kind, ref) not in self._labels:
+                    try:
+                        self._labels[(kind, ref)] = _label_of(kind, store.get(kind, ref))
+                    except Exception:        # noqa: BLE001 -- a record no longer in Records is said so
+                        pass
+                record[slot] = self._labels.get((kind, ref), "")
         record["experiment"] = set_readings.experiment_of(manifest)
-        record["rule"] = set_readings.pass_rule_of(self._rules, key, narrowed=record["narrowed"])
+        record["rule"] = (self._readings.get(key)
+                          or set_readings.pass_rule_of(self._rules, key, narrowed=record["narrowed"]))
         made, kind = _made(manifest.created), set_readings.posterior_kind(manifest)
         trained_for = record["experiment"] or "unknown"
         self.posterior_line.set_text(SAVED_LINE.format(made, kind, trained_for) if made
@@ -927,6 +943,7 @@ class PosteriorPanel(StepPage):
         if view not in ("training", "load"):
             raise ValueError(f"no such view of the Training step: {view!r}")
         self.view = view
+        self._list_read = False
         load = view == "load"
         self.switch_button.setText(style.access_key(TO_TRAINING if load else TO_LOAD))
         rows = self.form.rows

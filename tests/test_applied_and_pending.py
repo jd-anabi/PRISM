@@ -3221,8 +3221,8 @@ def test_the_load_view_reads_nothing_while_a_run_is_live(tmp_path, monkeypatch):
     """The load view reads nothing between a run's start and its end, another page's run: the page shown again with
     nothing owed, another posterior chosen, the timer, "Check again", the press, a store change, the gates and the page
     shown again read no record and no list but the picker's own; a load by code reads nothing, starts nothing and
-    changes nothing. The run's end reads the saved posteriors' records once each, and the record selected with the
-    prior it was trained with and the observation it was narrowed around."""
+    changes nothing. The run's end reads the saved posteriors' records once each, the record selected among them, and
+    the prior it was trained with and the observation it was narrowed around."""
     from core.gui.panels.inference_tabs import InferPanel
     from core.gui.run.controller import controller
     from tests._fixtures import readings_of_a_run
@@ -3259,10 +3259,66 @@ def test_the_load_view_reads_nothing_while_a_run_is_live(tmp_path, monkeypatch):
         # the two saved posteriors listed, then the one chosen during the run, the prior it was trained with and the
         # observation it was narrowed around
         # each list of the averages to continue, the window's at the run's end and the page's, reads the two saved
-        # posteriors' records; the page then reads them listed, and the one chosen during the run, the prior it was
-        # trained with and the observation it was narrowed around
+        # posteriors' records; the page then reads them listed, the one chosen during the run among them, and the prior
+        # it was trained with and the observation it was narrowed around
         assert (calls.count("a record's manifest") - 2 * calls.count("unfinished_averages"), page.post_picker.key()) == (
-            5, narrowed), calls
+            4, narrowed), calls
+
+
+def test_the_saved_view_reads_each_record_once_a_drawing(tmp_path, monkeypatch):
+    """A reading of the load view reads each saved posterior's record once, from the folder its listing names: the
+    record selected is not read again for the line under the list; what the pass rule said of each posterior is worked
+    out once for its row and its facts together; and the prior and the observation the record selected names are read
+    once. Another posterior chosen, the reading after the choice lists nothing and reads no saved posterior's record
+    again, nor a prior read already: the line under the list says the one chosen from what the listing read."""
+    from core.artifacts import ArtifactStore, default_store
+    from core.gui import set_readings
+    from core.gui.panels.inference import posterior_tab
+    from tests._fixtures import build_pass_rule_record
+    with _set_third_step(tmp_path, monkeypatch, held=False) as (window, screen, page, stand_in):
+        trained, narrowed = _saved_set_posteriors(page)
+        cfg, prior = page.session.cfg, page.session.inf_prior
+        build_pass_rule_record(default_store(), cfg, posterior=trained, prior=prior.id,
+                               designs={"spontaneous-pair": True, "bench": True})
+        _to_the_load_view(page)
+        page.post_picker.restore_key(narrowed)
+        # what the screen reads for every page (the kept trainings, the averages to continue, the checks) is not the
+        # saved view's, and reads as it did
+        monkeypatch.setattr(screen, "read_offers", lambda: None)
+        monkeypatch.setattr(screen, "read_checks", lambda: None)
+        reads = []
+
+        def counted(space, name, words):
+            real = getattr(space, name)
+
+            def stand_in(*args, **kwargs):
+                said = words(*args, **kwargs)
+                if said is not None:
+                    reads.append(said)
+                return real(*args, **kwargs)
+
+            monkeypatch.setattr(space, name, stand_in)
+
+        counted(posterior_tab, "saved_manifest", lambda row: ("listed", row.kind, row.id))
+        counted(ArtifactStore, "get", lambda _store, kind, ref, **_kwargs: ("manifest", kind, ref))
+        counted(ArtifactStore, "list", lambda _store, kind: ("list", kind) if kind in ("posterior", "diagnostic")
+                else None)
+        counted(set_readings, "pass_rule_of", lambda _manifests, ident, **_kwargs: (
+            ("pass rule", ident) if ident in (trained, narrowed) else None))
+        page.read_facts()
+        listed = [read for read in reads if read[0] == "listed"]
+        assert sorted(read[2] for read in listed if read[1] == "posterior") == sorted([trained, narrowed]), reads
+        assert not [read for read in reads if read[:2] == ("manifest", "posterior")], reads
+        assert sorted(read[1] for read in reads if read[0] == "pass rule") == sorted([trained, narrowed]), reads
+        assert [read[1] for read in reads if read[0] == "manifest" and read[1] in ("prior", "observation")] == [
+            "prior", "observation"], reads
+        assert page.posterior_line.plain_text().startswith("Made") and page._record["narrowed"]
+        reads.clear()
+        page.post_picker.restore_key(trained)
+        page.read_timer.timeout.emit()
+        assert reads == [], reads
+        assert page._record["key"] == trained and not page._record["narrowed"] and page._record["prior_label"]
+        assert page._record["rule"].passed == 2 and page.posterior_line.plain_text().startswith("Made")
 
 
 @pytest.mark.parametrize("step", ["prior", "training"])
