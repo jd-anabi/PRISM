@@ -714,8 +714,8 @@ class RunView(QWidget):
             failure.addWidget(part)
         failure.addLayout(where)
         failure.addWidget(self._error_holder)
-        # what the page of a training that failed or was stopped offers: its own call again, continuing its
-        # simulation set or resuming the training it kept
+        # what the page of a training that failed or was stopped offers: its own call again, continuing an average
+        # after its last finished training or resuming the training it kept
         self.offers = QWidget()
         offers = QHBoxLayout(self.offers)
         offers.setContentsMargins(0, 0, 0, 0)

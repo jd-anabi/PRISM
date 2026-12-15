@@ -684,14 +684,6 @@ class RunModel:
         if self._state == "starting":
             self._state = "running"
 
-    def _close(self, index: int | None, *, begin: bool = False) -> None:
-        """A stage is done, begun first when ``begin``; once the run has ended nothing moves."""
-        if index is None or self._state == "ended":
-            return
-        if begin:
-            self._begin(index)
-        self._done.add(index)
-
     def _hear(self) -> None:
         self._heard = self._clock()
         self._silence, self._silence_needs_you = None, False

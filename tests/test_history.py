@@ -152,9 +152,14 @@ def test_a_history_is_amended_whole_and_an_amendment_that_cannot_land_changes_no
     def broken(_record):
         raise KeyError("fit")
 
+    torn = (folder / "20261004T080000-training.json").read_bytes()
+    other = (folder / "20261006T080000-training.json").read_bytes()
     with caplog.at_level(logging.WARNING, logger=history.__name__):
         for gone, change in (("20261009T080000-training", discarded), ("20261004T080000-training", discarded),
                              ("20261006T080000-training", discarded), (run, broken)):
             assert history.amend(folder, gone, change) is None, gone
     assert history.read(path) == on_disk, "an amendment that could not land changed the file"
-    assert history.read(folder / "20261006T080000-training.json")["id"] == "20261005T080000-training"
+    assert not (folder / "20261009T080000-training.json").exists(), "an amendment of a gone file made one"
+    assert (folder / "20261004T080000-training.json").read_bytes() == torn, "a torn file was written over"
+    assert (folder / "20261006T080000-training.json").read_bytes() == other, "another run's file was written over"
+    assert list(folder.glob("*.tmp")) == []

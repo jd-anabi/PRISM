@@ -2986,8 +2986,8 @@ def test_the_whole_program_puts_back_what_this_computer_remembers(tmp_path, monk
     (5.4, True), (6, True), (0.02, True), (0, False), (0.0, False), (-1, False), (True, False), (False, False),
     (None, False), ("5.4", False), (float("nan"), False), (float("inf"), False), (10 ** 400, False)))
 def test_a_size_is_a_number_above_nought_that_a_float_can_hold(value, a_size):
-    """One rule for a limit and a peak, wherever a history is read: a run that says 0 has measured nothing, and a whole
-    number past a float's reach, which only a file edited by hand can hold, is no reading."""
+    """One rule for a size, the memory limit among them, wherever a history is read: a run that says 0 has measured
+    nothing, and a whole number past a float's reach, which only a file edited by hand can hold, is no reading."""
     from core.gui.texts import is_size
     assert is_size(value) is a_size
 
@@ -3028,8 +3028,11 @@ def test_a_history_no_reading_foresaw_does_not_hold_up_a_runs_end(ways, tmp_path
         page = window.part("settings")
         folder = tmp_path / "runs"
         folder.mkdir(exist_ok=True)
-        file = {"id": "20261001T090000-training", "word": "Training", "name": "edited", "started": _at(1, 9, 0).isoformat(),
-                "ended": _at(1, 10, 0).isoformat(),
+        # a training's file the history reads, an averaged training's with its ``sets``, edited by hand
+        file = {"id": "20261001T090000-training", "word": "Training", "name": "edited",
+                "started": _at(1, 9, 0).isoformat(), "ended": _at(1, 10, 0).isoformat(), "outcome": "finished",
+                "sets": {"trainings": 3, "member": 3, "finished": 3, "passes": 40, "best_pass": 38,
+                         "seconds_per_pass": 74.0},
                 "memory_limit": {"gib": 10 ** 400, "source": "setting", "computer": memory_limit.computer()}}
         (folder / "20261001T090000-training.json").write_bytes(json.dumps(file).encode("utf-8"))
         def raises(*_args):
@@ -3050,8 +3053,13 @@ def test_a_history_no_reading_foresaw_does_not_hold_up_a_runs_end(ways, tmp_path
             if ways == "a number too long for a float" else "No run on this computer has been recorded yet.")
         named = [record.getMessage() for record in caplog.records
                  if record.levelname == "WARNING" and "could not be read from the history" in record.getMessage()]
-        assert len(named) == (0 if ways == "a number too long for a float" else 1), "the window's log and the page disagree"
-        assert all("KeyError: 'what no reading foresaw'" in said for said in named), "the log named nothing of what went wrong"
+        assert len(named) == (0 if ways == "a number too long for a float" else 1), (
+            "the window's log and the page disagree")
+        assert all("KeyError: 'what no reading foresaw'" in said for said in named), (
+            "the log named nothing of what went wrong")
+        if ways == "a number too long for a float":
+            assert history.read(folder / "20261001T090000-training.json") is not None, (
+                "the leg's file is one the history passes over, so its number is never read")
     finally:
         window.hide()
 

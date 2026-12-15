@@ -56,7 +56,8 @@ KEEP_RUNNING = "Keep running"
 STOP_AND_CLOSE = "Stop the run and close"
 WAIT = "Wait"
 CLOSE_WHEN_STOPPED = "Close when it has stopped"
-#: A training and a narrowing round, which simulate and fit: their stop keeps what each stage leaves.
+#: A training and a narrowing round, each training on sets of recordings: a stop keeps every training finished and the
+#: one in progress after its last saved pass.
 TRAINING_WORDS = ("Training", "Narrowing round")
 #: Why a run is stopped when Windows ends the session ("shut down anyway"), as its history keeps it; and what its text
 #: says then, filled with that reason.

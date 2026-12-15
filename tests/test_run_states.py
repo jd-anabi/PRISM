@@ -1,8 +1,8 @@
 """The run's model and the table of the engine's lines it reads, with no window and no thread: a run's lines and
 progress rows are fed to it, and the window's clock is handed in, so a run of days is read in a moment.
 
-A progress row is the window's own parse of a frame of the engine's progress bar; an epoch's record is the window's
-literal copy of the line the training call writes, which the first test holds to the engine's own function.
+A progress row is the window's own parse of a frame of the engine's progress bar; a pass's record is the window's
+reading of the line the set trainer writes after each pass, which the tests hold to the trainer's own words.
 
 The run's controller, which feeds the model on the window's thread and writes the run's files, is tested after
 them, through the stand-in run of tests/_runs.py: a page's own dispatch, the real worker, and the window's clock
@@ -151,12 +151,6 @@ def _frame(done, total=10_000, desc="Sampling the posterior", row=0):
     pct = int(100 * done / total) if total else 0
     raw = f"{desc}: {pct:3d}%|{'#' * (pct // 10):<10}| {done}/{total} [00:10<00:20,  9.70s/it]"
     return vt.parse_bar(("err", row), row, raw)
-
-
-def _status(text, row=1):
-    """A status row as the window parses one the training library prints over itself, its counter of epochs."""
-    from core.gui import vt
-    return vt.parse_bar(("out", row), row, f" {text}")
 
 
 def _status_line(run) -> list:
@@ -623,10 +617,10 @@ def test_one_run_at_a_time_in_the_whole_program():
 
 def test_a_refusal_before_anything_is_spent_is_no_run(tmp_path):
     """A refusal the stage makes before anything is spent -- no stage after the run's first has begun, the store holds
-    no record of a kind the run writes made since the start -- is no run, though it came after the run's first line: the controller is idle again with nothing to acknowledge,
-    the run's two files are removed, so nothing of the refusal stays in a file, and the page shows the refusal
-    in its yellow box, as it shows one made at the click. A record of a kind the run writes that was made
-    before its start is not the run's: the store here holds one."""
+    no record of a kind the run writes made since the start -- is no run, though it came after the run's first line:
+    the controller is idle again with nothing to acknowledge, the run's two files are removed, so nothing of the
+    refusal stays in a file, and the page shows the refusal in its yellow box, as it shows one made at the click. A
+    record of a kind the run writes that was made before its start is not the run's: the store here holds one."""
     from core.artifacts import ArtifactStore, use_store
     from core.refusals import Refusal
     from core.gui.run.model import IDLE
@@ -828,8 +822,8 @@ def test_every_place_that_starts_a_run_hands_the_controller_a_spec():
                                  ("Posterior load", ("inference", "training"), "Stop loading", (), yes, no, no, no)),
         "pass rule at a design": (inference.validate_panel, set_pass_rule.pass_rule_sets, (cfg, amortized),
                                   {"design": "bench", "device": "cuda"},
-                                  ("Check", ("inference", "checks"), "Stop the pass rule…", ("calibration", "diagnostic"),
-                                   no, yes, no, yes)),
+                                  ("Check", ("inference", "checks"), "Stop the pass rule…",
+                                   ("calibration", "diagnostic"), no, yes, no, yes)),
         "pass rule at every design": (inference.validate_panel, set_pass_rule.pass_rule_sets, (cfg, amortized),
                                       {"design": None, "device": "cuda"},
                                       ("Check", ("inference", "checks"), "Stop the pass rule…",
@@ -1346,8 +1340,9 @@ def test_the_history_names_the_limit_its_source_and_this_computer(tmp_path, monk
     """A run's history names the memory limit in force at its start, where it was set and the computer it ran on: the
     setting alone is "setting"; a number in the variable wins over the setting and is "environment", at 0 too, where
     the planner reads no limit; a variable that is blank or no number leaves the setting in force; with neither there
-    is no limit and no source. The limit stays a number, and the source stands beside it. The training its page resumes reads all three again at its own start, and at no write after it. A computer that cannot say its
-    name, or says one that cannot be read, costs the run nothing."""
+    is no limit and no source. The limit stays a number, and the source stands beside it. The training its page
+    resumes reads all three again at its own start, and at no write after it. A computer that cannot say its name, or
+    says one that cannot be read, costs the run nothing."""
     import socket
     from core import config
     from core.gui.run import history
@@ -4347,9 +4342,11 @@ def test_a_pass_line_is_a_pass_never_an_epoch():
     for spec in (_sets(), _training()):
         run = RunModel(spec, clock=_Clock(_at(8, 13, 0)))
         _feed(run, _runs.set_member(1, 3), *_runs.set_passes(3))
+        assert ([record.number for record in run.passes()], run.best_pass(), run.saved_pass()) == (
+            [1, 2, 3], 3, 3), spec.word
+        assert not hasattr(run, "epochs"), "the run's model keeps epochs"
     run = RunModel(_sets(), clock=_Clock(_at(8, 13, 0)))
     _feed(run, _runs.set_member(1, 3), *_runs.set_passes(3))
-    assert ([record.number for record in run.passes()], run.best_pass(), run.saved_pass()) == ([1, 2, 3], 3, 3)
     status = SimpleNamespace(word="Training", name="dev_avg", state="running", stop_requested=False)
     said = [run.sentence(), run.doing(), *(word.word for word in run.stage_line()),
             *(message.sentence for message in run.messages()), questions.stop_question(status, run).sentence,

@@ -59,7 +59,7 @@ one of theirs and no ``sets`` entry, which the window has written for every such
 window can read: every reader passes it over, as though it were not there, and the window's log says which file,
 once.
 
-No torch: what a simulation set holds is read by the window's reading of what a reopened window can offer, never
+No torch: what a kept training holds is read by the window's reading of what a reopened window can offer, never
 here.
 """
 import copy
