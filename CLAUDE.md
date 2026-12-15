@@ -208,15 +208,10 @@ tests the fast gate runs, every session guard and per-test check in `tests/conft
     Continue on the Training step's list of kept trainings and on Home, in what steps 1 and 2 hold (its
     model, an experiment and its own prior; its row says what differs before anything starts); a kept
     narrowing round likewise, after a reopening on the Narrowing round step's list of kept rounds and
-    on its run's past view, Home's "Open Narrowing round" leading to that list. The window lists a kept
-    training of today's design, a narrowing round's among them, on the Training step's list with Delete
-    alone. A kept training of today's design is
-    resumed by the command line's `train --resume-fit <id>`, given the same `--bounds`, `--prior`,
-    `--chi` and `--device` it was trained with, only while its settings, its network's shape, the code
-    that builds or trains the network, the libraries and its simulation set are what it was trained
-    with: an edit inside that code (`fit_state.FIT_CODE`), even a comment, makes every training kept
-    before it unresumable, so finish a kept training you want before such an edit; that resume reads
-    the simulation set back first (about four minutes at full size). A kept set training is resumed by
+    on its run's past view, Home's "Open Narrowing round" leading to that list. A kept training an earlier
+    PRISM made (one of the design before sets of recordings, a narrowing round's among them) is listed
+    on no step of the window and resumed by no command: Records lists it, under "Unfinished
+    trainings", and deletes it, as does `artifacts rm fit <id>`. A kept set training is resumed by
     the window's Resume or by `sets train --resume-fit <id>`, given the same `--prior`, `--experiment`,
     `--set` and settings it was trained with, while the code `set_fit_state.SET_FIT_CODE` names, the
     libraries, the card's kernel sources and NVRTC's version are what it was trained with (an edit
