@@ -754,3 +754,45 @@ def test_the_files_not_committed_are_asked_of_git_off_the_windows_thread_until_t
         page.read_facts()
         turn_until(app, lambda: not _not_committed(page), 10.0)
         assert asked == [False, False, False], asked
+
+
+def _git_stood_in(monkeypatch, folder, answer) -> list:
+    """Git's answer for ``folder`` stood in by ``answer(real)``, ``real`` the asking itself; each asking of ``folder``
+    recorded by whether it ran on the window's thread. Returns that record."""
+    import threading
+    from core.artifacts import provenance
+    from core.gui.panels.inference.step_page import UNCOMMITTED
+    UNCOMMITTED.wait()
+    asked, real = [], provenance.uncommitted_under
+
+    def stood_in(where):
+        if Path(where) != folder:
+            return real(where)
+        asked.append(threading.current_thread() is threading.main_thread())
+        return answer(lambda: real(where))
+
+    monkeypatch.setattr(provenance, "uncommitted_under", stood_in)
+    return asked
+
+
+def test_a_failed_asking_of_git_is_not_held_and_the_next_reading_asks_again(tmp_path, monkeypatch):
+    """When git cannot answer inside a repository (its time ran out, or it could not start), which files are not
+    committed is not known: nothing is said of them and nothing is held, so the next reading asks again, off the
+    window's thread, and says what git answers then."""
+    from core import config
+    from tests._fixtures import qt_app, training_of_the_typed_model
+    from tests._runs import turn_until
+    app = qt_app()
+    folder, _git = _a_repository(tmp_path)
+    with training_of_the_typed_model(tmp_path, monkeypatch) as (screen, page, cfg, prior):
+        experiments = config.experiments_folder(screen.session.draft.model)
+        monkeypatch.setattr(config, "experiments_folder", lambda model: experiments)
+        monkeypatch.setattr(config, "model_folder", lambda model: folder)
+        asked = _git_stood_in(monkeypatch, folder, lambda real: None if len(asked) == 1 else real())
+        page.names.name.setText("dev_avg")
+        page.read_facts()
+        turn_until(app, lambda: asked and page._uncommitted_of is None, 10.0)
+        assert asked == [False] and not _not_committed(page), (asked, _page_said(page))
+        page.read_facts()
+        turn_until(app, lambda: _not_committed(page), 10.0)
+        assert asked == [False, False] and "development.json" in _not_committed(page)[0], (asked, _page_said(page))

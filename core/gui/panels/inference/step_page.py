@@ -118,8 +118,11 @@ class UncommittedFiles:
     thread of their own, never the window's, and held by the folder until it changes: until a file under it comes, goes
     or is written (its path, its modification time or its size), or the repository's index or head moves (an add and
     a commit write the index). ``held`` answers at once, from what it holds, and starts the asking when the folder has
-    changed since it was last asked or was never asked of, and no asking of it is under way. The asking touches nothing
-    of the toolkit: a page that holds an answer looks for it on its own timer (``StepPage.uncommitted_files``)."""
+    changed since it was last asked or was never asked of, and no asking of it is under way. Inside a repository an
+    asking git could not answer (its time ran out, or it could not start) is held as nothing: which files are not
+    committed is not known, nothing is said of them, and the next reading asks again. The asking touches nothing of the
+    toolkit: a page that holds an answer looks for it on its own timer (``StepPage.uncommitted_files``), which asks
+    nothing itself."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -127,10 +130,11 @@ class UncommittedFiles:
         self._asking: dict = {}              # by the folder: the stamp an asking under way was started at
         self._threads: list = []             # the askings under way
 
-    def held(self, folder) -> "tuple[tuple, bool]":
+    def held(self, folder, *, ask: bool = True) -> "tuple[tuple, bool]":
         """``(answer, asking)``: the files under ``folder`` not committed, as last answered for it (``()`` when none
-        was, or git could not be asked), and whether git is being asked now, the folder having changed since or never
-        having been asked of; the asking is started here when it is not already under way."""
+        was, git could not answer, or the folder is in no repository), and whether git is being asked now; with ``ask``,
+        the asking is started here when the folder has changed since it was answered, or never was, and no asking of it
+        is under way. Without, nothing is asked: what is held is said, and whether an asking is under way."""
         key = str(folder)
         stamp = _stamp_of(key)
         with self._lock:
@@ -140,6 +144,8 @@ class UncommittedFiles:
                 return answer, False
             if key in self._asking:              # one asking at a time: git's own reading may write the index
                 return answer, True
+            if not ask:
+                return answer, False
             self._asking[key] = stamp
             thread = threading.Thread(target=self._ask, args=(key, stamp), name="uncommitted-files", daemon=True)
             self._threads.append(thread)
@@ -149,13 +155,18 @@ class UncommittedFiles:
     def _ask(self, key: str, stamp: tuple) -> None:
         """Git asked of the folder ``key``, on this thread; the answer held at the stamp the folder has once git has
         answered, when only the repository's index or head moved meanwhile (git's own reading of the index may write
-        it), else at the stamp it was asked at, so that a file written meanwhile is asked of again."""
+        it), else at the stamp it was asked at, so that a file written meanwhile is asked of again. An asking git could
+        not answer inside a repository (the stamp names its ``.git``) is held as nothing, so that the next asking is
+        made; outside one, git's None is the answer, held."""
         from core.artifacts import provenance
         try:
             answer = provenance.uncommitted_under(key)
             after = _stamp_of(key)
             with self._lock:
-                self._held[key] = (after if after[0] == stamp[0] else stamp, answer)
+                if answer is None and stamp[1]:
+                    self._held.pop(key, None)
+                else:
+                    self._held[key] = (after if after[0] == stamp[0] else stamp, answer)
         finally:
             with self._lock:
                 self._asking.pop(key, None)
@@ -611,12 +622,13 @@ class StepPage(RunHost, QWidget):
         return answer
 
     def _answer_looked(self) -> None:
-        """The answer of git looked for: once it is in, held and the page drawn again when it says otherwise."""
+        """The answer of git looked for, asking nothing: once it is in, held and the page drawn again when it says
+        otherwise."""
         folder = self._uncommitted_of
         if folder is None:
             self._answer_look.stop()
             return
-        answer, asking = UNCOMMITTED.held(folder)
+        answer, asking = UNCOMMITTED.held(folder, ask=False)
         if asking:
             return
         self._answer_look.stop()
