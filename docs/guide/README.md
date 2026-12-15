@@ -1,6 +1,6 @@
 # The PRISM guide
 
-Checked against commit ff7f5cb7.
+Checked against commit 368b6782.
 
 This guide explains how to use PRISM, how to run it at full size, and how it is built. Each fact is
 written once, on the page it belongs to; the reading paths below take each kind of reader through the
@@ -41,10 +41,11 @@ trains and averages as `sets train` and `sets average` do, the Checks step runs 
 of its designs, the step check, the use of each part of the input, the timing of a short fit and the
 card test, as `sets pass-rule`, `sets step`, `sets input-use`, `sets timing` and `sets smoke` do, the
 Inference step infers as `sets infer` does, and the Narrowing round step narrows as `sets round`
-does. Today's design (its training, calibration, inference and narrowing round, on the built-in
-models) and its checks are reached by neither front end any more: the commands that ran them are gone
-([Commands that are gone](command-line.md#commands-that-are-gone)), and the records they wrote stay
-in the store, which the Records screen and `artifacts` read. Every setting either front end offers reaches its stage
+does. The earlier design (its training, calibration, inference and narrowing round, on the built-in
+models, which went with it) and its checks were taken out of PRISM: the commands that ran them are
+gone ([Commands that are gone](command-line.md#commands-that-are-gone)), and the records they wrote
+stay in the store, which the Records screen and `artifacts` list and delete, though no loader reads
+them. Every setting either front end offers reaches its stage
 as an argument, never as an edit to
 `core.config`, except the window's memory limit. That one is kept in the window's Settings, under This
 computer, is remembered for the computer it was set on, and changes only how a batch is planned in
@@ -83,8 +84,7 @@ You have recordings of a hair bundle and want to know what they say about its pa
 1. [Getting started](getting-started.md): launching PRISM, where its inputs and records live, and a
    first run in each front end.
 2. [Bringing recordings](recordings.md), read in order: the input files, among them the run plans
-   that fill every step's settings in one press, the observation modes and what each
-   needs, drive frequencies, recording lengths, the chi assumptions and how to check them, and the
+   that fill every step's settings in one press, what a bench recording must be, and the
    experiment file, which says what is recorded of a model of your own and how.
 3. [The Inference step](window.md#the-inference-settings) or
    [sets infer](command-line.md#sets-infer): run a trained posterior on your recordings, grouped by
@@ -92,9 +92,9 @@ You have recordings of a hair bundle and want to know what they say about its pa
 4. [What the window remembers](window.md#what-the-window-remembers) and
    [Supported models](window.md#supported-models): which boxes keep their values from one session to
    the next, and which models each screen accepts.
-5. [Chi probe design](science.md#chi-probe-design) and
-   [Reading calibration honestly](science.md#reading-calibration-honestly): why the probes are placed
-   as they are, and how much a calibration result can tell you.
+5. [Calibration at a design, and the floor](science.md#calibration-at-a-design-and-the-floor) and
+   [The pass rule](science.md#the-pass-rule): how a set posterior is calibrated at a design, and
+   what a calibration result can tell you.
 
 ### For a successor
 
@@ -123,7 +123,7 @@ You want to judge what a trained model can claim, and check it for yourself.
    does not show, which parameters the data cannot pin down, and what the last full retrain measured.
 2. [The artifact store](architecture.md#the-artifact-store): how each record carries its settings,
    its parents and its log, and what loading a record refuses.
-3. [Narrowing-round safety rules](rules-and-traps.md#narrowing-round-safety-rules): each rule a
+3. [Narrowing-round safety rules](rules-and-traps.md#narrowing-round-safety-rules-for-a-set-posterior): each rule a
    narrowing round keeps, where the code enforces it, which test pins it, and which rules are still
    only written down.
 4. [Gates](retrain.md#gates) and [Afterwards](retrain.md#afterwards): the gates a retrained model must
@@ -131,7 +131,7 @@ You want to judge what a trained model can claim, and check it for yourself.
 5. [artifacts](command-line.md#artifacts) and [sets sbc](command-line.md#sets-sbc): to reproduce a
    calibration, print its record with `python -m core artifacts show calibration <ref>` and run it
    again with `sets sbc` and the posterior, the design, the settings, the seed and the device it
-   records. A calibration of today's design cannot be run again: its command is gone.
+   records. A calibration of the earlier design cannot be run again: its command is gone.
 
 ## The pages
 
@@ -141,8 +141,8 @@ You want to judge what a trained model can claim, and check it for yourself.
 - [The window](window.md): each screen, the inference settings, what the window remembers, and which
   models each screen supports.
 - [The command-line tool](command-line.md): every subcommand, mode and flag, with worked examples.
-- [Bringing recordings](recordings.md): the input files including run plans, observation modes,
-  recording lengths, the chi assumptions, defining a model of your own, and the experiment file.
+- [Bringing recordings](recordings.md): the input files including run plans, what a bench recording
+  must be, defining a model of your own, and the experiment file.
 - [The science behind the settings](science.md): the reasoning behind each setting, what the last
   retrain measured, and the open questions.
 - [Architecture](architecture.md): how the code is put together, from the module map to memory

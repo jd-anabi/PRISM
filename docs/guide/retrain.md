@@ -1,6 +1,6 @@
 # The retrain runbook
 
-Checked against commit ff7f5cb7.
+Checked against commit 368b6782.
 
 The next full-size training: a posterior of the typed 3D hair-bundle model, trained on sets of
 recordings drawn from its development experiment, over the tier-1 box, as the average of three
@@ -170,7 +170,7 @@ In this order. Nothing here trains, and any item can stop the run.
    - Close every program that uses the card, browsers first. In Settings, "Free graphics-card
      memory" with **Read now** reads what is free while no run is live.
    - While the run is live the card is its own: no pytest (the fast gate runs its card tests on the
-     card), no card gate, no other PRISM command. PRISM keeps one window; a second start brings the
+     card), no card test run alone, no other PRISM command. PRISM keeps one window; a second start brings the
      open one to the front.
    - **No edit under `core/`, of the model's file, its units file, the bounds file or the
      experiment, and no commit while the run is live.** A posterior stamps the checkout's revision
@@ -387,8 +387,9 @@ Only what the window cannot do, one line each, from the repository root in Power
   then `--design bench` and `--design largest` ([sets sbc](command-line.md#sets-sbc)). The window's
   Checks step does not run it.
 - **The revision**: `git rev-parse HEAD`, and `git status --short`, which must print nothing (item 6
-  of the [Pre-flight](#pre-flight) says how to clear an untracked folder). The window reads no git; it
-  only stamps the revision into each record.
+  of the [Pre-flight](#pre-flight) says how to clear an untracked folder). The window asks git only
+  which files under the model's folder are not committed, for the Attention line, off its own thread,
+  and stamps the revision into each record; it commits nothing.
 - **The commit of the inputs**: `git add` of each file the Attention line names under
   `Resources/Models/hairbundlegatingspring3d/`, then `git commit`. The window saves a plan and a
   bench experiment but commits nothing.

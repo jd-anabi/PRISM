@@ -1,6 +1,6 @@
 # The window
 
-Checked against commit ff7f5cb7.
+Checked against commit 368b6782.
 
 This page describes the PySide6 window part by part: what each part is for, every setting of the six
 steps of parameter inference and what it really changes, what a run's page shows, what the window
@@ -9,11 +9,11 @@ says how to start the window, and [A first run in the window](getting-started.md
 walks through the steps once, in order.
 
 The window trains, checks, infers and narrows on sets of recordings
-([An averaged set posterior](science.md#an-averaged-set-posterior)). Today's design, the built-in
-models' chain with its simulation sets, its Fisher rotation and its twelve checks, is no longer
-trained or run by PRISM ([Commands that are gone](command-line.md#commands-that-are-gone)): no step
-lists a kept training or round of today's design, and Records reads its records, and deletes them,
-as it does any.
+([An averaged set posterior](science.md#an-averaged-set-posterior)). The earlier design, the
+built-in models' chain with its simulation sets, its Fisher rotation and its twelve checks, was taken
+out of PRISM ([Commands that are gone](command-line.md#commands-that-are-gone)): no step lists a kept
+training or round of that design, and Records lists its records, saying first of each that an
+earlier PRISM made it, and deletes them as it does any.
 
 ## Screens
 
@@ -292,7 +292,7 @@ by its place in it.
   of 3 of 'tier1_avg', stopped after pass 41", with **Resume** and **Delete**, and each average begun
   and not finished, "Training 1 of 3 of 'tier1_avg' finished; 2 to come", with **Continue**; Home
   offers the same. A kept training this window is training reads "Running: a run of this window is
-  training it." A kept training of today's design, a narrowing round's among them, is not listed:
+  training it." A kept training of the earlier design, a narrowing round's among them, is not listed:
   Records lists it and deletes it.
 - **A kept narrowing round** is listed on the Narrowing round step's "Kept narrowing rounds", with
   **Resume** and **Delete**, and a round of an average stopped between two trainings with
@@ -355,7 +355,7 @@ Not every part accepts every model.
 
 | part | models of your own | on the command line |
 |---|---|---|
-| Parameter inference | only one a training on sets of recordings trains (`core.SBI.set_models.trainable_models`): one that runs at its entry points (today the typed 3D model) and has an experiment file at the top of its folder of experiments; a model no registry holds is refused. With none, step 1 says so | `prior` and the `sets` family take a model of your own whose drives enter at its entry points ([prior](command-line.md#prior), [sets](command-line.md#sets)); the commands of today's design, which took the built-in models, are gone ([Commands that are gone](command-line.md#commands-that-are-gone)) |
+| Parameter inference | only one a training on sets of recordings trains (`core.SBI.set_models.trainable_models`): one that runs at its entry points (today the typed 3D model) and has an experiment file at the top of its folder of experiments; a model no registry holds is refused. With none, step 1 says so | `prior` and the `sets` family take a model of your own whose drives enter at its entry points ([prior](command-line.md#prior), [sets](command-line.md#sets)); the commands of the earlier design, which took the built-in models, are gone ([Commands that are gone](command-line.md#commands-that-are-gone)) |
 | Records | all | `artifacts` |
 | Your own models | all, each with **Edit** and **Delete**; **Edit** opens a model that uses random starts, named intermediates, entry points or constants read-only | none |
 

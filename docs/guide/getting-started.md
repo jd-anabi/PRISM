@@ -1,6 +1,6 @@
 # Getting started
 
-Checked against commit ff7f5cb7.
+Checked against commit 368b6782.
 
 This page takes you from a fresh installation to a first run in each front end, and shows where
 PRISM keeps what it reads and what it writes.
@@ -121,8 +121,8 @@ Which records root a run writes to:
 
 - **the window**: the `PRISM_ARTIFACTS` root, resolved once, when the window starts
   (`core.gui.app.build_app`);
-- **`smoke`**: the root `--store-root` names; without it, a fresh temporary directory made for that run,
-  whose path the first `[smoke]` line prints and which is left on disk unless the run failed before
+- **`sets smoke`**: the root `--store-root` names; without it, a fresh temporary directory made for that
+  run, whose path the first `[smoke]` line prints and which is left on disk unless the run failed before
   writing anything;
 - **every other subcommand**, the `artifacts` family included: the `PRISM_ARTIFACTS` root, and no
   other (`core.tool.main`).
@@ -189,7 +189,7 @@ changed from the usual, kept from last time, "from plan NAME", or changed from t
    each with its kind, its experiment and what the pass rule said of it, and **Load this posterior**
    loads one; **Average saved trainings** there averages two to eight finished trainings of the
    experiment step 1 holds into a posterior of their own.
-4. **Checks.** The checks of a posterior trained on sets of recordings; one of today's design, or none,
+4. **Checks.** The checks of a posterior trained on sets of recordings; one of the earlier design, or none,
    leaves the page saying why and runs nothing. The pass rule decides: a headline over it says at how
    many of its three designs it has passed ("The pass rule: passed at 2 of 3 designs"), and a block for
    each design (two spontaneous recordings, the bench design, the largest design the training read)
@@ -270,7 +270,7 @@ press), then makes the next pass at once with the settings the training was star
 trainings after it follow. An average whose first trainings finished and whose next had not begun is
 listed too ("Training 1 of 3 of 'tier1_avg' finished; 2 to come"), with **Continue**, which trains
 the rest and writes the average; an average a narrowing round began is continued as that round. A
-kept training of today's design is listed on no step: Records lists it and deletes it.
+kept training of the earlier design is listed on no step: Records lists it and deletes it.
 A narrowing round is kept after every pass the same way: one stopped, failed or cut off is listed on
 the Narrowing round step under what is in use, by which training of how many of its round it is and
 the pass it holds, with what it trains around (the posterior it was narrowed from and its
@@ -281,7 +281,7 @@ drawn in, from the settings its record holds; the region is never drawn again. A
 whose first trainings finished is listed there too, with **Continue**. A kept round whose posterior,
 prior or observation is no longer in Records is listed with the reason and **Delete** only; it is not
 Home's next step, and its past view offers no button and says why and where it can be deleted. A
-kept narrowing round of today's design is listed on no step either. The Training step lists no
+kept narrowing round of the earlier design is listed on no step either. The Training step lists no
 narrowing round on sets of recordings.
 
 A short training (one training to average, a few minutes for it) gives a posterior that shows the
@@ -294,28 +294,24 @@ runs the whole route at small sizes in a few minutes and keeps nothing.
 
 ## A first run on the command line
 
-The tool's own end-to-end run is `smoke`, which builds a prior, trains a posterior, calibrates it and
-runs an inference on a simulated cell. The training and the calibration run at tiny sizes, while the
-prior is built at its full default size, so the run takes several minutes even on a graphics card:
+The tool's own end-to-end run is `sets smoke`, the card test of sets of recordings: on the typed 3D
+model over its own `master_tier1.txt`, it builds a prior, trains a set posterior, calibrates it,
+checks it, infers from recordings it simulates and narrows around them. Everything but the prior
+runs at small sizes, and the prior is built at its full default size, so the run takes several
+minutes; it needs the card:
 
 ```bash
-python -m core smoke --chi --t-obs 4.5 --bounds Resources/Models/nadrowski/bounds/master.txt --cell Resources/Models/nadrowski/cells/master_spont.txt
+python -m core sets smoke
 ```
 
-- **`--bounds`** is required by every subcommand of the inference chain: the five stages, the
-  diagnostics, `probes` and `smoke`. The bounds file declares which parameters are inferred, in what
-  order and over what box, and a posterior loads only under the bounds file it was trained with.
-- **`--chi`** selects chi mode. Without it the tool follows `core.config.CHI_MODE`, which is False,
-  and this bounds file, which has a Forcing section, would select forced mode instead.
-- **`--t-obs 4.5`** sets the length, in seconds, of the observation the infer stage simulates.
-  `smoke`'s default is 1 s (`core.config.T_MIN_EXP_S`), and that is too short for chi mode on this
-  cell: a probe locked in over fewer than `core.config.CHI_MIN_CYCLES` (two) drive cycles is masked,
-  and at 1 s the probes at the low end of the band get fewer.
-  [Recording length](recordings.md#recording-files-and-drive-frequencies) explains how long is long enough.
+It takes no `--bounds`: its model, its file and its sizes are its own. Every other command but the
+`artifacts` family requires `--bounds`: the bounds file declares which parameters are inferred and
+over what box, and a posterior loads only under the bounds file it was trained with.
 
-The first `[smoke]` line prints the temporary store the run writes (`store=...`). The last lines say
-that the chain runs, and that the run says nothing about calibration: at these sizes it cannot.
-[smoke](command-line.md#smoke) lists what to watch in its output.
+The first `[smoke]` line prints the stages, the seed, the prior and the temporary store the run
+writes; each stage ends with an `[ok]` line. At these sizes the run says that the route works, and
+nothing about calibration. [sets smoke](command-line.md#sets-smoke) lists what to watch in its
+output.
 
 A real chain runs the stages one by one, each writing a record the next one names:
 
@@ -340,15 +336,14 @@ named in the singular, and its directory in the plural.
 | kind | directory under the root | written by the tool | written by the window |
 |---|---|---|---|
 | `prior` | `priors/` | `prior` | step 2, Prior |
-| `posterior` | `posteriors/` | `train`, `tsnpe`, `sets train`, `sets average`, `sets round` | steps 3 and 6, Training and Narrowing round |
-| `observation` | `observations/` | `infer`, `sets infer` | step 5, Inference |
-| `calibration` | `calibrations/` | `validate`, `sets sbc`, `sets ppc`, `sets pass-rule` | steps 4 and 5, Checks and Inference (the predictive check of an observation) |
-| `inference` | `inferences/` | `infer`, `sets infer` | step 5, Inference |
-| `diagnostic` | `diagnostics/` | `sbc`, `identifiability`, `ablation`, `probes`, `sets pass-rule`, `sets step`, `sets input-use`, `sets timing` | step 4, Checks |
-| `fit` | `fits/` | `train`, `tsnpe`, `sets train`, `sets round` | steps 3 and 6, Training and Narrowing round |
+| `posterior` | `posteriors/` | `sets train`, `sets average`, `sets round` | steps 3 and 6, Training and Narrowing round |
+| `observation` | `observations/` | `sets infer` | step 5, Inference |
+| `calibration` | `calibrations/` | `sets sbc`, `sets ppc`, `sets pass-rule` | steps 4 and 5, Checks and Inference (the predictive check of an observation) |
+| `inference` | `inferences/` | `sets infer` | step 5, Inference |
+| `diagnostic` | `diagnostics/` | `sets pass-rule`, `sets step`, `sets input-use`, `sets timing` | step 4, Checks |
+| `fit` | `fits/` | `sets train`, `sets round` | steps 3 and 6, Training and Narrowing round |
 
-`smoke` writes the first six kinds into its own root; it writes a simulation cache only with
-`--checkpoint`. A few things are saved outside the kinds, with no manifest:
+`sets smoke` writes every kind but `fit` into its own root, and leaves no kept training. A few things are saved outside the kinds, with no manifest:
 
 - a figure window's **Save As…**, Records' **Save…** and **Lineage report…**, and `artifacts summary
   --out` each write where you choose;
