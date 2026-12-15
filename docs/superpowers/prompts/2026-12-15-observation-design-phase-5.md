@@ -172,9 +172,9 @@ building on it. Which points: prior draws, posterior draws, or mine?
 first (`python -m core artifacts list fit`, read-only) and ask me. Stage 2's `dev-store/` posteriors
 need not load afterwards, but are never deleted or moved.
 
-**The guide.** `science.md`'s "Identifiability limits" still names code stage 4 deleted
-(`core.SBI.decorrelate.build_latent_fisher_rotation`, `identifiability rotation`) as if it were there;
-the report rewrites that section. `recordings.md`'s "The experiment file", `command-line.md`,
+**The guide.** `science.md`'s "Identifiability limits" says what a set posterior measures today
+and that it has no Fisher analysis (rewritten on 15 December, `6b97e732`); the report rewrites that
+section again. `recordings.md`'s "The experiment file", `command-line.md`,
 `window.md`, `architecture.md` and `testing.md` follow what lands; the walkthrough gains the report's
 rows.
 
