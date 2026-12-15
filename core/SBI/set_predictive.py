@@ -121,7 +121,8 @@ observation after them when it was used.
 ``results.json`` is a copy of the results to read. A seed of None draws one and records it.
 
 Every knob is an argument; the store's record is the only file written. The command line's ``sets ppc``
-(core/tool/sets.py) reaches this module, and the window does not yet.
+(core/tool/sets.py) reaches this module, and ``sets pass-rule`` through the rule; the window's Checks step reaches it
+through the pass rule, and its Inference step, which checks an observation it inferred.
 """
 from __future__ import annotations
 

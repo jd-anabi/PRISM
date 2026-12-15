@@ -103,8 +103,9 @@ recordings that read it, and their count: a track's mean over its own frames, a 
 the rest as they enter, so that a caller can replace a part by its mean over a draw of rows.
 
 A batch runs through the encoder at once, in float32 on its device; its tags are copied there. Nothing here writes a
-file; of the front ends, only the command line's ``sets`` family (core/tool/sets.py) reaches this module, and the window
-does not yet.
+file. Both front ends reach this module through the set trainer, the set records and the checks and the inference
+that read them: the command line's ``sets`` family (core/tool/sets.py), and the window's Training, Checks, Inference
+and Narrowing round steps.
 """
 from __future__ import annotations
 

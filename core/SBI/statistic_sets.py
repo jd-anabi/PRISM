@@ -7,8 +7,9 @@ recordings' device. It computes in the recordings' own precision and leaves them
 frame that is not finite gives a row of NaN, which the trainer drops and counts, and its neighbours the numbers they
 would have without it. A choice (``choose``) is a set whole, or a subset of its numbers named one by one or by group, a
 flag coming with the numbers it marks; ``compute`` computes the sets of a choice and joins their numbers in the order
-chosen. Nothing here writes a file; of the front ends, only the command line's ``sets`` family (core/tool/sets.py)
-reaches this module, and the window does not yet.
+chosen. Nothing here writes a file. Both front ends reach this module: the command line's ``sets`` family
+(core/tool/sets.py), and the window, whose first step lists its sets and whose Training, Checks, Inference and
+Narrowing round steps compute them through the set modules.
 
 WHAT A SET IS GIVEN (``SetInput``), checked when it is made: the recordings' raw response, ``(rows, frames)`` in the
 channel's units, float32 or float64; the frame interval, in the cell's time unit; for driven recordings, the drive at

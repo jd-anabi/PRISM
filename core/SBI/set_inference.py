@@ -101,7 +101,9 @@ that one after them; an amortized posterior's results hold no ``accepted``.
 Every knob is an argument; the store's records are the only files written. The command line's ``sets infer``
 (core/tool/sets.py) reaches this module, its recordings and its cell at a design, ``sets sbc`` through the
 calibration's checks of a design and its reading of the observations it simulates, and ``sets ppc`` through those and
-the observation read back; the window does not yet.
+the observation read back. The window's Inference step reaches it likewise, its recordings, its cell at a design and
+the observation read back, its Checks step through the checks, and its Narrowing round step reading back the
+observation a round is drawn around.
 """
 from __future__ import annotations
 

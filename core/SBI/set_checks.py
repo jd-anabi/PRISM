@@ -71,7 +71,7 @@ and count the rows drawn again whole past the guard as ``rows_redrawn`` (the ste
 drawn inside is refused under the posterior (``set_calibration.drawn_inside``).
 
 Every knob is an argument; the store's records are the only files written. The command line's ``sets step`` and
-``sets input-use`` (core/tool/sets.py) reach this module, and the window does not yet.
+``sets input-use`` (core/tool/sets.py) reach this module, and so does the window's Checks step.
 """
 from __future__ import annotations
 

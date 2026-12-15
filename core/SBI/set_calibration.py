@@ -125,8 +125,10 @@ control. Its configuration holds the observations, the draws and the seed, and, 
 ``half_step`` true. ``results.json`` is a copy of the results to read. A seed of None draws one and records it.
 
 Every knob is an argument; the store's record is the only file written. The command line's ``sets sbc``
-(core/tool/sets.py) reaches this module, and ``sets ppc``, ``sets step`` and ``sets input-use`` through the checks that
-draw as it draws (core/SBI/set_predictive.py, core/SBI/set_checks.py); the window does not yet.
+(core/tool/sets.py) reaches this module, ``sets pass-rule`` through the rule, ``sets ppc``, ``sets step`` and
+``sets input-use`` through the checks that draw as it draws (core/SBI/set_predictive.py, core/SBI/set_checks.py), and
+``sets infer`` through its cell at a design; the window's Checks step reaches it through the pass rule and those
+checks, and its Inference step through a cell at a design and its predictive check.
 """
 from __future__ import annotations
 

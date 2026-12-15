@@ -34,8 +34,9 @@ condition: a tag a component, its kind, its entry point, its settings placed in 
 component's own whatever its place among its condition's, so that a sum over a condition's components does not depend
 on their order.
 
-Nothing here writes a file or touches the card; of the front ends, only the command line's ``sets`` family
-(core/tool/sets.py) reaches this module, and the window does not yet.
+Nothing here writes a file or touches the card. Both front ends reach this module through the set trainer and the
+checks and the inference that draw as it draws: the command line's ``sets`` family (core/tool/sets.py), and the
+window's Training, Checks, Inference and Narrowing round steps.
 """
 from __future__ import annotations
 

@@ -4,9 +4,9 @@ read by the network and its in-distribution check (core/SBI/hybrid.py) and by th
 (core/SBI/set_records.py).
 
 A module of its own, which imports nothing of PRISM, so that the network reads it without importing the
-trainer's simulation call, through which the drives of an experiment are reached. Nothing here writes a file; of the
-front ends, only the command line's ``sets`` family (core/tool/sets.py) reaches this module, through the set records,
-and the window does not yet.
+trainer's simulation call, through which the drives of an experiment are reached. Nothing here writes a file. Both
+front ends reach this module through the set records: the command line's ``sets`` family (core/tool/sets.py), and
+the window's steps on sets of recordings.
 """
 from __future__ import annotations
 

@@ -88,8 +88,9 @@ beside them may differ. The generic set's numbers of a recording are its own wha
 recording reduced among others, as the inference from sets of recordings reduces an observation's together
 (core/SBI/set_inference.py), has the generic set's numbers it has in its batch, bit for bit.
 
-Nothing here writes a file. Of the front ends, only the command line's ``sets`` family (core/tool/sets.py) reaches this
-module, ``sets train`` to simulate its rows and ``sets infer`` to reduce bench recordings; the window does not yet.
+Nothing here writes a file. Both front ends reach this module: the command line's ``sets`` family (core/tool/sets.py),
+``sets train`` to simulate its rows and ``sets infer`` to reduce bench recordings, and the window's Training, Checks,
+Inference and Narrowing round steps, which train, check, infer and narrow through the set modules.
 """
 from __future__ import annotations
 

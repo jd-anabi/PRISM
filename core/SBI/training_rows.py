@@ -74,8 +74,9 @@ past its last bits. ``reduce_recordings`` reduces recordings a caller already ho
 from its first row. A pass's traces are pinned processor memory allocated on each call (torch keeps freed pinned blocks
 and hands them back), so that a ``Reduced`` a caller holds is never overwritten by a later call.
 
-Nothing here writes a file. Of the front ends, only the command line's ``sets train`` (core/tool/sets.py) reaches this
-module, the set trainer taking a pass's keys and the validation's generator from it; the window does not yet.
+Nothing here writes a file. Both front ends reach this module through the set modules, the set trainer taking a pass's
+keys and the validation's generator from it and the checks their keys: the command line's ``sets`` family
+(core/tool/sets.py), and the window's Training, Checks, Inference and Narrowing round steps.
 """
 from __future__ import annotations
 
