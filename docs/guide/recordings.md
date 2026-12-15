@@ -1,11 +1,10 @@
 # Bringing recordings
 
-Checked against commit ff7f5cb7.
+Checked against commit 368b6782.
 
 This page is for a lab member who brings a preparation and its recordings to PRISM. It covers the
-files that describe a cell, which bounds file a cell is checked against, the three observation modes and
-the recordings each needs, how long to record, what chi mode assumes about a cell and how to check
-it, how to define a model of your own, and the experiment file, which says what is recorded of a
+files that describe a cell, which bounds file a cell is checked against, what a bench recording must
+be, how to define a model of your own, and the experiment file, which says what is recorded of a
 model of your own and how. Read [Getting started](getting-started.md) first. Every
 flag is described in [The command-line tool](command-line.md), and every control of the window in
 [The window](window.md); the commands below are run from the repository root.
@@ -54,9 +53,9 @@ offset in (-50, 50)
   order of both is recorded with a posterior, which loads only under a bounds file in the same
   order. Every command of the inference chain prints the order it read on its `[cfg]` lines
   ([Conventions](command-line.md#conventions)).
-- The Forcing section declares a drive. It is not inferred: it names the drive a recording was made
-  at, and its box is the range training draws drives from in forced mode. Whether a bounds file has
-  one decides the observation mode ([Observation modes](#observation-modes)).
+- The Forcing section declares a drive. It is not inferred, and a training on sets of recordings draws
+  no drive from it: its drives are its experiment's ([The experiment file](#the-experiment-file)). A
+  cell's Forcing section names the drive its recording is simulated at by a command that reads one.
 - A line of any other shape in one of the three sections, or one whose brackets hold other than two
   numbers, is refused, naming its line by its number and its words
   (`core.Helpers.file_manager.parse_bounds_file`), and the command line ends the refusal `(--bounds)`.
@@ -111,8 +110,8 @@ offset = 0
 - A cell gives a value for every parameter the bounds file declares, and a missing one is refused,
   by name (`core.cli.load_and_validate_gt`, through `core.sim_config.SimConfig.inject_ground_truth`).
   The inferred values must also lie inside the box; the drive values need not.
-- Values the bounds file does not declare are ignored, and the tool names them: on a `[cfg]` line
-  for the commands that measure a cell, and in a warning from `infer --cell`. That is what lets one
+- Values the bounds file does not declare are ignored, and named in a warning from
+  `sets infer --cell` (`[sets] the bounds file does not declare …`). That is what lets one
   cell serve several bounds files. `master_spont.txt` carries `f_scale` and a Forcing section, and the
   bounds file of the same name, which declares neither, simply ignores them.
 - A cell meant for the tier-1 box gives `T` instead of `f_scale`, as `master_spont_tier1.txt` does.
@@ -135,8 +134,8 @@ nm ms pN kHz
   (kHz with ms, Hz with s); it is only a label and may be left out. The window's step 2, Prior, says
   so under "Before you start" (marked Attention) when the configuration in use declares tokens that
   disagree (`core.sim_config.SimConfig.check_unit_consistency`); the command-line tool does not check.
-- A force token is needed wherever a force in newtons is converted: a forced-mode drive, the chi
-  drive amplitude, a tier-1 box, and a drive at a model's entry point, or a constant, whose dimension
+- A force token is needed wherever a force in newtons is converted: a tier-1 box, and a drive at a
+  model's entry point, or a constant, whose dimension
   holds a mass, as a force's and an energy's do
   ([The model file's version 4](#the-model-files-version-4)).
 - The window's step 1, Model and options, can take the tokens typed in place of the file ("Typed
@@ -231,11 +230,9 @@ wall_s = 21600                 # Time for each training
   not, because a plan decides days of work on the card. Every line is understood or named as a
   problem with its line number, all of them at once, with the nearest known name when one is close, and
   a plan with any problem is refused whole. A setting no plan can hold is refused with the reason: it
-  is fixed by measurement (the chi band and drive), belongs to this computer (the device), to one
-  run (the name, the note, the seed), is a consent, is a pick of a record or a recording and not a
-  setting, is the folder the plan stands in (the model), is a setting of today's design, which the window no
-  longer trains or checks (the kind of observation, the driven recordings' settings, the rotation, the
-  expected epochs and today's calibration's sizes), is measured on the card for each training on sets
+  belongs to this computer (the device), to one run (the name, the note, the seed, the observation's
+  name), is a consent, is a pick of a record or a recording and not a setting, is the folder the plan
+  stands in (the model), is measured on the card for each training on sets
   of recordings (the frames of a call), is a size of the pass rule's checks, which decide a design
   only at their full sizes, or is no setting of the inference steps. A plan that holds `sets = none` with
   `learned = off` reads nothing and is refused.
@@ -258,10 +255,10 @@ the run writes read as made from a changed tree.
 ## Which bounds file a cell is checked against
 
 A cell is checked against the bounds file it is given, and against no other: no run looks one up from
-a cell alone. Every inference, diagnostic and probe command takes `--bounds`
+a cell alone. Every command takes `--bounds`
 ([Configuration flags](command-line.md#configuration-flags)), and in the window step 2, Prior,
 chooses it with its Bounds file list ([The Parameter inference steps](window.md#the-parameter-inference-steps)). A
-cell given to `infer --cell`, to `probes` or to step 5, Inference, is checked against that bounds file
+cell given to `sets infer --cell` or to step 5, Inference, is checked against that bounds file
 by `SimConfig.inject_ground_truth` (`core.sim_config`): a cell that lacks a parameter the bounds file
 infers, or puts one outside its box, is refused (field `cell`); values the bounds file does not
 declare are ignored and reported, so one cell serves several bounds files, and several cells can
@@ -269,271 +266,40 @@ share one box. Step 5 reads the cell it is handed against the same rule and says
 its run starts.
 
 The tier-1 cell `master_spont_tier1.txt` goes with
-`--bounds Resources/Models/nadrowski/bounds/master_tier1.txt`, whose dimensional section infers `T`
+`--bounds Resources/Models/hairbundlegatingspring3d/bounds/master_tier1.txt`, whose dimensional section infers `T`
 in `f_scale`'s place. Given `master.txt` instead, it is refused: `master.txt` infers `f_scale`, and a
 tier-1 cell has none ("Cell file is missing rescale parameters the bounds file requires: f_scale.").
 
-## Observation modes
-
-The bounds file and the chi switch together choose the observation mode
-(`core.sim_config.SimConfig.observation_mode`), and the mode fixes what one observation is. A
-posterior loads only in the mode it was trained in, so choose the mode before you record. A
-posterior's bounds file and mode are in its record: `python -m core artifacts show posterior <ref>`
-prints `inputs.bounds` and `config.mode`.
-
-| mode | chosen by | what you record | what you note at the bench |
-|---|---|---|---|
-| spontaneous | a bounds file with no Forcing section, chi off | one passive (undriven) recording | its length |
-| forced | a bounds file with a Forcing section, chi off | a passive recording, and one driven recording of the same length | the length, and the drive: one value per forcing parameter the bounds file declares, in SI units (amplitude and offset in newtons, frequency in hertz, phase in radians) |
-| chi | chi on, whatever the bounds file's Forcing section | a passive recording, and one or more single-tone driven recordings, up to the posterior's probe slots (12 unless it was trained with another number) | the length, the frequency each driven recording was actually driven at, in hertz, and the physical drive amplitude, in newtons: one value shared by every probe, so drive every probe at the same amplitude |
-
-- **Forced mode.** Keep the drive inside the bounds file's Forcing box: training drew its drives
-  from that box, and nothing checks a recording's drive against it. The box is written in the
-  cell's units; `master.txt`'s spans 0 to 6 pN and 2.26 to 226 Hz. The phase you give is the
-  drive's phase at the driven recording's first sample
-  ([Recording files and drive frequencies](#recording-files-and-drive-frequencies)).
-- **Chi mode.** A Forcing section, if the bounds file has one, is ignored: the probes sit at the
-  frequencies you drove at. χ is the response divided by the drive: the lock-in divides by the
-  amplitude you give, so give the amplitude actually applied. Training drove every probe at the
-  configured chi drive, and an active bundle does not respond linearly, so the |χ| a cell gives, and
-  its scatter, change with the amplitude: drive as near that amplitude, in newtons for this cell, as
-  you can ([The chi assumptions, and checking them](#the-chi-assumptions-and-checking-them) gives
-  it). A much stronger drive can also capture the bundle, which then abandons its own rhythm and
-  follows the drive, so that χ measures the drive rather than the bundle. Start each driven
-  recording with the drive at the top of its cycle
-  ([Recording files and drive frequencies](#recording-files-and-drive-frequencies)).
-
-In the window, step 1 lists no model of today's design, so the chi switch is the command line's
-`--chi` alone, and an inference of today's design is the command line's
-[infer](command-line.md#infer) alone, which lists the flags each mode takes and refuses: step 5,
-Inference, runs a posterior trained on sets of recordings, on a table of recordings grouped by drive
-([The bench experiment](#the-bench-experiment)) or on a simulated cell. One example per mode;
-the recording paths and posterior names are placeholders, the forced drive is `master_weak.txt`'s in
-SI units, and the chi amplitude is the configured chi drive on a master cell:
-
-```bash
-python -m core infer --bounds Resources/Models/nadrowski/bounds/master_spont.txt --posterior my_spont_posterior --spont passive.csv --t-obs 4.5
-python -m core infer --bounds Resources/Models/nadrowski/bounds/master.txt --posterior my_forced_posterior --spont passive.csv --forced driven.csv --drive amp=2e-13 --drive freq=31.64 --drive phase=0 --drive offset=0 --t-obs 4.5
-python -m core infer --chi --bounds Resources/Models/nadrowski/bounds/master.txt --posterior my_chi_posterior --spont passive.csv --forced probe_a.csv@0.8 --forced probe_b.csv@2.4 --forced probe_c.csv@6.5 --f0-si 1.5e-12 --t-obs 4.5
-```
-
 ## Recording files and drive frequencies
+
+A training on sets of recordings reads the recordings its experiment describes, and an inference reads
+the bench recordings given to it as a table ([The bench experiment](#the-bench-experiment)). The earlier
+design read one observation in one of three modes (spontaneous, forced and chi, whose probes were
+single-tone driven recordings locked in at their drive frequencies); its modes, its chi settings and
+the checks of them went with it ([Commands that are gone](command-line.md#commands-that-are-gone)).
+What a bench recording must be:
 
 - **File types.** A recording is a `.npy` file holding one 1-D array, or a `.csv` file of
   comma-separated numbers whose last column is the trace. Earlier columns, such as a time column, are
   ignored, and a header row of column names cannot be read
   (`core.Helpers.file_manager.load_experimental_data`).
-- **Sampling.** Every recording must be sampled once a millisecond, 1,000 samples a second
-  (`core.config.DT_EXP_S`, the camera frame interval the network was trained on). Nothing reads a
-  rate from the file: resample a recording made at another rate first, or every frequency and time
-  in it is misread.
-- **A recording is read as if its samples are exactly 1 ms apart.** Training simulates every cell
-  on exact frames, and PRISM does not yet read a recording at its camera's own measured interval. A
-  driven response locked in over the ceiling's 64 cycles reads at |sinc(π · 64 · e)| of its size
-  when the camera's interval is off by a fraction e: about 0.45 when it is 1 % off, 0.993 when it is
-  0.1 % off (over 20 cycles, 0.94 and 0.9993). An interval off by 1 % also moves every feature
-  measured in time units by log 1.01. A bench recording is to be read at its camera's own measured
-  frame interval before any inference on it: know your camera's real frame interval before you
-  trust a reading.
-- **Every driven recording starts with the drive at a known point of its cycle**, because the
-  lock-in counts time from the recording's first sample, as training does:
-  - a frequency-response probe starts with the drive at the top of a cosine: at its first sample the
-    drive is at its largest, F0 · cos(2π · f · t) with t = 0 there;
-  - a forced-mode recording's drive is amp · sin(2π · freq · t + phase) + offset with t = 0 at its
-    first sample, so the phase you give is the drive's phase at that sample.
-
-  A recording that starts elsewhere in the cycle reads every phase off by the drive's phase at its
-  first sample (each probe's cos and sin channels; the forced response's phase features), and a
-  probe's |χ| a little too unless it holds a whole number of cycles, and nothing warns of it.
-  Starting the camera on the drive's own trigger is the simplest way to meet it.
-- **Length.** T_obs (`--t-obs`, or the Recording length box, in s) is the recording's length in seconds. The
-  passive recording should hold T_obs times 1,000 samples, and a warning says so when it is more than
-  one sample off. In forced mode the driven recording must be exactly as long as the passive one,
-  and a mismatch is refused. In chi mode each driven recording may have its own length, and is
-  locked in over its whole length up to the lock-in ceiling.
+- **Frame interval.** Nothing reads a rate from the file: each recording is read at the frame interval
+  given beside it, which must be the one the posterior's experiment was trained at (the training read
+  its recordings at that interval alone), and a row at another is refused
+  ([The bench experiment](#the-bench-experiment)). Know your camera's real frame interval: a
+  recording read at an interval that is not its own misreads every frequency and every time in it.
 - **Displacement unit.** The trace is read in the length unit the units file declares, nanometres
   for the typed 3D model: a simulated trace is the model's observable times `x_scale`, in that unit, and a
   recording is compared with it as it stands.
-- **Drive frequencies are given in hertz**, both a chi probe's (`--forced PATH@HZ`, or the frequency
-  box of a driven recording's row) and a forced-mode drive's (`--drive freq=`). PRISM converts them into the
-  cell's own frequency unit, the reciprocal of its time unit
-  (`core.sim_config.SimConfig.freq_si_to_cell`): 31.64 Hz is 0.03164 cycles per millisecond in a
-  cell of the typed 3D model.
-- **Give the frequency you actually drove at**, not the one you aimed for. The lock-in locks where
-  it is told, and at a wrong frequency its answer decays like a sinc function of the error: an error
-  of a fraction of 1/T_obs spoils the estimate while every number still looks plausible, and nothing
-  in PRISM detects it.
-
-Each chi probe is then masked, truncated or refused by one rule set (`core.SBI.chi.probe_verdict`,
-applied in `core.SBI.observations.build_experiment_obs_chi`). Ω₀ is the peak frequency of the
-cell's own oscillation, measured from the passive recording.
-
-- **Masked**, with a warning that says how long to record at that frequency: a probe with fewer than
-  two drive cycles in its recording. It stays in the set and contributes nothing. Training masks such
-  probes too, so the network has learned to read a set with probes missing, and refusing would throw
-  away an observation it handles.
-- **Truncated**, with a warning: a probe with more drive cycles than the lock-in ceiling, 64 cycles
-  by default. The cycles up to the ceiling are used and the rest of the recording is dropped.
-- **Refused**, because each is a mistake to fix rather than a limit of the recording: a frequency
-  that is not finite or not positive; a probe at or above 0.9 times the sampling limit, 450 Hz at
-  1,000 samples a second; a probe outside the band, judged against this recording's own Ω₀ with a
-  margin (about 0.0225 to 0.4 times Ω₀ is accepted); a passive recording with no usable peak; more
-  driven recordings than the posterior's probe slots (12 unless it was trained with another number);
-  and a set in which no probe survives.
-
-Neither front end measures Ω₀ from a recording before the driven recordings are made: the window
-trains and infers on sets of recordings only, and no subcommand of the command line reads a
-recording's Ω₀. Work out the band from the passive recording's own peak before you drive.
-
-## Recording length
-
-Training does not see every length from 1 s to 60 s at every t_scale, and a lab member has to allow
-for that.
-
-- Training draws each batch's length T_obs log-uniformly from `core.config.T_MIN_EXP_S` to
-  `core.config.T_MAX_EXP_S`, 1 s to 60 s, together with its t_scale. It keeps a batch only if the
-  batch's fine integration steps fit both the per-batch cost cap (`core.config.N_ND_MAX`, 300,000
-  steps) and the pre-simulated time grid, whichever is shorter (`core.SBI.pipeline._batch_schedule`),
-  and a smaller t_scale needs more fine steps per recorded sample. So the longest recording training
-  holds depends on t_scale. On the master bounds files, whose t_scale box runs from 1 to 40:
-  - about 7.4 s at t_scale 1, the bottom of the box;
-  - 26.9 s at the master cells' t_scale of 3.73 (`core.diagnostics.probe_math.training_ceiling_s`);
-  - the 60 s draw limit toward the top of the box.
-- On the master boxes, a recording no longer than about 7.4 s is therefore inside the training
-  range whatever the preparation's t_scale.
-- What is checked for you:
-  - both inference paths warn when T_obs is outside 1 s to 60 s
-    (`core.orchestrator.simulated_inference`, `core.orchestrator.experimental_inference`);
-  - a simulated observation also warns when it is longer than training holds at the cell's own
-    t_scale (`core.orchestrator.generate_observations`);
-  - a recording carries no t_scale, so a passive or chi recording is checked against 1 s to 60 s
-    only. In forced mode the recording's builder also warns, when the length is beyond what the
-    bottom of the t_scale box allows, the smallest t_scale training covered at that length
-    (`core.SBI.observations.build_experiment_obs`), which you must weigh against what you expect of
-    the preparation.
-- So check the length yourself. `probes band` measures a cell at lengths up to that cell's own
-  ceiling by default, and marks with a warning any length you give beyond it
-  ([probes band](command-line.md#probes-band)).
-
-**Chi mode has a shortest useful length too.** The band's lowest probe (0.03 Ω₀) first reaches the
-two-cycle floor at one length, T* = 2 / (0.03 Ω₀), about 66.7 / Ω₀ in seconds when Ω₀ is in hertz;
-the band's two edges are ten times apart, so there the highest probe (0.3 Ω₀) has twenty cycles,
-well under the default 64-cycle ceiling. Below T*, the probes at the bottom of the band are masked;
-above it, every probe is used, and those at the top are truncated to the ceiling only once they pass
-64 cycles, which costs nothing. Record for longer than T*. On the `master_weak` cell T* is 2.93 s.
-`identifiability jacobian --chi` prints it for any Nadrowski cell, on the line that begins `low edge`
-([identifiability jacobian](command-line.md#identifiability-jacobian)); the same command also
-measures a whole degeneracy map:
-
-```bash
-python -m core identifiability jacobian --chi --bounds Resources/Models/nadrowski/bounds/master.txt --cell Resources/Models/nadrowski/cells/master_weak.txt --t-obs 4.5
-```
-
-This project's own examples and checks use 4.5 s, above T* on the master cells and under the 7.4 s
-every t_scale allows.
-
-## The chi assumptions, and checking them
-
-Chi mode rests on four settings in `core/config.py`, chosen by measurements on the master cells
-([Chi probe design](science.md#chi-probe-design) has the measurements). The band, the drive and the
-ceiling were measured on the simulator's old clock, which ran the master cells 2.6 % fast, and again
-on the record clock: the band and the drive hold, and the ceiling is 64 cycles, where on the old
-clock it was 20:
-
-| setting | value | what it means for a recording |
-|---|---|---|
-| `CHI_FREQ_BOUNDS` | (0.03, 0.3) | the band: probes lie between 0.03 and 0.3 times the observation's own Ω₀, so the band moves with each cell |
-| `CHI_F0` | 0.15 | the drive amplitude in model units: 0.15 times the cell's force scale, 1.5 pN on `master.txt`'s cells, whose `f_scale` is 10 pN. On the tier-1 box the force scale is derived from the temperature ([The tier-1 constraint and temperature](science.md#the-tier-1-constraint-and-temperature)), so for the values in `master_spont_tier1.txt` it is about 47.0 pN and the drive about 7.0 pN; a chi training run prints the drive its prior implies on its second `[tier1]` line. Strong enough for a reproducible lock-in, and weak enough to leave the bundle oscillating on its own |
-| `CHI_MIN_CYCLES` | 2 | the floor: a probe with fewer drive cycles is masked |
-| `CHI_MAX_CYCLES` | 64 | the lock-in ceiling: each probe is locked in over at most its first 64 cycles. A longer lock-in reads χ more reproducibly, but it is more selective in frequency, so it asks for the camera's frame interval to be exact (above), and past 64 cycles the gain flattens while that cost keeps growing |
-
-The band, the drive and the cycle floor come only from `core/config.py`, and so do the lock-in
-ceiling and the number of probe slots beside it: the window trains no chi posterior and has no box
-for them, and the command-line tool and the `probes` checks always use `core/config.py`'s values. A
-posterior records the ceiling and the slots, and the store refuses a mismatch when it loads one.
-
-A preparation whose oscillation is much sharper or noisier than the master cells' may not share
-these values. The `probes` checks measure whether it does, from the command line (the window's
-Checks step checks a posterior trained on sets of recordings and runs none of them); they
-replaced the scripts that first measured the values
-([Where the old scripts went](command-line.md#where-the-old-scripts-went)). Each takes the cell file
-that describes your preparation, or, for `mask`, a prior. The file names below are the master
-examples.
-
-A cell file must give a value for every parameter the bounds file declares, each inferred one inside
-its box (`core.sim_config.SimConfig.inject_ground_truth` refuses otherwise). The checks judge the
-values you give, not the preparation. For a preparation whose values are not known, a master cell or
-the medians an earlier inference recorded (`results.posterior_summary`) are stand-ins, and each
-verdict, and the physical drive in newtons, is only as good as the stand-in.
-
-**Do the band and the drive hold for this cell?**
-
-```bash
-python -m core probes band --bounds Resources/Models/nadrowski/bounds/master.txt --cell Resources/Models/nadrowski/cells/master_spont.txt --name my_cell_band
-```
-
-It drives an ensemble of the cell's own noisy runs at probe frequencies across the band, and one
-above it, at several recording lengths. It judges every point on three criteria: how much |χ|
-varies between runs, the signal over the same lock-in on undriven runs, and capture, how much of the
-cell's own oscillation survives the drive. It also reports the scatter of χ's phase, which it judges
-only when given a threshold. Its two verdicts read "the configured band (0.03, 0.3) holds for this
-cell" or "does not hold for this cell" (or "was not judged", when nothing measured could decide
-it), and the same for the configured drive, 0.15. Read them with
-the two caveats the record carries: the spread, signal and phase thresholds are conventions, and
-only capture is physical evidence against a probe; and a probe with a low harmonic near the cell's
-own peak is marked, because the harmonic's power inflates the not-captured measure and can hide
-capture.
-
-**How hard can you drive this cell?**
-
-```bash
-python -m core probes drive --bounds Resources/Models/nadrowski/bounds/master.txt --cell Resources/Models/nadrowski/cells/master_spont.txt --name my_cell_drive
-```
-
-The bounds file must have a Forcing section. The check drives the cell off its own peak at a range
-of strengths, and reports the strongest at which the bundle still oscillates freely and the weakest
-at which the drive captures it, each in model units and in the cell's force unit. It logs and
-records suggested Forcing lines for a cell file, for a forced-mode preparation; copy them by hand,
-because the check never writes a file ([probes drive](command-line.md#probes-drive)). To judge the
-chi drive, use [probes band](command-line.md#probes-band).
-
-**Why are training probes masked?**
-
-```bash
-python -m core probes mask --bounds Resources/Models/nadrowski/bounds/master.txt --prior my_prior
-```
-
-This check looks at a prior, not a cell. It runs a few batches of training's own generator over the
-prior and splits the masked probes by cause: too slow for the floor even at the band's top,
-shortened below it by training's draw of lock-in durations, or a lock-in that came back non-finite
-or zero. It reports the spread of the rows' own peak frequencies, and names the lever the dominant
-cause points at. The probe count, the multipliers and the lock-in durations come from training's own
-fixed seed, so they do not change with `--seed`; where the probes land depends on each row's own
-peak and recording length, and that placement does change with `--seed`
-([probes mask](command-line.md#probes-mask)).
-
-Each check writes one diagnostic record ([probes](command-line.md#probes) has every flag and every
-line of output), into the store's `diagnostics/` folder
-([The artifact store](getting-started.md#the-artifact-store)). This prints a record's verdicts and the
-settings it judged:
-
-```bash
-python -m core artifacts show diagnostic my_cell_band
-```
-
-**When a check fails.** A check measures and changes nothing. The band, the drive and the cycle
-floor change only by a deliberate edit of `core/config.py`, followed by a new training of today's
-design, from the command line ([train](command-line.md#train)); the lock-in ceiling and the number of
-probe slots change there too, and a change to either also means a new training. The store refuses
-to load a chi posterior trained at another band, drive, lock-in ceiling or number of probe slots
-(`core.artifacts.store.ArtifactStore.load_posterior`). The cycle floor is neither recorded with a
-posterior nor part of the simulation cache's identity
-([The artifact store](architecture.md#the-artifact-store)). So after changing it, retrain against a
-new simulation cache, and rebuild any chi observation saved before the change: a plain `train`
-would resume the cache simulated at the old floor
-([The chi probe set and its Fisher](rules-and-traps.md#the-chi-probe-set-and-its-fisher) gives the
-routes). The grids a check takes (`--multipliers`, `--drives`, `--cycle-caps`) measure
-alternatives and nothing more: none of them reaches a training run.
+- **Drive frequencies are given in hertz**, and amplitudes in the entry point's unit (newtons for the
+  typed 3D model's force); PRISM converts them into the cell's own units
+  ([The parts and their units](#the-parts-and-their-units)).
+- **Give the frequency you actually drove at**, not the one you aimed for: nothing in PRISM detects a
+  wrong one, and every number still looks plausible.
+- **Every driven recording starts at a known point of its drive's cycle.** A tone's phase is counted
+  at the recording's first frame, 0 rad unless given otherwise, so a recording that starts elsewhere
+  in the cycle reads as driven at another phase, and nothing warns of it. Starting the camera on the
+  drive's own trigger is the simplest way to meet it.
 
 ## Defining a model of your own
 
@@ -770,8 +536,7 @@ PRISM ([below](#the-typed-3d-hair-bundle-model)),
   drive is built, the sentence naming the entry point, the scale and the first row at fault.
   The command line's [sets](command-line.md#sets) family drives a model through its entry points,
   and so does the window's parameter inference, which trains on sets of recordings, and the command
-  line's [prior](command-line.md#prior) builds such a model's prior on its own kernel; today's
-  parameter inference, the command line's `train` to `tsnpe`, refuses a model with an entry point
+  line's [prior](command-line.md#prior) builds such a model's prior on its own kernel
   ([Supported models](window.md#supported-models)).
 - **A drive's units.** A component's settings are given in physical units: the amplitude and any
   offset in the entry point's unit (a length per time on the default scale), the frequency in hertz,
@@ -815,14 +580,14 @@ PRISM ([below](#the-typed-3d-hair-bundle-model)),
 
 ### The typed 3D hair-bundle model
 
-`HAIRBUNDLEGATINGSPRING3D`, whose file is printed above, ships with PRISM. It is the built-in
-Nadrowski model of the hair bundle written as a model of your own, with the built-in's parameter
-names. Its variables are the bundle `x`, the motor `xa` and the channels' variable `c`; its
+`HAIRBUNDLEGATINGSPRING3D`, whose file is printed above, ships with PRISM. It is the Nadrowski
+model of the hair bundle, once built into PRISM, written as a model of your own, with that model's
+parameter names. Its variables are the bundle `x`, the motor `xa` and the channels' variable `c`; its
 intermediates the channels' energy factor `a`, their open probability `p` and the gating spring's
 extension `x_gs`; its one entry point the force `F`, in newtons, on the force scale `f_scale`; and
 its one constant Boltzmann's, for the force scale the bath temperature implies.
 
-- **Its input files** are copies of the built-in's eight, in `Models/hairbundlegatingspring3d/`:
+- **Its input files** were copied from the built-in's eight, in `Models/hairbundlegatingspring3d/`:
   `master.txt`, `master_spont.txt` and `master_tier1.txt` in `bounds/`; `master_entrained.txt`,
   `master_spont.txt`, `master_spont_tier1.txt` and `master_weak.txt` in `cells/`; and `units.txt`,
   `nm ms pN kHz`.
@@ -844,9 +609,8 @@ its one constant Boltzmann's, for the force scale the bath temperature implies.
   slowly, the start still shows after the settling PRISM discards, and there a model started
   elsewhere gives other training recordings. A simulated observation starts the model from its
   cell file's initial conditions, the master cell's (`x` −0.11, `xa` −1.32, `c` 0.5).
-- **Today's parameter inference refuses it**, because it declares an entry point; the command
-  line's [sets](command-line.md#sets) family and the window's parameter inference train and infer
-  on it, from its own prior, screened on its own kernel over a bounds file of its own folder
+- **The command line's [sets](command-line.md#sets) family and the window's parameter inference**
+  train and infer on it, from its own prior, screened on its own kernel over a bounds file of its own folder
   (`core.SBI.set_prior.build_set_prior`, which the window's Prior step and the command line's
   [prior](command-line.md#prior) run). It is in every model list,
   and Your own models lists it, its **Edit** opening it read-only. Its **Delete** there removes its

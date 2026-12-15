@@ -311,7 +311,7 @@ python -m core smoke --chi --t-obs 4.5 --bounds Resources/Models/nadrowski/bound
   `smoke`'s default is 1 s (`core.config.T_MIN_EXP_S`), and that is too short for chi mode on this
   cell: a probe locked in over fewer than `core.config.CHI_MIN_CYCLES` (two) drive cycles is masked,
   and at 1 s the probes at the low end of the band get fewer.
-  [Recording length](recordings.md#recording-length) explains how long is long enough.
+  [Recording length](recordings.md#recording-files-and-drive-frequencies) explains how long is long enough.
 
 The first `[smoke]` line prints the temporary store the run writes (`store=...`). The last lines say
 that the chain runs, and that the run says nothing about calibration: at these sizes it cannot.

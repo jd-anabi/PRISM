@@ -229,7 +229,7 @@ replaces it.
 - The chi width depends on the number of slots, never on the number of probes. That is what lets
   one posterior read an observation with any probe count up to 12.
 - Which mode to choose, and what each needs at the bench, is in
-  [Observation modes](recordings.md#observation-modes).
+  [Observation modes](recordings.md#recording-files-and-drive-frequencies).
 
 **Why eight valid flags.** For several features the sentinel is far from small: log(1e-12) ≈ −27.6,
 five decades below any real value. Without a flag the flow cannot tell "the peak has no measurable
@@ -357,7 +357,7 @@ complex χ.
   everything it was trained on.
 
 Each value below was fixed by a measurement on the master cells, whose Ω₀ is about 23 Hz.
-[The chi assumptions, and checking them](recordings.md#the-chi-assumptions-and-checking-them) says
+[The chi assumptions, and checking them](recordings.md#recording-files-and-drive-frequencies) says
 what the values mean for a recording and how a lab checks them on its own cell.
 
 **Every measurement below was made on the old clock**
@@ -504,7 +504,7 @@ ceiling shortens; the master cell and its tier-1 twin are the same cell declared
   the band's top (9 of 26.9 s), against a ninth at 20; the encoder's `logcyc` channel, the log of
   each probe's cycles, runs from log 2 to log 64.
 - What the measurement does not settle: it is one cell, a sharper or noisier preparation may differ
-  ([The chi assumptions, and checking them](recordings.md#the-chi-assumptions-and-checking-them)),
+  ([The chi assumptions, and checking them](recordings.md#recording-files-and-drive-frequencies)),
   and it measures reproducibility and signal, not how much a posterior narrows.
 - The ceiling is not a filter: nothing is masked or dropped by it; the segment is shortened. It
   applies per row, inside `core.SBI.chi_probes.gen_chi_raw`, which training, the Fisher rotation,
@@ -763,7 +763,7 @@ python -m core identifiability jacobian --chi --chi-k 6 --bounds Resources/Model
 - **Match T_obs across the pair.** The map is in signal-to-noise units, and the feature noise falls
   roughly as 1/√T, so a 1.0 s map against a 4.5 s one is not a chi-versus-forced comparison at all.
   Measure above T*, the length at which the band's low edge first clears the floor; 4.5 s is above
-  it on the master cells ([Recording length](recordings.md#recording-length)).
+  it on the master cells ([Recording length](recordings.md#recording-files-and-drive-frequencies)).
 - **The chi map is an unmasked upper bound.** It is built without the cycle-floor mask, which
   depends on Ω₀ and so on the parameters, and would put a step of 1 over a 1e-9 floor into the
   Jacobian. It therefore counts every probe, while training masks about a third of them.
