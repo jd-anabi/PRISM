@@ -1745,7 +1745,7 @@ _WINDOWS_CALLS = ("SetThreadExecutionState", "ShutdownBlockReason", ".alert(")
 _RUNNING = ("Training retrain_3 is running. Shutting down stops it. Kept. Nothing yet: no pass of the training has been "
             "saved. Lost. The pass in progress. The posterior is not made.")
 _ONE_PASS = ("Training retrain_3 is running. Shutting down stops it. Kept. The training to pass 1. Resume trains on "
-             "from there. Lost. The pass in progress, about 72 seconds of work. The posterior is not made.")
+             "from there. Lost. The pass in progress. The posterior is not made.")
 # Every other kind of run: its spec, as its page hands it, and the reason it gives.
 _OTHER_REASONS = (
     (RunSpec("Prior build", ("inference", "prior"), stop_button="Stop the prior build…", kinds=("prior",)),
@@ -4331,6 +4331,21 @@ def test_each_sets_line_reads_as_its_sentence(name):
     assert quiet.messages() == (), "a line of the set path no row reads was said as a message"
 
 
+def test_a_trainings_pace_leaves_out_what_it_did_before_its_first_pass():
+    """The minutes a pass line says count from the trainer's start, its preparation before pass 1 among them, so a
+    training's pace is read from the minutes between the passes read, never from its start: two passes 78 seconds apart
+    after 35 seconds of preparation read 78 seconds a pass, the one reading the page says and its history keeps; with
+    one pass read, there is no pace yet."""
+    from core.gui.run import questions
+    run = RunModel(_sets(), clock=_Clock(_at(8, 13, 0)))
+    _feed(run, _runs.set_member(1, 3), _runs.set_pass(1, minutes=1.8))     # 35 s of preparation and a pass of 73 s
+    assert run.pass_seconds() is None, "the pace was read from the trainer's start"
+    _feed(run, _runs.set_pass(2, minutes=3.1))
+    assert run.pass_seconds() == pytest.approx(78.0)
+    status = SimpleNamespace(word="Training", name="dev_avg", state="running", stop_requested=False)
+    assert "up to about 78 seconds" in questions.stop_question(status, run).sentence
+
+
 def test_a_pass_line_is_a_pass_never_an_epoch():
     """A pass of a training on sets of recordings is read as a pass, never as an epoch of today's fit: no epoch record
     comes of it, in an averaged training's run or in a training of its own, its line matches the pass's row alone, and
@@ -4504,18 +4519,18 @@ def test_a_set_trainings_silence_is_normal_during_a_pass_and_needs_you_past_twic
     clock.advance(3 * 3600)
     run.tick()
     assert (silent(run)[0].kind, run.needs_you()) == ("info", None), "it needed you while no pass's time was known"
-    _feed(run, *_runs.set_passes(1))
+    _feed(run, *_runs.set_passes(2))
     run.tick()
     assert silent(run) == [] and run.needs_you() is None, "a line did not clear it"
-    pace = 72                                          # the pass's 1.2 minutes, as its line says them
+    pace = 78                                          # the 1.3 minutes between the two passes, as their lines say
     clock.advance(2 * pace - 1)
     run.tick()
     assert (silent(run)[0].kind, run.needs_you()) == ("info", None)
     clock.advance(1)
     run.tick()
-    assert [(m.kind, m.sentence) for m in silent(run)] == [
-        ("warn", "No output for 2 minutes, twice as long as the last pass took.")]
-    assert run.needs_you() == "No output for 2 minutes, twice as long as the last pass took."
+    assert [(m.kind, m.sentence) for m in silent(run)] == [                # 156 s, to the nearest minute
+        ("warn", "No output for 3 minutes, twice as long as the last pass took.")]
+    assert run.needs_you() == "No output for 3 minutes, twice as long as the last pass took."
     for quiet in range(45, 4 * 3600, 37):
         assert "second" not in model._quiet_words(quiet), quiet
     run.ended("stopped")
@@ -4578,7 +4593,7 @@ def test_a_set_training_goes_from_starting_to_running_to_ended_and_its_files_say
     clock.advance(int(2 * _runs.PASS_S))
     said(*_runs.set_passes(2, best_at=1))
     assert record()["sets"] == {"trainings": 1, "member": 1, "finished": 0, "passes": 2, "best_pass": 1,
-                                "seconds_per_pass": 75.0}, record()["sets"]   # 2.5 minutes in over 2 passes
+                                "seconds_per_pass": 78.0}, record()["sets"]   # 2.5 minutes in, less 1.2
     stand_in.release()
     turn_until(app, lambda: not held.is_live())
     assert [status.state for status in text.statuses][0] == "starting"

@@ -117,7 +117,7 @@ def test_a_failure_is_a_state_of_the_run_page_and_no_box(tmp_path):
             view.failure_row.marker.kind) == ([], "ended", "failed", True, "err"), (
         "the failure was told in a box, or its page does not say it")
     said = ("in training, pass 3: [Errno 28] No space left on device. Kept: nothing yet. Lost: the pass in progress, "
-            "about 75 seconds of work. The posterior is not made.")
+            "about 78 seconds of work. The posterior is not made.")
     assert (view.sentence.text(), _failure(view), held.status.sentence) == (
         "Training retrain_3 failed.", f"On Sat 3 Oct, 03:12, {said}", f"Training failed on Sat 3 Oct, 03:12, {said}"), (
         "the failure is said twice on its page, or the foot and Home are not told which run failed",
@@ -179,7 +179,7 @@ def test_a_run_waiting_to_be_tried_again_keeps_the_computer_awake_and_shutting_d
     window, host = build_window(), build_run_host()
     text, stand_in = RunText(held), StandIn()
     simulating = ("Training retrain_3 is running. Shutting down stops it. Kept. The training to pass 2. Resume trains on "
-                  "from there. Lost. The pass in progress, about 75 seconds of work. The posterior is not made.")
+                  "from there. Lost. The pass in progress, about 78 seconds of work. The posterior is not made.")
 
     def asked_of_windows():
         """Each request to keep the computer awake, and each reason registered (None: withdrawn), so far."""
@@ -478,7 +478,7 @@ def test_an_averaged_training_that_failed_otherwise_says_where_and_what_it_kept_
     assert (len(stand_in.calls), held.status.outcome, _failure(view).startswith("On "),
             _failure(view).split(", in ", 1)[-1]) == (
         1, "failed", True, "training 2 of 3, pass 6: the solver met a value that is not a number. Kept: training 1, "
-                           "finished, and training 2 to pass 5. Lost: the pass in progress, about 74 seconds of work. "
+                           "finished, and training 2 to pass 5. Lost: the pass in progress, about 75 seconds of work. "
                            "Training 3 and the average are not made."), _failure(view)
     assert (view.resume_button.isVisibleTo(view), view.resume_button.text(),
             view.continue_button.isVisibleTo(view)) == (True, "Resume the training", False)

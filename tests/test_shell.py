@@ -1451,7 +1451,7 @@ def test_the_foot_says_each_state_of_a_run_in_its_words(tmp_path, monkeypatch):
     assert held.status.needs_you and foot() == ("warn", "Training needs you", held.status.needs_you, True)
     said(stand_in, "a line of the training")
     host.run_view.stop_button.click()
-    assert foot() == ("now", "Training is stopping", "Stopping: takes effect when this pass ends, up to about 74 "
+    assert foot() == ("now", "Training is stopping", "Stopping: takes effect when this pass ends, up to about 75 "
                                                      "seconds.", True)
     stand_in.say("the line at which the stop is taken")
     turn_until(app, lambda: not held.is_live())

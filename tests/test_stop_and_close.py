@@ -93,9 +93,9 @@ _CASES = {
         _training(), "sets", ("Stop training?", "It stops when the pass in progress ends.", _NOTHING_KEPT_YET,
                               "Stop training", "Keep training", False)),
     "training on sets of recordings, after a pass": (
-        _training(), "passes", ("Stop training?", "It stops when the pass in progress ends, up to about 74 seconds "
+        _training(), "passes", ("Stop training?", "It stops when the pass in progress ends, up to about 75 seconds "
                                 "from now.", "Kept. The training to pass 3. Resume trains on from there. Lost. The pass "
-                                "in progress, about 74 seconds of work. The posterior is not made.", "Stop training",
+                                "in progress, about 75 seconds of work. The posterior is not made.", "Stop training",
                                 "Keep training", False)),
     "narrowing round on sets of recordings": (
         _training("Narrowing round"), "sets", ("Stop the narrowing round?", "It stops when the pass in progress ends.",
@@ -751,7 +751,7 @@ def test_the_stop_question_says_what_an_averaged_training_keeps_and_loses(tmp_pa
                                       "Lost. The pass in progress. The posterior is not made.")
     _runs.say(app, alone, text, *_runs.set_passes(5))
     assert _stop_words(view)[1:3] == ("Kept. The training to pass 5. Resume trains on from there.",
-                                      "Lost. The pass in progress, about 74 seconds of work. The posterior is not "
+                                      "Lost. The pass in progress, about 75 seconds of work. The posterior is not "
                                       "made.")
     alone.release()
     _ended(app, held)
@@ -827,9 +827,9 @@ def test_the_stop_of_a_narrowing_round_of_one_training_says_what_it_keeps_and_en
     start_run(host, stand_in, spec=_round(1), trainings=1, name="dev_round")
     _runs.say(app, stand_in, text, _runs.SETS_START, *_runs.set_passes(5))
     kept = "The training to pass 5. Resume trains on from there."
-    lost = "The pass in progress, about 74 seconds of work. The posterior is not made."
+    lost = "The pass in progress, about 75 seconds of work. The posterior is not made."
     assert _stop_words(view) == (True, f"Kept. {kept}", f"Lost. {lost}", "Stop the narrowing round?",
-                                 "It stops when the pass in progress ends, up to about 74 seconds from now.",
+                                 "It stops when the pass in progress ends, up to about 75 seconds from now.",
                                  f"Kept. {kept} Lost. {lost}", ("Stop training", "Keep training"), "Keep training",
                                  False)
     assert (held.is_live(), held.status.stop_requested) == (True, False), "an unanswered question stopped the round"
@@ -1067,7 +1067,7 @@ def test_stop_the_run_and_close_waits_for_the_end_then_closes_every_window(tmp_p
         figure = next(iter(host.figure_stack._windows))
         stand_in = StandIn(takes_stops=False)
         start_run(host, stand_in, spec=_training())
-        _say(app, stand_in, text, _runs.SETS_START, *_runs.set_passes(1))
+        _say(app, stand_in, text, _runs.SETS_START, *_runs.set_passes(2))   # two, so that a pass's time is known
         view = host.run_view
         choose(monkeypatch, words="Stop the run and close")
         window.close()

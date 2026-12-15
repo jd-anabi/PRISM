@@ -1281,11 +1281,11 @@ class RunController(QObject):
                        "reopen": run.reopen}
         sets = None
         if spec.members:
-            strips, pace = model.members(), model.pass_seconds()      # the pace its page says, to a tenth
+            strips, pace = model.members(), model.pass_seconds()      # the pace its page says
             sets = {"trainings": spec.members, "member": model.member(),
                     "finished": max(len(run.finished), sum(1 for strip in strips if strip.word == "Done")),
                     "passes": model.pass_reached(), "best_pass": model.best_pass(),
-                    "seconds_per_pass": None if pace is None else round(pace, 1)}
+                    "seconds_per_pass": pace}
         tries = list(run.attempts)               # each try that failed and was tried again
         if run.attempt_open:                     # the try running, or the one the run ended with
             before = run.attempt_before

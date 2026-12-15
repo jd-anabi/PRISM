@@ -762,17 +762,15 @@ class RunModel:
 
     def _pass_seconds(self, member: int) -> float | None:
         """The seconds a pass of the training ``member`` takes, from the minutes its lines say it had run, which the
-        trainer counts from its pass 0 over every process that trained it and writes to a tenth: over its newest
-        ``FIT_PACE_RECORDS`` passes once this run has read more than that many, else from its pass 0, so that a tenth
-        of a minute weighs least; before its first, the pace of the training before it in this run; None when none is
-        known."""
+        trainer counts from its start, its preparation before pass 1 among them, over every process that trained it:
+        the minutes between the oldest and the newest of its newest ``FIT_PACE_RECORDS`` + 1 passes read, over the
+        passes between them, never the minutes from its start; before its second pass read, the pace of the training
+        before it in this run; None when none is known."""
         records = self._passes.get(member) or []
-        if len(records) > FIT_PACE_RECORDS:
-            first, last = records[-FIT_PACE_RECORDS - 1], records[-1]
+        if len(records) >= 2:
+            first, last = records[-min(len(records), FIT_PACE_RECORDS + 1)], records[-1]
             if last.number > first.number and last.minutes > first.minutes:
                 return (last.minutes - first.minutes) * 60.0 / (last.number - first.number)
-        if records and records[-1].minutes > 0 and records[-1].number > 0:
-            return records[-1].minutes * 60.0 / records[-1].number
         earlier = [number for number, held in self._passes.items() if number < member and held]
         return self._pass_seconds(max(earlier)) if earlier else None
 
