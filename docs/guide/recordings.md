@@ -1132,9 +1132,12 @@ made for the experiment the posterior in use was trained for), and says a refusa
 the recording it names. **Run inference** writes the bench experiment under the observation's name,
 then infers with it; a bench experiment of another table already there under that name is refused
 under the observation's name. **Fill the table** fills the drives, their kinds, frequencies and
-amplitudes, from one saved before, a blank file row a recording. The drive's phase at the first
-frame is 0 rad unless changed under "Rarely changed". The table, the frame intervals and the drives'
-amplitudes open blank at every launch; the files and the drives' kinds and frequencies are put back.
+amplitudes, from one saved before, a blank file row a recording, and the drive's phase when its tones
+share one; a saved file it cannot read is said under its list. The drive's phase at the first frame
+is 0 rad unless changed under "Rarely changed" or filled so. A refusal said under a file's row names
+the row by its number, which follows the row when a row above it is taken away. The table, the frame
+intervals and the drives' amplitudes open blank at every launch; the files and the drives' kinds and
+frequencies are put back.
 
 | the table's row | what it holds | as the command line gives it |
 |---|---|---|

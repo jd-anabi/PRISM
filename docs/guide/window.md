@@ -32,14 +32,16 @@ The window opens on Home. A rail on the left lists the parts, in this order, eac
 While Parameter inference is open the rail lists its six steps under it, each opened from anywhere
 with Alt+1 to Alt+6, and each with a word for where it stands: Done, Now, To come, Attention, Error
 or Unfinished. A kept training reads "Unfinished: training 2 of 3, pass 41" there, one of its own
-"Unfinished: pass 41"; Checks, once the pass rule has been read, "Done: 3 of 3 designs passed"; step
+"Unfinished: pass 41", an average stopped between two of its trainings "Unfinished: 1 of 3 trainings
+done"; Checks, once the pass rule has been read, "Done: 3 of 3 designs passed"; step
 1, "Done" and the model, the typed 3D model as "Hair bundle, gating spring, 3D (typed)". F6 moves the
 keyboard between the rail and the page, and Escape, in a question, is the safe answer.
 
 Home's first opening, with nothing made yet, offers **Begin parameter inference** and **Read what
 each part is for**. After that it shows the next step ("Next: start a training", with the button
-that opens it), the six steps with what each holds or waits for, the parts, the five latest records
-and the three last runs; a run whose end has not been seen comes first. A training an earlier PRISM
+that opens it; "Next: continue the average 'tier1_avg'", with **Continue**, for an average stopped
+between two of its trainings), the six steps with what each holds or waits for, the parts, the five
+latest records and the three last runs; a run whose end has not been seen comes first. A training an earlier PRISM
 ran on the design before sets of recordings is not among them, nor anywhere the window lists runs.
 When something was in use last time, **Continue with these** loads it again: the model and the
 experiment, the bounds file and the prior, the posterior and the observation, each as the press that
@@ -144,7 +146,9 @@ the settings file.
   ("training 1, its best"). Under "If you stop now" it says what a stop would keep and lose. A stop
   between two trainings ends the run with **Continue** beside its end sentence; a stop or a failure
   inside one, with **Resume the training**. The averaging takes a few minutes and writes the
-  average.
+  average. A stop taken during it lands at the averaging's next line of output, so the average may be
+  saved before the stop is taken: the end then says so, and Records lists it; one not saved, and a
+  failure in the averaging, leave **Continue** to write it.
 - **Checks** shows the pass rule's run design by design, and its result page the coverage at 0.5,
   0.8, 0.9 and 0.95 with each line, the narrowing, the floor, and the predictive check's flagged
   count with its references, reported and not judged ([The pass rule](science.md#the-pass-rule)).

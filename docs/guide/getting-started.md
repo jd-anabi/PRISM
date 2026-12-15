@@ -417,13 +417,15 @@ was loaded under.
 
 ## Browsing the store
 
-**In the window**, the part Records (Ctrl+3), whose page is headed Artifacts, reads the store:
+**In the window**, the part Records (Ctrl+3), whose page is headed Records, reads the store:
 
 - choose a kind, and a table lists its records: name and created for every kind, then Mode, Design
   and Amortized for a posterior; Mode and Design
-  for an observation; Check, Design and Result for a calibration and a diagnostic; For, Passes and
-  State for an unfinished training; then the note. A record on sets of recordings says its Mode as
-  "sets", "sets, average of 3" or "sets, narrowed", and its Design as the experiment it was made for;
+  for an observation; Check, Design and Result for a calibration and a diagnostic (a Result for the
+  checks that decide, the calibration, the predictive check and the pass rule, and none for the others);
+  For, Passes and State for an unfinished training; then the note. A record on sets of recordings says
+  its Mode as "sets", "sets, average of 3", "sets, narrowed" or "sets, narrowed average of 3", and its
+  Design as the experiment it was made for;
   a narrowed posterior's names the observation it was narrowed around too, an observation's its count
   of recordings, a check's the design it was read at ("Two spontaneous recordings", "The bench
   design", "The largest design", "At its round's design"). `artifacts list` shows the same columns;
