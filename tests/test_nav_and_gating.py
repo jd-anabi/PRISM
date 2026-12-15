@@ -2981,7 +2981,7 @@ def test_a_kept_round_reads_which_training_of_how_many_and_resumes_in_its_region
                                                                        ("observation", cells["cell_b"])]
         assert (args[1].read(), args[3].read()) == (parent, observation)
         assert read == [("posterior", posterior.id), ("observation", cells["cell_b"])]
-        assert handed == {"resume_fit": kept, "hpd_level": 0.995, "n_directions": 3, "seed": 23, "wall_s": 3600.0,
+        assert handed == {"resume_fit": kept, "hpd_level": 0.995, "n_directions": 3, "seed": None, "wall_s": 3600.0,
                           "pass_rows": 32_768, "validation_rows": 4_096, "max_passes": 50, "device": "cuda",
                           "if_name_taken": "unnamed"}, handed
         assert screen.offers() and not any(key in handed for key in ("trainings", "name", "continue_after"))

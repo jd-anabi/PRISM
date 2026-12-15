@@ -129,13 +129,22 @@ def only_reopening(exc, *, kept_before, kept_after, is_oom, tried: int = TRIES, 
     return bool(is_oom(exc)) and not gained(kept_before, kept_after) and tried >= tries
 
 
+def round_resume_seed(own_seed, *, of_an_average: bool):
+    """The seed a narrowing round's resume hands its call, wherever the resume is pressed (its run's page or step 6's
+    list of kept rounds): a training of an average none, since the round reads the kept training's own seed from its
+    record's place in the average, which a seed handed would only be checked against; a round of one training its own
+    seed, the one it was drawn with."""
+    return None if of_an_average else own_seed
+
+
 def _round_seed(spec, resumed: bool) -> dict:
-    """The seed a narrowing round's call goes on with, which the round takes by name with no default: a round of a
-    posterior of one training resumes from its own seed, the one its call was made with; a round of an average goes on
-    from the seeds its record holds, so it is handed none."""
+    """The seed a narrowing round's call goes on with, which the round takes by name with no default: resumed, as
+    ``round_resume_seed`` gives it, from the seed its call was made with; a round of an average continued goes on from
+    the seeds its record holds, so it is handed none."""
     if spec.word != "Narrowing round":
         return {}
-    return {"seed": spec.kwargs.get("seed") if resumed and (spec.members or 1) == 1 else None}
+    averaged = (spec.members or 1) > 1
+    return {"seed": round_resume_seed(spec.kwargs.get("seed"), of_an_average=averaged) if resumed else None}
 
 
 def set_resumed_call(spec, kept: str) -> dict:

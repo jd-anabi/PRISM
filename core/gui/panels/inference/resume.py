@@ -18,6 +18,7 @@ from core import config
 
 from ... import continuing
 from ...run import history
+from ...run.retry import round_resume_seed
 
 #: What stops a Resume before anything is read: the prior it was trained with gone.
 PRIOR_GONE_TEXT = "The prior it was trained with is no longer in Records."
@@ -199,14 +200,17 @@ def set_resume_call(kept) -> dict:
 def set_round_resume_call(kept) -> dict:
     """The keywords the window's Resume of the kept set narrowing round ``kept`` hands the round beside its four
     arguments: the kept training named; the level and the directions of the region its rows were drawn in, which the
-    round refuses beside another; its own seed, which its identity holds; and the sizes its record holds."""
+    round refuses beside another; the seed its run's page would hand (``retry.round_resume_seed``): none for a training
+    of an average, its own seed, which its identity holds, for a round of one training; and the sizes its record
+    holds."""
     config = getattr(kept, "config", None) or {}
     region = getattr(kept, "region", None)
     region = region if isinstance(region, dict) else {}
     settings_ = (getattr(kept, "identity", None) or {}).get("settings")
     call = {"resume_fit": getattr(kept, "id"), "hpd_level": region.get("level"),
             "n_directions": region.get("n_directions"),
-            "seed": settings_.get("seed") if isinstance(settings_, dict) else None}
+            "seed": round_resume_seed(settings_.get("seed") if isinstance(settings_, dict) else None,
+                                      of_an_average=bool(config.get("averaging")))}
     call.update(_knobs_of(config))
     return call
 

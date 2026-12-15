@@ -533,6 +533,26 @@ def test_resume_on_the_run_page_repeats_the_call_with_the_kept_training_named(tm
     _ended(app, held)
 
 
+def test_a_rounds_resume_hands_the_same_seed_from_its_run_page_and_from_step_six():
+    """A kept narrowing round is resumed by one rule wherever Resume is pressed: from its run's page, with the round's
+    own call, and from step 6's list of kept rounds, with what its record holds. A round of one training goes on from
+    its own seed, the one its call was made with, which its record's identity holds too; a training of an average's
+    round is handed none, since the round reads that training's own seed from its record's place in the average."""
+    from core.gui.panels.inference import resume
+    from tests._fixtures import averaging_block
+    region = {"hpd_level": 0.995, "n_directions": 3}
+    one = RunSpec("Narrowing round", ("inference", "narrowing"), members=1, kwargs={"seed": 23, **region})
+    three = RunSpec("Narrowing round", ("inference", "narrowing"), members=3, kwargs={"seed": 23, **region})
+    assert (retry.set_resumed_call(one, "k")["seed"], retry.set_resumed_call(three, "k")["seed"]) == (23, None)
+
+    def kept(**config):
+        return SimpleNamespace(id="k", config={"model": "HAIRBUNDLEGATINGSPRING3D", **config},
+                               region={"level": 0.995, "n_directions": 3}, identity={"settings": {"seed": 23}})
+
+    assert resume.set_round_resume_call(kept())["seed"] == 23
+    assert resume.set_round_resume_call(kept(averaging=averaging_block(2, 3, "tier1_round")))["seed"] is None
+
+
 def test_a_resume_stopped_before_its_next_pass_says_the_pass_it_began_after(tmp_path, monkeypatch):
     """An averaged training whose second training was resumed after its pass 5, stopped before its next pass ended,
     says on its page and in its history that it was stopped after pass 5, the pass the resume began after, beside that
