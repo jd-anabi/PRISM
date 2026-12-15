@@ -78,30 +78,23 @@ tests the fast gate runs, every session guard and per-test check in `tests/conft
   saved by hand while a suite runs fails it, and a test model a killed run left there makes the next
   install of it refuse; and `<repo>/sbi-logs` must not exist, checked at setup too, so a leftover tree
   makes every pytest run error before the first test.
-- A green suite does not certify the GPU path. The gpu-marked tests do run on the card inside every fast
-  gate when CUDA is present (four in `tests/test_gpu_paths.py`: an inference, and a training, a kept
-  training and a kept round resumed, each tiny; ten in `tests/test_user_sbi.py`, one in
-  `tests/test_diagnostics.py`, 19 in `tests/test_kernel_printer.py`, 37 in `tests/test_fused_kernel.py`,
-  5 in `tests/test_cpu_kernel.py`, 17 in `tests/test_recordings.py`, 8 in `tests/test_statistic_sets.py`,
-  5 in `tests/test_driven_numbers.py`, 10 in `tests/test_statistics_graphs.py`, 29 in
-  `tests/test_training_rows.py`, 1 in `tests/test_hybrid.py`, 23 in `tests/test_set_simulation.py`, 10 in
-  `tests/test_set_encoder.py`, 11 in `tests/test_set_training.py`, 2 in `tests/test_set_inference.py`, 2 in
-  `tests/test_set_calibration.py`, 1 in `tests/test_set_predictive.py`, 2 in `tests/test_set_checks.py`, 2
-  in `tests/test_set_pass_rule.py`, 4 in `tests/test_set_rounds.py`, 3 in `tests/test_set_average.py` and 1
-  in `tests/test_set_card.py`; 207 in all), but they are not a substitute: today's simulator's run nothing
-  at real size and read no real bounds or cell files; the fused simulator's read the shipped files, at
-  small sizes; the hybrid representation's run its statistic sets at a real size and its trainer only at
-  small sizes; the set path's run its trainer, its inference, its checks, its pass rule, its narrowing
-  round and its average only at small sizes, and no suite runs the window's steps on the card. After
-  touching code that moves tensors, run the
-  card smoke gate — five command lines, then run 5's resume drill (`tests/_fit_drill.py`, which ends a
-  training like a power cut right after a chosen pass is saved), from the repo root — and check
-  `$LASTEXITCODE` after each one; after a change under `core/diagnostics` that moves tensors, also run
-  the diagnostic card; after a change to the set path (the sets of recordings, which the card smoke
-  gate does not reach), run its card tests alone (`docs/guide/testing.md` gives the one command line,
-  `sets smoke` among them). The block (the command lines, the drill and every pass criterion) is in
-  `docs/guide/testing.md`, "The card smoke gate", and `docs/STATE.md`'s gate table carries it word for
-  word: change both together. The last result, with its stage timings, is in that table.
+- A green suite does not certify the GPU path at real size. The gpu-marked tests run on the card
+  inside every fast gate when CUDA is present (15 in `tests/test_kernel_printer.py`, 37 in
+  `tests/test_fused_kernel.py`, 5 in `tests/test_cpu_kernel.py`, 17 in `tests/test_recordings.py`, 8 in
+  `tests/test_statistic_sets.py`, 5 in `tests/test_driven_numbers.py`, 10 in
+  `tests/test_statistics_graphs.py`, 28 in `tests/test_training_rows.py`, 23 in
+  `tests/test_set_simulation.py`, 10 in `tests/test_set_encoder.py`, 12 in `tests/test_set_training.py`, 2
+  in `tests/test_set_inference.py`, 2 in `tests/test_set_calibration.py`, 1 in
+  `tests/test_set_predictive.py`, 2 in `tests/test_set_checks.py`, 2 in `tests/test_set_pass_rule.py`, 5 in
+  `tests/test_set_rounds.py`, 3 in `tests/test_set_average.py`, 1 in `tests/test_set_card.py`, 1 in
+  `tests/test_set_fit_drill.py` and 2 in `tests/test_set_prior.py`; 191 in all), but they are not a
+  substitute: the fused simulator's read the shipped files, at small sizes; the hybrid representation's
+  run its statistic sets at a real size; the set path's run its prior, its trainer, its inference, its
+  checks, its pass rule, its narrowing round, its average and a training ended like a power cut by a
+  drill (`tests/_set_fit_drill.py`, which `tests/test_set_fit_drill.py` runs) only at small sizes; and no
+  suite runs the window's steps on the card. The fast gate is the one gate. After a change to the fused
+  simulator's modules or to the set path, run their card tests alone as a quick check, not a gate
+  (`docs/guide/testing.md` gives each one command line, `sets smoke` among the set path's).
 - A foreground `python` check that imports torch and touches the prior or checkpoint machinery
   can hang the tool call for good. Write such checks to a script and run them with a timeout.
 - Do not pipe large Python or Markdown through a bash heredoc (`cat <<EOF`); it dies on
