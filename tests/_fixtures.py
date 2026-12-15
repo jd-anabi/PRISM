@@ -1281,6 +1281,8 @@ def card_and_programs(monkeypatch) -> list:
     import torch
     from torch.cuda import memory as cuda_memory
     from core import config
+    from core.gui.panels.inference.step_page import UNCOMMITTED
+    UNCOMMITTED.wait()                       # an asking of git begun before now is not this test's program
     calls = []
     card = config.DeviceConfig(device=torch.device("cuda"), dtype=torch.float32, batch_size=2 ** 11)
 

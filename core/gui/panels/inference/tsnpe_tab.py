@@ -32,7 +32,6 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWi
 
 from core import config, rng
 from core.artifacts import default_store
-from core.artifacts.provenance import uncommitted_under
 from core.artifacts.store import MANIFEST
 from core.refusals import Refusal, require_at_least, require_between
 from core.SBI import truncate
@@ -664,8 +663,7 @@ class TSNPEPanel(StepPage):
                 self._trained_with = ""
         if not self._lists_wait:
             model = getattr(self._draft(), "model", None)
-            found = uncommitted_under(config.model_folder(model)) if model else None
-            self._uncommitted = tuple(found or ())
+            self._uncommitted = self.uncommitted_files(config.model_folder(model)) if model else ()
 
     def _timer_fired(self) -> None:
         """The reading after the typing stops reads no kept round and nothing the checks need: typing makes none."""

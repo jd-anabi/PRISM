@@ -42,7 +42,6 @@ from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QLineEdit, QPushBu
 from core import config, rng
 from core.artifacts import Accept, ManifestError, default_store
 from core.artifacts.manifest import from_json_text
-from core.artifacts.provenance import uncommitted_under
 from core.artifacts.store import MANIFEST, NO_MANIFEST_REASON
 from core.refusals import Refusal
 
@@ -540,8 +539,7 @@ class PosteriorPanel(StepPage):
         self._read_the_experiment()
         if not self._lists_wait:
             draft = self._draft()
-            found = uncommitted_under(config.model_folder(draft.model)) if self._trains() else None
-            self._uncommitted = tuple(found or ())
+            self._uncommitted = self.uncommitted_files(config.model_folder(draft.model)) if self._trains() else ()
 
     def _read_the_experiment(self) -> None:
         """The experiment step 1 holds, read from its file, or why it cannot be read."""

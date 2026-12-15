@@ -6,7 +6,9 @@ What a step holds changes only when a run returns its record. Facts that come fr
 every edit. Facts that read the disk or the card are read when the page is shown, 300 ms after the last edit, when a
 run ends, when the store changes, on "Check again" and at the press, which is the reading that counts; and never
 while a run is live, which the line beside "Before you start" says. A page that is not shown reads nothing: it marks
-itself stale, and reads as it is shown. A constructor reads none of this and starts no timer.
+itself stale, and reads as it is shown. A constructor reads none of this and starts no timer. Which files under a
+model's folder git does not hold as committed is asked of git on a thread of its own, never the window's, and held until
+the folder changes (``UNCOMMITTED``); the page is drawn again when the answer comes in (``uncommitted_files``).
 
 A page says what it supplies by answering ``main_words``, ``main_pressed``, ``nothing_to_apply``, ``read_disk``,
 ``facts_from_form`` and ``in_use_words``; it hands the keyboard its first setting through ``first_focus``; and it says
@@ -27,7 +29,10 @@ Wherever the keyboard lands in the body, by the Tab key or handed over, the cont
 pressed by the keyboard, which no run's page takes the keyboard for, hands it on to the next step once its record has
 come back, and back to the main button once its failure has been told.
 """
+import os
+import threading
 from datetime import datetime
+from pathlib import Path
 
 from PySide6.QtCore import QEvent, QSize, Qt, QTimer
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QPushButton, QStackedWidget, QVBoxLayout, QWidget
@@ -59,6 +64,104 @@ ERROR_TITLE = "Error"
 OK_TEXT = "OK"
 #: How a page's own line is marked. An "Error." blocks, and a line of the page's own stops nothing.
 _LINE_KINDS = {"info": "info", "warning": "warn", "error": "warn"}
+
+
+#: How often a page looks for the answer of git about the files under a model's folder not committed, while it is
+#: asked, in milliseconds.
+ANSWER_LOOK_MS = 50
+
+
+# ── the files under a model's folder git does not hold as committed ──
+def _stamp_of(folder: str) -> tuple:
+    """What changes when the answer of git may: every file under ``folder`` by its path, its modification time and its
+    size; and, apart, the repository's index and head (its ``.git``, found upward from the folder) by theirs, which an
+    add, a commit or a checkout moves. Reads no file; never raises."""
+    files = []
+    for top, dirs, names in os.walk(folder):
+        dirs.sort()
+        for name in sorted(names):
+            path = os.path.join(top, name)
+            try:
+                held = os.stat(path)
+            except OSError:
+                continue
+            files.append((path, held.st_mtime_ns, held.st_size))
+    repository = []
+    try:
+        here = Path(folder).resolve()
+    except (OSError, RuntimeError):
+        return tuple(files), ()
+    for place in (here, *here.parents):
+        dot = place / ".git"
+        if os.path.lexists(dot):
+            for part in ((dot / "index", dot / "HEAD") if dot.is_dir() else (dot,)):
+                try:
+                    held = os.stat(part)
+                    repository.append((str(part), held.st_mtime_ns, held.st_size))
+                except OSError:
+                    repository.append((str(part), None, None))
+            break
+    return tuple(files), tuple(repository)
+
+
+class UncommittedFiles:
+    """The files under a folder git does not hold as committed (``provenance.uncommitted_under``), asked of git on a
+    thread of their own, never the window's, and held by the folder until it changes: until a file under it comes, goes
+    or is written (its path, its modification time or its size), or the repository's index or head moves (an add and
+    a commit write the index). ``held`` answers at once, from what it holds, and starts the asking when the folder has
+    changed since it was last asked or was never asked of, and no asking of it is under way. The asking touches nothing
+    of the toolkit: a page that holds an answer looks for it on its own timer (``StepPage.uncommitted_files``)."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._held: dict = {}                # by the folder: (the stamp it was answered at, the answer)
+        self._asking: dict = {}              # by the folder: the stamp an asking under way was started at
+        self._threads: list = []             # the askings under way
+
+    def held(self, folder) -> "tuple[tuple, bool]":
+        """``(answer, asking)``: the files under ``folder`` not committed, as last answered for it (``()`` when none
+        was, or git could not be asked), and whether git is being asked now, the folder having changed since or never
+        having been asked of; the asking is started here when it is not already under way."""
+        key = str(folder)
+        stamp = _stamp_of(key)
+        with self._lock:
+            held = self._held.get(key)
+            answer = tuple((held[1] if held is not None else None) or ())
+            if held is not None and held[0] == stamp:
+                return answer, False
+            if key in self._asking:              # one asking at a time: git's own reading may write the index
+                return answer, True
+            self._asking[key] = stamp
+            thread = threading.Thread(target=self._ask, args=(key, stamp), name="uncommitted-files", daemon=True)
+            self._threads.append(thread)
+        thread.start()
+        return answer, True
+
+    def _ask(self, key: str, stamp: tuple) -> None:
+        """Git asked of the folder ``key``, on this thread; the answer held at the stamp the folder has once git has
+        answered, when only the repository's index or head moved meanwhile (git's own reading of the index may write
+        it), else at the stamp it was asked at, so that a file written meanwhile is asked of again."""
+        from core.artifacts import provenance
+        try:
+            answer = provenance.uncommitted_under(key)
+            after = _stamp_of(key)
+            with self._lock:
+                self._held[key] = (after if after[0] == stamp[0] else stamp, answer)
+        finally:
+            with self._lock:
+                self._asking.pop(key, None)
+                self._threads = [thread for thread in self._threads if thread is not threading.current_thread()]
+
+    def wait(self, timeout: float = 30.0) -> None:
+        """Every asking under way ended, for a caller that must know git is not being asked."""
+        with self._lock:
+            threads = list(self._threads)
+        for thread in threads:
+            thread.join(timeout)
+
+
+#: The one asking of the process: the Training step and the Narrowing round step ask of the same folder.
+UNCOMMITTED = UncommittedFiles()
 
 
 class _Body(QWidget):
@@ -202,6 +305,8 @@ class StepPage(RunHost, QWidget):
         self.read_timer.setSingleShot(True)
         self.read_timer.setInterval(READ_AFTER_MS)
         self.read_timer.timeout.connect(self._timer_fired)
+        self._uncommitted_of = None          # the folder whose files not committed the page holds, while git is asked
+        self._answer_look = None             # the timer that looks for git's answer, made at the first asking
         if screen is not None:
             self.foot.go_to_run.connect(screen.go_to_run)
         # Methods of this page's own, so that a page deleted leaves no connection on the process's controller.
@@ -481,6 +586,35 @@ class StepPage(RunHost, QWidget):
             self.read_facts()
         else:
             self.stale = True
+
+    def uncommitted_files(self, folder) -> tuple:
+        """The files under ``folder`` git does not hold as committed, as last answered for it (``()`` when none was):
+        git is asked off the window's thread when the folder has changed since it was asked of (``UNCOMMITTED``), and
+        the page, holding the answer as ``_uncommitted``, is drawn again when the answer comes in."""
+        answer, asking = UNCOMMITTED.held(folder)
+        self._uncommitted_of = folder if asking else None
+        if asking:
+            if self._answer_look is None:
+                self._answer_look = QTimer(self)
+                self._answer_look.setInterval(ANSWER_LOOK_MS)
+                self._answer_look.timeout.connect(self._answer_looked)
+            self._answer_look.start()
+        return answer
+
+    def _answer_looked(self) -> None:
+        """The answer of git looked for: once it is in, held and the page drawn again when it says otherwise."""
+        folder = self._uncommitted_of
+        if folder is None:
+            self._answer_look.stop()
+            return
+        answer, asking = UNCOMMITTED.held(folder)
+        if asking:
+            return
+        self._answer_look.stop()
+        self._uncommitted_of = None
+        if tuple(answer) != tuple(getattr(self, "_uncommitted", ())):
+            self._uncommitted = tuple(answer)
+            self.redraw()
 
     def stale_store(self) -> None:
         """The store changed: read now on a page in sight, else at its next show."""

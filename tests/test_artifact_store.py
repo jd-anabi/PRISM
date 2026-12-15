@@ -109,8 +109,12 @@ def test_provenance_starts_git_and_nvidia_smi_with_no_console_window(monkeypatch
     tree, so that a call added without it is seen too."""
     import ast
     import subprocess
+    import sys
     no_window = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     started = []
+    asking = sys.modules.get("core.gui.panels.inference.step_page")
+    if asking is not None:
+        asking.UNCOMMITTED.wait()            # git asked by a window's page on a thread of its own is not this test's
 
     def stand_in(command, *args, **kwargs):
         started.append((command[0], kwargs.get("creationflags")))
