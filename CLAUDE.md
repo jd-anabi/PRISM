@@ -48,9 +48,8 @@ what is on disk, the last gate). Update it at the end of every session.
 
 ## Tests
 
-`docs/guide/testing.md` is the reference: the gates, their times of record, the slow set's tests,
-the markers, every session guard and per-test check in `tests/conftest.py`, and the card gates. The
-rules:
+`docs/guide/testing.md` is the reference: the fast gate and its times of record, the markers, the card
+tests the fast gate runs, every session guard and per-test check in `tests/conftest.py`. The rules:
 
 - The fast gate is ONE `pytest -m "not slow"` process (its target of 16 minutes has not been met
   since stage 2; the times of record are in `docs/STATE.md`'s gate table). The slow set is
