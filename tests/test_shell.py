@@ -8776,6 +8776,23 @@ def test_home_offers_the_kept_set_trainings_resume(store, tmp_path, monkeypatch,
     assert (handed["resume_fit"], handed["trainings"], handed["device"]) == (kept, 3, "cuda"), handed
 
 
+def test_homes_continue_takes_the_unfinished_average_it_names(monkeypatch):
+    """Home's button for an average begun and not finished, "Continue", takes the offer Home names, as its Resume takes
+    a kept training's: through the window's press of an offer, from Home."""
+    window = build_window()
+    try:
+        window.go_to("home")
+        home = window.part("home")
+        offer = SimpleNamespace(kind="average", step="training")
+        monkeypatch.setattr(home, "_next", SimpleNamespace(offer=offer))
+        taken = []
+        monkeypatch.setattr(window, "offer_pressed", lambda held, where="training": taken.append((held, where)))
+        window._action("continue")
+        assert taken == [(offer, "home")]
+    finally:
+        window.hide()
+
+
 def test_a_store_that_keeps_no_training_is_never_asked_for_its_kept_trainings(store, tmp_path, monkeypatch,
                                                                               typed_listed):
     """With no kept training in the store, no reading asks for the kept trainings: the Training step shown and its

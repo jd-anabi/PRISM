@@ -299,16 +299,16 @@ def offers(histories: Iterable[dict], *, records_root: str,
 
 
 def for_home(found: Iterable[Offer]) -> "Offer | None":
-    """The offer Home's next step names: the newest kept training or kept narrowing round that can be resumed; an
-    average to continue is the Training step's list's to take."""
-    return next((offer for offer in found if not offer.why_not and offer.kind in ("resume", "round")), None)
+    """The offer Home's next step names: the newest kept training or kept narrowing round that can be resumed, or
+    average begun and not finished that can be continued."""
+    return next((offer for offer in found if not offer.why_not and offer.kind in ("resume", "round", "average")), None)
 
 
 def for_the_steps(found: Iterable[Offer]) -> "Offer | None":
-    """The offer the Training step's state says: the newest kept training on sets of recordings that can be resumed;
-    an average to continue and a kept narrowing round change no step of it."""
-    return next((offer for offer in found if not offer.why_not and offer.step == "training" and offer.kind == "resume"),
-                None)
+    """The offer the Training step's state says: the newest kept training on sets of recordings that can be resumed,
+    or average begun and not finished that can be continued; a kept narrowing round changes no step of it."""
+    return next((offer for offer in found if not offer.why_not and offer.step == "training"
+                 and offer.kind in ("resume", "average")), None)
 
 
 def for_the_round(found: Iterable[Offer]) -> "Offer | None":

@@ -940,6 +940,20 @@ def test_a_kept_round_makes_step_six_unfinished_before_its_needs():
     assert state.marker == "done", state
 
 
+def test_an_unfinished_average_makes_step_three_unfinished_and_home_and_the_steps_take_it():
+    """An average begun and not finished, stopped between two of its trainings, turns step 3 to "Unfinished" by the
+    trainings it finished, and Home and the Training step's state take it, as they take a kept training to resume; one
+    that cannot be continued is passed over."""
+    from core.gui import continuing
+    average = _offer("average", kept="a", step="training", sets=True, member=1, trainings=3, average="tier1_avg")
+    state = chain.step_states(_session(**_MODEL), kept=average)[2]
+    assert (state.marker, state.detail, state.rail_words, state.can_start, state.done) == (
+        "half", "Average stopped after training 1 of 3", "Unfinished: 1 of 3 trainings done", True, False), state
+    assert continuing.for_home((average,)) is average and continuing.for_the_steps((average,)) is average
+    refused = _offer("average", kept="a", step="training", sets=True, member=1, trainings=3, why_not="it is gone")
+    assert continuing.for_home((refused,)) is None and continuing.for_the_steps((refused,)) is None
+
+
 def test_home_picks_a_kept_round_in_its_order():
     """A kept round is one of the offers Home takes by their age: the newest offer that can be taken stands first,
     a kept round's like any other, above what was in use last time and the step in hand; one that cannot be resumed is
@@ -958,11 +972,11 @@ def test_home_picks_a_kept_round_in_its_order():
 
 def test_an_offers_action_is_read_from_its_kind_and_its_step():
     """What a button that takes an offer does is read from the offer's kind and the step whose page takes it, never
-    from its kind alone: a kept training resumes and a kept round opens its page; an average to continue, which its
-    step's list continues, and the kinds of today's design, which the window offers no more, no button of Home's
-    takes."""
+    from its kind alone: a kept training resumes, a kept round opens its page and an average begun and not finished
+    continues; the kinds of today's design, which the window offers no more, no button of Home's takes."""
     for kind, step, want in (("resume", "training", "resume"), ("round", "narrowing", "open_round"),
-                             ("average", "training", None), ("round", "training", None), ("resume", "narrowing", None),
+                             ("average", "training", "continue"), ("round", "training", None),
+                             ("resume", "narrowing", None),
                              ("continue", "training", None), ("fit_again", "training", None),
                              ("continue", "narrowing", None), ("stopped", "training", None)):
         assert chain.action_of(_offer(kind, step=step)) == want, (kind, step)
@@ -970,9 +984,10 @@ def test_an_offers_action_is_read_from_its_kind_and_its_step():
 
 def test_home_names_the_newest_offer_above_what_was_in_use_last_time():
     """The newest offer that can be taken stands above "Continue with these" and the step in hand: a kept training to
-    resume by its name, a kept narrowing round by its name, opened on the step that lists it with no command, an unnamed
-    one by Records' label read as part of the heading; a kept training that cannot be resumed, and an offer of a kind
-    no button takes, are passed over, so Home stays ordinary."""
+    resume by its name, a kept narrowing round by its name, opened on the step that lists it with no command, an average
+    begun and not finished by its name, continued on the Training step, an unnamed one by Records' label read as part
+    of the heading, an unnamed average as unnamed; a kept training that cannot be resumed, and an offer of a kind no
+    button takes, are passed over, so Home stays ordinary."""
     last = SimpleNamespace(model="HAIRBUNDLEGATINGSPRING3D", experiment="development", bounds=None, prior=None,
                            posterior=None, plan=None, prior_words="", posterior_words="")
     session = _session()
@@ -983,7 +998,15 @@ def test_home_names_the_newest_offer_above_what_was_in_use_last_time():
               "resume")),
             (_offer("round", kept="k", epoch=41, label="retrain_round1", step="narrowing", sets=True),
              ("Next: resume the narrowing round retrain_round1", "what the round says", "Open Narrowing round",
-              "inference", "narrowing", "open_round"))):
+              "inference", "narrowing", "open_round")),
+            (_offer("average", kept="a", label="Training 1 of 3 of 'tier1_avg' finished; 2 to come", step="training",
+                    sets=True, member=1, trainings=3, average="tier1_avg"),
+             ("Next: continue the average 'tier1_avg'", "what the average says", "Continue", "inference", "training",
+              "continue")),
+            (_offer("average", kept="a", label="Training 1 of 3 of an unnamed average finished; 2 to come",
+                    step="training", sets=True, member=1, trainings=3),
+             ("Next: continue the unnamed average", "what the average says", "Continue", "inference", "training",
+              "continue"))):
         found = chain.next_step(session, states, picks=last, offers=(offer,))
         assert (found.heading, found.sentence, found.button, found.part, found.page, found.action) == want, offer.kind
         assert found.offer is offer and found.link is None
@@ -991,7 +1014,7 @@ def test_home_names_the_newest_offer_above_what_was_in_use_last_time():
     unnamed = _offer("resume", kept="k", epoch=41, label="Unnamed unfinished training, 3 Oct 2026, 01:00", named=False)
     assert chain.next_step(session, states, picks=last, offers=(unnamed,)).heading == (
         "Next: resume the unnamed unfinished training, 3 Oct 2026, 01:00"), "an unnamed one's heading is no sentence"
-    passed = (_offer("average", run="r"), _offer("resume", kept="k", why_not="its record is torn"))
+    passed = (_offer("continue", run="r"), _offer("resume", kept="k", why_not="its record is torn"))
     found = chain.next_step(session, states, picks=last, offers=passed)
     assert (found.button, found.action, found.offer) == ("Continue with these", "continue_with_these", None)
     found = chain.next_step(session, states, offers=passed)

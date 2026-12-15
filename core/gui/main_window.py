@@ -573,12 +573,13 @@ class MainWindow(QMainWindow):
         loads what was in use last time, as Home last read it. The person stays on Home, under the wait cursor while
         Parameter inference is built and step 1 applied; each load then shows at the rail's foot. Home is drawn again as
         step 1 is applied, and reads again at each load's end, as at every run's. "resume" takes the offer Home's next
-        step names (``offer_pressed``); "open_round" opens the Narrowing round page on the kept round Home names,
+        step names (``offer_pressed``), and "continue" the average begun and not finished that it names;
+        "open_round" opens the Narrowing round page on the kept round Home names,
         resuming nothing. Nothing while a run is live, with nothing read, or for an action this window does not know."""
         if controller().is_live():
             return
         offered = getattr(getattr(self._built.get("home"), "next", None), "offer", None)
-        if action == "resume":
+        if action in ("resume", "continue"):
             self.offer_pressed(offered, where="home")
             return
         if action == "open_round":

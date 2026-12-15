@@ -233,9 +233,24 @@ def _unfinished(kept) -> "tuple[str, str] | None":
     """What step 3 says of what is offered to it, its detail and its words in the rail: a kept training to resume, by
     its place in an average and its pass (``_kept_words``); None for nothing it says, and for anything offered to step
     6."""
-    if getattr(kept, "step", "training") != "training" or getattr(kept, "kind", None) != "resume":
+    if getattr(kept, "step", "training") != "training":
+        return None
+    if getattr(kept, "kind", None) == "average":
+        return _average_words(kept)
+    if getattr(kept, "kind", None) != "resume":
         return None
     return _kept_words(kept, "Training")
+
+
+def _average_words(offer) -> "tuple[str, str] | None":
+    """An average begun and not finished as step 3 says it, its detail and its words in the rail, by the trainings it
+    finished: "Average stopped after training 1 of 3", "Unfinished: 1 of 3 trainings done"; None for one that holds no
+    count."""
+    member, trainings = getattr(offer, "member", None), getattr(offer, "trainings", None)
+    if not all(isinstance(value, int) and not isinstance(value, bool) and value > 0 for value in (member, trainings)):
+        return None
+    return (f"Average stopped after training {member:,} of {trainings:,}",
+            f"Unfinished: {member:,} of {trainings:,} trainings done")
 
 
 def _round_unfinished(kept) -> "tuple[str, str] | None":
@@ -264,7 +279,8 @@ class Next:
     button's words, and the part and page the button opens; for a run whose end has not been seen, the run, whose
     page the button opens and whose end it acknowledges; and for a button that does something in place of opening a
     place, what it does (``"continue_with_these"``: apply and load what was in use last time; ``"resume"``: resume a
-    kept training; ``"open_round"``: open the Narrowing round page on a kept round's row, resuming nothing) and the
+    kept training; ``"continue"``: continue an average begun and not finished; ``"open_round"``: open the Narrowing
+    round page on a kept round's row, resuming nothing) and the
     offer it takes (``offer``); and ``link``, the words of a link beside the button that opens the run's page, for a
     run whose end has not been seen and whose offer the button takes."""
     heading: str
@@ -351,7 +367,7 @@ def next_step(session, states, *, run=None, picks=None, offers=(), checks=None) 
 #: The words of the link beside the button that takes the offer of a run whose end has not been seen.
 SEE_WHAT_HAPPENED = "See what happened"
 #: What the button does for each offer it takes, by the offer's kind and the step whose page takes it.
-_ACTIONS = {("resume", "training"): "resume", ("round", "narrowing"): "open_round"}
+_ACTIONS = {("resume", "training"): "resume", ("round", "narrowing"): "open_round", ("average", "training"): "continue"}
 #: Home's button for a kept narrowing round: it opens the round's page on its row.
 OPEN_ROUND_WORDS = "Open Narrowing round"
 
@@ -381,6 +397,10 @@ def _offered(offer) -> Next:
     # A training of an average, a narrowing round's among them, by its place: "Next: resume training 2 of 3 of
     # 'tier1_avg'", "Next: resume training 2 of 3 of the round 'tier1_round'".
     placed = getattr(offer, "sets", False) and isinstance(trainings, int) and trainings > 1 and bool(label)
+    if offer.kind == "average":
+        name = getattr(offer, "average", "")
+        heading = f"Next: continue the average '{name}'" if name else "Next: continue the unnamed average"
+        return Next(heading, offer.sentence, offer.button, "inference", "training", action=action, offer=offer)
     if offer.kind == "round":
         heading = (f"Next: resume {label[:1].lower()}{label[1:]}" if placed
                    else f"Next: resume the narrowing round {label}" if getattr(offer, "named", True)
