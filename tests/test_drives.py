@@ -1,10 +1,10 @@
 """A typed model's drive (core/drives.py) and the conversion of physical units into a cell's (core/Helpers/units.py).
 
 WHAT THESE LOCK DOWN
-    * A tone is the forced mode's drive: a sine's or a triangle's carrier divided by a scale is, bit for bit, what
+    * A tone is the force builder's: a sine's or a triangle's carrier divided by a scale is, bit for bit, what
       forcing.build_nondim_force_tensor gives with the same settings at that force scale.
     * A step and an exponential start at their onset: a step is its amplitude from the onset on, an exponential
-      amp * exp(sign * (t - onset) / tau), and each is 0 before it. Neither takes an offset, nor the forced mode's t0.
+      amp * exp(sign * (t - onset) / tau), and each is 0 before it. Neither takes an offset, nor the force builder's t0.
     * An experiment's condition becomes its components, their settings still in the file's physical units.
     * The box chooses each entry point's scale: its column of the scale's name, else the derived expression when the
       box declares every input of it, and x_scale / t_scale for an entry point with neither unit nor scale. A box that
@@ -99,7 +99,7 @@ def _by_hand(kind: str, settings: dict, t: float, sign: float) -> float:
 
 
 def test_a_tone_is_today_s_forced_drive():
-    """A tone, a sine or a triangle, is the forced mode's drive, built by its builder: it runs from the start of the
+    """A tone, a sine or a triangle, is built by the force builder: it runs from the start of the
     settling, its phase counted at the first kept frame. At the entrained cell's settings, on the record clock of 0.2 s
     of 1 ms frames at the cell's time scale, after the master box's settling of 4,000 steps, a tone's carrier is bit for
     bit what forcing.build_nondim_force_tensor gives at a force scale of 1, in float64 and float32. And on a record
@@ -177,12 +177,12 @@ def test_a_step_and_an_exponential_are_zero_before_their_onset():
                         assert not got[row][at < mine["onset"]].any(), (kind, sign, row, dtype)
                         torch.testing.assert_close(got[row], want, rtol=rtol, atol=0.0)
 
-    forced_mode = (("step", {"amp": amp, "t0": onset}, ("not the forced mode's 't0'",)),
+    builder_only = (("step", {"amp": amp, "t0": onset}, ("not 't0'",)),
                    ("step", {"amp": amp, "onset": onset, "offset": 0.0}, ("no 'offset'",)),
-                   ("step", {"amp": amp, "t0": onset, "offset": 0.0}, ("not the forced mode's 't0'", "no 'offset'")),
-                   ("exponential", {"amp": amp, "t0": onset, "tau": tau}, ("not the forced mode's 't0'",)),
+                   ("step", {"amp": amp, "t0": onset, "offset": 0.0}, ("not 't0'", "no 'offset'")),
+                   ("exponential", {"amp": amp, "t0": onset, "tau": tau}, ("not 't0'",)),
                    ("exponential", {"amp": amp, "tau": tau, "offset": 0.0}, ("no 'offset'",)))
-    for kind, settings, needles in forced_mode:
+    for kind, settings, needles in builder_only:
         with pytest.raises(ValueError) as wrong:
             drives.carrier(kind, settings, t)
         said = str(wrong.value)
@@ -479,7 +479,7 @@ def test_a_frequency_converts_bit_for_bit_as_the_cells_frequency_factor_does(tmp
     """A frequency in hertz converts into the cell's exactly as SimConfig.freq_si_to_cell converts one, bit for bit,
     for the typed model's units file (nm ms pN kHz) and for units files of the test's own of the other shapes a model's
     folder has held (nm ms, nm s): per cell time, from the time token, whatever frequency token the file declares. So
-    a drive built from a converted frequency has the phase forced mode gives it at the same frequency."""
+    a drive built from a converted frequency has the phase the force builder gives it at the same frequency."""
     files = [config.units_file("HAIRBUNDLEGATINGSPRING3D")]
     for name, line in (("ms", "nm ms"), ("s", "nm s")):
         files.append(tmp_path / f"{name}.txt")

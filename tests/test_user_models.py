@@ -1505,7 +1505,7 @@ def test_reading_a_model_file_rewrites_nothing_on_disk(tmp_path):
 def test_a_version_4_file_is_checked_strictly(tmp_path):
     """A version-4 file is read strictly, the shape of every part checked before anything is compiled, so that no
     part misspelt or misplaced is read as a part left out: a model read without its entry points would fall back to
-    the drive per variable, the one chi mode fills. The hair bundle's file, which uses every part, loads and compiles
+    the drive per variable, held at zero. The hair bundle's file, which uses every part, loads and compiles
     as written; each case below, one or more per rule of the file's shape, is refused at load, the message naming the
     key or the name at fault. The name, the boxes and the display scales are told as a version-3 file's are."""
     import json

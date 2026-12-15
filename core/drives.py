@@ -1,4 +1,4 @@
-"""A typed model's drive: the drive at each of its entry points, built from components, on today's simulation path.
+"""A typed model's drive: the drive at each of its entry points, built from components.
 
 A model of one's own that declares entry points takes one drive channel per entry point, in declared order, each read
 where the drifts name it (core/Models/user_model.py). A drive is a sum of components, each a carrier of a kind of
@@ -18,16 +18,17 @@ would be infinite, turned the other way or undefined, so such a scale is refused
 is built (``entry_scale``).
 
 THE CARRIERS. A drive's time is counted from the first kept frame, negative through the settling before it, as
-``FrameClock.drive_times`` gives it. A tone, ``sin`` or ``triangular``, is the forced mode's drive: its carrier is
-built by ``forcing.build_nondim_force_tensor`` at a force scale of 1, which returns the dimensional drive exactly,
+``FrameClock.drive_times`` gives it. A tone, ``sin`` or ``triangular``, is built by
+``forcing.build_nondim_force_tensor`` at a force scale of 1, which returns the dimensional drive exactly,
 (F - 0) / 1, so a tone runs from the start of the settling, its phase counted at the first kept frame, and its two
 formulas, in their operation order, are written in one place. A ``step`` is its amplitude from its onset on and 0
 before it; an ``exponential`` is amp * exp(sign * (t - onset) / tau) from its onset on, growing for a sign of 1 and
-decaying for -1, and 0 before it. Neither has an offset, which would be a second step at the onset. The forced mode
-keeps its own step and exponential, each with an offset and the step's onset named t0, in core/forcing.py.
+decaying for -1, and 0 before it. Neither has an offset, which would be a second step at the onset. The force
+builder of core/forcing.py takes a step and an exponential of its own, each with an offset and the step's onset named
+t0; a drive built here uses its tones alone.
 
-A BOX'S OFFSETS. The forced mode adds a box's ``t_offset`` to its drive's times and takes the box's ``f_offset`` off
-its drive before dividing it by the force scale (core/forcing.py). A drive built here reads neither: an experiment
+A BOX'S OFFSETS. The force builder of core/forcing.py adds a box's ``t_offset`` to a drive's times and takes the box's
+``f_offset`` off a drive before dividing it by the force scale. A drive built here reads neither: an experiment
 shifts a drive in time by a tone's phase or a step's or an exponential's onset, and gives a constant force as a tone's
 offset. So a box that declares either column, which would be inferred and never read, is refused under the bounds
 whenever a drive of components is asked for, before any tensor is built (``entry_drive``).
@@ -42,8 +43,8 @@ for a force entry point) are refused under the units, before any tensor is built
 AN EXPERIMENT'S CONDITION (core/experiments.py) becomes its components through ``condition_components``, their settings
 still in the file's physical units, for ``component_in_cell_units`` to convert.
 
-A model without entry points keeps its drive of one channel per variable, added after that variable's drift -- the
-drive chi mode fills -- and takes no component here.
+A model without entry points keeps its drive of one channel per variable, added after that variable's drift and
+held at zero, and takes no component here.
 
 Kept light on purpose, like core/forcing.py: torch, the helpers and core/experiments.py, which is standard library; no
 GUI and no sbi import.
@@ -67,23 +68,23 @@ _SETTING_UNITS = {"freq": "Hz", "phase": "rad", "onset": "s", "tau": "s"}
 _AMPLITUDE_SETTINGS = ("amp", "offset")
 # The physical unit of a drive on the default scale, x_scale / t_scale: a length per time.
 _DEFAULT_SCALE_UNIT = "m/s"
-# The kinds whose carrier is the forced mode's drive, built by the force builder.
+# The kinds whose carrier is built by the force builder (core/forcing.py).
 _TONES = ("sin", "triangular")
 # The force builder's rescale index at a force scale of 1. The builder reads the t_scale column only to make a force
 # scale of x_scale / t_scale, which an index naming f_scale never asks for, and the drive's times are handed to it.
 _UNIT_FORCE_SCALE = {"t_scale": 0, "f_scale": 1}
-# What a kind that starts at its onset, a step or an exponential, is told of a setting the forced mode's step or
-# exponential takes and it does not: the forced mode names a step's onset t0, and gives both kinds an offset.
-_FORCED_MODE_ONLY = {
-    "t0": "Its onset is 'onset', not the forced mode's 't0'.",
+# What a kind that starts at its onset, a step or an exponential, is told of a setting the force builder's step or
+# exponential takes and it does not: the force builder names a step's onset t0, and gives both kinds an offset.
+_FORCE_BUILDER_ONLY = {
+    "t0": "Its onset is 'onset', not 't0'.",
     "offset": "It takes no 'offset': it is 0 before its onset, and an offset would be a second step at the onset.",
 }
-# The box's columns the forced mode applies to its drive and a drive built here never reads: what the forced mode does
-# with each, and how an experiment's condition says the same.
-_FORCED_MODE_OFFSETS = {
-    "t_offset": ("adds to its drive's times",
+# The box's columns the force builder applies to a drive and a drive built here never reads: what each would do, and
+# how an experiment's condition says the same.
+_FORCE_BUILDER_OFFSETS = {
+    "t_offset": ("would shift a drive's times",
                  "An experiment shifts a drive in time by a tone's phase, or by a step's or an exponential's onset."),
-    "f_offset": ("takes off its drive before dividing it by the force scale",
+    "f_offset": ("would take a constant off a drive before it is divided by the force scale",
                  "An experiment gives a constant force as a tone's offset."),
 }
 
@@ -106,12 +107,12 @@ class Component:
 def _setting_names(kind: str, settings: dict) -> tuple:
     """``experiments.SETTINGS[kind]``, once ``kind`` is a kind and ``settings`` holds exactly its names. A ValueError
     otherwise, naming the kind: a setting the carrier does not read would be dropped unseen. A step or an exponential
-    given the forced mode's ``t0`` or an ``offset`` is told which of the two it was given and why it takes none."""
+    given ``t0`` or an ``offset`` is told which of the two it was given and why it takes none."""
     if kind not in experiments.SETTINGS:
         raise ValueError(f"Unknown drive kind '{kind}'. Valid: {tuple(experiments.SETTINGS)}.")
     names = experiments.SETTINGS[kind]
     if set(settings) != set(names):
-        told = [why for key, why in _FORCED_MODE_ONLY.items() if key in settings and "onset" in names]
+        told = [why for key, why in _FORCE_BUILDER_ONLY.items() if key in settings and "onset" in names]
         raise ValueError(" ".join([f"A component of the kind '{kind}' has the settings {list(names)}; got "
                                    f"{sorted(settings)}.", *told]))
     return names
@@ -256,11 +257,10 @@ def carrier(kind: str, settings: dict, t_dim: torch.Tensor, sign: float = 1.0) -
     """One component's carrier in the cell's units, ``(batch, T)``, at the drive's times ``t_dim``, counted from the
     first kept frame and negative through the settling before it.
 
-    A tone, ``sin`` or ``triangular``, is the forced mode's drive, built by ``forcing.build_nondim_force_tensor`` at a
-    force scale of 1, which returns the dimensional drive exactly: it runs from the start of the settling, its phase
-    counted at the first kept frame. A ``step`` is ``amp * (t >= onset)``, its amplitude from its onset on and 0
-    before it; an ``exponential`` is ``amp * exp(sign * (t - onset) / tau)`` from its onset on and 0 before it,
-    ``sign`` +1 growing and -1 decaying.
+    A tone, ``sin`` or ``triangular``, is built by ``forcing.build_nondim_force_tensor`` at a force scale of 1, which
+    returns the dimensional drive exactly: it runs from the start of the settling, its phase counted at the first kept
+    frame. A ``step`` is ``amp * (t >= onset)``, its amplitude from its onset on and 0 before it; an ``exponential`` is
+    ``amp * exp(sign * (t - onset) / tau)`` from its onset on and 0 before it, ``sign`` +1 growing and -1 decaying.
 
     ``t_dim`` holds the drive's times in the cell's time unit, ``(T,)``, or ``(batch, T)`` for a time scale per row,
     as ``FrameClock.drive_times`` gives them. ``settings`` are a ``Component``'s; a float is shared by every row, so a
@@ -286,15 +286,14 @@ def carrier(kind: str, settings: dict, t_dim: torch.Tensor, sign: float = 1.0) -
     return torch.where(started, value["amp"] * torch.exp(sign * since / value["tau"]), 0.0)
 
 
-def _refuse_forced_mode_offsets(rescale_idx: dict) -> None:
+def _refuse_force_builder_offsets(rescale_idx: dict) -> None:
     """Refuse under the bounds a box whose dimensional parameters, ``rescale_idx``, hold ``t_offset`` or ``f_offset``:
-    the forced mode applies each to its drive, and a drive built here reads neither, so the column would be inferred
-    and never read, and a recording driven otherwise than the forced mode's run at the same settings, with no sign of
-    it. The sentence names each such column, what the forced mode does with it, and how an experiment says the same."""
-    told = [f"The bounds file declares '{name}', which the forced mode {does}, and a drive built from an experiment's "
+    a drive built here reads neither, so the column would be inferred and never read, with no sign of it. The sentence
+    names each such column, what it would do, and how an experiment says the same."""
+    told = [f"The bounds file declares '{name}', which {does}, and a drive built from an experiment's "
             f"condition reads no '{name}': it would be inferred and never read. {instead} Take '{name}' out of the "
             f"bounds file's dimensional parameters to drive a recording on this box."
-            for name, (does, instead) in _FORCED_MODE_OFFSETS.items() if name in rescale_idx]
+            for name, (does, instead) in _FORCE_BUILDER_OFFSETS.items() if name in rescale_idx]
     if told:
         raise Refusal(" ".join(told), field="bounds")
 
@@ -314,12 +313,12 @@ def entry_drive(compiled: CompiledUserModel, components, nd, nd_idx: dict, resca
     Everything that can be refused is read before the drive or any carrier is built. A component naming no entry point
     of the model is a ValueError, and so is any component on a model without entry points, whose drive, one channel
     per variable added after that variable's drift, stays all zeros here; so are settings that are not a component's
-    kind's. A box that declares ``t_offset`` or ``f_offset``, which the forced mode applies to its drive and this one
-    never reads, is refused under the bounds whenever a component is given (``_refuse_forced_mode_offsets``). The scale
-    of every entry point a component drives is read (``scale_source``), and refused under the bounds when the box gives
-    it neither way; a derived one's inputs are checked against the cell's units, and refused under the units when one
-    is declared in another unit (``_check_inputs``); and each scale is refused under the bounds when it is not a finite
-    number above 0 in some row (``entry_scale``)."""
+    kind's. A box that declares ``t_offset`` or ``f_offset``, which this drive never reads, is refused under the bounds
+    whenever a component is given (``_refuse_force_builder_offsets``). The scale of every entry point a component drives
+    is read (``scale_source``), and refused under the bounds when the box gives it neither way; a derived one's inputs
+    are checked against the cell's units, and refused under the units when one is declared in another unit
+    (``_check_inputs``); and each scale is refused under the bounds when it is not a finite number above 0 in some row
+    (``entry_scale``)."""
     components = list(components)
     if compiled.implicit_drive and components:
         raise ValueError(f"This model declares no entry point, so its drive takes no component: it is one channel per "
@@ -332,7 +331,7 @@ def entry_drive(compiled: CompiledUserModel, components, nd, nd_idx: dict, resca
     for c in components:
         _setting_names(c.kind, c.settings)
     if components:
-        _refuse_forced_mode_offsets(rescale_idx)
+        _refuse_force_builder_offsets(rescale_idx)
     on = {name: [c for c in components if c.entry == name] for name in entries}
     sources = {name: scale_source(entries[name], rescale_idx) for name, mine in on.items() if mine}
     for name, source in sources.items():

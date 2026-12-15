@@ -36,7 +36,7 @@ JSON schema (schema_version 4):
 
 A version-4 file is read strictly (``_check_version_4``): a key it does not hold is refused, named, so that a misspelt
 part is never read as one left out -- a model read without its entry points would fall back to the drive per
-variable, the one chi mode fills. Only the shapes are checked there; the expressions, the names they use and the
+variable, held at zero. Only the shapes are checked there; the expressions, the names they use and the
 units are the compiler's (``compile_model``, ``core.Models.user_model.parse_user_model``).
 
 Schema history. Every migration runs IN MEMORY on every load and save, so existing ``Resources/Models/*/*.json`` keep
@@ -422,7 +422,7 @@ def _check_version_4(doc: dict) -> None:
 
     Strict because a key a version-4 file does not hold is refused rather than ignored: a misspelt part
     (``entry_point`` for ``entry_points``) read as one left out would leave the model without it, and a model
-    without its entry points falls back to the drive per variable, the one chi mode fills. What every version
+    without its entry points falls back to the drive per variable, held at zero. What every version
     holds -- the name, the parameters' boxes and the display scales -- is checked as a version-3 file's is, in the
     same words. Only the shapes are checked here: the expressions, the names they use and the units are the
     compiler's (``compile_model``)."""

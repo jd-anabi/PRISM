@@ -29,14 +29,14 @@ the other twelve would make that density singular, and SBC/TARP/NPE all need it 
 ``f_scale`` is then derived where a drive is built: the typed model's entry point declares its scale as the
 derived ``n*beta*k_B*T/x_scale`` (core/drives.py, ``entry_scale``), reading n and beta by name and T from its own
 column of the box, which stays a temperature. A drive builder handed that index, which names T and no f_scale,
-refuses rather than drive at a wrong amplitude (core/forcing.py).
+raises a RuntimeError rather than drive at a wrong amplitude (core/forcing.py, ``require_simulator_index``).
 
 ⚠ TWO HAZARDS, both real:
   1. The derived f_scale reaches ~1e4 pN. Any feasibility guard must read the DERIVED value. This is a
      real change to the training distribution, not a relabelling.
-  2. T enters the simulation only through the derived force scale. In spontaneous mode it has no
-     effect at all. In forced mode it sets the non-dimensional drive amplitude -- the drive's physical
-     amplitude, a conditioning input, divided by the derived force scale -- so the driven trace
+  2. T enters the simulation only through the derived force scale. In a spontaneous recording it has no
+     effect at all. In a driven recording it sets the non-dimensional drive amplitude -- the drive's physical
+     amplitude, a setting of the recording's condition, divided by the derived force scale -- so the driven trace
      depends on it and the data inform it. Its prior is narrow, so it may be only weakly informed. It
      stays in the calibration verdict and the joint coverage test like every other inferred parameter, and it is
      reported as an assumed input, not as a measured one.

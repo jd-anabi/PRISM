@@ -658,7 +658,7 @@ def pack_drive(compiled: CompiledUserModel, conditions: list[list[drives.Compone
 
     A ValueError for conditions that are not one for each slot, scales that are not one for each row and entry point,
     a component on an entry point the model does not declare (any component, on a model that declares none, whose
-    drive is the one channel per variable that chi mode fills), or one whose settings are not its kind's."""
+    drive, one channel per variable, stays all zeros), or one whose settings are not its kind's."""
     rows, recordings = int(rows), int(recordings_per_row)
     entries = compiled.entry_names
     if len(conditions) != recordings:

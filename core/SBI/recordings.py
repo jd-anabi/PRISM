@@ -66,14 +66,14 @@ under one seed draw the same normals at the same places: a seeded set is one cal
 And ``noise_seed`` is 0 unless given, so every call left at it draws the same measurement noise at the same places.
 
 WHAT IS REFUSED, BEFORE ANYTHING IS SIMULATED. A condition on an entry point the model does not declare, and any
-condition for a model that declares none, whose drive is the one channel per variable that chi mode fills: under the
+condition for a model that declares none, whose drive, one channel per variable, stays all zeros: under the
 experiment, naming the condition, the entry point and the model. A channel's expression that names anything but the
 model's variables, intermediates and parameters (``compile_channel``'s refusal, under the experiment). A channel scaled
 or offset by a parameter the box does not declare among its dimensional parameters: under the bounds, naming the channel
 and the parameter. Units that cannot express a condition's setting, the frame interval or a constant a drive needs:
 under the units. A settling of N_ND_MAX steps or more: under the experiment, naming the frame interval and the box's
 longest time scale. And whatever the drive of a recording's condition would be refused for on this box (core/drives.py):
-a box that declares t_offset or f_offset, which the forced mode applies to its drive and an experiment's drive never
+a box that declares t_offset or f_offset, which an experiment's drive never
 reads, a scale the box gives neither way, or one that is not a finite number above 0 in some row. Each such drive is
 built at a single time before the first recording is simulated, so that its refusal comes before anything is spent; a
 design of spontaneous recordings alone builds none, and is refused for none of them.
@@ -286,7 +286,7 @@ def _check_engine(engine: str, dtype: torch.dtype) -> None:
 def refuse_conditions(compiled, model: str, conditions) -> None:
     """Refuse under the experiment a condition with a component on an entry point the model does not declare, and any
     condition for a model that declares none: such a model's drive is one channel per variable, added after that
-    variable's drift, which chi mode fills, and a condition must never reach it. The sentence names the condition, the
+    variable's drift and held at zero, and a condition must never reach it. The sentence names the condition, the
     entry point and the model."""
     names = compiled.entry_names
     for condition in conditions:
@@ -295,7 +295,7 @@ def refuse_conditions(compiled, model: str, conditions) -> None:
                 raise Refusal(f"The condition '{condition.name}' drives the entry point '{component.entry_point}', but "
                               f"the model '{model}' declares no entry point, so it takes no condition: its drive is "
                               f"one channel per variable ({', '.join(compiled.var_names)}), added after that "
-                              f"variable's drift, which chi mode fills.", field="experiment")
+                              f"variable's drift and held at zero.", field="experiment")
             if component.entry_point not in names:
                 declared = ", ".join(f"'{name}'" for name in names)
                 raise Refusal(f"The condition '{condition.name}' drives the entry point '{component.entry_point}', "

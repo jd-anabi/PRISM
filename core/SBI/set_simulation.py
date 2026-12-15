@@ -724,8 +724,8 @@ def _refuse_family_entry_points(compiled, model: str, family) -> None:
         if not names:
             raise Refusal(f"The experiment's family names the entry point '{name}', but the model '{model}' declares "
                           f"no entry point, so it takes no condition: its drive is one channel per variable "
-                          f"({', '.join(compiled.var_names)}), added after that variable's drift, which chi mode "
-                          f"fills.", field="experiment")
+                          f"({', '.join(compiled.var_names)}), added after that variable's drift and held at "
+                          f"zero.", field="experiment")
         if name not in names:
             declared = ", ".join(f"'{one}'" for one in names)
             raise Refusal(f"The experiment's family names the entry point '{name}', which the model '{model}' does "

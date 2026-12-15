@@ -90,11 +90,12 @@ when it holds nothing but a docstring.
   from the units file's tokens, and a scale that is not a finite number above 0 in some row is
   refused, field `bounds`, before any carrier is built). `carrier` builds each component at the
   drive's times, counted from the first kept frame: a tone, `sin` or `triangular`, with
-  `forcing.build_nondim_force_tensor` at a force scale of 1, so that it is the forced mode's drive,
-  written once, and runs through the settling; a `step`, its amplitude from its onset on, and an
+  `forcing.build_nondim_force_tensor` at a force scale of 1, written once, and runs through the
+  settling; a `step`, its amplitude from its onset on, and an
   `exponential`, `amp * exp(sign * (t - onset) / tau)` from its onset on, by itself, each 0 before
-  its onset and with no offset (the forced mode keeps its own step and exponential, each with an
-  offset and the step's onset named `t0`, in `core/forcing.py`). An
+  its onset and with no offset (the force builder of `core/forcing.py` has a step and an
+  exponential of its own, each with an offset and the step's onset named `t0`, which a drive built
+  here does not use). An
   experiment's condition becomes its components through `condition_components`, their settings
   still in the file's physical units, and a component's settings and the model's constants are put
   into the cell's units (`component_in_cell_units`, `constants_in_cell_units`). It reads no
@@ -1143,7 +1144,7 @@ does.
   at its frames, in each entry point's own unit, newtons for a force, and 0 for a spontaneous
   recording: the drive the kernel read at each frame, each entry point's sum over its scale, times
   that scale and put back into the entry point's unit, in double and rounded once. Neither kernel
-  reads a box's `t_offset` or `f_offset`, which the forced mode applies to its drive
+  reads a box's `t_offset` or `f_offset`, which the force builder would apply to a drive
   ([Experiments and their recordings](rules-and-traps.md#experiments-and-their-recordings)).
 - **The channels.** Each channel is computed inside the kernel at every frame, times its row's scale
   plus its row's offset, taken from the box as the recordings path takes them

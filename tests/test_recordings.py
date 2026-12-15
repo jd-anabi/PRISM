@@ -6,7 +6,7 @@ ON EITHER ENGINE, the default among them
       the condition, the entry point and the model; a channel scaled or offset by a parameter the box does not declare,
       under the bounds, naming the channel and the parameter; a channel's expression naming an entry point; units that
       cannot express a setting; a drive whose scale the box gives neither way; a box that declares t_offset or
-      f_offset, which the forced mode applies to its drive and an experiment's drive never reads, for a design that
+      f_offset, which an experiment's drive never reads, for a design that
       drives a recording, under the bounds, naming the column; and a settling too long to simulate. Nothing is
       simulated or built first.
     * Each recording has its own length, and so its own count of frames, found by rounding.
@@ -320,13 +320,12 @@ def test_a_channel_scale_the_box_lacks_is_refused(typed, monkeypatch):
 
 
 def test_a_box_s_offsets_are_refused_for_a_driven_recording(typed, monkeypatch):
-    """The forced mode adds a box's t_offset to its drive's times and takes its f_offset off its drive; an experiment's
-    drive reads neither, so on a box that declares either the column would be inferred and never read, and a driven
-    recording driven otherwise than the forced mode's run at the same settings. The master box with t_offset, and then
-    with f_offset, among its dimensional parameters is refused under the bounds for a design that drives a recording,
-    the sentence naming the column, before anything is simulated or built, on the default engine, though a spontaneous
-    recording comes first in the design; and the same box with a design of a spontaneous recording alone, which no
-    drive reads, simulates."""
+    """The force builder adds a box's t_offset to a drive's times and takes its f_offset off a drive; an experiment's
+    drive reads neither, so on a box that declares either the column would be inferred and never read. The master box
+    with t_offset, and then with f_offset, among its dimensional parameters is refused under the bounds for a design
+    that drives a recording, the sentence naming the column, before anything is simulated or built, on the default
+    engine, though a spontaneous recording comes first in the design; and the same box with a design of a spontaneous
+    recording alone, which no drive reads, simulates."""
     cfg = _config("master.txt", "master_entrained.txt")
     acceptance = _acceptance()
     for column in ("t_offset", "f_offset"):
@@ -1127,7 +1126,7 @@ def _module(name: str) -> str:
 
 def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
     """An entry point's step and exponential start at their onset and take no offset (core/drives.py), where the
-    forced mode's keep both, and the fused simulator packs a condition's drive by the same rules, so the promise that
+    force builder's keep both, and the fused simulator packs a condition's drive by the same rules, so the promise that
     nothing else the window or the command line runs computes anything different rests on core.drives being reached
     only through core.SBI.recordings, the trainer's simulation call and the set simulation call that reuse its
     helpers, the fused simulator they run, the design draws, which give a drawn design's components as a drive's and

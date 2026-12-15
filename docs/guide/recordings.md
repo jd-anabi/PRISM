@@ -520,9 +520,9 @@ PRISM ([below](#the-typed-3d-hair-bundle-model)),
   say 3.73, in milliseconds.
 - **A drive at an entry point** (`core.drives.entry_drive`) is a sum of components, each one of the
   four drive shapes (sinusoidal, triangular, step or exponential) with its settings: a tone,
-  sinusoidal or triangular, runs through the settling before the first frame, as the forced mode's
-  drive does, and a step or an exponential starts at its onset and is 0 before it (each shape's
-  settings and formula are in [The kinds of component](#the-kinds-of-component)). An entry
+  sinusoidal or triangular, runs through the settling before the first frame, and a step or an
+  exponential starts at its onset and is 0 before it (each shape's settings and formula are in
+  [The kinds of component](#the-kinds-of-component)). An entry
   point's drive is the sum of its components, in the cell's units, divided by its scale; one that no
   component drives reads exactly 0. The bounds file chooses the scale: its column of the scale's name
   when it declares one; failing that, the derived expression, when it declares every input of it;
@@ -743,10 +743,10 @@ before it:
 | `step` | `amp`, `onset` (at least 0) | amp from the onset on, 0 before it |
 | `exponential` | `amp`, `onset` (at least 0), `tau` (above 0), `sign` (1 or −1) | amp · exp(sign · (t − onset) / tau) from the onset on, 0 before it |
 
-A tone, a `sin` or a `triangular`, is the forced mode's drive: it runs from the start of the
+A tone, a `sin` or a `triangular`, runs from the start of the
 settling, its phase counted at the first frame. An exponential grows for a sign of 1 and decays for
 −1. A step and an exponential take no offset, which would be a second step at the onset. No drive
-reads a bounds file's `t_offset` or `f_offset`, which the forced mode applies to its own, so a
+reads a bounds file's `t_offset` or `f_offset`, which the force builder would apply to a drive, so a
 bounds file that declares either is refused for a design that drives a recording
 ([The reader's rules](#the-readers-rules)).
 
@@ -810,7 +810,7 @@ channels[0].noise: the measurement noise must be a finite number at least 0, in 
   the bounds file's longest time scale, that each recording would settle for `N_ND_MAX` fine steps
   (300,000, `core/config.py`) or more before its first frame is refused under the experiment, naming
   the frame interval and the time scale. A bounds file that declares `t_offset` or `f_offset`, which
-  the forced mode applies to its drive and an experiment's drive never reads, is refused under the
+  an experiment's drive never reads, is refused under the
   bounds for a design that drives a recording, naming the column: an experiment shifts a drive in
   time by a tone's phase, or a step's or an exponential's onset, and gives a constant force as a
   tone's offset. A design of spontaneous recordings alone is not refused for either.

@@ -689,16 +689,15 @@ how its recordings are simulated in
   of the longest length at the shortest time constant, named `family.boxes.exponential`. Pinned by
   `tests/test_experiments.py::test_an_onset_lies_inside_every_recording_of_its_condition` and
   `tests/test_experiments.py::test_a_growing_exponential_is_bounded`.
-- **An experiment's drive takes no `t_offset` and no `f_offset`.** The forced mode adds each row's
-  `t_offset`, when the bounds file declares one, to its drive's times, and takes each row's
-  `f_offset` off its drive before dividing it by the force scale
-  (`core.forcing.build_nondim_force_tensor`). An experiment's drive reads neither:
+- **An experiment's drive takes no `t_offset` and no `f_offset`.** The force builder
+  (`core.forcing.build_nondim_force_tensor`) adds each row's `t_offset`, when the bounds file
+  declares one, to a drive's times, and takes each row's `f_offset` off a drive before dividing it
+  by the force scale. An experiment's drive reads neither:
   `core.drives.carrier` hands the force builder an index that names neither, and evaluates a step
   and an exponential on the clock's times itself, and the fused simulator's packed drive
   (`core.Solvers.fused.pack_drive`) holds only the components' settings and each entry point's
-  scale. So on a box that declared either, the column would be inferred and never read, and a
-  driven recording driven otherwise than the forced mode's run of the same settings, with no sign of
-  it. Guard: `core.drives.entry_drive` refuses (field `bounds`),
+  scale. So on a box that declared either, the column would be inferred and never read, with no sign
+  of it. Guard: `core.drives.entry_drive` refuses (field `bounds`),
   before it builds anything, a box that declares `t_offset` or `f_offset` whenever it is handed a
   component, naming the column and how an experiment says the same: a shift in time is a tone's
   phase, or a step's or an exponential's onset, and a constant force a tone's offset.
