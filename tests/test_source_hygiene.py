@@ -390,11 +390,7 @@ REMOVED_NAMES = ("core/" "FDT", "core." "FDT", "core/" "Reduction", "core." "Red
                  "live_hair" "_bundle", "test_fdt" "_user", "test_fdt" "_compare", "test" "_simulate")
 _REMOVED_NAME = re.compile("|".join(rf"(?<!\w){re.escape(name)}(?!\w)" for name in REMOVED_NAMES))
 # The lines that name a removed module and stay as they are, each by its file and its exact words, with why.
-REMOVED_NAMES_KEPT = {
-    # the configuration's comments stay byte for byte, as every setting of the configuration does
-    ("core/config.py", "    Originally FDT-only (" "core/" "FDT/campaigns.py); lifted here because the SBI path "
-                       "needs the same"): "a comment of core/config.py, every line of which is kept as it was",
-}
+REMOVED_NAMES_KEPT: dict = {}
 
 
 def _imports_of(path: Path, rel: "str | None" = None) -> list[tuple[int, str]]:

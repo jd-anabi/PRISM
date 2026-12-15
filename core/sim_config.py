@@ -86,7 +86,7 @@ class SimConfig:
 
     @property
     def dt_nd_min(self) -> float:
-        """The largest ND step the solver takes: dt_exp / t_scale_max, the transient's step and the recorded
+        """The largest ND step the simulator takes: dt_exp / t_scale_max, the transient's step and the recorded
         step's ceiling (the step the prior's stability screen certifies)."""
         _, t_scale_hi = self.t_scale_bounds
         return self.dt_exp / t_scale_hi

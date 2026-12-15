@@ -91,12 +91,9 @@ def cpu_device() -> DeviceConfig:
     """
     Force a CPU DeviceConfig.
 
-    Used by the FDT and parameter-sweep branches. Their Euler-Maruyama solver is a
-    sequential Python time loop over small ensembles (M ~ 256, state dim 3-5), so
-    each step is a handful of tiny tensor ops. On GPU this is kernel-launch-bound
-    (per-step time is ~constant regardless of M) and benchmarks ~3.4x SLOWER than
-    CPU at M=256; the CPU<->GPU crossover is near M ~ 4096, far above FDT ensemble
-    sizes. SBI (large batch_size, huge simulation volume) is left on detect_device().
+    Used where a configuration is made for the processor on purpose: the command line's
+    ``--device cpu``, and the store's record of the machine when it is handed none.
+    Everything else is left on detect_device().
     """
     return DeviceConfig(device=torch.device("cpu"), dtype=torch.float32, batch_size=2 ** 6)
 
@@ -127,9 +124,8 @@ def memory_budget_elements(device: torch.device, dtype: torch.dtype,
     matters on a desktop GPU where the compositor and browsers can hold 1-2 GB. CPU/MPS get fixed
     conservative caps.
 
-    Originally FDT-only (core/FDT/campaigns.py); lifted here because the SBI path needs the same
-    budget and was instead relying on CHUNK_LEN / N_ND_MAX, which are batch-size-blind STEP counts
-    and so cannot bound bytes at all.
+    The memory planner (core/SBI/memory.py) plans every call against it; CHUNK_LEN and N_ND_MAX
+    are STEP counts, blind to a batch's size, and so cannot bound bytes at all.
     """
     bytes_per_elem = 4 if dtype == torch.float32 else 8
     if device.type == "cuda":

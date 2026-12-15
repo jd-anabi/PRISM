@@ -3,7 +3,7 @@
 A bench camera records a cell at one frame interval, ``dt_exp``; a cell of time scale ``t_scale`` covers
 ``Delta = dt_exp / t_scale`` of its own (model) time between frames. A simulation settles first, for
 ``steady_idx`` steps at exactly ``dt_nd_min``, the step the prior's stability screen certified, with the drive
-already running; that settling is discarded, and the recording starts at its end. From there the solver takes
+already running; that settling is discarded, and the recording starts at its end. From there the simulator takes
 ``s`` steps per frame, each ``h = Delta / s``, so every kept point is exactly one frame after the last in the
 cell's own time and the cell runs at exactly the time scale its row is labelled with.
 
@@ -64,7 +64,7 @@ def strides_for(ratios: torch.Tensor) -> torch.Tensor:
 
 @dataclass(frozen=True)
 class FrameClock:
-    """One batch's clock: the transient, then the recorded part, as the solver integrates them.
+    """One batch's clock: the transient, then the recorded part, as the simulator steps through them.
 
     :param stride: fine steps per frame, ``s``.
     :param step: the recorded step ``h`` in model time: one float, or a (B,) float64 tensor, one per row.
@@ -113,7 +113,7 @@ class FrameClock:
 
     def nd_grid(self, dtype=torch.float32, device=None) -> torch.Tensor:
         """The model time of every fine point, built in float64 and cast. Defined for a one-step clock only:
-        a per-row clock has a grid per row, and the solver reads only a grid's length (:meth:`grid`)."""
+        a per-row clock has a grid per row, and its :meth:`grid` is a length alone."""
         if self.per_row:
             raise ValueError("a clock with a step per row has no single model-time grid; use grid()")
         g = torch.arange(self.n_fine, dtype=torch.float64)
@@ -122,8 +122,9 @@ class FrameClock:
         return t.to(dtype=dtype, device=device)
 
     def grid(self, dtype=torch.float32, device=None) -> torch.Tensor:
-        """The grid handed to a solver: the model time for a one-step clock, a length-only grid (zeros) for a
-        per-row one. The solver reads only its length; the steps come from :meth:`segments`."""
+        """The clock's grid: the model time for a one-step clock, a length-only grid (zeros) for a per-row one,
+        its length the fine steps, the steps themselves in :meth:`segments`. No simulator reads it: the fused
+        simulator is handed the clock's strides, its steps and its transient."""
         if self.per_row:
             return torch.zeros(self.n_fine, dtype=dtype, device=device)
         return self.nd_grid(dtype, device)
