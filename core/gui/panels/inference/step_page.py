@@ -72,6 +72,15 @@ ANSWER_LOOK_MS = 50
 
 
 # ── the files under a model's folder git does not hold as committed ──
+def opening_model() -> str:
+    """The model step 1 opens on, whose folders a step lists from until step 1 applies one: the first a training on
+    sets of recordings trains (``set_models.trainable_models``); "" while none is, whose folder no model has, so that a
+    list from it holds nothing."""
+    from core.SBI import set_models
+    listed = set_models.trainable_models()
+    return listed[0] if listed else ""
+
+
 def _stamp_of(folder: str) -> tuple:
     """What changes when the answer of git may: every file under ``folder`` by its path, its modification time and its
     size; and, apart, the repository's index and head (its ``.git``, found upward from the folder) by theirs, which an

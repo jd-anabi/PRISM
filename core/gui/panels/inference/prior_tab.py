@@ -61,7 +61,7 @@ from ...widgets.form import NameAndNote, TickedField
 from ...widgets.labeled_inputs import FloatField, IntField
 from ...widgets.param_grid import BoundsGrid, two_limits, limit_problems
 from .help_text import HELP
-from .step_page import StepPage
+from .step_page import StepPage, opening_model
 
 TITLE = "Prior"
 SENTENCE = ("The prior is the range of parameter values training draws from: the bounds file's limits, cut down to the "
@@ -163,14 +163,6 @@ def bounds_in_use(cfg) -> "str | None":
 def _named(key: str) -> str:
     """A bounds file's key as a person reads it: with forward slashes."""
     return key.replace("\\", "/")
-
-
-def _opening_model() -> str:
-    """The model whose folder the list of bounds files shows until step 1 applies one (``bounds_folder_of``): the model
-    step 1 opens on, the first a training on sets of recordings trains; "" while none is, whose folder no model has,
-    so that the list holds nothing."""
-    listed = set_models.trainable_models()
-    return listed[0] if listed else ""
 
 
 def recorded_file(bounds) -> "str | None":
@@ -318,7 +310,7 @@ class PriorPanel(StepPage):
         self.switch_button = QPushButton()
         self.switch_button.clicked.connect(self._switch)
         self.head.add_action(self.switch_button)
-        opening = _opening_model()
+        opening = opening_model()
         self.bounds_picker = ArtifactPicker(bounds_folder_of(opening), parent=self, keeps_selection=True,
                                             hint=CHOOSE_BOUNDS)
         self.prior_picker = StorePicker("prior", parent=self, keeps_selection=True, hint=CHOOSE_PRIOR)
@@ -883,7 +875,7 @@ class PriorPanel(StepPage):
         by its name in that folder before either, and said in the plan's words when it is not there; for another model
         it is let go, unsaid; the limits typed by hand follow."""
         model = getattr(draft, "model", None)
-        folder = bounds_folder_of(model if model else _opening_model())
+        folder = bounds_folder_of(model if model else opening_model())
         pending = self._pending if self._pending_model == model else None
         self._stop_waiting()
         key = self.bounds_picker.key() if Path(folder) == Path(self.bounds_picker.base_path) else ""
