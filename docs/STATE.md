@@ -16,13 +16,13 @@ PHASE 4, STAGE 4 IS DONE, AND WITH IT PHASE 4. The earlier design is deleted: PR
 - **On disk**: this stage's workspace and stage 2's (`.superpowers/sdd/2026-12-03-sets-stage-2/`, whose `dev-store/` holds the development posteriors, among them `dev_long_avg456`: never delete or move it); no kept training or posterior in the real store (`Artifacts/` holds empty kind folders and the empty `fdt/`).
 - **For the owner, in order:**
   1. Done on the owner's yes of 15 December, 10:22 ("Yes, all fifteen"): the fifteen `CLAUDE.md` changes of this stage (`claude-md-proposals.md`), word for word as shown (the card tests listed by suite, not the shorter variant), each its own commit, `90e95a48` to `8ee89cee`, made at 10:24; `tests/test_source_hygiene.py` and `tests/test_docs.py` passed after them (15 passed).
-  2. Push (`main` is pushed through `06b40457`; this stage's commits, its records and the fifteen `CLAUDE.md` commits are not).
+  2. Done on the owner's ask of 15 December: `main` pushed through `34e3d7f0` at 11:36 (this stage, its records, the fifteen `CLAUDE.md` commits, phase 5's prompt and the science page's fixes).
   3. The display walkthrough's rows G71 to G98, on a real screen: nothing of stages 3 and 4 has been seen on one.
   4. Commit any bench experiment a window inference writes, before a long run.
   5. (After phase 5 and the empty start: the owner, 11 December.) The first full-size run of the new design, from the window (`docs/guide/retrain.md`): the average of three trainings, about 18 hours on the card.
   6. The earlier steps, unchanged: the warm-up at slow, still parameter values before the next full-size training; the double-click check; the sign-out check before the first long run; Anaconda's removal last.
 - **NEXT:** phase 5 of the observation design (the identifiability report, and channels beyond the first), from a design session in a new chat, from its prompt `docs/superpowers/prompts/2026-12-15-observation-design-phase-5.md` (`784c1d67`, written on the owner's ask). Then the empty start (its own piece: any typed model in the window, the experiment form, a general floor), then the first full-size run.
-- **Pushed:** through `06b40457`, on 11 December, by the owner; `git status` shows what came after.
+- **Pushed:** through `34e3d7f0`, on 15 December at 11:36, at the owner's ask; `git status` shows what came after.
 
 What follows is the head as the afternoon of 11 December left it:
 
