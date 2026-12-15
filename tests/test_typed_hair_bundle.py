@@ -8,6 +8,10 @@ WHAT THIS LOCKS DOWN
       by the box's f_scale, for which the force the bath temperature implies stands in; and Boltzmann's constant. Its
       parameters are named as its master box names them, in the order the compiler finds them, and it admits the
       corrected step.
+    * Its equations give the numbers recorded here: its intermediates, drifts, noise strengths and noise amplitudes,
+      at two fixed states, two fixed rows of parameters and a fixed drive, in double precision on the processor. The
+      kernel's suites check the kernel against the plain stepping of the same file, so an edit of the file's equations
+      would move both together: this is the one check of the equations apart from their own file.
 
 Nothing here writes a file. The model is registered from its file as the window and the command line register every
 model of one's own, and the models this module registered are taken out again at its end. Parameter inference refuses
@@ -16,9 +20,11 @@ small reference, by the kernel's own suites.
 """
 import pytest
 import sympy
+import torch
 
 from core import config, registry
 from core.Helpers import file_manager, model_store
+from core.Models import stepping
 
 _NAME = "HAIRBUNDLEGATINGSPRING3D"
 _FOLDER = _NAME.lower()                      # the folder of its bounds, its cells and its units
@@ -80,3 +86,30 @@ def test_the_typed_model_loads_with_its_parts(typed):
     assert compiled.state_dep_noise and not compiled.self_dependent_noise and typed.state_dep_drift
     assert registry.user_model_has_forcing(_NAME) and not registry.is_sbi_user_model(_NAME)
 
+
+def test_the_typed_models_equations_give_their_recorded_numbers(typed):
+    """The model file's equations, held by their numbers: at two states, two rows of parameters (the file's values,
+    then others inside its box) and a drive of the entry point F, the plain stepping evaluates the intermediates a, p
+    and x_gs, the drifts of x, xa and c, their noise strengths D and their noise amplitudes sqrt(2 D), in double
+    precision on the processor, to the numbers written here. They were computed from the model file at commit 630a2ef0;
+    a deliberate change to the model's equations computes them again. A change of any coefficient fails it, since the
+    kernel's own checks compare the kernel with the stepping of the same file and would move with it."""
+    # k, n, beta, f_max, s, lam, temp, tau, tau_c, delta_E: the compiler's order, which the first test holds
+    params = torch.tensor([[0.8, 50.0, 14.1, 1.32, 0.95, 3.57, 1.5, 0.027, 0.268, 10.0],
+                           [1.7, 120.0, 3.2, 4.5, 0.4, 9.0, 0.7, 0.31, 1.9, 2.5]], dtype=torch.float64)
+    state = torch.tensor([[-0.11, -1.32, 0.5], [0.8, 0.35, 0.2]], dtype=torch.float64)       # x, xa, c
+    drive = torch.tensor([[0.25], [-0.6]], dtype=torch.float64)                               # F
+    recorded = {
+        "intermediates": [[25393403.66416218, 0.5027499722711687, 0.7072500277288314],
+                          [60.34028759736195, 0.06537533342557268, 0.3846246665744274]],
+        "drift": [[-0.36925002772883136, 0.003991604405835105, 0.10185082485809956],
+                  [-2.3446246665744273, -0.4172639259361747, -0.4342731179820237]],
+        "strength": [[0.0014184397163120568, 0.0005959830740806962, 1.8380788282818137],
+                     [0.0026041666666666665, 0.00020254629629629626, 0.010067001256471468]],
+        "amplitude": [[0.05326236412913075, 0.034524862753693784, 1.917330867785638],
+                      [0.07216878364870322, 0.02012691214748533, 0.1418943357324137]],
+    }
+    found = stepping.evaluate(typed.compiled, state, params, drive)
+    for part, numbers in recorded.items():
+        torch.testing.assert_close(getattr(found, part), torch.tensor(numbers, dtype=torch.float64), rtol=1e-12,
+                                   atol=0.0, msg=lambda said, part=part: f"{part}: {said}")
