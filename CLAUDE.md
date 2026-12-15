@@ -43,10 +43,8 @@ what is on disk, the last gate). Update it at the end of every session.
   resolves `RESOURCES_ROOT` (inputs; `PRISM_RESOURCES` overrides) and `artifacts_root()` (generated
   artifacts; `PRISM_ARTIFACTS` overrides) from its own location. Point `PRISM_ARTIFACTS` at a scratch
   directory, or use `core.artifacts.use_store`, to keep a check away from the real `Artifacts/`.
-- Two core-level environment settings stay environment settings, deliberately, and are named in the
-  tool's `--help` epilog: `PRISM_VRAM_CEILING_GIB` is read live on each batch plan;
-  `PRISM_MEM_LOG_EVERY` is read ONCE, when `core.SBI.pipeline` is imported, so setting it inside a
-  running GUI changes nothing.
+- One core-level environment setting stays an environment setting, deliberately, and is named in the
+  tool's `--help` epilog: `PRISM_VRAM_CEILING_GIB`, read live on each batch plan.
 
 ## Tests
 
