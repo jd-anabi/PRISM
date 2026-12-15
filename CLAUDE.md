@@ -133,8 +133,8 @@ tests the fast gate runs, every session guard and per-test check in `tests/conft
   not remembered: they open blank at every launch. Every science knob opens at its built-in value on
   every launch (step 1's statistic sets and learned part; the Training step's rows a pass, validation
   rows, most passes and seed; the Checks step's observations at each step and held-out rows; the
-  prior's sweep knobs, the region level and the directions narrowed); the "Model and options" step shows
-  none of today's design's settings, and a consent is never persisted — it is answered by the session
+  prior's sweep knobs, the region level and the directions narrowed); a consent is never persisted — it
+  is answered by the session
   that runs. A stale key an older build left in `PRISM.ini` is ignored, not restored. The plan picker is
   the one picker that is not remembered: it opens on "No plan" at every launch, and only the name of the
   plan last used with each model, and when, is kept, for the picker's hint.
