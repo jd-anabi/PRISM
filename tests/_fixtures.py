@@ -84,9 +84,17 @@ def backdate_tree(path, seconds: float = 3600.0) -> None:
 
 def qt_app():
     """The one QApplication a process may hold, built on first use (offscreen: the root conftest.py
-    sets QT_QPA_PLATFORM before PySide6 is imported). The seven per-file ``_app`` copies were this."""
+    sets QT_QPA_PLATFORM before PySide6 is imported). The seven per-file ``_app`` copies were this.
+
+    The bundled faces are handed to the toolkit with it, once per process, as the window's look hands them over
+    before it builds a widget: the application's font, once resolved while the icon face stood alone in the toolkit's
+    list, keeps that face after the lettering's is added, so a part that shows an icon, built first, would leave every
+    later font that names no face in the icon face."""
     from PySide6.QtWidgets import QApplication
-    return QApplication.instance() or QApplication([])
+    from core.gui import fonts
+    app = QApplication.instance() or QApplication([])
+    fonts.register_fonts()
+    return app
 
 
 def pump(app, seconds: float = 0.5) -> None:
