@@ -1410,3 +1410,59 @@ def test_a_round_of_an_average_continued_on_the_card(cfg, store, monkeypatch):
     assert narrowed.manifest.body["training"]["averaged"]["accepted"] == ["truncated"]
     assert set_average.unfinished_averages(store) == []
     assert time.monotonic() - began < 1800
+
+
+@pytest.mark.gpu
+def test_a_kept_round_of_an_average_resumed_on_the_card(cfg, store, monkeypatch):
+    """Two tiny trainings of the development family cut to recordings of 1 to 2 s (a pass of 64 rows, a validation of
+    32, one pass) averaged, a simulated observation at a design of a spontaneous recording and a tone of 1 s, and a
+    round of the average on it, two passes a member, stopped like a Ctrl-C right after its second training saves its
+    first pass: the first finished, narrowed in the region drawn from the average around the observation, and the
+    second kept after one pass, resumable, in that region. Resumed from the kept training, given no seed and no name,
+    the round draws no region: the second is resumed in the kept region and trained to its end, its record saying it
+    was resumed after two passes, and the two averaged into the narrowed average ``r``, the members, seeds, names and
+    places of a round never stopped (``r_1`` from the seed 12 and ``r_2`` from the seed 13), each narrowed in the one
+    region; the kept training is let go and nothing is listed after; the whole under 30 minutes."""
+    experiment = _experiment(noise=0.5)
+    prior = store.load_prior(cfg, _prior_artifact(store, cfg, name="p").id)
+    tiny = dict(pass_rows=64, validation_rows=32, batch_frames=2 ** 17, call_frames=2 ** 19)
+    began = time.monotonic()
+    average = set_average.train_averaged_sets(cfg, prior, experiment, trainings=2, seed=11, name="avg", store=store,
+                                              max_passes=1, **tiny)
+    card = _config("cuda")
+    design = _design(experiment, (None, 1.0), ("tone", 1.0))
+    observation, _truth = _simulated_observation(card, store, set_records.load_set_posterior(store, card, average.id),
+                                                 prior, design, seed=5)
+    save_pass, firsts = set_fit_state.SetFitSession.save_pass, []
+
+    def stop_after_the_seconds_first(self, take):
+        save_pass(self, take)
+        if self.passes == 1:
+            firsts.append(self)
+            if len(firsts) == 2:
+                raise KeyboardInterrupt
+
+    with monkeypatch.context() as stopping:
+        stopping.setattr(set_fit_state.SetFitSession, "save_pass", stop_after_the_seconds_first)
+        with pytest.raises(KeyboardInterrupt) as stop:
+            set_rounds.round_sets(cfg, average, prior, observation, seed=12, name="r", store=store, max_passes=2,
+                                  **tiny)
+    first = store.get("posterior", "r_1")
+    (kept,) = set_fit_state.kept_set_fits(store)
+    assert stop.value.finished == (first.id,) and stop.value.kept_fit.id == kept.id
+    assert (kept.can_resume, kept.passes) == (True, 1)
+    region = set_rounds.SetRegion.from_body(first.body["truncation"])
+    assert (region.parent, region.observation_digest) == (average.id, observation.digest)
+    assert set_rounds.SetRegion.from_body(kept.region).digest() == region.digest()
+    monkeypatch.setattr(set_rounds, "region_of", _spent)
+    narrowed = set_rounds.round_sets(cfg, average, prior, observation, seed=None, resume_fit=kept.id, store=store,
+                                     max_passes=2, **tiny)
+    second = store.get("posterior", "r_2")
+    assert narrowed.name == "r" and [member.id for member in narrowed.members] == [first.id, second.id]
+    assert [(m.name, m.config["seed"]) for m in (first, second)] == [("r_1", 12), ("r_2", 13)]
+    assert second.config["averaging"] == _place("r", 2, 2, (12, 13), (first.id,)).as_config()
+    assert (second.body["training"]["resumed_fit"], second.body["training"]["passes"]) == (True, 2)
+    assert {member.region.digest() for member in narrowed.members} == {region.digest()}
+    assert narrowed.region.digest() == region.digest()
+    assert set_fit_state.kept_set_fits(store) == [] and set_average.unfinished_averages(store) == []
+    assert time.monotonic() - began < 1800
