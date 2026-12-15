@@ -406,8 +406,11 @@ mode and nearly degenerate with n, so its estimate is not a measurement of the b
 **Reported as an assumed input.** On a box that declares T,
 `core.sim_config.SimConfig.assumed_params` is `("T",)`, and every report marks temperature as an
 assumed input ([What a run shows](window.md#what-a-run-shows) says where). It is still inferred, and
-it stays in the calibration verdict and in the joint coverage test whether or not the data inform it;
-[Reading calibration honestly](#reading-calibration-honestly) says why.
+a set posterior's calibration holds it to its coverage like every other parameter, whether or not the
+data inform it; only the floor's average leaves it out and reports it apart
+([Calibration at a design, and the floor](#calibration-at-a-design-and-the-floor)). In the earlier
+design it stayed in the calibration verdict and in the joint coverage test
+([Reading calibration honestly](#reading-calibration-honestly) says why).
 
 **Records carry the constraint.** Every record written from a tier-1 configuration has, in its
 manifest's `config` block, a `"tier1"` entry (the relation, k_B in the cell's units and T's range)
@@ -468,12 +471,11 @@ Three things follow:
   data inform it, and a temperature the flow mis-models is a real flaw. It was marked, not excused.
 - **Every verdict carried one caveat.** t_scale's rank test rested on the calibration's
   (t_scale, T_obs) operating points, 200 by default, not on its 2,000 datasets, because every
-  dataset in a batch shared its batch's t_scale. It had less power than the others
-  ([Settings that are not speed dials](window.md#settings-that-are-not-speed-dials)).
+  dataset in a batch shared its batch's t_scale. It had less power than the others.
 
 **Reading the tests.**
 
-- **Read the KS p-values, not `c2st_ranks`.** The rank-test table prints both, and about 0.58 is
+- **Read the KS p-values, not `c2st_ranks`.** The rank-test table printed both, and about 0.58 is
   c2st's finite-sample floor, so a c2st rank score near it says nothing.
 - **Read the pooled rank histograms beside KS.** At 2,000 datasets KS flags a mild miscalibration
   reliably, where 1,000 did not; the histogram shows how severe it is, and a near-flat histogram
@@ -514,14 +516,14 @@ just simulated, so it cost no simulation; the calibration printed and recorded i
   six) measured −23.1 nats, the right answer for it: worse than the prior.
 - **Never compare it with a figure measured on training rows.** The flow has fitted those rows, so a
   figure there is optimistic by an unknown amount. Compare posteriors on fresh calibration sets only.
-- **It is joint:** one log-density ratio over every parameter together, temperature included.
-  Temperature's own line in the per-parameter breakdown is marked "(assumed input)", and the total is
-  not adjusted.
-- **The breakdown is not a set of KLs.** The per-parameter figures are entropy reductions estimated
-  from draws, how much narrower each marginal got: a marginal that moves without narrowing scores 0,
-  and a widened one scores below 0. The per-direction figures were in the Fisher eigenbasis, in the
+- **It was joint:** one log-density ratio over every parameter together, temperature included.
+  Temperature's own line in the per-parameter breakdown was marked "(assumed input)", and the total
+  was not adjusted.
+- **The breakdown was not a set of KLs.** The per-parameter figures were entropy reductions estimated
+  from draws, how much narrower each marginal got: a marginal that moved without narrowing scored 0,
+  and a widened one scored below 0. The per-direction figures were in the Fisher eigenbasis, in the
   order of its directions.
-- For a narrowed posterior the total is still measured against the full prior, and is inflated by
+- For a narrowed posterior the total was still measured against the full prior, and was inflated by
   −log P(A) nats ([Narrowing rounds](#narrowing-rounds)).
 
 **Pooled SBC over mixed probe counts.** In chi mode a calibration drew its probe count per batch,
@@ -543,9 +545,9 @@ This section is the earlier design's narrowing round, which went with that desig
 modules it names are gone. A set posterior is narrowed as
 [Narrowing a set posterior](#narrowing-a-set-posterior) says, for every reason given here but one.
 
-A narrowing round (TSNPE) draws a region around one observation along a posterior's Fisher
-directions, trains a new posterior on the prior restricted to that region, and is valid only near
-that observation ([tsnpe](command-line.md#tsnpe)).
+The earlier design's narrowing round (TSNPE) drew a region around one observation along a
+posterior's Fisher directions, trained a new posterior on the prior restricted to that region, and was
+valid only near that observation ([tsnpe](command-line.md#tsnpe)).
 
 **Draw from the truncated prior, never the posterior.** The posterior only says where to look.
 
@@ -564,28 +566,28 @@ that observation ([tsnpe](command-line.md#tsnpe)).
 rules](rules-and-traps.md#narrowing-round-safety-rules-for-a-set-posterior) gives each rule, where the code enforces it
 and the test that pins it. The reasoning:
 
-- **The truncated-prior rule** (a round draws from the prior restricted to the region, never from the
+- **The truncated-prior rule** (a round drew from the prior restricted to the region, never from the
   posterior): proposing from the posterior tempers, and only a direct test would catch it.
-- **The observation-digest rule** (a round refuses unless the stored observation matches): a region
+- **The observation-digest rule** (a round refused unless the stored observation matched): a region
   deletes prior support for good, so it must be drawn around data that were recorded and are
   verifiably the same.
-- **The narrowed-model rule** (a narrowed posterior is marked as such and never loads or infers as a
-  broad one): its flow saw rows only inside its region, so anywhere else it extrapolates.
-- **The eigenbasis rule** (the region is cut in the rotation's leading directions, flat ones left
+- **The narrowed-model rule** (a narrowed posterior was marked as such and never loaded or inferred
+  as a broad one): its flow saw rows only inside its region, so anywhere else it extrapolates.
+- **The eigenbasis rule** (the region was cut in the rotation's leading directions, flat ones left
   full width): a box in the physical parameters would cut the barely constrained ones on noise, and
-  deleted support never comes back. In the Fisher eigenbasis the posterior is close to
+  deleted support never comes back. In the Fisher eigenbasis the posterior was close to
   axis-aligned.
-- **The unweighted-draws rule** (the region comes from unweighted posterior draws, not best fits):
+- **The unweighted-draws rule** (the region came from unweighted posterior draws, not best fits):
   choosing the best fits applies a second, undeclared likelihood, with the discrepancy measure as a
   hidden setting.
 - **The generous-region rule** (a 99.9 % region, with the truth-outside rate watched): a region too
   wide costs only simulations, one too tight deletes support for good, and how often the truth falls
   outside is the honest failure rate.
-- **The cost-on-screen rule:** a round is a full simulation campaign, so its budget is on screen
-  before it starts.
-- **The region-carries-its-basis rule** (the child reuses the parent's rotation, never recomputes it,
-  skips directions loaded on t_scale, and names its base prior): the rotation is not reproducible
-  from one process to the next, so a box means nothing outside the rotation it was measured in.
+- **The cost-on-screen rule:** a round is a full simulation campaign, so its budget was on screen
+  before it started.
+- **The region-carries-its-basis rule** (the child reused the parent's rotation, never recomputed it,
+  skipped directions loaded on t_scale, and named its base prior): the rotation was not reproducible
+  from one process to the next, so a box meant nothing outside the rotation it was measured in.
 - **The calibrate-on-the-region rule:** the flow converges to the posterior under the restricted
   prior, so calibration draws from that prior, and a flat result certifies calibration on the region
   only.
@@ -640,7 +642,8 @@ and no map of the least-constrained directions.
 in no drift term.
 
 - n enters all three noise amplitudes: the bundle `x`'s √(2/(n·beta)), the motor `xa`'s
-  √(2·temp/(n·beta·lam)) and the channels' variable `c`'s √(2·tau_c·p·(1 − p)/n)/tau.
+  √(2·temp/(n·beta·lam)) and the channels' variable `c`'s √(2·tau_c·p·(1 − p)/n)/tau (`c` follows the
+  open probability `p` and is the calcium feedback on the motor's force).
 - temp enters only the motor's, and tau_c only the channels' variable's.
 - Every experiment PRISM ships records one channel, the bundle's displacement `x`
   ([The shipped experiments](recordings.md#the-shipped-experiments)), and a set posterior is trained
@@ -673,9 +676,9 @@ training-set standardisation that the conditioning repair replaced
 other and plateau well before the best pass, the validation loss no longer descending as it nears
 its best, say the wide marginals are an identifiability limit, not under-fitting, as in the August
 2026 retrain. The passes between the best one and the stop show no improvement by construction, so
-they are not the plateau to read. In the earlier design not for every axis either: for t_scale, T_obs
-and the probe design, whose effective sample size was probably the batch count, a plateau might say
-nothing about convergence.
+they are not the plateau to read. In the earlier design a plateau did not read as a limit for every
+axis: for t_scale, T_obs and the probe design, whose effective sample size was probably the batch
+count, it might have said nothing about convergence.
 
 ## The August 2026 retrain
 
