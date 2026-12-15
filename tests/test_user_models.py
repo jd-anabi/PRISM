@@ -1054,8 +1054,8 @@ def test_box_kind_is_validated_and_a_log_box_needs_a_positive_lower_bound():
 
 def test_a_log_box_reaches_the_registry_and_the_prior_mask():
     """The per-parameter box is not just persisted -- it has to arrive where build_prior reads it.
-    nd_log_params -> ModelSpec.log_params -> prior_parts.log_params_for, and a BUILT-IN must keep
-    returning None (the "no override" sentinel) so its path is unchanged by any of this."""
+    nd_log_params -> ModelSpec.log_params -> prior_parts.log_params_for, and a model the registry does
+    not hold gets None (the "no override" sentinel), which follows the configuration's default."""
     from core import registry
     from core.SBI import prior_parts
     name = "UMTESTLOG"

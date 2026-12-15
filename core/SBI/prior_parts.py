@@ -111,21 +111,17 @@ def gmm_fingerprint(obj) -> str | None:
 def log_params_for(cfg: SimConfig):
     """Which ND parameter names go in a LOG box, for this config's model.
 
-    A user model carries its own choice per parameter (model_store's ``"box"`` field, surfaced as
-    ``registry.ModelSpec.log_params``); a built-in has no per-model source and follows the global
-    ``config.REPARAM_LOG_PARAMS``. Returning None for the built-in case is deliberate -- it is the
-    "no override" sentinel every reparam entry point already understands (``_resolve_log_params``),
-    so the built-in path is byte-identical to what it did before user models could express this.
+    A model carries its own choice per parameter (model_store's ``"box"`` field, surfaced as
+    ``registry.ModelSpec.log_params``). A model the registry does not hold has none, and gets None:
+    the "no override" sentinel every reparam entry point understands (``_resolve_log_params``), which
+    follows the global ``config.REPARAM_LOG_PARAMS``.
 
-    ONE resolver, called at every site that decides a box coordinate: build_prior's gen_prior mask,
-    build_posterior's loaded-prior mask GUARD, the training bijection, and the log params the
-    simulation identity and the posterior's manifest record. If two of those disagreed, the mismatch
-    would surface as build_posterior's "REBUILD the ND prior" error against a prior that is in fact
-    correct -- or, worse, not surface at all and train the flow in a different coordinate than the
-    GMM was fitted in.
+    ONE resolver, called at every site that decides a box coordinate: the set prior's mask
+    (core/SBI/set_prior.py), the store's guard on a loaded prior's mask (core/artifacts/store.py) and
+    the log params a record names (core/artifacts/manifest.py). If two of those disagreed, a prior that
+    is in fact correct would be refused for its mask -- or, worse, the flow would be trained in a
+    different coordinate than the prior was fitted in.
     """
     from core import registry                       # lazy, so that importing this module imports no registry
     spec = registry.get(cfg.model)
-    if spec is None or not spec.is_user_model:
-        return None                                 # built-in -> config.REPARAM_LOG_PARAMS
-    return list(spec.log_params)
+    return None if spec is None else list(spec.log_params)
