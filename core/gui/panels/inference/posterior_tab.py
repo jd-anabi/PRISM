@@ -9,10 +9,11 @@ Two views, each with its one main button: the training, and "Use a saved posteri
 of the model in use with their kind and what the pass rule said of each, says of the one selected what its record holds
 and compares the prior it was trained with to the prior in use, and loads it; a posterior from a narrowing round asks
 first, "Cancel" preselected, and the consent holds for that load alone. Under the list, "Average saved trainings" offers
-the finished single trainings of the experiment step 1 holds, two to eight of which ticked are averaged into a posterior
-of their own. A record the view cannot read, a saved posterior's or a check's, is said in "Before you start" by its
-folder, and every record that can be read stays listed. A model step 1 holds that is not among the models listed
-(one deleted since it was applied): the step says so, and trains and loads nothing for it.
+the finished single trainings of the experiment step 1 holds, of which as many as the averaging takes
+(``core.refusals.FEWEST_AVERAGED`` to ``MOST_TRAININGS``) ticked are averaged into a posterior of their own. A record
+the view cannot read, a saved posterior's or a check's, is said in "Before you start" by its folder, and every record
+that can be read stays listed. A model step 1 holds that is not among the models listed (one deleted since it was
+applied): the step says so, and trains and loads nothing for it.
 
 The form holds what the averaged training reads, each as an argument of its call: the trainings averaged and the time
 for each, and, folded, the rows of a pass and of the validation, the most passes and the seed (blank: drawn and
