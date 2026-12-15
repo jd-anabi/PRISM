@@ -428,13 +428,15 @@ def test_help_badge_carries_its_text():
     assert HelpBadge("what this does").toolTip() == "what this does"
 
 
-def test_the_round_reads_its_observation_at_the_press_and_says_a_refusal_of_it(monkeypatch):
-    """The round reads the observation ITSELF, at the press, on the window's thread, by the set path's own reader, and
-    hands what it read to the stage: reading is what checks the record against the configuration in use, so a mismatch
-    is said within milliseconds. A refusal of the reading is said as any refusal is, the exception itself, and nothing
-    is dispatched."""
+def test_the_round_hands_its_observation_by_its_id_to_be_read_in_its_run(monkeypatch):
+    """The round reads the observation chosen by the set path's own reader, which checks the record against the
+    configuration in use, but in its run, as it begins, never at the press on the window's thread: the press reads
+    nothing and hands the stage the observation by its id. Read in the run, the stage is handed what the reader read; a
+    refusal of the reading is the Refusal it is, which the run says as any refusal made before anything was spent, and
+    a fault in it is the bare exception, never re-phrased, which the run says as its fault."""
     import types
     from core.gui.session import SbiSession
+    from core.gui.worker import ReadInTheRun
     from core.refusals import Refusal
     from core.SBI import set_inference, set_rounds
     from tests._fixtures import qt_app
@@ -452,54 +454,31 @@ def test_the_round_reads_its_observation_at_the_press_and_says_a_refusal_of_it(m
     panel.names.name.setText("retrain_round1")
     panel.main_pressed()
     fn, args, kwargs = sent[-1]
-    assert fn is set_rounds.round_sets and args[3] is sentinel, "the page must pass the observation it READ"
-    assert read == ["20260910T120000"] and "store" not in kwargs, "the GUI names no store; build_app installs the default"
+    handed = args[3]
+    assert fn is set_rounds.round_sets and isinstance(handed, ReadInTheRun), args
+    assert (handed.kind, handed.id, read) == ("observation", "20260910T120000", []), "the press read the observation"
+    assert "store" not in kwargs, "the GUI names no store; build_app installs the default"
     assert kwargs["if_name_taken"] == "unnamed", kwargs
-
-    # a refusal of the reading dispatches NOTHING and is said as the Refusal it is
-    refused = []
-    panel._refusal = lambda exc: refused.append(exc)
+    assert handed.read() is sentinel and read == ["20260910T120000"], "the run must be handed the observation READ"
 
     def _refuse(store, cfg, ref):
         raise Refusal("The observation '20260910T120000' was made for the experiment 'bench', but the posterior in use "
                       "was trained for 'development'.", field="observation")
 
     monkeypatch.setattr(set_inference, "load_set_observation", _refuse)
-    before = len(sent)
     panel.main_pressed()
-    assert len(sent) == before, "a round was dispatched with an observation that would not read"
-    assert refused and refused[-1].field == "observation" and "'bench'" in str(refused[-1]), refused
-
-
-def test_the_tsnpe_tab_passes_a_load_bug_to_on_error_unwrapped(monkeypatch):
-    """The other half of the routing: a BUG in the reading (not a refusal) reaches _on_error as the bare
-    exception with its traceback, so it is told as a fault. The page must not decide the kind itself --
-    it passes what it caught, and the page's _on_error decides by isinstance."""
-    from core.gui.session import SbiSession
-    from core.refusals import Refusal
-    from core.SBI import set_inference
-    from tests._fixtures import qt_app
-
-    qt_app()
-    inf = build_inference(session=SbiSession(cfg=object(), inf_prior=_prior_stub(),
-                                             posterior=_set_posterior_stub()))
-    panel = inf.tsnpe_panel
-    panel.obs_picker.key = lambda: "20260910T120000"
-    panel.names.name.setText("retrain_round1")
-    cap, errors = {}, []
-    panel.dispatch = lambda fn, *a, **k: cap.update(fn=fn, args=a, kwargs=k)
-    panel._on_error = lambda exc, tb: errors.append((exc, tb))
+    with pytest.raises(Refusal) as refused:
+        sent[-1][1][3].read()
+    assert refused.value.field == "observation" and "'bench'" in str(refused.value), refused.value
 
     def _bug(store, cfg, ref):
         raise RuntimeError("observation.pt is not a tensor")
 
     monkeypatch.setattr(set_inference, "load_set_observation", _bug)
     panel.main_pressed()
-    assert cap == {}, "a round was dispatched with an observation that would not read"
-    exc, tb = errors[-1]
-    assert isinstance(exc, RuntimeError) and not isinstance(exc, Refusal)
-    assert str(exc) == "observation.pt is not a tensor", "the tab must not re-phrase the exception"
-    assert "Traceback" in tb and "RuntimeError: observation.pt is not a tensor" in tb
+    with pytest.raises(RuntimeError) as fault:
+        sent[-1][1][3].read()
+    assert not isinstance(fault.value, Refusal) and str(fault.value) == "observation.pt is not a tensor"
 
 
 def test_every_field_key_has_a_window_control_and_the_fix_sentences_name_it():
@@ -1397,7 +1376,7 @@ def test_too_many_directions_are_refused_as_they_are_typed(monkeypatch):
         assert default is None or f"(default {default})" in str(e), str(e)
         assert gui_fields.label(field) in gui_fields.fix_sentence(e.field, here="narrowing")
 
-    # in rule: the observation read and the values typed travel
+    # in rule: the observation, read in the run, and the values typed travel
     sentinel = types.SimpleNamespace(id="20260910T120000", name="obs")
     monkeypatch.setattr(set_inference, "load_set_observation", lambda store, cfg, ref: sentinel)
     typed()
@@ -1407,7 +1386,7 @@ def test_too_many_directions_are_refused_as_they_are_typed(monkeypatch):
     assert refused == [] and sent["fn"] is set_rounds.round_sets, (refused, sent)
     k = sent["kwargs"]
     assert (k["hpd_level"], k["n_directions"], k["pass_rows"]) == (_tr.DEFAULT_HPD, _tr.DEFAULT_N_DIRECTIONS, 4096)
-    assert sent["args"][3] is sentinel, sent
+    assert sent["args"][3].read() is sentinel, sent
 
 
 def test_the_narrowing_rounds_rows_are_named_from_the_control_table():
@@ -2863,7 +2842,7 @@ def test_the_round_shows_the_parents_trainings_and_dispatches_round_sets_with_ev
     use", read only, beside the region's level, the directions narrowed, the time for each training and, folded, the
     rows of a pass and of the validation, the most passes and the seed; it lists the observations on sets of recordings
     alone, and holds no row of today's round: no batches, no simulations per batch, no network, no fit and no rotation.
-    Its press reads the observation chosen, at the press, and dispatches the set path's narrowing round on the card with
+    Its press dispatches the set path's narrowing round on the card around the observation chosen, read in the run, with
     every setting as typed, the trainings never handed (the round reads them from the posterior it narrows); a blank
     seed is drawn, a whole number the round's record keeps."""
     from core.SBI import set_inference, set_rounds
@@ -2893,9 +2872,11 @@ def test_the_round_shows_the_parents_trainings_and_dispatches_round_sets_with_ev
                             lambda store, held, ref: (loaded.append((held, ref)), observation)[1])
         seen = recording_dispatch(monkeypatch)
         page.main_pressed()
-        assert loaded == [(cfg, cells["cell_b"])]
+        assert loaded == []
         ((fn, args, handed),) = _round_calls(seen)
-        assert fn is set_rounds.round_sets and args == (cfg, posterior, prior, observation)
+        assert fn is set_rounds.round_sets and args[:3] == (cfg, posterior, prior)
+        assert (args[3].kind, args[3].id) == ("observation", cells["cell_b"])
+        assert args[3].read() is observation and loaded == [(cfg, cells["cell_b"])]
         assert handed == {"hpd_level": 0.995, "n_directions": 3, "wall_s": 7200, "pass_rows": 2048,
                           "validation_rows": 512, "max_passes": 30, "seed": 11, "device": "cuda", "name": "round_1",
                           "note": "", "if_name_taken": "unnamed"}, handed
@@ -2912,8 +2893,9 @@ def test_the_round_shows_the_parents_trainings_and_dispatches_round_sets_with_ev
 def test_a_kept_round_reads_which_training_of_how_many_and_resumes_in_its_region(tmp_path, monkeypatch):
     """A kept narrowing round of an average stands on the Narrowing round step as "Training 2 of 3 of the round
     'tier1_round', stopped after pass 41", naming the observation it trains around and the posterior it was narrowed
-    from, with Resume and Delete, and a kept training that is no round's is not listed there. Resume reads the posterior
-    it narrows and its observation by the ids its record names, and dispatches the set path's round handed the kept
+    from, with Resume and Delete, and a kept training that is no round's is not listed there. Resume hands the posterior
+    it narrows and its observation by the ids its record names, each read in the run, and dispatches the set path's
+    round handed the kept
     round, the level and the directions of the region its rows were drawn in, its own seed and the sizes its record
     holds, on the card; it never draws the region again, and the form's own level and directions are not read."""
     from core.SBI import set_inference, set_records, set_rounds
@@ -2944,19 +2926,98 @@ def test_a_kept_round_reads_which_training_of_how_many_and_resumes_in_its_region
                             lambda held_store, held, ref: (read.append(("observation", ref)), observation)[1])
         seen = recording_dispatch(monkeypatch)
         parts["resume"].click()
-        assert read == [("posterior", posterior.id), ("observation", cells["cell_b"])]
+        assert read == []
         ((fn, args, handed),) = _round_calls(seen)
-        assert fn is set_rounds.round_sets and args == (cfg, parent, prior, observation)
+        assert fn is set_rounds.round_sets and args[0] is cfg and args[2] is prior
+        assert [(one.kind, one.id) for one in (args[1], args[3])] == [("posterior", posterior.id),
+                                                                       ("observation", cells["cell_b"])]
+        assert (args[1].read(), args[3].read()) == (parent, observation)
+        assert read == [("posterior", posterior.id), ("observation", cells["cell_b"])]
         assert handed == {"resume_fit": kept, "hpd_level": 0.995, "n_directions": 3, "seed": 23, "wall_s": 3600.0,
                           "pass_rows": 32_768, "validation_rows": 4_096, "max_passes": 50, "device": "cuda",
                           "if_name_taken": "unnamed"}, handed
         assert screen.offers() and not any(key in handed for key in ("trainings", "name", "continue_after"))
 
 
+def test_resume_of_a_round_reads_nothing_on_the_windows_thread(tmp_path, monkeypatch):
+    """Resume on a kept narrowing round reads the posterior it narrows and the observation it trains around whole on
+    the run's own thread, as the run begins, never on the window's: a stand-in store records the thread of each read,
+    the window's thread reading the records' manifests alone, for what the press checks and the words that name them,
+    and the round is handed what the run read. A record that cannot be read in the run is refused under the kept round
+    and said on its row."""
+    import threading
+    from core.artifacts import ArtifactStore, default_store, use_store
+    from core.gui.run.controller import controller
+    from core.refusals import Refusal
+    from core.SBI import set_inference, set_records, set_rounds
+    from tests._fixtures import averaging_block, build_set_fit_record, set_region_dict
+    from tests._runs import StandIn, turn_until
+    app = qt_app()
+    reads = []
+
+    class Recorded(ArtifactStore):
+        """The store of the test's own root, each read recorded with whether the window's thread made it: a record's
+        manifest (``get``) and a record read whole (``path``, where the set path's readers find its files)."""
+
+        def get(self, kind, ref):
+            reads.append(("manifest", kind, threading.current_thread() is threading.main_thread()))
+            return super().get(kind, ref)
+
+        def path(self, kind, ref):
+            reads.append(("whole", kind, threading.current_thread() is threading.main_thread()))
+            return super().path(kind, ref)
+
+    def reader(kind, loaded):
+        def read(store, cfg, ref, **_kwargs):
+            store.get(kind, ref)
+            store.path(kind, ref)
+            return loaded
+        return read
+
+    with _round_on_sets(tmp_path, monkeypatch, members=3) as (screen, page, cfg, prior, posterior, cells):
+        with use_store(Recorded(default_store().root)):
+            store = default_store()
+            kept = build_set_fit_record(store, prior=prior.id, passes=41, posterior_name="tier1_round_2",
+                                        averaging=averaging_block(2, 3, "tier1_round"), seed=23,
+                                        region=set_region_dict(level=0.995, n_directions=3),
+                                        knobs={"wall_s": 3600.0, "max_passes": 50},
+                                        parents={"parent_posterior": posterior.id, "observation": cells["cell_b"]})
+            page.read_facts()
+            parent, observation = object(), object()
+            monkeypatch.setattr(set_records, "load_set_posterior", reader("posterior", parent))
+            monkeypatch.setattr(set_inference, "load_set_observation", reader("observation", observation))
+            rounds = StandIn(word="Narrowing round")
+            monkeypatch.setattr(set_rounds, "round_sets", rounds)
+            (offer, parts), = page._kept_rows
+            reads.clear()
+            parts["resume"].click()
+            assert rounds.started.wait(5), page.foot.reason.text()
+            made = list(reads)
+            ((args, kwargs),) = rounds.calls
+            assert (args[1], args[3], kwargs["resume_fit"]) == (parent, observation, kept), (args, kwargs)
+            assert [(what, kind) for what, kind, on_window in made if not on_window] == [
+                ("manifest", "posterior"), ("whole", "posterior"), ("manifest", "observation"),
+                ("whole", "observation")], made
+            assert not [read for read in made if read[0] == "whole" and read[2]], made
+            rounds.fail(RuntimeError("the test ends the round"))
+            turn_until(app, lambda: not controller().is_live(), 10.0)
+
+            def torn(store, cfg, ref, **_kwargs):
+                raise OSError("posterior.pt is torn")
+
+            monkeypatch.setattr(set_records, "load_set_posterior", torn)
+            page.read_facts()
+            (offer, parts), = page._kept_rows
+            calls = len(rounds.calls)
+            parts["resume"].click()
+            turn_until(app, lambda: not controller().is_live() and page.said_on_row(kept), 10.0)
+            assert len(rounds.calls) == calls and page.said_on_row(kept) == "posterior.pt is torn"
+
+
 def test_continue_on_a_rounds_unfinished_average_on_its_step_dispatches_the_round(tmp_path, monkeypatch):
     """A narrowing round of an average begun and not finished stands on the Narrowing round step with Continue, reading
     "Training 1 of 3 of the round 'x' finished; 2 to come", as on the Training step's list; its Continue is the Training
-    step's: it hands the round the posterior it narrows and the observation its record names, read first, continued
+    step's: it hands the round the posterior it narrows and the observation its record names, read in the run, continued
     after its finished training at the level, the directions and the sizes its record holds, with no seed, on the
     card, as a narrowing round of three trainings. An averaged training's unfinished average is not listed there."""
     from types import SimpleNamespace
@@ -2988,9 +3049,13 @@ def test_continue_on_a_rounds_unfinished_average_on_its_step_dispatches_the_roun
             read.append(("observation", ref)), observation_read)[1])
         seen = recording_dispatch(monkeypatch)
         parts["resume"].click()
-        assert read == [("posterior", posterior.id), ("observation", cells["cell_b"])]
+        assert read == []
         ((fn, args, handed),) = _round_calls(seen)
-        assert fn is set_rounds.round_sets and args == (cfg, parent_read, prior, observation_read)
+        assert fn is set_rounds.round_sets and args[0] is cfg and args[2] is prior
+        assert [(one.kind, one.id) for one in (args[1], args[3])] == [("posterior", posterior.id),
+                                                                       ("observation", cells["cell_b"])]
+        assert (args[1].read(), args[3].read()) == (parent_read, observation_read)
+        assert read == [("posterior", posterior.id), ("observation", cells["cell_b"])]
         assert handed == {"continue_after": rounds, "seed": None, "device": "cuda", "if_name_taken": "unnamed",
                           "hpd_level": 0.999, "n_directions": 5, "wall_s": 3600.0, "pass_rows": 8192,
                           "validation_rows": 1024, "max_passes": 300}, handed

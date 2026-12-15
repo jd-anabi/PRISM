@@ -5852,16 +5852,16 @@ def test_pass_rule_of_reads_a_verdict_only_from_true_or_false():
 def test_continue_on_a_rounds_unfinished_average_dispatches_the_round(tmp_path, monkeypatch):
     """An average begun and not finished stands in the list with Continue: a narrowing round's reads "Training 1 of 3
     of the round 'x' finished; 2 to come", and its Continue hands the round the posterior it narrows and the observation
-    its record names, read first, continued after its finished training at the level and the sizes its record holds;
-    an averaged training's hands the averaged training the training to continue after, with the experiment step 1
-    holds."""
+    its record names, by their ids, each read in the run, continued after its finished training at the level and the
+    sizes its record holds; an averaged training's hands the averaged training the training to continue after, with the
+    experiment step 1 holds."""
     from core.artifacts import default_store
     from core.SBI import set_average, set_inference, set_records, set_rounds
-    from tests._fixtures import averaging_block, set_posterior_record
+    from tests._fixtures import averaging_block, set_posterior_record, write_set_observation
     with training_of_the_typed_model(tmp_path, monkeypatch) as (screen, page, cfg, prior):
         store = default_store()
         parent = set_posterior_record(store, cfg, prior=prior.id, name="tier1_avg").id
-        observation = set_posterior_record(store, cfg, prior=prior.id, name="an_observation").id
+        observation = write_set_observation(store, cfg, name="an_observation")
         rounds = set_posterior_record(
             store, cfg, prior=prior.id, name="x_1", parents={"parent_posterior": parent, "observation": observation},
             over={("amortized",): False, ("truncation",): {"kind": "sets"},
@@ -5890,7 +5890,10 @@ def test_continue_on_a_rounds_unfinished_average_dispatches_the_round(tmp_path, 
         seen = recording_dispatch(monkeypatch)
         parts["resume"].click()
         (fn, args, kwargs), = seen
-        assert fn is set_rounds.round_sets and args == (cfg, parent_read, prior, observation_read)
+        assert fn is set_rounds.round_sets and (args[0], args[2]) == (cfg, prior), args
+        assert [(handed.kind, handed.id, handed.field) for handed in (args[1], args[3])] == [
+            ("posterior", parent, "continue_after"), ("observation", observation, "continue_after")], args
+        assert (args[1].read(), args[3].read()) == (parent_read, observation_read)
         assert _without_the_run(kwargs) == {
             "continue_after": rounds, "seed": None, "device": "cuda", "if_name_taken": "unnamed", "hpd_level": 0.999,
             "n_directions": 5, "wall_s": 3600.0, "pass_rows": 8192, "validation_rows": 1024, "max_passes": 300}

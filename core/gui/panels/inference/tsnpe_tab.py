@@ -24,7 +24,6 @@ average begun and not finished stands there too, with its Continue, as on the Tr
 import json
 import random
 import sys
-import traceback
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
@@ -54,6 +53,7 @@ from ...widgets.ask import ask
 from ...widgets.form import HoursAndMinutes, NameAndNote
 from ...widgets.labeled_inputs import FloatField, IntField
 from ...widgets.result_region import NextStep
+from ...worker import ReadInTheRun, as_read
 from .base import set_training_spec
 from . import resume
 from .help_text import HELP
@@ -448,20 +448,21 @@ class TSNPEPanel(StepPage):
 
     def resume_set(self, kept, name: str = "") -> bool:
         """Resume the kept set narrowing round ``kept`` with the configuration and the prior steps 1 and 2 hold: the
-        posterior it narrows and the observation it trains around read by the ids its record names, and the round handed
-        the level and the directions of the region its rows were drawn in, its own seed and the sizes its record holds,
-        and a name only when one was asked for. A record that cannot be read is said on its row. True when its run was
-        started."""
+        posterior it narrows and the observation it trains around handed by the ids its record names and read in the run
+        (``resume.round_records``), and the round handed the level and the directions of the region its rows were drawn
+        in, its own seed and the sizes its record holds, and a name only when one was asked for. A record no longer
+        there is said on its row at the press, and one that cannot be read, in the run, is said there too. True when its
+        run was started."""
         cfg, prior, _posterior = self._held()
         if cfg is None or prior is None or controller().is_live():
             return False
-        from core.SBI import set_inference, set_records, set_rounds
+        from core.SBI import set_rounds
         store = default_store()
         parents = getattr(kept, "parents", None) or {}
         try:
-            parent = set_records.load_set_posterior(store, cfg, parents["parent_posterior"])
-            observation = set_inference.load_set_observation(store, cfg, parents["observation"])
-        except Exception as error:           # noqa: BLE001 -- a record that cannot be read is said on the row
+            parent, observation = resume.round_records(store, cfg, parents["parent_posterior"], parents["observation"],
+                                                       field="resume_fit")
+        except Exception as error:           # noqa: BLE001 -- a record not there is said on the row
             self.say_on_row(kept.id, str(getattr(error, "message", None) or error))
             return False
         call = resume.set_round_resume_call(kept)
@@ -480,9 +481,9 @@ class TSNPEPanel(StepPage):
     def continue_pressed(self, ident: str) -> bool:
         """"Continue" on a round of an average begun and not finished: its last finished training's record read again;
         what stops it (step 1's model, step 2's prior) said on its row; then the round continued after it, handed the
-        posterior it narrows and the observation its record names, read first, and the level, the directions and the
-        sizes it was trained with: the Training step's own Continue (``resume.continue_an_average``). True when its run
-        was started."""
+        posterior it narrows and the observation its record names, each read in the run, and the level, the directions
+        and the sizes it was trained with: the Training step's own Continue (``resume.continue_an_average``). True when
+        its run was started."""
         from core.SBI import set_rounds
         cfg, prior, _posterior = self._held()
 
@@ -699,24 +700,22 @@ class TSNPEPanel(StepPage):
 
     def main_pressed(self) -> None:
         """Start the narrowing round on the configuration, the posterior and the prior in use, around the observation
-        chosen, read here, at the press: a refusal of the reading is said as any refusal is, a fault as a fault."""
+        chosen, handed by its id and read by the set path's reader in the run, as it begins, never on the window's
+        thread: a refusal of the reading is said as any refusal made before anything is spent is, a fault as the run's
+        fault."""
         cfg, prior, posterior = self._held()
-        if posterior is None or prior is None or not self.obs_picker.key():
+        key = self.obs_picker.key()
+        if posterior is None or prior is None or not key:
             return
         try:
             knobs = self._read_knobs()
         except Refusal as refused:
             self._refusal(refused)
             return
+        from functools import partial
         from core.SBI import set_inference
-        try:
-            observation = set_inference.load_set_observation(default_store(), cfg, self.obs_picker.key())
-        except Refusal as refused:
-            self._refusal(refused)
-            return
-        except Exception as error:           # noqa: BLE001 -- a fault is told as a fault
-            self._on_error(error, traceback.format_exc())
-            return
+        observation = ReadInTheRun("observation", key, partial(set_inference.load_set_observation, default_store(), cfg,
+                                                                key))
         self._start(cfg, posterior, prior, observation, knobs)
 
     def _start(self, cfg, posterior, prior, observation, knobs: dict) -> bool:
@@ -784,7 +783,8 @@ class TSNPEPanel(StepPage):
         record = (getattr(kept, "config", None) or {}) if kept is not None else {}
         fresh = kept is None and "continue_after" not in kwargs
         parent = args[1] if len(args) > 1 else None
-        members = len(getattr(parent, "members", None) or ()) or 1
+        members = (len(getattr(parent, "members", None) or ())
+                   or set_readings.members_of(getattr(parent, "manifest", None)) or 1)
         return set_training_spec("Narrowing round", _PLACE,
                                  kwargs.get("name") or getattr(kept, "posterior_name", "") or "", STOP_WORDS,
                                  trainings=members,
@@ -839,7 +839,7 @@ class TSNPEPanel(StepPage):
     def _say_the_result(self, made, handed) -> None:
         """The round's result, once its run has ended: the posterior in use from step 3 on and the observation it was
         narrowed around; the posterior it came from, which stays in Records; and the next steps."""
-        parent, observation = handed if handed else (None, None)
+        parent, observation = (as_read(one) for one in handed) if handed else (None, None)
         said = ROUND_IN_USE_TEXT.format(record_words.label_of(made),
                                         record_words.label_of(observation) if observation else NO_OBSERVATION_WORDS)
         facts = [Fact("info", said)]

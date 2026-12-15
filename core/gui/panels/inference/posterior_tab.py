@@ -905,8 +905,8 @@ class PosteriorPanel(StepPage):
         """"Continue" on an average begun and not finished: its last finished training's record read again; what stops
         it (step 1's model or experiment, step 2's prior) said on its row; then the route its record names continued
         after it: the averaged training, or for a narrowing round of an average the round, handed the posterior it
-        narrows and the observation its record names, read first (``continue_an_average``, the Narrowing round step's
-        Continue too). True when its run was started."""
+        narrows and the observation its record names, each read in the run (``continue_an_average``, the Narrowing
+        round step's Continue too). True when its run was started."""
         from core.SBI import set_rounds
         cfg, prior = self._held()
 
@@ -1110,7 +1110,8 @@ class PosteriorPanel(StepPage):
             record = (getattr(kept, "config", None) or {}) if kept is not None else {}
             fresh = kept is None and "continue_after" not in kwargs
             parent = args[1] if rounded and len(args) > 1 else None
-            members = kwargs.get("trainings") or len(getattr(parent, "members", None) or ()) or 1
+            members = (kwargs.get("trainings") or len(getattr(parent, "members", None) or ())
+                       or set_readings.members_of(getattr(parent, "manifest", None)) or 1)
             return set_training_spec("Narrowing round" if rounded else "Training", _PLACE,
                                      kwargs.get("name") or getattr(kept, "posterior_name", "") or "", STOP_WORDS,
                                      trainings=members,

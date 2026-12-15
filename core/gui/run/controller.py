@@ -297,7 +297,7 @@ class RunController(QObject):
 
     # ── a run's start ──
     def dispatch(self, fn, *args, spec: RunSpec, host=None, on_result=None, provide_fig_sink: bool = False,
-                 **kwargs) -> bool:
+                 then=None, **kwargs) -> bool:
         """Start ``fn(*args, **kwargs)`` as the process's run, described by ``spec``, for the page ``host``. False,
         and nothing started, while a run is live. Else, in this order: the memory limit in force is read once; the
         spec is given the call, the limit, where it was set and this computer's name, and what it hands for the run's
@@ -310,7 +310,8 @@ class RunController(QObject):
         it came: a page that cannot be drawn fails the start, and leaves nothing locked. ``on_result`` hears the
         run's result while the run is still live;
         ``provide_fig_sink`` hands the call a sink for its figures, which go to the host's stack of pictures, and is
-        not handed on to ``fn``. An end that waits to be seen as the run starts is noted: the run sets it aside when it
+        not handed on to ``fn``; ``then`` is called on the run's own thread with what ``fn`` returned, before
+        ``on_result`` hears it, and is not handed on to ``fn`` either. An end that waits to be seen as the run starts is noted: the run sets it aside when it
         ends with an end of its own, and gives it back when it ends into idle or is taken back (``_set_aside``)."""
         if self.is_live():
             return False
@@ -330,7 +331,7 @@ class RunController(QObject):
         run = _Run(spec, host, store, folder)
         run.asked = _asked(kwargs) or (spec.name if "resume_fit" in kwargs else "")
         run.waiting = waiting
-        run.keywords = {"on_result": on_result, "provide_fig_sink": provide_fig_sink}
+        run.keywords = {"on_result": on_result, "provide_fig_sink": provide_fig_sink, "then": then}
         run.real_start = datetime.now(timezone.utc)
         # The page's next run: what its last run offered goes, with that run's call; so does the offer of a page that
         # has gone. A run that only loads a record is handed no page, and leaves the page's offer as it is.
@@ -387,7 +388,8 @@ class RunController(QObject):
         from ..panels.base_panel import _png_fig_sink
         keywords = run.keywords
         token, run.sink = CancelToken(), _Text(run.text)
-        worker = Worker(run.spec.fn, *run.spec.args, cancel=token, run_text=run.sink, **kwargs)
+        worker = Worker(run.spec.fn, *run.spec.args, cancel=token, run_text=run.sink, then=keywords.get("then"),
+                        **kwargs)
         # Kept until the run has ended and its signals have been heard, and never deleted by the pool: a worker
         # the pool deleted as its run returned would take its still-queued signals with it.
         worker.setAutoDelete(False)
@@ -975,7 +977,7 @@ class RunController(QObject):
                              "epochs_after": kept[1]})
         run.attempt_open = False
         worker = run.worker
-        worker.fn, worker.args, worker.kwargs = None, (), {}
+        worker.fn, worker.args, worker.kwargs, worker.then = None, (), {}, None
         self._spent_worker, run.worker, run.token, run.outcome = worker, None, None, None
         run.try_at = now + timedelta(seconds=retry.PAUSES_S[run.tried])
         self._model.trying(True)
@@ -1078,7 +1080,7 @@ class RunController(QObject):
         # page starts its next run, or goes (its panel's deletion lets the call go at once).
         worker = run.worker
         if worker is not None:
-            worker.fn, worker.args, worker.kwargs = None, (), {}
+            worker.fn, worker.args, worker.kwargs, worker.then = None, (), {}, None
             self._spent_worker = worker
         if offers:
             self._offers[run.id] = run

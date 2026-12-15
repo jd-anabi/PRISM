@@ -7,8 +7,10 @@ its experiment the ones step 1 holds, its prior the one in use, each checked bef
 since the trainer compares them with its record. A kept narrowing round is resumed the same way on the Narrowing round
 step, in the region its rows were drawn in (``set_round_problems``, ``set_round_resume_call``). An average begun and not
 finished is continued after its last finished training the same way (``continue_problems``, ``set_continue_call``), by
-one press on either step's list (``continue_an_average``). A
-kept training of today's design is offered by no step: Records lists it and deletes it.
+one press on either step's list (``continue_an_average``). The posterior a round narrows and the observation it
+trains around are handed to its run by their ids and read whole there, as it begins (``round_records``): the window's
+thread reads their records' manifests alone. A kept training of today's design is offered by no step: Records lists it
+and deletes it.
 """
 from pathlib import Path
 
@@ -334,18 +336,35 @@ def continue_problems(manifest, *, draft, prior, store) -> tuple[str, ...]:
     return tuple(found)
 
 
+def round_records(store, cfg, posterior_ref: str, observation_ref: str, *, field: str) -> tuple:
+    """The posterior a round narrows and the observation it trains around, as its run is handed them: each by its id,
+    its record's manifest read now, for the words that name it, and read whole on the run's own thread as the run
+    begins (``ReadInTheRun``), as the set path reads it, a failure to read it refused under ``field``, the kept round or
+    the training continued after, so that its row says it. Raises what the store raises for a record not there."""
+    from functools import partial
+    from core.SBI import set_inference, set_records
+    from ...worker import ReadInTheRun
+    parent = ReadInTheRun("posterior", posterior_ref, partial(set_records.load_set_posterior, store, cfg, posterior_ref),
+                          manifest=store.get("posterior", posterior_ref), field=field)
+    observation = ReadInTheRun("observation", observation_ref,
+                               partial(set_inference.load_set_observation, store, cfg, observation_ref),
+                               manifest=store.get("observation", observation_ref), field=field)
+    return parent, observation
+
+
 def continue_an_average(page, ident: str, *, cfg, prior, round_with, otherwise=None) -> bool:
     """"Continue" on an average begun and not finished, the same press on the Training step's list and on the
     Narrowing round step's (``page``, which says on its rows): the record of its last finished training, ``ident``,
     read again; what stops it (step 1's model or experiment, step 2's prior) said on its row; then the route its record
     names continued after it. A narrowing round of an average is the round, handed the posterior it narrows and the
-    observation its record names, read first, with no seed, on the card: ``round_with(parent, observation, call)``,
-    the page's own dispatch of the round, ``call`` holding the rest of the round's arguments; an averaged training is
-    ``otherwise(manifest)``, which only the Training step gives. The page's ``_last_resumed`` is the record's id before
-    anything is dispatched, so a refusal of the call is said on its row. A record or a file that cannot be read is said
-    there too. True when its run was started."""
+    observation its record names, each read in the run (``round_records``), with no seed, on the card:
+    ``round_with(parent, observation, call)``, the page's own dispatch of the round, ``call`` holding the rest of the
+    round's arguments; an averaged training is ``otherwise(manifest)``, which only the Training step gives. The page's
+    ``_last_resumed`` is the record's id before anything is dispatched, so a refusal of the call, or of the reading of
+    either record in the run, is said on its row; a record no longer there is said there at the press. True when its
+    run was started."""
     from core.artifacts import default_store
-    from core.SBI import set_average, set_inference, set_records
+    from core.SBI import set_average
     from ...run.controller import controller
     if controller().is_live():
         return False
@@ -364,9 +383,9 @@ def continue_an_average(page, ident: str, *, cfg, prior, round_with, otherwise=N
         return otherwise(manifest)
     try:
         parents = manifest.parents or {}
-        parent = set_records.load_set_posterior(store, cfg, parents["parent_posterior"])
-        observation = set_inference.load_set_observation(store, cfg, parents["observation"])
-    except Exception as error:           # noqa: BLE001 -- a record that cannot be read is said on the row
+        parent, observation = round_records(store, cfg, parents["parent_posterior"], parents["observation"],
+                                            field="continue_after")
+    except Exception as error:           # noqa: BLE001 -- a record not there is said on the row
         page.say_on_row(ident, str(getattr(error, "message", None) or error))
         return False
     return round_with(parent, observation, {"seed": None, "device": "cuda", "if_name_taken": "unnamed",

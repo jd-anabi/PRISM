@@ -1,7 +1,9 @@
 """Generic background worker: run a callable off the UI thread on the global QThreadPool, with its
 log records, stdout/stderr/warnings routed to signals, and its return value / any figures / errors
 emitted back. Given the run's text file, it hands that file every line of the run as it is written and
-writes there how the run ended before it says anything to the window."""
+writes there how the run ended before it says anything to the window. A record handed to the callable by
+its id (``ReadInTheRun``) is read on the run's own thread, as the run begins; a run's ``then`` is called
+there with the callable's return value, before the window hears it."""
 import traceback
 
 from PySide6.QtCore import QObject, QRunnable, Signal, Slot
@@ -34,6 +36,49 @@ EXITED_TEXT = "The run asked to close PRISM ({}); only the run ended."
 # among them, passed every handler, or the capture's own exit failed): written before ``finished`` is said, so the
 # run's text file never stops without an ending.
 UNSAID_TEXT = "The run ended without saying how."
+
+
+class ReadInTheRun:
+    """A record a run is handed by its ``kind`` and its ``ref`` (an id), read whole on the run's own thread as the run
+    begins, before its call, so that the window's thread never reads it: ``read()`` reads it, and the call is handed
+    what it read. ``manifest`` is its record's manifest when the press read it, for the words that name it (``name``
+    from it); ``value`` holds what the run read, for the page's words once the run has ended. ``field`` names the
+    setting a failure to read it is refused under, the failure's own words kept; None leaves the failure as it came."""
+
+    def __init__(self, kind: str, ref: str, read, *, manifest=None, field: "str | None" = None) -> None:
+        self.kind = kind
+        self.id = ref
+        self.manifest = manifest
+        self.name = getattr(manifest, "name", None)
+        self.field = field
+        self.value = None
+        self._read = read
+
+    def read(self):
+        """What the record holds, read now; kept as ``value``."""
+        try:
+            self.value = self._read()
+        except Exception as error:                   # noqa: BLE001 -- refused under its field, in its own words
+            if self.field is None:
+                raise
+            from core.refusals import Refusal
+            raise Refusal(str(getattr(error, "message", None) or error), field=self.field) from None
+        return self.value
+
+    def __repr__(self) -> str:
+        return f"ReadInTheRun({self.kind!r}, {self.id!r})"
+
+
+def as_read(handed):
+    """What a run was handed, as the run read it: a record handed by its id once it is read, else what was handed."""
+    if isinstance(handed, ReadInTheRun) and handed.value is not None:
+        return handed.value
+    return handed
+
+
+def _read_in_the_run(handed):
+    """``handed`` read now when it is a record handed by its id, else as it is."""
+    return handed.read() if isinstance(handed, ReadInTheRun) else handed
 
 
 def _drop_tracebacks(exc: BaseException) -> None:
@@ -150,15 +195,20 @@ class Worker(QRunnable):
     the trainings of an averaged training finished by its stop (``finished`` on the exception), or None,
     which a failure's own exception carries. A ``SystemExit``
     the callable raises ends the run alone, as a failure (``EXITED_TEXT``), never the process.
+
+    Each argument and keyword that is a ``ReadInTheRun`` is read first, here, and the callable is handed what it read:
+    a failure to read it is the run's own. ``then``, when given, is called here with what the callable returned, before
+    ``result`` says it: a reading the window wants of the run's result is made on this thread, never on the window's.
     """
 
-    def __init__(self, fn, *args, cancel=None, run_text=None, **kwargs):
+    def __init__(self, fn, *args, cancel=None, run_text=None, then=None, **kwargs):
         super().__init__()
         self.fn = fn
         self.args = args
         self.kwargs = kwargs
         self.cancel = cancel
         self.run_text = run_text
+        self.then = then
         self.signals = WorkerSignals()
 
     @Slot()
@@ -170,7 +220,12 @@ class Worker(QRunnable):
                 with redirect_streams(self.signals, self.cancel, line_sink=text.line if text is not None else None):
                     entered = True
                     try:
-                        payload = self.fn(*self.args, **self.kwargs)
+                        args = tuple(_read_in_the_run(handed) for handed in self.args)
+                        kwargs = {key: _read_in_the_run(handed) for key, handed in self.kwargs.items()}
+                        payload = self.fn(*args, **kwargs)
+                        args = kwargs = None
+                        if self.then is not None:
+                            self.then(payload)
                     except WorkerCancelled as cancel:
                         # A cooperative cancel -- caught by name (BaseException, so it skipped the generic
                         # handler below). ALWAYS reported as a cancel: no traceback, no error dialog.

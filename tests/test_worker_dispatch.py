@@ -1337,6 +1337,59 @@ def test_on_error_routes_a_refusal_to_the_yellow_box():
     assert pane.lines[-1] == ("error", "plain text")
 
 
+def test_a_record_handed_by_its_id_is_read_in_the_run_and_then_hears_the_result_there():
+    """A record a run is handed by its id (``ReadInTheRun``), among its arguments or its keywords, is read on the run's
+    own thread as the run begins, and the call is handed what was read, which the record keeps for the page's words;
+    the run's ``then`` hears what the call returned on the run's thread too, before ``on_result`` hears it on the
+    window's. A failure to read it is the run's own and the call is never made: under the field the record names, a
+    refusal in the reader's own words, which a run that spent nothing says as any such refusal; with none, the
+    exception as it came."""
+    import threading
+    from core.gui.worker import ReadInTheRun, as_read
+    from core.refusals import Refusal
+
+    app = qt_app()
+    panel = build_run_host()
+    seen = []
+
+    def here() -> bool:
+        return threading.current_thread() is threading.main_thread()
+
+    def reader(word):
+        def read():
+            seen.append(("read", word, here()))
+            return word.upper()
+        return read
+
+    def stage(first, *, second):
+        seen.append(("call", (first, second), here()))
+        return "made"
+
+    first, second = ReadInTheRun("posterior", "p1", reader("p1")), ReadInTheRun("observation", "o1", reader("o1"))
+    assert panel.dispatch(stage, first, second=second, then=lambda made: seen.append(("then", made, here())),
+                          on_result=lambda made: seen.append(("result", made, here())))
+    turn_until(app, lambda: not controller().is_live(), 10)
+    pump(app, 0.1)
+    assert seen == [("read", "p1", False), ("read", "o1", False), ("call", ("P1", "O1"), False),
+                    ("then", "made", False), ("result", "made", True)], seen
+    assert (as_read(first), as_read(second), as_read("as handed")) == ("P1", "O1", "as handed")
+
+    refused, faults, called = [], [], []
+    panel._refusal = lambda exc: refused.append(exc)
+    panel._on_error = lambda exc, tb, *_args, **_kwargs: faults.append(exc)
+
+    def torn():
+        raise OSError("posterior.pt is torn")
+
+    assert panel.dispatch(lambda handed: called.append(handed), ReadInTheRun("posterior", "p1", torn, field="resume_fit"))
+    turn_until(app, lambda: not controller().is_live(), 10)
+    pump(app, 0.1)
+    assert called == [] and [(type(exc), exc.field, str(exc)) for exc in refused] == [
+        (Refusal, "resume_fit", "posterior.pt is torn")], refused
+    with pytest.raises(OSError, match="posterior.pt is torn"):
+        ReadInTheRun("posterior", "p1", torn).read()
+
+
 def test_a_refusal_opens_the_yellow_box_without_a_traceback_and_a_bug_is_said_on_its_runs_page():
     """End to end through dispatch(): the exception OBJECT crosses the worker thread on the error
     signal, so the window can tell a refusal from a bug. Worker.run used to flatten every failure to

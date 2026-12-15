@@ -1159,13 +1159,15 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
     which its load of a set posterior runs, and core/SBI/set_rounds.py, which the Continue of a narrowing round's
     unfinished average runs; and the reading of what a reopened window offers, and the help each step's Continue of an
     average takes from it, through core/SBI/set_average.py, which lists the averages begun and not finished and
-    simulates nothing, and core/SBI/set_records.py with core/SBI/set_inference.py, which read the posterior a round of
-    an average narrows and the observation it narrows around before either step's Continue of it; the Checks step, through core/SBI/set_pass_rule.py, which its designs' presses run,
+    simulates nothing, and core/SBI/set_records.py with core/SBI/set_inference.py, which read, in the run, the
+    posterior a round narrows and the observation it narrows around as either step's Continue of a round of an average
+    and the Narrowing round step's Resume of a kept round begin; the Checks step, through core/SBI/set_pass_rule.py,
+    which its designs' presses run,
     core/SBI/set_checks.py, which the step check's and the use of each part of the input's run, and
     core/SBI/set_training.py, which the timing of a short fit runs; and the Narrowing round step, through
-    core/SBI/set_rounds.py, which its round and its kept rounds' Resume and Continue run, core/SBI/set_inference.py,
-    which its load of the observation a round narrows around runs, and core/SBI/set_records.py, which the load of the
-    posterior a kept round narrows runs. The rest of the window reaches it through those. A module taken from a package names that
+    core/SBI/set_rounds.py, which its round and its kept rounds' Resume and Continue run, and
+    core/SBI/set_inference.py, which its load of the observation a round narrows around runs. The rest of the window
+    reaches it through those. A module taken from a package names that
     module alone, so the tool's other modules, which
     take their siblings from the package, are not counted through it, and one that imported the drives' path itself
     would be. The two
@@ -1195,8 +1197,7 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
                                                        "core.SBI.set_rounds"],
         "core/gui/panels/inference/resume.py": ["core.SBI.set_average", "core.SBI.set_inference",
                                                 "core.SBI.set_records"],
-        "core/gui/panels/inference/tsnpe_tab.py": ["core.SBI.set_inference", "core.SBI.set_records",
-                                                   "core.SBI.set_rounds"],
+        "core/gui/panels/inference/tsnpe_tab.py": ["core.SBI.set_inference", "core.SBI.set_rounds"],
         "core/gui/panels/inference/validate_tab.py": ["core.SBI.set_checks", "core.SBI.set_pass_rule",
                                                       "core.SBI.set_training"]}, (window, entered)
     reach_the_drives = [name for name in reach_the_drives if not name.startswith("core/gui/")]
