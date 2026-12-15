@@ -7,8 +7,9 @@ names a recording by, from 1, in the table of recordings it writes. A file row r
 interval with it, and the rows after it are numbered again; a drive removed takes its files with it.
 
 Nothing here reads a file but ``value``, which reads each file's frames as an inference reads them and builds the rows
-of the table the bench experiment is written from (``experiments.BenchRecording``); ``entries`` says what the table holds
-as typed, for a page to judge and remember. Amplitudes and frame intervals are never handed out to be remembered
+of the table the bench experiment is written from (``experiments.BenchRecording``); a file it read before is not read
+again while its modification time and its size stand, so that the reading made after every edit reads only a file that
+is new or has changed. ``entries`` says what the table holds as typed, for a page to judge and remember. Amplitudes and frame intervals are never handed out to be remembered
 (``remembered``): they open blank at every launch.
 """
 import math
@@ -286,6 +287,7 @@ class RecordingGroups(QWidget):
         self._made = 0
         self._every = ""                     # what the box of every recording's frame interval holds, for a new row
         self._marked: dict = {}              # a refusal's sentence under a row, by the row, until the row is edited
+        self._read: dict = {}                # each file read, by its path: its stamp and its frames or its refusal
         self.groups: list[Group] = []
         self._box = QVBoxLayout(self)
         self._box.setContentsMargins(0, 0, 0, 0)
@@ -409,13 +411,19 @@ class RecordingGroups(QWidget):
                       places[group])
                 for number, (row, group) in enumerate(self.rows(), start=1)]
 
-    def value(self, *, phase: float = 0.0, frames=frames_of) -> tuple:
+    def value(self, *, phase: float = 0.0, frames=None) -> tuple:
         """The rows of the table the bench experiment is written from, in the order made: each file's frames read by
-        ``frames``, its frame interval in seconds, and its group's tones at ``phase`` radians at the first frame. A
-        file that cannot be read is refused under the recording, naming it by its place and its file; a blank is the
-        page's to say first."""
+        ``frames`` (by default as an inference reads them, a file read before not read again while its modification time
+        and its size stand), its frame interval in seconds, and its group's tones at ``phase`` radians at the first
+        frame. A file that cannot be read is refused under the recording, naming it by its place and its file; a blank
+        is the page's to say first."""
+        entries = self.entries()
+        if frames is None:
+            frames = self._frames_unless_unchanged
+            kept = {entry.path for entry in entries}
+            self._read = {path: answer for path, answer in self._read.items() if path in kept}
         rows = []
-        for entry in self.entries():
+        for entry in entries:
             label = f"Recording {entry.number} ('{entry.path}')"
             try:
                 count = frames(entry.path)
@@ -427,6 +435,29 @@ class RecordingGroups(QWidget):
                           for frequency, amplitude in entry.tones)
             rows.append(experiments.BenchRecording(entry.path, count, tones, interval))
         return tuple(rows)
+
+    def _frames_unless_unchanged(self, path: str) -> int:
+        """The frames of the recording at ``path`` (``frames_of``), or the refusal of it, as read before while the
+        file's modification time and size are those it was read at; read again, and kept, when they differ or it was
+        never read. A file that is not there is refused at once and nothing is kept of it."""
+        import os
+        try:
+            stat = os.stat(path)
+        except (OSError, ValueError):
+            self._read.pop(path, None)
+            return frames_of(path)
+        stamp = (stat.st_mtime_ns, stat.st_size)
+        held = self._read.get(path)
+        if held is None or held[0] != stamp:
+            try:
+                answer = frames_of(path)
+            except Refusal as refused:
+                answer = refused
+            held = self._read[path] = (stamp, answer)
+        answer = held[1]
+        if isinstance(answer, Refusal):
+            raise Refusal(answer.message, field=answer.field)
+        return answer
 
     def value_or_none(self) -> list:
         """What a form reads of the table: every file row as typed."""

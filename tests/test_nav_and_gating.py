@@ -2422,6 +2422,43 @@ def test_the_frame_interval_box_fills_every_file_and_a_file_can_differ(tmp_path,
         assert [entry.interval for entry in page.groups.entries()] == [2.0, 2.0, 2.0]
 
 
+def test_an_unchanged_file_is_not_read_again(tmp_path, monkeypatch):
+    """The table's reading, made 300 ms after every edit, reads a recording's file only when the file is new to the
+    table or has changed since it was read, by its modification time or its size: an edit elsewhere reads no file, a
+    file rewritten is read again alone, and a file that could not be read is refused again without a second reading
+    until it changes."""
+    import os
+    from core.Helpers import file_manager
+    with _inference_on_sets(tmp_path, monkeypatch) as (_screen, page, _cfg, _posterior, _bench):
+        read = []
+        real = file_manager.load_experimental_data
+
+        def counted(path, *args, **kwargs):
+            read.append(Path(path).name)
+            return real(path, *args, **kwargs)
+
+        monkeypatch.setattr(file_manager, "load_experimental_data", counted)
+        _a_table(page, tmp_path)
+        assert read == ["quiet.npy", "tone.npy"], read
+        assert [row.frames for row in page.groups.value()] == [2000, 2000] and read == ["quiet.npy", "tone.npy"], read
+        read.clear()
+        page.groups.drives()[0].amplitudes[0].setText("3e-12")
+        page.read_facts()
+        assert [row.frames for row in page.groups.value()] == [2000, 2000] and read == [], read
+        tone = Path(page.groups.row_of(2).path.edit.text())
+        _recording_file(tmp_path, "tone", frames=1500, seed=3)
+        stamp = tone.stat()
+        os.utime(tone, ns=(stamp.st_atime_ns, stamp.st_mtime_ns + 1_000_000_000))
+        assert [row.frames for row in page.groups.value()] == [2000, 1500] and read == ["tone.npy"], read
+        read.clear()
+        tone.write_bytes(b"not a recording")
+        with pytest.raises(Exception, match="Recording 2"):
+            page.groups.value()
+        with pytest.raises(Exception, match="Recording 2"):
+            page.groups.value()
+        assert read == ["tone.npy"], read
+
+
 def test_a_blank_amplitude_or_interval_stops_the_run_before_it_starts_naming_the_drive_or_recording(tmp_path,
                                                                                                      monkeypatch):
     """A drive's amplitude left blank is said under its drive, naming the drive by its tone, and a recording's frame
