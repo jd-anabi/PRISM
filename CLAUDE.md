@@ -102,10 +102,10 @@ tests the fast gate runs, every session guard and per-test check in `tests/conft
 
 ## Rules that are load-bearing
 
-- Every knob is an ARGUMENT, never a config write. `core/orchestrator.py` binds config constants
-  at import (`from .config import X`), so assigning `config.X` at runtime changes nothing and the
-  run silently uses the default. Each tunable travels as an argument (some positionally, e.g.
-  `build_prior(cfg, None, True, …)`); tests pin this.
+- Every knob is an ARGUMENT, never a config write. A module that imports a config constant by name
+  (`from core.config import X`) binds it at import, so assigning `config.X` at runtime changes nothing
+  and the run silently uses the default. Each tunable travels as an argument (the window's Prior step
+  hands `set_prior.build_set_prior` each of its settings by keyword); tests pin this.
 - No public stage, composition or diagnostic mutates the configuration it is handed:
   `core.runs.public_entry` copies it on entry. A caller that wants what a stage wrote reads the
   artifact.
