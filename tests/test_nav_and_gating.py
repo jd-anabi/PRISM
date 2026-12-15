@@ -2534,6 +2534,36 @@ def test_the_run_writes_the_bench_experiment_then_infers_with_it(tmp_path, monke
         assert set_inference.N_SAMPLES == page.form.rows["n_samples"].usual(), "the draws differ from the stage's"
 
 
+def test_a_drive_of_two_tones_is_pressed_through_as_one_condition_of_two_tones(tmp_path, monkeypatch):
+    """A drive of two tones, each its own frequency and amplitude, pressed through the main button: the bench experiment
+    written holds one condition of the two tones, in the table's order, and the recording under the drive is handed to
+    the inference under that condition."""
+    from core import experiments
+    from core.SBI import set_inference
+    from tests._fixtures import recording_dispatch
+    with _inference_on_sets(tmp_path, monkeypatch) as (_screen, page, cfg, posterior, bench):
+        seen = recording_dispatch(monkeypatch)
+        groups = page.groups
+        groups.spontaneous.table.rows()[0].path.set_value(_recording_file(tmp_path, "quiet", seed=1))
+        drive = groups.add_drive(2)
+        for at, (frequency, amplitude) in enumerate((("31.64", "2e-12"), ("50", "3e-12"))):
+            drive.frequencies[at].setText(frequency)
+            drive.amplitudes[at].setText(amplitude)
+        drive.table.rows()[0].path.set_value(_recording_file(tmp_path, "two", seed=2))
+        page.every.setText("1")
+        page._names.other_name.setText("obs_2")
+        page.read_facts()
+        page.main_pressed()
+        made = experiments.read_experiment(bench / "obs_2.json")
+        ((fn, args, _handed),) = _infer_calls(seen)
+        assert fn is set_inference.infer_sets and args[:3] == (cfg, posterior, made)
+        (condition,) = made.conditions
+        assert [(one.settings["freq"], one.settings["amp"]) for one in condition.components] == [
+            (31.64, 2e-12), (50.0, 3e-12)]
+        assert [(Path(one.path).name, one.condition) for one in args[3]] == [
+            ("quiet.npy", None), ("two.npy", condition.name)]
+
+
 def test_another_bench_experiment_of_the_name_is_refused_by_the_observations_name(tmp_path, monkeypatch):
     """A bench experiment of another table already written under the observation's name is refused under the
     observation's name, in the writer's own sentence, which marks that row; nothing is run and the file is left as it
@@ -2638,6 +2668,25 @@ def test_the_drives_fill_from_a_saved_bench_experiment(tmp_path, monkeypatch):
         assert page.form.rows["drive_phase"].value() == 0.0
 
 
+@pytest.mark.parametrize("named", ["a folder", "a device", "nothing there"])
+def test_a_recording_that_is_not_a_file_is_refused_as_not_found_before_it_is_read(named, tmp_path, monkeypatch):
+    """A recording's path that names no file -- a folder, a device of the system (``NUL`` on Windows, ``/dev/null``
+    elsewhere), or nothing at all -- is refused as no file being there, under the recording, before the reader is
+    asked to open it, so that a device is never read as a trace."""
+    import sys
+    from core.Helpers import file_manager
+    from core.gui.widgets import recording_groups
+    from core.refusals import Refusal
+    path = {"a folder": str(tmp_path), "a device": "NUL" if sys.platform == "win32" else "/dev/null",
+            "nothing there": str(tmp_path / "gone.npy")}[named]
+    asked = []
+    monkeypatch.setattr(file_manager, "load_experimental_data", lambda *args: asked.append(args))
+    with pytest.raises(Refusal) as refused:
+        recording_groups.frames_of(path)
+    assert (refused.value.field, refused.value.message) == ("recording", f"'{path}' was not found: no file is there.")
+    assert asked == [], "the reader was asked to open what is no file"
+
+
 def test_a_refusal_under_a_row_follows_its_number_and_goes_with_its_row(tmp_path, monkeypatch):
     """A refusal's sentence under a file row names the row by its number; a row above it taken away renumbers the rows,
     and the sentence names its row by its new number; the row itself taken away takes its sentence with it."""
@@ -2701,12 +2750,12 @@ def test_a_saved_bench_experiment_that_cannot_be_read_is_said_under_its_list(tmp
 
 def test_amplitudes_and_frame_intervals_open_blank_and_are_never_written(tmp_path, monkeypatch):
     """A started inference writes what it is remembered by and nothing typed as a number of the observation: the table's
-    drives by their frequencies and its files, never an amplitude nor a frame interval; and a page built afterwards
-    opens every amplitude, every file's frame interval and the box of every recording's blank."""
+    drives by their frequencies and its files, never an amplitude nor a frame interval; and the window opened again
+    from the settings file, as at the next launch, opens every amplitude, every file's frame interval and the box of
+    every recording's blank, its files and drives back."""
     from core.gui import remembered, settings as st
-    from core.gui.panels.inference.infer_tab import InferPanel
-    from tests._fixtures import build_part, recording_dispatch
-    with _inference_on_sets(tmp_path, monkeypatch) as (screen, page, _cfg, _posterior, _bench):
+    from tests._fixtures import build_window, recording_dispatch
+    with _inference_on_sets(tmp_path, monkeypatch) as (_screen, page, _cfg, _posterior, _bench):
         recording_dispatch(monkeypatch)
         _a_table(page, tmp_path, interval="1")
         page.main_pressed()
@@ -2715,7 +2764,9 @@ def test_amplitudes_and_frame_intervals_open_blank_and_are_never_written(tmp_pat
         assert set(written) == {remembered.SET_INFER_MODE_KEY, remembered.SET_RECORDINGS_KEY}, written
         assert not any("2e-12" in value or "e-12" in value for value in written.values()), written
         assert "interval" not in written[remembered.SET_RECORDINGS_KEY]
-        again = build_part(InferPanel, screen=screen)
+        again = build_window().part("inference").infer_panel
+        assert [Path(entry.path).name for entry in again.groups.entries()] == ["quiet.npy", "tone.npy"], (
+            "the window opened again did not read the settings file")
         assert again.every.text() == ""
         assert [entry.interval for entry in again.groups.entries()] == [None, None]
         assert [group.amplitudes[0].text() for group in again.groups.drives()] == [""]

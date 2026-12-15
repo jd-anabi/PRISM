@@ -373,7 +373,8 @@ def test_the_written_keys_are_exactly_the_remembered_table(tmp_path, monkeypatch
     and the experiment for training as step 1 is applied; the bounds file and the prior as a prior's run returns it;
     the trainings to average and the time for each as a training starts, as the text of their numbers; the posterior
     as a training's run returns it; the mode, the posterior, and a simulated cell's file with its model and the design
-    as an inference on sets of recordings starts; the observation as its run returns it; the observation and the time
+    as an inference on a simulated cell starts, or the table of recordings as one on recordings starts; the observation
+    as its run returns it; the observation and the time
     for each of its trainings as a narrowing round starts, the time as the text of its number, and its posterior as
     its run returns it; and at each of these moments the plan last used with the
     model and when, blank with no plan in use. Nothing is written as a choice is made or a button is pressed before a run
@@ -482,6 +483,40 @@ def test_the_written_keys_are_exactly_the_remembered_table(tmp_path, monkeypatch
         assert at_the_moment() == ["inference_sets/observation", *typed], (
             "an inference's end wrote what it started with again, or not the observation that came into use")
         assert st.settings().value("inference_sets/observation") == "20261008T140000"
+        # an inference on recordings: the bench experiment written to a folder of the test's own
+        import numpy as np
+        from core import config, experiments
+        monkeypatch.setattr(config, "bench_experiments_folder", lambda model: tmp_path / "bench" / str(model).lower())
+        screen.session.posterior.experiment = experiments.read_experiment(
+            config.experiments_folder(TYPED_MODEL) / "development.json")
+        inferred.modes.set_value("recordings")
+        groups = inferred.groups
+        files = {}
+        for name, seed in (("quiet", 1), ("tone", 2)):
+            files[name] = tmp_path / f"{name}.npy"
+            np.save(files[name], 3.0 + np.random.default_rng(seed).normal(0.0, 0.5, 2000))
+        groups.spontaneous.table.rows()[0].path.set_value(str(files["quiet"]))
+        drive = groups.add_drive(1)
+        drive.frequencies[0].setText("31.64")
+        drive.amplitudes[0].setText("2e-12")
+        drive.table.rows()[0].path.set_value(str(files["tone"]))
+        inferred.every.setText("1")
+        inferred.names.other_name.setText("bench_a")
+        inferred.read_facts()
+        assert at_the_moment() == [], "the table was written as it was filled"
+        on_recordings = StandIn(word="Inference")
+        monkeypatch.setattr(set_inference, "infer_sets", on_recordings)
+        inferred._main_clicked()
+        assert on_recordings.started.wait(5), inferred.foot.reason.text()
+        assert at_the_moment() == ["inference_sets/infer/mode", "inference_sets/infer/recordings",
+                                   "inference_sets/posterior", *typed]
+        assert st.settings().value("inference_sets/infer/mode") == "recordings"
+        on_recordings.release(SimpleNamespace(kind="inference", id="20261008T143001", name="", results={},
+                                              manifest=SimpleNamespace(parents={"observation": "20261008T143000"},
+                                                                       created=None)))
+        turn_until(app, lambda: not controller().is_live(), 10.0)
+        assert at_the_moment() == ["inference_sets/observation", *typed]
+        assert st.settings().value("inference_sets/observation") == "20261008T143000"
         # a narrowing round on sets of recordings, from the posterior on sets of recordings in use
         from core.SBI import set_rounds
         narrowed = screen.tsnpe_panel
@@ -1058,6 +1093,35 @@ def test_the_saved_prior_of_last_time_is_put_back_at_launch(store, typed_listed)
         page.redraw()
         assert page.prior_picker.key() == selected and screen.session.inf_prior is None, remembered
         assert page.form.rows["prior"].origin.text() == origin, remembered
+
+
+def test_the_bounds_file_an_older_prior_step_remembered_is_put_back_by_nothing(store, typed_listed):
+    """The bounds file an older build's Prior step remembered, with the model whose folder it was in, selects nothing at
+    the next launch: the Prior step's list opens as it opens over a settings file without them, and what Home reads of
+    last time names no bounds file."""
+    from core.gui import remembered
+    from core.gui import settings as st
+    from tests._fixtures import TYPED_MODEL, qt_app, sets_draft
+    qt_app()
+
+    def opened():
+        qs = st.settings()
+        qs.setValue(remembered.SETS_MODEL_KEY, TYPED_MODEL)
+        qs.setValue(remembered.EXPERIMENT_KEY, "development")
+        qs.sync()
+        screen = build_inference()
+        screen.new_draft(sets_draft())  # step 1 applied
+        page = screen.prior_panel
+        page.show_view("build")
+        page.redraw()
+        return page.bounds_picker.key(), remembered.remembered_picks(store=store).bounds
+
+    without = opened()
+    qs = st.settings()
+    qs.setValue("inference_prior/bounds", "master_tier1.txt")
+    qs.setValue("inference_prior/bounds_model", TYPED_MODEL)
+    qs.sync()
+    assert opened() == without and without[0] != "master_tier1.txt" and without[1] is None, without
 
 
 # ── what was in use last time, as Home reads it ──
