@@ -567,7 +567,7 @@ that observation ([tsnpe](command-line.md#tsnpe)).
   correction.
 
 **The rules, and why each holds.** [Narrowing-round safety
-rules](rules-and-traps.md#narrowing-round-safety-rules) gives each rule, where the code enforces it
+rules](rules-and-traps.md#narrowing-round-safety-rules-for-a-set-posterior) gives each rule, where the code enforces it
 and the test that pins it. The reasoning:
 
 - **The truncated-prior rule** (a round draws from the prior restricted to the region, never from the

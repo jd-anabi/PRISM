@@ -1,6 +1,6 @@
 # Rules and traps
 
-Checked against commit ff7f5cb7.
+Checked against commit 368b6782.
 
 This page is for whoever changes the code. It holds the rules the code keeps, each with where it is
 enforced; the safety rules of a narrowing round, as a table, and of a set posterior's, as another;
@@ -62,17 +62,6 @@ not derived, apart from the two exceptions [Nondimensionalisation](science.md#no
 lists. Nothing non-dimensionalises a value automatically, and a frequency is cycles per cell time
 unit throughout, converted from hertz by `SimConfig.freq_si_to_cell` alone.
 
-**The conditioning layout.** Every conditioning row is
-`[41 summary features | 8 valid flags | log T_obs | forcing or chi block]`, and one constructor builds
-it, `core.SBI.statistics.conditioning_rows`, which training, the simulated and experimental
-observations and the posterior predictive check all call. In the chi block a dead slot, a pad or a
-masked probe, is exactly 0.0 in all six channels (`core.SBI.chi.pack_probe_block`), so it is bitwise
-inert and no finite-value filter drops its row; a probe that failed is masked, never packed as a
-live-looking value. The widths and the reasons are in
-[Conditioning features](science.md#conditioning-features). Pinned by
-`tests/test_chi_set_encoder.py::test_packer_round_trips_and_masks_failures` and
-`tests/test_chi_set_encoder.py::test_a_failed_probe_is_masked_not_a_phantom`.
-
 **Every setting is an argument, never a configuration edit.** The front ends pass every setting to
 the stage, because assigning a `core.config` constant after the stages are imported changes nothing
 they read ([Stages and compositions](architecture.md#stages-and-compositions) says why). The one
@@ -84,9 +73,7 @@ simulated or any simulation set's identity. The variable `PRISM_VRAM_CEILING_GIB
 number, takes precedence over it, and what the window says is in force is the planner's own answer,
 so a screen and a run cannot disagree; in a run of the tool only the variable sets it, the tool never
 assigning the constant, which keeps `core/config.py`'s value (0)
-([Memory planning](architecture.md#memory-planning-and-out-of-memory-recovery)). The simulation
-pipeline also reads two environment variables of its own
-([Environment variables](command-line.md#environment-variables)). Pinned by
+([Memory planning](architecture.md#memory-planning-and-out-of-memory-recovery)). Pinned by
 `tests/test_applied_and_pending.py::test_start_hands_the_averaged_training_every_setting_as_typed`,
 `tests/test_settings_persistence.py::test_one_module_of_the_window_assigns_the_memory_limit` and
 `tests/test_settings_persistence.py::test_the_limit_in_force_is_the_planners_own_answer_over_a_table_of_texts`.
@@ -106,25 +93,6 @@ tab, flag or button; each front end appends the control or flag that answers the
 table (`core/gui/fields.py`, and `FLAG` in `core/tool/fields.py`). A programming error is a plain
 exception, never a refusal. Known gaps, which are not the rule, include:
 
-- plain `ValueError`s: a narrowing round's refusal when every direction loads on
-  t_scale (`core.SBI.truncate.region_from_posterior`, reached before any simulation), and the
-  simulation cache reader's refusals that the `ablation` diagnostic reaches (two shards that overlap,
-  a shard of the wrong size, fewer batches than committed: `core.SBI.training_checkpoint.load_rows`).
-  The `ablation` diagnostic's own refusals about its simulation cache and its network
-  (`core.diagnostics.ablation.channel_ablation`) and the Laplace identifiability check's refusal of a
-  posterior with no latent training prior (`core.diagnostics.identifiability`, refused only for more
-  than one evaluation point) are each a `Refusal` with the field `posterior`, so the window names the
-  control and the tool ends the line with `(--posterior)`. A narrowing round's
-  refusal of a narrowed parent drawn around another observation is a `Refusal` with the field
-  `observation`, and ends with `(--observation)`. The command-line tool's refusal of an unsupported
-  model (`core.tool.config_args.make_cfg`) is a `Refusal` with the field `model`, and ends with
-  `(--model)`. Pinned by
-  `tests/test_tool.py::test_an_unsupported_model_is_a_refusal_naming_the_model_flag`,
-  `tests/test_diagnostics.py::test_the_input_use_check_refuses_with_the_posterior_field_before_anything_is_spent`,
-  `tests/test_diagnostics.py::test_the_input_use_check_holds_no_plain_value_error`,
-  `tests/test_diagnostics.py::test_identifiability_across_the_prior_refuses_a_posterior_with_no_training_prior`
-  and
-  `tests/test_conditioning_repair.py::test_a_non_amortized_parent_is_refused_on_another_observation`;
 - a store lookup's error for a reference that resolves to no record carries no field in the loaders
   (`core.artifacts.store.ArtifactStore.load_prior`, `load_calibration`, `load_inference`,
   `load_diagnostic`) and in `get`, `path` and `rename`;
@@ -155,41 +123,13 @@ plans' table) in the same change. Pinned by
 `tests/test_refusals.py::test_every_registered_key_is_raised_or_read_by_surviving_code`
 and `tests/test_refusals.py::test_every_domain_error_is_a_refusal_and_carries_a_field`.
 
-**No chi override for anything that trains or infers.** The chi band, the chi drive amplitude and
-the cycle floor below which a probe is masked come only from `core/config.py` (`CHI_FREQ_BOUNDS`,
-`CHI_F0`, `CHI_MIN_CYCLES`); no front end sets them for a run.
-
-- `core.SBI.run_guards._assert_chi_config_is_deliberate` refuses a chi configuration whose band or
-  drive differs from `core/config.py`'s, with no override: `build_prior` and `build_posterior` run it
-  before the first simulation, `probe_mask` before its audit, and `ArtifactStore.load_posterior`
-  before any comparison and before the payload is read. A different band or drive means editing
-  `core/config.py` deliberately. The probe count is not checked, on purpose: it is what one
-  observation supplies, and training draws its own for every batch.
-- The window offers no chi setting: it trains no posterior of today's design
-  ([The inference settings](window.md#the-inference-settings)).
-- `ArtifactStore.load_posterior` refuses a chi posterior whose band, drive, lock-in ceiling or slot
-  count differs from the loading configuration's.
-- The cycle floor is outside the cache's identity and every record a load compares
-  ([The artifact store](architecture.md#the-artifact-store)); see
-  [The chi probe set and its Fisher](#the-chi-probe-set-and-its-fisher).
-- The `probes` checks may take their own frequency, drive and ceiling grids because they only
-  measure: none of their grids reaches a configuration or the training generator
-  ([probes](command-line.md#probes)).
-
-Pinned by
-`tests/test_artifact_consistency.py::test_a_chi_run_at_a_non_default_band_is_refused_before_the_simulation_spend`,
-`tests/test_artifact_store.py::test_load_posterior_refuses_a_chi_posterior_trained_at_another_drive`,
-`tests/test_nav_and_gating.py::test_the_chi_drive_and_band_stay_fixed_and_no_draft_carries_them`
-and
-`tests/test_diagnostics.py::test_a_probes_run_leaves_a_training_configuration_and_config_py_untouched`.
-
 **A narrowed parent is refused around another observation, with no escape hatch.**
-`core.orchestrator.tsnpe_round` refuses a narrowed parent posterior with any observation but its
-own, before the region is drawn, and no acceptance answers it: a narrowed posterior is valid only
+A set narrowing round ([sets round](command-line.md#sets-round)) refuses a narrowed parent posterior
+with any observation but its own, before the region is drawn, and no acceptance answers it: a narrowed posterior is valid only
 near its own observation, so a region drawn from it anywhere else is drawn where its flow
 extrapolates. Draw the round around the parent's own observation, or start from an amortized
-posterior. Pinned by
-`tests/test_conditioning_repair.py::test_a_non_amortized_parent_is_refused_on_another_observation`.
+posterior. Pinned with the observation-digest rule
+([Narrowing-round safety rules for a set posterior](#narrowing-round-safety-rules-for-a-set-posterior)).
 
 **A persisted value that defines what is measured is compared with `core/config.py` before the
 spend.** A remembered preference is harmless; a remembered measurement definition outlives the change
@@ -201,10 +141,9 @@ frequencies, the design, the training budget and the narrowing round's) and no s
 science setting opens at `core/config.py` on every launch (step 1's statistic sets at the generic
 numbers whole and the learned part), the recordings' amplitudes and frame intervals open blank at
 every launch, a plan fills a form only when asked and only its name and time are remembered, as a hint, a
-consent is answered by the session that runs, and step 1 no longer shows the band and drive,
-which stay fixed in `core/config.py`. `_assert_chi_config_is_deliberate`
-compares them with `core/config.py`, not with another record, before the first simulation. A setting
-persisted in future that defines the measurement needs the same comparison. Pinned by
+consent is answered by the session that runs. A setting persisted in future that defines the
+measurement needs a comparison with `core/config.py` before the first simulation, as the earlier
+design's chi band and drive had. Pinned by
 `tests/test_settings_persistence.py::test_science_knobs_open_at_config_and_are_not_written`,
 `tests/test_settings_persistence.py::test_the_config_tab_science_knobs_open_at_config_and_are_not_written`,
 `tests/test_nav_and_gating.py::test_amplitudes_and_frame_intervals_open_blank_and_are_never_written`
@@ -212,11 +151,10 @@ and `tests/test_settings_persistence.py::test_the_written_keys_are_exactly_the_r
 
 **A pre-flight reads its configuration from the same place as the run it clears.** Smoke runs that
 built their configuration from `core/config.py` were once green while the window, restoring its own
-saved band, was about to train on another: no measurement of a pre-flight can reveal that. So the
-band and drive check lives on the path both front ends share (`core.SBI.run_guards`, run by the
-stages in `core.orchestrator`) and compares against `core/config.py`; both front ends build their
-configuration through `core.cli.make_sim_config` (the window through `core.gui.session.ConfigDraft`,
-the tool through `core.tool.config_args.make_cfg`); and `smoke` runs the same stages.
+saved band, was about to train on another: no measurement of a pre-flight can reveal that. So both
+front ends build their configuration through `core.cli.make_sim_config` (the window through
+`core.gui.session.ConfigDraft`, the tool through `core.tool.config_args.make_cfg`), the checks of a
+run live on the stages both call, and `sets smoke` runs the same stages.
 
 **The comment policy.** A comment states its reason in words, and cites functions, not line
 numbers; nothing scans for line numbers, and some comments still carry them. It cites no planning
@@ -234,48 +172,14 @@ inside a function, so a rename or a reordering can fail them by design, and a te
 order asserts the order, never that two calls are neighbours
 ([Writing tests](testing.md#writing-tests)).
 
-## Narrowing-round safety rules
-
-A narrowing round (TSNPE, `core.orchestrator.tsnpe_round`) draws a region around one observation
-from a posterior and trains a new posterior on the prior restricted to it
-([tsnpe](command-line.md#tsnpe)). The reasoning behind each rule is in
-[Narrowing rounds](science.md#narrowing-rounds); this table says what each prevents, where the code
-enforces it and the test that pins it.
-
-| rule | what it prevents | where it is enforced | the test that pins it |
-|---|---|---|---|
-| **The truncated-prior rule:** a narrowing round draws from the prior restricted to the region, never from the posterior | tempering: intervals that narrow round after round with no new information, while SBC stays flat | `core.orchestrator.build_posterior` wraps the training prior in `core.SBI.truncate.TruncatedLatentPrior`, which rejection-samples the prior and whose `log_prob` is the prior's inside the region and −∞ outside; `tsnpe_round` hands the stage only the region | `tests/test_conditioning_repair.py::test_the_proposal_is_the_TRUNCATED_PRIOR_and_not_the_posterior`; `tests/test_conditioning_repair.py::test_the_truncated_prior_is_the_base_density_inside_and_minus_inf_outside` |
-| **The observation-digest rule:** a round refuses unless the stored observation matches | a region, which deletes support for good, drawn around data nobody recorded, or a narrowed posterior that can never be checked against its own observation | `orchestrator.build_truncation_region` takes a stored observation record and re-checks its digest; `build_posterior` refuses a region that names no observation before any simulation; `tsnpe_round` refuses a narrowed parent with another observation; `ArtifactStore.load_posterior` refuses a narrowed record whose region names none | `tests/test_artifact_store.py::test_a_round_whose_region_names_no_observation_is_refused_before_the_spend`; `tests/test_conditioning_repair.py::test_a_non_amortized_parent_is_refused_on_another_observation` |
-| **The narrowed-model rule:** a narrowed posterior is marked as such and never loads or infers as a broad one | a flow that saw rows only inside its region, extrapolating with confidence everywhere else | `core.artifacts.manifest.validate` (the amortized flag must agree with the region); `ArtifactStore.load_posterior` (refused without `Accept(truncated=True)`); `orchestrator.infer_and_visualize` and `simulated_inference` (another observation refused without `Accept(other_observation=True)`); `orchestrator.build_experiment_observation`, its `drawn_around` handed on by `experimental_inference` (recordings that build another observation refused once built, before it is written, without the same acceptance); each acceptance is recorded | `tests/test_artifact_store.py::test_a_posterior_manifests_amortized_flag_must_agree_with_its_region`; `tests/test_artifact_store.py::test_a_non_amortized_posterior_needs_accept_and_the_flag_is_recorded`; `tests/test_artifact_store.py::test_simulated_inference_refuses_a_non_amortized_posterior_before_it_simulates`; `tests/test_artifact_store.py::test_recordings_for_another_observation_of_a_narrowed_posterior_are_refused_before_it_is_written`; `tests/test_artifact_store.py::test_a_narrowed_posteriors_own_recordings_built_again_pass_and_others_are_refused`; `tests/test_tool.py::test_validate_refuses_a_non_amortized_posterior_without_accept_truncated` |
-| **The eigenbasis rule:** the region is cut in the rotation's leading directions, flat ones left full width | barely constrained directions cut on noise | `core.SBI.truncate.region_from_posterior` takes intervals on the leading directions of the parent's latent only; `build_posterior` wraps the truncated prior around the rotated latent prior; `tsnpe_round` refuses more directions than the latent has | `tests/test_conditioning_repair.py::test_the_region_is_built_over_the_leading_fisher_directions_only`; `tests/test_conditioning_repair.py::test_tsnpe_round_refuses_bad_direction_counts_and_hpd_levels_before_any_spend` |
-| **The unweighted-draws rule:** the region comes from unweighted posterior draws, not best fits | a second, undeclared likelihood, with the discrepancy measure as a hidden setting | `truncate.region_from_posterior` takes per-direction quantiles of the flow's own draws (20,000, seeded from the observation), with no ranking step | structural, no dedicated test |
-| **The generous-region rule:** a 99.9 % region, with the truth-outside rate watched | a tight region deleting support no later round can recover | `truncate.DEFAULT_HPD`; `tsnpe_round` refuses a level outside (0, 1) and warns below 0.99; `build_posterior` reports, for a round around a simulated cell, whether the truth lies inside each truncated direction (`TruncationRegion.containment`), records it in `training.truth_containment` and warns when it is outside, and logs the fraction of the prior the region kept | `tests/test_conditioning_repair.py::test_tsnpe_round_refuses_bad_direction_counts_and_hpd_levels_before_any_spend`; `tests/test_conditioning_repair.py::test_a_tight_hpd_warns_through_the_preflight_channel_and_still_runs`; `tests/test_conditioning_repair.py::test_a_narrowing_round_reports_and_records_whether_the_truth_lies_inside_each_direction`; `tests/test_conditioning_repair.py::test_a_region_reports_containment_per_truncated_direction` |
-| **The cost-on-screen rule** | a round, a full simulation campaign, started without its cost in view | today's design is trained and narrowed from the command line alone, where `build_posterior` logs its `[budget]` line on every training run, a round's among them; the window trains and narrows only on sets of recordings, whose cost line is in the table below | `tests/test_artifact_store.py::test_the_budget_line_prints_with_default_arguments` |
-| **The region-carries-its-basis rule:** the child reuses the parent's rotation, never recomputes it, skips directions loaded on t_scale, and names its base prior | a region drawn in one rotation and enforced in another: one such round kept 0.01 % of its parent posterior and lost the truth | `build_truncation_region` records the parent's rotation, a probe of its training bijection, the observation's digest and the parent's prior fingerprint; `build_posterior` trains in that rotation without running the Fisher and refuses a basis mismatch (`TruncationRegion.check_basis`), a rotation setting that disagrees, a resumed cache from another region or rotation (`TruncationRegion.check_checkpoint_V`) and another prior (`run_guards._assert_prior_matches_region`); `region_from_posterior` skips a direction loaded on t_scale above `truncate.t_scale_loading_max` | `tests/test_conditioning_repair.py::test_a_region_measured_in_one_basis_is_refused_in_a_sign_flipped_one`; `tests/test_conditioning_repair.py::test_build_truncation_region_records_the_parents_basis`; `tests/test_conditioning_repair.py::test_a_truncated_round_refuses_a_prior_other_than_the_parents`; `tests/test_conditioning_repair.py::test_a_t_scale_loaded_direction_is_excluded_from_the_region`; `tests/test_user_sbi.py::test_a_tsnpe_round_reuses_the_parents_basis_and_refuses_every_mismatch`; `tests/test_user_sbi.py::test_a_truncated_round_routes_to_its_own_checkpoint_and_the_amortized_digest_is_untouched` |
-| **The calibrate-on-the-region rule** | a calibration drawn from the full prior, which reports a miscalibration that is not one | `orchestrator._calibration_prior`, shared by `validate_calibration` and `core.diagnostics.sbc_repeats`, restricts the rotated calibration prior to the region after checking its basis; `orchestrator._sbc_reference_sample` draws the rank test's reference from that same proposal, t_scale override included | `tests/test_user_sbi.py::test_calibration_theta_star_lies_inside_the_region_when_one_is_given`; `tests/test_diagnostics.py::test_the_calibration_draw_is_three_helpers_with_the_stratification_seam` |
-
-Three rules are still only prose; nothing in the code enforces them.
-
-- **The rate of truths outside the region.** Each round reports and records its own answer, per
-  direction, but nothing keeps a rate across rounds, and a round around a bench recording has no
-  truth to check.
-- **A region cut in the box when the parent has no rotation.** A parent trained with the rotation
-  off yields a region on its latent box axes, taken in the bounds file's order (t_scale's own axis
-  skipped), not ranked by how well each is constrained; `build_posterior` checks only that the
-  round's rotation setting agrees with the region's, so nothing refuses or warns.
-- **The −log P(A) inflation, printed, not corrected.** A narrowed posterior's informativeness is
-  measured against the full prior; `validate_calibration` prints the inflation beside the kept
-  fraction, from the rejection sampler's acceptance before the t_scale override, and records the
-  total unadjusted.
-
 ## Narrowing-round safety rules for a set posterior
 
 A set posterior's narrowing round (`core.SBI.set_rounds.round_sets`,
-[sets round](command-line.md#sets-round)) keeps the nine rules above on a path of its own, with no
+[sets round](command-line.md#sets-round)) keeps nine rules, which the earlier design's narrowing round
+kept before it ([Narrowing rounds](science.md#narrowing-rounds)), on a path of its own, with no
 rotation: its region is cut along the parent's own principal axes
 ([Narrowing a set posterior](science.md#narrowing-a-set-posterior)). This table says how the set path
-keeps each rule, where it is enforced and the test that pins it; today's rounds keep them as the table
-above says.
+keeps each rule, where it is enforced and the test that pins it.
 
 | rule | as the set path keeps it | where it is enforced | the test that pins it |
 |---|---|---|---|
@@ -308,7 +212,7 @@ In the window, the Narrowing round step trains as many trainings as the posterio
 ("Trainings: 3, as the posterior in use"), never typed, and lists a round of an average stopped
 between two trainings with **Continue**.
 
-As for today's rounds, nothing keeps a rate of truths outside the region across rounds, and a round
+As for the earlier design's rounds, nothing keeps a rate of truths outside the region across rounds, and a round
 around a bench recording has no truth to check.
 
 ## Traps
@@ -352,10 +256,6 @@ How `core/gui/` runs a stage off the GUI thread is in [The window](architecture.
   writes none. Guard: `core.Helpers.visualizers.save_figure` pins the save to the figure's own
   colours, for anything that ever changes them.
   Pinned by `tests/test_figures.py::test_a_theme_flip_between_build_and_save_cannot_split_a_figure`.
-- **Give a table cell an explicit background, never `"none"`.** A transparent cell shows the figure's
-  background behind text coloured for the axes, and once left the best-fit table blank. Guard:
-  `visualizers._param_table` pins every cell to the axes surface. Pinned by
-  `tests/test_figures.py::test_the_parameter_table_is_readable_against_its_own_cells`.
 - **Drop and report non-finite draws before a quantile.** `torch.quantile` spreads one non-finite
   entry across the whole reduction and refuses an input over 2**24 elements; one divergent draw in a
   thousand once erased a predictive band with no message. Guard: the predictive check on sets of
@@ -422,7 +322,7 @@ The design is in [The window](architecture.md#the-window); these are the rules i
   there would raise where nothing catches it and lose the cancel. Guard: `CancelToken.check` raises
   only on the thread `arm()` recorded. `WorkerCancelled` derives from `BaseException` so that it
   passes every `except Exception`; never catch it and carry on: a handler that must see a cancel
-  catches `BaseException` and re-raises, as the cache commit in `pipeline.gen_training_data` does.
+  catches `BaseException` and re-raises.
   Pinned by
   `tests/test_worker_dispatch.py::test_cancel_is_not_consumed_by_a_non_worker_thread` and
   `tests/test_worker_dispatch.py::test_worker_cancelled_passes_through_except_exception`.
@@ -461,8 +361,8 @@ What the window remembers, and why, is in
   cells or bounds for another parameter set. Guard: `InferPanel.read_disk` repoints the cell picker,
   and `PriorPanel.on_draft_set` the bounds picker. Pinned by
   `tests/test_nav_and_gating.py::test_inference_pickers_repoint_from_draft_and_config`.
-- **A typed model's prior is screened on its own kernel, each parameter by its name.** Today's prior
-  stage screened a box with today's simulator, which hands its model the box's columns by their
+- **A typed model's prior is screened on its own kernel, each parameter by its name.** The earlier
+  design's prior stage screened a box with the earlier simulator, which hands its model the box's columns by their
   place, so a prior it made for the built-in model whose parameters the typed 3D model shares, over
   the typed model's own bounds files, which list the same parameters in another order, screened every
   candidate with the parameters in the wrong places, and refused nothing. Guard: the Prior step and
@@ -530,8 +430,8 @@ What the window remembers, and why, is in
 - **A Resume is offered only where the record says it can be resumed.** A kept training on sets
   of recordings resumes only while its prior, its experiment's family, its statistic sets, the
   model's file, the units file, its settings, the code that trains the network, the libraries, the
-  card's kernel sources and NVRTC's version are what it was trained with; a kept training of today's
-  design is listed on no step, since the window no longer trains that design: Records lists it and
+  card's kernel sources and NVRTC's version are what it was trained with; a kept training an earlier
+  PRISM made is listed on no step, since the window no longer trains its design: Records lists it and
   deletes it. Guard:
   `core.gui.panels.inference.resume.set_resume_problems` (and `set_round_problems` for a kept round)
   is asked before anything is read, and a kept training that cannot resume says why on its row and
@@ -562,7 +462,8 @@ What the window remembers, and why, is in
 These are conventions, and no guard enforces them.
 
 - **Time axes are in seconds**, converted where the data are made
-  (`orchestrator.generate_observations` builds its time axis in seconds). Never relabel the t_scale
+  (`core.SBI.recordings.simulate_recordings` returns each recording's length and frame interval in
+  seconds). Never relabel the t_scale
   parameter's axis in seconds: its value is in the cell's time unit per model unit
   (`core.Helpers.labels.rescale_axis_label`).
 - **`SimConfig.inferred_labels` returns LaTeX**, which matplotlib renders; Qt cannot, so the window's
@@ -598,7 +499,7 @@ The rules themselves are in
   (`controller().is_live()`), as Your own models does before it deletes a model.
 - **A misspelt part of a model file is refused, never read as a part left out.** A model read
   without its `entry_points` would read its drive's name as a parameter and take the drive per
-  variable that chi mode fills; an entry point read with its `unit` and without its `scale` would be
+  variable; an entry point read with its `unit` and without its `scale` would be
   on the default scale, its drive a length per time, a force read as a velocity. Guard:
   `core.Helpers.model_store._check_version_4` refuses every key version 4 does not define, naming it,
   a variable's `forcing`, a drift or a noise strength that is not text, and an entry point that
@@ -687,14 +588,13 @@ The rules themselves are in
   `::test_reading_a_model_file_rewrites_nothing_on_disk`,
   `::test_a_version_3_drive_becomes_an_entry_point_on_its_variable` and, for the entry point's name,
   `::test_a_migrated_entry_point_never_takes_a_taken_name`.
-- **A model with a drive stays out of today's parameter inference.** Today's inference builds no
-  drive at an entry point, so a model that declares one is kept out until it does. Guard:
+- **`is_sbi_user_model` keeps a model with a drive out, as the earlier design's inference did.**
+  That inference built no drive at an entry point, so a model that declares one was kept out. Guard:
   `core.registry.user_model_has_forcing`, true for a model that declares an entry point (a version-3
   drive is read as one), which `is_sbi_user_model` refuses. Pinned by
   `tests/test_user_models.py::test_a_model_with_a_drive_is_still_refused_by_inference`. The command
-  line's [sets](command-line.md#sets) family, which drives a model at its entry points, admits one
-  (`core.tool.config_args.make_cfg(..., entry_points=True)`), and every other command still refuses
-  it. Pinned by
+  line's [prior](command-line.md#prior) and [sets](command-line.md#sets) family, which drive a model
+  at its entry points, admit one (`core.tool.config_args.make_cfg(..., entry_points=True)`). Pinned by
   `tests/test_tool.py::test_the_sets_family_runs_a_model_of_ones_own_whose_drives_enter_at_entry_points`.
 - **The builder never drops a part it cannot show.** A save writes only what the form holds, so a
   model with random starts, intermediates, entry points or constants saved from it would lose them.
@@ -754,8 +654,8 @@ how its recordings are simulated in
   Pinned by `tests/test_experiments.py::test_a_recording_is_a_whole_number_of_frames`,
   `tests/test_experiments.py::test_every_problem_is_named_by_its_place` (its frame intervals of 0,
   −1, NaN and infinity) and `tests/test_recordings.py::test_each_recording_has_its_own_length`.
-- **A condition drives only an entry point the model declares.** A model that declares none has the
-  drive chi mode fills, one channel per variable added after that variable's drift, which a
+- **A condition drives only an entry point the model declares.** A model that declares none has a
+  drive channel per variable, added after that variable's drift, which a
   condition must never reach, and a component on an entry point the model does not declare has
   nothing to drive. Guard: `core.SBI.recordings.refuse_conditions`, which `simulate_recordings`
   runs before anything else it refuses and before any tensor is built, refuses (field
@@ -811,7 +711,7 @@ how its recordings are simulated in
 ### The fused simulator
 
 How its kernel is built and run is in [The fused simulator](architecture.md#the-fused-simulator),
-and what it computes against today's simulator in
+and what it computes against the earlier simulator in
 [The fused simulator against today's](science.md#the-fused-simulator-against-todays).
 
 - **A recording that blows up spoils its own frames alone.** A state that reaches a division by 0 or
@@ -931,8 +831,8 @@ and what it computes against today's simulator in
   inherits and writes its own temporary files in (handed them without the accent, it cannot
   compile).
 - **No double precision in a kernel but the three instructions inside NVIDIA's sin, cos and tan.**
-  A card computes double precision at a small fraction of its single-precision rate, and today's
-  simulator computes in single precision, so a double literal or function slipped into a kernel makes
+  A card computes double precision at a small fraction of its single-precision rate, and the kernels
+  compute in single precision, so a double literal or function slipped into a kernel makes
   it slower and computes otherwise, unseen. Guard: the printer writes every number as a float32
   literal with an `f` suffix (`core.Models.cuda_model.f32_literal`); and
   `core.Solvers.nvrtc.unexpected_double_precision` lists the lines of a kernel's PTX that use a
@@ -1042,123 +942,6 @@ the window's Training, Checks, Inference and Narrowing round steps.
   `::test_a_threshold_that_is_not_finite_is_said_in_a_warning` and
   `::test_a_finite_row_whose_score_is_not_finite_lies_infinitely_far`.
 
-### The chi probe set and its Fisher
-
-The chi block's design and measurements are in [The chi mode of the earlier design](science.md#the-chi-mode-of-the-earlier-design) and
-[Conditioning features](science.md#conditioning-features). `tests/test_chi_set_encoder.py` runs in
-seconds with no simulation: run it first after touching anything chi.
-
-- **Three feature sets, and conflating them is invisible.** The conditioning block, six channels in
-  each padded slot (`core.SBI.chi.CHI_COND_CHANNELS`), is what the network reads. The Fisher set,
-  three channels per probe and no pads (`chi.CHI_FISHER_CHANNELS`, built by `chi.fisher_features`),
-  is what the Fisher rotation and the identifiability diagnostics differentiate. The diagnostics'
-  feature rows in chi mode (`core.diagnostics.feature_sets.feature_labels`) are the summary features
-  without Group G, plus the Fisher set. The frequency, cycle-count and mask channels stay out of the
-  Fisher set. The frequency channel barely varies with the parameters and the mask steps, and in a
-  standardised Jacobian either is an amplifier; the cycle count, below the ceiling, duplicates a
-  summary feature exactly, so K probes weight that one direction K-fold, and at the ceiling it barely
-  varies. Guard: `chi.fisher_features` takes one argument, so a mis-wired channel is a `TypeError`.
-  Pinned by
-  `tests/test_chi_set_encoder.py::test_fisher_features_takes_one_argument_and_its_channels_are_what_they_claim`
-  and `tests/test_diagnostics.py::test_the_chi_feature_set_drops_group_g_and_adds_the_fisher_block`.
-- **The Fisher needs `resolution_filter=False` and a seeded chi block.** The cycle-floor filter
-  depends on each row's peak frequency, hence on the parameters, so a probe can cross it between the
-  two arms of a central difference and put about 1e9 into the Jacobian; and the chi block runs its
-  own simulations, so an unseeded one gives the two arms different noise. Guard:
-  `core.SBI.decorrelate.build_latent_fisher_rotation` and the Jacobian in
-  `core.diagnostics.identifiability` pass `resolution_filter=False` and seed before the chi block;
-  the lock-in ceiling stays on.
-- **Never a per-column z-score under chi.** It breaks the probe set's permutation invariance and
-  amplifies the mask column ([Conditioning features](science.md#conditioning-features)). Guard:
-  `core.SBI.train.train_nn` derives sbi's `z_score_x` from `EmbeddedNet.owns_standardization`,
-  never from a separate argument.
-- **The mask gate on both sides of the element network.** A network with a bias maps a zero slot to
-  something non-zero, so a gate before it alone lets dead slots in, and the embedding drifts with the
-  pad width. Guard: `core.SBI.chi_encoder.ChiSetEncoder.pool` multiplies by the mask before and after
-  `phi`. Pinned by `tests/test_chi_set_encoder.py::test_post_gate_is_present`.
-- **No max-pool and no BatchNorm.** The expected maximum of n draws grows with n, so a masked max
-  shifts every channel with the probe count; BatchNorm breaks because sbi runs the network on one CPU
-  row when it builds the flow, and a single observation must match its row of a batch. Guard:
-  `ChiSetEncoder`. Pinned by
-  `tests/test_chi_set_encoder.py::test_no_batchnorm_and_single_row_matches_batch`.
-- **Width cannot identify the layout.** Six channels in five slots and three in ten are both 30
-  columns, an exact collision with the retired layout, so a width check alone would pass a posterior
-  of the wrong layout. Guard: `ArtifactStore.load_posterior` checks the manifest's `chi_layout`, the
-  slot count and the channel width before it compares the conditioning width.
-- **The slot capacity is frozen into every record.** sbi bakes the conditioning shape into a saved
-  posterior, so raising `CHI_K_PAD` means retraining, and an unchecked change would surface as a
-  shape error hours into a run; it costs only input columns, so choose it generously once. Guard: it
-  is recorded with every chi posterior and observation, the loaders refuse another, and the
-  simulation cache's identity carries it.
-- **The lock-in ceiling is per row, inside the probe loop.** The ceiling (64 cycles,
-  [The chi mode of the earlier design](science.md#the-chi-mode-of-the-earlier-design)) defines the measurement, so training, the Fisher,
-  the predictive check and the experimental path must all apply it the same way. A single duration
-  for a whole batch is a regression: keyed on the fastest row, it once left about 48 % of rows with no live
-  probe. Faced with a chi failure, ask for the cycle count before the frequency. Guard:
-  `core.SBI.chi_probes.gen_chi_raw` caps each row from its own probe frequency, the experimental path
-  truncates a longer recording to the same cap (`chi.probe_verdict`), and `SimConfig.__post_init__`
-  refuses a ceiling at or below the cycle floor. Pinned by
-  `tests/test_user_sbi.py::test_lock_in_per_row_durations_match_locking_each_row_alone`,
-  `tests/test_user_sbi.py::test_lock_in_duration_is_capped_at_chi_max_cycles` and
-  `tests/test_user_sbi.py::test_chi_max_cycles_must_clear_the_min_cycles_floor`.
-- **Hertz go through `SimConfig.freq_si_to_cell`.** Matching a declared "Hz" token instead is a
-  thousand-fold error on a millisecond cell that lands as a valid χ far off resonance
-  ([Nondimensionalisation](science.md#nondimensionalisation) says why). Guard: `chi.probe_verdict` and the bench-recording builders
-  (`core.SBI.observations.build_experiment_obs`, `build_experiment_obs_chi`) convert through it, and
-  `SimConfig.check_unit_consistency` warns when the units file's frequency token is not the
-  reciprocal of its time token.
-- **Never clip the chi block.** A clip would move pads off 0.0 into phantom probes
-  ([Conditioning features](science.md#conditioning-features)). Guard:
-  `core.SBI.summaries.winsorize_summary_block` takes the summary width and touches nothing past it.
-  Pinned by
-  `tests/test_conditioning_repair.py::test_winsorisation_leaves_the_chi_block_BITWISE_untouched`.
-- **A new statistics channel reaches the Fisher too.** A channel added to `summaries.gen_stats`
-  reaches every caller; decide for each whether it builds a conditioning row, which is joined to
-  log T_obs and wants the channel, or a Jacobian, which does not. Guard:
-  `summaries.gen_stats_features`, the one name for the features without the valid flags, which every
-  Jacobian calls (`decorrelate.build_latent_fisher_rotation`, `core.diagnostics.identifiability`).
-- **A near-constant channel inflates a standardised Jacobian.** The Fisher divides each feature's
-  difference by its ensemble spread, floored at 1e-9 (`decorrelate.build_latent_fisher_rotation`):
-  an exactly constant channel is harmless, 0 over 1e-9 being 0, and a nearly constant one is an
-  amplifier. A capped probe's cycle channel once reached a Jacobian entry of 2.0e4 against 289 for
-  the largest real feature. No guard: apply that test to any channel added to any Fisher here.
-- **Binary flags stay out of the Fisher.** A valid flag is constant almost everywhere and then steps
-  by 1 between the two arms at some operating point, which the 1e-9 floor turns into about 1e9.
-  Guard: the Fisher's three simulation paths call `gen_stats_features`, which drops the flags; the
-  chi mask is left out of the Fisher set for the same reason.
-- **After changing a constant or a feature definition that no loader compares, retrain against a
-  new simulation cache, and reuse neither the old cache nor the posteriors and observations made
-  before the change.** The cycle floor comes first: it is outside the cache's identity and every
-  record a load compares ([The artifact store](architecture.md#the-artifact-store)), so a plain
-  retrain finds the old cache under the same identity and reuses rows simulated at the old floor,
-  while an old
-  posterior, or a chi observation whose probes were masked at the old floor, loads beside the new
-  configuration without a word. The prior is unaffected: its stability screen does not read the
-  floor. Three routes:
-  - Build a new prior. A new fit changes `prior_fingerprint`, so the cache is keyed afresh. When the
-    prior is the only difference, the first training run is refused as one setting away from the old
-    cache and goes ahead on consent (`--new-run`).
-  - Remove the old cache. `--resume never` refuses rather than start over it
-    ([Training-cache flags](command-line.md#kept-trainings)), and
-    [artifacts rm](command-line.md#artifacts-rm) refuses while any record names it as a parent, so
-    delete from the leaves up: the calibrations, inferences, diagnostics and narrowing rounds built
-    on each posterior trained from the cache, then those posteriors and the kept trainings that name
-    the cache (`artifacts rm fit <ref>`; one a process is training is refused until it stops), then
-    `artifacts rm simulation <ref>`. Each refusal lists the records that still name it as a parent.
-  - Keep the old records, and train with `train --checkpoint-every 0`, which reads and writes no
-    simulation cache. The run then cannot be resumed, `--resume require` and `--resume never` are
-    refused beside it, its fit is not saved as it goes either, so a stop while the flow trains loses
-    the whole fit, and the posterior names no cache as a parent. The window has no control for
-    the checkpoint cadence. The old cache stays on disk: a later run at the default cadence with the
-    same identity finds it and reuses its rows, so remove it, or build a new prior, before that run.
-
-  The window offers the first two routes, through step 2, Prior, and a delete on the Records screen.
-
-  A feature change must also bump `core.SBI.statistics.FEATURE_SET_VERSION`, which re-keys every
-  cache but is not compared when a posterior or an observation loads. No guard stands here yet:
-  [The artifact store](architecture.md#the-artifact-store) lists every key a record carries that no
-  loader compares.
-
 ### Memory and devices
 
 The planner, the ladders and the recovery order are in
@@ -1169,20 +952,10 @@ The planner, the ladders and the recovery order are in
   have and fails as a raw driver `AcceleratorError`. Read `nvidia-smi` when measuring by hand.
   Guard: `config.memory_budget_elements` is only a hint, `memory._BUDGET_CAP_ELEMENTS` learns the
   real ceiling from failures, and `memory.is_oom` accepts the raw error.
-- **A recovery path logs before it releases and never raises; the batch-level retry restores
-  first.** A release that raised inside a recovery once hid the out-of-memory error it was
-  recovering from, and a release before a wait once gave away the memory the restore then needed.
-  Guard: every ladder logs its notice before it releases, and releases through
-  `pipeline._release_device_memory`, which never raises. The batch-level retry in
-  `pipeline.gen_training_data` also restores the random streams first (`pipeline._try_rng_restore`),
-  then releases, then waits. A diagnostic inside a recovery is best-effort (`pipeline._log_memory`).
-  Pinned by `tests/test_user_sbi.py::test_the_oom_notice_is_printed_before_the_release`,
-  `tests/test_user_sbi.py::test_the_release_path_survives_a_failing_empty_cache` and
-  `tests/test_user_sbi.py::test_the_rng_restore_happens_before_the_release_and_the_wait`.
 - **The learned cap is credited once a unit of work, not once a call.** After an out-of-memory error
   the learned cap climbs back a step only after so many clean units of work. Credited once a call,
   the many calls of a unit let it back up within a few units, and the throttle never held: a chi
-  batch of today's training made 1 + K calls, and a busy card failed again every few batches; the
+  batch of the earlier design's training made 1 + K calls, and a busy card failed again every few batches; the
   trainer's simulation call makes dozens of parts a pass, and on a card whose free memory reads high
   a part would fail, and be run again, every few passes for the whole training. Guard: the set
   simulation call credits once a batch (`core.SBI.set_simulation`), and the trainer's simulation
@@ -1190,11 +963,6 @@ The planner, the ladders and the recovery order are in
   [Memory planning](architecture.md#memory-planning-and-out-of-memory-recovery)).
   Pinned, for the trainer's call, by
   `tests/test_training_rows.py::test_a_pass_is_one_unit_of_work_for_the_learned_cap_however_many_its_parts`.
-- **Never wait on memory you hold yourself.** A run once waited indefinitely for memory its own
-  process held. Guard: `pipeline._we_are_the_holder`, on which the batch-level retry goes straight
-  back to the halving ladders and `pipeline.retry_on_oom` retries at once, instead of waiting. Pinned
-  by `tests/test_user_sbi.py::test_the_retry_does_not_wait_when_THIS_process_holds_the_card` and
-  `tests/test_user_sbi.py::test_retry_on_oom_notices_releases_and_honours_the_holder_gate`.
 - **The allocator variable is `PYTORCH_CUDA_ALLOC_CONF`.** On this build (torch 2.9.0) the name
   torch's own deprecation warning recommends is ignored without a word. Guard: `core.config` sets
   this one with `setdefault` at import, so an operator's export wins. Test any allocator experiment
@@ -1205,77 +973,10 @@ The planner, the ladders and the recovery order are in
 What a seed buys, and on which devices, is in
 [Seeding and reproducibility](architecture.md#seeding-and-reproducibility).
 
-- **`SimConfig.chi_mode` is a plain `False`.** The other chi fields read `core/config.py` when a
-  configuration is built; `chi_mode` does not, so a `SimConfig` built by hand is never in chi mode.
-  No guard: build configurations through `core.cli.make_sim_config`, the one bridge from
-  `config.CHI_MODE`.
-- **Seed immediately before the chi block.** A common-random-number scheme that seeds only before
-  the passive run gives its two arms different probe noise, and the result looks plausible and means
-  nothing. Guard: the Fisher rotation and the identifiability Jacobian seed before the chi block, and
-  training's probe draw uses a dedicated generator (`chi_gen` in `pipeline.gen_training_data`,
-  seeded with a fixed value on every call), never the global stream those seeds would disturb.
-- **numpy draws training's initial states.** `pipeline._training_inits` draws the built-in models'
-  initial states with `np.random.randint`, and a model of your own's drawn starts from the same
-  global stream (`user_prior.drawn_inits`), which `torch.manual_seed` does not touch, so a claim that
-  a seeded run reproduces needs both seeded. Guard: `core.rng.seeded` seeds both, and a resume reads
-  the initial states from the cache's header rather than drawing them again. Pinned by
-  `tests/test_user_sbi.py::test_gen_training_data_is_reproducible_from_a_seed_in_every_mode`.
-- **The rotation is not reproducible across processes, so a resume reuses the stored one.** The
-  Fisher draws its operating points from the caller's unseeded global stream, so a restarted process
-  computes another rotation, and resumed rows would sit in a different coordinate from their stored
-  targets. Guard: `orchestrator.build_posterior` resolves the cache before the rotation and reuses
-  the rotation in its header; a narrowing round reuses its parent's
-  ([Training-cache flags](command-line.md#kept-trainings)).
-- **`torch.save` of a view writes the whole storage.** A row slice of a preallocated buffer is
-  already contiguous, so `.contiguous()` does not help; without `.clone()` every cache commit would
-  write the whole multi-GiB buffer, which shows only as slow checkpointing. Guard:
-  `core.SBI.training_checkpoint.save` clones each slice. Pinned by
-  `tests/test_user_sbi.py::test_checkpoint_shards_do_not_serialize_the_whole_accumulator`.
-
-### Rotations and narrowing rounds
-
-The narrowing-round rules themselves are in the table above.
-
-- **The rotation holds its eigenvectors in columns, and only `reparam.rotation_of` decodes it.** The
-  rotated latent prior samples `w = z @ V` and the training transform stores the rotation
-  transposed. A second reader once saved the rotation transposed, and every rotated posterior the
-  window saved reloaded through the wrong bijection, with nothing to say so. Guard:
-  `core.SBI.reparam.rotation_of` is the one place the convention is read, and
-  `ArtifactStore.load_posterior` checks a posterior's rotation against the one pickled inside it
-  (`reparam.assert_rotation_consistent`). An identity matrix is blind to a transpose, so an
-  orientation test needs a non-symmetric rotation. Pinned by
-  `tests/test_conditioning_repair.py::test_reparam_is_the_only_reader_of_the_rotation_matrix` and
-  `tests/test_artifact_store.py::test_manifest_V_must_equal_the_rotation_in_the_pickled_prior`.
-- **Calibrate on the truncated prior.** Calibrated against the full prior, a narrowed posterior
-  reports a miscalibration that is not one. Guard: `validate_calibration` takes no region and reads
-  it off the loaded posterior (`orchestrator._calibration_prior`), so calibrate the narrowed
-  posterior itself, loaded with its acceptance.
-- **The region belongs to the simulation cache's identity.** Otherwise a round at its parent's
-  budget would resume, or reuse whole, the amortized run's rows while saying it was restricted.
-  Guard: `SimulationIdentity` carries the region (None for an amortized run), so a round has a cache
-  of its own; `training_checkpoint.near_miss_siblings` ignores a cache that differs in the region
-  alone. The amortized identity's digest is pinned to a fixed value, and any change to the
-  identity's fields re-keys every cache on disk. Pinned by
-  `tests/test_user_sbi.py::test_a_truncated_round_routes_to_its_own_checkpoint_and_the_amortized_digest_is_untouched`.
-- **A direction loaded on t_scale turns the restriction into a reweighting.** Training overwrites
-  every row's t_scale with its batch's after the draw, which carries rows out of a box along such a
-  direction, and NPE does not correct a reweighting. Guard: `truncate.region_from_posterior` skips a
-  direction whose t_scale loading exceeds `truncate.t_scale_loading_max` (1/√d), and the kept
-  fraction is reported after the override as well as before it
-  ([Narrowing rounds](science.md#narrowing-rounds)). Pinned by
-  `tests/test_conditioning_repair.py::test_a_t_scale_loaded_direction_is_excluded_from_the_region`
-  and
-  `tests/test_user_sbi.py::test_the_reported_kept_fraction_is_measured_after_the_t_scale_override`.
-- **torch's sigmoid inverse clamps at the box edge.** `SigmoidTransform`'s inverse clamps to just
-  inside (0, 1) on torch 2.9, so the box round trip never gives an infinite latent target; do not
-  write code or a bug report that assumes it can. Guard: that clamp is torch's, pinned by
-  `tests/test_user_sbi.py::test_box_roundtrip_never_yields_a_nonfinite_latent_target`, so a torch
-  upgrade that drops it fails a test instead of a training run.
-- **A fitted posterior used as the next prior is tempering.** Fit a density to one round's posterior
-  and use it as the next round's prior at the same observation, and every round multiplies the
-  likelihood in again: intervals shrink with no new information, and SBC, which checks the flow
-  against its own proposal, stays flat. Guard: `truncate.TruncatedLatentPrior`, which restricts the
-  prior and never reshapes it (the truncated-prior rule above).
+The traps of the earlier design's randomness (its chi probes' own generator, its training's initial states
+drawn from numpy's global stream, its Fisher rotation, which a resume reused from its cache, and its cache's
+shards) went with it. A set training's draws are the seeds its record names
+([Seeding and reproducibility](architecture.md#seeding-and-reproducibility)).
 
 ### Module layout
 
@@ -1285,7 +986,7 @@ The narrowing-round rules themselves are in the table above.
   mechanism). No guard; the three fixes in use are not interchangeable: read through the module at
   the moment of use, for a process-wide
   switch (`config.SIM_VRAM_CEILING_GIB`); carry it on the configuration,
-  for anything a trained record must describe (the chi fields, `reparam_rotate`); or take it as an
+  for anything a trained record must describe (the fields a record names); or take it as an
   argument that defaults to the constant, for a per-run setting (the stages' arguments).
 - **An edit inside the code a kept training names makes every kept training unresumable.**
   `core.SBI.set_fit_state.SET_FIT_CODE` names the functions and classes that build or train the
@@ -1305,16 +1006,11 @@ The narrowing-round rules themselves are in the table above.
 
 ### Reading diagnostics
 
-How to read each test is in
-[Reading calibration honestly](science.md#reading-calibration-honestly). No guard enforces these
-readings; the calibration verdict's caveat line states the third on every run.
+How the earlier design's tests were read is in
+[Reading calibration honestly](science.md#reading-calibration-honestly); these two readings hold for a
+set posterior's calibration and predictive check too. No guard enforces them.
 
 - **A flat SBC is not informativeness**: a posterior that returns the prior is flat by
   construction.
 - **The best-fit table is not recovery**: its score says a draw sits inside the predictive cloud,
   not that it matches the truth.
-- **The calibration's operating points are t_scale's effective sample size**, so lowering their
-  count buys a different, weaker calibration, not the same one faster
-  ([Settings that are not speed dials](window.md#settings-that-are-not-speed-dials)).
-- **A pooled SBC over mixed probe counts can hide a miscalibration** that differs by count
-  ([sbc](command-line.md#sbc) holds the count).
