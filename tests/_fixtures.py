@@ -504,22 +504,6 @@ def sbitest_installed():
         teardown()
 
 
-def stop_after_pass(patch, at: int, exc: BaseException) -> None:
-    """Stop the training with ``exc`` right after pass ``at`` is saved, as a Ctrl-C, a stop asked for in the window or
-    an error arriving between two passes would: the pass's save runs whole (its state, its record and its line), then
-    ``exc`` is raised where the trainer hands the pass on. ``patch`` is the monkeypatch that puts the save back. The
-    card gate's resume drill (tests/_fit_drill.py) keeps a stop of its own, which ends its process there."""
-    from core.SBI import fit_state
-    real = fit_state.FitSession.save_pass
-
-    def save_pass(self, take):
-        real(self, take)
-        if self.passes == at:
-            raise exc
-
-    patch.setattr(fit_state.FitSession, "save_pass", save_pass)
-
-
 def out_of_memory(what: str = "the simulation of batch 237"):
     """An error chain the engine reads as the graphics card running out of memory: the card's own error, under the
     error ``what`` failed with, raised from it."""
