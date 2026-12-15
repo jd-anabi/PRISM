@@ -1,6 +1,6 @@
 # Testing
 
-Checked against commit ff7f5cb7.
+Checked against commit ad64db3d.
 
 This page is for whoever changes the code: the interpreter and the environment a check needs, the
 test gates and their markers, the card tests the fast gate runs, the command lines that run the
@@ -19,17 +19,15 @@ pin are on [Rules and traps](rules-and-traps.md).
   interpreter, with none of the dependencies.
   Every `python` on this page means `.venv`'s.
 - sbi 0.26.1 is installed, as `requirements.txt` pins it, with its two new dependencies, skorch and
-  tabulate (since 1 October 2026; sbi 0.25.0 before). A later upgrade must check again that sbi's
-  trainer still summarises each pass and still prints its epoch counter: the training stage wraps that
-  summary to save the fit and to say each epoch in one record (`core.SBI.train`), and a stop asked for
-  in the window while the flow trains is taken at the next line the run writes, the epoch's record or
-  sbi's counter; with neither, the stop waits for the whole fit instead of one epoch
-  ([The window](architecture.md#the-window)). It must also keep `tests/test_fit_saving.py` green:
-  saving a training as it goes and resuming it read and write sbi's private trainer attributes (the
-  per-pass summary, the network builder, the counters, the best weights and the histories), and that
-  file's resume tests are the alarm for an sbi whose trainer no longer resumes the very fit it stopped.
-  Calibration TARP numbers from before the 0.26.1 upgrade
-  are not comparable with those after it
+  tabulate (since 1 October 2026; sbi 0.25.0 before), and nflows 0.14. The set trainer trains in a
+  loop of its own; sbi builds the flow it trains (`posterior_nn`, in
+  `core.SBI.hybrid_training.build_flow`). A kept training records the versions of torch, sbi and
+  nflows and a digest of five files of sbi's trainer and network builders
+  (`core.SBI.fit_state.libraries`), and is resumed only under the same, so an upgrade leaves every
+  kept training unresumable: finish one first. An upgrade must keep the set path's suites green,
+  `tests/test_set_training.py`'s resume to the same bits among them, and `tests/test_fit_saving.py`,
+  whose test of the libraries pins their versions. The earlier design's TARP numbers from before the
+  0.26.1 upgrade are not comparable with those after it
   ([Reading calibration honestly](science.md#reading-calibration-honestly)).
 - Run every check from the repository root. The code finds its two roots from its own location
   ([Inputs and records](getting-started.md#inputs-and-records)), but the command lines here give their
@@ -80,7 +78,8 @@ and the session guards).
   1 h 14 min 29 s; and at commit f91ac4c9, on 23 November, 4320 had taken
   1 h 21 min 58 s, on an evening the computer ran slower: one of the
   slowest, run in the conda environment and the uv environment back to back that evening, took 117 s
-  in both, against 84 s on 21 November. Every simulation in it takes the corrected step, which costs
+  in both, against 84 s on 21 November. Every recording simulated in it takes the corrected step
+  where its model admits it ([Nondimensionalisation](science.md#nondimensionalisation)), which costs
   about twice the plain step's arithmetic. At f91ac4c9, `--durations=15` named its slowest, every one
   a real simulation of the design before sets of recordings, gone with that design.
 - **The full run** is `python -m pytest`. With the slow set empty it runs what the fast gate runs;
@@ -191,7 +190,8 @@ and the session guards).
   tags and their indifference to the order of components; the grid of lengths; and every refusal.
   It writes no file and runs nothing on the card.
   `tests/test_memory_planner.py` (21 tests): the memory planner (`core.SBI.memory`), by which every
-  simulation call plans its memory: it imports nothing of today's training; an out-of-memory error
+  simulation call plans its memory: a process that imports it holds none of the earlier design's
+  hand-made summaries (`core.SBI.summaries`); an out-of-memory error
   recognised in each of its forms, a cause cycle among them; the learned cap learning from a failure
   and recovering after clean units of work; the memory limit bounding the plan, the environment's
   variable over the constant, and a value that is no finite number, or no number, passed over with a
@@ -213,9 +213,9 @@ and the session guards).
   recordings, the fused simulator and the command line's `sets` family, and no other), and the
   check that no module of the path that trains on simulated recordings, the memory planner among
   them, reads another module's private name. It writes
-  nothing but today's observations, into a store of the test's own, and the processor's kernels, into the
-  process's own temporary folder, and it registers the models of your own from their files and
-  takes out at its end those it registered.
+  nothing but the two small test models' files, into a folder of its own, and the processor's
+  kernels, into the process's own temporary folder, and it registers the models of your own from
+  their files, the two small ones beside them, and takes out at its end those it registered.
 - **The fused simulator's suites.** `tests/test_kernel_printer.py` (23 tests, 15 of them on the
   card): the C printer's rules node by node, on the processor, and a library the binding cannot
   load raised as the binding's own error, with no card; and on the card the printed text
@@ -257,8 +257,8 @@ and the session guards).
   batch against its rows one at a time, float32 against float64) and its edges (a constant
   recording, a non-finite one, no peak); version 3 opening with version 2's numbers, bit for bit;
   today's features as today's code computes them, handed over unchanged, and their numbers on a
-  fixed batch pinned bit for bit, a digest for each group and one for the flags, their computation
-  importing nothing of today's training; what a set is given and its refusals;
+  fixed batch pinned bit for bit, a digest for each group and one for the flags; what a set is given
+  and its refusals;
   and choosing (a subset bringing its flags, the groups, the order chosen, the refusals naming the
   nearest names). `tests/test_driven_numbers.py` (22 tests, 5 of them on the card): the generic
   set's 26 driven numbers against known answers (a linear filter's gain and phase, a quadratic
@@ -307,7 +307,7 @@ and the session guards).
   handed, and the reference amplitude where the family draws none; a time scale too short for its
   stride and results that do not fit, each before anything is drawn; two channels, a processor
   and an entry point the model does not declare refused; and the step divisor: a divisor of 1
-  today's call bit for bit, on a clock computed apart from the call, a divisor of 2 doubling each stride and the settling's steps and halving
+  the call given none, bit for bit, on a clock computed apart from the call, a divisor of 2 doubling each stride and the settling's steps and halving
   each step, the kernel's printed source the same at both, and a divisor that is not a whole number
   from 1 refused. `tests/test_set_encoder.py` (50 tests, 10
   of them on the card): the set encoder ([The set encoder](science.md#the-set-encoder)) on synthetic
@@ -367,7 +367,7 @@ and the session guards).
   frames are measured, a pass's calls and their batches, each call simulated once under keys of its
   own and cut into its batches, the card's cached memory let go before each call with every call
   before it let go; a kept set training listed and found by its id, its lines naming no simulation
-  set, and a set record's configuration naming no key of today's design; the posterior's
+  set, and a set record's configuration naming no key of the earlier design's; the posterior's
   record holding the family, the sets, the simulator and the clock; the prior made for the model on
   its own kernel taken, one an earlier PRISM made refused as such (the built-in model's over the same
   box, the model's own unmarked, another model's), a marked one of another model or over another box
@@ -411,9 +411,10 @@ and the session guards).
   recordings that give none theirs, a recording's own kept, and refused under its own key; a
   recording that reduces to numbers not all finite refused, nothing written; the copy of the results
   written by the atomic writer, and a stop between the two records leaving the observation;
-  today's observation loader refusing an observation of sets; and an observation of sets read back
+  and an observation of sets read back
   with its recordings, their conditions, frame intervals, lengths and files, one whose file of
-  recordings was changed refused by its digest, one of another model or mode refused, and one whose
+  recordings was changed refused by its digest, one of another model refused, one of another mode
+  refused as one an earlier PRISM made, and one whose
   file of recordings is garbage, cut short or of another shape, or whose record lacks a part or holds
   one of another shape, refused, each under the observation; and a narrowed set posterior reading recordings other than the observation its
   region was drawn around only with the consent to, the reading warned about and the consent
@@ -787,9 +788,6 @@ and the session guards).
     comment policy);
   - `tests/test_artifact_store.py::test_no_literal_resource_paths_outside_config`: no code outside
     `core/config.py` builds a literal `Resources/` or `Artifacts/` path;
-  - `tests/test_record_clock.py::test_every_simulation_in_core_hands_gen_obs_a_clock_or_a_step`: every
-    `gen_obs` call under `core/` names the run's record clock or its step
-    ([The record clock](architecture.md#the-record-clock));
   - `tests/test_recordings.py::test_only_the_recordings_path_reaches_the_drives_of_an_experiment`:
     under `core/`, the files that import `core.drives`, directly or through other files that do, are
     exactly `core/SBI/recordings.py`, the trainer's simulation call `core/SBI/training_rows.py`, the
@@ -816,9 +814,9 @@ and the session guards).
     `core/SBI/set_records.py` ([The fused simulator](architecture.md#the-fused-simulator));
   - `tests/test_recordings.py::test_no_module_reads_another_modules_private_name`: no module of the
     path that trains a posterior on recordings simulated on the card (the list in that file, which
-    such a module joins as it lands) reads another module's private name, however it imports it,
-    but today's training module's memory helpers, which keep their names while today's training
-    runs on it;
+    such a module joins as it lands, the memory planner and the fused simulator's reference among
+    them) reads another module's private name, however it imports it; the scan is held to a file
+    written for it, in which it finds a read of each kind it looks for and nothing else;
   - `tests/test_docs.py`: every relative link in this guide and the root `README.md` resolves, every
     page opens with its commit stamp, and the command-line page names every subcommand and flag, with
     each default as its `--help` states it.
@@ -1243,9 +1241,11 @@ are in [The hybrid representation](architecture.md#the-hybrid-representation).
 - **Calibration at small sizes.** SBC at smoke or test sizes has no power: a pass or a FAIL there says
   only that the code ran ([Reading calibration honestly](science.md#reading-calibration-honestly)).
 - **The step's accuracy.** `tests/test_record_clock.py` pins the record clock's arithmetic: the
-  stride and the recorded step at every time scale, the transient at the certified step, the drive's
-  origin at the first frame, a probe and a forced drive read at their known phase, the schedule's
-  filter and the batch loop agreeing. `tests/test_stepping.py` pins the plain stepping's corrected
+  stride and the recorded step at every time scale, the recorded step never coarser than the
+  certified one, the transient at the certified step and the drive starting at the first frame, a
+  clock with a step a row sharing one stride, a divided clock equal to one built at the divided
+  step, the strides' ratios taken below 2 to the 63 and refused past it, and the drive builder taking
+  the clock's times. `tests/test_stepping.py` pins the plain stepping's corrected
   step at order two with the noise off, and the kernel's suites hold the kernel's steps to the
   stepping's ([The kernel's card tests](#the-kernels-card-tests)). No suite measures how far either step's own error moves a feature;
   that was measured by hand, and is stated in [Nondimensionalisation](science.md#nondimensionalisation).
@@ -1255,8 +1255,8 @@ are in [The hybrid representation](architecture.md#the-hybrid-representation).
 
 ## Writing tests
 
-- **Stand-ins, not real simulations.** The fast gate has little headroom under its target, so a new
-  fast test uses stand-ins. `tests/_fixtures.py` holds them: the records a store's tests write by hand
+- **Stand-ins, not real simulations.** The fast gate already runs past its target of 16 minutes
+  ([Test gates and markers](#test-gates-and-markers)), so a new fast test uses stand-ins. `tests/_fixtures.py` holds them: the records a store's tests write by hand
   (`_prior_artifact`, `_posterior_artifact`, `build_fit_record`, `build_set_fit_record`), and the
   stand-in run of the window's tests (below).
 - **A run in a window test is the stand-in run** of `tests/_runs.py` (`StandIn`, `start_run`,
@@ -1274,10 +1274,9 @@ are in [The hybrid representation](architecture.md#the-hybrid-representation).
   an install that fails partway takes out what it wrote. An install registers every model
   file on disk (`core.registry.load_user_models`), and its teardown takes out the test model alone,
   so the shipped model of one's own, the typed 3D hair-bundle model, stays registered for the rest
-  of the process, and every model list a later test builds lists it, its name of 24 characters. Other suites write throwaway models
-  there the same way: `tests/test_user_models.py`'s UMTEST models, and `tests/test_user_sbi.py`'s full
-  user-model pipeline. The session guard `_no_inputs_written` fails a run that ends with any of them
-  left. A killed run never reaches the `finally` and leaves them behind: delete whatever `git status`
+  of the process, and every model list a later test builds lists it, its name of 24 characters.
+  `tests/test_user_models.py` writes throwaway models there the same way, its UMTEST models. The
+  session guard `_no_inputs_written` fails a run that ends with any of them left. A killed run never reaches the `finally` and leaves them behind: delete whatever `git status`
   lists as untracked under `Resources/`. They are not inputs. Until then every install of the test model
   refuses before it writes anything, naming the files it found there.
 - **A widget that was never shown** reports a placeholder size from `width()`: 640×480 for one built
