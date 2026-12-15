@@ -140,11 +140,9 @@ tests the fast gate runs, every session guard and per-test check in `tests/conft
   plan last used with each model, and when, is kept, for the picker's hint.
 - `Resources/Models/<model>/` holds one model's inputs: its model file (a model of one's own),
   `units.txt`, and the folders `bounds/`, `cells/`, `plans/` and `experiments/`. The bounds file
-  declares WHICH parameters are inferred and in what order, and therefore the observation mode; the
-  window configures a model trained on sets of recordings on its twin's bounds files instead (today
-  the typed 3D model on `Models/nadrowski/bounds/`), because the twin's stability screen, which
-  screens that model's prior, takes the parameters by their place in the twin's own order, which the
-  typed model's own files do not keep; a cell's model comes from the folder above its `cells/`; a run
+  declares WHICH parameters are inferred and over what box; a typed model reads its parameters by
+  name, whatever the file's order, and its prior is screened on its own kernel; a prior an earlier
+  PRISM made is refused; a cell's model comes from the folder above its `cells/`; a run
   plan is `Models/<model>/plans/<name>.txt`, read by `core/plans.py`, an experiment
   `Models/<model>/experiments/<name>.json`, and a bench experiment, which the Inference step writes
   from its table of recordings as each inference on recordings starts,
