@@ -154,7 +154,7 @@ def test_the_narrowing_rounds_button_is_greyed_with_its_reason():
     prior is TEMPERING, it contracts credible intervals with no new information, and SBC comes out
     flat anyway because it validates the flow against the proposal it was trained on. No check of
     step 4 would catch it, so the wiring is pinned here and the maths in
-    tests/test_conditioning_repair.py.
+    tests/test_set_training.py::test_the_truncated_prior_is_the_base_density_inside_and_minus_inf_outside.
     """
     from types import SimpleNamespace
     from core.gui.session import SbiSession

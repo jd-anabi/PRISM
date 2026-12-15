@@ -1244,7 +1244,7 @@ are in [The hybrid representation](architecture.md#the-hybrid-representation).
 - **The step's accuracy.** `tests/test_record_clock.py` pins the record clock's arithmetic: the
   stride and the recorded step at every time scale, the recorded step never coarser than the
   certified one, the transient at the certified step and the drive starting at the first frame, a
-  clock with a step a row sharing one stride, a divided clock equal to one built at the divided
+  clock with a step per row sharing one stride, a divided clock equal to one built at the divided
   step, the strides' ratios taken below 2 to the 63 and refused past it, and the drive builder taking
   the clock's times. `tests/test_stepping.py` pins the plain stepping's corrected
   step at order two with the noise off, and the kernel's suites hold the kernel's steps to the

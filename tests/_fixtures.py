@@ -56,9 +56,9 @@ from tests._dialogs import (CHOOSER_CALLS, NATIVE_BOXES, OPENED, SHOWN, Asked, C
 from tests import _built
 
 # The top-level repository directories that hold PRODUCT code, and therefore the ones the source
-# scans walk: among them the literal-path scan (tests/test_artifact_store.py), the rotation-reader
-# and input() scans (both tests/test_conditioning_repair.py) and the refusal and message-box scans
-# (tests/test_refusals.py). The command-line tool's own code lives under core/tool, so one root
+# scans walk: among them the literal-path scan (tests/test_artifact_store.py), the refusal and
+# message-box scans (tests/test_refusals.py) and the source hygiene scans
+# (tests/test_source_hygiene.py). The command-line tool's own code lives under core/tool, so one root
 # covers every scan and both front ends. tests/ and the gitignored archive/ are deliberately absent:
 # they are not shipped code. test_the_source_scans_cover_every_code_directory keeps this set closed,
 # so a new top-level package cannot appear and be scanned by nothing.
