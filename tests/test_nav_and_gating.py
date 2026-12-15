@@ -2377,6 +2377,14 @@ def _a_table(page, folder, *, amplitude: "str | None" = "2e-12", interval: str =
     page.every.setText(interval)
     page._names.other_name.setText("obs_1")
     page.read_facts()
+    _frames_come(page)
+
+
+def _frames_come(page) -> None:
+    """The event loop turned until the table's files have been read, off the window's thread, and the page has built
+    the table from them."""
+    from tests._runs import turn_until
+    turn_until(qt_app(), lambda: not page.groups.being_read() and page._frames_key is None, 10.0)
 
 
 def _infer_calls(seen) -> list:
@@ -2404,25 +2412,35 @@ def test_the_frame_interval_box_fills_every_file_and_a_file_can_differ(tmp_path,
         assert [entry.interval for entry in page.groups.entries()] == [2.0, 2.0, 2.0]
 
 
+def _reads_of(monkeypatch, folder, held_back=None) -> list:
+    """Each read of a recording in ``folder`` recorded, by its file's name and whether it ran on the window's thread;
+    each held back until ``held_back`` (an event) is set, when one is given."""
+    import threading
+    from core.Helpers import file_manager
+    reads, real = [], file_manager.load_experimental_data
+
+    def recorded(path, *args, **kwargs):
+        if Path(path).parent == Path(folder):
+            reads.append((Path(path).name, threading.current_thread() is threading.main_thread()))
+            if held_back is not None:
+                assert held_back.wait(10), "the read was never let go"
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(file_manager, "load_experimental_data", recorded)
+    return reads
+
+
 def test_an_unchanged_file_is_not_read_again(tmp_path, monkeypatch):
     """The table's reading, made 300 ms after every edit, reads a recording's file only when the file is new to the
-    table or has changed since it was read, by its modification time or its size: an edit elsewhere reads no file, a
-    file rewritten is read again alone, and a file that could not be read is refused again without a second reading
-    until it changes."""
+    table or has changed since it was read, by its modification time or its size, and on a thread of its own, never
+    the window's: an edit elsewhere reads no file, a file rewritten is read again alone, and a file that could not be
+    read is refused again without a second reading until it changes."""
     import os
-    from core.Helpers import file_manager
     with _inference_on_sets(tmp_path, monkeypatch) as (_screen, page, _cfg, _posterior, _bench):
-        read = []
-        real = file_manager.load_experimental_data
-
-        def counted(path, *args, **kwargs):
-            read.append(Path(path).name)
-            return real(path, *args, **kwargs)
-
-        monkeypatch.setattr(file_manager, "load_experimental_data", counted)
+        read = _reads_of(monkeypatch, tmp_path)
         _a_table(page, tmp_path)
-        assert read == ["quiet.npy", "tone.npy"], read
-        assert [row.frames for row in page.groups.value()] == [2000, 2000] and read == ["quiet.npy", "tone.npy"], read
+        assert sorted(read) == [("quiet.npy", False), ("tone.npy", False)], read
+        assert [row.frames for row in page.groups.value()] == [2000, 2000] and len(read) == 2, read
         read.clear()
         page.groups.drives()[0].amplitudes[0].setText("3e-12")
         page.read_facts()
@@ -2431,14 +2449,63 @@ def test_an_unchanged_file_is_not_read_again(tmp_path, monkeypatch):
         _recording_file(tmp_path, "tone", frames=1500, seed=3)
         stamp = tone.stat()
         os.utime(tone, ns=(stamp.st_atime_ns, stamp.st_mtime_ns + 1_000_000_000))
-        assert [row.frames for row in page.groups.value()] == [2000, 1500] and read == ["tone.npy"], read
+        assert [row.frames for row in page.groups.value(wait=True)] == [2000, 1500] and read == [("tone.npy", False)], (
+            read)
         read.clear()
         tone.write_bytes(b"not a recording")
         with pytest.raises(Exception, match="Recording 2"):
-            page.groups.value()
+            page.groups.value(wait=True)
         with pytest.raises(Exception, match="Recording 2"):
             page.groups.value()
-        assert read == ["tone.npy"], read
+        assert read == [("tone.npy", False)], read
+
+
+def test_a_new_recording_is_read_off_the_windows_thread_and_drawn_when_it_has_come(tmp_path, monkeypatch):
+    """A file new to the table is read on a thread of its own, never the window's: the reading after the edit starts
+    its reading and draws nothing of it, a reading made while it is read reads it no second time, and once its frames
+    have come the page builds the table from them and draws what it says, here the file's refusal under its row. An
+    edit of the table made while the file is read makes that answer stale: it is never drawn, and the edit's own reading
+    draws the table as it then stands, reading nothing again."""
+    import threading
+    from tests._runs import turn_until
+    app = qt_app()
+    with _inference_on_sets(tmp_path, monkeypatch) as (_screen, page, _cfg, _posterior, _bench):
+        _a_table(page, tmp_path)
+        gate = threading.Event()
+        read = _reads_of(monkeypatch, tmp_path, held_back=gate)
+        torn = tmp_path / "torn.npy"
+        torn.write_bytes(b"not a recording")
+
+        def refused() -> list:
+            return [fact.sentence for fact in page.facts_from_form() if "could not be read as one trace" in fact.sentence]
+
+        page.groups.row_of(2).path.set_value(str(torn))
+        page.read_timer.stop()
+        page.read_facts()
+        turn_until(app, lambda: read, 10.0)
+        assert read == [("torn.npy", False)] and page.groups.being_read() and page._table is None, read
+        assert not refused(), page.facts_from_form()
+        page.read_facts()
+        assert read == [("torn.npy", False)] and not refused(), read
+        gate.set()
+        turn_until(app, lambda: refused(), 10.0)
+        assert read == [("torn.npy", False)] and "Recording 2" in refused()[0], (read, refused())
+
+        gate.clear()
+        read.clear()
+        torn_again = tmp_path / "torn_again.npy"
+        torn_again.write_bytes(b"not a recording either")
+        page.groups.row_of(2).path.set_value(str(torn_again))
+        page.read_timer.stop()
+        page.read_facts()
+        turn_until(app, lambda: read, 10.0)
+        page.groups.drives()[0].amplitudes[0].setText("3e-12")
+        page.read_timer.stop()
+        gate.set()
+        turn_until(app, lambda: not page.groups.being_read() and page._frames_key is None, 10.0)
+        assert page._table is None and read == [("torn_again.npy", False)], (page._table, read)
+        page.read_facts()
+        assert "torn_again.npy" in refused()[0] and read == [("torn_again.npy", False)], (refused(), read)
 
 
 def test_a_blank_amplitude_or_interval_stops_the_run_before_it_starts_naming_the_drive_or_recording(tmp_path,

@@ -32,7 +32,7 @@ import json
 import os
 from functools import partial
 
-from PySide6.QtCore import QUrl, Signal
+from PySide6.QtCore import QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QPushButton, QRadioButton, QWidget
 
@@ -59,7 +59,7 @@ from ...widgets.artifact_picker import ArtifactPicker
 from ...widgets.ask import ask
 from ...widgets.form import NameAndNote, OtherName, name_trouble
 from ...widgets.labeled_inputs import FloatField, IntField
-from ...widgets.recording_groups import RecordingGroups, drive_words
+from ...widgets.recording_groups import FramesPending, RecordingGroups, drive_words
 from ...widgets.result_region import NextStep
 from .help_text import HELP
 from .step_page import StepPage, opening_model
@@ -120,6 +120,10 @@ def recording_place(sentence: str) -> "int | None":
         digits += character
     rest = sentence[len(_PLACE_OPENS) + len(digits):]
     return int(digits) if digits and rest[:1] in (" ", ":", ",", ".") else None
+
+
+#: How often the page looks for the frames of the table's files while they are read, in milliseconds.
+FRAMES_LOOK_MS = 50
 
 
 def _is_bench_file(relative: str) -> bool:
@@ -202,6 +206,8 @@ class InferPanel(StepPage):
         self._design_read: dict = {}         # each design's experiment, or the sentence of why it cannot be read
         self._observation_label = ""         # the observation a narrowed posterior was narrowed around, by its label
         self._table = None                   # what the reading made of the table: (what it read, the refusal or None)
+        self._frames_key = None              # the table, as typed, whose files' frames are being read
+        self._frames_look = None             # the timer that looks for them, made at the first reading of a file
         self._remembered: dict = {}          # what the last inference started with, as the settings file gave it back
         self._cell_looked = False            # whether a reading has listed the cell files of the model in use yet
         self._made = None                    # the inference a run of this page returned, until the run has ended
@@ -519,24 +525,51 @@ class InferPanel(StepPage):
         return CELL_VALUES_TEXT.format(", ".join(said)) if said else ""
 
     def _read_table(self):
-        """The table built as the run would build it, while nothing in it is blank: each file's frames read, the bench
-        experiment made for the experiment the posterior in use was trained for, and its text made as its writer makes
-        it. What it read, and the first refusal met with the place of the recording it names (None for none), or None
-        for the refusal when none was met; None while the table cannot be built yet."""
+        """The table built as the run would build it, while nothing in it is blank: each file's frames read, off the
+        window's thread, the bench experiment made for the experiment the posterior in use was trained for, and its text
+        made as its writer makes it. What it read, and the first refusal met with the place of the recording it names
+        (None for none), or None for the refusal when none was met; None while the table cannot be built yet, a file
+        among them still being read included, whose frames the page looks for and builds the table from once they have
+        come (``_frames_looked``)."""
         posterior = self._set_posterior()
         if self.mode() != "recordings" or posterior is None or self._table_troubles():
             return None
         key = self._table_key()
         try:
             self._built(posterior)
+        except FramesPending:
+            self._look_for_frames(key)
+            return None
         except Refusal as refused:
             return key, self._placed(refused)
         return key, None
 
-    def _built(self, posterior):
+    def _look_for_frames(self, key) -> None:
+        """The frames of the table ``key`` looked for on the page's timer while its files are read."""
+        self._frames_key = key
+        if self._frames_look is None:
+            self._frames_look = QTimer(self)
+            self._frames_look.setInterval(FRAMES_LOOK_MS)
+            self._frames_look.timeout.connect(self._frames_looked)
+        self._frames_look.start()
+
+    def _frames_looked(self) -> None:
+        """The frames of the table's files looked for, reading nothing: once none is being read, the table is built
+        from them and the page drawn again, unless the table was edited meanwhile, which makes that answer stale: it
+        is never drawn, and the edit's own reading follows."""
+        if self.groups.being_read():
+            return
+        self._frames_look.stop()
+        key, self._frames_key = self._frames_key, None
+        if key is None or key != self._table_key():
+            return
+        self._table = self._read_table()
+        self.redraw()
+
+    def _built(self, posterior, *, wait: bool = False):
         """The table of recordings and the bench experiment of it, as the run is handed them; refused as the writer
-        would refuse them, the name aside."""
-        rows = self.groups.value(phase=self._phase())
+        would refuse them, the name aside. With ``wait``, a file still being read is waited for, as the press does."""
+        rows = self.groups.value(phase=self._phase(), wait=wait)
         named = self._names.other_value() or "observation"
         made = experiments.bench_experiment(named, trained_for=posterior.experiment, recordings=rows)
         experiments.experiment_text(made)
@@ -644,7 +677,7 @@ class InferPanel(StepPage):
             self._refusal(Refusal(sentence, field="recordings" if number is None else "recording"))
             return False
         try:
-            rows, made = self._built(posterior)
+            rows, made = self._built(posterior, wait=True)
         except Refusal as refused:
             self._table = (self._table_key(), self._placed(refused))
             self._refusal(refused)
