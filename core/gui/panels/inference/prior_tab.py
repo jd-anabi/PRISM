@@ -30,6 +30,7 @@ builds and loads nothing for it. The bounds file and the prior that came into us
 import math
 import sys
 from datetime import datetime
+from functools import partial
 from pathlib import Path, PurePath
 from types import SimpleNamespace
 
@@ -201,6 +202,18 @@ def _close(a: float, b: float) -> bool:
     return abs(a - b) <= 1e-8 + 1e-5 * abs(b)
 
 
+def _read_back_prior(cfg, into: dict, built) -> None:
+    """The prior ``built`` read back as the model's set training of ``cfg`` takes it, on the build's run's own thread,
+    into ``into`` by its id: the prior read, or the sentence that says why it cannot be taken. Never raises: the prior
+    is saved whatever the reading says."""
+    from core.SBI import set_records
+    ident = getattr(built, "id", "")
+    try:
+        into[ident] = set_records.load_training_prior(default_store(), cfg, ident)
+    except Exception as error:               # noqa: BLE001 -- said when the run ends, never raised
+        into[ident] = str(error) if isinstance(error, Refusal) else f"{type(error).__name__}: {error}"
+
+
 class _BoundsField:
     """The bounds file as a plan holds it, over the bounds row: the file selected by its name with forward slashes, the
     limits typed by hand while the build reads them, or None. Set from a plan, it selects that file, or holds it until
@@ -294,6 +307,8 @@ class PriorPanel(StepPage):
         self._made = None                        # the prior a run of this page returned, until the run has ended
         self._for_a_set_training = False         # the run in hand builds a typed model's prior for its set training
         self._not_taken = ""                     # why the prior that run made cannot be taken, until the run has ended
+        self._read_back: dict = {}               # the prior that build made, read back on its run's thread, by its id:
+                                                 # the prior read, or why it cannot be taken
         self._bounds_pick = ("", "")             # the model and the bounds file that came into use last
         self._kept_pick = None                   # the same, as the settings file gave it, until a model is applied
         self._grid_from = None                   # the bounds file the limits typed by hand were loaded from
@@ -1005,11 +1020,14 @@ class PriorPanel(StepPage):
 
     def _dispatch_build(self, cfg, kwargs: dict) -> bool:
         """The build on ``cfg``, on the typed model's own kernel (``set_prior.build_set_prior``), its prior read back as
-        the model's set training takes it when it returns. True when its run was started."""
+        the model's set training takes it once it is built, on the run's own thread (``_read_back_prior``). True when its
+        run was started."""
         from core.SBI import set_prior
         self._for_a_set_training = True
+        self._read_back = {}
         kwargs = {_KERNEL_KEYWORDS.get(key, key): value for key, value in kwargs.items()}
-        return self.dispatch(set_prior.build_set_prior, cfg, provide_fig_sink=True, on_result=self._on_prior, **kwargs)
+        return self.dispatch(set_prior.build_set_prior, cfg, provide_fig_sink=True, on_result=self._on_prior,
+                             then=partial(_read_back_prior, cfg, self._read_back), **kwargs)
 
     def _dispatch_load(self, cfg, ref: str) -> bool:
         """The load of the saved prior ``ref`` with ``cfg``, as the typed model's set training takes it. True when its
@@ -1058,17 +1076,17 @@ class PriorPanel(StepPage):
 
     def _on_prior(self, payload) -> None:
         """The run returned its prior, while it is still live: the prior and the candidate it was made on come into
-        use, and nothing is read until the run has ended. A build for a typed model returns the prior it made on the
-        model's own kernel, which comes into use read as the model's set training takes it; one that training cannot
-        take, refused or failing any other way as it is read, stays saved, not in use, and why is said when the run has
-        ended."""
+        use, and nothing is read here. A build for a typed model returns the prior it made on the model's own kernel,
+        which comes into use as the run read it back on its own thread, as the model's set training takes it; one that
+        training cannot take, refused or failing any other way as it was read, stays saved, not in use, and why is said
+        when the run has ended."""
         if self._for_a_set_training:
-            from core.SBI import set_records
-            try:
-                payload = set_records.load_training_prior(default_store(), self._dispatched, getattr(payload, "id", ""))
-            except Exception as error:       # noqa: BLE001 -- the prior is saved: said when the run ends, never raised
-                self._not_taken = str(error) if isinstance(error, Refusal) else f"{type(error).__name__}: {error}"
+            read = self._read_back.pop(getattr(payload, "id", ""), None)
+            if isinstance(read, str):
+                self._not_taken = read
                 return
+            if read is not None:
+                payload = read
         self._made = payload
         self._screen.take_prior(self._dispatched, payload)
 

@@ -2380,7 +2380,8 @@ def _a_table(page, folder, *, amplitude: "str | None" = "2e-12", interval: str =
 def _infer_calls(seen) -> list:
     """Each run asked for, as its stage, its arguments and the keywords the press hands it."""
     return [(fn, args, {key: value for key, value in kwargs.items()
-                        if key not in ("spec", "host", "on_result", "provide_fig_sink")}) for fn, args, kwargs in seen]
+                        if key not in ("spec", "host", "on_result", "provide_fig_sink", "then")})
+            for fn, args, kwargs in seen]
 
 
 def test_the_frame_interval_box_fills_every_file_and_a_file_can_differ(tmp_path, monkeypatch):
@@ -2724,7 +2725,8 @@ def test_the_result_reads_each_recording_inside_or_outside_and_never_stops(tmp_p
                                        "hi": 4.0}]}]}
         inference = SimpleNamespace(kind="inference", id="i1", name="", results=results,
                                     manifest=SimpleNamespace(parents={"observation": "o1"}, created=None))
-        seen[0][2]["on_result"](inference)
+        seen[0][2]["then"](inference)              # the run reads its observation back on its own thread, then hands
+        seen[0][2]["on_result"](inference)         # the window its result
         assert screen.session.observation is observation
         page._run_ended(SimpleNamespace(place=("inference", "infer"), outcome="done"))
         table = page.result.table_words()

@@ -1402,10 +1402,9 @@ def _hold_listed(monkeypatch, screen, model: str = TYPED_MODEL) -> None:
 
 def _the_kernels_stand_in(monkeypatch, stand_in) -> None:
     """``stand_in`` as the typed model's prior runs: its build on the model's own kernel (``set_prior.build_set_prior``)
-    and, on the run's own thread, the load of a saved prior as the set training takes it
-    (``set_records.load_training_prior``). On the window's thread that load is the reading back of the prior a build
-    returned, which hands back what the stand-in returned, so that it comes into use as it was handed back."""
-    import threading
+    and the load of a saved prior as the set training takes it (``set_records.load_training_prior``). Right after a
+    build, on the build's own thread, that load is the reading back of the prior the build returned, which hands back
+    what the stand-in returned, once, so that it comes into use as it was handed back."""
     from core.SBI import set_prior, set_records
     returned, release = {}, stand_in.release
 
@@ -1414,8 +1413,8 @@ def _the_kernels_stand_in(monkeypatch, stand_in) -> None:
         release(result)
 
     def load(store, cfg, ref, **kwargs):
-        if threading.current_thread() is threading.main_thread():
-            return returned.get(ref)
+        if ref in returned:
+            return returned.pop(ref)
         return stand_in(store, cfg, ref, **kwargs)
 
     monkeypatch.setattr(stand_in, "release", released)
@@ -1742,10 +1741,12 @@ def test_build_runs_the_screen_on_the_models_own_kernel_and_the_prior_comes_into
     """A build of a draft of the typed model runs the prior's build on the model's own kernel
     (``set_prior.build_set_prior``) on the configuration the press built, over the file selected, its settings under the
     build's own keywords and its run a build that writes a prior. The prior it makes comes into use read as the typed
-    model's set training takes it, with that configuration; the bounds file and the prior are remembered as the new
+    model's set training takes it, with that configuration, on the run's own thread, never on the window's, as the run
+    ends; the bounds file and the prior are remembered as the new
     design's; and "Before you start" says the prior is screened by the model's own simulator, before the build and of
     the prior made."""
     from core import config
+    import threading
     from core.artifacts import default_store
     from core.gui import remembered, settings
     from core.gui.run.controller import controller
@@ -1762,8 +1763,8 @@ def test_build_runs_the_screen_on_the_models_own_kernel_and_the_prior_comes_into
         stand_in = StandIn(word="Prior build")
         monkeypatch.setattr(set_prior, "build_set_prior", stand_in)
         read, kept = [], set_records.load_training_prior
-        monkeypatch.setattr(set_records, "load_training_prior",
-                            lambda store, cfg, ref: (read.append((cfg, ref)), kept(store, cfg, ref))[1])
+        monkeypatch.setattr(set_records, "load_training_prior", lambda store, cfg, ref: (read.append(
+            (cfg, ref, threading.current_thread() is threading.main_thread())), kept(store, cfg, ref))[1])
         page._main_clicked()
         assert controller().is_live() and stand_in.started.wait(5), page.foot.reason.text()
         (cfg,), kwargs = stand_in.calls[-1]
@@ -1778,7 +1779,7 @@ def test_build_runs_the_screen_on_the_models_own_kernel_and_the_prior_comes_into
         made = _prior_artifact(default_store(), cfg, name="own_prior").id
         stand_in.release(default_store().load_prior(cfg, made))
         turn_until(app, lambda: not controller().is_live(), 10.0)
-        assert read == [(candidate, made)], read
+        assert read == [(candidate, made, False)], read
         session = screen.session
         assert session.cfg is candidate and session.inf_prior.id == made
         assert session.inf_prior.manifest.config["model"] == TYPED_MODEL
@@ -4166,11 +4167,14 @@ def _fifth_step(tmp_path, monkeypatch, *, narrowed=False, posterior=True):
         screen.refresh_gates()
         window.go_to("inference", "infer")
         page = screen.infer_panel
-        runs = {"cell": StandIn(word="Inference"), "recordings": StandIn(word="Inference"), "observations": {}}
+        runs = {"cell": StandIn(word="Inference"), "recordings": StandIn(word="Inference"), "observations": {},
+                "read on the window's thread": []}
         monkeypatch.setattr(set_inference, "infer_cell_sets", runs["cell"])
         monkeypatch.setattr(set_inference, "infer_sets", runs["recordings"])
 
         def read_back(_store, _cfg, ref):
+            import threading
+            runs["read on the window's thread"].append(threading.current_thread() is threading.main_thread())
             if ref not in runs["observations"]:
                 raise Refusal(f"no observation {ref!r} is in Records.", field="observation")
             return runs["observations"][ref]
@@ -4439,10 +4443,12 @@ def test_the_result_names_each_parameters_values_with_units_and_the_true_value(t
     """After a simulated cell's inference the page says its result, read from its records once the run is over: a ruled
     table of each parameter's 5 %, median and 95 % values in the record's order, an assumed input marked so, the unit of
     each from the configuration in use, and the value the cell was simulated with; each recording read against what the
-    training saw; and what was saved. The observation comes into use, and its predictive check is offered beneath."""
+    training saw; and what was saved. The observation comes into use, read back by the run on its own thread, never on
+    the window's, and its predictive check is offered beneath."""
     from core.gui.step_facts import CHECK_OBSERVATION_WORDS
     with _fifth_step(tmp_path, monkeypatch) as (_window, screen, page, runs):
         _inferred(page, runs, tmp_path)
+        assert runs["read on the window's thread"] == [False], "the observation was read back on the window's thread"
         table = page.result.table_words()
         units = page._units()
         names = [one["name"] for one in _summary(page)]

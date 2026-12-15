@@ -30,6 +30,7 @@ Every run is a stage of the set path, imported as its press starts it, never as 
 """
 import json
 import os
+from functools import partial
 
 from PySide6.QtCore import QUrl, Signal
 from PySide6.QtGui import QDesktopServices
@@ -127,6 +128,21 @@ def _is_bench_file(relative: str) -> bool:
     return relative.lower().endswith(".json") and "/" not in relative and os.sep not in relative
 
 
+def _read_back_observation(cfg, into: dict, inference) -> None:
+    """The observation the inference ``inference`` was made from, read back by the id its record names as the set path
+    reads one for ``cfg``, on the inference's run's own thread, into ``into``; nothing when its record names none or
+    the reading refuses it."""
+    parents = getattr(getattr(inference, "manifest", None), "parents", None)
+    ref = parents.get("observation") if isinstance(parents, dict) else None
+    if not ref:
+        return
+    from core.SBI import set_inference
+    try:
+        into["observation"] = set_inference.load_set_observation(default_store(), cfg, ref)
+    except Refusal:
+        return
+
+
 class _Modes(QWidget):
     """The two modes as two buttons side by side, both names in sight: ``value_or_none`` is the mode chosen, by its key,
     and ``changed`` says another was chosen."""
@@ -190,6 +206,7 @@ class InferPanel(StepPage):
         self._remembered: dict = {}          # what the last inference started with, as the settings file gave it back
         self._cell_looked = False            # whether a reading has listed the cell files of the model in use yet
         self._made = None                    # the inference a run of this page returned, until the run has ended
+        self._read_back: dict = {}           # the observation that run made, read back on the run's own thread
         self._handed = None                  # the names and the note this page's last inference was handed
         self._result_of = None               # the posterior and the observation the result on the page stands on
         self._checked = None                 # the predictive check of that observation a run returned, until it ended
@@ -607,9 +624,11 @@ class InferPanel(StepPage):
 
     def _common(self, accept) -> dict:
         names = self._names
+        self._read_back = {}
         return dict(n_samples=self.form.rows["n_samples"].value(), observation_name=names.other_value(),
                     name=names.name_value(), note=names.note_value(), accept=accept, if_name_taken="unnamed",
-                    on_result=self._on_inference)
+                    on_result=self._on_inference,
+                    then=partial(_read_back_observation, self._held()[0], self._read_back))
 
     def _start_recordings(self, posterior) -> bool:
         troubles = self._table_troubles()
@@ -735,19 +754,12 @@ class InferPanel(StepPage):
 
     # ── the run's end ──
     def _on_inference(self, inference) -> None:
-        """The run returned its inference, while it is still live: its observation is read back and comes into use,
-        and nothing else is read until the run has ended."""
+        """The run returned its inference, while it is still live: its observation, which the run read back on its own
+        thread, comes into use, and nothing is read here."""
         self._made = inference
-        parents = getattr(getattr(inference, "manifest", None), "parents", None)
-        ref = parents.get("observation") if isinstance(parents, dict) else None
-        if not ref:
-            return
-        from core.SBI import set_inference
-        try:
-            observation = set_inference.load_set_observation(default_store(), self._held()[0], ref)
-        except Refusal:
-            return
-        self._screen.take_observation(observation)
+        observation = self._read_back.pop("observation", None)
+        if observation is not None:
+            self._screen.take_observation(observation)
 
     def _run_ended(self, status) -> None:
         """A run has ended. One of this page's that returned its inference: its result said, read from its records, and
