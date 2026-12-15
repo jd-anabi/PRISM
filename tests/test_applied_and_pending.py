@@ -70,7 +70,7 @@ def _remember(**values) -> None:
 
 
 def _features(page, ticked: bool = True) -> None:
-    """Today's hand-made features ticked, or not, among the statistic sets."""
+    """The hand-made features ticked, or not, among the statistic sets."""
     page.sets_choice.features_box.setChecked(ticked)
 
 
@@ -1341,7 +1341,7 @@ def test_only_a_press_by_the_keyboard_hands_it_on_to_the_next_step(tmp_path, mon
             assert button.isEnabled()
 
         def applied() -> bool:
-            """Whether the draft held reads today's hand-made features as the form shows them."""
+            """Whether the draft held reads the hand-made features as the form shows them."""
             return (("features", None) in screen.session.draft.sets) == features.isChecked()
 
         for key in (Qt.Key_Return, Qt.Key_Space):

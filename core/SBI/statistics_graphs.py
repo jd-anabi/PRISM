@@ -52,8 +52,8 @@ failed by it. A capture that fails raises, as the direct computation would.
 
 ON THE PROCESSOR, for float64 recordings, for a batch of no recordings or of fewer than 4 frames, and for a choice
 without the generic set, the call is the direct computation, ``statistic_sets.compute``. Sets other than the generic one
-(today's features) are computed directly over the whole batch, as ``compute`` computes them, and joined in the order
-chosen.
+(the hand-made features) are computed directly over the whole batch, as ``compute`` computes them, and joined in the
+order chosen.
 """
 from __future__ import annotations
 

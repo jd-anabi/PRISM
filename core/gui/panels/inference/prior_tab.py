@@ -1122,7 +1122,7 @@ class PriorPanel(StepPage):
     def restore_settings(self, qs) -> None:
         """The bounds file and the prior that came into use last with a draft of the new design, put back as choices,
         never applied, and marked kept from last time until they are touched. The bounds file waits for step 1 to apply
-        the model applied last, whose folder of bounds files holds it; a file no longer there is said. What today's
+        the model applied last, whose folder of bounds files holds it; a file no longer there is said. What the earlier
         design remembered, as an older PRISM wrote it, is read by nothing."""
         model = settings.get_str(qs, SETS_MODEL_KEY, "")
         self._bounds_pick = self._kept_pick = (model, settings.get_str(qs, SETS_BOUNDS_KEY, ""))

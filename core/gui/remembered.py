@@ -39,22 +39,22 @@ SETS_POSTERIOR_KEY = "inference_sets/posterior"
 SETS_OBSERVATION_KEY = "inference_sets/observation"
 #: The size of the averaged training started last, written once its run has been started and put back in the Training
 #: step's boxes at the next launch: the trainings averaged, and the time for each in seconds. The keys an older build
-#: kept of a training of today's design, under ``inference_posterior/``, its posterior among them, are read by nothing,
-#: and none is written.
+#: kept of a training of the earlier design, under ``inference_posterior/``, its posterior among them, are read by
+#: nothing, and none is written.
 TRAININGS_KEY = "inference_sets/trainings"
 WALL_S_KEY = "inference_sets/wall_s"
 #: What the narrowing round started last started with, written once its run has been started and put back on the
 #: Narrowing round step at the next launch: the observation it was drawn around, by its id, and the time for each
-#: training in seconds. The keys an older build kept of today's narrowing round, under ``inference_tsnpe/``, are read by
-#: nothing, and none is written.
+#: training in seconds. The keys an older build kept of the earlier design's narrowing round, under
+#: ``inference_tsnpe/``, are read by nothing, and none is written.
 ROUND_OBSERVATION_KEY = "inference_sets/round/observation"
 ROUND_WALL_S_KEY = "inference_sets/round/wall_s"
 #: What an inference on sets of recordings started with, written once its run has been started and put back as choices
 #: at the next launch: the mode; the table of recordings, its drives by their kinds and frequencies and its files with
 #: their drives, as one text (JSON); the cell file of a simulated cell with the model it is a cell of, chosen again only
 #: for that model; and the design it was simulated at. The amplitudes and the frame intervals are never written: they
-#: open blank at every launch. The keys an older build kept of today's inference, under ``inference_infer/``, are read
-#: by nothing.
+#: open blank at every launch. The keys an older build kept of the earlier design's inference, under
+#: ``inference_infer/``, are read by nothing.
 SET_INFER_MODE_KEY = "inference_sets/infer/mode"
 SET_RECORDINGS_KEY = "inference_sets/infer/recordings"
 SET_CELL_KEY = "inference_sets/infer/cell"

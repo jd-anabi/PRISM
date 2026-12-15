@@ -79,9 +79,9 @@ holds its last recording is simulated, from what the parts copied, by ``reduce_g
 observation's recordings by: the recording's trace, its frames less their mean over their population standard deviation
 (``normalised``, the trainer's own reduction's); its offset and log scale; the chosen sets' numbers, read off its
 frames, its drive and its tones; and whether all of these are finite. A sub-batch holds the same recordings however
-memory cuts the batch into parts, so a batch is the same, bit for bit, however it is cut, for any set: today's features
-too, whose numbers depend on the recordings computed beside them. An out-of-memory error in a reduction halves its
-sub-batch, with a warning record, and the halves are reduced again, down to one recording, whose error is raised as
+memory cuts the batch into parts, so a batch is the same, bit for bit, however it is cut, for any set: the hand-made
+features too, whose numbers depend on the recordings computed beside them. An out-of-memory error in a reduction halves
+its sub-batch, with a warning record, and the halves are reduced again, down to one recording, whose error is raised as
 ``torch.OutOfMemoryError``; the learned cap, which sizes the parts, is left as it is, since a part's size changes no
 sub-batch. There the generic set's numbers stay the same, bit for bit, and a set whose numbers depend on the recordings
 beside them may differ. The generic set's numbers of a recording are its own whatever the recordings beside it, so a

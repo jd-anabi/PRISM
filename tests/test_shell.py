@@ -8556,7 +8556,7 @@ def test_what_was_typed_before_the_press_is_what_the_press_sets(plan, store, tmp
     _press_continue(window, home)
     named = all_asked()[-1].items
     if plan is None:
-        assert named == ("Statistic sets: the generic numbers and today's hand-made features becomes the generic "
+        assert named == ("Statistic sets: the generic numbers and the hand-made features becomes the generic "
                          "numbers",), named
     else:                                               # the most passes typed is its usual value: no choice
         assert named == ("Sweep rounds: 45 becomes 40", f"Stable sets to collect: {usual_sets - 25000:,} becomes "
@@ -9232,7 +9232,7 @@ def test_continue_with_these_asks_first_before_it_sets_choices_not_applied(store
         "Continue with these?", "This applies and loads what was in use last time. It sets these, which were chosen "
         "on the forms and not applied:", {"Keep what is there", "Continue with these"}, "Keep what is there"), question
     assert question.items == ("Plan: other becomes zz_last", "Experiment for training: largest becomes development",
-                              "Statistic sets: the generic numbers and today's hand-made features becomes the generic "
+                              "Statistic sets: the generic numbers and the hand-made features becomes the generic "
                               "numbers", "Trainings to average: 6 becomes 5"), (
         question.items)
     assert (inference.loads, inference.session.draft, step_one.experiment_choice.currentData()) == (
@@ -9327,7 +9327,7 @@ def test_continue_with_these_names_what_a_plan_filled_now_when_no_plan_was_used_
     choose(monkeypatch, default=True)
     home.next_button.click()
     assert asked().items == ("Experiment for training: largest becomes development",
-                             "Statistic sets: the generic numbers and today's hand-made features becomes the generic "
+                             "Statistic sets: the generic numbers and the hand-made features becomes the generic "
                              "numbers"), asked().items
     assert inference.loads is None, "kept, the press loaded something"
     forget_asked()

@@ -20,8 +20,8 @@ for each, and, folded, the rows of a pass and of the validation, the most passes
 recorded). "Before you start" says the prior and the experiment it trains for with its family, how long its trainings
 may take on the card, the memory limit, and, as a warning that never blocks, each file under the model's folder git
 does not hold as committed, since the run's records are then stamped as made from a changed tree. No check of the
-prior is asked about before a start: the two checks made before today's training read the frequency response, which no
-training on sets of recordings reads.
+prior is asked about before a start: the two checks the earlier design made before its training read the frequency
+response, which no training on sets of recordings reads.
 
 The kept trainings are listed under what the step holds: each kept training on sets of recordings, with which training
 of how many of its average it is, with Resume and Delete; and each average begun and not finished whose next training is

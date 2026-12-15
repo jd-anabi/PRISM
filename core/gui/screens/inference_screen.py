@@ -84,7 +84,7 @@ def _ident(record) -> "str | None":
 def _a_set_fit(store, ident: str) -> str:
     """What the kept training ``ident`` is, by the design its identity names and the region it holds: "round" for a
     kept narrowing round on sets of recordings, "training" for another kept training on sets of recordings, "" for one
-    of today's design; the store's own sentence for one that cannot be read, raised as it raises."""
+    of the earlier design; the store's own sentence for one that cannot be read, raised as it raises."""
     from core.SBI import set_fit_state
     body = store.get("fit", ident).body
     identity = body.get("identity")
@@ -317,8 +317,8 @@ class InferenceScreen(QWidget):
         configuration comes into use in place only with its prior, through ``take_prior``.
 
         The model and the experiment for training applied are remembered here, in one write, as they come into use:
-        the next launch puts them back as choices. A draft of today's design, which no press of the window applies any
-        more and only a test holds, names no experiment and writes neither. A value the settings file could not give
+        the next launch puts them back as choices. A draft of the earlier design, which no press of the window applies
+        any more and only a test holds, names no experiment and writes neither. A value the settings file could not give
         back as it was written, from a draft that is not the window's own, is not written. The sentence a press left
         goes: step 1 applied is the next press, and a chain that applies it says where it stops after that.
         """
@@ -344,8 +344,8 @@ class InferenceScreen(QWidget):
     def take_prior(self, cfg, loaded) -> None:
         """A prior has come back from its run, made on ``cfg``, the very configuration the Prior step handed the run:
         what depended on the prior held is let go, the two come into use together, the bounds file and the prior are
-        remembered as the picks last in use of the new design, a draft that trains for an experiment (a draft of today's
-        design, which only a test holds now, remembers neither, as it remembers no model), and the gates and the
+        remembered as the picks last in use of the new design, a draft that trains for an experiment (a draft of the
+        earlier design, which only a test holds now, remembers neither, as it remembers no model), and the gates and the
         states are worked out once. Called while the run is still live, so it writes the session and nothing else reads:
         the Prior step reads its lists again when the run has ended."""
         session = self.session
@@ -367,9 +367,9 @@ class InferenceScreen(QWidget):
     def take_posterior(self, loaded) -> None:
         """A posterior has come back from its run, a training's, a load's or a narrowing round's, made with the
         configuration and the prior held: what depended on the posterior held is let go, the new one comes into use, it
-        is remembered as the posterior last in use when it is one of sets of recordings (one of today's design is
-        remembered under no key), so that a posterior trained and never checked is put back at the next launch, and the
-        gates and the states are worked out once. Called while the run is still live, so it writes the session and
+        is remembered as the posterior last in use when it is one of sets of recordings (one of the earlier design
+        is remembered under no key), so that a posterior trained and never checked is put back at the next launch, and
+        the gates and the states are worked out once. Called while the run is still live, so it writes the session and
         nothing else reads: the Training step reads, and moves its list to the posterior, when the run has ended. The
         posterior held before stays in use through the run."""
         session = self.session
@@ -383,8 +383,8 @@ class InferenceScreen(QWidget):
 
     def take_observation(self, observation) -> None:
         """An observation has come back from an inference's run or a load: it comes into use, it is remembered as the
-        observation last in use when it is one of sets of recordings (one of today's design is remembered under no
-        key), and the gates and the states are worked out once. Called while the run is still live, so it writes the
+        observation last in use when it is one of sets of recordings (one of the earlier design is remembered under
+        no key), and the gates and the states are worked out once. Called while the run is still live, so it writes the
         session and nothing else reads."""
         self.session.observation = observation
         ident = getattr(observation, "id", None)
@@ -443,10 +443,10 @@ class InferenceScreen(QWidget):
     def resume_kept(self, ident: str) -> None:
         """"Resume" for the kept training ``ident``, from Home, the Training step's list or a past view. A kept training
         on sets of recordings is resumed in what steps 1 and 2 hold (``resume_set``), a kept narrowing round on sets of
-        recordings on the Narrowing round step (``resume_round``). Nothing offers to resume a kept training of today's
-        design (no step lists it: Records lists it and deletes it), and nothing starts for one. The step's form is in
-        sight once it is shown, not the page of a run that is over. The press is the next press: what an earlier press
-        left under a heading goes first."""
+        recordings on the Narrowing round step (``resume_round``). Nothing offers to resume a kept training of the
+        earlier design (no step lists it: Records lists it and deletes it), and nothing starts for one. The step's form
+        is in sight once it is shown, not the page of a run that is over. The press is the next press: what an earlier
+        press left under a heading goes first."""
         from core.artifacts import default_store
         if controller().is_live():
             return None

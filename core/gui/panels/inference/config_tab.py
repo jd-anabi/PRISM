@@ -120,7 +120,7 @@ ALL_GROUPS = "all"
 GENERIC_TEXT = "{} numbers computed the same way for any model, in groups."
 LEARNED_WORDS = "The learned part"
 LEARNED_TEXT = "Reads each recording's trace and spectrogram."
-FEATURES_WORDS = "Today's hand-made features"
+FEATURES_WORDS = "The hand-made features"
 FEATURES_TEXT = "{} numbers."
 HYBRID_TEXT = "The default is the hybrid: the generic numbers and the learned part."
 #: A choice that reads nothing, in the trainer's own words.
@@ -356,7 +356,7 @@ class _UnitsField:
 
 class _SetsChoice(QWidget):
     """What each recording is read by, one under another, each with its sentence under it: the generic numbers, whole or
-    by a group of theirs; the learned part; today's hand-made features. ``sets`` and ``learned`` read it, ``set_sets``
+    by a group of theirs; the learned part; the hand-made features. ``sets`` and ``learned`` read it, ``set_sets``
     sets it, ``text`` names it, and ``changed`` says each change; the list of groups can be chosen in only while the
     generic numbers are ticked. A choice of groups the list does not hold, a plan's, stands as one more item while it is
     chosen. One under another, it keeps the step inside the window's least width."""

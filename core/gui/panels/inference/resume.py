@@ -9,8 +9,8 @@ step, in the region its rows were drawn in (``set_round_problems``, ``set_round_
 finished is continued after its last finished training the same way (``continue_problems``, ``set_continue_call``), by
 one press on its own step's list (``continue_an_average``). The posterior a round narrows and the observation it
 trains around are handed to its run by their ids and read whole there, as it begins (``round_records``): the window's
-thread reads their records' manifests alone. A kept training of today's design is offered by no step: Records lists it
-and deletes it.
+thread reads their records' manifests alone. A kept training of the earlier design is offered by no step: Records lists
+it and deletes it.
 """
 from pathlib import Path
 

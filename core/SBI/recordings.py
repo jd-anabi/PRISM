@@ -16,16 +16,16 @@ ONE RECORDING. Its frames are its length over the experiment's frame interval, b
 is a whole number of frames often divides to just under that number (0.043 s over 1 ms is 42.99...). The fine step and
 the settling are the configuration's own (``SimConfig.dt_nd_min`` and ``steady_idx``), computed from the experiment's
 frame interval: the frame interval in the cell's time unit over the box's longest time scale, and TRANSIENT_ND_UNITS of
-the cell's own time at that step. One row runs on the clock of one step (``clock.frame_clock``), as today's simulated
-observation runs, so that it is that observation; more rows run on the clock of a step per row (``clock.rows_clock``),
+the cell's own time at that step. One row runs on the clock of one step (``clock.frame_clock``); more rows run on the
+clock of a step per row (``clock.rows_clock``),
 each row at its own time scale, as the predictive check runs them. A driven recording is driven by its condition's
 components, converted into the cell's units, at the model's entry points (core/drives.py), each entry point's sum
-divided by its scale, so that a tone runs through the settling, its phase counted at the first kept frame, as today's
-forced drive does. The drive is evaluated in the kernel at every fine step from each recording's packed components
+divided by its scale, so that a tone runs through the settling, its phase counted at the first kept frame.
+The drive is evaluated in the kernel at every fine step from each recording's packed components
 (``fused.pack_drive``), a tone's phase formed exactly, and a spontaneous recording evaluates none.
 
 THE CHANNELS. Each channel is computed in the kernel at every frame, times its row's scale plus its row's offset, taken
-from the box as today's arithmetic takes them, plus its measurement noise, white and Gaussian, one draw per frame.
+from the box (``channel_columns``), plus its measurement noise, white and Gaussian, one draw per frame.
 
 WHAT EACH RECORDING RETURNS: its condition's name (None for a spontaneous recording), its length and the frame interval,
 in seconds; its channels, ``(rows, channels, frames)``, in their units, a channel's scale's, which a box holds in the
@@ -364,8 +364,8 @@ def row_count(nd, rescale, inits, compiled) -> int:
 
 def _clock(dt_exp: float, t_scales: torch.Tensor, n_frames: int, dt_nd_min: float,
            steady_idx: int) -> clock.FrameClock:
-    """The record clock of a recording of ``n_frames`` frames: of one step for one row (``clock.frame_clock``), as
-    today's simulated observation runs, and of a step per row for more (``clock.rows_clock``), each row at its own time
+    """The record clock of a recording of ``n_frames`` frames: of one step for one row (``clock.frame_clock``), and
+    of a step per row for more (``clock.rows_clock``), each row at its own time
     scale, ``t_scales``."""
     if t_scales.shape[0] == 1:
         return clock.frame_clock(dt_exp, float(t_scales[0]), n_frames, dt_nd_min, steady_idx, config.CHUNK_LEN)
@@ -471,11 +471,11 @@ def card_kernel(compiled, model: str, channels: list[tuple[str, str]], noise: to
                 conditions=((None,),), params: torch.Tensor | None = None,
                 peak: _CallPeak | None = None, mixed: bool = False) -> fused.Kernel:
     """The card's kernel of ``compiled`` recording ``channels``, on the corrected step wherever the model admits it,
-    built on ``device``'s card (torch's current one for a device that is not a card), its entry today's or with
-    ``mixed`` the mixed-clock one (``fused.build``), and test-launched (``trial_launch``) for each of ``conditions``,
-    each launch's slots' conditions (one launch of a spontaneous recording by default), at ``params``, a row of the
-    model's parameters (ones by default), with the measurement ``noise``: the card's one preparation, which the
-    recordings call, the trainer's simulation call (core/SBI/training_rows.py) and the set simulation call
+    built on ``device``'s card (torch's current one for a device that is not a card), its entry the one-stride one
+    or with ``mixed`` the mixed-clock one (``fused.build``), and test-launched (``trial_launch``) for each of
+    ``conditions``, each launch's slots' conditions (one launch of a spontaneous recording by default), at ``params``, a
+    row of the model's parameters (ones by default), with the measurement ``noise``: the card's one preparation, which
+    the recordings call, the trainer's simulation call (core/SBI/training_rows.py) and the set simulation call
     (core/SBI/set_simulation.py) share. The card's free memory is read first: a card whose reading fails cannot run its
     kernel, rather than run against the small budget the planner keeps for a card it cannot read. Then ``peak``, when
     given, is counted against the card's budget, and past it an out-of-memory error is raised as it is
@@ -631,8 +631,8 @@ def _launched(run, kernel, n_frames: int, **call) -> fused.Result:
 
 
 def channel_columns(channels, rescale: torch.Tensor, rescale_idx: dict) -> tuple[torch.Tensor, torch.Tensor]:
-    """Each channel's scale and offset for each row, ``(rows, channels)`` each, in the box's dtype, as today's
-    arithmetic takes them (``_channel``): the box's column of the scale's name, or 1 for a channel without one; the
+    """Each channel's scale and offset for each row, ``(rows, channels)`` each, in the box's dtype: the box's
+    column of the scale's name, or 1 for a channel without one; the
     box's column of the offset's name, or the number it is."""
     rows = rescale.shape[0]
     scale = [rescale.new_ones(rows) if channel.scale is None else rescale[:, rescale_idx[channel.scale]]

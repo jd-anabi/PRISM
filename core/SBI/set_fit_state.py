@@ -1,20 +1,20 @@
 """A set training's kept fit: the set trainer's (core/SBI/set_training.py) training kept partway, in the file layout of
-today's kept fits (core/SBI/fit_state.py), and the list of the ones kept.
+the kept fits' shared module (core/SBI/fit_state.py), and the list of the ones kept.
 
-THE RECORD. A record of the store's kind ``fit``, as today's: its header, its two states, its lock, its manifest and its
-log, saved after every pass by the three-step atomic save inside the deferred-cancel section, made at the first pass
-saved and removed once the training's posterior is written (``SetFitSession``, today's session with this design's
-identity). Its identity holds ``design``, ``DESIGN``, and the parts the set trainer fills (``IDENTITY_PARTS``): the
-prior, the family, the statistic sets, the simulator, the clock, the training's settings, the code, the libraries, the
-network's shape and the kernels (a digest of each kernel's source the set simulation call built, NVRTC's version and the
-card's driver's). This module's list of kept trainings holds only the records of this design (``kept_set_fits``). A
-narrowing round's kept training (core/SBI/set_rounds.py) holds its region whole, which the round that resumes it reads
-back, and its region's digest among its settings; its parents are the prior, the parent posterior and the observation.
-A training of an average of several trainings run in turn (core/SBI/set_average.py) holds its place there in its
-configuration, under ``averaging`` (``set_training.Averaging``): the average's name, the count of trainings, its number
-among them, every one's seed, the ids of those finished before it, every training's name and the name the average was
-asked for, which a resume reads back to go on to the average; a training of a narrowing round of an average holds its
-place so beside the round's region.
+THE RECORD. A record of the store's kind ``fit``, in fit_state's layout: its header, its two states, its lock, its
+manifest and its log, saved after every pass by the three-step atomic save inside the deferred-cancel section, made at
+the first pass saved and removed once the training's posterior is written (``SetFitSession``, fit_state's session with
+this design's identity). Its identity holds ``design``, ``DESIGN``, and the parts the set trainer fills
+(``IDENTITY_PARTS``): the prior, the family, the statistic sets, the simulator, the clock, the training's settings, the
+code, the libraries, the network's shape and the kernels (a digest of each kernel's source the set simulation call
+built, NVRTC's version and the card's driver's). This module's list of kept trainings holds only the records of this
+design (``kept_set_fits``). A narrowing round's kept training (core/SBI/set_rounds.py) holds its region whole, which the
+round that resumes it reads back, and its region's digest among its settings; its parents are the prior, the parent
+posterior and the observation. A training of an average of several trainings run in turn (core/SBI/set_average.py) holds
+its place there in its configuration, under ``averaging`` (``set_training.Averaging``): the average's name, the count of
+trainings, its number among them, every one's seed, the ids of those finished before it, every training's name and the
+name the average was asked for, which a resume reads back to go on to the average; a training of a narrowing round of an
+average holds its place so beside the round's region.
 
 THE CODE. A kept set training is resumed only while the code that draws its rows, simulates and reads them, encodes them
 and trains the flow is the code it was kept with: ``SET_FIT_CODE`` names it, each name a function, a class or a whole
@@ -29,15 +29,15 @@ that prints its kernel and the record clock); and each shared function and class
 call, the features it reads and its networks run, with the helpers each calls in its own module, down to a library:
 the kernel's compiler, the generators' seeding, the prior's product and log-uniform draws, the box's bijections and the
 parameters put in log space, a pass's keys and the validation's generator, the starts, the settling, the channel's and
-the drives' scales and their units, today's features, the builders of the networks, and a narrowing round's one design,
-built from its region's record with each recording's condition rebuilt from its own. It leaves out the shared
+the drives' scales and their units, the hand-made features, the builders of the networks, and a narrowing round's one
+design, built from its region's record with each recording's condition rebuilt from its own. It leaves out the shared
 modules' constants (a constant has no source of its own, and naming such a module whole would tie every set training to
-today's code beside it; the one the design draws read, each kind of component's settings in their order, the identity's
-family holds by value), and what
+all the other code beside it; the one the design draws read, each kind of component's settings in their order, the
+identity's family holds by value), and what
 decides no bit of a pass or decides it through a value the identity holds: the checks that only refuse, the memory's
 planning (a call's bits do not depend on how memory cuts it), the code that builds what the trainer is handed (the
 prior from its record, the model from its file, the experiment from its file, each held by the identity), the end
-(the element spread and the record) and the kept record's own saving. The libraries are held as today's are.
+(the element spread and the record) and the kept record's own saving. The libraries are held as fit_state holds them.
 
 A resume's other checks (the prior, the family, the sets, the simulator, the clock and the settings) are the trainer's,
 made before anything is built; the network's shape is checked once the networks are built, and the kernels once the
@@ -166,7 +166,7 @@ SET_FIT_CODE: tuple[str, ...] = (
     "core.Helpers.units._power",
     "core.Helpers.units.cell_unit",
     "core.Helpers.units.to_cell",
-    # today's features, which the features set reads
+    # the hand-made features, which the features set reads
     "core.SBI.summaries.gen_stats",
     "core.SBI.statistics._logp",
     "core.SBI.statistics._resolve_dt",
@@ -207,10 +207,10 @@ def present_code() -> dict[str, str]:
 
 
 class SetFitSession(fit_state.FitSession):
-    """The kept record of one set training: today's session (``fit_state.FitSession``), its identity's parts this
-    design's, and its lines of a resume and of a stop before the first pass its own. Made as today's is, with the parts
-    known before the fit (every part but the settings and the network's shape, which come from the fit's start at its
-    first save), or reopened by ``reopen`` to resume a kept one; ``identity`` must hold ``design``."""
+    """The kept record of one set training: fit_state's session (``fit_state.FitSession``), its identity's parts
+    this design's, and its lines of a resume and of a stop before the first pass its own. Made as fit_state's is, with
+    the parts known before the fit (every part but the settings and the network's shape, which come from the fit's start
+    at its first save), or reopened by ``reopen`` to resume a kept one; ``identity`` must hold ``design``."""
 
     identity_parts = IDENTITY_PARTS
 
@@ -263,9 +263,10 @@ def _why_not(state: str, body: dict, identity: dict, now: dict) -> "str | None":
 
 
 def kept_set_fits(store) -> "list[fit_state.KeptFit]":
-    """Every kept set training with a record, newest first, read as today's list reads a kept training
-    (``fit_state.KeptFit``), with whether it can be resumed now and, when it cannot, why. Only records whose identity
-    names ``DESIGN`` are listed; the code and the libraries are read once per call, as this process loaded them."""
+    """Every kept set training with a record, newest first, each read as a kept
+    training (``fit_state.KeptFit``), with whether it can be resumed now and, when it cannot, why. Only records whose
+    identity names ``DESIGN`` are listed; the code and the libraries are read once per call, as this process loaded
+    them."""
     now = {"code": present_code(), "libraries": fit_state.loaded_libraries()}
     out = []
     for row in store.list("fit"):

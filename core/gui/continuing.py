@@ -4,8 +4,8 @@ average when it has one, a kept narrowing round's on its own step; and each aver
 training is not kept, continued after its last finished training. Every offer is said in the window's words: how it
 stopped, where and when; and each names the step whose page takes it.
 
-A training of today's design is no longer trained by the window, a narrowing round's among them: its kept training is
-offered nowhere (Records lists it and deletes it), and its history offers nothing to continue.
+A training of the earlier design is no longer trained by the window, a narrowing round's among them: its kept training
+is offered nowhere (Records lists it and deletes it), and its history offers nothing to continue.
 
 The reading is the caller's (``core/gui/panels/inference/resume.py``'s ``read_offers``), never while a run is live.
 """
@@ -276,8 +276,8 @@ def offers(histories: Iterable[dict], *, records_root: str,
     """Every offer, newest first: each kept training on sets of recordings (``set_rows``, read by their attributes as
     ``KeptFit`` holds them), resumable or not, a kept narrowing round's on its own step; each average begun and not
     finished (``averages``, each its newest finished training's record and which continues it, ``(manifest, "training"
-    or "round")``). A kept training of today's design is not read: the window trains it no more. A kept training's run,
-    the run of the history of the records folder ``records_root`` (``histories``, as ``history.read`` gives them,
+    or "round")``). A kept training of the earlier design is not read: the window trains it no more. A kept training's
+    run, the run of the history of the records folder ``records_root`` (``histories``, as ``history.read`` gives them,
     of any records folder and any order) that kept it last, is named with it. ``prior_label`` names a kept training's
     prior by its id, as a sentence names it, None for one no longer in Records; ``label`` names a kept narrowing round's
     observation and parent posterior by their kind and id, the same way; ``gone`` says, in sentences, what of the

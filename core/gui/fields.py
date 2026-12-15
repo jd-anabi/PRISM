@@ -22,17 +22,17 @@ Three shapes of entry:
   corrected; the sentence quotes the control's own text ("Load this posterior") and names its places
   as a box's sentence does.
 * ``None`` for a key the window has no control for: the device, which the window never exposes, the settings of the
-  checks that no check's form offers, the settings of today's design, which the window no longer trains (the kind of
+  checks that no check's form offers, the settings of the earlier design, which the window no longer trains (the kind of
   observation, its driven recordings, the rotation, the choice of continuing a simulation set and the consent to start
   one beside it, the batches, the network and the fit of its training and its narrowing round, and the expected
-  epochs), checks (today's checks' sizes) or infers on (the recording length, the spontaneous and driven recordings and
+  epochs), checks (its checks' sizes) or infers on (the recording length, the spontaneous and driven recordings and
   the drive's amplitude and frequency), the frames of a training on sets of recordings, which are measured on the
   card, the pass rule's sizes, which only its full sizes decide, and the settings of the predictive check that only the
   command line sets.
 
 No setting stands only on the Training page any more (``ON_TRAINING_ALONE`` is empty): the page trains on sets of
-recordings, and every setting of its training is a row a refusal names; today's expected epochs and rotation are
-settings the window no longer trains. The settings of each training of an average stand on the Training
+recordings, and every setting of its training is a row a refusal names; the earlier design's expected epochs and
+rotation are settings the window no longer trains. The settings of each training of an average stand on the Training
 step and, for the trainings of a narrowing round, on the Narrowing round step too.
 
 A place is written in the words the rail's places are written in (``keys.place_words``), and several

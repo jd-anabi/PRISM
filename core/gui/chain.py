@@ -74,7 +74,7 @@ def model_label(name) -> str:
 
 def _narrowed(posterior) -> bool:
     """Whether the posterior in use came from a narrowing round: one on sets of recordings holds the region it was
-    narrowed to, one of today's design carries it in its network."""
+    narrowed to, one of the earlier design carries it in its network."""
     if getattr(posterior, "region", None) is not None:
         return True
     return getattr(getattr(posterior, "posterior", None), "truncation", None) is not None

@@ -203,7 +203,7 @@ class TSNPEPanel(StepPage):
     # ── what is in use ──
     def _held(self) -> tuple:
         """The configuration, the prior and the posterior on sets of recordings in use, each None when none is held: a
-        posterior of today's design is not narrowed by the window."""
+        posterior of the earlier design is not narrowed by the window."""
         session = getattr(self._screen, "session", None)
         posterior = getattr(session, "posterior", None)
         if posterior is not None and not set_readings.is_sets(getattr(posterior, "manifest", None)):
@@ -859,7 +859,7 @@ class TSNPEPanel(StepPage):
         """The observation the last round started with, put back as the list's choice while the session holds none, and
         the time for each training, in its boxes; each marked kept from last time until it is touched. A time that is
         no positive number of seconds is passed over; the region's level and directions and the sizes open at their
-        usual values. The keys an older build kept of today's narrowing round are read by nothing."""
+        usual values. The keys an older build kept of the earlier design's narrowing round are read by nothing."""
         self._remembered = settings.get_str(qs, ROUND_OBSERVATION_KEY, "")
         self.obs_picker.restore_key(self._remembered)
         self.form.rows["observation"].kept = bool(self._remembered) and self.obs_picker.key() == self._remembered

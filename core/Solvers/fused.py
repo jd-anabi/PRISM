@@ -34,8 +34,8 @@ reproduces a call, or made from a seed (``key_from_seed``).
 THE DRIVE is evaluated inline at every fine step from each recording's packed components (``pack_drive``): at each
 entry point the sum of its components, in their order, divided by that entry point's scale for the row. A component's
 time is counted from the first kept frame, negative through the settling, as ``FrameClock.drive_times`` counts it, and
-its form is exact where today's single-precision times drift: a tone's phase is formed in cycles, from its cycles a
-fine step (recorded and settling) computed in double on the host and split into a float and the float of the rest, its
+its form is exact where a time held in single precision would drift: a tone's phase is formed in cycles, from its cycles
+a fine step (recorded and settling) computed in double on the host and split into a float and the float of the rest, its
 product by the step's count rounded explicitly and taken with its exact error, then reduced to a fraction of a cycle,
 right to about 1e-7 of a cycle while the count stays below ``MAX_FINE_STEPS``; a triangle is formed from the same
 fraction; a step switches on at the first fine point at or after its onset, that point found in double on the host; and
@@ -65,11 +65,11 @@ launch is the same on every target (``_simulated``): the same refusals and check
 
 THE MIXED CLOCK. A kernel built with ``mixed`` runs the mixed-clock entry (``_mixed_entry``), which ``simulate_mixed``
 launches: one recording a row, each at a stride and a count of frames of its own, read from two arrays of 32-bit whole
-numbers beside the step it reads as today's entry does (``MixedClock``), the settling shared. Recording ``t`` of a call
-is at global index ``row0 + t``, and runs exactly what today's entry runs for it in a launch of its own stride and
-length at that place, with the same arguments, so that its frames, its drive and its final state are that launch's, bit
-for bit. A call's outputs run over its longest recording's frames; a recording's frames past its own are never written,
-and never read. Each recording is held to the fine-step guard before anything is allocated
+numbers beside the step it reads as the one-stride entry does (``MixedClock``), the settling shared. Recording ``t`` of
+a call is at global index ``row0 + t``, and runs exactly what the one-stride entry runs for it in a launch of its own
+stride and length at that place, with the same arguments, so that its frames, its drive and its final state are that
+launch's, bit for bit. A call's outputs run over its longest recording's frames; a recording's frames past its own are
+never written, and never read. Each recording is held to the fine-step guard before anything is allocated
 (``refuse_mixed_past_the_guard``).
 
 MEMORY. A call holds its outputs, its starts and its packed drive (``peak_elements``): no time segments, no buffer of
@@ -80,8 +80,8 @@ reported, less its headroom, on the processor a fixed budget, either within the 
 it, the call raises an out-of-memory error that ``memory.is_oom`` recognises, naming the rows that fit, and
 allocates nothing.
 The split to fit is the caller's: it sizes its calls by ``rows_that_fit``, splitting a batch by rows, each call at its
-rows' global place (``row0``), which changes no number, and it halves a call that meets an out-of-memory as today's
-halving does. On the card, an out-of-memory in allocating a call, where the free memory was read too high, is noted in
+rows' global place (``row0``), which changes no number, and it halves a call that meets an
+out-of-memory. On the card, an out-of-memory in allocating a call, where the free memory was read too high, is noted in
 the learned cap with the call's elements and raised; nothing else here touches that cap, which is the card's. On the
 processor, torch's allocator refuses in a plain RuntimeError, which ``memory.is_oom`` does not recognise: a call's
 allocation it refuses is raised as an out-of-memory error, chained from torch's own, so that a caller halves the call as
@@ -405,9 +405,9 @@ extern "C" __global__ void {_NAME}(
 """
 
 
-#: The parameters of the mixed-clock entry, in their order: today's (``_ENTRY_PARAMETERS``), but that a recording is a
-#: row, so there is no count of recordings a row, and each recording's stride and frames are read from two arrays of
-#: 32-bit whole numbers beside its step, in place of the call's one stride and count of frames.
+#: The parameters of the mixed-clock entry, in their order: the one-stride entry's (``_ENTRY_PARAMETERS``), but that a
+#: recording is a row, so there is no count of recordings a row, and each recording's stride and frames are read from
+#: two arrays of 32-bit whole numbers beside its step, in place of the call's one stride and count of frames.
 _MIXED_ENTRY_PARAMETERS = """\
     const float* __restrict__ params, const float* __restrict__ starts, const float* __restrict__ steps,
     const int* __restrict__ strides, const int* __restrict__ frames, const float* __restrict__ drive,
@@ -419,7 +419,7 @@ _MIXED_ENTRY_PARAMETERS = """\
 
 def _mixed_entry(compiled: CompiledUserModel, n_channels: int, components: int) -> str:
     """The card's mixed-clock entry: thread ``t`` of a call's one launch runs the call's recording ``t``, a row of its
-    own, at global index ``row0 + t``, on its own step, stride and count of frames, with what today's entry hands
+    own, at global index ``row0 + t``, on its own step, stride and count of frames, with what the one-stride entry hands
     ``prism_record`` for a recording at that place: its row's parameters, its start, its drive's settings, its channels'
     scales and offsets, and its column of the outputs."""
     nv, ne, npar = len(compiled.var_names), len(compiled.entry_points), len(compiled.param_names)
@@ -444,8 +444,8 @@ class Kernel:
     """A typed model's simulation kernel, loaded on the card: its generated ``source`` and its ``ptx``, the
     ``function`` launched and the ``device`` it runs on; the step it takes (``corrected``), whether it was compiled
     with fused multiply-adds (``fmad``), whether it reads its unit normals from a buffer (``normals_from_buffer``),
-    whether it runs the mixed-clock entry (``mixed``, launched by ``simulate_mixed``) or today's (launched by
-    ``simulate``), and its drive layout: ``components`` places at each entry point a recording, none for spontaneous
+    whether it runs the mixed-clock entry (``mixed``, launched by ``simulate_mixed``) or the one-stride one (launched
+    by ``simulate``), and its drive layout: ``components`` places at each entry point a recording, none for spontaneous
     recordings; its sizes, the model's variables, parameters and entry points and the channels it records; and what it
     was built from, the model and the channels, from which its other layouts are built."""
     source: str
@@ -475,8 +475,8 @@ _LAYOUTS: dict[tuple[str, bool, int, int], Kernel] = {}
 def _kernel(compiled: CompiledUserModel, channels: list[tuple[str, str]], *, corrected: bool, fmad: bool,
             normals_from_buffer: bool, components: int, device: torch.device, mixed: bool = False) -> Kernel:
     """The kernel of this recipe on ``device``, compiled and loaded the first time it is asked for in the process, its
-    entry today's or, with ``mixed``, the mixed-clock one. Its PTX is scanned as it is compiled, before it is loaded or
-    kept: a line computing in double precision but those inside NVIDIA's own sin, cos and tan
+    entry the one-stride one or, with ``mixed``, the mixed-clock one. Its PTX is scanned as it is compiled, before it is
+    loaded or kept: a line computing in double precision but those inside NVIDIA's own sin, cos and tan
     (``nvrtc.unexpected_double_precision``) raises ``nvrtc.CompileError``, naming it."""
     components = _components(compiled, components)
     entry = _mixed_entry if mixed else _card_entry
@@ -527,11 +527,11 @@ def build(compiled: CompiledUserModel, channels: list[tuple[str, str]], *, corre
     """The simulation kernel of ``compiled`` recording ``channels`` ((name, expression) pairs, in their order), on the
     corrected step or the plain one, compiled for torch's current card (with fused multiply-adds unless ``fmad`` is
     off) and loaded there; its unit normals drawn, or read from a buffer with ``normals_from_buffer``, a check's mode.
-    Its entry is today's, which ``simulate`` launches, or with ``mixed`` the mixed-clock one, which ``simulate_mixed``
-    launches, each recording at a stride and a length of its own; today's prints the source it always has, byte for
-    byte. Kept for the process: a second call with the same generated source returns the same kernel. The kernel
-    returned is its spontaneous layout; a call driven by a packed drive launches the layout of its components
-    (``with_components``), built from it the first time a call asks for it.
+    Its entry is the one-stride one, which ``simulate`` launches, or with ``mixed`` the mixed-clock one, which
+    ``simulate_mixed`` launches, each recording at a stride and a length of its own; the one-stride entry prints the
+    source it always has, byte for byte. Kept for the process: a second call with the same generated source returns the
+    same kernel. The kernel returned is its spontaneous layout; a call driven by a packed drive launches the layout of
+    its components (``with_components``), built from it the first time a call asks for it.
 
     A ValueError for ``corrected`` on a model that keeps the plain step (``_check_step``), and for a mixed-clock kernel
     that reads its unit normals from a buffer, which none does. What the printer refuses (a constant with no value in
@@ -862,8 +862,8 @@ def _refuse_past_the_budget(kernel: Kernel, rows: int, recordings: int, n_frames
     """The elements a call holds (``peak_elements``, its packed drive of ``components`` places at an entry point
     counted), once they are within the budget a call is checked against on the kernel's device
     (``memory.sim_memory_budget_elements``). Over it, an out-of-memory error, ``torch.OutOfMemoryError``, which
-    ``memory.is_oom`` recognises, so that a caller's halving retry treats it as today's halving treats a batch that
-    did not fit; it names the rows asked for and the rows that fit, and nothing has been allocated."""
+    ``memory.is_oom`` recognises, so that a caller's halving retry treats it as a batch that did not
+    fit; it names the rows asked for and the rows that fit, and nothing has been allocated."""
     per_row = peak_elements(1, recordings, kernel.n_channels, kernel.n_entries, n_frames, kernel.n_vars,
                             components=components)
     budget = memory.sim_memory_budget_elements(kernel.device, torch.float32)
@@ -934,14 +934,15 @@ def simulate_mixed(kernel: Kernel, *, params: torch.Tensor, inits: torch.Tensor,
 
     Refused under the experiment, before anything is allocated or launched: a recording whose fine steps reach
     ``MAX_FINE_STEPS`` after its first frame, or a settling that does (``refuse_mixed_past_the_guard``). A ValueError,
-    before anything is allocated, for a kernel of today's entry, a clock of another count of recordings, inputs the
-    kernel would read out of bounds or misread, or keys that are not two unsigned 32-bit words. The call is held whole,
-    in one launch, against the budget ``simulate`` reads, its memory ``peak_elements(recordings, 1, channels, entry
-    points, its longest recording's frames, variables, components=K)``: past it an out-of-memory error before anything
-    is allocated, and an out-of-memory in allocating it noted in the learned cap and raised, as ``simulate`` does."""
+    before anything is allocated, for a kernel of the one-stride entry, a clock of another count of recordings, inputs
+    the kernel would read out of bounds or misread, or keys that are not two unsigned 32-bit words. The call is held
+    whole, in one launch, against the budget ``simulate`` reads, its memory ``peak_elements(recordings, 1, channels,
+    entry points, its longest recording's frames, variables, components=K)``: past it an out-of-memory error before
+    anything is allocated, and an out-of-memory in allocating it noted in the learned cap and raised, as ``simulate``
+    does."""
     if not getattr(kernel, "mixed", False):
-        raise ValueError("This kernel runs today's entry, one stride and length a call: simulate launches it, and "
-                         "simulate_mixed a kernel built with mixed=True.")
+        raise ValueError("This kernel runs the one-stride entry, one stride and length a call: simulate launches it, "
+                         "and simulate_mixed a kernel built with mixed=True.")
     refuse_mixed_past_the_guard(clk)
     device = kernel.device
     n, row0 = int(params.shape[0]), int(row0)
@@ -1038,7 +1039,7 @@ def _simulated(kernel, layout_of, launch, *, params: torch.Tensor, inits: torch.
     except RuntimeError as err:
         if device.type == "cuda":
             # The free memory was read too high (on a card that drives a desktop it counts the desktop's as free): the
-            # learned cap is what makes the next plan, this caller's and today's planner's, lower.
+            # learned cap is what makes the next plan, this caller's and any other caller's, lower.
             if memory.is_oom(err):
                 memory.budget_note_oom(held)
             raise

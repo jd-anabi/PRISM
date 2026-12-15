@@ -382,7 +382,7 @@ def test_the_tool_reads_no_environment_and_writes_no_knob(tmp_path):
 
 def test_every_prior_flag_reaches_the_kernels_build_as_a_keyword(tool_env, monkeypatch):
     """``prior`` builds a typed model's prior on its own kernel (``set_prior.build_set_prior``) on the configuration its
-    flags describe, the model's over the bounds file given with chi mode off: every setting reaches the build as the
+    flags describe, the model's over the bounds file given: every setting reaches the build as the
     keyword the build names it by, the sweep's candidates a round as ``global_batch_size``, the sets that stop the walk
     as ``n_max`` and the walk's step as ``step``, each only when its flag is given."""
     from core.SBI import set_prior

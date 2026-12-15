@@ -182,8 +182,8 @@ corrected one wherever the model admits it.
 
 ## Conditioning features
 
-The hand-made features, the features set of the [statistic sets](#the-statistic-sets) (the window calls
-them today's hand-made features), are `core.SBI.statistics.FEATURE_LABELS`: 30 features in groups A to F,
+The hand-made features, the features set of the [statistic sets](#the-statistic-sets), are
+`core.SBI.statistics.FEATURE_LABELS`: 30 features in groups A to F,
 computed by `core.SBI.statistics.SummaryStatistics` on one spontaneous trace, and their eight valid flags,
 `core.SBI.statistics.VALID_FLAG_LABELS` (`core.SBI.summaries.gen_stats` returns the two together).
 Positive quantities are logged, phases are (cos, sin) pairs, and only `A1_mean` keeps the trace's mean;

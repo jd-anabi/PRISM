@@ -436,7 +436,7 @@ class InferPanel(StepPage):
                 field_facts.append(Fact("err", said, "a setting cannot be used"))
         narrowed = self._narrowed(sets)
         facts = list(set_inference_facts(
-            uses=uses, todays=posterior is not None and sets is None,
+            uses=uses, earlier=posterior is not None and sets is None,
             narrowed_words=(self._observation_label or NO_OBSERVATION_WORDS) if narrowed else "",
             troubles=troubles, writes=writes, others_pending=self._others_pending(), name_facts=names,
             field_facts=field_facts, plan_lines=self.plan_lines()))

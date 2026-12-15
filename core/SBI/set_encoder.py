@@ -44,9 +44,9 @@ THE SCALING (``fit_set_scaling``). Each number, the offset and the log scale is 
 over a batch's finite recordings, as numpy's linear percentile computes them in double precision, and standardised by
 the clipped values' mean and population standard deviation, a deviation of 0 read as 1: the hybrid representation's
 scaling, one for every slot. A number a flag marks is fitted over the recordings where its flag is 1 alone, and enters
-the element as exactly 0 where its flag is 0: what its set holds there (0 in the generic set, a sentinel in today's
-features) is no measurement, and standardised it would read as one; one whose flag is 1 for no recording is held at 0
-(clipped at 0 and 0). A flag passes as it is, 0 or 1:
+the element as exactly 0 where its flag is 0: what its set holds there (0 in the generic set, a sentinel in the
+hand-made features) is no measurement, and standardised it would read as one; one whose flag is 1 for no recording is
+held at 0 (clipped at 0 and 0). A flag passes as it is, 0 or 1:
 its scaling clips it at 0 and 1, less 0, over 1, and the element takes it unscaled whatever scaling is loaded. The
 encoder holds the scaling as buffers alone, never trained, and reports the one it holds (``SetEncoder.scaling``), so
 that a state loaded into it brings its own.
@@ -98,9 +98,9 @@ part is read, in the padded reading as alone: over each finite recording's own f
 0 as before; a number where the range the training read reads it (``range_read``), a number whose flag is down left 0;
 the tag under a condition alone, a spontaneous recording's left 0; the rest for each finite recording. A recording that
 is not finite reads as it does, and nothing replaced moves the range the training read. With none replaced the reading
-is today's, bit for bit. ``part_sums`` gives, for each part, each recording's value as it enters summed over the
-recordings that read it, and their count: a track's mean over its own frames, a spectrum's over its own windows, and
-the rest as they enter, so that a caller can replace a part by its mean over a draw of rows.
+is the encoder's own, bit for bit. ``part_sums`` gives, for each part, each recording's value as it enters
+summed over the recordings that read it, and their count: a track's mean over its own frames, a spectrum's over its own
+windows, and the rest as they enter, so that a caller can replace a part by its mean over a draw of rows.
 
 A batch runs through the encoder at once, in float32 on its device; its tags are copied there. Nothing here writes a
 file. Both front ends reach this module through the set trainer, the set records and the checks and the inference

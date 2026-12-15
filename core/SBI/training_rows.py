@@ -69,10 +69,10 @@ Since parts are cut in whole sub-batches aligned to their stride's first row, a 
 sets never depend on how memory cut the pass: a pass is the same, bit for bit, however it is cut, for any set. Below one
 sub-batch (a budget that holds less than one, or a halving past one), the traces, offsets, log scales and marks and the
 numbers of a batch-invariant set (the generic set) stay the same, bit for bit; a set that is not batch-invariant
-(today's features) depends on the recordings reduced beside each there, and in its ill-conditioned numbers can move far
-past its last bits. ``reduce_recordings`` reduces recordings a caller already holds by the same code, in sub-batches
-from its first row. A pass's traces are pinned processor memory allocated on each call (torch keeps freed pinned blocks
-and hands them back), so that a ``Reduced`` a caller holds is never overwritten by a later call.
+(the hand-made features) depends on the recordings reduced beside each there, and in its ill-conditioned numbers can
+move far past its last bits. ``reduce_recordings`` reduces recordings a caller already holds by the same code, in
+sub-batches from its first row. A pass's traces are pinned processor memory allocated on each call (torch keeps freed
+pinned blocks and hands them back), so that a ``Reduced`` a caller holds is never overwritten by a later call.
 
 Nothing here writes a file. Both front ends reach this module through the set modules, the set trainer taking a pass's
 keys and the validation's generator from it and the checks their keys: the command line's ``sets`` family
@@ -98,7 +98,8 @@ from core.Solvers import fused
 log = logging.getLogger(__name__)
 
 #: The recordings whose statistics are computed together, in turn from the first row of each stride (and from the first
-#: of the recordings ``reduce_recordings`` is handed): today's features' own sub-batch. A part is cut in whole ones.
+#: of the recordings ``reduce_recordings`` is handed): the hand-made features' own sub-batch. A part is cut in whole
+#: ones.
 SUB_BATCH = 256
 # What the reduction's measured working memory is multiplied by before it is counted: a part's sub-batch may be of
 # another size than the two measured, and the recordings of a training may take a little more than synthetic ones.

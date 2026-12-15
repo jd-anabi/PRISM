@@ -2,7 +2,7 @@
 
 One of the two front ends over the stages; the other is the GUI. No flag writes a config constant: each
 becomes a stage's keyword, or an argument to the config or the store the tool builds -- and this package
-reads no environment variable at all; the four PRISM does read are named in the epilog below and nowhere
+reads no environment variable at all; the three PRISM does read are named in the epilog below and nowhere
 else.
 
 ``main(argv) -> int`` never calls ``sys.exit``: the suite drives it in process, which is the only way

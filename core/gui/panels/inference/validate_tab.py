@@ -47,7 +47,7 @@ SENTENCE = "Whether the posterior in use can be trusted. The pass rule decides; 
 ROUND_MAIN_WORDS = "Run the pass rule at its round's design"
 #: The link above a design's result page that goes back to the step's page.
 ALL_CHECKS_WORDS = "All checks"
-#: What stops the checks of a posterior: none in use, or one of today's design, which they do not read.
+#: What stops the checks of a posterior: none in use, or one of the earlier design, which they do not read.
 NO_POSTERIOR_BLOCKS = "needs a posterior"
 TODAYS_POSTERIOR_TEXT = ("The posterior in use was not trained on sets of recordings, and these checks read only one "
                          "that was: train one in step 3, or load a saved one.")

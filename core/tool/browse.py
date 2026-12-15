@@ -107,7 +107,8 @@ def _flat(text) -> str:
 def _design(s) -> str:
     """The design a record was made at, as the store's row reads it from its record: a posterior's or an observation's
     experiment on sets of recordings (a narrowed posterior's with the observation it was narrowed around, an
-    observation's with its recordings' count), a check's design; a record of today's design its width; "?" for none."""
+    observation's with its recordings' count), a check's design; a record of the earlier design its width; "?" for
+    none."""
     if s.design:
         return _flat(s.design)
     return "?" if s.width is None else str(s.width)
@@ -141,7 +142,7 @@ def _cells(kind: str, s) -> tuple:
         return head + (_mode(s), _design(s), _flat(s.note))
     if kind in ("calibration", "diagnostic"):
         # Which check a record is, the design it was read at and its result, from its results; a
-        # diagnostic of today's design by its ``variant``, never ``mode``: the mode column would
+        # diagnostic of the earlier design by its ``variant``, never ``mode``: the mode column would
         # otherwise report a conditioning geometry that does not exist. "-" for each it does not say.
         check = s.check or (s.variant if kind == "diagnostic" else None)
         return head + (_flat(check) or "-", _flat(s.design) or "-", _flat(s.result) or "-", _flat(s.note))

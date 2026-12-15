@@ -1371,7 +1371,7 @@ def test_a_fill_starts_nothing_applies_nothing_and_replaces_no_session(tmp_path,
     training = _facts(screen.posterior_panel)[-1]
     assert training.startswith("Information. Plan retrain, with 3 changes: ") and training.endswith(
         "Experiment for training development (plan largest); Statistic sets the generic numbers (plan the generic "
-        "numbers and today's hand-made features); Bounds file master.txt (plan master_tier1.txt)."), training
+        "numbers and the hand-made features); Bounds file master.txt (plan master_tier1.txt)."), training
 
 
 def test_a_fill_that_would_replace_a_typed_value_asks_first(tmp_path, monkeypatch, store):
@@ -1480,7 +1480,7 @@ def test_the_later_headings_fill_their_pages_and_are_counted(tmp_path, monkeypat
     assert header == ["Step", "Setting", "In the plan", "Usual"]
     assert rows == [
         ["Model and options", "Experiment for training (experiment)", "largest", "development"],
-        ["Model and options", "Statistic sets (sets)", "the generic numbers and today's hand-made features",
+        ["Model and options", "Statistic sets (sets)", "the generic numbers and the hand-made features",
          "the generic numbers"],
         ["Prior", "Bounds file (bounds)", "master_tier1.txt", "none"],
         ["Prior", "Sweep rounds (num_iterations)", "40", f"{config.PRIOR_SWEEP_ITERATIONS}"],
@@ -2473,7 +2473,7 @@ SAVED = [
       "Most passes (max_passes): 7,000"], ""),
     ("other statistic sets", _other_statistic_sets, {
         ("Model and options", "sets"): "generic=spectrum features", ("Model and options", "learned"): False},
-     ["Statistic sets (sets): the generic numbers (spectrum) and today's hand-made features",
+     ["Statistic sets (sets): the generic numbers (spectrum) and the hand-made features",
       "Statistic sets (learned): the learned part not read"], ""),
     ("typed units", _typed_units, {("Model and options", "units"): "pN nm ms kHz"},
      ["Units (units): kHz ms nm pN"], ""),

@@ -30,7 +30,7 @@ tones, in hertz divided by the seconds' worth of the cell's time unit, so in cyc
 the set simulation call converts a design's. Recordings of one length at different frame intervals are reduced one
 interval at a time and joined. The chosen sets' numbers are ``statistic_sets.compute``'s, which the set simulation
 call's graphed statistics give bit for bit. The generic set's numbers of a recording are its own whatever the
-recordings reduced beside it; today's features, computed as today's code computes them, are not: they depend on the
+recordings reduced beside it; the hand-made features, computed by their own code, are not: they depend on the
 recordings reduced beside them, here the observation's own of its length and frame interval, and in their
 ill-conditioned numbers a recording's can move far past their last bits when those change. The encoder places a
 recording's length by its frames at the experiment's frame interval, as a training's recordings are recorded, so a
@@ -73,8 +73,8 @@ recordings). An observation simulated from a known truth (``write_set_observatio
 source, of kind ``"simulated"``, its non-dimensional parameters under ``params`` and its dimensional ones under
 ``rescale``; a bench observation's source is of kind ``"experimental"``.
 
-A CELL SIMULATED AT A DESIGN (``infer_cell_sets``). A cell file's values, read as today's inference reads a cell
-(``cli.load_and_validate_gt``) and checked against the box, under the cell, are one truth, simulated once at the
+A CELL SIMULATED AT A DESIGN (``infer_cell_sets``). A cell file's values, read by ``cli.load_and_validate_gt``
+and checked against the box, under the cell, are one truth, simulated once at the
 recordings a design gives (``set_calibration.design_of``, every refusal of it under the design), on the card, as one
 observation of a given truth (``set_calibration.simulated_truth``, its time scale held to the fine-step guard under the
 cell, its keys and its starts drawn from the generator of the check ``CELL_CHECK`` at the seed given or drawn and
@@ -976,8 +976,8 @@ def _say_recordings(observed: Sequence[Observed]) -> None:
 
 
 def _cell_truth(cfg, cell) -> tuple:
-    """The values of the cell file ``cell`` for the box's parameters, in its order, float64, read into ``cfg`` as
-    today's inference reads a cell (``cli.load_and_validate_gt``), and the file's reference; refused under the cell for
+    """The values of the cell file ``cell`` for the box's parameters, in its order, float64, read into ``cfg`` by
+    ``cli.load_and_validate_gt``, and the file's reference; refused under the cell for
     a file that is not there or cannot be read, and for values that miss a parameter of the box or lie off it. A value
     the box does not declare is warned about and left out."""
     from core import cli

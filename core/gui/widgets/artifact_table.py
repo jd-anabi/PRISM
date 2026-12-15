@@ -26,7 +26,8 @@ _LEADING = ("Name", "Created")
 _EXTRA_COLUMNS: dict[str, tuple[str, ...]] = {
     "prior": (),
     # A posterior's and an observation's design: the experiment it was made for (a narrowed posterior's with the
-    # observation it was narrowed around, an observation's with its recordings' count); today's records their width.
+    # observation it was narrowed around, an observation's with its recordings' count); the earlier design's records
+    # their width.
     "posterior": ("Mode", "Design", "Amortized"),
     "observation": ("Mode", "Design"),
     # A check's record says which check it is, the design it was read at and whether it passed, from its results.
@@ -49,7 +50,7 @@ DEFAULT_SORT = (1, 1)
 # The columns whose cell STARTS with a number and must sort by that number. Sorting them as text
 # puts "10/12 batches" above "9/12", and "Points" is a column of exactly that shape -- so the key
 # lives here, named by column title, rather than in a per-kind branch that the next numeric column
-# would have to remember to join. "Design" and "Passes" are here for the same reason: a record of today's design
+# would have to remember to join. "Design" and "Passes" are here for the same reason: a record of the earlier design
 # shows its width there, and "100" sorts before "50" as text, and "10" before "9"; a design by its name has no leading
 # number, so its text decides.
 NUMERIC_COLUMNS: frozenset = frozenset({"Progress", "Design", "Passes"})
@@ -69,7 +70,7 @@ def cell_key(column: str, text: str) -> tuple:
     """What one cell sorts on: ``(number, text)``.
 
     For a column that is not numeric the number is a constant, so the text decides and the order is
-    exactly today's. For a numeric one the LEADING number decides and the text breaks ties, which is
+    exactly the text's. For a numeric one the LEADING number decides and the text breaks ties, which is
     what makes "10/12" follow "9/12" and "10/12 batches" follow "9/12 batches" without this function
     having to know either cell's shape.
 
@@ -126,13 +127,13 @@ def _design(s) -> str:
     if s.kind in ("calibration", "diagnostic"):
         return ", ".join(_DESIGN_WORDS.get(part, part) for part in held.split(", ")) if held else ""
     if not held and s.mode != "sets" and s.width is not None:
-        return str(s.width)                  # a record of today's design: its width
+        return str(s.width)                  # a record of the earlier design: its width
     return held
 
 
 def _check(s) -> str:
     """Which check a calibration or a diagnostic is: a check on sets of recordings by the Checks step's words, one of
-    today's design by its variant."""
+    the earlier design by its variant."""
     held = getattr(s, "check", None)
     if held:
         return _CHECK_WORDS.get(held, held)

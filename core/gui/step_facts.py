@@ -193,7 +193,7 @@ _NUMBER_WORDS = ("no", "one", "two", "three", "four", "five", "six", "seven", "e
 _KIND_WORDS = {"sin": ("tone", "tones"), "triangular": ("triangular wave", "triangular waves"),
                "step": ("step", "steps"), "exponential": ("exponential", "exponentials")}
 #: The part of each statistic set a sentence names, by the set's name, and the learned part.
-SET_WORDS = {"generic": "the generic numbers", "features": "today's hand-made features"}
+SET_WORDS = {"generic": "the generic numbers", "features": "the hand-made features"}
 LEARNED_WORDS = "the learned part"
 #: What the first step holds of an experiment, as "In use" says it.
 TRAINED_FOR_TEXT = "Trained for the experiment {}; each recording is read by {}."
@@ -638,8 +638,9 @@ def set_training_facts(*, unlisted: str = "", needs_prior: bool = False, needs_e
     ``experiment_error`` says why it cannot be read. Then the prior in use and the experiment with its family, each one
     sentence; how long the trainings may take, ``total``; the memory limit; each file under the model's folder git does
     not hold as committed (``uncommitted``), a warning that never blocks; the other steps' changes not applied; the
-    name's and the fields' facts; and what the plan in use says. The two checks made before today's training, which need
-    the frequency response, are not said: no training on sets of recordings reads it. Reads nothing."""
+    name's and the fields' facts; and what the plan in use says. The two checks the earlier design made before its
+    training, which need the frequency response, are not said: no training on sets of recordings reads it. Reads
+    nothing."""
     facts = [Fact("lock", UNLISTED_MODEL_TEXT.format(unlisted), UNLISTED_MODEL_BLOCKS)] if unlisted else []
     if needs_prior:
         facts.append(Fact("lock", NEEDS_A_PRIOR, NEEDS_A_PRIOR_BLOCKS))
@@ -862,17 +863,17 @@ def check_observation_fact(results) -> "Fact | None":
     return Fact("info", CHECK_FLAGGED_TEXT if flagged else CHECK_NOT_FLAGGED_TEXT)
 
 
-def set_inference_facts(*, uses: str = "", todays: bool = False, narrowed_words: str = "", troubles: Sequence = (),
+def set_inference_facts(*, uses: str = "", earlier: bool = False, narrowed_words: str = "", troubles: Sequence = (),
                         writes: str = "", others_pending: Sequence[str] = (), name_facts: Sequence[Fact] = (),
                         field_facts: Sequence[Fact] = (), plan_lines: Sequence[Fact] = ()) -> tuple[Fact, ...]:
     """The facts of the fifth step on sets of recordings, those that block first. ``uses``: what the inference runs on,
-    "" while no posterior is in use, which blocks; ``todays``: the posterior in use is one of today's design, which
+    "" while no posterior is in use, which blocks; ``earlier``: the posterior in use is one of the earlier design, which
     blocks. ``narrowed_words``: the observation a narrowed posterior was narrowed around ("" for one that is not).
     ``troubles``: what stops the run in what the form holds, each ``(sentence, words beside the button)``. ``writes``:
     what the run writes beyond its records. Then the other steps' changes not applied, the names', the fields' and the
     plan's facts. Reads nothing."""
     facts = []
-    if todays:
+    if earlier:
         facts.append(Fact("lock", TODAYS_POSTERIOR_INFER_TEXT, TODAYS_POSTERIOR_INFER_BLOCKS))
     elif uses:
         facts.append(Fact("info", uses))
@@ -1013,7 +1014,7 @@ def narrows_around(posterior, digest) -> bool:
     be run around the observation whose digest is ``digest``: around any, unless the posterior was itself narrowed
     around one, and then around that one alone, by its digest. The round greys its list of observations by it, and an
     inference's result offers to narrow around its observation by it. A posterior trained on sets of recordings holds
-    that digest in its region, one of today's design in its posterior."""
+    that digest in its region, one of the earlier design in its posterior."""
     narrowed = getattr(getattr(posterior, "region", None), "observation_digest", None)
     if narrowed is None:
         narrowed = getattr(getattr(posterior, "posterior", None), "x_obs_digest", None)

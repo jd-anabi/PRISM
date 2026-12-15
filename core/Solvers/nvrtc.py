@@ -18,7 +18,7 @@ management library, which ships with the driver (``nvml.dll``, ``libnvidia-ml.so
 comes from and the driver that compiles that PTX for the card, which a kept set training records with its kernels
 (core/SBI/set_training.py).
 
-DOUBLE PRECISION. A card computes double precision at a small fraction of its single-precision rate, and today's
+DOUBLE PRECISION. A card computes double precision at a small fraction of its single-precision rate, and the fused
 simulator computes in single precision; a double literal or a double function slipped into a kernel would make it
 slower and compute otherwise, unseen. ``double_precision_lines`` lists the PTX lines that declare or use a double.
 ``unexpected_double_precision`` lists those left once the three instructions inside NVIDIA's own sinf, cosf and tanf

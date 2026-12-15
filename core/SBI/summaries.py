@@ -1,6 +1,6 @@
-"""Summary statistics glue: today's statistics of a batch of spontaneous traces (``gen_stats``), which the features set
-of the sets of recordings (``statistic_sets``) computes. A sub-batch's memory goes back through the memory planner
-(``core.SBI.memory``).
+"""Summary statistics glue: the hand-made statistics of a batch of spontaneous traces (``gen_stats``), which the
+features set of the sets of recordings (``statistic_sets``) computes. A sub-batch's memory goes back through the memory
+planner (``core.SBI.memory``).
 """
 import torch
 

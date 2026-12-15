@@ -68,7 +68,6 @@ FLAG: dict[str, str | None] = {
     "posterior": "--posterior",
     # the drive's phase at the first frame of a table of recordings: the window's alone
     "drive_phase": None,
-    # chi conditioning: today's probe count, which no command takes; the rest is config.py's
     # a run plan: the tool reads none
     "plan": None,
     # an experiment, which the sets family names by its name

@@ -74,8 +74,8 @@ recordings other than the observation its region was drawn around. When either i
 nothing is handed on, so that a narrowed posterior is refused by its loader, or narrowed trainings by the average, each
 saying what it needs. A narrowed average is read later only with the consent to read a narrowed posterior.
 
-NO CHI FLAGS. Recordings of an experiment are no chi observation: ``config_args.add_config_flags`` adds no chi flag,
-and the parsers' defaults build the configuration with chi mode off. The configuration's banner says the kind of
+THE CONFIGURATION. ``config_args.add_config_flags`` adds no flag of the kind of observation, which is sets of
+recordings alone, and the parsers' defaults build the configuration. The configuration's banner says the kind of
 observation is sets of recordings.
 
 THE MODEL. A model of one's own whose drives enter at its entry points is the family's own, and the configuration admits
@@ -711,7 +711,7 @@ def _fit_flags(p, leaf: str, what: str) -> None:
     p.add_argument("--experiment", required=True, metavar="NAME", help=_EXPERIMENT_HELP)
     _value_flag(p, leaf, "--set", dest="sets", action="append", default=None, metavar="NAME[=PART,...]",
                 help="a statistic set to read, alone for the whole set or followed by = and the numbers or groups "
-                     "chosen from it, separated by commas; give it once a set. Today's features depend on the "
+                     "chosen from it, separated by commas; give it once a set. The hand-made features depend on the "
                      "recordings reduced beside them, so a training that reads features reads, at an inference, "
                      "numbers that depend on the recordings given with each")
     p.add_argument("--no-learned", action="store_true",

@@ -229,8 +229,8 @@ def log_params_of(cfg) -> list[str]:
 def latent_prior_and_transform(cfg, prior, log_params) -> tuple:
     """The prior ``prior`` (a ``LoadedPrior``) in the coordinates the training draws in, and the box's bijection from
     them to the physical parameters: the product of the prior's mixture, in the coordinates it was fitted in, and the
-    dimensional parameters' prior pulled back through their part of the box (``log_params`` in a log box), as today's
-    training assembles its latent prior; and ``reparam.build_inferred_bijection`` of the same box."""
+    dimensional parameters' prior pulled back through their part of the box (``log_params`` in a log box); and
+    ``reparam.build_inferred_bijection`` of the same box."""
     inferred = prior.prior
     rescale = reparam.build_rescale_bijection(cfg, log_params=log_params)
     latent = _PRODUCT_PRIOR(distributions=[inferred.distributions[0].base_dist,

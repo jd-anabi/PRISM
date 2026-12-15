@@ -21,12 +21,12 @@ drive without tones holds no tone. Spontaneous recordings have neither.
 THE GENERIC SET ("generic", version 3): core/SBI/generic_set.py, which gives its account; 73 numbers, version 2's 47 off
 the response alone, then 26 read at the tones of a driven recording's drive (group "driven").
 
-TODAY'S FEATURES ("features", version ``statistics.FEATURE_SET_VERSION``): groups A to F of today's hand-made summary
-statistics, 30 numbers, then their 8 validity flags, computed by today's code (``summaries.gen_stats`` on the
-spontaneous recordings, as today's training computed them). Each flag marks the features its comment in
-core/SBI/statistics.py names; groups "A" to "F" are shortcuts for their letters' features. Today's code is not held to what the generic set guarantees: it computes
-in sub-batches of 256 rows, so a row's features depend on the rows reduced beside it, and in their ill-conditioned
-numbers can move far past their last bits when those change.
+THE HAND-MADE FEATURES ("features", version ``statistics.FEATURE_SET_VERSION``): groups A to F of the hand-made
+summary statistics, 30 numbers, then their 8 validity flags, computed by their own code (``summaries.gen_stats`` on the
+spontaneous recordings, as the earlier design's training computed them). Each flag marks the features its comment in
+core/SBI/statistics.py names; groups "A" to "F" are shortcuts for their letters' features. That code is not held to what
+the generic set guarantees: it computes in sub-batches of 256 rows, so a row's features depend on the rows reduced
+beside it, and in their ill-conditioned numbers can move far past their last bits when those change.
 """
 from __future__ import annotations
 
@@ -107,10 +107,10 @@ class Chosen:
         return tuple(self.set.names[i] for i in self.columns)
 
 
-# ── today's features ────────────────────────────────────────────────────────────────────────────────────────────────
+# ── the hand-made features ──────────────────────────────────────────────────────────────────────────────────────────
 _FEATURE_LABELS = tuple(statistics.FEATURE_LABELS)
 if not all(label[0] in "ABCDEF" for label in _FEATURE_LABELS):
-    raise ImportError("today's features are no longer groups A to F alone")
+    raise ImportError("the hand-made features are no longer groups A to F alone")
 # Each flag and the features its comment in core/SBI/statistics.py names: the pair of secondary-peak features shares one.
 _FEATURE_FLAGS = {
     "V_B1_Q": ("B1_log_Q",),
@@ -124,14 +124,14 @@ _FEATURE_FLAGS = {
 }
 if tuple(_FEATURE_FLAGS) != tuple(statistics.VALID_FLAG_LABELS) or not all(
         label in _FEATURE_LABELS for marked in _FEATURE_FLAGS.values() for label in marked):
-    raise ImportError("today's validity flags are not those the features set names")
+    raise ImportError("the hand-made features' validity flags are not those the features set names")
 
 
 @torch.no_grad()
 def _features(inputs: SetInput) -> torch.Tensor:
-    """Today's groups A to F and their flags, by today's code on the recordings' device, off the response alone; a
-    recording that is not finite is handed over as zeros, and its row is then NaN."""
-    from core.SBI import summaries      # here, not at the top: today's features are read only when this set is chosen
+    """The hand-made groups A to F and their flags, by their own code on the recordings' device, off the response alone;
+    a recording that is not finite is handed over as zeros, and its row is then NaN."""
+    from core.SBI import summaries      # here, not at the top: the features are read only when this set is chosen
     x, interval = inputs.traces, inputs.frame_interval
     width = len(_FEATURE_LABELS) + len(statistics.VALID_FLAG_LABELS)
     if x.shape[0] == 0:

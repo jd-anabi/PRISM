@@ -592,7 +592,7 @@ def _version_4_form(doc) -> dict:
     doc = _normalize(doc)                                       # migrate v1 scalars / v2 boxless params
     _check_schema(doc)
     if any(v.get("forcing") for v in doc["variables"]):
-        parse_user_model(doc["variables"])                     # today's compile; raises ModelParseError
+        parse_user_model(doc["variables"])                     # the compile; raises ModelParseError
     return to_version_4(doc)
 
 

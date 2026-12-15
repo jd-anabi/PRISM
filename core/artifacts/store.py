@@ -165,8 +165,8 @@ class Summary:
     # What a record of the design on sets of recordings says of itself, off the same read (``_design_of``): an
     # average's count of trainings (posterior only); the design it was made at, by name (a posterior's experiment,
     # a narrowed one's with the observation it was narrowed around; an observation's experiment and its recordings'
-    # count; a check's design; today's
-    # posteriors and observations their width, as words); which check a calibration or a diagnostic is
+    # count; a check's design; the earlier
+    # design's posteriors and observations their width, as words); which check a calibration or a diagnostic is
     # (``results["check"]``, else its variant); and whether it passed, "passed" or "failed", where its results say.
     members: "int | None" = None
     design: "str | None" = None
@@ -600,7 +600,7 @@ class ArtifactStore:
     def _design_of(kind: str, body: dict) -> tuple:
         """What a row shows of the design a record was made at (``Summary``'s ``members``, ``design``, ``check`` and
         ``result``), off the manifest already read, reading no other record: for a record on sets of recordings from
-        its body and its results; for one of today's design its width alone. A field of a shape it does not expect
+        its body and its results; for one of the earlier design its width alone. A field of a shape it does not expect
         gives None, never a raise."""
         def name_of(held) -> "str | None":
             value = held.get("name") if isinstance(held, dict) else held
@@ -612,9 +612,9 @@ class ArtifactStore:
 
         conditioning = body.get("conditioning") if isinstance(body.get("conditioning"), dict) else {}
         width = _as_int(conditioning.get("width"))
-        todays = None if width is None else str(width)
+        width_words = None if width is None else str(width)
         if kind in ("posterior", "observation") and body.get("mode") != "sets":
-            return None, todays, None, None
+            return None, width_words, None, None
         if kind == "posterior":
             training = body.get("training") if isinstance(body.get("training"), dict) else {}
             averaged = training.get("averaged") if isinstance(training.get("averaged"), dict) else {}
