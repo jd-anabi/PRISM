@@ -226,6 +226,8 @@ class InferPanel(StepPage):
         self.fill_button = QPushButton(FILL_WORDS)
         self.fill_button.clicked.connect(self._fill_pressed)
         bench.add_under(self._beside(self.fill_button))
+        # what was said of a saved experiment that could not be read goes once another is chosen
+        self.bench_picker.combo.currentIndexChanged.connect(lambda _at: bench.set_line("", ""))
         self.cell_picker = ArtifactPicker(config.cells_folder(opening), parent=self, keeps_selection=True,
                                           hint=CHOOSE_CELL)
         cell = form.add("cell", self.cell_picker.combo, help_text=HELP["cell"])
@@ -582,17 +584,23 @@ class InferPanel(StepPage):
     def _fill_pressed(self) -> None:
         """"Fill the table": the drives of the saved bench experiment chosen, each with its tones' frequencies and
         amplitudes, and a blank file row a recording under its drive; its frame interval in the box of every
-        recording's. One that cannot be read is said as a refusal is."""
+        recording's; and the drive's phase, when its tones share one (the table takes one phase for every tone). One
+        that cannot be read is said under the list it was chosen from, until another is chosen."""
         path = self.bench_picker.selected_path()
         if not path:
             return
         try:
             saved = experiments.read_experiment(path)
         except experiments.ExperimentRefusal as refused:
-            self._refusal(Refusal(str(refused), field="recordings"))
+            self.form.rows["bench"].set_line("err", str(refused))
             return
+        self.form.rows["bench"].set_line("", "")
         self.groups.fill_from(saved)
         self.every.setText(f"{saved.frame_interval * 1000.0:g}")
+        phases = {component.settings.get("phase", 0.0) for condition in saved.conditions
+                  for component in condition.components}
+        if len(phases) == 1:
+            self.form.rows["drive_phase"].set_value(float(phases.pop()))
         self.redraw()
 
     # ── the press ──

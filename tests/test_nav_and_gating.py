@@ -2633,6 +2633,52 @@ def test_the_drives_fill_from_a_saved_bench_experiment(tmp_path, monkeypatch):
         assert [(entry.drive, entry.path, entry.interval) for entry in page.groups.entries()] == [
             (0, "", 1.0), (1, "", 1.0), (2, "", 1.0)]
         assert page.every.text() == "1"
+        assert page.form.rows["drive_phase"].value() == 0.0
+
+
+def test_fill_sets_the_drives_phase_its_saved_tones_share(tmp_path, monkeypatch):
+    """The drive's phase is one for every tone of the table: filled from a saved bench experiment whose tones share a
+    phase, the phase box takes it; one whose tones' phases differ, which the window never writes, leaves it as it
+    was."""
+    from core import experiments
+    with _inference_on_sets(tmp_path, monkeypatch) as (_screen, page, _cfg, posterior, bench):
+        for name, phases in (("shared", (0.5, 0.5)), ("apart", (0.25, 1.0))):
+            rows = [experiments.BenchRecording("q.npy", 2000, (), 0.001),
+                    experiments.BenchRecording("a.npy", 2000, (experiments.Tone(31.64, 2e-12, phases[0]),), 0.001),
+                    experiments.BenchRecording("c.npy", 3000, (experiments.Tone(100.0, 1e-12, phases[1]),), 0.001)]
+            experiments.write_bench_experiment(
+                experiments.bench_experiment(name, trained_for=posterior.experiment, recordings=rows), bench)
+        page.read_facts()
+        page.bench_picker.restore_key("shared.json")
+        page.fill_button.click()
+        assert page.form.rows["drive_phase"].value() == 0.5
+        page.bench_picker.restore_key("apart.json")
+        page.fill_button.click()
+        assert [group.tone_values() for group in page.groups.drives()] == [((31.64, 2e-12),), ((100.0, 1e-12),)]
+        assert page.form.rows["drive_phase"].value() == 0.5
+
+
+def test_a_saved_bench_experiment_that_cannot_be_read_is_said_under_its_list(tmp_path, monkeypatch):
+    """A saved bench experiment that cannot be read is said under the list it was chosen from, in the reader's own
+    sentence, with no question asked, and fills nothing: the table's row says nothing. The line goes once another is
+    chosen."""
+    from core import experiments
+    from tests._fixtures import all_asked, forget_asked
+    with _inference_on_sets(tmp_path, monkeypatch) as (_screen, page, _cfg, posterior, bench):
+        rows = [experiments.BenchRecording("q.npy", 2000, (), 0.001)]
+        experiments.write_bench_experiment(
+            experiments.bench_experiment("earlier", trained_for=posterior.experiment, recordings=rows), bench)
+        (bench / "torn.json").write_text("{", encoding="utf-8")
+        page.read_facts()
+        forget_asked()
+        page.bench_picker.restore_key("torn.json")
+        page.fill_button.click()
+        line = page.form.rows["bench"].line
+        assert line.kind == "err" and "torn.json" in line.words, (line.kind, line.words)
+        assert page.form.rows["recordings"].line.kind != "err"
+        assert all_asked() == [] and [entry.path for entry in page.groups.entries()] == [""]
+        page.bench_picker.restore_key("earlier.json")
+        assert page.form.rows["bench"].line.words == ""
 
 
 def test_amplitudes_and_frame_intervals_open_blank_and_are_never_written(tmp_path, monkeypatch):
