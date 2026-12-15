@@ -532,9 +532,9 @@ def test_what_the_inference_runs_on_is_named():
     none = set_inference_facts(uses="")
     assert _said(none) == [("lock", "Needs a posterior: train one in step 3, or load a saved one.")]
     assert reason_beside(none, live=False, nothing_to_apply=False) == "Cannot start yet: needs a posterior."
-    todays = set_inference_facts(uses="", todays=True)
-    assert _said(todays) == [("lock", TODAYS_POSTERIOR_INFER_TEXT)]
-    assert reason_beside(todays, live=False, nothing_to_apply=False) == (
+    earlier = set_inference_facts(uses="", earlier=True)
+    assert _said(earlier) == [("lock", TODAYS_POSTERIOR_INFER_TEXT)]
+    assert reason_beside(earlier, live=False, nothing_to_apply=False) == (
         "Cannot start yet: the posterior in use is not one of sets of recordings.")
 
 
