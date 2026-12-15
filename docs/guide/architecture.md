@@ -805,8 +805,7 @@ A typed model's drive reads the box's own index, temperature and all, and derive
 - At the end of the call the tally logs the masked-probe run total, the `[chi] masked probes` line,
   and names its scope: every committed batch of the simulation cache, only the batches this process
   generated, or this process alone when there is no cache. The calibration logs one of its own,
-  scoped to this process. The line scoped to every committed batch is the one the card smoke gate
-  reads ([The card smoke gate](testing.md#the-card-smoke-gate)).
+  scoped to this process.
 
 ## The artifact store
 

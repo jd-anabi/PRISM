@@ -3,10 +3,9 @@
 Checked against commit ff7f5cb7.
 
 This page is for whoever changes the code: the interpreter and the environment a check needs, the
-test gates and their markers, the two runs on the graphics card that no suite replaces, the command
-lines that run the fused simulator's and the hybrid representation's card tests alone, with the
-statistic sets' speed on the card, what a green suite does not certify, and notes for writing
-tests. What each flag means is on [The command-line tool](command-line.md), and the rules the tests
+test gates and their markers, the card tests the fast gate runs, the command lines that run the
+fused simulator's and the hybrid representation's card tests alone, with the statistic sets' speed
+on the card, what a green suite does not certify, and notes for writing tests. What each flag means is on [The command-line tool](command-line.md), and the rules the tests
 pin are on [Rules and traps](rules-and-traps.md).
 
 ## Environment and interpreter
@@ -18,7 +17,7 @@ pin are on [Rules and traps](rules-and-traps.md).
   compiler, with which the fused simulator compiles its kernel for the processor
   ([The fused simulator](architecture.md#the-fused-simulator)). The `python` on PATH is a different
   interpreter, with none of the dependencies.
-  Every `python` on this page means `.venv`'s; the card's command lines below call it `$py`.
+  Every `python` on this page means `.venv`'s.
 - sbi 0.26.1 is installed, as `requirements.txt` pins it, with its two new dependencies, skorch and
   tabulate (since 1 October 2026; sbi 0.25.0 before). A later upgrade must check again that sbi's
   trainer still summarises each pass and still prints its epoch counter: the training stage wraps that
@@ -82,35 +81,17 @@ and the session guards).
   1 h 21 min 58 s, on an evening the computer ran slower: one of the
   slowest, run in the conda environment and the uv environment back to back that evening, took 117 s
   in both, against 84 s on 21 November. Every simulation in it takes the corrected step, which costs
-  about twice the plain step's arithmetic. At f91ac4c9, `--durations=15` named its slowest, all in
-  `tests/test_user_sbi.py` but two:
-  `test_train_and_validate_without_a_loaded_cell` (272 s),
-  `test_calibration_theta_star_lies_inside_the_region_when_one_is_given` (185 s),
-  `test_chi_fisher_rotation_builds_over_the_chi_feature_set` (121 s),
-  `test_gen_training_data_is_reproducible_from_a_seed_in_every_mode` (118 s),
-  `tests/test_fit_saving.py::test_the_stop_the_training_stage_raises_names_the_training_it_kept` (111 s),
-  `test_a_resume_keeps_the_stratification_schedule_identical` (93 s),
-  `tests/test_tool.py::test_smoke_runs_the_four_stages_and_the_resume_drill_is_loud` (91 s) and
-  `test_no_forcing_user_model_full_sbi_pipeline` (91 s).
-- **The full run** is `python -m pytest`; budget about three and a half hours, and log it to a file.
-  `python -m pytest -m slow --collect-only -q` lists the slow set, the real simulations the fast gate
-  leaves out.
-- **The slow set**, `python -m pytest -m slow`, is three tests:
-  `tests/test_user_sbi.py::test_chi_mode_full_sbi_pipeline`,
-  `tests/test_tier1.py::test_smoke_runs_every_stage_on_the_tier1_box` and
-  `tests/test_diagnostics.py::test_probes_band_gives_the_same_criteria_on_the_master_cell_and_its_tier1_twin`.
-  At commit 008342f6, on 11 December 2026, it ran in 2 h 20 min 23 s, timed whole, without per-test
-  times; at commit 1498fddb, on 8 December, in 1 h 17 min 41 s.
-  At commit fa3704ea, on 26 November 2026, in the uv environment, it ran in 2 h 39 min 18 s, and these
-  three took 6494 s (the chi pipeline), 3028 s (the tier-1 `smoke`) and 18 s (the probes' twin-cell
-  check), every simulation in them on the corrected step. At f84224e9, on 25 November, they had taken
-  7043 s, 2826 s and 18 s (2 h 45 min 4 s); at f91ac4c9, on 23 November, 4716 s, 3006 s and 18 s
-  (2 h 9 min 12 s); and on 21 November, in the conda environment, 3948 s, 2012 s and 13 s
-  (1 h 39 min 49 s). The chi pipeline runs on the processor, and its time follows the computer's state
-  more than the other two: nothing it runs differs between f91ac4c9 and f84224e9, and its observation,
-  timed four times on each of the two commits, alternated, took 17.1 s and 17.2 s on average.
+  about twice the plain step's arithmetic. At f91ac4c9, `--durations=15` named its slowest, every one
+  a real simulation of the design before sets of recordings, gone with that design.
+- **The full run** is `python -m pytest`. With the slow set empty it runs what the fast gate runs;
+  log it to a file all the same.
+- **The slow set**, `python -m pytest -m slow`, holds no test: the three it held were real
+  simulations of the design before sets of recordings and went with that design, so
+  `python -m pytest -m slow` collects nothing and exits with code 5. The marker stays registered, so
+  that the fast gate's command line stays as it is, and a real simulation that takes more than about
+  a minute is marked with it ([Writing tests](#writing-tests)).
 - **The markers**, registered in `pytest.ini` and turned into skips by the root `conftest.py`:
-  - `slow`: left out of the fast gate;
+  - `slow`: left out of the fast gate; it marks no test now (the slow set, above);
   - `gpu`: needs CUDA, and is skipped when `torch.cuda.is_available()` is false; with a card
     present, the gpu-marked tests run on it inside every fast gate: the fused simulator's, 15 in
     `tests/test_kernel_printer.py`,
@@ -119,18 +100,19 @@ and the session guards).
     representation's, the set simulation call's, the set encoder's, the set trainer's, the
     inference's from sets of recordings, the calibration's of a set posterior, its predictive
     check's, its step check's and input use's, its pass rule's, its narrowing round's, the averaged
-    set posterior's, the card test's of the whole route, and the prior's screened on the model's own
-    kernel: 8 in
+    set posterior's, the card test's of the whole route, the drill's of a training ended like a power
+    cut, and the prior's screened on the model's own kernel: 8 in
     `tests/test_statistic_sets.py`, 5 in
     `tests/test_driven_numbers.py`, 10 in `tests/test_statistics_graphs.py`, 28 in
     `tests/test_training_rows.py`, 23 in `tests/test_set_simulation.py`,
     10 in `tests/test_set_encoder.py`, 12 in `tests/test_set_training.py`, 2 in
     `tests/test_set_inference.py`, 2 in `tests/test_set_calibration.py`, 1 in
     `tests/test_set_predictive.py`, 2 in `tests/test_set_checks.py`, 2 in
-    `tests/test_set_pass_rule.py`, 4 in `tests/test_set_rounds.py`, 3 in `tests/test_set_average.py`,
-    1 in `tests/test_set_card.py` and 2 in `tests/test_set_prior.py`
-    ([The representation's card tests](#the-representations-card-tests)); 189 in all, in twenty
-    suites;
+    `tests/test_set_pass_rule.py`, 5 in `tests/test_set_rounds.py`, 3 in `tests/test_set_average.py`,
+    1 in `tests/test_set_card.py`, 1 in `tests/test_set_fit_drill.py` and 2 in
+    `tests/test_set_prior.py`
+    ([The representation's card tests](#the-representations-card-tests)); 191 in all, in twenty-one
+    suites ([The card tests in the fast gate](#the-card-tests-in-the-fast-gate));
   - `display`: needs a real screen, and is skipped offscreen. In PowerShell,
     `$env:QT_QPA_PLATFORM = "windows"; python -m pytest -m display; Remove-Item Env:QT_QPA_PLATFORM`
     runs these on the real screen, since the root `conftest.py` only defaults the variable; they
@@ -558,7 +540,7 @@ and the session guards).
   On the card, a tiny pass rule of the posterior at the spontaneous pair, 8 observations of 50 draws
   and 2 predictive observations; and a tiny pass rule of a tiny round's narrowed posterior at its
   round's design, at the same sizes.
-  `tests/test_set_rounds.py` (41 tests, 4 of them on the card): the narrowing round of a set
+  `tests/test_set_rounds.py` (42 tests, 5 of them on the card): the narrowing round of a set
   posterior, which the command line's [sets round](command-line.md#sets-round) runs
   ([Narrowing a set posterior](science.md#narrowing-a-set-posterior)), for a set posterior of the
   typed 3D model's development family cut to recordings of 1 to 2 s, its networks fresh: on the
@@ -603,8 +585,10 @@ and the session guards).
   refused before any training; a round of one training as it always was; and a further round of a
   narrowed average around its own observation alone. On the card, an average of two tiny trainings
   narrowed at a simulated observation, two passes a member, into a narrowed average of two members,
-  read back with the consent; and a round of an average of two tiny trainings stopped between its two
-  trainings and continued after the first, on real records, to its narrowed average.
+  read back with the consent; a round of an average of two tiny trainings stopped between its two
+  trainings and continued after the first, on real records, to its narrowed average; and a round of
+  an average of two tiny trainings stopped right after its second training's first pass is saved,
+  resumed from the kept training in its kept region, drawing none, to its narrowed average.
   `tests/test_set_average.py` (74 tests, 3 of them on the card): the averaged set posterior, which the
   command line's [sets average](command-line.md#sets-average) writes
   ([An averaged set posterior](science.md#an-averaged-set-posterior)), for set posteriors of the
@@ -666,6 +650,17 @@ and the session guards).
   record a `[prism]` line names held by the store and none other but the prior, no kept training and
   no simulation set, the recordings each inference read giving its observation's digest, and the
   inference from the narrowed posterior recording its consent.
+  `tests/test_set_fit_drill.py` (1 test, on the card): a training on sets of recordings ended like a
+  power cut by the drill, `tests/_set_fit_drill.py`, and resumed by the command line's
+  [sets train](command-line.md#sets-train)
+  ([The card tests in the fast gate](#the-card-tests-in-the-fast-gate)), for the typed 3D model over
+  its own tier-1 box, the model's own tiny prior installed in a store of the test's own: the drill
+  ending its process, exit 9, right after the second of three passes is saved, its last line that
+  save's; the training kept at pass 2, stopped unexpectedly, resumable, and no posterior; the same
+  resume with another seed refused, exit 1, naming the seed with the value kept and the one given,
+  the kept training left as it was; and the resume, in another process, saying it resumes after
+  pass 2, training the third pass alone and writing the posterior, whose record holds the seed kept,
+  the kept training it was resumed from and its two processes, the kept training gone.
   `tests/test_set_prior.py` (15 tests, 2 of them on the card): the prior of a model of one's own
   screened on its own kernel, for the typed 3D model over its own bounds files: the screen's horizon
   every interval of its grid, at the first segment's single-precision step, whatever the number of
@@ -685,16 +680,16 @@ and the session guards).
   None but `tests/test_set_training.py`, `tests/test_set_inference.py`,
   `tests/test_set_calibration.py`, `tests/test_set_predictive.py`, `tests/test_set_checks.py`,
   `tests/test_set_pass_rule.py`, `tests/test_set_rounds.py`, `tests/test_set_average.py`,
-  `tests/test_set_card.py` and `tests/test_set_prior.py` writes a file: each writes to the suites'
-  temporary store, or
+  `tests/test_set_card.py`, `tests/test_set_fit_drill.py` and `tests/test_set_prior.py` writes a
+  file: each writes to the suites' temporary store, or
   `tests/test_set_checks.py`, `tests/test_set_pass_rule.py`, `tests/test_set_average.py`,
-  `tests/test_set_card.py` and `tests/test_set_prior.py` to stores of their own in temporary folders, and the inference's, the predictive check's, the round's and the average's suites their
+  `tests/test_set_card.py`, `tests/test_set_fit_drill.py` and `tests/test_set_prior.py` to stores of their own in temporary folders (the drill's process into the drill's suite's), and the inference's, the predictive check's, the round's and the average's suites their
   recordings into a folder of the test's own too, the round's suite its kept rounds into a store there,
   and the card test its recordings inside its store;
   `tests/test_training_rows.py`, `tests/test_set_simulation.py`, `tests/test_set_training.py`,
   `tests/test_set_inference.py`, `tests/test_set_calibration.py`, `tests/test_set_predictive.py`,
   `tests/test_set_checks.py`, `tests/test_set_pass_rule.py`, `tests/test_set_rounds.py`,
-  `tests/test_set_average.py`, `tests/test_set_card.py` and `tests/test_set_prior.py` register the models of your own from their files and take out at their end
+  `tests/test_set_average.py`, `tests/test_set_card.py`, `tests/test_set_fit_drill.py` and `tests/test_set_prior.py` register the models of your own from their files and take out at their end
   those they registered.
 - **Counting.** `python -m pytest --collect-only -q` counts the tests. Count them; never trust a
   number written down.
@@ -839,303 +834,48 @@ and the session guards).
   in its own place, a design's result page among them, is made inside the step's page is held by the
   test of how the pages are made.
 
-## The card smoke gate
+## The card tests in the fast gate
 
-The suites run on the CPU apart from the gpu-marked tests, so a tensor built on the wrong device
-passes them and fails only on the card. After touching code that moves tensors, and before any
-full-size run, run these five command lines on the card, then run 5's resume drill
-(`tests/_fit_drill.py`, which ends a training like a power cut right after a chosen pass is saved),
-from the repository root, and check `$LASTEXITCODE` after each one. Replace `<scratch>` with a
-folder outside the repository.
+The fast gate is the one gate, the card's tests among it. The suites run on the processor apart from
+the gpu-marked tests, so a tensor built on the wrong device passes the rest and fails only on the
+card; with a card present, the gpu-marked tests run on it inside every fast gate, at small sizes,
+with no memory limit unless `PRISM_VRAM_CEILING_GIB` is exported
+([the markers](#test-gates-and-markers) count them by suite;
+[What a green suite does not certify](#what-a-green-suite-does-not-certify) says what they leave
+out). The kernel's card tests and the representation's card tests, below, are the fast gate's own
+card tests run alone: a quick check after a change to their code, not a gate.
 
-```powershell
-$py = ".\.venv\Scripts\python.exe"
-$B  = "--bounds","Resources/Models/nadrowski/bounds/master.txt"
-$C  = "--cell","Resources/Models/nadrowski/cells/master_spont.txt"
-$S  = "<scratch>"
-# run 1: chi; builds and names smoke_prior/smoke_posterior; writes the simulation cache
-& $py -m core smoke --chi --t-obs 4.5 @B @C --checkpoint --save --store-root "$S/smoke"
-# run 2: same store, same --num-runs; must resume
-& $py -m core smoke --chi --t-obs 4.5 @B @C --checkpoint --store-root "$S/smoke" --prior smoke_prior --stages prior,posterior --resume require
-# run 2b: one setting away; must exit 1 naming n_runs
-& $py -m core smoke --chi --t-obs 4.5 @B @C --checkpoint --store-root "$S/smoke" --prior smoke_prior --stages prior,posterior --num-runs 2
-# run 3: forced mode, its own store
-& $py -m core smoke --no-chi --t-obs 4.5 @B --cell Resources/Models/nadrowski/cells/master_weak.txt --checkpoint --save --store-root "$S/smoke_chi0"
-# run 4: the tier-1 box (temperature inferred, the force scale derived) at the larger network, its own store
-& $py -m core smoke --chi --t-obs 4.5 --bounds Resources/Models/nadrowski/bounds/master_tier1.txt --cell Resources/Models/nadrowski/cells/master_spont_tier1.txt --hidden-features 256 --num-transforms 10 --checkpoint --save --store-root "$S/smoke_t1"
-# run 5: a chi training ended like a power cut right after its third pass is saved, then resumed by the tool, its own store
-& $py tests/_fit_drill.py --end-after-pass 3 smoke --chi --t-obs 4.5 @B @C --checkpoint --save --store-root "$S/smoke_fit" --stages prior,posterior --max-epochs 30
-$env:PRISM_ARTIFACTS = "$S/smoke_fit"
-$F = [regex]::Match((& $py -m core artifacts list fit | Out-String), '\(unnamed (\d{8}T\d{6}(-\d+)?)\)').Groups[1].Value
-& $py -m core train --resume-fit $F --chi @B --prior smoke_prior
-& $py -m core artifacts list fit
-Remove-Item Env:PRISM_ARTIFACTS
-```
-
-Pass criteria, read off `$LASTEXITCODE` and the printed lines after each command:
-- runs 1, 3 and 4: `$LASTEXITCODE` 0, no OOM lines, stage timings near the last recorded card
-  run; on the two chi runs (1 and 4) the training `[chi] masked probes` run-total line (the one
-  scoped to every committed batch of the simulation cache; the calibration stage logs a second
-  one, scoped to this process only, which is not the criterion) within ±12 pp of 37 %;
-- runs 1, 3 and 4, also: one `[fit] saved after pass N.` per pass, each followed by that epoch's
-  record `[fit] epoch N: …`, and `artifacts list fit` against each store
-  (`$env:PRISM_ARTIFACTS` set to it) prints `nothing here yet`;
-- run 2: prints `Reusing the Fisher rotation stored with the training checkpoint` and
-  `[checkpoint] resuming at batch 4/4`, `$LASTEXITCODE` 0;
-- run 2b: `$LASTEXITCODE` 1, the refusal names `n_runs`, no `[fisher]` line, no new directory
-  under `$S/smoke/simulations/`;
-- run 4, also: both `[tier1]` lines, `rescale order: ['x_scale', 't_scale', 'T']` in the banner,
-  and `smoke_posterior`'s `manifest.json` lists `T` in `body.transform.param_keys` and carries a
-  `config.tier1` block;
-- run 5: the drill's `$LASTEXITCODE` 9 first (any other code and `$F` may be empty, so the resume
-  line means nothing), its last `[fit]` line `[fit] saved after pass 3.`, and the first listing
-  one row, 3 passes, `stopped unexpectedly`; the resume's `$LASTEXITCODE` 0, no OOM lines,
-  `[fit] resuming the kept training <F> after pass 3`, `Reusing the Fisher rotation stored with
-  the training checkpoint`, no `[fisher]` line, `[checkpoint] resuming at batch 4/4`, then
-  `[fit] saved after pass 4.` onward and `[prism] posterior smoke_posterior__<id>`; the last
-  listing prints `nothing here yet`; `smoke_posterior`'s `manifest.json` reads
-  `body.training.resumed_fit: true`, `fit_processes: 2`, `fit_id: <F>`. Expected after the
-  drill's cut: torch's allocator note and joblib's warnings about leaked memory-mapping folders.
-  Run 5 shows that the training resumes from its kept pass; that the resumed fit is the same fit
-  is shown by the processor's standing checks and the gpu-marked card test, not by run 5.
-
-`--bounds` is required: the same-named sibling rule would otherwise resolve the 12-dim
-spontaneous box. After a change under `core/diagnostics` that moves tensors, also run the
-diagnostic card, each command with `$env:PRISM_ARTIFACTS` set to the store named. Against
-`$S/smoke`: `sbc --chi @B --posterior smoke_posterior --repeats 1 --n-cal 20`,
-`identifiability jacobian --chi @B @C --t-obs 4.5` and `ablation --chi @B --posterior
-smoke_posterior`. Against `$S/smoke_chi0`: `identifiability laplace --no-chi @B --posterior
-smoke_posterior --cell Resources/Models/nadrowski/cells/master_weak.txt --t-obs 4.5`. Against
-`$S/smoke_t1`: `identifiability jacobian --chi --bounds
-Resources/Models/nadrowski/bounds/master_tier1.txt --cell
-Resources/Models/nadrowski/cells/master_spont_tier1.txt --t-obs 4.5` (its temperature column is a
-measurement, not a failure). Against an empty scratch store: `probes band @B @C` and `probes drive
-@B @C`. Against `$S/smoke`: `probes mask @B --prior smoke_prior`. Each exits 0 and writes one
-record under `diagnostics/`. Delete `$S` afterwards.
-
-What each run checks, and what passing looks like:
-
-- **Run 1**, chi mode on the master box and the spontaneous master cell, builds a prior and a
-  posterior, names them `smoke_prior` and `smoke_posterior` (`--save`), and writes a simulation cache
-  (`--checkpoint`) into `$S/smoke`. It passes with exit 0, no out-of-memory line, stage timings near
-  the last card run's (below), and the masked-probe criterion.
-- **Run 2** loads `smoke_prior` from the same store, at the same batch count, and runs only the prior
-  and posterior stages with `--resume require`. It must resume: it prints
-  `Reusing the Fisher rotation stored with the training checkpoint (4/4 batches — COMPLETE, so generation will be skipped) — NOT recomputing it: …`
-  and `[checkpoint] resuming at batch 4/4 from <dir> (reusing the stored rotation V)`, and exits 0.
-  It is the card's check that a resume reuses the stored rotation instead of computing a new one
-  ([Randomness and reproducibility](rules-and-traps.md#randomness-and-reproducibility) says why that
-  matters).
-- **Run 2b** asks for 2 batches against the 4-batch cache: one setting away. It must be refused before
-  the Fisher step and before any simulation, with exit 1, a refusal that reads
-  `differs only in n_runs: this run 2, that cache 4` and ends `(--new-run)`, no `[fisher]` line, and no
-  new directory under `$S/smoke/simulations/`
-  ([Training-cache flags](command-line.md#training-cache-flags)).
-- **Run 3**, forced mode (`--no-chi`) on the weakly driven master cell, in a store of its own. It
-  passes with exit 0 and no out-of-memory line; there are no probes, so no masked-probe line.
-- **Run 4**, the tier-1 box, with temperature inferred and the force scale derived from it, at the
-  retrain's network of 256 hidden features × 10 transforms, in a store of its own. It passes with
-  exit 0, no out-of-memory line, the masked-probe criterion, both `[tier1]` lines, the rescale order
-  above in the `[cfg]` banner, and the two manifest entries the criteria name
-  ([The tier-1 constraint and temperature](science.md#the-tier-1-constraint-and-temperature)). Its
-  calibration verdict means nothing at this size ([smoke](command-line.md#smoke)).
-- **Run 5**, a chi training in a store of its own, run through `tests/_fit_drill.py`, which ends
-  `python -m core` at once right after the third pass of its fit is saved, with nothing cleaned up,
-  as a crash or a power cut would (exit 9). The training is kept, `stopped unexpectedly` after 3
-  passes; `train --resume-fit` then reads its simulation set back, goes on from pass 4 to the end,
-  writes `smoke_posterior` with `resumed_fit: true` and `fit_processes: 2`, and removes the kept
-  training. It is the card's check that a training stopped on the card resumes there
-  ([train](command-line.md#train) has the kept training's flag and refusals). The `$F` line takes
-  the kept training's id from the listing; an empty `$F` would drop out of the resume line, which is
-  why the drill's exit code is read first.
-- **Run 4's resume** is not part of the recipe. The last card run also ran run 4 again against its
-  own store, which checks that a resumed tier-1 run carries the stored rotation's eigenvalues: it
-  printed `[checkpoint] the stored rotation's eigenvalues come with it (…)`, and the record kept
-  them. Repeat it after a change to the resume path:
-
-```powershell
-& $py -m core smoke --chi --t-obs 4.5 --bounds Resources/Models/nadrowski/bounds/master_tier1.txt --cell Resources/Models/nadrowski/cells/master_spont_tier1.txt --hidden-features 256 --num-transforms 10 --checkpoint --store-root "$S/smoke_t1" --prior smoke_prior --stages prior,posterior --resume require
-```
-
-**Why `--bounds` names the master box.** `smoke` always takes `--bounds`, and the choice matters:
-the cell `master_spont.txt` also has a bounds file of its own name, the 12-parameter spontaneous box
-([Which bounds file a cell is checked against](recordings.md#which-bounds-file-a-cell-is-checked-against)).
-Named here, that box would, in chi mode, report the same mode and the same conditioning width, and
-drop `f_scale` without a word.
-
-**The masked-probe criterion.** The training run's `[chi] masked probes` run-total line, the one
-scoped to every committed batch of the simulation cache, must be within ±12 points of 37 %; the
-calibration stage logs a line of its own, scoped to its own process, which is not the criterion.
-[Chi probe design](science.md#chi-probe-design) says where 37 % comes from and why the band is that
-wide. A single run's count can also move by one row's probes from process to process on the card, so
-an exact count is never the criterion.
-
-**The last card run**, on 1 October 2026 (sbi 0.26.1, the prior's current construction), for the
-timings, in seconds per stage:
-
-| run | prior | posterior | validate | infer | masked probes |
-|---|---|---|---|---|---|
-| 1 | 118 | 139 | 23 | 56 | 230 of 704 (32.7 %) |
-| 3 | 117 | 41 | 10 | 21 | |
-| 4 | 117 | 227 | 28 | 65 | 227 of 704 (32.2 %) |
-
-Run 2 exited 0 in 7 s and run 2b exited 1 in 5 s; run 4's resume exited 0 in 7 s. The posterior
-stage's time is mostly the Fisher step, whose cost follows its operating points, draws from the
-prior: run 4's took 209 s of its 227, run 1's 119 of 139. Each run's prior logged
-`[prior] stability sweep: kept 101779 of 102400 candidates over 40000 steps` and
-`[prior] fill: kept 73939 new sets from 74752 steps (680 outside the box, 133 unstable); 175718 sets in all`
-(`smoke` seeds the build, so the three agree) and `Found 2 clusters (in latent space)`.
-
-The gate ran again on 22 October 2026, when the kept training's saving and resuming were added, on a
-day the processor ran slower (each prior stage about 20 s longer): run 1 139 / 141 / 24 / 58 s and
-run 4 137 / 230 / 31 / 67 s, with the same masked-probe counts as above; run 3 137 / 43 / 13 / 23 s;
-run 2 exited 0 in 10 s and run 2b exited 1 in 7 s; run 5's drill ran about 7 minutes to its cut
-after pass 3, and its resume exited 0 in about 16 s.
-
-It ran again at commit e17f1ec, once the window's runs were rebuilt, and every check held: run 1
-118 / 141 / 21 / 57 s, run 3 117 / 42 / 10 / 21 s and run 4 119 / 232 / 28 / 66 s, with the same
-masked-probe counts as above; each `[fit] saved after pass N.` followed by that epoch's
-`[fit] epoch N: …` record; run 2 exited 0 in 9 s and run 2b exited 1 in 6 s; run 5's drill ran about
-7 minutes to its cut after pass 3, and its resume exited 0 in 12 s; the diagnostic card's eight
-commands each exited 0 and wrote one record. The whole gate took 31 minutes.
-
-It ran again at commit e9c6b5c, on 16 November 2026, on a day the processor ran slower (each prior
-stage about 20 s longer), and every check held: run 1 141 / 142 / 24 / 58 s, run 3 142 / 43 / 13 /
-23 s and run 4 141 / 233 / 32 / 68 s, with the same masked-probe counts as above; run 2 exited 0 in
-10 s and run 2b exited 1 in 7 s; run 5's drill ran about 7 minutes to its cut after pass 3, and its
-resume exited 0 in 14 s; the diagnostic card's eight commands each exited 0 and wrote one record.
-The gate took 26 minutes and the diagnostic card 7.
-
-It ran again at commit cfcf9d61, on 18 November 2026, the first card run on the record clock
-([The record clock](architecture.md#the-record-clock)), and every check held: run 1 139 / 156 / 25 /
-61 s with 229 of 704 probes masked (32.5 %), run 3 133 / 48 / 13 / 22 s and run 4 136 / 253 / 32 /
-66 s with 198 of 704 masked (28.1 %). The masked-probe counts moved with the rows, run 1's from 230
-and run 4's from 227 (32.2 %), both inside the criterion's band, and the posterior stage ran 5 to
-20 s longer than at the run before. Run 2 exited 0 in 10 s and run 2b exited 1 in 7 s; run 5's drill
-ran 438 s to its cut after pass 3, and its resume exited 0 in 14 s; each prior logged the same
-stability sweep (101779 of 102400) and fill (73939) as above. The diagnostic card's eight commands
-each exited 0 and wrote one record. `probes band` held the band (0.03, 0.3) and the drive 0.15 for
-the master cell, as before; `probes drive` read the cell captured at 0.15 as before, free-running at
-amplitude 0.2 and captured at 1.5 at frequency 0.03164, the configured drive's own-peak ratio 0.032
-(0.027 before). The gate took 26 minutes and the diagnostic card 9.
-
-It ran again at commit f810224e, on 21 November 2026, the first card run of record on the corrected
-step, and every check held: run 1 121 / 250 / 32 / 101 s with 221 of 704 probes masked (31.4 %), run 3
-119 / 77 / 13 / 36 s and run 4 119 / 420 / 44 / 114 s with 192 of 704 masked (27.3 %). Every stage that
-simulates ran longer by the corrected step's cost (run 1's posterior from 156 to 250 s, run 4's from 253
-to 420 s); the prior stages did not, since the prior's screen keeps the plain step. The masked-probe counts
-moved with the rows, both inside the criterion's band. Run 2 exited 0 in 9 s and run 2b exited 1 in
-6 s; run 5's drill ran 429 s to its cut after pass 3, and its resume exited 0 in 13 s. The diagnostic
-card's eight commands each exited 0 and wrote one record, and `probes band` held the band (0.03, 0.3)
-and the drive 0.15 for the master cell. The gate took 32 minutes and the diagnostic card 14.
-
-It ran again at commit f84224e9, on 25 November 2026, once a model file could declare intermediates,
-entry points, constants and random starts, and every check held: run 1 141 / 249 / 33 / 100 s with 207
-of 704 probes masked (29.4 %), run 3 145 / 74 / 13 / 35 s and run 4 144 / 414 / 44 / 107 s with 225 of
-704 masked (32.0 %). Both counts are the ones the first card run in the uv environment gave, at commit
-f91ac4c9 on 23 November: the built-in computes what it did. Run 2 exited 0 in 9 s and run 2b exited 1
-in 5 s; run 5's drill ran 443 s to its cut after pass 3, and its resume exited 0 in 13 s. The gate
-took 33 minutes; the diagnostic card was not run, since nothing under `core/diagnostics` changed.
-
-It ran again at commit fa3704ea, on 26 November 2026, once every model's inputs had moved into one
-folder per model and an observation's recordings could be simulated from an experiment file, and
-every check held: run 1 140 / 242 / 32 / 96 s with 207 of 704 probes masked (29.4 %), run 3
-145 / 72 / 13 / 34 s and run 4 145 / 394 / 43 / 106 s with 225 of 704 masked (32.0 %). Both counts
-are the ones commit f84224e9 gave on 25 November: the built-in computes what it did. Run 2 exited 0
-in 7 s and run 2b exited 1 in 5 s; run 5's drill ran 449 s to its cut after pass 3, and its resume
-exited 0 in 12 s. The gate took 33 minutes; the diagnostic card was not run, since nothing under
-`core/diagnostics` changed.
-
-It ran again at commit 187fcfc6, on 30 November 2026, once typed models had the fused simulator,
-which nothing the gate runs reaches, and every check held: run 1 147 / 242 / 32 / 96 s with 207 of
-704 probes masked (29.4 %), run 3 142 / 72 / 13 / 34 s and run 4 143 / 397 / 43 / 106 s with 225 of
-704 masked (32.0 %). Both counts are the ones commit fa3704ea gave on 26 November: the built-in
-computes what it did. Run 2 exited 0 in 7 s and run 2b exited 1 in 4 s; run 5's drill ran 443 s to
-its cut after pass 3, and its resume exited 0 in 11 s. The gate took 33 minutes; the diagnostic card
-was not run, since nothing under `core/diagnostics` changed.
-
-It ran again at commit 84bb1a27, on 2 December 2026, once the hybrid representation had landed,
-which nothing the gate runs reaches, and every check held: run 1 120 / 257 / 33 / 103 s with 207 of
-704 probes masked (29.4 %), run 3 118 / 75 / 12 / 35 s and run 4 119 / 414 / 44 / 114 s with 225 of
-704 masked (32.0 %). Both counts are the ones commit 187fcfc6 gave on 30 November: the built-in
-computes what it did. Run 2 exited 0 in 7 s and run 2b exited 1 in 5 s; run 5's drill ran 429 s to
-its cut after pass 3, and its resume exited 0 in 13 s. All five posteriors are stamped 84bb1a27, not
-dirty. The gate took 32 minutes; the diagnostic card was not run, since nothing under
-`core/diagnostics` changed.
-
-sbi 0.26 warns when its calibration tests get fewer than 100 datasets, so runs 1, 3 and 4, which
-calibrate on 40, each log `Number of TARP samples should be on the order of 100s to give reliable results.`
-beside the SBC-count warnings; at that size the calibration means nothing anyway
-([smoke](command-line.md#smoke)).
-
-On the master and tier-1 boxes, where nearly the whole box is stable, the prior stage may instead
-log `warning: No clusters found. Defaulting to 1 cluster`, which is expected there
-([The prior](science.md#the-prior)). Run 3, in forced mode, also logs sbi's report of the training
-data's constant columns (`Data has constant values in dimension(s) …`), which is accurate and
-harmless: those columns carry nothing.
-
-Delete the scratch folder when the gate, and the diagnostic card if you run it, are done:
-`Remove-Item -Recurse -Force $S`.
-
-## The diagnostic card
-
-The diagnostics under `core/diagnostics` simulate on the card too, and the smoke gate does not reach
-them. After changing code there that moves tensors, run the diagnostic card once the smoke gate has
-passed, against the stores it left. The recipe above gives the card as a paragraph; this expands that
-paragraph into command lines, with `$py`, `$B`, `$C` and `$S` as the recipe sets them. Check
-`$LASTEXITCODE` after each: every one exits 0 and writes one record under `diagnostics/` in the store
-`PRISM_ARTIFACTS` names. The empty scratch store the probe checks write into is `$S/probes`, which
-the first of them creates.
-
-```powershell
-$env:PRISM_ARTIFACTS = "$S/smoke"
-& $py -m core sbc --chi @B --posterior smoke_posterior --repeats 1 --n-cal 20
-& $py -m core identifiability jacobian --chi @B @C --t-obs 4.5
-& $py -m core ablation --chi @B --posterior smoke_posterior
-$env:PRISM_ARTIFACTS = "$S/smoke_chi0"
-& $py -m core identifiability laplace --no-chi @B --posterior smoke_posterior --cell Resources/Models/nadrowski/cells/master_weak.txt --t-obs 4.5
-$env:PRISM_ARTIFACTS = "$S/smoke_t1"
-& $py -m core identifiability jacobian --chi --bounds Resources/Models/nadrowski/bounds/master_tier1.txt --cell Resources/Models/nadrowski/cells/master_spont_tier1.txt --t-obs 4.5
-$env:PRISM_ARTIFACTS = "$S/probes"
-& $py -m core probes band @B @C
-& $py -m core probes drive @B @C
-$env:PRISM_ARTIFACTS = "$S/smoke"
-& $py -m core probes mask @B --prior smoke_prior
-Remove-Item Env:PRISM_ARTIFACTS
-```
-
-The last line puts the shell back on the real records root. What each should show:
-
-- `sbc` and `ablation` at these sizes show only that the code runs: one repeat of 20 calibration
-  datasets has no power, and a flow trained on four batches has no channel table worth reading.
-- The two `identifiability jacobian` maps print the probe budget and the recording-length line
-  ([identifiability jacobian](command-line.md#identifiability-jacobian)). The tier-1 map has a
-  temperature column: it is a measurement, not a failure
-  ([The tier-1 constraint and temperature](science.md#the-tier-1-constraint-and-temperature)).
-- `identifiability laplace` prints its table of standard deviations at the cell's truth and at
-  draws from the smoke prior; at this size it shows that the forced-mode path runs.
-- `probes band`: the configured band (0.03, 0.3) and the configured drive 0.15 both hold for the
-  master cell, and the 0.6× control is captured at every length.
-- `probes drive`: free-running at about 0.02, and captured from 0.15 on the check's default grid,
-  which contains 0.15. On the original sixteen-strength grid, which has no point between 0.1 and 0.2,
-  capture reads 0.2; [Chi probe design](science.md#chi-probe-design) has both readings.
-- `probes mask` over `smoke_prior`: masked probes within ±12 points of 37 %, the cycle floor the
-  only cause (35.1 %, 753 of 2,144, on the record clock, 18 November 2026; 38.8 % on the old clock,
-  1 October 2026; 35.1 % on 29 September, over a prior of the older construction).
-
-Then delete the scratch folder, as the recipe says.
+Among them is the drill of a training ended like a power cut, `tests/test_set_fit_drill.py`. It runs
+`tests/_set_fit_drill.py`, which runs `python -m core` with the arguments it is given and, the moment
+the training's chosen pass is saved whole (its state, its record and its line), ends the process at
+once, with exit code 9 and nothing cleaned up: no stop is recorded, so the kept training reads as
+stopped unexpectedly, and its lock is let go by the system as the process dies. A power cut also
+loses what the system had not yet written to disk; every file a resume reads is flushed to disk
+before it is renamed into place, so the drill stands for one. The test ends a training of the
+development family (three passes of 64 rows) after its second pass, then resumes it with the command
+line's [sets train](command-line.md#sets-train) `--resume-fit`: with another seed it is refused,
+exit 1, the refusal naming the seed, and with none it is carried on, in another process, from its
+kept pass to its last, its posterior written. A training stopped on purpose and resumed in one
+process is pinned by the set trainer's, the averaged training's and the narrowing round's card tests
+([The representation's card tests](#the-representations-card-tests)). To run the drill by hand,
+with `PRISM_ARTIFACTS` naming a scratch store that holds the prior the training names:
+`python tests/_set_fit_drill.py --stop-after-pass 2 sets train <its flags>`, then
+`python -m core sets train <the same flags> --resume-fit <id>`, the id the kept training's, which
+`python -m core artifacts list fit` shows.
 
 ## The kernel's card tests
 
-Nothing the card smoke gate runs reaches the fused simulator
-([The fused simulator](architecture.md#the-fused-simulator)): no stage simulates on it, and of its
-three callers, `simulate_recordings`, the trainer's simulation call and the set simulation call, a
-front end calls one alone, the set simulation call, which the command line's
-[sets train](command-line.md#sets-train) runs through the set trainer, and the window calls none.
+Of the fused simulator's three callers
+([The fused simulator](architecture.md#the-fused-simulator)), `simulate_recordings`, the trainer's
+simulation call and the set simulation call, a front end reaches one alone, the set simulation
+call, through the stages of sets of recordings that simulate, the set trainer among them, which the
+command line's [sets](command-line.md#sets) family and the window's steps run
+([The representation's card tests](#the-representations-card-tests)).
 Its card tests are the 74 gpu-marked tests of the four suites written for it and
 for `simulate_recordings`, which run inside every fast gate when a card is present.
 After touching `core/Models/cuda_model.py`, `core/Solvers/nvrtc.py`, `core/Solvers/fused.py`,
-`core/Solvers/cpu_kernel.py` or `core/SBI/recordings.py`, run them alone, from the repository root:
+`core/Solvers/cpu_kernel.py` or `core/SBI/recordings.py`, run them alone, a quick check of the
+change rather than a gate, from the repository root:
 `python -m pytest -m gpu tests/test_kernel_printer.py tests/test_fused_kernel.py tests/test_cpu_kernel.py tests/test_recordings.py -q`.
 The trainer's simulation call and the set simulation call run the card's kernel and the recordings
 call's helpers too, and the statistic sets compile their own kernels through `core/Solvers/nvrtc.py`,
@@ -1194,13 +934,14 @@ round step's round, with each kept training's Resume and each average's Continue
 [The hybrid representation](architecture.md#the-hybrid-representation),
 [The set simulation call](architecture.md#the-set-simulation-call),
 [The set encoder](science.md#the-set-encoder), [The set trainer](architecture.md#the-set-trainer)),
-and nothing the card smoke gate runs reaches them; the command line's card test of them,
-[sets smoke](command-line.md#sets-smoke) (`core/tool/sets.py`), runs them end to end. Their card
-tests are the 115 gpu-marked tests of their sixteen suites, the card test's own among them, which run
-inside every fast gate when a card is present. After touching one of the nineteen, or
+and the command line's card test of them, [sets smoke](command-line.md#sets-smoke)
+(`core/tool/sets.py`), runs them end to end. Their card tests are the 117 gpu-marked tests of their
+seventeen suites, the card test's own and the drill's among them, which run inside every fast gate
+when a card is present. After touching one of the nineteen, or
 `core/tool/sets.py`, `core/Solvers/nvrtc.py`, `core/Solvers/fused.py` or `core/SBI/recordings.py`,
-which they run on the card, run them alone, from the repository root:
-`python -m pytest -m gpu tests/test_statistic_sets.py tests/test_driven_numbers.py tests/test_statistics_graphs.py tests/test_training_rows.py tests/test_set_simulation.py tests/test_set_encoder.py tests/test_set_training.py tests/test_set_inference.py tests/test_set_calibration.py tests/test_set_predictive.py tests/test_set_checks.py tests/test_set_pass_rule.py tests/test_set_rounds.py tests/test_set_average.py tests/test_set_card.py tests/test_set_prior.py -q`.
+which they run on the card, run them alone, a quick check of the change rather than a gate, from the
+repository root:
+`python -m pytest -m gpu tests/test_statistic_sets.py tests/test_driven_numbers.py tests/test_statistics_graphs.py tests/test_training_rows.py tests/test_set_simulation.py tests/test_set_encoder.py tests/test_set_training.py tests/test_set_inference.py tests/test_set_calibration.py tests/test_set_predictive.py tests/test_set_checks.py tests/test_set_pass_rule.py tests/test_set_rounds.py tests/test_set_average.py tests/test_set_card.py tests/test_set_fit_drill.py tests/test_set_prior.py -q`.
 
 - `tests/test_statistic_sets.py`, 8: on the card, the generic set's two kernels compiled and loaded,
   with no warning record (a source that stopped compiling would leave torch's operations computing
@@ -1269,7 +1010,7 @@ which they run on the card, run them alone, from the repository root:
   processor (about 1e-6 apart as measured), float32 throughout, every weight's gradient finite and
   not 0 throughout at the first step, forty steps of Adam bringing a loss below half its first
   value, and the scaling's buffers unmoved.
-- `tests/test_set_training.py`, 11: the set trainer for the typed 3D model on its master box, its
+- `tests/test_set_training.py`, 12: the set trainer for the typed 3D model on its master box, its
   development family cut to recordings of 1 to 2 s: the frames a training batch holds, measured
   where the memory limit leaves 256 MiB beside what the set call holds beside its parts, a power of
   two whose forward and backward over the family's shortest recordings, with the batch's copy of
@@ -1293,7 +1034,8 @@ which they run on the card, run them alone, from the repository root:
   and, at the same sizes, a short fit's timing, twice: its preparation, the scaling's simulation, one
   pass and its validation each timed, a diagnostic written and read back, no kept training and no
   posterior, and the passes estimated up to the fewer of the most passes and those the wall-clock cap
-  allows, stopped by the most passes at a cap of 55 minutes and by the cap at 30 s.
+  allows, stopped by the most passes at a cap of 55 minutes and by the cap at 30 s; and a block seeded
+  on the processor leaving every card's generator as it found it.
 - `tests/test_set_inference.py`, 2: a tiny training of the development family cut to recordings of
   1 to 2 s (a pass of 64 rows, a validation of 32, two passes), its posterior read back on the card,
   and two recordings, one spontaneous and one a tone, giving 64 samples, every one finite and inside
@@ -1329,7 +1071,7 @@ which they run on the card, run them alone, from the repository root:
   round of two passes on it, its narrowed posterior read back on the card and judged at the same
   sizes with no design named: its one entry at the round's design, its two checks' records named,
   and the rule stated.
-- `tests/test_set_rounds.py`, 3: a tiny training's posterior, as above, a simulated observation at a
+- `tests/test_set_rounds.py`, 5: a tiny training's posterior, as above, a simulated observation at a
   design of a spontaneous recording and a tone of 1 s, and a round of two passes on it (a pass of 64
   rows, a validation of 32) along the parent's five best-constrained axes at 0.999: every row the
   round simulated at that design and, of each call's rows, more than 99 % read back inside the region
@@ -1348,7 +1090,13 @@ which they run on the card, run them alone, from the repository root:
   kept, and listed among the averages begun and not written; continued after the first on its record
   as the trainer wrote it, with no seed given and drawing no region, the second trained from the
   seed 13 as `r_2` in the first's region and the two averaged as `r`, its record naming the round's
-  consent, and nothing listed after; the whole under 30 minutes.
+  consent, and nothing listed after; the whole under 30 minutes. And an average of two such trainings
+  of one pass, a simulated observation as above, and a round of it, two passes a member, stopped like
+  a Ctrl-C right after its second training's first pass is saved, the first finished in the region
+  drawn from the average and the second kept after one pass in that region; resumed from the kept
+  training with no seed and no name given, drawing no region, the second trained to its end in the
+  kept region and the two averaged as `r`, the members, seeds, names and places of a round never
+  stopped, the kept training let go and nothing listed after; the whole under 30 minutes.
 - `tests/test_set_average.py`, 3: two tiny trainings of the development family cut to recordings of
   1 to 2 s (a pass of 64 rows, a validation of 32, two passes), from two seeds, averaged and read
   back on the card, its batch the members' halved; a calibration of 8 observations of 50 draws, a
@@ -1371,6 +1119,13 @@ which they run on the card, run them alone, from the repository root:
   stage framed and finished; each `[prism]` line a record the store holds, and no other record but
   the prior; the files each inference read giving its observation's digest; the narrowed posterior's
   inference recording its consent; and the whole under 15 minutes.
+- `tests/test_set_fit_drill.py`, 1: the command line's `sets train` for the typed 3D model over its
+  own tier-1 box, its own tiny prior installed in the test's own store and named by `--prior`: a
+  training of three passes of 64 rows, and a validation of 32, on the development family's own
+  lengths (1 to 10 s), run through the drill as a process of its own and ended like a power cut right
+  after its second pass is saved; the same resume with another seed refused, naming it; and the
+  resume carrying the training on, in another process, to its third pass and its posterior
+  ([The card tests in the fast gate](#the-card-tests-in-the-fast-gate)).
 - `tests/test_set_prior.py`, 2: the typed 3D model's spontaneous cell kept and the same cell with
   the motor's time constant at the box's low end dropped by the fused simulator's screen, as their
   plain stepping in double precision from the same start stays finite and diverges; and a tiny prior
@@ -1389,7 +1144,8 @@ card test of the whole route 24 s. On 7 December, the averaged set posterior's c
 52 s, its two trainings included; on 8 December, at commit 1498fddb, the 105 took 5 min 43 s;
 and on 9 December, the pass rule's suite among them, the 113 took 9 min 9 s, the pass rule's card
 test 23 s and the input use of an average 32 s; on 11 December, at commit 008342f6, the 114 took
-9 min 49 s.
+9 min 49 s. On 14 December the drill's card test alone took 20 s, its two processes' trainings
+included.
 
 **The statistic sets' speed.** Measured on 1 December 2026 on the card (an RTX 5070 Ti), at a batch
 of 1,024 float32 recordings of a noisy oscillation (a cosine at 0.02 cycles a frame whose phase
@@ -1462,7 +1218,7 @@ are in [The hybrid representation](architecture.md#the-hybrid-representation).
 
 - **The GPU path.** With a card present, the gpu-marked tests run on it inside every fast gate. The
   fused simulator's read the shipped models' own files, but at small sizes, the largest, the law test, simulating 1,024
-  recordings of 4 s a condition on each engine; and the smoke gate does not reach the kernel
+  recordings of 4 s a condition on each engine
   ([The kernel's card tests](#the-kernels-card-tests)). The hybrid representation's run the
   trainer's simulation call on at most nineteen rows of 1 s and the network on a tiny training of
   synthetic rows, and only the statistic sets at a real size, up to 1,024 recordings of 60,000
@@ -1471,9 +1227,9 @@ are in [The hybrid representation](architecture.md#the-hybrid-representation).
   encoder's read up to sixty-four rows of recordings of 600 and 1,000 frames, and train on eight;
   the set trainer's train on passes of 64 rows of recordings of 1 to 2 s, and the inference's read
   two recordings with such a training's posterior; the card test of the whole route trains on the
-  development family's own lengths, but on passes of 256 rows, three of them; the checks', the pass
-  rule's, the narrowing round's and the average's run on such tiny trainings' posteriors;
-  the smoke gate reaches none of these modules, and only a training at full size, such as the
+  development family's own lengths, but on passes of 256 rows, three of them, and the drill on
+  passes of 64; the checks', the pass rule's, the narrowing round's and the average's run on such
+  tiny trainings' posteriors; and only a training at full size, such as the
   comparison's ([The comparison with the hand-made features](science.md#the-comparison-with-the-hand-made-features))
   or the averaged trainings of the development experiment [The retrain runbook](retrain.md) names,
   runs them at real size ([The representation's card tests](#the-representations-card-tests)). No

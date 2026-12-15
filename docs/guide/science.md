@@ -597,8 +597,8 @@ unambiguous reference: each row locked in on its own.
 
 **The masked fraction, and how precise it is.** Training's masked fraction settled at about 37 %:
 36.8 % on the run that confirmed the two fixes, and a mean of about 36 % over seven runs on the
-corrected band (31.7 % to 44.9 %). A smoke run's reading is judged against that, within ±12 points
-([The card smoke gate](testing.md#the-card-smoke-gate)), and the band is that wide for a reason:
+corrected band (31.7 % to 44.9 %). A smoke run's reading was judged against that, within ±12 points,
+and the band is that wide for a reason:
 
 - every row in a batch shares one (`t_scale`, T_obs) draw and one probe set, so the effective
   sample size is the number of batches, not of probes;

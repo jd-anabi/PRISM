@@ -74,8 +74,7 @@ You decide the science and run the full-size training.
    [sets sbc](command-line.md#sets-sbc): the pass rule, a narrowing round and a calibration at one
    design, flag by flag.
 6. [sets smoke](command-line.md#sets-smoke): the short end-to-end run of sets of recordings on the
-   graphics card. [The card smoke gate](testing.md#the-card-smoke-gate) still runs commands of today's
-   design that are gone, so it cannot run as written.
+   graphics card.
 
 ### For a lab member bringing recordings
 
@@ -109,8 +108,8 @@ You will maintain and extend the code.
    refused before anything is spent, as a `core.refusals.Refusal` that names the setting at fault by
    a key each front end maps to its own control or flag, and that every setting travels as an
    argument; and the traps that have already cost a run.
-4. [Testing](testing.md): the interpreter, the test gates and their markers, the smoke gate on the
-   card, and what a green suite does not certify.
+4. [Testing](testing.md): the interpreter, the test gates and their markers, the card tests the
+   fast gate runs, and what a green suite does not certify.
 5. [Conventions](command-line.md#conventions) and [Exit codes](command-line.md#exit-codes): how the
    tool reports a refusal, with the flag that answers it, and what each exit code means.
 
