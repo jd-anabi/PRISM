@@ -177,14 +177,13 @@ class StageWord:
 @dataclass(frozen=True)
 class AxisTimes:
     """The time axis of the stage running: its start, the present, the earliest and the latest end (the latest None
-    when no end is known, the earliest then the moment it cannot end before, or None), the words said when no end
-    is known, and the line under the axis that names what follows."""
+    when no end is known, the earliest then the moment it cannot end before, or None), and the words said when no
+    end is known."""
     start: datetime
     now: datetime
     end_from: datetime | None
     end_by: datetime | None
     unknown: str
-    follows: str
 
 
 @dataclass(frozen=True)
@@ -231,17 +230,6 @@ class MemberStrip:
     due_by: datetime | None = None
     words: str = ""
     due: str = ""
-
-
-@dataclass(frozen=True)
-class EpochRecord:
-    """The record of one epoch of the fit, and when the window read it."""
-    epoch: int
-    training_loss: float
-    validation_loss: float
-    seconds: float
-    since_best: int
-    at: datetime
 
 
 def driving_row(rows) -> object | None:
@@ -750,9 +738,9 @@ class RunModel:
         done, total = self._numbers(key)
         pace = self._pace(key)
         if total is None or pace is None:
-            return AxisTimes(start, now, None, None, "No end time yet: the first steps are being timed.", "")
+            return AxisTimes(start, now, None, None, "No end time yet: the first steps are being timed.")
         end = now + timedelta(seconds=(total - done) * pace)
-        return AxisTimes(start, now, end, end, "", "")
+        return AxisTimes(start, now, end, end, "")
 
     # ── a training on sets of recordings ──
     def pass_seconds(self) -> float | None:
@@ -927,7 +915,7 @@ class RunModel:
         if self._averaging is not None:
             due_from, due_by = None, self._averaging + timedelta(seconds=AVERAGING_S)
         unknown = "" if due_by is not None else "No end time yet: no time limit was given."
-        return AxisTimes(self.started, now, due_from, due_by, unknown, "")
+        return AxisTimes(self.started, now, due_from, due_by, unknown)
 
 def pass_pace_words(seconds: float) -> str:
     """A pass's time: whole seconds under ten minutes ("74 seconds"), else as an epoch's is written ("63 minutes")."""

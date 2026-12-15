@@ -327,10 +327,10 @@ def test_a_silent_run_says_so_on_its_page_and_its_next_line_clears_it(tmp_path):
 
 def test_the_read_outs_keep_their_width_as_their_numbers_change():
     """The run page's read-outs are numbers that change in place: the counts and the times of its sentence, a
-    stage's pace, the times under its time axis and what follows. In the lettering's ordinary digits a 1 is
-    narrower than a 0, so a read-out would change its width with its digits and move whatever stands after the
-    number, at every batch. Each of them has its lettering with its digits of equal width; the page's title and
-    its buttons, which show none, are left as they were."""
+    stage's pace and the times under its time axis. In the lettering's ordinary digits a 1 is narrower than a 0, so a
+    read-out would change its width with its digits and move whatever stands after the number, at every batch. Each of
+    them has its lettering with its digits of equal width; the page's title and its buttons, which show none, are left
+    as they were."""
     from PySide6.QtGui import QFont, QFontMetricsF
     from PySide6.QtWidgets import QLabel
     from core.gui import fonts
@@ -343,8 +343,7 @@ def test_the_read_outs_keep_their_width_as_their_numbers_change():
     pace, = [label for label in view.stage_line.findChildren(QLabel) if label.text().startswith("Now")]
     equal, body = QFont.Tag.fromString("tnum"), fonts.inter("body")
     for name, label, face in (("the sentence", view.sentence, fonts.inter("head", 400)), ("a stage's pace", pace, body),
-                              ("its start", view.axis_caption.started, body), ("its end", view.axis_caption.words, body),
-                              ("what follows", view.follows, body)):
+                              ("its start", view.axis_caption.started, body), ("its end", view.axis_caption.words, body)):
         font = label.font()
         assert font.isFeatureSet(equal), f"{name} shows its numbers in digits of unequal width"
         assert (font.family(), font.pixelSize(), font.weight()) == (face.family(), face.pixelSize(), face.weight()), name

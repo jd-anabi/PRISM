@@ -349,8 +349,8 @@ def test_a_run_with_no_stages_says_and_times_the_count_of_its_driving_row():
     check.rows([_frame(0, 40, desc="Calibrating")])
     assert check.sentence() == "Check sbc_1 is running: 0 of 40."
     axis = check.axis()
-    assert (axis.start, axis.end_by, axis.unknown, axis.follows) == (
-        _at(8, 19, 2, 11), None, "No end time yet: the first steps are being timed.", "")
+    assert (axis.start, axis.end_by, axis.unknown) == (
+        _at(8, 19, 2, 11), None, "No end time yet: the first steps are being timed.")
     for done in range(1, 11):
         clock.advance(30)
         check.rows([_frame(done, 40, desc="Calibrating")])
@@ -4457,7 +4457,7 @@ def test_a_reopened_averaged_training_shows_its_strips_and_loss_by_pass(tmp_path
         view.strips.read())
     assert view.loss.isVisibleTo(view), "a reopened averaged training's page draws no loss by pass"
     drawn = view.loss.drawn()
-    assert (drawn["epochs"], view.loss.plot.label) == (list(range(1, 41)), "training 2"), drawn["epochs"]
+    assert (drawn["passes"], view.loss.plot.label) == (list(range(1, 41)), "training 2"), drawn["passes"]
     assert drawn["earlier"] is not None and view.loss.plot.earlier[1] == "training 1, its best", view.loss.plot.earlier
     assert not view.stage_line.isVisibleTo(view), "a reopened averaged training's page draws a stage line"
 
@@ -4629,7 +4629,7 @@ def test_the_run_page_shows_a_set_trainings_curve_by_pass_and_after_its_end(tmp_
 
     def curve():
         """Whether the curve is in the page, the passes it draws, and what its accessible description says."""
-        return view.loss.isVisibleTo(view), view.loss.drawn()["epochs"], view.loss.accessibleDescription()
+        return view.loss.isVisibleTo(view), view.loss.drawn()["passes"], view.loss.accessibleDescription()
 
     def spans():
         """Where the curve, what a stop now keeps and loses, and the messages' head stand down the page: each one's top

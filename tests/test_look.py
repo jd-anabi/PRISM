@@ -8053,14 +8053,8 @@ def test_a_word_wider_than_its_column_is_broken_after_a_mark_or_anywhere_and_nev
         assert (view.model().index(0, 1).data(), view.rowHeight(0)) == (name, 10 + 20 * len(lines(name, 128)[0]))
 
 
-# ── the fit's loss by epoch, painted by the window ────────────────────────────────────────────────
-# A fit of 62 epochs whose best is the 58th: the training and the validation loss of each epoch, in order.
-_LOSS_TRAINING = [
-    0.93, -1.205, -2.815, -4.005, -4.875, -5.545, -6.105, -6.57, -6.91, -7.16, -7.38, -7.605, -7.81, -7.95, -8.05,
-    -8.16, -8.295, -8.42, -8.49, -8.535, -8.61, -8.71, -8.795, -8.83, -8.85, -8.905, -8.99, -9.045, -9.06, -9.065,
-    -9.115, -9.185, -9.22, -9.215, -9.215, -9.26, -9.32, -9.34, -9.32, -9.325, -9.365, -9.415, -9.42, -9.395, -9.4,
-    -9.445, -9.48, -9.475, -9.445, -9.455, -9.495, -9.525, -9.51, -9.485, -9.495, -9.535, -9.555, -9.53, -9.51,
-    -9.525, -9.565, -9.575]
+# ── a training's validation loss by pass, painted by the window ───────────────────────────────────
+# A training of 62 passes whose best is the 58th: the validation loss of each pass, in order.
 _LOSS_VALIDATION = [
     0.52, -1.355, -2.775, -3.74, -4.545, -5.285, -5.765, -6.035, -6.355, -6.69, -6.835, -6.945, -7.2, -7.425, -7.48,
     -7.56, -7.755, -7.825, -7.765, -7.82, -7.965, -7.975, -7.95, -8.09, -8.23, -8.205, -8.19, -8.305, -8.335, -8.225,
@@ -8080,31 +8074,32 @@ def _lc():
     return loss
 
 
-def _fit(validation, training, first=1):
-    """Epoch records of a fit from epoch ``first``, each counting its epochs since the best finite validation loss
-    as the training call does, and the best epoch."""
-    from core.gui.run.model import EpochRecord
-    at = dt.datetime(2026, 10, 8, 19, 2, tzinfo=dt.timezone.utc)
+def _fit(validation, first=1):
+    """Pass records of a training from pass ``first``, each with the best finite validation loss so far as the set
+    trainer's line says it, and the best pass."""
+    from core.gui.run.model import PassRecord
+    at = dt.datetime(2026, 12, 8, 13, 0, tzinfo=dt.timezone.utc)
     records, best, least = [], None, math.inf
-    for epoch, (valid, train) in enumerate(zip(validation, training), start=first):
-        if math.isfinite(valid) and valid < least:
-            best, least = epoch, valid
-        records.append(EpochRecord(epoch, train, valid, 3780.0, epoch - (best or epoch), at))
+    for number, valid in enumerate(validation, start=first):
+        improved = math.isfinite(valid) and valid < least
+        if improved:
+            best, least = number, valid
+        records.append(PassRecord(number, valid + 0.05, valid, least, number * 74 / 60, at, improved))
     return tuple(records), best
 
 
 @contextlib.contextmanager
-def _loss_standing(loss, records, best, *, patience=20, width=_LOSS_W):
-    """A loss curve of these records, alone in a window of that width, shown where no screen sees it; it goes when
-    the block ends."""
+def _loss_standing(loss, records, best, *, width=_LOSS_W):
+    """A loss curve of these records, the training's line named "training", alone in a window of that width, shown
+    where no screen sees it; it goes when the block ends."""
     curve = loss.LossCurve()
-    curve.set_epochs(records, best=best, patience=patience)
+    curve.set_passes(records, best=best, label="training")
     with _standing(curve, width, _LOSS_ROOM):
         yield curve
 
 
 def _clear_of(curve, lay, x, y, room=2.0):
-    """Whether a point of the plot stands clear of every word drawn, of the best epoch's ring and its drop, and of
+    """Whether a point of the plot stands clear of every word drawn, of the best pass's ring and its drop, and of
     the two choices."""
     for _words, left, top, wide, high, _semibold, _colour in lay["words"]:
         if left - room <= x <= left + wide + room and top - room <= y <= top + high + room:
@@ -8151,13 +8146,11 @@ def _off_the_lines(x, y, runs, room):
     return True
 
 
-def _line_colours(image, curve, lay, key):
-    """The colour under each point along one line, in order; None where the point is not clear of the words, the
-    ring and the choices, nor, on the training line, of the validation line drawn over it."""
-    over = lay["validation"] if key == "training" else []
-    room = design.FIGURE["line_w"] + 2
-    return [_at(image, x, y) if _clear_of(curve, lay, x, y) and _off_the_lines(x, y, over, room) else None
-            for run in lay[key] for x, y in _along(run)]
+def _line_colours(image, curve, lay):
+    """The colour under each point along the validation line, in order; None where the point is not clear of the
+    words, the ring and the choices."""
+    return [_at(image, x, y) if _clear_of(curve, lay, x, y) else None
+            for run in lay["validation"] for x, y in _along(run)]
 
 
 def _share(shown, ground, line):
@@ -8169,89 +8162,76 @@ def _share(shown, ground, line):
     return (getattr(c, channel)() - getattr(a, channel)()) / (getattr(b, channel)() - getattr(a, channel)())
 
 
-def _runs_of(colours, colour):
-    """The lengths of the runs of one colour along a line, in points."""
-    return [len(list(run)) for shown, run in itertools.groupby(colours) if shown == colour]
-
-
-def _median(values):
-    return sorted(values)[len(values) // 2]
-
-
-def test_the_loss_curve_draws_validation_in_ink_and_training_dashed_in_the_second_colour():
-    """The validation loss is a solid line in the ink and the training loss a dashed one in a figure's second colour,
-    so the two differ without their colours: read off the lines themselves, point by point along each, away from
-    every word, the best epoch's ring and the two choices, in both themes at the four scalings. Every point of the
-    validation line is the ink, or, where a line two pixels wide covers part of a pixel at 100 %, mostly the ink, and
-    four in five are the ink exactly; the training line's points are its colour and the page's by turns, a dash
-    three widths of the line long and a space two, and none is the ink."""
+def test_the_loss_curve_draws_its_validation_loss_solid_in_the_ink():
+    """The validation loss is a solid line in the ink: read off the line itself, point by point along it, away from
+    every word, the best pass's ring and the two choices, in both themes at the four scalings, every point of it is
+    the ink, or, where a line two pixels wide covers part of a pixel at 100 %, mostly the ink, and four in five are
+    the ink exactly."""
     loss = _lc()
-    records, best = _fit(_LOSS_VALIDATION, _LOSS_TRAINING)
+    records, best = _fit(_LOSS_VALIDATION)
     for dark in (False, True):
         with _the_look(dark), _loss_standing(loss, records, best) as curve:
             lay = curve.drawn()
-            ink, second, paper = (design.hex_colour(name) for name in ("ink", "series_2", "paper"))
+            ink, paper = design.hex_colour("ink"), design.hex_colour("paper")
             for ratio in _SCALINGS:
                 image = _screen_of(curve.plot, ratio)
-                solid = [colour for colour in _line_colours(image, curve, lay, "validation") if colour]
+                solid = [colour for colour in _line_colours(image, curve, lay) if colour]
                 least = min(_share(colour, paper, ink) for colour in solid)
                 assert len(solid) > 400 and least >= 0.75 and solid.count(ink) >= 0.8 * len(solid), (
                     dark, ratio, len(solid), least, solid.count(ink))
-                shown = _line_colours(image, curve, lay, "training")
-                assert ink not in shown, (dark, ratio)
-                dashed = [None if colour is None else "on" if _share(colour, paper, second) >= 0.75
-                          else "off" if _share(colour, paper, second) <= 0.25 else "edge" for colour in shown]
-                on, off = _runs_of(dashed, "on"), _runs_of(dashed, "off")
-                assert len(on) > 20 and len(off) > 20, (dark, ratio, on, off)
-                assert 10 <= _median(on) <= 13 and 6 <= _median(off) <= 9, (dark, ratio, on, off)
 
 
-def test_the_loss_curve_marks_and_names_the_best_epoch(monkeypatch):
-    """The best epoch so far is an open ring where its validation loss was: the page's colour inside, the ink in its
-    ring, and under it a dotted drop to the epoch axis in the second ink. Its words, "best so far: epoch 58", are
-    semibold in the ink, above the ring with "All epochs" chosen and under it with "Recent", where no line runs
-    through them, and the curve's accessible description says them too, read again as soon as a choice is made.
-    With "Recent" chosen the ring stands at its epoch's place on the shorter axis. The drop stops at the axis: under
-    it, clear of the tick labels, it leaves nothing. At every moment of the fit, from its first record to its 62nd,
-    at the run page's width and at the least, in both choices, at two text sizes, no line runs through the words, a
-    line's half width counted: at the run page's width they need no ground, and at the least, where the plot is
-    narrow, a line that would run through them finds them on a ground that covers them; for a fit whose lines swing
-    across the whole plot, where no place near the ring is clear, the words stand on a ground of the page's colour
-    that covers them, painted after the lines and before the words."""
+def test_the_loss_curve_marks_and_names_the_best_pass(monkeypatch):
+    """The best pass so far is an open ring where its validation loss was: the page's colour inside, the ink in its
+    ring, and under it a dotted drop to the pass axis in the second ink (read with an earlier training's best drawn
+    lower: a training's best is the lowest point of its own line, a twentieth of the axis above it). Its words, "best
+    so far: pass 58", are semibold in the ink, above the ring with "All passes" chosen and under it with "Recent",
+    where the line does not run through them, and the curve's accessible description says them too, read again as
+    soon as a choice is made. With "Recent" chosen the ring stands at its pass's place on the shorter axis. The drop
+    stops at the axis: under it, clear of the tick labels, it leaves nothing. At every moment of the training, from
+    its first record to its 62nd, at the run page's width and at the least, in both choices, at two text sizes, the
+    line does not run through the words, its half width counted: at the run page's width they need no ground, and at
+    the least, where the plot is narrow, a line that would run through them finds them on a ground that covers them;
+    for a training whose line swings across the whole plot at every pass, under an earlier training's best whose words
+    take the room above it, where no place near the ring is clear, the words stand on a ground of the page's colour
+    that covers them, painted after the line and before the words."""
     loss = _lc()
-    records, best = _fit(_LOSS_VALIDATION, _LOSS_TRAINING)
+    records, best = _fit(_LOSS_VALIDATION)
     assert best == 58
     with _the_look(False), _loss_standing(loss, records, best) as curve:
+        curve.set_passes(records, best=best, label="training 2", earlier=(-12.0, "training 1"))
         ink, ink_2, paper = (design.hex_colour(name) for name in ("ink", "ink_2", "paper"))
         radius = design.FIGURE["best_mark"] / 2
         for recent in (False, True):
             curve.set_recent(recent)
             assert curve.accessibleDescription() == (
-                "epochs 10 to 62; best so far: epoch 58; epochs 1 to 9 are left out" if recent
-                else "epochs 1 to 62; best so far: epoch 58"), recent
+                "passes 10 to 62; best so far: pass 58; passes 1 to 9 are left out" if recent
+                else "passes 1 to 62; best so far: pass 58"), recent
             lay = curve.drawn()
             left, top, right, bottom = lay["plot"]
-            first = lay["epochs"][0]
+            first = lay["passes"][0]
             assert (curve.recent, first) == (recent, 10 if recent else 1)
             ring_x, ring_y = lay["best"]
             assert ring_x == pytest.approx(left + (58 - first) / (62 - first) * (right - left)), recent
-            assert lay["validation"][0][58 - first] == (ring_x, ring_y), "the ring is not on its epoch's loss"
-            said = [entry for entry in lay["words"] if entry[0] == "best so far: epoch 58"]
+            assert lay["validation"][0][58 - first] == (ring_x, ring_y), "the ring is not on its pass's loss"
+            said = [entry for entry in lay["words"] if entry[0] == "best so far: pass 58"]
             assert len(said) == 1 and said[0][5:] == (True, "ink"), said
-            assert not _crossed(said[0][1:5], lay["validation"] + lay["training"]), recent
+            assert not _crossed(said[0][1:5], lay["validation"]), recent
             assert (said[0][2] + said[0][4] <= ring_y, said[0][2] >= ring_y) == (not recent, recent), (recent, said)
-            crossed = next(y for x, y in lay["training"][0] if x == ring_x)       # the training line, under the ring
             for ratio in _SCALINGS:
                 image = _screen_of(curve.plot, ratio)
                 assert _at(image, ring_x, ring_y) == paper, (recent, ratio)                  # open
                 ring = {image.pixelColor(dx, int(ring_y * ratio)).name().upper()
                         for dx in range(math.floor((ring_x + radius - 0.75) * ratio),
                                         math.ceil((ring_x + radius + 0.75) * ratio))}
-                assert ink in ring, (recent, ratio, ring)
+                assert max(_share(colour, paper, ink) for colour in ring) >= 0.9, (recent, ratio, ring)
                 column = math.floor((ring_x - 0.5) * ratio + 0.5)
-                drop = [image.pixelColor(column, dy).name().upper()
+                beside = [(y, h) for _words, x, y, w, h, _semibold, _colour in lay["words"]
+                          if x - 1 <= column / ratio <= x + w + 1]
+                drop = [image.pixelColor(column, dy).name().upper()        # clear of the earlier line and its words
                         for dy in range(math.ceil((ring_y + radius + 2) * ratio), math.floor(bottom * ratio))
-                        if abs(dy / ratio - crossed) > 4]
+                        if abs(dy / ratio - lay["earlier"]) > 4
+                        and not any(y - 1 <= dy / ratio <= y + h + 1 for y, h in beside)]
                 assert set(drop) == {ink_2, paper} and drop.count(ink_2) >= len(drop) / 4, (recent, ratio, drop)
                 assert drop.count(paper) >= len(drop) / 3, (recent, ratio, "the drop is not dotted")
                 past = [image.pixelColor(column, dy).name().upper()       # under the axis, clear of the labels
@@ -8260,8 +8240,8 @@ def test_the_loss_curve_marks_and_names_the_best_epoch(monkeypatch):
                         if not any(x - 1 <= column / ratio <= x + w + 1 and y - 1 <= dy / ratio <= y + h + 1
                                    for _words, x, y, w, h, _semibold, _colour in lay["words"])]
                 assert len(past) >= 8 and ink_2 not in past, (recent, ratio, "the drop runs past the axis", past)
-    # every moment of the fit; the ground read off the painter's own calls: a fill of the page's colour after the
-    # lines and before the words, which covers the words' box and half a line's width round it
+    # every moment of the training; the ground read off the painter's own calls: a fill of the page's colour after
+    # the line and before the words, which covers the words' box and half a line's width round it
     drawn = []
 
     class Noted(QPainter):
@@ -8280,118 +8260,118 @@ def test_the_loss_curve_marks_and_names_the_best_epoch(monkeypatch):
     monkeypatch.setattr(loss, "QPainter", Noted)
 
     def looked_at(curve, best):
-        """Whether a line runs through the best epoch's words, and, for each fill of the page's colour painted after
-        the lines and before the words, whether it covers them with half a line's width round them."""
+        """Whether the line runs through the best pass's words, and, for each fill of the page's colour painted after
+        the line and before the words, whether it covers them with half a line's width round them."""
         lay, words, half = curve.drawn(), loss.best_words(best), design.FIGURE["line_w"] / 2
         box = next(entry[1:5] for entry in lay["words"] if entry[0] == words)
         del drawn[:]
         _screen_of(curve.plot, 1.0)
         after = max(at for at, (kind, _what, _colour) in enumerate(drawn) if kind == "line")
         wide = QRectF(*box).adjusted(-half, -half, half, half)
-        return _crossed(box, lay["validation"] + lay["training"]), [
+        return _crossed(box, lay["validation"]), [
             what.contains(wide) for kind, what, colour in drawn[after:drawn.index(("words", words, None))]
             if kind == "fill" and colour == design.hex_colour("paper")]
 
-    swing = [-5.0 + math.sin(epoch) for epoch in range(40)]
+    swing = [(-4.0 if number % 2 else -6.0) - (0.2 if number == 36 else 0.0) for number in range(40)]
     for factor in (1.0, 1.5):
         with text_size(factor), _the_look(False):
             least = design.scaled(design.FIGURE["loss"]["min_w"]) + design.scaled(design.GAP["figure_inset"])
             for width in (design.scaled(_LOSS_W), least):
                 with _loss_standing(loss, (), None, width=width) as curve:
                     for n in range(1, 63):
-                        prefix, best = _fit(_LOSS_VALIDATION[:n], _LOSS_TRAINING[:n])
-                        curve.set_epochs(prefix, best=best, patience=20)
+                        prefix, best = _fit(_LOSS_VALIDATION[:n])
+                        curve.set_passes(prefix, best=best, label="training")
                         for recent in (False, True) if curve.recent_button.isEnabled() else (False,):
                             curve.set_recent(recent)
                             seen = looked_at(curve, best)
                             assert seen == (False, []) or (width == least and seen == (True, [True])), (
                                 factor, width, n, recent, seen,
-                                "a line runs through the best epoch's words uncovered, or a ground with no need")
+                                "the line runs through the best pass's words uncovered, or a ground with no need")
                         curve.set_recent(False)
-                    swinging, best = _fit(swing, [value - 0.3 for value in swing])
-                    curve.set_epochs(swinging, best=best, patience=20)
+                    swinging, best = _fit(swing)
+                    curve.set_passes(swinging, best=best, label="training 2", earlier=(-3.9, "training 1"))
                     assert looked_at(curve, best) == (True, [True]), (factor, width, "no ground under the words")
 
 
-def test_recent_starts_at_epoch_ten_and_is_greyed_until_epoch_twelve():
-    """"All epochs" is set at first. "Recent" is greyed while the newest epoch is before the twelfth, and choosing it
-    then chooses nothing; chosen, it draws the epochs from the tenth on, on a scale fitted to them, and says "epochs
-    1 to 9 are left out". A best epoch it leaves out is not marked and not said. When a new run's records are fewer
-    it is greyed again and "All epochs" set. A fit resumed after its fifth or its eighth pass is offered "Recent",
-    which says what it leaves out ("epochs 6 to 9", "epoch 9"); one resumed after its ninth pass or later holds no
-    epoch before the tenth, so "Recent" stays greyed: after its fortieth, its epochs and its ticks begin at the 41st,
-    and a best epoch from before the resume is not marked."""
+def test_recent_starts_at_pass_ten_and_is_greyed_until_pass_twelve():
+    """"All passes" is set at first. "Recent" is greyed while the newest pass is before the twelfth, and choosing it
+    then chooses nothing; chosen, it draws the passes from the tenth on, on a scale fitted to them, and says "passes
+    1 to 9 are left out". A best pass it leaves out is not marked and not said. When a new run's records are fewer
+    it is greyed again and "All passes" set. A training resumed after its fifth or its eighth pass is offered
+    "Recent", which says what it leaves out ("passes 6 to 9", "pass 9"); one resumed after its ninth pass or later
+    holds no pass before the tenth, so "Recent" stays greyed: after its fortieth, its passes and its ticks begin at
+    the 41st, and a best pass from before the resume is not marked."""
     loss = _lc()
     fresh = loss.LossCurve()                                          # as built, before any record
     assert (fresh.all_button.isChecked(), fresh.recent_button.isEnabled(), fresh.recent) == (True, False, False)
     _gone(fresh)
-    eleven, best = _fit(_LOSS_VALIDATION[:11], _LOSS_TRAINING[:11])
+    eleven, best = _fit(_LOSS_VALIDATION[:11])
     with _the_look(False), _loss_standing(loss, eleven, best) as curve:
         assert (curve.all_button.isChecked(), curve.recent_button.isEnabled(), curve.recent) == (True, False, False)
-        assert (curve.recent_button.text(), curve.all_button.text()) == ("Recent", "All epochs")
+        assert (curve.recent_button.text(), curve.all_button.text()) == ("Recent", "All passes")
         curve.set_recent(True)
-        assert (curve.recent, curve.drawn()["epochs"][0], curve.drawn()["note"]) == (False, 1, "")
-        twelve, best = _fit(_LOSS_VALIDATION[:12], _LOSS_TRAINING[:12])
-        curve.set_epochs(twelve, best=best, patience=20)
+        assert (curve.recent, curve.drawn()["passes"][0], curve.drawn()["note"]) == (False, 1, "")
+        twelve, best = _fit(_LOSS_VALIDATION[:12])
+        curve.set_passes(twelve, best=best, label="training")
         assert (curve.recent_button.isEnabled(), curve.recent) == (True, False)
         curve.set_recent(True)
         lay = curve.drawn()
-        assert (curve.recent, lay["epochs"], lay["note"]) == (True, [10, 11, 12], "epochs 1 to 9 are left out")
-        records, best = _fit(_LOSS_VALIDATION, _LOSS_TRAINING)
-        curve.set_epochs(records, best=best, patience=20)
+        assert (curve.recent, lay["passes"], lay["note"]) == (True, [10, 11, 12], "passes 1 to 9 are left out")
+        records, best = _fit(_LOSS_VALIDATION)
+        curve.set_passes(records, best=best, label="training")
         lay = curve.drawn()
         left, top, right, bottom = lay["plot"]
-        assert (curve.recent, lay["epochs"], lay["note"]) == (True, list(range(10, 63)), "epochs 1 to 9 are left out")
+        assert (curve.recent, lay["passes"], lay["note"]) == (True, list(range(10, 63)), "passes 1 to 9 are left out")
         assert lay["x_ticks"][0][:2] == (left, "10") and lay["validation"][0][0][0] == left
-        # fitted to what it shows: the losses from the tenth epoch on fill the axis below the words at its head, a
+        # fitted to what it shows: the losses from the tenth pass on fill the axis below the words at its head, a
         # twentieth of their range to spare at each end
-        fitted = [f"{_LOSS_MINUS}{tick}" for tick in ("9.5", "9.0", "8.5", "8.0", "7.5", "7.0")]
+        fitted = [f"{_LOSS_MINUS}{tick}" for tick in ("8.5", "8.0", "7.5", "7.0")]
         assert [words for _y, words in lay["y_ticks"]] == fitted
-        heights = [y for run in lay["validation"] + lay["training"] for _x, y in run]
-        ceiling = max(y + h for words, _x, y, _w, h, _s, _c in lay["words"] if words in (loss.LOSS_NAME, lay["note"]))
+        heights = [y for run in lay["validation"] for _x, y in run]
+        ceiling = max(y + h for words, _x, y, _w, h, _s, _c in lay["words"]
+                      if words in (loss.VALIDATION_LOSS_NAME, lay["note"]))
         ceiling += design.FIGURE["line_label_gap"]
         assert (min(heights), max(heights)) == pytest.approx((ceiling + (bottom - ceiling) / 22,
                                                               bottom - (bottom - ceiling) / 22))
-        assert curve.accessibleDescription() == "epochs 10 to 62; best so far: epoch 58; epochs 1 to 9 are left out"
+        assert curve.accessibleDescription() == "passes 10 to 62; best so far: pass 58; passes 1 to 9 are left out"
         assert [entry[0] for entry in lay["words"] if entry[6] == "ink_2" and not entry[5]][0] == lay["note"]
-        # a fit that got worse after its eighth epoch: "Recent" leaves its best out, and neither marks nor says it
-        worse, best = _fit(_LOSS_VALIDATION[:8] + [_LOSS_VALIDATION[7] + 0.05 * k for k in range(1, 13)],
-                           _LOSS_TRAINING[:20])
+        # a training that got worse after its eighth pass: "Recent" leaves its best out, and neither marks nor says it
+        worse, best = _fit(_LOSS_VALIDATION[:8] + [_LOSS_VALIDATION[7] + 0.05 * k for k in range(1, 13)])
         assert best == 8
-        curve.set_epochs(worse, best=best, patience=20)
+        curve.set_passes(worse, best=best, label="training")
         lay = curve.drawn()
-        assert (curve.recent, lay["epochs"][0], lay["best"]) == (True, 10, None)
+        assert (curve.recent, lay["passes"][0], lay["best"]) == (True, 10, None)
         assert not any(entry[0].startswith("best so far") for entry in lay["words"]), lay["words"]
-        assert curve.accessibleDescription() == "epochs 10 to 20; epochs 1 to 9 are left out"
-        five, best = _fit(_LOSS_VALIDATION[:5], _LOSS_TRAINING[:5])
-        curve.set_epochs(five, best=best, patience=20)                    # a new run's
-        assert (curve.all_button.isChecked(), curve.recent_button.isEnabled(), curve.drawn()["epochs"]) == (
+        assert curve.accessibleDescription() == "passes 10 to 20; passes 1 to 9 are left out"
+        five, best = _fit(_LOSS_VALIDATION[:5])
+        curve.set_passes(five, best=best, label="training")               # a new run's
+        assert (curve.all_button.isChecked(), curve.recent_button.isEnabled(), curve.drawn()["passes"]) == (
             True, False, [1, 2, 3, 4, 5])
-        # fits resumed after their fifth, eighth and ninth passes: "Recent" offered while it leaves something out
-        for first, offered, note in ((6, True, "epochs 6 to 9 are left out"), (9, True, "epoch 9 is left out"),
+        # trainings resumed after their fifth, eighth and ninth passes: "Recent" offered while it leaves something out
+        for first, offered, note in ((6, True, "passes 6 to 9 are left out"), (9, True, "pass 9 is left out"),
                                      (10, False, "")):
-            later, best = _fit(_LOSS_VALIDATION[first - 1:20], _LOSS_TRAINING[first - 1:20], first=first)
-            curve.set_epochs(later, best=best, patience=20)
+            later, best = _fit(_LOSS_VALIDATION[first - 1:20], first=first)
+            curve.set_passes(later, best=best, label="training")
             curve.set_recent(True)
             lay = curve.drawn()
-            assert (curve.recent_button.isEnabled(), curve.recent, lay["note"], lay["epochs"][0]) == (
+            assert (curve.recent_button.isEnabled(), curve.recent, lay["note"], lay["passes"][0]) == (
                 offered, offered, note, 10 if offered else first), first
-        resumed, _best = _fit(_LOSS_VALIDATION[40:60], _LOSS_TRAINING[40:60], first=41)
-        curve.set_epochs(resumed, best=38, patience=20)
+        resumed, _best = _fit(_LOSS_VALIDATION[40:60], first=41)
+        curve.set_passes(resumed, best=38, label="training")
         curve.set_recent(True)
         lay = curve.drawn()
         assert (curve.recent_button.isEnabled(), curve.recent, lay["note"], lay["best"]) == (False, False, "", None)
-        assert lay["epochs"] == list(range(41, 61)) and lay["x_ticks"][0][0] == lay["plot"][0]
+        assert lay["passes"] == list(range(41, 61)) and lay["x_ticks"][0][0] == lay["plot"][0]
         assert [(words, newest) for _x, words, newest in lay["x_ticks"]] == [
             ("41", False), ("45", False), ("50", False), ("55", False), ("60", True)]
-        assert curve.accessibleDescription() == "epochs 41 to 60"
+        assert curve.accessibleDescription() == "passes 41 to 60"
 
 
 def test_no_line_of_the_loss_curve_runs_under_the_words_at_the_head_of_its_axis():
-    """The loss axis's name and, with "Recent" chosen, its note ("epochs 1 to 9 are left out") stand at the head of
+    """The loss axis's name and, with "Recent" chosen, its note ("passes 1 to 9 are left out") stand at the head of
     the axis; the losses are drawn below them, the highest a label's gap below the lower of their two boxes. At every
-    moment of the fit, in both choices, at the run page's width and at the least, at two text sizes, every point of
-    both lines and the best epoch's ring stand that far below them."""
+    moment of the training, in both choices, at the run page's width and at the least, at two text sizes, every point
+    of the line and the best pass's ring stand that far below them."""
     loss = _lc()
     for factor in (1.0, 1.5):
         with text_size(factor), _the_look(False):
@@ -8401,14 +8381,14 @@ def test_no_line_of_the_loss_curve_runs_under_the_words_at_the_head_of_its_axis(
             for width in (design.scaled(_LOSS_W), least):
                 with _loss_standing(loss, (), None, width=width) as curve:
                     for n in range(2, 63):
-                        prefix, best = _fit(_LOSS_VALIDATION[:n], _LOSS_TRAINING[:n])
-                        curve.set_epochs(prefix, best=best, patience=20)
+                        prefix, best = _fit(_LOSS_VALIDATION[:n])
+                        curve.set_passes(prefix, best=best, label="training")
                         for recent in (False, True) if curve.recent_button.isEnabled() else (False,):
                             curve.set_recent(recent)
                             lay = curve.drawn()
                             head = max(y + h for words, _x, y, _w, h, _s, _c in lay["words"]
-                                       if words in (loss.LOSS_NAME, lay["note"]))
-                            highest = min([y for run in lay["validation"] + lay["training"] for _x, y in run]
+                                       if words in (loss.VALIDATION_LOSS_NAME, lay["note"]))
+                            highest = min([y for run in lay["validation"] for _x, y in run]
                                           + ([lay["best"][1] - radius] if lay["best"] else []))
                             assert highest >= head + gap - 1e-6, (factor, width, n, recent, highest, head)
                         curve.set_recent(False)
@@ -8421,7 +8401,7 @@ def test_the_loss_curve_follows_the_theme_and_draws_once_per_record():
     same records handed again ask for nothing, and it holds no timer."""
     from PySide6.QtCore import QTimer
     loss = _lc()
-    records, best = _fit(_LOSS_VALIDATION, _LOSS_TRAINING)
+    records, best = _fit(_LOSS_VALIDATION)
     paints = []
 
     class Counted(QObject):
@@ -8441,9 +8421,9 @@ def test_the_loss_curve_follows_the_theme_and_draws_once_per_record():
         settled()
         del paints[:]
         assert settled() == 0, "the curve painted with nothing new"
-        curve.set_epochs(records[:-1], best=best, patience=20)
+        curve.set_passes(records[:-1], best=best, label="training")
         assert settled() == 0, "the same records handed again painted the curve"
-        curve.set_epochs(records, best=best, patience=20)
+        curve.set_passes(records, best=best, label="training")
         assert settled() == 1, "a record that arrived did not paint the curve once"
         for recent in (True, False):
             del paints[:]
@@ -8453,7 +8433,7 @@ def test_the_loss_curve_follows_the_theme_and_draws_once_per_record():
         lay = curve.drawn()
         left, top, right, bottom = lay["plot"]
         ground = (left + (right - left) / 2, top + (bottom - top) / 4)
-        assert _clear_of(curve, lay, *ground) and _off_the_lines(*ground, lay["validation"] + lay["training"], 6)
+        assert _clear_of(curve, lay, *ground) and _off_the_lines(*ground, lay["validation"], 6)
         on_the_line = lay["validation"][0][30]
         assert curve.findChildren(QTimer) == [] and curve.plot.findChildren(QTimer) == []
         for dark in (False, True):
@@ -8470,31 +8450,29 @@ def test_the_loss_curve_follows_the_theme_and_draws_once_per_record():
 
 
 def test_a_loss_that_is_not_finite_leaves_a_gap():
-    """A loss that is not a finite number ends its line's run and the next finite one begins another: the line has a
+    """A loss that is not a finite number ends the line's run and the next finite one begins another: the line has a
     gap there, and nothing is drawn towards the axis or off the axes. The loss axis is fitted to the finite losses
-    alone, and each line is named where its last run ends."""
+    alone, and the line is named where its last run ends."""
     loss = _lc()
     validation = [-1.0 - 0.3 * n for n in range(20)]
-    training = [-1.5 - 0.3 * n for n in range(20)]
-    validation[7] = validation[8] = math.nan                          # epochs 8 and 9
-    training[13], training[19] = math.inf, -math.inf                  # epochs 14 and 20
-    records, best = _fit(validation, training)
+    validation[7] = validation[8] = math.nan                          # passes 8 and 9
+    validation[13], validation[19] = math.inf, -math.inf              # passes 14 and 20
+    records, best = _fit(validation)
     with _the_look(False), _loss_standing(loss, records, best) as curve:
         lay = curve.drawn()
         left, top, right, bottom = lay["plot"]
-        assert ([len(run) for run in lay["validation"]], [len(run) for run in lay["training"]]) == ([7, 11], [13, 5])
-        assert all(math.isfinite(y) and top <= y <= bottom for run in lay["validation"] + lay["training"]
-                   for _x, y in run)
+        assert [len(run) for run in lay["validation"]] == [7, 4, 5]
+        assert all(math.isfinite(y) and top <= y <= bottom for run in lay["validation"] for _x, y in run)
         words = [float(words.replace(_LOSS_MINUS, "-")) for _y, words in lay["y_ticks"]]
-        assert words and min(words) >= min(training[:13] + training[14:19]) - 1 and max(words) <= -1.0 + 1
-        named = {entry[0]: entry[1] for entry in lay["words"] if entry[0] in ("validation", "training")}
-        gap = design.FIGURE["line_label_gap"]
-        assert named == {"validation": right + gap, "training": lay["training"][1][-1][0] + gap}
+        finite = [value for value in validation if math.isfinite(value)]
+        assert words and min(words) >= min(finite) - 1 and max(words) <= max(finite) + 1
+        named = [entry[1] for entry in lay["words"] if entry[0] == "training"]
+        assert named == [lay["validation"][-1][-1][0] + design.FIGURE["line_label_gap"]], named
 
-        def at(epoch):
-            return left + (epoch - 1) / 19 * (right - left)
+        def at(number):
+            return left + (number - 1) / 19 * (right - left)
 
-        ink, second = design.hex_colour("ink"), design.hex_colour("series_2")
+        ink = design.hex_colour("ink")
         for ratio in _SCALINGS:
             image = _screen_of(curve.plot, ratio)
 
@@ -8504,56 +8482,49 @@ def test_a_loss_that_is_not_finite_leaves_a_gap():
                         for dy in range(math.ceil(top * ratio), math.floor((bottom - 1) * ratio))
                         if _clear_of(curve, lay, dx / ratio, dy / ratio)}
 
-            assert ink not in shown(at(7) + 3, at(10) - 3), (ratio, "the validation line crossed its gap")
-            assert second not in shown(at(13) + 3, at(15) - 3), (ratio, "the training line crossed its gap")
-            assert second not in shown(at(19) + 3, right), (ratio, "the training line ran past its last loss")
+            assert ink not in shown(at(7) + 3, at(10) - 3), (ratio, "the line crossed its gap of two passes")
+            assert ink not in shown(at(13) + 3, at(15) - 3), (ratio, "the line crossed its gap of one pass")
+            assert ink not in shown(at(19) + 3, right), (ratio, "the line ran past its last loss")
 
 
-def test_the_loss_curves_caption_names_the_patience():
-    """The caption under the curve, in the book face and the second ink with its lead bold: "Loss by epoch. Loss is
-    the negative log-probability; lower is better. Fitting ends when validation has not improved for 20 epochs.",
-    with the patience the run was handed; one epoch is said so, a thousand with its comma, and with no patience known
-    (a run drawn again from its files) the last sentence is left out. It stands under the plot, the look's gap
-    between them."""
+def test_the_loss_curves_caption_stands_under_it_in_the_book_face_its_lead_bold():
+    """The caption under the curve, in the book face and the second ink with its lead bold: "Validation loss by pass.
+    Lower is better.", and, with an earlier training's best drawn, what its dotted line is after it ("The dotted line
+    is the best training 1 reached."). It stands under the plot, the look's gap between them."""
     loss = _lc()
-    records, best = _fit(_LOSS_VALIDATION, _LOSS_TRAINING)
-    said = "Loss by epoch. Loss is the negative log-probability; lower is better."
+    records, best = _fit(_LOSS_VALIDATION)
+    said = "Validation loss by pass. Lower is better."
     with _the_look(False), _loss_standing(loss, records, best) as curve:
-        for patience, more in ((20, " Fitting ends when validation has not improved for 20 epochs."),
-                               (7, " Fitting ends when validation has not improved for 7 epochs."),
-                               (1, " Fitting ends when validation has not improved for 1 epoch."),
-                               (1000, " Fitting ends when validation has not improved for 1,000 epochs."),
-                               (None, "")):
-            curve.set_epochs(records, best=best, patience=patience)
-            assert curve.caption.plain_text() == said + more, patience
+        for earlier, more in (((-9.0, "training 1"), " The dotted line is the best training 1 reached."), (None, "")):
+            curve.set_passes(records, best=best, label="training 2", earlier=earlier)
+            assert curve.caption.plain_text() == said + more, earlier
         caption = curve.caption
         assert (caption.font().family(), caption.font().pixelSize()) == (fonts.book().family(), 16)
         assert design.hex_colour("ink_2") in caption.text()
         lead, weight = _shown_weights(caption)[0]
-        assert lead == "Loss by epoch." and weight >= 600, _shown_weights(caption)
+        assert lead == "Validation loss by pass." and weight >= 600, _shown_weights(caption)
         foot = curve.plot.mapTo(curve, QPoint(0, curve.plot.height())).y()
         assert caption.mapTo(curve, QPoint(0, 0)).y() - foot == design.GAP["figure_caption"]
 
 
 def test_the_loss_curve_has_two_axes_with_round_ticks_outward_and_its_words_from_the_table(monkeypatch):
     """A journal's axes: the left one and the bottom one in the rule's colour, each a hairline of whole device
-    pixels, their ticks outward a tick's length from the axis, and no top or right axis and no grid. The epoch axis
-    is ticked at the first epoch drawn, at round epochs between and at the newest, a round one that would crowd an
-    end left out; the loss axis at round values: this fit of 62 epochs reads 1, 10, 20, 30, 40, 50, 62 and -10
+    pixels, their ticks outward a tick's length from the axis, and no top or right axis and no grid. The pass axis
+    is ticked at the first pass drawn, at round passes between and at the newest, a round one that would crowd an
+    end left out; the loss axis at round values: this training of 62 passes reads 1, 10, 20, 30, 40, 50, 62 and -8
     to 0 by 2. Every word is the small Inter and is painted as laid out, its letters on the baseline of its box: the
-    tick labels in the second ink but the newest epoch's, in the ink and semibold; the axes' names in the ink; the
-    lines' names and the best epoch's words in the ink and semibold. No two labels of an axis stand closer than the
-    look's gap, at the least width and a larger text, and every round tick is a multiple of one round step. Two lines
-    that end within a line's height of each other have their names a line apart about the middle of their ends, and
-    an epoch of four digits is written with its comma. No two words meet, none meets the two choices, none begins
-    left of the plot and no loss tick's label stands within the look's gap of the loss axis's name, at every moment
-    of the fit, at the run page's width and at the least, in both choices, and for one record, for losses all equal
-    and for a fit whose highest round loss stands just under that name (a loss tick that would crowd the name is
+    tick labels in the second ink but the newest pass's, in the ink and semibold; the axes' names in the ink; the
+    line's name and the best pass's words in the ink and semibold. No two labels of an axis stand closer than the
+    look's gap, at the least width and a larger text, and every round tick is a multiple of one round step; a pass of
+    four digits is written with its comma. No two words meet, none meets the two choices, none begins left of the
+    plot and no loss tick's label stands within the look's gap of the loss axis's name, at every moment of the
+    training, at the run page's width and at the least, in both choices, and for one record, for losses all equal
+    and for a training whose highest round loss stands just under that name (a loss tick that would crowd the name is
     left out), for a span so narrow that its ticks need four decimals (fewer are taken until the labels fit) and for
-    a loss that spikes at the newest epoch, whose line keeps a label's gap from the choices (the axes stand under
+    a loss that spikes at the newest pass, whose line keeps a label's gap from the choices (the axes stand under
     them)."""
     loss = _lc()
-    records, best = _fit(_LOSS_VALIDATION, _LOSS_TRAINING)
+    records, best = _fit(_LOSS_VALIDATION)
     painted = []
 
     class Noted(QPainter):
@@ -8568,18 +8539,18 @@ def test_the_loss_curve_has_two_axes_with_round_ticks_outward_and_its_words_from
         with _the_look(dark), _loss_standing(loss, records, best) as curve:
             lay = curve.drawn()
             left, top, right, bottom = lay["plot"]
-            losses = [f"{_LOSS_MINUS}{tick}" for tick in (10, 8, 6, 4, 2)] + ["0"]
+            losses = [f"{_LOSS_MINUS}{tick}" for tick in (8, 6, 4, 2)] + ["0"]
             assert [entry[0] for entry in lay["words"]] == [
-                "Epoch", "Loss", "1", "10", "20", "30", "40", "50", "62", *losses, "validation", "training",
-                "best so far: epoch 58"]
+                "Pass", "Validation loss", "1", "10", "20", "30", "40", "50", "62", *losses, "training",
+                "best so far: pass 58"]
             styled = {entry[0]: entry[5:] for entry in lay["words"]}
-            assert (styled["Epoch"], styled["Loss"], styled["1"], styled["50"], styled["62"], styled[losses[1]],
-                    styled["validation"], styled["training"]) == (
+            assert (styled["Pass"], styled["Validation loss"], styled["1"], styled["50"], styled["62"],
+                    styled[losses[1]], styled["training"]) == (
                 (False, "ink"), (False, "ink"), (False, "ink_2"), (False, "ink_2"), (True, "ink"), (False, "ink_2"),
-                (True, "ink"), (True, "ink"))
+                (True, "ink"))
             rule, paper = design.hex_colour("rule"), design.hex_colour("paper")
             axis, tick = design.FIGURE["axis_w"], design.FIGURE["tick"]
-            lines = lay["validation"] + lay["training"]
+            lines = lay["validation"]
             for ratio in _SCALINGS:
                 del painted[:]
                 image = _screen_of(curve.plot, ratio)
@@ -8621,20 +8592,20 @@ def test_the_loss_curve_has_two_axes_with_round_ticks_outward_and_its_words_from
                 seen = {_at(image, px, py) for px, py in along
                         if _clear_of(curve, lay, px, py, 3) and _off_the_lines(px, py, lines, 3)}
                 assert seen == {paper}, (dark, ratio, seen)
-    # at the least width and a larger text, a long fit's labels keep the look's gap and their ticks one round step;
-    # laid out with lettering wide and tall enough to crowd the ticks the count of intervals allows, each axis takes
-    # a larger round step; two lines that end at one loss have their names one above the other
+    # at the least width and a larger text, a long training's labels keep the look's gap and their ticks one round
+    # step; laid out with lettering wide and tall enough to crowd the ticks the count of intervals allows, each axis
+    # takes a larger round step
     def spaced(lay, gap, why):
         boxes = {words: (x, y, w, h) for words, x, y, w, h, _s, _c in lay["words"]}
         across = [boxes[words] for _x, words, _newest in lay["x_ticks"]]
         down = [boxes[words] for _y, words in lay["y_ticks"]]
         assert all(b[0] - (a[0] + a[2]) >= gap for a, b in zip(across, across[1:])), (why, across)
         assert all(a[1] - (b[1] + b[3]) >= gap for a, b in zip(down, down[1:])), (why, down)
-        epochs = [int(words.replace(",", "")) for _x, words, _newest in lay["x_ticks"]]
+        numbers = [int(words.replace(",", "")) for _x, words, _newest in lay["x_ticks"]]
         values = [float(words.replace(_LOSS_MINUS, "-")) for _y, words in lay["y_ticks"]]
-        assert (epochs[0], epochs[-1]) == (1, 300) and len(epochs) >= 3 and len(values) >= 2, (why, epochs, values)
+        assert (numbers[0], numbers[-1]) == (1, 300) and len(numbers) >= 3 and len(values) >= 2, (why, numbers, values)
         found = []
-        for middle in (epochs[1:-1], values):
+        for middle in (numbers[1:-1], values):
             steps = {round(b - a, 9) for a, b in zip(middle, middle[1:])}
             assert len(steps) == 1, (why, middle)
             step, = steps
@@ -8645,38 +8616,29 @@ def test_the_loss_curve_has_two_axes_with_round_ticks_outward_and_its_words_from
         return found
 
     long_validation = [-1.0 - 0.01 * n for n in range(300)]
-    long_training = [-1.5 - 0.012 * n for n in range(300)]
-    records, best = _fit(long_validation, long_training)
+    records, best = _fit(long_validation)
     for factor in (1.0, 1.5):
         with text_size(factor), _the_look(False):
             spec, gap = design.FIGURE["loss"], design.scaled(design.FIGURE["line_label_gap"])
             least = design.scaled(spec["min_w"]) + design.scaled(design.GAP["figure_inset"])
             with _loss_standing(loss, records, best, width=least) as curve:
-                assert spaced(curve.drawn(), gap, factor) == [100, 1], factor
+                assert spaced(curve.drawn(), gap, factor) == [100, 0.5], factor
 
     def wide(words, semibold):
         return 20.0 * len(words), 40.0, 12.0
 
-    width, height = 420, design.FIGURE["loss"]["h"]            # a plot as wide as the least once was
+    # axes as wide as the least plot's once were, beside the loss axis's name in this lettering
+    spec = design.FIGURE["loss"]
+    width = 280 + design.FIGURE["y_name_gap"] + wide(loss.VALIDATION_LOSS_NAME, False)[0] + spec["right"]
+    height = spec["h"]
     lay = loss.loss_layout(records, best, False, width, height, wide)
-    assert spaced(lay, design.FIGURE["line_label_gap"], "wide lettering") == [100, 2]
-    level = _fit([-2.0] * 20, [-3.0] * 19 + [-2.0])[0]
-    names = [entry for entry in loss.loss_layout(level, None, False, width, height, wide)["words"]
-             if entry[0] in ("validation", "training")]
-    assert len(names) == 2 and names[1][2] - names[0][2] == pytest.approx(names[0][4]), names
-    # two lines that end less than a line's height apart: their names a line apart, about the middle of the two ends
-    near = loss.loss_layout(_fit([-2.0] * 19 + [-2.5], [-3.0] * 19 + [-2.625])[0], None, False, width, height, wide)
-    ends = [near[key][-1][-1][1] for key in ("validation", "training")]
-    names = [entry for entry in near["words"] if entry[0] in ("validation", "training")]
-    middles = [top + high / 2 for _words, _x, top, _w, high, _semibold, _colour in names]
-    assert 0 < abs(ends[1] - ends[0]) < names[0][4], (ends, names)
-    assert (abs(middles[1] - middles[0]), sum(middles) / 2) == pytest.approx((names[0][4], sum(ends) / 2)), (
-        ends, middles)
-    # an epoch of four digits, on the axis and in the best epoch's words
-    thousandth, best = _fit([-3.0], [-3.2], first=1000)
+    assert lay["plot"][2] - lay["plot"][0] == 280, lay["plot"]
+    assert spaced(lay, design.FIGURE["line_label_gap"], "wide lettering") == [100, 1]
+    # a pass of four digits, on the axis and in the best pass's words
+    thousandth, best = _fit([-3.0], first=1000)
     lay = loss.loss_layout(thousandth, best, False, width, height, loss._measure)
     assert [words for _x, words, _newest in lay["x_ticks"]] == ["1,000"], lay["x_ticks"]
-    assert "best so far: epoch 1,000" in [entry[0] for entry in lay["words"]], lay["words"]
+    assert "best so far: pass 1,000" in [entry[0] for entry in lay["words"]], lay["words"]
 
     # no two words meet, none meets the choices, none begins left of the plot and no loss tick's label is within the
     # look's gap of the loss axis's name, read off the words as laid out
@@ -8688,7 +8650,7 @@ def test_the_loss_curve_has_two_axes_with_round_ticks_outward_and_its_words_from
         met = [(a, b) for at, (a, one) in enumerate(boxes) for b, other in boxes[at + 1:] if _meet(one, other)]
         assert not met and min(box[0] for _words, box in boxes) >= 0, (why, met, boxes)
         gap, ticks = design.scaled(design.FIGURE["line_label_gap"]), {words for _y, words in lay["y_ticks"]}
-        names = [box for words, box in boxes if words == loss.LOSS_NAME]
+        names = [box for words, box in boxes if words == loss.VALIDATION_LOSS_NAME]
         assert len(names) == 1, (why, names)
         (x, y, w, h), = names
         crowding = [(words, box) for words, box in boxes
@@ -8702,28 +8664,28 @@ def test_the_loss_curve_has_two_axes_with_round_ticks_outward_and_its_words_from
         for width in (_LOSS_W, least):
             with _loss_standing(loss, (), None, width=width) as curve:
                 for n in range(1, 63):
-                    prefix, best = _fit(_LOSS_VALIDATION[:n], _LOSS_TRAINING[:n])
-                    curve.set_epochs(prefix, best=best, patience=20)
+                    prefix, best = _fit(_LOSS_VALIDATION[:n])
+                    curve.set_passes(prefix, best=best, label="training")
                     for recent in (False, True) if curve.recent_button.isEnabled() else (False,):
                         curve.set_recent(recent)
                         apart(curve, (width, n, recent))
                     curve.set_recent(False)
-                for why, validation, training, recent in (
-                        ("one record", [-3.0], [-3.2], False), ("equal losses", [-3.0] * 5, [-3.0] * 5, False),
-                        ("the highest round loss just under the axis's name", [-2.37, -2.77, -2.6, -2.8, -3.0],
-                         [-2.57, -2.97, -2.8, -3.0, -3.2], False),
-                        ("a narrow span", narrow, [value - 0.0003 for value in narrow], False),
-                        ("a spike at the newest epoch", _LOSS_VALIDATION[:30], _LOSS_TRAINING[:29] + [3.0], False),
-                        ("a fall at the eleventh epoch, \"Recent\" chosen: its words kept off the note",
-                         [-1.0] * 10 + [-6.5] + [-5.5] * 14, [-2.0] * 10 + [-7.5] + [-7.0] * 13 + [-0.5], True)):
-                    other, best = _fit(validation, training)
-                    curve.set_epochs(other, best=best, patience=20)
+                for why, validation, recent in (
+                        ("one record", [-3.0], False), ("equal losses", [-3.0] * 5, False),
+                        ("the highest round loss just under the axis's name", [-2.32, -2.72, -2.55, -2.75, -2.95],
+                         False),
+                        ("a narrow span", narrow, False),
+                        ("a spike at the newest pass", _LOSS_VALIDATION[:29] + [3.0], False),
+                        ("a fall at the eleventh pass, \"Recent\" chosen: its words kept off the note",
+                         [-1.0] * 10 + [-6.5] + [-5.5] * 14, True)):
+                    other, best = _fit(validation)
+                    curve.set_passes(other, best=best, label="training")
                     curve.set_recent(recent)
                     lay = apart(curve, (width, why))
                     gap = design.scaled(design.FIGURE["line_label_gap"])
                     for button in (curve.recent_button, curve.all_button):
                         room = QRectF(button.geometry()).adjusted(-gap, -gap, gap, gap).getRect()
-                        assert not _crossed(room, lay["validation"] + lay["training"]), (width, why, button.text())
+                        assert not _crossed(room, lay["validation"]), (width, why, button.text())
 
 
 def test_the_loss_plot_shows_the_training_in_progress_and_the_best_of_the_earlier_ones():
@@ -8731,8 +8693,7 @@ def test_the_loss_plot_shows_the_training_in_progress_and_the_best_of_the_earlie
     of the training in progress, named after it ("training 2"), no training loss, its best pass ringed with "best so
     far: pass 39", and the lowest best validation loss an earlier training reached as a dotted line across the plot in
     the second ink, "training 1, its best" at its right end, inside the axes' range; its caption says what the dotted
-    line is, and its choice says "All passes". A training of its own has no earlier line and no word of one. Handed
-    epochs again, the plot is today's: by epoch, both losses, no dotted line, its caption naming the patience."""
+    line is, and its choice says "All passes". A training of its own has no earlier line and no word of one."""
     loss = _lc()
     from core.gui.run.model import PassRecord
     at = dt.datetime(2026, 12, 8, 13, 0, tzinfo=dt.timezone.utc)
@@ -8746,8 +8707,7 @@ def test_the_loss_plot_shows_the_training_in_progress_and_the_best_of_the_earlie
         names = [entry[0] for entry in lay["words"]]
         drawn = {"Pass", "Validation loss", "training 2", "training 1, its best", "best so far: pass 39"}
         assert drawn <= set(names), names
-        assert not {"Epoch", "Loss", "Training", "Validation"} & set(names), names
-        assert lay["training"] == [] and len(lay["validation"]) > 0 and lay["epochs"][-1] == 41, lay["epochs"]
+        assert len(lay["validation"]) > 0 and lay["passes"][-1] == 41, lay["passes"]
         left, top, right, bottom = lay["plot"]
         assert lay["earlier"] is not None and top <= lay["earlier"] <= bottom, (lay["earlier"], lay["plot"])
         ink_2 = design.hex_colour("ink_2")
@@ -8763,11 +8723,6 @@ def test_the_loss_plot_shows_the_training_in_progress_and_the_best_of_the_earlie
         curve.set_passes(passes, best=39, label="training")
         assert (curve.drawn()["earlier"], curve.caption.plain_text()) == (
             None, "Validation loss by pass. Lower is better.")
-        records, best = _fit(_LOSS_VALIDATION, _LOSS_TRAINING)
-        curve.set_epochs(records, best=best, patience=20)
-        lay = curve.drawn()
-        assert (lay["earlier"], bool(lay["training"]), curve.all_button.text()) == (None, True, "All epochs")
-        assert curve.caption.plain_text().startswith("Loss by epoch.") and "20 epochs" in curve.caption.plain_text()
 
 
 def test_a_loss_curve_whose_paint_fails_draws_nothing_ends_its_painter_and_reports_it(monkeypatch):
@@ -8777,7 +8732,7 @@ def test_a_loss_curve_whose_paint_fails_draws_nothing_ends_its_painter_and_repor
     whether it still paints. The next paint is a whole one."""
     loss = _lc()
     from core.gui import reported
-    records, best = _fit(_LOSS_VALIDATION, _LOSS_TRAINING)
+    records, best = _fit(_LOSS_VALIDATION)
     plot = loss._Plot()
     plot.records, plot.best = records, best
     plot.resize(640, plot.height())

@@ -2,12 +2,11 @@
 page's results while it runs and after it has stopped or failed.
 
 The page shows the run's stages with the chain's markers and words, the one sentence that says where the run
-stands, the time axis of the stage running with the line under it and the line that names what follows, a
-training's validation loss by pass from its first pass on, the messages newest first and, under them,
-the figures the run made, which the page that started the run holds and lends it while it shows (nothing stands
-there when it made none). "Show the full text" opens every line the run wrote, which the run's controller hands over
-as it says them; "Open the file" and "Open its folder" open the run's text file and the folder of runs, whose path is
-never written on the page.
+stands, the time axis of the stage running with the line under it, a training's validation loss by pass from its
+first pass on, the messages newest first and, under them, the figures the run made, which the page that started the
+run holds and lends it while it shows (nothing stands there when it made none). "Show the full text" opens every
+line the run wrote, which the run's controller hands over as it says them; "Open the file" and "Open its folder" open
+the run's text file and the folder of runs, whose path is never written on the page.
 
 The stop button asks what the run's stop keeps before it stops the run (a run whose stop loses nothing is stopped
 with no question); while the stop is pending, "Don't stop after all" withdraws it, and, when the window waits for
@@ -627,7 +626,7 @@ class RunView(QWidget):
         self.head = _Head(self.title, (self.text_button, self.stop_button, self.withdraw_button,
                                        self.stop_trying_button, self.back_button))
 
-        # where the run stands: its stages, its sentence, the time axis with its line, and what follows
+        # where the run stands: its stages, its sentence, and the time axis with its line
         self.status = Ruled(top=design.SIZE["rule"], gap_top=design.scaled(design.GAP["status"][1]))
         self.stage_line = _StageLine()
         self.strips = MemberStrips()            # an averaged training's trainings, in the stage line's and axis' place
@@ -641,8 +640,6 @@ class RunView(QWidget):
         self.axis_caption = AxisCaption(now, now)
         for label in (self.axis_caption.started, self.axis_caption.words):
             label.setFont(fonts.inter("body", tabular=True))
-        self.follows = _Wrapped()               # within the page's width, a long name in it wrapped inside
-        self.follows.setFont(fonts.inter("body", tabular=True))
         # under the sentence: what the page says of a stop and a close, and the question of keeping a training a
         # stop kept, which the page asks itself once the stop has landed
         self.notice = QLabel()
@@ -755,7 +752,7 @@ class RunView(QWidget):
         box.addWidget(self.sentence)
         box.addWidget(self.said)
         box.addSpacing(design.scaled(design.GAP["now"][1]))
-        for part in (self.axis, self.axis_caption, self.follows):
+        for part in (self.axis, self.axis_caption):
             box.addWidget(part)
 
         # what scrolls: what the run's end leaves to say, a training's loss by pass, the messages, the figures
@@ -1070,7 +1067,6 @@ class RunView(QWidget):
         if axis is not None:
             self.axis.set_times(axis.start, axis.now, axis.end_from, axis.end_by, unknown=axis.unknown)
             self.axis_caption.set_times(axis.start, axis.now, axis.end_from, axis.end_by, unknown=axis.unknown)
-            self.follows.setText(axis.follows)
         self._axis_shown = axis is not None and not self._sets      # an averaged training's strips have their own
         if self._sets:
             count, member, earlier = model.spec.members, model.member(), model.earlier_best()
@@ -1173,7 +1169,6 @@ class RunView(QWidget):
         self._stop_now_gap.setVisible(stop_now)
         self.axis.setVisible(axis)
         self.axis_caption.setVisible(axis)
-        self.follows.setVisible(axis and bool(self.follows.text()))
         self.loss.setVisible(self._fit_shown)
         self._loss_gap.setVisible(self._fit_shown)
         messages = bool(self._message_rows)
