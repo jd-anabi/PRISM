@@ -1841,8 +1841,8 @@ def test_device_cuda_is_refused_when_unavailable(tool_env, monkeypatch, capsys):
 
 def test_the_tool_routes_info_to_stdout_and_warnings_to_stderr_and_removes_its_handlers(tool_env, monkeypatch, capsys):
     """The console routing of logging records, on the command line. An information record is stdout,
-    plain -- the GPU smoke gate reads ``[checkpoint] resuming at batch k/n`` off stdout and must keep
-    doing so now that it is a record.
+    plain, so a script reads a run's own lines off stdout (a set training's ``[sets] pass`` lines among
+    them).
     A warning or an error is stderr with its level as a prefix, so an operator's ``2>err.log`` holds
     exactly what needs acting on.
 
@@ -1930,7 +1930,7 @@ def test_the_core_logger_is_at_info_by_import_and_stays_so_after_main_and_a_redi
         assert "setLevel" not in code_only(fn), f"{fn.__name__} touches the logger's level"
 
 
-# The console lines the GPU smoke gate reads by eye, each with
+# The console lines a person reads off ``sets smoke`` by eye, each with
 # the ONE kind of call that must carry it in its module: an information record (stdout on the tool), a
 # warning record (stderr, behind "warning: "), a framing print (stdout: no file=) or a Python warning
 # (stderr).
@@ -2945,8 +2945,8 @@ def test_main_installs_the_root_handler_for_the_run_and_leaves_nothing_behind(to
                                                                              capsys):
     """Every record from a logger OUTSIDE the ``core`` tree goes to STDERR, whatever its level,
     prefixed with the logger that said it. Deliberately unlike the window's level split: this tool's
-    STDOUT carries results a script reads (the GPU smoke gate greps ``[checkpoint] resuming
-    at batch`` off it), so a library's chatter may never land there.
+    STDOUT carries results a script reads (a set training's ``[sets] pass`` lines among them), so a
+    library's chatter may never land there.
 
     ``logging.warning`` -- the module-level function, on the ROOT logger -- is sbi's own shape
     (sbi/samplers/rejection/rejection.py:336,359), and ``root`` names nothing, so for that ONE logger
