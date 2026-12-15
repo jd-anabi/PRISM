@@ -637,47 +637,55 @@ each.
 
 ## Identifiability limits
 
-The limits below were measured on the earlier design's posteriors and features; the reasons that
-come from the model itself hold for any design.
+The reasons below come from the model itself and hold for any design. The figures were measured on
+the earlier design's posteriors and features, by commands and modules that went with that design.
+For a set posterior, PRISM measures each parameter's narrowing at a design
+([Calibration at a design, and the floor](#calibration-at-a-design-and-the-floor)) and how much the
+posterior leans on each part of its input
+([The use of each part of the input](#the-use-of-each-part-of-the-input)); it has no Fisher analysis
+and no map of the least-constrained directions.
 
 **Three parameters are seen only through noise.** In the typed 3D hair-bundle model
 (`HAIRBUNDLEGATINGSPRING3D`), n, temp (the adaptation motors' temperature relative to the bath, 1 being thermal) and tau_c appear
 in no drift term.
 
-- n enters all three noise amplitudes: the bundle row's √(2/(n·beta)), the adaptation row's
-  √(2·temp/(n·beta·lam)) and the calcium row's √(2·tau_c·p·(1 − p)/n)/tau.
-- temp enters only the adaptation row's, and tau_c only the calcium row's.
-- The observable is state column 0, the bundle's displacement.
+- n enters all three noise amplitudes: the bundle `x`'s √(2/(n·beta)), the motor `xa`'s
+  √(2·temp/(n·beta·lam)) and the channels' variable `c`'s √(2·tau_c·p·(1 − p)/n)/tau.
+- temp enters only the motor's, and tau_c only the channels' variable's.
+- Every experiment PRISM ships records one channel, the bundle's displacement `x`
+  ([The shipped experiments](recordings.md#the-shipped-experiments)), and a set posterior is trained
+  and read on one channel.
 
 So the data see these three only as latent noise propagating into the displacement. No retraining,
-feature repair or reparameterisation gives them a handle the observable lacks. In the August 2026
+feature repair or reparameterisation gives them a handle the displacement lacks. In the August 2026
 retrain they dominated the three least-constrained directions
 ([The August 2026 retrain](#the-august-2026-retrain)). What could reach them is a different
 observation: replicate recordings for all three, and the thermal tail's level for n
-([Open questions](#open-questions)). On the tier-1 box, in forced and chi mode, n gains a second
-route, through the derived force scale, which it shares with the bath temperature T as the product
-n · T ([The tier-1 constraint and temperature](#the-tier-1-constraint-and-temperature)).
+([Open questions](#open-questions)); or a second channel reading the motor or the channels' variable
+(or an expression of them, such as the open probability `p`), which an experiment file can describe
+and a set posterior does not yet read. On a tier-1 box a driven recording gives n a second route,
+through the derived force scale that divides the drive, which it shares with the bath temperature T
+as the product n · T ([The tier-1 constraint and temperature](#the-tier-1-constraint-and-temperature)).
 
-**The Fisher analysis is measured on clean features.** The rotation, its eigenvalues and the
-directions `identifiability rotation` decomposes come from a Jacobian standardised by feature noise
-measured locally, at each operating point: each feature's spread over an ensemble of single
-trajectories there, 192 runs at the default settings, floored at 1e-9
-(`core.SBI.decorrelate.build_latent_fisher_rotation`). They do not use the training-set
-standardisation that the conditioning repair replaced ([Conditioning features](#conditioning-features)).
+**The earlier design's Fisher analysis was measured on clean features.** Its rotation, its
+eigenvalues and its least-constrained directions came from a Jacobian of the features standardised
+by their noise measured locally, at each operating point: each feature's spread over an ensemble of
+single trajectories there, 192 runs at the default settings, floored at 1e-9. It did not use the
+training-set standardisation that the conditioning repair replaced
+([Conditioning features](#conditioning-features)).
 
-- So the identifiability findings are not artifacts of that contamination: a gradient small against
-  trajectory noise is small whatever the flow can see.
-- The repair lets the flow see what the features carry. It cannot add information the observable
+- So its findings were not artifacts of that contamination: a gradient small against trajectory noise
+  is small whatever the flow can see.
+- The repair let the flow see what the features carried. It could not add information the observable
   never held.
 
 **A clean loss plateau reads as a limit in the data.** Train and validation losses that track each
-other and plateau well before the best epoch, the validation loss no longer descending as it nears
-its best, say the wide marginals are an identifiability limit, not under-fitting
-(`core.Helpers.visualizers.plot_training_loss`), as in the August 2026 retrain. The epochs between
-the best one and the stop show no improvement by construction, so they are not the plateau to read.
-Not for every axis either: for t_scale, T_obs and the probe design, whose effective sample size is
-probably the batch count, a plateau may say nothing about convergence
-([Open questions](#open-questions)).
+other and plateau well before the best pass, the validation loss no longer descending as it nears
+its best, say the wide marginals are an identifiability limit, not under-fitting, as in the August
+2026 retrain. The passes between the best one and the stop show no improvement by construction, so
+they are not the plateau to read. In the earlier design not for every axis either: for t_scale, T_obs
+and the probe design, whose effective sample size was probably the batch count, a plateau might say
+nothing about convergence.
 
 ## The August 2026 retrain
 
@@ -707,15 +715,13 @@ calibration or informativeness exists for it, and its artifacts are gone too.
     ([Identifiability limits](#identifiability-limits)).
   - The eigenvalues were not stored, so this is an ordering and a set of loadings without a scale:
     whether the best direction is ten or a million times better constrained than the worst cannot be
-    recovered. A rotated posterior now records them in its own record
-    ([identifiability rotation](command-line.md#identifiability-rotation) says when they go
-    unrecorded).
-- **Eigenvectors are columns.** V holds one direction per column (w = z @ V), and
-  `core.SBI.reparam.rotation_of` is the one place that convention is decoded. This run's rotation was
+    recovered. The earlier design's later rotated posteriors recorded them in their own records; the
+    rotation went with that design.
+- **Eigenvectors were columns.** V held one direction per column (w = z @ V). This run's rotation was
   first read from a copy saved transposed, which has the same shape and is just as orthogonal, so
   nothing flagged it, and each parameter's row was read as a direction. Only the correct orientation
-  is given here. Loading now refuses a posterior whose recorded rotation is not the one inside its
-  own training prior (`core.SBI.reparam.assert_rotation_consistent`).
+  is given here. The earlier design's loading later refused a posterior whose recorded rotation was
+  not the one inside its own training prior.
 - **Only 6 of the 12 chi slots were filled**, and after masking, the predictive check's zero-variance
   count came to about four live probes ([The chi mode of the earlier design](#the-chi-mode-of-the-earlier-design)).
 - **Its "more capacity will not help" was measured on the broken conditioning.** The plateau was read
