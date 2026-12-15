@@ -9,13 +9,12 @@ which is 46.99 pN at the tier-1 cell (n=50, beta=14.1, x_scale=62.14 nm, T=300 K
 pN*nm/K). The inferred index names ``T`` and no ``f_scale``, and a drive builder handed it raises
 ``RuntimeError`` rather than build a drive; a Hopf-style index, which names neither, still falls back
 to ``x_scale / t_scale`` -- 16.66 at the same cell -- so a drive recorded without a declared force scale
-means a caller handed a builder neither name. Pinned here: how the box parses, the derivation of
-the force scale for a simulation, loading a prior built on the master box, the assumed parameter in the
+means a caller handed a builder neither name. Pinned here: how the box parses and what the relation
+gives at the tier-1 cell, loading a prior built on the master box, the assumed parameter in the
 reports, and what the records say about it (the relation and the assumed parameters in every record's
 config).
 """
 import pytest
-import torch
 
 from core import cli, config, registry
 from core.sim_config import SimConfig
@@ -52,27 +51,20 @@ def derived_force_scale(cfg) -> float:
     return nd["n"][0] * nd["beta"][0] * cfg.k_b_cell * rescale["T"][0] / rescale["x_scale"][0]
 
 
-def _res(c):
-    """``c``'s truth rescale block, (n_rescale,), in the box's own order."""
-    return torch.tensor([v for v, _ in c.rescale_params.values()], dtype=c.hw.dtype)
-
-
 def test_the_tier1_box_parses_to_temperature_in_place_of_the_force_scale():
-    """The tier-1 box declares T where other boxes declare f_scale, which switches the derivation on;
-    the simulator's index renames T's column to f_scale, and the config carries what the relation
-    needs (the ND index, for n and beta by name, and k_B in cell units). The master box has none of it."""
+    """The tier-1 box declares T where other boxes declare f_scale, which switches the derivation on,
+    and the config carries what the relation needs (the ND index, for n and beta by name, and k_B in
+    cell units). The master box declares f_scale."""
     from core.SBI import derived
     cfg = tier1_cfg()
     assert list(cfg.rescale_params) == ["x_scale", "t_scale", "T"]
     assert derived.uses_derived_f_scale(cfg.rescale_idx)
-    assert cfg.sim_rescale_idx == {"x_scale": 0, "t_scale": 1, "f_scale": 2}
-    nd_idx, k_b = cfg.tier1_args
-    assert nd_idx == cfg.nd_idx and {"n", "beta"} <= set(nd_idx)
-    assert k_b == pytest.approx(1.380649e-2, rel=1e-9)
+    assert {"n", "beta"} <= set(cfg.nd_idx)
+    assert cfg.k_b_cell == pytest.approx(1.380649e-2, rel=1e-9)
     assert cfg.observation_mode == "forced"
     assert derived_force_scale(with_truth(tier1_cfg())) == pytest.approx(46.99, abs=0.01)
     master = _master_cfg()
-    assert master.tier1_args == (None, None) and master.sim_rescale_idx == master.rescale_idx
+    assert "f_scale" in master.rescale_idx and not derived.uses_derived_f_scale(master.rescale_idx)
 
 
 def test_a_prior_built_on_the_master_box_loads_under_the_tier1_box(store):
@@ -84,25 +76,6 @@ def test_a_prior_built_on_the_master_box_loads_under_the_tier1_box(store):
     draws = lp.prior.sample((64,))
     t_col = draws[:, len(cfg.params_dict) + cfg.rescale_idx["T"]]
     assert tuple(draws.shape) == (64, 13) and bool(((t_col >= 280.0) & (t_col <= 310.0)).all())
-
-
-def test_the_simulators_block_derives_the_force_scale_on_a_tier1_box_and_passes_every_other_box_through():
-    """On the tier-1 box the simulator's block carries the derived force scale in T's column, under an
-    index that names it f_scale, and the inferred block it came from is left as it was. On the master
-    box both come back as they went in."""
-    from core.SBI import derived
-    cfg = with_truth(tier1_cfg())
-    res = _res(cfg).unsqueeze(0)
-    sim, idx = derived.to_sim_rescale(cfg.params_tensor, res, cfg.rescale_idx, *cfg.tier1_args), cfg.sim_rescale_idx
-    assert idx == {"x_scale": 0, "t_scale": 1, "f_scale": 2}
-    assert float(sim[0, 2]) == pytest.approx(derived_force_scale(cfg), rel=1e-5)
-    assert torch.equal(sim[:, :2], res[:, :2]) and float(res[0, 2]) == 300.0   # the input is not written
-    master = _master_cfg()
-    cli.load_and_validate_gt(master, str(config.cells_folder(TYPED_MODEL) / "master_weak.txt"))
-    res_m = _res(master).unsqueeze(0)
-    sim_m, idx_m = (derived.to_sim_rescale(master.params_tensor, res_m, master.rescale_idx, *master.tier1_args),
-                    master.sim_rescale_idx)
-    assert sim_m is res_m and idx_m == master.rescale_idx
 
 
 def test_temperature_is_the_one_assumed_parameter_and_reports_carry_its_unit_and_mark():

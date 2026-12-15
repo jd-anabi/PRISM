@@ -866,9 +866,10 @@ f_scale = n · beta · k_B · T / x_scale
 
 - The bounds file declares `T in (280, 310)`, in kelvin, where the master box declares f_scale, and T
   is inferred. The prior stays a proper density over independent parameters; making f_scale a
-  function of the other twelve would make it singular. The force scale is computed wherever
-  parameters are split for simulation, into f_scale's own column, so everything downstream reads it
-  unchanged (`core.SBI.derived.to_sim_rescale`).
+  function of the other twelve would make it singular. The force scale is derived where a drive is
+  built: the typed model's entry point declares its scale as n · beta · k_B · T / x_scale
+  (`core.drives.entry_scale`), T staying a temperature in its own column, and a drive builder handed
+  that index, which names T and no f_scale, refuses.
 - k_B is in the cell's own units, derived from the units file (`core.sim_config.SimConfig.k_b_cell`):
   k_B = 1.380649e-2 pN·nm/K for the nanometre and piconewton master cell, so k_B·T = 4.1419 pN·nm
   at 300 K, the figure to check a derived force scale against.

@@ -26,9 +26,10 @@ HOW IT IS WIRED, and the shape was chosen to keep the prior a product of INDEPEN
 parameter is ``T``, not ``f_scale``: the bounds file declares ``T in (lo, hi)`` in the column f_scale
 used to occupy, so the prior keeps a proper 13-D density (making f_scale a deterministic function of
 the other twelve would make that density singular, and SBC/TARP/NPE all need it non-degenerate).
-``f_scale`` is then computed from theta wherever theta is split into (nd, rescale) for simulation,
-and it lands in the SAME COLUMN -- so every downstream reader of
-``rescale_idx["f_scale"]`` is untouched.
+``f_scale`` is then derived where a drive is built: the typed model's entry point declares its scale as the
+derived ``n*beta*k_B*T/x_scale`` (core/drives.py, ``entry_scale``), reading n and beta by name and T from its own
+column of the box, which stays a temperature. A drive builder handed that index, which names T and no f_scale,
+refuses rather than drive at a wrong amplitude (core/forcing.py).
 
 ⚠ TWO HAZARDS, both real:
   1. The derived f_scale reaches ~1e4 pN. Any feasibility guard must read the DERIVED value. This is a
@@ -40,68 +41,11 @@ and it lands in the SAME COLUMN -- so every downstream reader of
      stays in the calibration verdict and the joint coverage test like every other inferred parameter, and it is
      reported as an assumed input, not as a measured one.
 """
-import torch
-
 # The inferred parameter that replaces f_scale in the bounds file. A bounds file declaring this in
 # the rescale section opts the whole run into the tier-1 constraint; one declaring f_scale does not.
 TEMPERATURE_PARAM = "T"
-
-# Which ND parameters carry the gating-spring energy. Named here rather than by column, because a
-# bounds file's ORDER is the source of truth for columns and only its NAMES are stable.
-_N_CHANNELS_PARAM = "n"
-_BETA_PARAM = "beta"
 
 
 def uses_derived_f_scale(rescale_idx: dict) -> bool:
     """True when this box declares T instead of f_scale, i.e. tier 1 is ON for this run."""
     return TEMPERATURE_PARAM in rescale_idx and "f_scale" not in rescale_idx
-
-
-def sim_rescale_idx(rescale_idx: dict) -> dict:
-    """The rescale index the SIMULATOR sees: T's column renamed to f_scale, in place.
-
-    Derived from the inferred index rather than declared beside it, so the two cannot drift -- there
-    is exactly one statement anywhere about which column the derived value occupies.
-    """
-    if not uses_derived_f_scale(rescale_idx):
-        return dict(rescale_idx)
-    out = dict(rescale_idx)
-    out["f_scale"] = out.pop(TEMPERATURE_PARAM)
-    return out
-
-
-def to_sim_rescale(nd: torch.Tensor, rescale: torch.Tensor, rescale_idx: dict,
-                   nd_idx: dict | None = None, k_b_cell: float | None = None) -> torch.Tensor:
-    """(nd, rescale-with-T) -> rescale-with-f_scale. A no-op for a box that declares f_scale.
-
-    :param nd: (B, n_nd) physical ND parameters.
-    :param rescale: (B, n_rescale) physical rescale parameters, T in f_scale's column.
-    :param rescale_idx: the INFERRED index (the one carrying T).
-    :param nd_idx: name -> column for the ND block; required when tier 1 is on.
-    :param k_b_cell: Boltzmann's constant in CELL units (force x length / K); see
-        ``SimConfig.k_b_cell``. Required when tier 1 is on -- there is no safe default, because the
-        value depends on what the units file declares.
-    """
-    if not uses_derived_f_scale(rescale_idx):
-        return rescale
-    if nd_idx is None or k_b_cell is None:
-        # Loud, because the silent alternative is simulating with a TEMPERATURE in newtons. A caller
-        # that has not been taught about tier 1 must stop, not guess.
-        raise ValueError(
-            "This box declares 'T' instead of 'f_scale' (tier-1 physical consistency), "
-            "so f_scale must be DERIVED as N*beta*k_B*T/x_scale -- but nd_idx and/or k_b_cell were "
-            "not supplied, so it cannot be. Pass both, or use a bounds file that declares f_scale.")
-    for name in (_N_CHANNELS_PARAM, _BETA_PARAM):
-        if name not in nd_idx:
-            raise ValueError(
-                f"The tier-1 constraint needs the ND parameter '{name}' (f_scale = N*beta*k_B*T/"
-                f"x_scale) and this model's ND block does not declare it: {sorted(nd_idx)}. Tier 1 is "
-                f"specific to the Nadrowski gating-spring parameterisation.")
-    n_ch = nd[:, nd_idx[_N_CHANNELS_PARAM]]
-    beta = nd[:, nd_idx[_BETA_PARAM]]
-    temp_k = rescale[:, rescale_idx[TEMPERATURE_PARAM]]
-    x_scale = rescale[:, rescale_idx["x_scale"]]
-    f_scale = n_ch * beta * k_b_cell * temp_k / x_scale
-    out = rescale.clone()
-    out[:, rescale_idx[TEMPERATURE_PARAM]] = f_scale.to(out.dtype)
-    return out

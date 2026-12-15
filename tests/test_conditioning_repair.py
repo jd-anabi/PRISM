@@ -1,4 +1,4 @@
-"""The informativeness programme: the summary block's validity flags, tier-1 consistency, the prior's sweep.
+"""The informativeness programme: the summary block's validity flags and the prior's sweep.
 
 Pure torch, no simulation, no Qt -- seconds. Deliberately a separate suite: the invariants here are
 the kind whose violation is INVISIBLE. A contaminated
@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import torch
 
-from core.SBI import derived, statistics
+from core.SBI import statistics
 
 _SENT = float(torch.log(torch.tensor(1e-12, dtype=torch.float32)))
 
@@ -61,37 +61,6 @@ def test_the_tau_slow_flag_follows_dt():
     feats[0, j] = math.log(1e6 * 4.0)
     assert float(statistics.derive_valid_flags(feats, 4.0)[0, k]) == 0.0, "sentinel not detected at dt=4"
     assert float(statistics.derive_valid_flags(feats, 1.0)[0, k]) == 1.0, "dt was ignored"
-
-
-# ── tier 1: the derived force scale ──────────────────────────────────────────────────────────────
-def test_derived_f_scale_round_trips_through_the_implied_temperature():
-    nd_idx = {"n": 0, "beta": 1}
-    r_idx = {"x_scale": 0, "t_scale": 1, "T": 2}
-    k_b = 1.380649e-2
-    nd = torch.tensor([[50.0, 14.1], [300.0, 100.0]])
-    resc = torch.tensor([[62.14, 3.73, 300.0], [10.0, 2.0, 300.0]])
-    sim = derived.to_sim_rescale(nd, resc, r_idx, nd_idx, k_b)
-    assert not torch.equal(sim[:, 2], resc[:, 2]), "T was not replaced by the derived f_scale"
-    back = sim[:, 2] * sim[:, 0] / (nd[:, 0] * nd[:, 1] * k_b)          # T = f_scale x_scale / (N beta k_B)
-    assert torch.allclose(back, resc[:, 2], rtol=1e-4), f"round trip gave {back}, expected 300 K"
-
-
-def test_a_box_declaring_f_scale_is_untouched_and_the_same_object():
-    r_idx = {"x_scale": 0, "t_scale": 1, "f_scale": 2}
-    resc = torch.randn(4, 3)
-    out = derived.to_sim_rescale(torch.randn(4, 2), resc, r_idx)
-    assert out is resc, "the pre-tier-1 path copied the tensor instead of passing it through"
-    assert derived.sim_rescale_idx(r_idx) == r_idx
-
-
-def test_tier1_without_its_inputs_refuses_rather_than_guessing():
-    r_idx = {"x_scale": 0, "t_scale": 1, "T": 2}
-    try:
-        derived.to_sim_rescale(torch.randn(2, 2), torch.randn(2, 3), r_idx)
-    except ValueError as e:
-        assert "nd_idx" in str(e) and "k_b_cell" in str(e)
-        return
-    raise AssertionError("a tier-1 box simulated with a TEMPERATURE in f_scale's column")
 
 
 # ── the prior sweep's device and its knobs ───────────────────────────────────────────────────────

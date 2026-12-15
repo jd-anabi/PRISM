@@ -332,37 +332,10 @@ class SimConfig:
 
     @property
     def nd_idx(self) -> dict[str, int]:
-        """Maps ND param names to column indices. The counterpart to rescale_idx/forcing_idx, added
-        for the tier-1 constraint, which needs ``n`` and ``beta`` BY NAME -- a bounds file's ORDER is
-        the source of truth for columns, so only its names are safe to reference."""
+        """Maps ND param names to column indices. The counterpart to rescale_idx/forcing_idx: a derived drive
+        scale, such as the tier-1 force scale, reads ``n`` and ``beta`` BY NAME -- a bounds file's ORDER is the
+        source of truth for columns, so only its names are safe to reference."""
         return {name: i for i, name in enumerate(self.params_dict.keys())}
-
-    @property
-    def sim_rescale_idx(self) -> dict[str, int]:
-        """The rescale index the SIMULATOR sees. Identical to ``rescale_idx`` unless this box declares
-        ``T`` instead of ``f_scale``, in which case T's column is renamed to f_scale -- see
-        core/SBI/derived.py, which owns that rule."""
-        from core.SBI import derived
-        return derived.sim_rescale_idx(self.rescale_idx)
-
-    @property
-    def tier1_args(self) -> tuple:
-        """``(nd_idx, k_b_cell)`` for a tier-1 box; ``(None, None)`` for every other config.
-
-        ⚠ LAZY ON PURPOSE, and it was NOT lazy first time round. ``k_b_cell`` needs a FORCE unit in
-        the units file and raises without one -- and Python evaluates call arguments eagerly, so
-        writing ``to_sim_rescale(..., cfg.nd_idx, cfg.k_b_cell)`` blew up on every config with no
-        force token, even though that function returns early for exactly those. It surfaced as
-        `test_no_forcing_user_model_full_sbi_pipeline` dying inside the Fisher rotation with
-        "No unit with dimensionality [mass] * [length] / [time] ** 2 found in the units file."
-
-        So: every caller passes ``*cfg.tier1_args`` and nothing evaluates the constant unless the box
-        actually declares T.
-        """
-        from core.SBI import derived
-        if not derived.uses_derived_f_scale(self.rescale_idx):
-            return None, None
-        return self.nd_idx, self.k_b_cell
 
     @property
     def k_b_cell(self) -> float:

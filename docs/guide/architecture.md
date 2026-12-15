@@ -36,8 +36,8 @@ when it holds nothing but a docstring.
   `experiments_folder`, `model_file`), the place now of an input a record named before every
   model's inputs moved into the model's own folder (`resolve_recorded`), the memory-budget reading
   (`memory_budget_elements`) and the allocator policy; it re-exports `SimConfig`.
-- `sim_config.py`: the `SimConfig` data carrier: the box, the observation mode, the simulator's
-  rescale index, the tier-1 helpers and `copy_for_run`.
+- `sim_config.py`: the `SimConfig` data carrier: the box, the observation mode, the indices of its
+  parameters by name, Boltzmann's constant in the cell's units and `copy_for_run`.
 - `cli.py`: the configuration builder both front ends share (`make_sim_config`), the units file
   found for a model, the unit conversion factors, and a cell file checked against the configuration in
   use and its values put in (`validate_gt_file`, `load_and_validate_gt`).
@@ -119,7 +119,9 @@ when it holds nothing but a docstring.
 - `statistics.py`: the hand-made summary features (groups A to F), their valid flags and `FEATURE_SET_VERSION`.
 - `reparam.py`: the bijection between the latent coordinates and the box, the parameters it puts in log
   space, and its inverse kept whole when pickled (`kept_inverse`).
-- `derived.py`: the force scale derived from temperature on a tier-1 box (`to_sim_rescale`).
+- `derived.py`: whether a box is a tier-1 box, the one that infers temperature in place of the force
+  scale (`uses_derived_f_scale`), and why; the force scale itself is derived where a drive is built,
+  from the typed model's entry point's declared scale (`core/drives.py`).
 - `truncate.py`: a narrowing round's two defaults, the credible mass of its region (`DEFAULT_HPD`) and
   the directions it narrows (`DEFAULT_N_DIRECTIONS`).
 - `fit_state.py`: a kept training on disk: its header, its two generations of state, its lock, and
