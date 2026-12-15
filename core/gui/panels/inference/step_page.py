@@ -118,15 +118,15 @@ class UncommittedFiles:
     thread of their own, never the window's, and held by the folder as it stood when the asking began, until it changes:
     until a file under it comes, goes or is written (its path, its modification time or its size), or the repository's
     index or head moves (an add, a commit and a removal from the index write the index). A change that lands while git
-    is asked is asked of again at the next reading, and so is git's own write of the index as it reads it, the cost of
-    seeing every other change. What the stamp does not hold is seen only once something it holds moves: a branch's ref
-    moved with neither the index nor the head written, a rule of what git ignores changed outside the folder, a file
-    written again within the same modification time at the same size. ``held`` answers at once, from what it holds, and
-    starts the asking when the folder has changed since it was last asked or was never asked of, and no asking of it is
-    under way. Inside a repository an asking git could not answer (its time ran out, or it could not start) is held as
-    nothing: which files are not committed is not known, nothing is said of them, and the next reading asks again. The
-    asking touches nothing of the toolkit: a page that holds an answer looks for it on its own timer
-    (``StepPage.uncommitted_files``), which asks nothing itself."""
+    is asked is asked of again at the next reading; git is asked so that it writes nothing, its index included
+    (``provenance.uncommitted_under``), so that its own asking moves nothing the stamp holds. What the stamp does not
+    hold is seen only once something it holds moves: a branch's ref moved with neither the index nor the head written, a
+    rule of what git ignores changed outside the folder, a file written again within the same modification time at the
+    same size. ``held`` answers at once, from what it holds, and starts the asking when the folder has changed since it
+    was last asked or was never asked of, and no asking of it is under way. Inside a repository an asking git could not
+    answer (its time ran out, or it could not start) is held as nothing: which files are not committed is not known,
+    nothing is said of them, and the next reading asks again. The asking touches nothing of the toolkit: a page that
+    holds an answer looks for it on its own timer (``StepPage.uncommitted_files``), which asks nothing itself."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()

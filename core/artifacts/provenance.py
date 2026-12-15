@@ -34,8 +34,9 @@ def git_info(root) -> dict:
 def uncommitted_under(folder) -> "tuple[str, ...] | None":
     """Every file under ``folder`` that git does not hold as committed: changed, added, deleted or never added (an
     ignored file is none of them), each by its path under ``folder`` with forward slashes, in their order; ``()`` when
-    every file there is committed, and None outside a repository or when git cannot be asked. A record made by a run
-    is stamped dirty while any of them stands, so the window names them before a long run. Never raises."""
+    every file there is committed, and None outside a repository or when git cannot be asked. Asking writes nothing in
+    the repository, not even git's own index. A record made by a run is stamped dirty while any of them stands, so the
+    window names them before a long run. Never raises."""
     try:
         here = Path(folder).resolve()
         top = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=str(here), capture_output=True, text=True,
@@ -43,7 +44,10 @@ def uncommitted_under(folder) -> "tuple[str, ...] | None":
         if top.returncode != 0 or not top.stdout.strip():
             return None
         root = Path(top.stdout.strip()).resolve()
-        out = subprocess.run(["git", "status", "--porcelain=v1", "-z", "--untracked-files=all", "--", "."],
+        # --no-optional-locks: git refreshes its index as it reads a file whose time changed and whose text did not,
+        # which writes the index and moves what the window watches of the repository; asked with it, git writes nothing
+        out = subprocess.run(["git", "--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=all",
+                              "--", "."],
                              cwd=str(here), capture_output=True, text=True, timeout=5,
                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except Exception:                        # noqa: BLE001 -- no folder, no git binary, a hung index, a timeout

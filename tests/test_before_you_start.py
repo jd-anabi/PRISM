@@ -660,25 +660,25 @@ def _a_repository(tmp_path):
     return folder, git
 
 
+def test_asking_git_what_is_not_committed_writes_nothing_in_the_repository(tmp_path):
+    """Asking git which files under a model's folder are not committed leaves the repository's index as it was, even
+    for a committed file whose time changed and whose text did not, which git would otherwise note in its index as it
+    reads it: such a write moves what the window watches of the repository, and the window would ask again."""
+    import os
+    from core.artifacts import provenance
+    folder, _git = _a_repository(tmp_path)
+    units = folder / "units.txt"
+    later = units.stat().st_mtime_ns + 5_000_000_000
+    os.utime(units, ns=(later, later))
+    index = folder.parents[1] / ".git" / "index"
+    before = (index.stat().st_mtime_ns, index.read_bytes())
+    assert provenance.uncommitted_under(folder) == ("development.json",)
+    assert (index.stat().st_mtime_ns, index.read_bytes()) == before, "asking git wrote its index"
+
+
 def _not_committed(page) -> list:
     """What "Before you start" says now of the files not committed."""
     return [words for _kind, words in _page_said(page) if "is not committed" in words]
-
-
-def _settled(app, page, limit: float = 10.0) -> None:
-    """Readings made until one asks git nothing: git's own write of the index as it reads it moves the folder's stamp,
-    and the reading after that asks again; for a moment after a file was written git may write the index at every
-    reading (seen here for up to a second or so), so the readings go on until one asks nothing, ``limit`` seconds at
-    most."""
-    import time
-    from tests._runs import turn_until
-    began = time.monotonic()
-    while time.monotonic() - began < limit:
-        page.read_facts()
-        if page._uncommitted_of is None:
-            return
-        turn_until(app, lambda: page._uncommitted_of is None, limit)
-    raise AssertionError("git is asked again at every reading of a folder that does not change")
 
 
 def test_before_you_start_gives_the_total_time_and_names_uncommitted_files_as_attention(tmp_path, monkeypatch):
@@ -731,10 +731,9 @@ def test_before_you_start_gives_the_total_time_and_names_uncommitted_files_as_at
 def test_the_files_not_committed_are_asked_of_git_off_the_windows_thread_until_the_folder_changes(tmp_path,
                                                                                                   monkeypatch):
     """Git is asked which files under the model's folder are not committed on a thread of its own, never the
-    window's, and its answer is held until the folder changes: once git's own write of the index as it read it has been
-    asked of again (once), a reading of the folder as it was asks nothing and says what was answered; a file added under
-    it is asked of again, and so is a commit, which moves the repository's index; the page is drawn again when each
-    answer comes in."""
+    window's, and its answer is held until the folder changes: a reading of the folder as it was asks nothing and says
+    what was answered, git having written nothing as it was asked; a file added under it is asked of again, and so is a
+    commit, which moves the repository's index; the page is drawn again when each answer comes in."""
     import threading
     from core import config
     from core.artifacts import provenance
@@ -760,7 +759,6 @@ def test_the_files_not_committed_are_asked_of_git_off_the_windows_thread_until_t
         page.read_facts()
         turn_until(app, lambda: _not_committed(page), 10.0)
         assert asked == [False] and "development.json" in _not_committed(page)[0], (asked, _page_said(page))
-        _settled(app, page)
         settled = len(asked)
         page.read_facts()
         assert (len(asked), page._uncommitted_of, any(asked)) == (settled, None, False) and _not_committed(page), asked
@@ -768,7 +766,6 @@ def test_the_files_not_committed_are_asked_of_git_off_the_windows_thread_until_t
         page.read_facts()
         turn_until(app, lambda: len(_not_committed(page)) == 2, 10.0)
         assert len(asked) == settled + 1 and not any(asked), asked
-        _settled(app, page)
         settled = len(asked)
         git("add", "-A")
         git("commit", "-q", "-m", "changed")
