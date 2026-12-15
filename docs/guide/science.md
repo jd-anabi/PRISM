@@ -988,7 +988,7 @@ in a gain, 1.6e-6 in a phase's cosine or sine and 4e-7 in a coherence, every fla
 An amplitude of 1e-20 or 1e20, whose squares leave float32's range, costs nothing, the deviations
 being scaled by a power of two before they are squared; an offset far above the spread costs the
 recording's own resolution, a float32 near 1e3 spreads holding it to 6e-5 of the spread
-(`::test_the_generic_set_is_unchanged_by_an_offset_or_a_scale`).
+(`tests/test_statistic_sets.py::test_the_generic_set_is_unchanged_by_an_offset_or_a_scale`).
 
 **The references.** `tests/test_statistic_sets.py` holds each of the 47 numbers to an independent
 float64 computation of its definition, written in the test in numpy and scipy and sharing nothing
