@@ -763,18 +763,24 @@ class RunModel:
         return AxisTimes(start, now, end, end, "", "")
 
     # ── a training on sets of recordings ──
-    def _pass_seconds(self, member: int) -> float | None:
-        """The seconds a pass of the training ``member`` takes: over its newest ``FIT_PACE_RECORDS`` passes, from the
-        minutes its lines say it had run (the trainer counts them over every process that trained it); from its one
-        pass, those minutes over its passes; before its first, the pace of the training before it in this run; None
+    def pass_seconds(self) -> float | None:
+        """The seconds a pass of the training in progress takes, as its page says it and its history keeps it; None
         when none is known."""
+        return self._pass_seconds(self._member)
+
+    def _pass_seconds(self, member: int) -> float | None:
+        """The seconds a pass of the training ``member`` takes, from the minutes its lines say it had run, which the
+        trainer counts from its pass 0 over every process that trained it and writes to a tenth: over its newest
+        ``FIT_PACE_RECORDS`` passes once this run has read more than that many, else from its pass 0, so that a tenth
+        of a minute weighs least; before its first, the pace of the training before it in this run; None when none is
+        known."""
         records = self._passes.get(member) or []
-        if len(records) >= 2:
-            first, last = records[-min(len(records), FIT_PACE_RECORDS + 1)], records[-1]
+        if len(records) > FIT_PACE_RECORDS:
+            first, last = records[-FIT_PACE_RECORDS - 1], records[-1]
             if last.number > first.number and last.minutes > first.minutes:
                 return (last.minutes - first.minutes) * 60.0 / (last.number - first.number)
-        if records and records[-1].minutes > 0:
-            return records[-1].minutes * 60.0 / max(1, records[-1].number)
+        if records and records[-1].minutes > 0 and records[-1].number > 0:
+            return records[-1].minutes * 60.0 / records[-1].number
         earlier = [number for number, held in self._passes.items() if number < member and held]
         return self._pass_seconds(max(earlier)) if earlier else None
 

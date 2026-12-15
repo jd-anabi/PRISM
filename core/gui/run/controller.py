@@ -51,7 +51,6 @@ loads a record is handed no page: it never takes the page's place, nor the page 
 here draws: a figure a run hands over goes to its page's stack of pictures as the picture it already is.
 """
 import logging
-import statistics
 import threading
 import weakref
 from dataclasses import replace
@@ -68,7 +67,7 @@ from ..step_facts import LIVE_TEXT, NOT_READ_YET_TEXT  # noqa: F401 -- the pages
 from ..streams import CancelToken
 from ..worker import Worker
 from . import ends, history, questions, retry
-from .model import FIT_PACE_RECORDS, IDLE, RunModel, RunSpec, RunStatus
+from .model import IDLE, RunModel, RunSpec, RunStatus
 from .textfile import FSYNC_EVERY_S, SEPARATOR_TEXT, RunTextFile
 
 log = logging.getLogger(__name__)
@@ -1282,12 +1281,11 @@ class RunController(QObject):
                        "reopen": run.reopen}
         sets = None
         if spec.members:
-            records, strips = model.passes(), model.members()
-            ran = [(b.minutes - a.minutes) * 60.0 for a, b in zip(records, records[1:]) if b.number > a.number]
+            strips, pace = model.members(), model.pass_seconds()      # the pace its page says, to a tenth
             sets = {"trainings": spec.members, "member": model.member(),
                     "finished": max(len(run.finished), sum(1 for strip in strips if strip.word == "Done")),
                     "passes": model.pass_reached(), "best_pass": model.best_pass(),
-                    "seconds_per_pass": float(statistics.median(ran[-FIT_PACE_RECORDS:])) if ran else None}
+                    "seconds_per_pass": None if pace is None else round(pace, 1)}
         tries = list(run.attempts)               # each try that failed and was tried again
         if run.attempt_open:                     # the try running, or the one the run ended with
             before = run.attempt_before

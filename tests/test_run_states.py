@@ -4581,7 +4581,7 @@ def test_a_set_training_goes_from_starting_to_running_to_ended_and_its_files_say
     clock.advance(int(2 * _runs.PASS_S))
     said(*_runs.set_passes(2, best_at=1))
     assert record()["sets"] == {"trainings": 1, "member": 1, "finished": 0, "passes": 2, "best_pass": 1,
-                                "seconds_per_pass": 78.0}, record()["sets"]   # 2.5 minutes in, less 1.2
+                                "seconds_per_pass": 75.0}, record()["sets"]   # 2.5 minutes in over 2 passes
     stand_in.release()
     turn_until(app, lambda: not held.is_live())
     assert [status.state for status in text.statuses][0] == "starting"
