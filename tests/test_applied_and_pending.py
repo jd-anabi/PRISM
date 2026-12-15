@@ -123,6 +123,16 @@ def test_the_model_list_holds_the_models_the_new_design_trains_and_says_why(tmp_
     assert page.models_line.plain_text() == "The only model listed."
 
 
+def test_before_you_start_says_a_resume_or_a_continue_keeps_its_records_own_statistic_sets(typed_listed):
+    """"Before you start" says what applying does: steps 2 to 6 use this model, the experiment shown and these
+    statistic sets; and that a Resume or a Continue does not, since it trains on with the sets its own record holds."""
+    _screen, page = _first_step()
+    page.read_facts()
+    said = [fact.sentence for fact in page.facts_from_form()]
+    assert ("Applying runs nothing. Steps 2 to 6 then use this model, the experiment development and these statistic "
+            "sets; a Resume or a Continue keeps the statistic sets its own record holds.") in said, said
+
+
 def test_the_models_a_set_training_trains_are_listed_without_the_set_path():
     """The list's module imports no torch, and listing the models loads neither the set trainer, its records nor the
     fused simulator: the window's first step, its Prior step and its remembered selections read it at their opening. A

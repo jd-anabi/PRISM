@@ -259,7 +259,7 @@ def test_a_design_reads_passed_only_from_a_full_size_pass_rule_record_that_says_
         "Passed", f"Passed, {date_text(_at(8, 12, 41).astimezone())}.", first)
     assert (bench.state, bench.record.manifest["id"]) == ("Failed", first)
     assert (largest.state, largest.record, largest.line) == (
-        "Not run yet", None, f"Not run yet. {check_readings.REDUCED_RULE_TEXT}")
+        "Not run yet", None, "Not run yet. Read only at a reduced size, which does not decide.")
     assert len(largest.earlier) == 1
     # a later full-size reading decides, and says the earlier one came out otherwise
     later = build_pass_rule_record(store, None, posterior=_SET_POSTERIOR, prior=_SET_PRIOR, designs={"bench": True},

@@ -123,8 +123,9 @@ def stop_kept_text(key) -> "str | None":
 NOT_SHARP_TEXT = ("This check is not sharp. In development it never flagged white noise or cells outside the box, and "
                   "a pure tone only sometimes.")
 REFERENCES_TEXT = "Its references are reported, not judged."
-#: What a design's row says of a pass-rule record read at less than the checks' full sizes.
-REDUCED_RULE_TEXT = "Read only at a reduced size, which does not decide; its figures are reported."
+#: What a design's row says of a pass-rule record read at less than the checks' full sizes; the row shows none of its
+#: figures, so it says no more than that.
+REDUCED_RULE_TEXT = "Read only at a reduced size, which does not decide."
 
 #: A design's figures, a row each: what is read, how, the reading, and what it is held against.
 CALIBRATION_WORDS = "Calibration"

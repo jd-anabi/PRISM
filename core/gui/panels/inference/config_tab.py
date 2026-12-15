@@ -129,8 +129,10 @@ NOTHING_TO_READ_TEXT = "A choice with nothing to read: neither the learned part 
 LEARNED_ON_WORDS = "the learned part read"
 LEARNED_OFF_WORDS = "the learned part not read"
 NO_SETS_WORDS = "no statistic set"
-#: What "Before you start" says of what applying does, and of the model's own units.
-APPLYING_TEXT = "Applying runs nothing. Steps 2 to 6 then use this model, the experiment {} and these statistic sets."
+#: What "Before you start" says of what applying does, and of the model's own units. A Resume or a Continue trains on
+#: with its record's own statistic sets, whatever this step holds.
+APPLYING_TEXT = ("Applying runs nothing. Steps 2 to 6 then use this model, the experiment {} and these statistic sets; "
+                 "a Resume or a Continue keeps the statistic sets its own record holds.")
 UNITS_FINE_TEXT = "The model's units file gives {}."
 #: The words beside the main button while a field breaks a rule of the page.
 SETTING_BLOCKS = "a setting cannot be used"
