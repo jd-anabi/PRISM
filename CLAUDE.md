@@ -71,10 +71,7 @@ tests the fast gate runs, every session guard and per-test check in `tests/conft
   several processes hides that, so the recorded gate is one `pytest -m "not slow"` invocation.
   A tool call cannot hold a run longer than ten minutes: start long runs in the background,
   logging to a file, and touch no source until they exit.
-- `tests/conftest.py` turns training checkpointing OFF for the session
-  (`_checkpointing_off_unless_asked`, which rebinds `orchestrator.TRAINING_CHECKPOINT_EVERY`); it
-  is the only session-wide KNOB default the suites install, and a test that wants a simulation
-  cache passes `checkpoint_every` explicitly. Three of the other guards bite from outside a test: the
+- Three of the session guards in `tests/conftest.py` bite from outside a test: the
   real settings folder must hold at teardown exactly what it held, so a PRISM opened while a suite
   runs fails the run with its `PRISM.lock`; everything under `Resources/` must hold the same files
   with the same bytes, every model's folder whole, so a model, an input file, a plan or an experiment
