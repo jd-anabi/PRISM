@@ -52,9 +52,9 @@ what is on disk, the last gate). Update it at the end of every session.
 tests the fast gate runs, every session guard and per-test check in `tests/conftest.py`. The rules:
 
 - The fast gate is ONE `pytest -m "not slow"` process (its target of 16 minutes has not been met
-  since stage 2; the times of record are in `docs/STATE.md`'s gate table). The slow set is
-  `pytest -m slow` (three tests); the full run is `pytest`, never timed in one process: budget about
-  three and a half hours. Count with `pytest --collect-only -q`.
+  since stage 2; the times of record are in `docs/STATE.md`'s gate table). The `slow` marker stays
+  registered and marks no test: `pytest -m slow` collects nothing and exits 5, so the full run,
+  `pytest`, runs what the fast gate runs. Count with `pytest --collect-only -q`.
 - Markers: `slow`; `gpu` (skipped when CUDA is absent); `display` (skipped offscreen). The
   display-marked tests run on the real screen with `QT_QPA_PLATFORM=windows pytest -m display`
   (the root conftest only DEFAULTS the variable); they create hidden native windows, nothing shows;
