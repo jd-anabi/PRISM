@@ -498,6 +498,53 @@ def test_the_four_shipped_experiments_load_with_their_counts():
         Recording(f"tone_{i:02d}", 10.0) for i in range(1, 13) for _ in range(2))
 
 
+def test_the_development_experiment_of_two_variables_is_developments_with_p_kept_half_the_time():
+    """The shipped development experiment of two variables, read through the reader: the development experiment's
+    channel, the position, and beside it the open probability ``p``, its expression ``p``, at a scale of 1 and an offset
+    of 0, with a measurement noise of 0.05; its family keeps the position in every design and ``p`` in half of them,
+    and is otherwise development's, as are its conditions, its recordings and its frame interval; so it draws both
+    variables and the position alone. The file is its writer's text, with LF line ends or with every one a CRLF."""
+    from core import config
+    folder = config.experiments_folder("HairBundleGatingSpring3D")
+    two, development = read_experiment(folder / "development-two.json"), _development()
+    assert two.channels == development.channels + (Channel("p", "p", None, 0.0, 0.05),)
+    assert two.family.keep == {"x": 1.0, "p": 0.5} and tuple(two.family.keep) == ("x", "p")
+    assert replace(two.family, keep=development.family.keep) == development.family
+    assert (two.name, two.model, two.frame_interval) == ("development-two", development.model,
+                                                         development.frame_interval)
+    assert (two.conditions, two.recordings) == (development.conditions, development.recordings)
+    assert two.about and two.about != development.about
+    assert experiments.drawn_subsets(two) == (("x", "p"), ("x",))
+    text = experiment_text(two)
+    assert (folder / "development-two.json").read_bytes().decode("utf-8") in (text, text.replace("\n", "\r\n"))
+
+
+def test_each_pass_rule_design_has_a_twin_of_two_variables_with_the_same_recordings():
+    """Each of the pass rule's designs has a twin of two variables, ``<design>-two``: the same conditions and the same
+    recordings, as many and as many of them spontaneous, recording the channels of the development experiment of two
+    variables under its family, which keeps the position in every design and the open probability in half of them;
+    each file its writer's text."""
+    from core import config
+    from core.SBI import set_pass_rule
+    folder = config.experiments_folder("HairBundleGatingSpring3D")
+    two = read_experiment(folder / "development-two.json")
+    assert set_pass_rule.DESIGNS == ("spontaneous-pair", "bench", "largest")
+
+    def counted(experiment):
+        return len(experiment.recordings), sum(one.condition is None for one in experiment.recordings)
+
+    for name in set_pass_rule.DESIGNS:
+        design, twin = read_experiment(folder / f"{name}.json"), read_experiment(folder / f"{name}-two.json")
+        assert (twin.name, twin.model, twin.frame_interval) == (f"{name}-two", two.model, two.frame_interval), name
+        assert (twin.conditions, twin.recordings) == (design.conditions, design.recordings), name
+        assert counted(twin) == counted(design), name
+        assert (twin.channels, twin.family) == (two.channels, two.family), name
+        assert twin.family.keep == {"x": 1.0, "p": 0.5}, name
+        assert twin.about and twin.about not in (design.about, two.about), name
+        text = experiment_text(twin)
+        assert (folder / f"{name}-two.json").read_bytes().decode("utf-8") in (text, text.replace("\n", "\r\n")), name
+
+
 def test_the_writer_refuses_what_it_could_not_read_back():
     """``experiment_text`` reads its own text back: what the reader would refuse, or read as something else, is a
     refusal and no text. A list where the experiment holds a tuple, a frame interval that is no number, a sign on a

@@ -190,7 +190,7 @@ def test_a_list_with_no_model_says_why_and_applies_nothing(monkeypatch):
 
 
 def test_the_experiment_picker_lists_the_top_of_the_models_folder_and_opens_on_development(tmp_path, monkeypatch):
-    """The experiments listed are the files at the top of the model's folder of experiments, the five that ship, in the
+    """The experiments listed are the files at the top of the model's folder of experiments, the nine that ship, in the
     order of the alphabet, and never one of the folder of bench experiments inside it; the list opens on development
     with nothing remembered, and on the experiment applied last, kept from last time with the model, while it is
     there."""
@@ -204,7 +204,8 @@ def test_the_experiment_picker_lists_the_top_of_the_models_folder_and_opens_on_d
     _screen, page = _first_step()
     choice, rows = page.experiment_choice, page.form.rows
     assert [choice.itemData(at) for at in range(choice.count())] == [
-        "acceptance", "bench", "development", "largest", "spontaneous-pair"]
+        "acceptance", "bench", "bench-two", "development", "development-two", "largest", "largest-two",
+        "spontaneous-pair", "spontaneous-pair-two"]
     assert choice.currentData() == "development" and rows["experiment"].origin.text() == "usual"
     assert not rows["model"].kept and not rows["experiment"].kept
     _remember(**{"inference_sets/model": TYPED_MODEL, "inference_sets/experiment": "largest"})

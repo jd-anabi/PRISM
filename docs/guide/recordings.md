@@ -835,10 +835,13 @@ yet.
 
 ### The shipped experiments
 
-Five experiments ship in the typed 3D model's folder,
+Nine experiments ship in the typed 3D model's folder,
 `Resources/Models/hairbundlegatingspring3d/experiments/`, each its writer's text and each read whole
 by the reader (`tests/test_experiments.py::test_the_four_shipped_experiments_load_with_their_counts`
-holds the four besides the acceptance experiment to their parts and their counts):
+holds the four of one variable besides the acceptance experiment to their parts and their counts,
+and `tests/test_experiments.py::test_the_development_experiment_of_two_variables_is_developments_with_p_kept_half_the_time`
+and `tests/test_experiments.py::test_each_pass_rule_design_has_a_twin_of_two_variables_with_the_same_recordings`
+the four of two variables):
 
 - `acceptance.json`, printed above.
 - `development.json`, the development experiment: the acceptance experiment's channel, condition
@@ -857,6 +860,18 @@ The last three are designs of the development family, and each carries that fami
 experiment's own recordings are one of its family's designs
 ([The reader's rules](#the-readers-rules)), so the reader refuses any of the three that the
 development family could not draw.
+
+The other four record two variables:
+
+- `development-two.json`, the development experiment of two variables: the development
+  experiment, with a second channel `p`, the open probability, which stands for a current over its
+  largest (`"expr": "p"`, a scale of 1, an offset of 0 and a measurement noise of 0.05), and its
+  family keeping `x` in every design and `p` in half of them (`"keep": {"x": 1.0, "p": 0.5}`): half
+  the designs a training draws record the position alone and half record both, and the open
+  probability alone is never drawn.
+- `spontaneous-pair-two.json`, `bench-two.json` and `largest-two.json`: the three designs above,
+  the same conditions and recordings, each recording the two variables under the family of
+  `development-two`.
 
 ### The bench experiment
 
