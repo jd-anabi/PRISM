@@ -674,8 +674,8 @@ def test_a_channel_of_a_variable_is_that_variable():
     (rows, the model's variables, frames) and the parameters one row of the model's for each of its rows: anything
     else whose shape tells it, a caller's mistake, is a plain ValueError and no refusal, rather than a channel read from
     the wrong columns. The solver's (variables, rows, frames) is one such only where the rows are not as many as the
-    variables, as here, 4 rows against 3; with as many, no shape tells the two orders apart, and the recordings path
-    hands the channels its own order (tests/test_recordings.py)."""
+    variables, as here, 4 rows against 3; with as many, no shape tells the two orders apart, and the card's kernel
+    computes each channel itself, from its printed expression (tests/test_kernel_printer.py)."""
     compiled = _typed_model()
     for dtype in (torch.float64, torch.float32):
         states, params = _trajectory(compiled, 4, 50, 0, dtype)

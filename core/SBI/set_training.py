@@ -17,8 +17,8 @@ of time scales drawn again recorded. A family is refused before anything is spen
 scales that let its longest recording run inside the guard (``RowDraws.inside_share``), some row of a pass or of the
 validation would run through ``REDRAW_ROUNDS`` rounds with none inside with a chance above ``GUARD_SHARE_RISK``;
 otherwise the share outside, by which the drawing again cuts the prior a row of that longest recording is drawn from, is
-said once, as the training is prepared. The drives are scaled at each entry point as the recordings call scales them,
-by the box's own dimensional parameters; the prior record's forcing part is never read.
+said once, as the training is prepared. The drives are scaled at each entry point by the box's own dimensional
+parameters (``recordings.entry_scales``); the prior record's forcing part is never read.
 
 A NARROWING ROUND'S ROWS (core/SBI/set_rounds.py hands the trainer a ``Narrowing``). The parameters are drawn from the
 prior restricted to the round's region (``RegionPrior``): the prior's log density inside, minus infinity outside,

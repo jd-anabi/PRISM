@@ -99,7 +99,7 @@ and the session guards).
   - `gpu`: needs CUDA, and is skipped when `torch.cuda.is_available()` is false; with a card
     present, the gpu-marked tests run on it inside every fast gate: the fused simulator's, 15 in
     `tests/test_kernel_printer.py`,
-    all 37 of `tests/test_fused_kernel.py`, 5 in `tests/test_cpu_kernel.py` and 17 in
+    all 37 of `tests/test_fused_kernel.py`, 5 in `tests/test_cpu_kernel.py` and 1 in
     `tests/test_recordings.py` ([The kernel's card tests](#the-kernels-card-tests)), and the hybrid
     representation's, the set simulation call's, the set encoder's, the set trainer's, the
     inference's from sets of recordings, the calibration's of a set posterior, its predictive
@@ -107,15 +107,15 @@ and the session guards).
     set posterior's, the card test's of the whole route, the drill's of a training ended like a power
     cut, and the prior's screened on the model's own kernel: 8 in
     `tests/test_statistic_sets.py`, 5 in
-    `tests/test_driven_numbers.py`, 10 in `tests/test_statistics_graphs.py`, 28 in
-    `tests/test_training_rows.py`, 23 in `tests/test_set_simulation.py`,
+    `tests/test_driven_numbers.py`, 10 in `tests/test_statistics_graphs.py`, 35 in
+    `tests/test_set_simulation.py`,
     10 in `tests/test_set_encoder.py`, 12 in `tests/test_set_training.py`, 2 in
     `tests/test_set_inference.py`, 2 in `tests/test_set_calibration.py`, 1 in
     `tests/test_set_predictive.py`, 2 in `tests/test_set_checks.py`, 2 in
     `tests/test_set_pass_rule.py`, 5 in `tests/test_set_rounds.py`, 3 in `tests/test_set_average.py`,
     1 in `tests/test_set_card.py`, 1 in `tests/test_set_fit_drill.py` and 2 in
     `tests/test_set_prior.py`
-    ([The representation's card tests](#the-representations-card-tests)); 191 in all, in twenty-one
+    ([The representation's card tests](#the-representations-card-tests)); 159 in all, in twenty
     suites ([The card tests in the fast gate](#the-card-tests-in-the-fast-gate));
   - `display`: needs a real screen, and is skipped offscreen. In PowerShell,
     `$env:QT_QPA_PLATFORM = "windows"; python -m pytest -m display; Remove-Item Env:QT_QPA_PLATFORM`
@@ -203,24 +203,17 @@ and the session guards).
   warning; the short form of an error; and the release of the card's memory, its plans before its
   cache and nothing on the processor, which never raises. It writes no file and runs nothing on the
   card.
-  `tests/test_recordings.py` (43 tests, 17 of them on the card): an observation's recordings
-  simulated from an experiment (`core.SBI.recordings`). On every engine, the refusals before
-  anything is simulated, and the same shapes from each; on the fused simulator's kernels, the law
-  between the card's kernel and the processor's copy, the card's side with no fallback, the default engine by device, the step each model takes, each
-  row's own time scale, scales and offsets, the starts, the seed, the measurement noise's own key
-  and shape, the launches of different lengths and their global indices, the guard, the whole
-  call's memory counted before anything is built (and, on the card, its peak within the count),
-  every launch's layout test-launched before any launch, and what a kernel that cannot be built, a
-  card whose free memory cannot be read, an out-of-memory error in reading it or in the card's test
-  launch, or a launch that fails, does, the error it is raised as the fused simulator's own; and the
-  check of the files that reach an experiment's drives (the recordings path, the trainer's and the set
-  simulation calls, the design draws, the set trainer, its records, the inference from sets of
+  `tests/test_recordings.py` (4 tests, 1 of them on the card): the recordings path's helpers
+  (`core.SBI.recordings`): the card's one preparation building the kernel on the corrected step
+  unless a noise names its own variable, each channel's scale and offset from the box; and the
+  check of the files that reach an experiment's drives (the recordings path, the keys, the set
+  simulation call, the design draws, the set trainer, its records, the inference from sets of
   recordings, the fused simulator and the command line's `sets` family, and no other), and the
   check that no module of the path that trains on simulated recordings, the memory planner among
   them, reads another module's private name. It writes
-  nothing but the two small test models' files, into a folder of its own, and the processor's
-  kernels, into the process's own temporary folder, and it registers the models of your own from
-  their files, the two small ones beside them, and takes out at its end those it registered.
+  nothing but the two small test models' files, into a folder of its own, and it registers the
+  models of your own from their files, the two small ones beside them, and takes out at its end
+  those it registered.
 - **The fused simulator's suites.** `tests/test_kernel_printer.py` (23 tests, 15 of them on the
   card): the C printer's rules node by node, on the processor, and a library the binding cannot
   load raised as the binding's own error, with no card; and on the card the printed text
@@ -254,7 +247,7 @@ and the session guards).
   typed 3D model's parameters, starts, record clock and recording conditions, the card's short
   integration on which a kernel's step is checked, the drives checked against their exact forms on
   either target, with those forms, and Random123's published answers. `tests/test_recordings.py`,
-  above, runs the kernels through the recordings path.
+  above, builds the card's kernel through the card's one preparation.
 - **The hybrid representation's suites** ([The hybrid representation](architecture.md#the-hybrid-representation)).
   `tests/test_statistic_sets.py` (41 tests, 8 of them on the card): the generic set's first 47
   numbers against independent float64 computations of their definitions in numpy and scipy, and
@@ -284,19 +277,12 @@ and the session guards).
   without a second capture; the graphs captured again when cuFFT's plan cache has let their plans
   go, whatever transforms ran in between, and the numbers computed directly while it is full;
   `drop`; and the processor's call and the refusals.
-  `tests/test_training_rows.py` (35 tests, 28 of them on the card): the trainer's
-  simulation call for the typed 3D model on its spontaneous master box: a pass the same however
-  memory cuts it, with measurement noise and without; each row on its own clock and at its place,
-  the strides, and the step divisor; the keys, a fixed set's apart from a training's, and the seeds
-  a fixed set takes; the card prepared by the recordings call's own function; the reduction against
-  the kernel's own output,
-  the caller's order and the reduction of recordings a caller holds; a pass that reads no set; what
-  is not finite; what is refused or raised before anything is spent, a time scale too short for its
-  stride among it; and the memory, a pass's one credit among it.
+  `tests/test_training_rows.py` (3 tests): the keys of a training's passes and the generator a
+  fixed set draws from, the seeds a fixed set takes among them; it runs nothing on the card.
   `tests/test_hybrid.py` (9 tests): the flat input and the in-distribution check, on synthetic
-  rows, and what a network reads of a recording imported without the trainer's
-  simulation call; it runs nothing on the card. `tests/test_set_simulation.py` (29
-  tests, 23 of them on the card): the set simulation call for the typed 3D model on its master box,
+  rows, and what the check reads of a recording imported without the simulation; it runs nothing on
+  the card. `tests/test_set_simulation.py` (43
+  tests, 35 of them on the card): the set simulation call for the typed 3D model on its master box,
   six rows of the development family's designs at 240 and 480 frames: a batch the same however
   memory cuts it, with measurement noise, reading the generic set and today's features; a part as
   long as the budget holds, and under the memory limit as long as the limit holds beside the
@@ -311,7 +297,11 @@ and the session guards).
   as a simulated one, bit for bit, what `reduce_group` refuses, `normalised` writing nothing it is
   handed, and the reference amplitude where the family draws none; a time scale too short for its
   stride and results that do not fit, each before anything is drawn; two channels, a processor
-  and an entry point the model does not declare refused; and the step divisor: a divisor of 1
+  and an entry point the model does not declare refused; what the model, the box or the units cannot
+  take refused before the card is touched, a constant the printer refuses, a card that cannot run its
+  kernel refused under the model and an out-of-memory error preparing it raised as it is; a box's
+  offsets refused for a driven batch, a recording past the guard, each recording's own start, a
+  constant recording, and a batch one unit of work for the learned cap; and the step divisor: a divisor of 1
   the call given none, bit for bit, on a clock computed apart from the call, a divisor of 2 doubling each stride and the settling's steps and halving
   each step, the kernel's printed source the same at both, and a divisor that is not a whole number
   from 1 refused. `tests/test_set_encoder.py` (50 tests, 10
@@ -699,7 +689,7 @@ and the session guards).
   `tests/test_set_card.py`, `tests/test_set_fit_drill.py` and `tests/test_set_prior.py` to stores of their own in temporary folders (the drill's process into the drill's suite's), and the inference's, the predictive check's, the round's and the average's suites their
   recordings into a folder of the test's own too, the round's suite its kept rounds into a store there,
   and the card test its recordings inside its store;
-  `tests/test_training_rows.py`, `tests/test_set_simulation.py`, `tests/test_set_training.py`,
+  `tests/test_set_simulation.py`, `tests/test_set_training.py`,
   `tests/test_set_inference.py`, `tests/test_set_calibration.py`, `tests/test_set_predictive.py`,
   `tests/test_set_checks.py`, `tests/test_set_pass_rule.py`, `tests/test_set_rounds.py`,
   `tests/test_set_average.py`, `tests/test_set_card.py`, `tests/test_set_fit_drill.py` and `tests/test_set_prior.py` register the models of your own from their files and take out at their end
@@ -811,7 +801,7 @@ and the session guards).
     `core/config.py` builds a literal `Resources/` or `Artifacts/` path;
   - `tests/test_recordings.py::test_only_the_recordings_path_reaches_the_drives_of_an_experiment`:
     under `core/`, the files that import `core.drives`, directly or through other files that do, are
-    exactly `core/SBI/recordings.py`, the trainer's simulation call `core/SBI/training_rows.py`, the
+    exactly `core/SBI/recordings.py`, the keys of a training's passes `core/SBI/training_rows.py`, the
     set simulation call `core/SBI/set_simulation.py`, the design draws `core/SBI/design_draws.py`,
     the set trainer `core/SBI/set_training.py`, its records `core/SBI/set_records.py`, the average
     `core/SBI/set_average.py`, the inference from sets of recordings `core/SBI/set_inference.py`, the
@@ -820,9 +810,10 @@ and the session guards).
     the narrowing round `core/SBI/set_rounds.py`, the fused simulator's two modules, and the
     command line's `sets` family `core/tool/sets.py` with, through it, the tool's package
     `core/tool/__init__.py` and its entry `core/__main__.py` (a module taken from a package names that
-    module alone, so the tool's other modules are not counted through the package); the two calls,
-    the set trainer and the inference are the files that import `core.SBI.recordings`, and the set
-    trainer is the one file that imports the trainer's call, so of the front ends the command line's
+    module alone, so the tool's other modules are not counted through the package); the set
+    simulation call, the set trainer and the inference are the files that import
+    `core.SBI.recordings`, and the set trainer, the calibration and the predictive check are the three
+    files that import the keys, so of the front ends the command line's
     `sets` family and the window's steps run the fused simulator, and seven of the window's files
     enter the path of `core.drives`, each where a press runs: the card test of sets of recordings
     through `core/SBI/set_records.py` and `core/tool/sets.py`; the Prior step through
@@ -884,21 +875,19 @@ with `PRISM_ARTIFACTS` naming a scratch store that holds the prior the training 
 
 ## The kernel's card tests
 
-Of the fused simulator's three callers
-([The fused simulator](architecture.md#the-fused-simulator)), `simulate_recordings`, the trainer's
-simulation call and the set simulation call, a front end reaches one alone, the set simulation
-call, through the stages of sets of recordings that simulate, the set trainer among them, which the
-command line's [sets](command-line.md#sets) family and the window's steps run
-([The representation's card tests](#the-representations-card-tests)).
-Its card tests are the 74 gpu-marked tests of the four suites written for it and
-for `simulate_recordings`, which run inside every fast gate when a card is present.
+The fused simulator's one caller on the card, the set simulation call
+([The fused simulator](architecture.md#the-fused-simulator)), is reached by a front end through the
+stages of sets of recordings that simulate, the set trainer among them, which the command line's
+[sets](command-line.md#sets) family and the window's steps run
+([The representation's card tests](#the-representations-card-tests)); the prior's screen runs the
+kernel too, with no drive. Its card tests are the 58 gpu-marked tests of the four suites written for
+it and for the card's one preparation, which run inside every fast gate when a card is present.
 After touching `core/Models/cuda_model.py`, `core/Solvers/nvrtc.py`, `core/Solvers/fused.py`,
 `core/Solvers/cpu_kernel.py` or `core/SBI/recordings.py`, run them alone, a quick check of the
 change rather than a gate, from the repository root:
 `python -m pytest -m gpu tests/test_kernel_printer.py tests/test_fused_kernel.py tests/test_cpu_kernel.py tests/test_recordings.py -q`.
-The trainer's simulation call and the set simulation call run the card's kernel and the recordings
-call's helpers too, and the statistic sets compile their own kernels through `core/Solvers/nvrtc.py`,
-so after touching
+The set simulation call runs the card's kernel and the recordings path's helpers too, and the
+statistic sets compile their own kernels through `core/Solvers/nvrtc.py`, so after touching
 `core/Solvers/nvrtc.py`, `core/Solvers/fused.py` or `core/SBI/recordings.py` run
 [the representation's card tests](#the-representations-card-tests) as well.
 
@@ -911,24 +900,18 @@ so after touching
   frames past its own left unwritten, and its guard.
 - `tests/test_cpu_kernel.py`, 5: the processor's copy drawing the card's Philox words, and its frames
   against the card's on shared normals, on both steps, spontaneous and driven.
-- `tests/test_recordings.py`, 17: the card's engine, the default engine on a CUDA device, the
-  processor's copy asked for on one, the fallback and the refusal when the card's kernel cannot be
-  compiled, its PTX holds double precision, it cannot be test-launched or the card's free memory
-  cannot be read, an out-of-memory error in reading the card's free memory or in its test launch
-  raised as it is, with the fallback and without it, a driven layout that cannot be built found
-  before any launch, a call's peak on the card within its count, and the law between the card's
-  kernel and the processor's copy; the card's engine and the law with no fallback, so that each runs
-  on the card's kernel or fails.
+- `tests/test_recordings.py`, 1: the card's one preparation building the kernel on the corrected
+  step unless a noise names its own variable, and on the entry asked for.
 
-Run alone on 4 December 2026, the 78 card tests took 34 s; on 2 December, at commit 84bb1a27, the 74
-there were then took 39 s; on 30 November, the 70 there were then took 35 s. Each of the four files, run whole on 30 November,
-took: `tests/test_kernel_printer.py` about 5 s; `tests/test_fused_kernel.py` about 5 s once the driver
-holds the kernels' machine code, and about 10 s on its first run after a change to the kernel's
-text, while the driver compiles the new PTX; `tests/test_cpu_kernel.py` about a minute, most of it
-three cold compiles of Zig's C library, about 15 s each: a process's first build, and the builds of
-the test of the accented path and of the child process, each in a folder of its own; and
-`tests/test_recordings.py` about two minutes, of which the law test takes about 11 s once the
-process has built the processor's copy.
+Run alone on 15 December 2026, the 58 card tests took 24 s (`tests/test_recordings.py` was then
+cut to its helpers, its law test, which compared the processor's copy with the card's kernel in law,
+and its engines' tests taken out with the call they ran); on 4 December, the 78 there were then took
+34 s. Each of the four files, run whole on 30 November, took: `tests/test_kernel_printer.py` about
+5 s; `tests/test_fused_kernel.py` about 5 s once the driver holds the kernels' machine code, and
+about 10 s on its first run after a change to the kernel's text, while the driver compiles the new
+PTX; and `tests/test_cpu_kernel.py` about a minute, most of it three cold compiles of Zig's C
+library, about 15 s each: a process's first build, and the builds of the test of the accented path
+and of the child process, each in a folder of its own.
 
 ## The representation's card tests
 
@@ -954,13 +937,13 @@ round step's round, with each kept training's Resume and each average's Continue
 [The set simulation call](architecture.md#the-set-simulation-call),
 [The set encoder](science.md#the-set-encoder), [The set trainer](architecture.md#the-set-trainer)),
 and the command line's card test of them, [sets smoke](command-line.md#sets-smoke)
-(`core/tool/sets.py`), runs them end to end. Their card tests are the 117 gpu-marked tests of their
-seventeen suites, the card test's own and the drill's among them, which run inside every fast gate
+(`core/tool/sets.py`), runs them end to end. Their card tests are the 101 gpu-marked tests of their
+sixteen suites, the card test's own and the drill's among them, which run inside every fast gate
 when a card is present. After touching one of the nineteen, or
 `core/tool/sets.py`, `core/Solvers/nvrtc.py`, `core/Solvers/fused.py` or `core/SBI/recordings.py`,
 which they run on the card, run them alone, a quick check of the change rather than a gate, from the
 repository root:
-`python -m pytest -m gpu tests/test_statistic_sets.py tests/test_driven_numbers.py tests/test_statistics_graphs.py tests/test_training_rows.py tests/test_set_simulation.py tests/test_set_encoder.py tests/test_set_training.py tests/test_set_inference.py tests/test_set_calibration.py tests/test_set_predictive.py tests/test_set_checks.py tests/test_set_pass_rule.py tests/test_set_rounds.py tests/test_set_average.py tests/test_set_card.py tests/test_set_fit_drill.py tests/test_set_prior.py -q`.
+`python -m pytest -m gpu tests/test_statistic_sets.py tests/test_driven_numbers.py tests/test_statistics_graphs.py tests/test_set_simulation.py tests/test_set_encoder.py tests/test_set_training.py tests/test_set_inference.py tests/test_set_calibration.py tests/test_set_predictive.py tests/test_set_checks.py tests/test_set_pass_rule.py tests/test_set_rounds.py tests/test_set_average.py tests/test_set_card.py tests/test_set_fit_drill.py tests/test_set_prior.py -q`.
 
 - `tests/test_statistic_sets.py`, 8: on the card, the generic set's two kernels compiled and loaded,
   with no warning record (a source that stopped compiling would leave torch's operations computing
@@ -992,15 +975,7 @@ repository root:
   then full (the numbers computed directly, one warning record), then given room again; the cache
   cleared, then a direct computation's own transforms run (one driven recording of 30,030 frames)
   before the next call, which captures its graphs again all the same; and `drop`.
-- `tests/test_training_rows.py`, 28: the trainer's simulation call for the typed 3D model on its
-  spontaneous master box, on recordings of 1 s (1,000 frames) and at most nineteen rows a pass: a
-  pass the same however memory cuts it, the strides and the clocks, the step divisor, the keys, the
-  reduction against the kernel's own output and in the caller's order, what is not finite, a card
-  that cannot run its kernel or is short of memory, the card prepared by the recordings call's own
-  function, the refusals of a divisor, a time scale and a shape, the guard, a time scale too short for
-  its stride refused as the guard refuses, a part's peak within its count, the halving, one credit a
-  pass, and one row that does not fit.
-- `tests/test_set_simulation.py`, 23: the set simulation call for the typed 3D model on its master
+- `tests/test_set_simulation.py`, 35: the set simulation call for the typed 3D model on its master
   box, six rows of the development family's designs at 240 and 480 frames: a batch the same however
   memory cuts it, reading the generic set and today's features (two tests); a part as long as the
   budget holds, and under the memory limit as long as the limit holds beside the batch's results; a
@@ -1012,7 +987,11 @@ repository root:
   own designs take launched when the call is prepared; a spontaneous recording's zero drive; a tone
   read at its frequency; the keys; a recording that blows up; one launch; an observed recording
   reduced as a simulated one, bit for bit; a time scale too short for its stride, and results
-  that do not fit, each before anything is drawn; and the step divisor (three tests): a divisor of 1
+  that do not fit, each before anything is drawn; a card that cannot run its kernel refused under the
+  model (four tests), an out-of-memory error preparing it raised as it is, a constant the printer
+  refuses, a box's offsets refused for a driven batch (two tests), a recording past the guard, each
+  recording's own start, a constant recording, and a batch one unit of work for the learned cap; and
+  the step divisor (three tests): a divisor of 1
   the call's own bits, on a clock computed apart from the call, a divisor of 2 doubling each stride and the settling's steps and halving each
   step, its recordings at the same lengths and places, and the kernel's printed source the same at
   both.
@@ -1236,11 +1215,9 @@ are in [The hybrid representation](architecture.md#the-hybrid-representation).
 ## What a green suite does not certify
 
 - **The GPU path.** With a card present, the gpu-marked tests run on it inside every fast gate. The
-  fused simulator's read the shipped models' own files, but at small sizes, the largest, the law test, simulating 1,024
-  recordings of 4 s a condition on each engine
-  ([The kernel's card tests](#the-kernels-card-tests)). The hybrid representation's run the
-  trainer's simulation call on at most nineteen rows of 1 s and the network on a tiny training of
-  synthetic rows, and only the statistic sets at a real size, up to 1,024 recordings of 60,000
+  fused simulator's read the shipped models' own files, but at small sizes
+  ([The kernel's card tests](#the-kernels-card-tests)). The hybrid representation's run the network
+  on a tiny training of synthetic rows, and only the statistic sets at a real size, up to 1,024 recordings of 60,000
   frames, as many as the card's memory budget holds; the set simulation call's run six rows of
   designs at 240 and 480 frames, never the development family's lengths of 1,000 to 10,000; the set
   encoder's read up to sixty-four rows of recordings of 600 and 1,000 frames, and train on eight;
@@ -1256,9 +1233,10 @@ are in [The hybrid representation](architecture.md#the-hybrid-representation).
   the window on sets of recordings at full size is certified by a run from the window alone.
 - **A seeded run on CUDA or across devices.** On the fused simulator a key made from a seed repeats
   a call bit for bit on the card as on the processor, but the card and the processor's copy, on the
-  same key, are not each other to the bit: over a short integration they agree within 1e-4, and over recordings
-  of seconds the suites compare them in law
-  ([The fused simulator against today's](science.md#the-fused-simulator-against-todays)).
+  same key, are not each other to the bit: over a short integration they agree within 1e-4
+  (`tests/test_cpu_kernel.py::test_the_copy_follows_the_card_on_shared_normals`); their comparison
+  in law over recordings of seconds is in
+  [The fused simulator against today's](science.md#the-fused-simulator-against-todays).
 - **Calibration at small sizes.** SBC at smoke or test sizes has no power: a pass or a FAIL there says
   only that the code ran ([Reading calibration honestly](science.md#reading-calibration-honestly)).
 - **The step's accuracy.** `tests/test_record_clock.py` pins the record clock's arithmetic: the

@@ -114,8 +114,7 @@ Key = tuple[int, int]
 
 
 class SimulationError(RuntimeError):
-    """A launch of the kernel that fails once the kernel was built and test-launched (``core.SBI.recordings``), naming
-    the engine it failed on.
+    """A launch of the kernel that fails once the kernel was built and test-launched, naming the engine it failed on.
 
     Always raised ``from`` the underlying error, so the original traceback survives as ``__cause__`` and Python
     prints both. Callers that need to branch on the cause can test it directly, e.g.

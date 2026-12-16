@@ -737,9 +737,7 @@ as a copy of the same text, on the processor
 [sets train](command-line.md#sets-train) simulates on it, through the set simulation call, and a
 typed model's prior is screened on it, with no drive (`core.SBI.set_prior.build_set_prior`, sharing
 `core.SBI.Priors.prior.Prior.construct_prior`), as the window's Prior step and the command line's
-[prior](command-line.md#prior) build it. The trainer's simulation call of the hybrid
-representation, which no front end runs yet, runs it too
-([The hybrid representation](#the-hybrid-representation)). The earlier simulator, which it replaced,
+[prior](command-line.md#prior) build it. The earlier simulator, which it replaced,
 went with the models PRISM once built in. What the fused simulator computes, set against what
 today's computed while it was there:
 
@@ -803,9 +801,10 @@ today's computed while it was there:
   in single precision, by at most 1.81e-4 of its amplitude, and the processor's copy's from the
   card's by at most 1.08e-7 of it.
 - **The law, against today's.** The comparison below was run against the earlier simulator while it was
-  there; with the earlier simulator gone,
-  `tests/test_recordings.py::test_the_processor_s_copy_records_what_the_card_s_kernel_records_in_law`,
-  marked for the card and so run in every fast gate that has one, keeps its second half. It simulates the typed 3D model at three parameter
+  there, and its second half, the processor's copy against the card's kernel, was kept by a card test
+  of the simulation of an experiment's recordings until that simulation was taken out; the copy is
+  now held to the card on shared normals ("The card and the processor's copy", below). That test
+  simulated the typed 3D model at three parameter
   sets (the master cell's, and two drawn from the master box that the stability screen keeps):
   1,024 recordings of 4 s a side, spontaneous and at the acceptance experiment's tone, 2 pN at
   31.64 Hz, at the master cell's scales on the master box, each side's starts and noise drawn under
@@ -813,13 +812,14 @@ today's computed while it was there:
   of its spectrum (Welch's, Hann windows of 1 s overlapping by half) in 12 bands spaced evenly in log
   frequency from 1 to 450 Hz, five quantiles, its mean and its spread, and at the tone the amplitude
   and the phase of its lock-in. For each statistic the difference of the two sides' means over its
-  standard error must be below 4.5 in size, for the processor's copy against the card's kernel: 120
+  standard error had to be below 4.5 in size, for the processor's copy against the card's kernel: 120
   statistics (240 with the card's kernel against the earlier simulator). When it was written the largest in
   size was 2.67 for the card against today (the log power from 270 to 450 Hz, the first of the two
   drawn sets, spontaneous) and 3.27 for the copy against the card (the log power from 12.7 to
   21.2 Hz, the same set, at the tone). The copy is set against the card on samples of its own
   because under the card's key it draws the card's Philox words, and would agree with it trivially.
-  The same comparison was made at full size, through `simulate_recordings`, on 30 November 2026 on
+  The same comparison was made at full size, through the simulation of an experiment's recordings
+  PRISM then had, on 30 November 2026 on
   an RTX 5070 Ti: the typed 3D model at eight parameter sets (the master cell's, and seven drawn from
   the master box that the built-in Nadrowski model's stability screen kept), on the master box at
   the master cell's scales, the acceptance experiment's channel x with no measurement noise, in two
@@ -849,7 +849,8 @@ today's computed while it was there:
   time scale of 6.96 ms, and 23,333 at 3.55 ms). The kernel's own launch took 17.0 ms and 105.7 ms,
   against the earlier simulator's 0.727 s and 17.05 s on the card (its captured graphs replayed, under
   a memory limit of 6 GiB, the longer in four batches of 512): 42.7 and 161 times as fast. A whole
-  call through `simulate_recordings` took 25.0 ms and 118.4 ms: 29 and 144 times. A call costs more
+  call through the simulation of an experiment's recordings PRISM then had took 25.0 ms and
+  118.4 ms: 29 and 144 times. A call costs more
   than its kernel, the most at many recordings a row
   ([The fused simulator](architecture.md#the-fused-simulator), its "Memory"). On the processor, 64
   rows of one recording at the median geometry took the processor's copy 33.3 ms through the call,
@@ -1103,7 +1104,8 @@ those two encoders and the generic statistics.
 - **Like for like.** The bar is judged on a fixed set: the earlier measurement's parameter rows, in
   its split and in its latent coordinates, z-scored by its training rows' constants so that every
   score is in its units, mapped by name into the typed 3D model's parameters, and each of the three
-  sets simulated once by the typed model through the trainer's simulation call (the default
+  sets simulated once by the typed model through the trainer's simulation call of that measurement,
+  since taken out (the default
   experiment's recording, 10 s at 1 ms) under a seed of its own; a recording that is not finite
   drops its row, counted. Each pass reads the same recordings, as the features did. Recordings made
   anew every pass would be information the features never had, so a training on fresh rows is
@@ -1121,7 +1123,7 @@ those two encoders and the generic statistics.
 - **Reported beside the bar:** the learned part alone; today's features through the new trainer and
   the new simulator, against their earlier −12.09 and −12.39, a check that they carry over; the
   fresh-rows hybrid; each fixed-set network's paired gap on the earlier measurement's own kept test
-  recordings, reduced as a pass reduces its own (`training_rows.reduce_recordings`), row by row
+  recordings, reduced as a pass then reduced its own, row by row
   against the features' recorded scores, its seeds pooled and its error taken over the 20 test
   batches, once a check that those recordings and the typed model's share their units (their offsets
   and log scales agreeing in distribution) has passed; coverage and narrowing beside the earlier

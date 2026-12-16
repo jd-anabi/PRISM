@@ -259,9 +259,8 @@ def test_the_counter_s_block_word_reaches_a_fifth_variable_and_a_fifth_channel()
 
 
 def test_the_measurement_noise_is_not_the_dynamics_normals_under_one_key():
-    """A call of simulate_recordings makes the dynamics' key from its seed and the measurement noise's from its noise
-    seed, so one number given for both makes one key, and then only the counter's stream word, 0 for the dynamics and 1
-    for the noise, keeps the two apart. On a clock of no settling and one fine step a frame, a frame's noise and the
+    """A caller hands a launch the dynamics' key and the measurement noise's apart, so one key given for both is one
+    key, and then only the counter's stream word, 0 for the dynamics and 1 for the noise, keeps the two apart. On a clock of no settling and one fine step a frame, a frame's noise and the
     step after it are drawn at counters that differ in that word alone. Under one key, a noisy channel's noise, read
     against a quiet channel of the same variable, is not correlated with the variable's next increment, which that
     step's normal drives; were the word left out, the two would be the same normal."""

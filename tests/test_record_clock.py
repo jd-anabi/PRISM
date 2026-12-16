@@ -123,13 +123,17 @@ def test_a_frame_clock_takes_no_segment_length():
 
 def test_strides_for_takes_ratios_below_two_to_the_63_and_refuses_the_rest():
     """``clock.strides_for`` takes the ratios its 64-bit whole numbers hold the strides of, those below 2^63: there
-    each stride is the one ``clock.stride_for`` gives that ratio alone, 2^62 and the largest double below 2^63 among
-    them. A ratio at or past 2^63, whose stride the 64-bit cast need not hold (soon past it, the cast comes back with a
-    negative number), and one that is not a finite number are a ValueError, naming the ratio, never a stride."""
+    each stride is the one ``clock.stride_for`` gives that ratio alone, a whole number, one a ratio, in one tensor
+    operation: at a whole ratio, a hair above it, a hair below the next, below one and far above it, 2^62 and the
+    largest double below 2^63 among them. A ratio at or past 2^63, whose stride the 64-bit cast need not hold (soon past
+    it, the cast comes back with a negative number), and one that is not a finite number are a ValueError, naming the
+    ratio, never a stride."""
     largest = float(np.nextafter(2.0 ** 63, 0.0))
-    ratios = (2.0 ** 62, largest, 40.0, 1.0, 0.3)
+    ratios = (2.0 ** 62, largest, 40.0, 1.0, 1.0 + 1e-9, 2.0 - 1e-9, 0.3, 1e3)
     got = clock.strides_for(torch.tensor(ratios, dtype=torch.float64))
+    assert got.dtype == torch.int64 and got.shape == (len(ratios),)
     assert got.tolist() == [clock.stride_for(ratio) for ratio in ratios] and bool((got > 0).all())
+    assert got.tolist()[2:] == [40, 1, 1, 2, 1, 1000]
     for bad in (2.0 ** 63, 1e300, math.inf, -math.inf, math.nan):
         with pytest.raises(ValueError) as caught:
             clock.strides_for(torch.tensor([1.0, bad, 2.0], dtype=torch.float64))

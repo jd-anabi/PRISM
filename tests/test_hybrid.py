@@ -10,8 +10,8 @@ WHAT THESE LOCK DOWN, on synthetic rows, on the processor:
       neither lies infinitely far nor blinds the threshold; a threshold that cannot be finite is said in a warning; the
       spread reads finite rows only; a finite row whose score is not finite lies infinitely far; and a covariance that
       cannot be inverted is refused.
-    * What a network reads of a recording is a module of its own: the module imports and annotates with it, and
-      neither it nor the flow's builder brings in the row maker.
+    * What the in-distribution check reads of a recording is a module of its own: the module imports and annotates
+      with it, and neither it nor the flow's builder brings in the simulation.
 
 Nothing here writes a file.
 """
@@ -51,9 +51,9 @@ def _ar1(phi: torch.Tensor, frames: int, seed: int) -> torch.Tensor:
 
 
 def _reduced(recorded: torch.Tensor, numbers: torch.Tensor | None = None) -> Reduced:
-    """Recordings reduced by hand as the trainer's simulation call reduces them: each trace less its mean over its
-    population standard deviation, the mean as the offset, the deviation's log as the log scale, the numbers handed in
-    (none by default), and whether all of these are finite; no final state."""
+    """Recordings reduced by hand: each trace less its mean over its population standard deviation, the mean as the
+    offset, the deviation's log as the log scale, the numbers handed in (none by default), and whether all of these are
+    finite; no final state."""
     x = recorded.double()
     rows = x.shape[0]
     mean = x.mean(dim=1)
@@ -325,19 +325,18 @@ def test_the_spread_reads_finite_rows_only_and_refuses_when_none_are_left():
 
 
 # ── what a network reads ──────────────────────────────────────────────────────────────────────────────────────────────
-def test_reduced_imports_without_the_row_maker():
-    """What a network reads of a recording (``Reduced``) is a module of its own, which the row maker hands back and
-    the hybrid module imports and annotates with: a fresh interpreter that imports it, the hybrid module and the flow's
-    builder holds neither the row maker nor the recordings call, through which the drives of an experiment are reached;
-    and the annotations of the hybrid module's readers of a recording name it."""
+def test_reduced_imports_without_the_simulation():
+    """What the in-distribution check reads of a recording (``Reduced``) is a module of its own, which the hybrid
+    module imports and annotates with: a fresh interpreter that imports it, the hybrid module and the flow's builder
+    holds neither the set simulation call nor the recordings path's helpers, through which the drives of an experiment
+    are reached, nor the drives; and the annotations of the hybrid module's readers of a recording name it."""
     probe = ("import sys\n"
              "import core.SBI.reduced, core.SBI.hybrid, core.SBI.hybrid_training\n"
-             "print(sorted(name for name in ('core.SBI.training_rows', 'core.SBI.recordings', 'core.drives')\n"
+             "print(sorted(name for name in ('core.SBI.set_simulation', 'core.SBI.recordings', 'core.drives')\n"
              "             if name in sys.modules))\n")
     done = subprocess.run([sys.executable, "-c", probe], cwd=str(_REPO), capture_output=True, text=True, timeout=300)
     assert done.returncode == 0, done.stderr
     assert done.stdout.strip() == "[]", done.stdout
-    from core.SBI import hybrid, reduced, training_rows
-    assert training_rows.Reduced is reduced.Reduced
+    from core.SBI import hybrid, reduced
     for reader in (hybrid.pack, hybrid.distances, hybrid.excursions):
         assert typing.get_type_hints(reader)["reduced"] is reduced.Reduced, reader.__name__

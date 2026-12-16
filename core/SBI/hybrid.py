@@ -2,15 +2,15 @@
 rows, the scaling's type, the convolutions the encoder's learned branches are built of, and the check of whether a
 recording is like the rows a network was trained on.
 
-WHAT IT READS. Recordings reduced as the trainer's simulation call reduces them: a ``Reduced``, which lives in a module
-of its own (core/SBI/reduced.py) so that this module reads it without importing that call (through it
-the drives of an experiment are reached, and they are reached from the recordings' path alone). Each row holds its
+WHAT IT READS. Rows of recordings: a ``Reduced``, which lives in a module of its own (core/SBI/reduced.py) so that this
+module reads it without importing the simulation (through it the drives of an experiment are reached, and they are
+reached from the recordings' path alone). Each row holds its
 trace, the recording less its mean over its standard deviation; its offset, the mean; its log scale, the log of the
 deviation; the chosen sets' numbers, in the order chosen; and whether all of these are finite. ``pack`` lays the rows a
 caller names out as one flat input, which the element spread's reader reads, on the device asked for: each row's trace,
 then its numbers, then its offset and its log scale, so that its last columns are in the scaling's order. Rows whose
-traces are in pinned memory, as a pass leaves them, are gathered into pinned memory and copied to a card without
-waiting; others are copied as they are.
+traces are in pinned memory are gathered into pinned memory and copied to a card without waiting; others are copied as
+they are.
 
 THE SCALING (``Scaling``): each number's, the offset's and the log scale's bounds, at which it is clipped, and the
 clipped values' mean and standard deviation, by which it is standardised. The set encoder fits it

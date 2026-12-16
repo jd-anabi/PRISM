@@ -37,6 +37,23 @@ designs drawn at lengths of 240 and 480 frames:
       out-of-memory error, each before anything is drawn or launched.
     * Two channels, and a device that is not a card, are refused before the card is touched, and so is an entry point
       of the family's that the model does not declare.
+    * What the model, the box or the units cannot take is refused before the card is touched: a condition on an entry
+      point the model does not declare, or any condition for a model that declares none, under the experiment, naming
+      the condition, the entry point and the model; a channel scaled or offset by a parameter the box does not declare,
+      under the bounds, naming the channel and the parameter; a channel's expression naming an entry point; units that
+      cannot express a setting; a drive whose scale the box gives neither way; and a settling too long to simulate. A
+      constant the printer refuses in the channel is refused under the experiment, as the printer refuses it.
+    * A card that cannot run its kernel (no card, a free memory that cannot be read, NVRTC refusing the source, the
+      scan of its PTX finding double precision, a test launch that fails) refuses the call under the model, saying why,
+      the processor's copy never built; an out-of-memory error in reading the card's free memory or in the test launch
+      is raised as it is.
+    * A box that declares t_offset or f_offset, which an experiment's drive never reads, is refused under the bounds
+      for a batch that drives a recording, naming the column, before anything is drawn or launched, though a
+      spontaneous recording comes first; a batch of spontaneous recordings alone simulates on that box. A recording past
+      the fine-step guard is refused under the experiment before anything is drawn or launched.
+    * Each recording starts at its own start, drawn one a recording in the order of the recordings' places; and a
+      constant recording is marked not finite, its log scale minus infinity, its neighbours as they would be.
+    * A batch, however many its parts, is one unit of work for the learned cap.
 
 Nothing here writes a file: the models are registered from their files and taken out again.
 """
@@ -50,12 +67,13 @@ import pytest
 import torch
 
 from core import cli, config, drives, registry
-from core.experiments import Box, Choice, ComponentSpec, Condition, Fixed, Recording, read_experiment
+from core.experiments import Box, Channel, Choice, ComponentSpec, Condition, Fixed, Recording, read_experiment
 from core.refusals import Refusal
 from core.SBI import clock, generic_set, memory, recordings, set_simulation, statistic_sets, statistics_graphs
 from core.SBI.design_draws import designs_of, draw_designs
+from core.SBI.Priors.user_prior import drawn_inits
 from core.SBI.statistics_graphs import GraphedStatistics
-from core.Solvers import fused
+from core.Solvers import cpu_kernel, fused, nvrtc
 
 _NAME = "HAIRBUNDLEGATINGSPRING3D"
 _GENERIC = (statistic_sets.choose("generic"),)
@@ -109,11 +127,11 @@ def _development(noise: float = 0.5):
 
 
 def _simulator(typed, cfg, experiment=None, *, chosen=_GENERIC, **given) -> set_simulation.SetSimulator:
-    """The set simulation call for the typed 3D model on the master box, reading the generic set unless ``chosen``
-    names other sets."""
-    return set_simulation.SetSimulator(typed, _development() if experiment is None else experiment,
-                                       rescale_idx=cfg.rescale_idx, tokens=cfg.units_dict,
-                                       t_scale_hi=cfg.t_scale_bounds[1], chosen=chosen, **given)
+    """The set simulation call for the typed 3D model on the box of ``cfg``, in its units and at its longest time
+    scale, reading the generic set unless ``chosen`` names other sets; ``given`` handed on, over those."""
+    kwargs = dict(rescale_idx=cfg.rescale_idx, tokens=cfg.units_dict, t_scale_hi=cfg.t_scale_bounds[1], chosen=chosen)
+    kwargs.update(given)
+    return set_simulation.SetSimulator(typed, _development() if experiment is None else experiment, **kwargs)
 
 
 @pytest.fixture(scope="module")
@@ -943,3 +961,260 @@ def test_the_simulator_refuses_two_channels_and_a_processor(typed, cfg, monkeypa
     with pytest.raises(ValueError) as caught:
         _simulator(typed, cfg, device="cpu")
     assert not isinstance(caught.value, Refusal) and "on the card alone" in str(caught.value), str(caught.value)
+
+
+def _spontaneous_box(models):
+    """The typed 3D model's spontaneous box, with its cell put in, as the inference steps make one: it gives F's scale
+    neither as f_scale nor through the bath temperature."""
+    labels = config.VALID_LABELS[config.VALID_MODELS.index(_NAME)]
+    hw = config.DeviceConfig(device=torch.device("cpu"), dtype=torch.float32, batch_size=8)
+    made = cli.make_sim_config(_NAME, labels, registry.state_dep_drift(_NAME),
+                               str(config.bounds_folder(_NAME) / "master_spont.txt"), hw=hw)
+    cli.load_and_validate_gt(made, str(config.cells_folder(_NAME) / "master_spont.txt"))
+    return made
+
+
+def test_what_the_model_the_box_or_the_units_cannot_take_is_refused_before_the_card_is_touched(models, typed, cfg,
+                                                                                               monkeypatch, tmp_path):
+    """Before the card is touched: a condition that drives F_y, an entry point the typed model does not declare, is
+    refused under the experiment, naming the condition, the entry point and the model, and so is any condition for a
+    model that declares no entry point (the small test model SPRINGTEST, whose drive is one channel per variable: the
+    development experiment's tone, on F); a channel scaled by i_scale, or offset by i_offset, neither declared among the
+    box's dimensional parameters, under the bounds, naming the channel and the parameter; a channel's expression that
+    names the entry point F, under the experiment, naming the channel and F; units without a force unit, which cannot
+    express the tone's amplitude in newtons, under the units, naming the force unit they lack, the newtons it is for and
+    the units given; the family's drive on the spontaneous box, which gives F's scale neither as f_scale nor through the
+    bath temperature, under the bounds; and a box whose longest time scale, 4000 ms at frames of 1 ms, would settle for
+    more than N_ND_MAX steps, under the experiment, naming the frame interval and the time scale."""
+    monkeypatch.setattr(recordings, "card_kernel", _never)
+    monkeypatch.setattr(fused, "build", _never)
+    development = _development()
+    (x,) = development.channels
+    push = Condition("push", (ComponentSpec("sin", "F_y", dict(development.conditions[0].components[0].settings)),))
+    spontaneous = _spontaneous_box(models)
+    cases = (
+        ("experiment", ("'push'", "'F_y'", f"'{_NAME}'"), typed, cfg,
+         replace(development, conditions=(push,), recordings=(Recording(None, 1.0), Recording("push", 1.0))), {}),
+        ("bounds", ("'i'", "'i_scale'"), typed, cfg, replace(development, channels=(Channel("i", "x", "i_scale"),)),
+         {}),
+        ("bounds", ("'i'", "'i_offset'"), typed, cfg,
+         replace(development, channels=(Channel("i", "x", "x_scale", "i_offset"),)), {}),
+        ("experiment", ("'pull'", "'F'"), typed, cfg, replace(development, channels=(Channel("pull", "x + F"),)), {}),
+        ("units", ("a force unit", "to express N", "'nm ms'"), typed, cfg, development, {"tokens": ("nm", "ms")}),
+        ("bounds", ("'F'", "'f_scale'"), typed, spontaneous, development, {}),
+        ("experiment", ("0.001 s", "4000 ms"), typed, cfg, development, {"t_scale_hi": 4000.0}),
+    )
+    for field, named, spec, box, experiment, given in cases:
+        with pytest.raises(Refusal) as refused:
+            _simulator(spec, box, experiment, **given)
+        assert refused.value.field == field, (field, refused.value.message)
+        assert all(word in refused.value.message for word in named), refused.value.message
+    from tests._fixtures import small_models_registered
+    with small_models_registered(tmp_path, ("SPRINGTEST",)), pytest.raises(Refusal) as refused:
+        small = registry.get("SPRINGTEST")
+        assert small.compiled.implicit_drive
+        _simulator(small, cfg, replace(development, model="SPRINGTEST"))
+    assert refused.value.field == "experiment"
+    assert all(word in refused.value.message for word in ("'tone'", "'F'", "'SPRINGTEST'")), refused.value.message
+
+
+@pytest.mark.parametrize("at", ["absent"] + [pytest.param(at, marks=pytest.mark.gpu)
+                                             for at in ("memory", "build", "scan", "launch")])
+def test_a_card_that_cannot_run_its_kernel_refuses_the_call_under_the_model(typed, cfg, monkeypatch, at):
+    """A card that cannot run its kernel refuses the call under the model, saying why, with no processor's copy to fall
+    back to, which is never built: with no card (torch finding no CUDA device, which any machine can stand in for); a
+    card whose free memory cannot be read (``torch.cuda.mem_get_info`` failing, a stand-in here), rather than run
+    against the small budget the planner keeps for a card it cannot read; NVRTC refusing every source, the kernels
+    built earlier in the process set aside for the test; the scan of the PTX finding a line computing in double
+    precision; and every launch failing, the test launch first."""
+    monkeypatch.setattr(cpu_kernel, "build", _never)
+    why = "refused for the test"
+    if at == "absent":
+        monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+        why = "CUDA"
+    elif at == "memory":
+        def unreadable(*args, **kwargs):
+            raise RuntimeError(why)
+
+        monkeypatch.setattr(torch.cuda, "mem_get_info", unreadable)
+    elif at == "launch":
+        def failing(kernel, **kwargs):
+            raise RuntimeError(f"The kernel could not be launched: {why}")
+
+        monkeypatch.setattr(fused, "simulate_mixed", failing)
+    else:
+        monkeypatch.setattr(fused, "_BUILT", {})
+        monkeypatch.setattr(fused, "_LAYOUTS", {})
+        if at == "scan":
+            monkeypatch.setattr(nvrtc, "unexpected_double_precision",
+                                lambda ptx: [f"add.f64 %fd3, %fd1, %fd2; // {why}"])
+        else:
+            def refuse(source, name, **kwargs):
+                raise nvrtc.CompileError(f"NVRTC could not compile {name}:\n{why}", why)
+
+            monkeypatch.setattr(nvrtc, "compile_ptx", refuse)
+    with pytest.raises(Refusal) as refused:
+        _simulator(typed, cfg)
+    assert refused.value.field == "model"
+    assert all(word in refused.value.message for word in ("card", _NAME, why)), refused.value.message
+    assert refused.value.__cause__ is not None
+
+
+@pytest.mark.gpu
+def test_an_out_of_memory_error_preparing_the_card_is_raised_as_it_is(typed, cfg, monkeypatch, caplog):
+    """An out-of-memory error says that the card is short of memory, not that it cannot run its kernel: one in the
+    test launch, and one in reading the card's free memory (the driver's error, which torch raises as a plain
+    RuntimeError, as such a reading fails on a card refusing service), is raised as it was raised, for the caller to
+    simulate fewer rows: no refusal, no warning, the processor's copy never built, and, for the reading, nothing
+    built."""
+    monkeypatch.setattr(cpu_kernel, "build", _never)
+
+    def short(kernel, **kwargs):
+        raise torch.OutOfMemoryError("CUDA out of memory. Tried to allocate 2.00 MiB, for the test")
+
+    with monkeypatch.context() as launch, caplog.at_level(logging.INFO, logger="core"):
+        launch.setattr(fused, "simulate_mixed", short)
+        with pytest.raises(torch.OutOfMemoryError) as caught:
+            _simulator(typed, cfg)
+    assert not isinstance(caught.value, Refusal) and "for the test" in str(caught.value), repr(caught.value)
+    reading = RuntimeError("CUDA error: out of memory, for the test")
+
+    def unreadable(*args, **kwargs):
+        raise reading
+
+    monkeypatch.setattr(torch.cuda, "mem_get_info", unreadable)
+    monkeypatch.setattr(fused, "build", _never)
+    with caplog.at_level(logging.INFO, logger="core"), pytest.raises(RuntimeError) as caught:
+        _simulator(typed, cfg)
+    assert caught.value is reading and memory.is_oom(caught.value), repr(caught.value)
+    said = [record for record in caplog.records if record.name.startswith("core") and record.levelno >= logging.WARNING]
+    assert said == [], [record.getMessage() for record in said]
+
+
+@pytest.mark.gpu
+def test_a_constant_the_printer_refuses_is_refused_under_the_experiment(typed, cfg):
+    """A recorded channel holding a constant single precision cannot hold, x times 1e39, is refused under the
+    experiment, which holds the channel, the sentence naming the channel: the printer that writes the card's kernel
+    refuses it before anything is compiled, and the refusal reaches the caller as the printer made it."""
+    with pytest.raises(Refusal) as refused:
+        _simulator(typed, cfg, replace(_development(), channels=(Channel("big", "x*1e39", "x_scale"),)))
+    assert refused.value.field == "experiment" and "'big'" in refused.value.message, refused.value.message
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("column", ["t_offset", "f_offset"])
+def test_a_box_s_offsets_are_refused_for_a_driven_batch(typed, cfg, monkeypatch, column):
+    """An experiment's drive reads neither a box's t_offset nor its f_offset, so on a box that declares either the
+    column would be inferred and never read. The master box with the column among its dimensional parameters is refused
+    under the bounds for a batch that drives a recording, the sentence naming the column, though a spontaneous
+    recording comes first in the design, before anything is drawn or launched; and the same box simulates a batch of a
+    spontaneous recording alone, which no drive reads."""
+    rescale_idx = {**cfg.rescale_idx, column: len(cfg.rescale_idx)}
+    sim = _simulator(typed, cfg, rescale_idx=rescale_idx)
+    try:
+        nd, rescale = _rows(cfg, (3.73,))
+        rescale = torch.cat([rescale, torch.zeros((1, 1))], dim=1)
+        launches = _launches(monkeypatch)
+        generator = np.random.RandomState(3)
+        held = generator.get_state()
+        driven = designs_of(_development(), [(None, 240), ("tone", 240)])
+        with pytest.raises(Refusal) as refused:
+            sim.simulate(nd, rescale, driven, key=fused.key_from_seed(11), noise_key=fused.key_from_seed(12),
+                         rng=generator)
+        assert refused.value.field == "bounds", refused.value.message
+        assert f"'{column}'" in refused.value.message and "experiment" in refused.value.message, refused.value.message
+        assert launches == [] and _held(generator, held)
+        got = _batch(sim, designs_of(_development(), [(None, 240)]), nd, rescale)
+        (group,) = got.groups
+        assert group.frames == 240 and bool(group.finite.all()) and len(launches) == 1
+    finally:
+        sim.statistics.drop()
+
+
+@pytest.mark.gpu
+def test_a_recording_past_the_fine_step_guard_is_refused_before_anything_is_drawn(cfg, simulator, monkeypatch):
+    """At a time scale of 1e-4 ms on the master box, whose longest is 40 ms, a frame of 1 ms takes 400,000 fine steps,
+    so a recording of 240 frames takes 95,600,000 after its first frame, past 2^24, and one of 480 frames 191,600,000:
+    a batch whose row holds both is refused under the experiment, naming the steps of the first recording past the
+    guard in the order of the places, the longest first, before anything is drawn or launched."""
+    launches = _launches(monkeypatch)
+    nd, rescale = _rows(cfg, (1e-4,))
+    stride = clock.stride_for((cfg.dt_exp / float(rescale[0, cfg.rescale_idx["t_scale"]])) / cfg.dt_nd_min)
+    assert stride == 400_000 and stride * 239 >= fused.MAX_FINE_STEPS
+    generator = np.random.RandomState(3)
+    held = generator.get_state()
+    with pytest.raises(Refusal) as refused:
+        simulator.simulate(nd, rescale, designs_of(_development(), [(None, 240), (None, 480)]),
+                           key=fused.key_from_seed(11), noise_key=fused.key_from_seed(12), rng=generator)
+    said = f"{stride * 479:,} fine steps after its first frame (480 frames, {stride} fine steps apart)"
+    assert refused.value.field == "experiment" and said in refused.value.message, refused.value.message
+    assert launches == [] and _held(generator, held)
+
+
+# ── the starts and the reduction ──────────────────────────────────────────────────────────────────────────────────────
+@pytest.mark.gpu
+def test_each_recording_starts_at_its_own_drawn_in_the_order_of_its_place(typed, cfg, simulator, monkeypatch):
+    """The starts are drawn once a batch, one a recording, from the numpy generator given (``user_prior.drawn_inits``),
+    in the order of the recordings' places, and each recording is launched from its own: the batch's one launch is
+    handed, place by place, the starts drawn alike from a generator seeded alike, which are not all one start."""
+    kept, real = [], fused.simulate_mixed
+
+    def simulate_mixed(kernel, **kwargs):
+        kept.append(kwargs["inits"].detach().cpu())
+        return real(kernel, **kwargs)
+
+    monkeypatch.setattr(fused, "simulate_mixed", simulate_mixed)
+    designs = _designs()
+    nd, rescale = _rows(cfg)
+    _batch(simulator, designs, nd, rescale, seed=3)
+    count = int(designs.present.sum())
+    want = drawn_inits(typed, count, np.random.RandomState(3))
+    (launched,) = kept
+    assert launched.shape == want.shape == (count, 3)
+    assert torch.equal(launched, want.to(launched.dtype))
+    assert len({tuple(row) for row in want.tolist()}) > 1
+
+
+@pytest.mark.gpu
+def test_a_constant_recording_is_marked_not_finite_and_its_neighbours_kept(typed, cfg):
+    """With no measurement noise, a row recorded at an x_scale of 0, which leaves x's dynamics as they were and records
+    0 at every frame: each of its recordings has a standard deviation of 0, whose log scale is minus infinity, so it is
+    marked not finite, though its offset, 0, is finite; its trace reads 0 throughout. Every other recording is as it is
+    in the batch where that row is recorded at its x_scale, bit for bit."""
+    quiet = _simulator(typed, cfg, _development(noise=0.0))
+    try:
+        designs = _designs()
+        nd, rescale = _rows(cfg)
+        whole = _batch(quiet, designs, nd, rescale)
+        flat = rescale.clone()
+        flat[3, cfg.rescale_idx["x_scale"]] = 0.0
+        got = _batch(quiet, designs, nd, flat)
+    finally:
+        quiet.statistics.drop()
+    marked = 0
+    for mine, theirs in zip(got.groups, whole.groups):
+        bad = mine.row == 3
+        assert not bool(mine.finite[bad].any()) and bool(mine.finite[~bad].all())
+        assert bool((mine.log_scale[bad] == float("-inf")).all()) and bool((mine.offset[bad] == 0.0).all())
+        assert not bool(mine.traces[bad].any())
+        for name in _FIELDS:
+            assert torch.equal(_bits(getattr(mine, name)[~bad]), _bits(getattr(theirs, name)[~bad])), name
+        marked += int(bad.sum())
+    assert marked == int(designs.present[3].sum()) > 0
+
+
+@pytest.mark.gpu
+def test_a_batch_is_one_unit_of_work_for_the_learned_cap_however_many_its_parts(typed, cfg, monkeypatch):
+    """A batch is the set call's unit of work: a clean batch cut into parts of 7 recordings adds exactly one clean unit
+    to the learned cap's count, not one a part, so that after an out-of-memory error the cap climbs back a step only
+    after so many clean batches, and holds on a card whose free memory reads high; and the cap is left where it was."""
+    sim = _simulator(typed, cfg, part_rows=7)
+    try:
+        monkeypatch.setattr(memory, "_BUDGET_CAP_ELEMENTS", 2 ** 40)
+        monkeypatch.setattr(memory, "_budget_clean_runs", 0)
+        launches = _launches(monkeypatch)
+        _batch(sim, _designs(), *_rows(cfg))
+        assert len(launches) > 1, len(launches)
+        assert (memory._budget_clean_runs, memory._BUDGET_CAP_ELEMENTS) == (1, 2 ** 40)
+    finally:
+        sim.statistics.drop()

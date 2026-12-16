@@ -139,9 +139,11 @@ when it holds nothing but a docstring.
   and `ProductPrior`), the prior's fingerprint (`gmm_fingerprint`), a model's log
   box (`log_params_for`); it imports
   nothing of the earlier design's training, so loading a prior loads none of it.
-- `recordings.py`: an observation's recordings simulated from an experiment, for a model of one's
-  own (`simulate_recordings`, `SimulatedRecording`), on the engine the call names: the fused
-  simulator's kernel, on the card or as its copy on the processor; it writes nothing
+- `recordings.py`: what the set simulation call shares with the set trainer and the inference from
+  sets of recordings: the refusals of what a model, a box or units cannot take
+  (`refuse_conditions`, `refuse_channel_parameters`, `settling`), the card's one preparation
+  (`card_kernel`), each channel's scale and offset (`channel_columns`) and the drive's scales and
+  units (`entry_scales`, `into_entry_units`, `drive_at_frames`); it writes nothing
   ([An experiment's recordings](#an-experiments-recordings)).
 - `statistic_sets.py`: the named, versioned statistic sets a posterior can read off a batch of one
   channel's recordings (`StatisticSet`, `SETS`): the generic set's 73 numbers (`GENERIC`) and
@@ -157,16 +159,11 @@ when it holds nothing but a docstring.
   a time, each shape's computation captured once as two CUDA graphs and replayed
   (`GraphedStatistics`, `sub_batch_rows`, `widest_bucket`), bit for bit `statistic_sets.compute`'s
   ([The hybrid representation](#the-hybrid-representation)).
-- `reduced.py`: what the trainer reads of a recording (`Reduced`), in a module of its own that
-  imports nothing of PRISM, so that the network and the trainer read it without importing the
-  trainer's simulation call.
-- `training_rows.py`: the trainer's simulation call (`RowSimulator`): a training's rows simulated on
-  the card by the fused simulator, each on the record clock of its own time scale, in parts within
-  the memory budget, and each recording reduced on the card at once to what the trainer reads
-  (`Reduced`); recordings a caller already holds reduced the same way (`reduce_recordings`); a
-  pass's keys and a fixed set's (`pass_keys`, `set_keys`, `fixed_generator`). It refuses what the
-  model, the box or the units cannot take with the recordings call's own helpers, and only the set
-  trainer imports it, for a pass's keys and a fixed set's generator.
+- `reduced.py`: what the in-distribution check reads of a recording (`Reduced`), in a module of its
+  own that imports nothing of PRISM, so that the check reads it without importing the simulation.
+- `training_rows.py`: the keys of a training's passes (`pass_keys`) and the generator a fixed set
+  draws from (`fixed_generator`); it simulates nothing, and only the set trainer, the calibration and
+  the predictive check import it.
 - `design_draws.py`: the designs a training draws, a row a design and a slot a recording
   (`Designs`): each row's drawn from an experiment's family by the caller's generator
   (`draw_designs`), its lengths from a grid over the family's box of lengths (`length_grid`); the
@@ -179,8 +176,8 @@ when it holds nothing but a docstring.
   recordings at their own lengths and under their own drives, simulated on the card in one launch of
   the fused simulator's mixed-clock entry, cut only by memory, each recording on the record clock of
   its row's time scale, and reduced on the card a length at a time (`SetBatch`, `SetGroup`); the
-  reduction an observation's recordings go through too (`reduce_group`), the normalisation the
-  trainer's call shares (`normalised`), the amplitude a drive is read over
+  reduction an observation's recordings go through too (`reduce_group`), the normalisation
+  (`normalised`), the amplitude a drive is read over
   (`reference_amplitudes`), and what a part is counted at beside its kernel's outputs
   (`beside_bytes`: what the statistics' graphs hold of the card, `STATISTICS_BYTES`, and a
   sub-batch's reduction), which the set trainer counts too. It writes nothing; the command line's
@@ -1085,8 +1082,8 @@ runs on one: an experiment's recordings, a set training's rows and a predictive 
 - **The constructors.** `frame_clock(dt_exp, t_scale, n_points, dt_nd_min, steady_idx, *,
   stride=None)` builds one batch's clock, at a given stride when asked. `rows_clock(dt_exp, t_scales,
   n_points, dt_nd_min, steady_idx, *, step_divisor=1)` gives several rows one stride, from the smallest of
-  their time scales, and each row its own step: a predictive check's rows and a set training's run on
-  one (`core.SBI.recordings`, `core.SBI.training_rows`).
+  their time scales, and each row its own step; no caller under `core/` builds one now, and the set
+  simulation call takes each recording's stride and step, and a step divisor, by its arithmetic.
 - **The drive's times** (`drive_times()`) are (j − n_tr) · `dt_nd_min` · t_scale through the
   transient and (j − n_tr) · `dt_exp` / s after it: zero at the first kept frame, negative before.
   The force builder (`core.forcing.build_nondim_force_tensor`) takes them as
@@ -1105,178 +1102,86 @@ runs on one: an experiment's recordings, a set training's rows and a predictive 
 
 ## An experiment's recordings
 
-`core.SBI.recordings.simulate_recordings` simulates what an experiment records of a model of one's
-own ([The experiment file](recordings.md#the-experiment-file)), on the engine the call names, and
-writes nothing. Nothing in the window or the command line calls it yet; `tests/test_recordings.py`
-does.
+What an experiment records of a model of one's own ([The experiment file](recordings.md#the-experiment-file))
+is simulated on the card by the set simulation call, a batch of designs at a time
+([The set simulation call](#the-set-simulation-call)). `core.SBI.recordings` holds what that call
+shares with the set trainer and the inference from sets of recordings, and writes nothing. There is
+no processor's copy to fall back to: the set call runs on the card alone.
 
-- **One call, one design.** `simulate_recordings(spec, experiment, nd, nd_idx, rescale,
-  rescale_idx, *, recordings=None, inits=None, rng=None, noise_seed=0, tokens, t_scale_hi,
-  device="cpu", dtype=torch.float32, engine="auto", fallback=True, seed=None)` simulates one
-  observation of the experiment's design, or of the `recordings` handed in its place, for each row
-  of a box's parameters: `nd` the model's own, in its order, and `rescale` the box's dimensional
-  ones, by the box's own index and in the cell's units. It returns a `SimulatedRecording` for each
-  recording, in the design's order, on `device` and in `dtype`. A `spec` that is not a model of
-  one's own is a `ValueError`.
-- **The engine** is one of `recordings.ENGINES`. `"auto"`, the default, is the fused simulator's
-  kernel on the card when `device` is a CUDA device and its copy on the processor for any other
-  device ([The fused simulator](#the-fused-simulator)); `"card"` and `"processor"` name one of the
-  two. The kernels simulate in single precision alone, and their recordings are moved to the device
-  asked for. An engine none of the three and a `dtype` other than `torch.float32` are each a
-  `ValueError`, a caller's mistake. Each recording names the simulator that made it
-  (`SimulatedRecording.simulator`): `fused.SIMULATOR_VERSION`, `"fused/1"`.
-- **Each recording on a record clock of its own** ([The record clock](#the-record-clock)) at its own
-  length. Its frames are its length over the frame interval, rounded, since a length that is a whole
-  number of frames often divides to just under it (0.043 s over 1 ms). The fine step and the
-  settling are worked out as `SimConfig.dt_nd_min` and `SimConfig.steady_idx` work out theirs, from
-  the experiment's frame interval in the cell's time unit and the box's longest time scale
-  (`t_scale_hi`). One row runs on `clock.frame_clock`, as an observation of one cell runs (pinned by
-  `tests/test_recordings.py::test_each_recording_has_its_own_length`). More rows run on
-  `clock.rows_clock`, each at its own time scale, as the predictive check runs them. The recordings
-  that share a count of frames share a clock and are simulated in one launch, each row's recordings
-  together, in the design's order, and recordings of another length are launched apart, in the order
-  the design first names their length.
-- **The drive.** A driven recording's condition's components, put into the cell's units
-  (`drives.component_in_cell_units`), are packed for the kernel (`fused.pack_drive`), each entry
-  point's scale read as `drives.entry_drive` reads it, and evaluated inside it at every fine step, a
-  tone's phase formed exactly; a spontaneous recording evaluates no drive. A box that declares
-  `t_offset` or `f_offset` is refused for a driven recording. A `SimulatedRecording` holds the drive
-  at its frames, in each entry point's own unit, newtons for a force, and 0 for a spontaneous
-  recording: the drive the kernel read at each frame, each entry point's sum over its scale, times
-  that scale and put back into the entry point's unit, in double and rounded once. Neither kernel
-  reads a box's `t_offset` or `f_offset`, which the force builder would apply to a drive
-  ([Experiments and their recordings](rules-and-traps.md#experiments-and-their-recordings)).
-- **The channels.** Each channel is computed inside the kernel at every frame, times its row's scale
-  plus its row's offset, taken from the box as the recordings path takes them
-  (`recordings.channel_columns`), then its noise is added. A
-  recording's channels are `(rows, channels, frames)`, each in its unit, its scale's, which the box
-  holds in the cell's units; its drive is `(rows, entry points, frames)`.
-- **The order of random draws.** Once the kernel is built and test-launched, which draws nothing:
-  every recording's starts, recording by recording in the design's order, unless `inits` gives every
-  recording's (`user_prior.drawn_inits`, from the numpy generator `rng`, numpy's global one when none
-  is given, as training draws its starts); then the call's key, made from `seed` (`fused.key_from_seed`), a fixed set, or without
-  one drawn from torch's processor generator (`fused.draw_key`). Each recording's dynamics draw from
-  that key at counters of their own, and its measurement noise from a key of its own made from
-  `noise_seed`, so that the noise never moves the dynamics; and every launch of a call draws at
-  global indices none of the call's earlier launches took, so that no two recordings of a call draw
-  the same normals ([The fused simulator](#the-fused-simulator)). A noise of 0 draws nothing, and a
-  noise above 0 leaves the simulations' draws as they would be without it.
-  `noise_seed` is 0 unless given, so every call left on it draws the same measurement noise at the
-  same places; and two calls with one `seed` from the same starts give the same
-  recordings, bit for bit (`tests/test_recordings.py::test_a_seed_fixes_the_recordings`), so a
-  `seed` fixes a set only with its starts fixed too (`inits`, or a seeded `rng`) and its
-  `noise_seed`. A call takes no `row0`: every call's launches take their global indices from 0, so
-  two calls under one `seed` draw the same normals at the same places, and a seeded set is one call,
-  or parts under seeds of their own. A call returns the recordings alone, with no final states
-  (`fused.simulate`'s `Result.final` holds a kernel's).
-- **What is refused, before anything is simulated**, in this order, on either engine: a condition
-  with a component on an entry point the model does not declare, and any condition for a model that
-  declares none, whose drive is the one channel per variable (field
+- **What is refused, before the card is touched**, in the set call's order: a condition with a
+  component on an entry point the model does not declare, and any condition for a model that
+  declares none, whose drive is the one channel per variable (`recordings.refuse_conditions`, field
   `experiment`, naming the condition, the entry point and the model); a channel's expression that
   `compile_channel` refuses (field `experiment`); a channel scaled or offset by a parameter the box
-  does not declare among its dimensional parameters (field `bounds`, naming the channel and the
-  parameter); units that cannot express the frame interval, a setting or a constant a drive needs
-  (field `units`); a settling of `N_ND_MAX` fine steps or more (field `experiment`, naming the frame
-  interval and the box's longest time scale); and whatever a driven recording's drive would be
-  refused for on the box (a box that declares `t_offset` or `f_offset`, field `bounds`, naming the
-  column; a scale the box gives neither way, a derived scale's input declared in another unit than
-  the cell's, a scale that is not a finite number above 0 in some row), the drive of each condition
-  the design records being built once, at a single time, before the first recording is simulated.
-  Then, before anything is spent or drawn: a recording whose fine steps reach
-  `fused.MAX_FINE_STEPS`, 2^24, on either side of its first frame, whichever recording of the
-  design it is (field `experiment`); a call past the memory budget, counted whole, an out-of-memory
-  error; and a kernel that cannot be built and test-launched; each below. A recording handed in
-  that names no condition of the experiment or holds no whole number of frames, and parameters or
-  starts of the wrong shape, are a `ValueError`, a caller's mistake.
-- **The call's memory, counted whole.** Before either kernel is built, `recordings._CallPeak` counts
-  the call against the budget its kernel's own check reads on the kernel's device
-  (`memory.sim_memory_budget_elements`, within the learned cap and the operator's memory limit):
-  the most any launch holds while it runs and its recordings are cut from it (`fused.peak_elements`
-  of the launch, its packed drive counted, and, while a slot of it is cut, that slot's channels
-  copied and its drive held twice in double), and, when the recordings are kept on that device,
-  every recording once cut and every start. Past the budget the call raises
-  `torch.OutOfMemoryError`, naming the rows that fit the whole call, before anything is built, drawn
-  or launched, and notes nothing in the learned cap; nothing splits a call. On a fallback the
-  processor's copy is counted against the processor's budget before it is built, the error naming
-  the card's failure. Left out of the count: the parameters, the scales and the steps, a few numbers
-  a row, and a packed drive's making in double on the processor, which outruns what the count holds
-  to spare only in recordings of a few frames driven by several components. Pinned by
-  `tests/test_recordings.py::test_a_call_past_its_memory_budget_is_refused_whole_before_anything_is_spent`
-  (the count to the element, on a design of two lengths whose longest launch alone fits the kernel's
-  own count) and, on the card, `::test_a_call_holds_no_more_on_the_card_than_its_count` (64 rows of
-  three recordings: the count 3.43 MiB, the peak measured over the call 2.76 MiB, the kernel's own
-  count 0.98 MiB).
-- **Built and test-launched before anything is spent.** `recordings._ready` builds the kernel from
-  the call's own model and channels (the card's by `recordings.card_kernel`, the card's one
-  preparation, which the trainer's simulation call shares), on the corrected step unless some
-  variable's noise names that variable (`CompiledUserModel.self_dependent_noise`, which
-  `tests/test_recordings.py::test_the_call_builds_the_corrected_step_unless_a_noise_names_its_own_variable`
-  pins with no card), and test-launches it (`recordings.trial_launch`) on two rows of the call's first row's
-  parameters, from starts of 0, every channel at a scale of 1 and an offset of 0 with the call's
-  measurement noise, every entry point at a scale of 1, under keys of 0, on a clock of one settling
-  step and two frames, once for each launch the call will make, so that each launch's drive layout
-  is compiled and run before any launch is made for real
-  (`::test_every_launch_s_drive_layout_is_test_launched_before_any_launch`). The test-launch draws
-  from no generator, and on the card it waits for its launches, so that a fault in one is raised
-  there.
-- **When a kernel cannot be built.**
-  - The card's kernel that cannot be built or test-launched (no CUDA device, a card whose free
-    memory cannot be read, NVRTC refusing its source, the scan of its PTX finding double precision,
-    the driver refusing to load or launch it: a `RuntimeError` or an `OSError` from the reading, the
-    build or the test-launch) sends the call to the processor's copy when `fallback` allows, as it
-    does unless the caller turns it off: once the copy is built and test-launched the call logs one
-    warning record saying why, and its recordings are simulated on the copy, so that a small job,
-    such as an observation's recordings, still runs without the card
-    (`tests/test_recordings.py::test_a_card_kernel_that_cannot_be_built_falls_back_for_a_small_job`).
-    Without `fallback` the call is refused under the model (field `model`), saying why, before any
-    start is drawn (`::test_a_card_kernel_that_cannot_be_built_refuses_without_fallback`).
-    `recordings.card_kernel` reads the card's free memory (`torch.cuda.mem_get_info`) before it
-    builds, and takes a reading that fails for a card that cannot run its kernel, so that a small
-    job runs on the processor's copy rather than on the card against the small budget the planner
-    keeps for a card it cannot read
-    (`::test_a_card_whose_memory_cannot_be_read_falls_back_to_the_processor`).
-  - An out-of-memory error in reading the card's free memory, or in building or test-launching the
-    card's kernel, says that the card is short of memory, not that it cannot run the kernel: it is
-    raised as it is, with `fallback` or without it, as a launch's is, for the caller to simulate
-    fewer rows, with no warning record and the processor's copy not built
-    (`::test_an_out_of_memory_error_in_the_test_launch_is_an_out_of_memory_error`, and for the
-    reading `::test_an_out_of_memory_error_reading_the_card_s_memory_is_an_out_of_memory_error`).
-  - The processor's copy that cannot be built or test-launched (Zig's C compiler missing or refusing
-    its source, its library not loading, its test-launch failing) is refused under the model,
-    saying why, and naming the card's failure too when it came after one, with no warning record
-    that the copy ran (`::test_a_processor_copy_that_cannot_be_built_is_refused`).
-  - A constant the printer refuses is no failure of a kernel's: it is refused as the printer refuses
-    it, on either target, under the model, or under the experiment in a recorded channel, before
-    anything is compiled
-    (`::test_a_constant_the_printer_refuses_is_refused_before_anything_is_simulated`).
-- **When a launch fails.** Once the kernel was built and test-launched, a launch that fails stops the
-  call with `SimulationError` (`core.Solvers.fused`), naming the engine it failed on, the error
-  chained. An out-of-memory error (`memory.is_oom`) reaches the caller as it is, for it to
-  simulate fewer rows, and so does a `ValueError`, a refusal or a caller's mistake that the
-  kernel's checks find before anything is launched
-  (`::test_a_launch_that_fails_after_the_test_launch_stops_the_call_naming_its_engine`). A launch is
-  held whole too, every row of it at once: one whose outputs pass the memory budget raises an
-  out-of-memory error, naming the rows that fit, before anything is allocated
-  ([The fused simulator](#the-fused-simulator)).
+  does not declare among its dimensional parameters (`recordings.refuse_channel_parameters`, field
+  `bounds`, naming the channel and the parameter); units that cannot express the frame interval, a
+  setting or a constant a drive needs (field `units`); a scale the box gives neither way for an entry
+  point the family draws on (field `bounds`); and a settling of `N_ND_MAX` fine steps or more
+  (`recordings.settling`, field `experiment`, naming the frame interval and the box's longest time
+  scale), which gives the fine step and the settling's steps as `SimConfig.dt_nd_min` and
+  `SimConfig.steady_idx` give theirs. Pinned by
+  `tests/test_set_simulation.py::test_what_the_model_the_box_or_the_units_cannot_take_is_refused_before_the_card_is_touched`.
+- **The card's one preparation** (`recordings.card_kernel`). The card's free memory is read first
+  (`torch.cuda.mem_get_info`); then the kernel of the model recording the experiment's channel is
+  built (`fused.build`), on the corrected step unless some variable's noise names that variable
+  (`CompiledUserModel.self_dependent_noise`,
+  `tests/test_recordings.py::test_the_card_s_kernel_takes_the_corrected_step_unless_a_noise_names_its_own_variable`),
+  and test-launched (`recordings.trial_launch`) on two rows of the first row's parameters, from starts
+  of 0, every channel at a scale of 1 and an offset of 0 with the call's measurement noise, every
+  entry point at a scale of 1, under keys of 0, on a clock of one settling step and two frames, once
+  for each drive layout the call will launch, so that each layout is compiled and run before
+  anything is spent
+  (`tests/test_set_simulation.py::test_every_layout_the_experiment_s_own_designs_take_is_launched_when_prepared`).
+  The test launch draws from no generator, and it waits for its launches, so that a fault in one is
+  raised there.
+- **When the card cannot run its kernel** (no CUDA device, a card whose free memory cannot be read,
+  NVRTC refusing its source, the scan of its PTX finding double precision, the driver refusing to load
+  or launch it: a `RuntimeError` or an `OSError` from the reading, the build or the test launch), the
+  call is refused under the model (field `model`), saying why, the card's failure the refusal's cause
+  (`tests/test_set_simulation.py::test_a_card_that_cannot_run_its_kernel_refuses_the_call_under_the_model`).
+  A card whose free memory cannot be read is taken for one that cannot run its kernel, rather than
+  run against the small budget the planner keeps for a card it cannot read. An out-of-memory error in
+  reading the card's free memory, or in building or test-launching the kernel, says that the card is
+  short of memory, not that it cannot run the kernel: it is raised as it is, for the caller to
+  simulate fewer rows (`::test_an_out_of_memory_error_preparing_the_card_is_raised_as_it_is`). A
+  constant the printer refuses is no failure of the card's: it is refused as the printer refuses it,
+  under the model, or under the experiment in a recorded channel, before anything is compiled
+  (`::test_a_constant_the_printer_refuses_is_refused_under_the_experiment`).
+- **The channels.** Each channel is computed inside the kernel at every frame, times its row's scale
+  plus its row's offset, both taken from the box (`recordings.channel_columns`: the column the scale
+  names, 1 for a channel without one, and the column the offset names or the number it is;
+  `tests/test_recordings.py::test_each_channel_takes_its_rows_scale_and_offset_from_the_box`), then
+  its measurement noise is added.
+- **The drive.** A driven recording's components, put into the cell's units
+  (`drives.component_in_cell_units`), are packed for the kernel (`fused.pack_drive`), each entry
+  point's sum divided by its row's scale there, read as `drives.entry_drive` reads it
+  (`recordings.entry_scales`), and evaluated inside it at every fine step, a tone's phase formed
+  exactly; a spontaneous recording packs none. A box that declares `t_offset` or `f_offset`, which an
+  experiment's drive never reads, is refused under the bounds for a batch that drives a recording,
+  naming the column
+  (`tests/test_set_simulation.py::test_a_box_s_offsets_are_refused_for_a_driven_batch`;
+  [Experiments and their recordings](rules-and-traps.md#experiments-and-their-recordings)). The
+  drive the kernel read at the frames is put back into each entry point's own unit by
+  `recordings.into_entry_units`; a recording's drive evaluated outside a kernel, in the experiment's
+  physical units, as the inference reads a bench recording's, is `recordings.drive_at_frames`.
 
 ## The fused simulator
 
 `core.Solvers.fused`, on the card, and `core.Solvers.cpu_kernel`, on the processor, simulate the
 recordings of a model of one's own in one kernel, generated from the model's grammar and compiled at
 run time, over `core.Models.cuda_model`, which prints the model as C, and `core.Solvers.nvrtc`, which
-compiles and launches that C on the card. Under `core/`, only `simulate_recordings`
-([An experiment's recordings](#an-experiments-recordings)), the trainer's simulation call
-(`core.SBI.training_rows`, [The hybrid representation](#the-hybrid-representation)) and the set
-simulation call (`core.SBI.set_simulation`, [The set simulation call](#the-set-simulation-call)) run
-them, and of the front ends the command line's [sets train](command-line.md#sets-train) and the
-window's Training step, whose averaged training runs the set trainer, run any of the three, the set
-simulation call, through the set trainer; the prior of a typed model, screened on its own kernel
+compiles and launches that C on the card. Under `core/`, only the set simulation call
+(`core.SBI.set_simulation`, [The set simulation call](#the-set-simulation-call)) runs them, through
+the card's one preparation ([An experiment's recordings](#an-experiments-recordings)), and of the
+front ends the command line's [sets train](command-line.md#sets-train) and the window's Training
+step, whose averaged training runs the set trainer, run it, through the set trainer; the prior of a typed model, screened on its own kernel
 (`core.SBI.set_prior`), which the window's Prior step and the command line's
 [prior](command-line.md#prior) build, runs the fused simulator too. The earlier simulator went with the
 models PRISM once built in; the model builder's check of a model integrates it with the plain
 stepping (`core.Models.stepping`). `tests/test_recordings.py::test_only_the_recordings_path_reaches_the_drives_of_an_experiment`
 holds that line: under `core/`, the files that import `core.drives`, directly or through other
-files that do, are exactly `core/SBI/recordings.py`, the trainer's call `core/SBI/training_rows.py`,
+files that do, are exactly `core/SBI/recordings.py`, the keys of a training's passes
+`core/SBI/training_rows.py`, which import the fused simulator for the type of a key,
 the set simulation call `core/SBI/set_simulation.py`, the design draws `core/SBI/design_draws.py`,
 which give a drawn design's components as a drive's and simulate nothing, the set trainer
 `core/SBI/set_training.py`, which runs the set simulation call, its records
@@ -1289,10 +1194,11 @@ modules, and the command line's `sets` family `core/tool/sets.py` and its `prior
 tool's package `core/tool/__init__.py`, which registers them, and `core/__main__.py`, which takes
 the tool's entry from the package (a module taken
 from a package names that module alone, so the tool's other modules, which take their siblings from
-the package, are not counted through it); the two calls, the set trainer, which reads a family's settling
-as they do, and the inference, which reads each recording's drive at its own frame times, are the
-files that import `core.SBI.recordings`, and the set trainer is the one file that imports the
-trainer's call; so no file under `core/` but these imports the fused simulator. Seven of the
+the package, are not counted through it); the set simulation call, the set trainer, which reads a
+family's settling as it does, and the inference, which reads each recording's drive at its own frame
+times, are the files that import `core.SBI.recordings`, and the set trainer, the calibration and the
+predictive check, which draw their keys from them, are the three files that import the keys; so no
+file under `core/` but these imports the fused simulator. Seven of the
 window's files enter the path of `core.drives`, each where a press runs: the card test of sets of
 recordings through `core/tool/sets.py` (the command line's own run of it, in a scratch store); the
 Prior step through `core/SBI/set_prior.py`, as its build of a typed model's prior on the model's
@@ -1343,8 +1249,8 @@ reaches it through those.
   and `g` are the drift and the noise amplitude as printed, `f_end` and `g_end` the same at `xp`
   under the drive at the step's end, and `sqdt` the step's square root; the step and its square root
   are each rounded once to single precision from double, as the plain stepping rounds them.
-  `simulate_recordings` builds a kernel on the corrected step unless some variable's noise names that
-  variable; asking `build` for the corrected step on such a model is a `ValueError`, as asking the
+  The card's one preparation (`recordings.card_kernel`) builds a kernel on the corrected step unless
+  some variable's noise names that variable; asking `build` for the corrected step on such a model is a `ValueError`, as asking the
   stepping for it is. Compiled without the contraction into fused multiply-adds, the kernel steps as
   the plain stepping does in single precision, to the bit; every call's kernel is compiled with the
   compiler's default contraction, and stays within 1e-4 of it over the suites' runs
@@ -1359,8 +1265,8 @@ reaches it through those.
   call's row `r` is `(row0 + r) * recordings_per_row + s`: a row's recordings are contiguous, and a
   row run alone at `row0 = k` draws what row `k` of the batch draws. A caller that makes several
   calls under one key must give each call global indices no other call under that key uses, or two
-  recordings would draw the same normals; `simulate_recordings` does so for the launches of one
-  call. A key is two unsigned 32-bit words, drawn from torch's processor generator
+  recordings would draw the same normals; the set simulation call launches each part of a batch at
+  its own places. A key is two unsigned 32-bit words, drawn from torch's processor generator
   (`fused.draw_key`), so that two calls draw different noise and restoring that generator
   reproduces a call, or made from a seed (`fused.key_from_seed`), which draws nothing from torch's
   generators. A key made from a seed reproduces a call bit for bit
@@ -1448,31 +1354,20 @@ reaches it through those.
   allocator refuses in a plain `RuntimeError`, which `memory.is_oom` does not recognise, so a
   call's allocation it refuses is raised as an out-of-memory error, chained from torch's own, and the
   learned cap, which is the card's, is left as it was; the cap and the memory limit, the card's,
-  bound the processor's budget too. Its callers hold more. A call of `simulate_recordings` cuts each
-  recording out of a launch's frame-major outputs as a tensor of its own while those outputs are
-  still held, and puts its drive into its unit through double, so at its peak it holds them about
-  twice (measured on 30 November 2026 on an RTX 5070 Ti, before the call was
-  counted whole: 6,972 MiB against the kernel's 3,405 MiB, at 2,048 rows of 32 recordings of 6,809
-  frames, past the memory limit of 6 GiB it ran under, which now refuses such a call before it
-  starts), and it costs 1.12 to 2.79 times its kernel's launch, the most at many recordings a row
-  (154.7 ms against 55.5 ms there): the cut about 0.2 ms a million recording-frames, and a set-up of
-  6.5 to 14 ms a call, mostly unit conversions. `fused.peak_elements`, by which `rows_that_fit`
-  sizes a call and `simulate` checks it, counts the kernel's own hold alone, so
-  `simulate_recordings` counts its whole call before anything is built, and the memory limit bounds
-  it ([An experiment's recordings](#an-experiments-recordings), "The call's memory, counted whole").
-  The trainer's simulation call counts each part of a pass whole in the same way, its kernel's
-  outputs, the recordings copied out of them and the reduction's working memory
-  ([The hybrid representation](#the-hybrid-representation), "The memory").
+  bound the processor's budget too. Its callers hold more. `fused.peak_elements`, by which
+  `rows_that_fit` sizes a call and `simulate` checks it, counts the kernel's own hold alone, so the
+  set simulation call counts each part of a batch whole, its kernel's outputs beside the batch's
+  results and the reduction's working memory
+  ([The set simulation call](#the-set-simulation-call)).
 - **The guard.** A recording whose fine steps reach `fused.MAX_FINE_STEPS`, 2^24, on either side of
   its first frame is refused under the experiment, before anything is allocated or launched, saying
   how to bring it under the bound (`fused.refuse_past_the_guard`): below 2^24 a single-precision
   count of the steps is exact, and so is a tone's phase, to about 1e-7 of a cycle. A time scale so
   short that a frame holds 2^63 certified steps or more has a stride no 64-bit whole number holds
   (`clock.strides_for` takes the ratios below `clock.STRIDES_BELOW`, 2^63, and is a `ValueError` past
-  them); the trainer's call and the set call refuse it first, under the experiment, by this guard on
-  that recording's own clock, its stride taken exactly in Python's whole numbers
-  (`tests/test_training_rows.py::test_a_time_scale_too_short_for_its_stride_is_refused_as_the_guard_refuses`,
-  and the test of that name in `tests/test_set_simulation.py`).
+  them); the set call refuses it first, under the experiment, by this guard on that recording's own
+  clock, its stride taken exactly in Python's whole numbers
+  (`tests/test_set_simulation.py::test_a_time_scale_too_short_for_its_stride_is_refused_as_the_guard_refuses`).
 - **The mixed clock.** `build(..., mixed=True)` compiles a second entry point beside the one-stride
   entry, whose source `mixed=False` prints byte for byte as before: one recording a thread, by the
   same `prism_record`, but each recording's stride and count of frames read from two arrays of whole
@@ -1506,10 +1401,9 @@ reaches it through those.
   driver's error. On the processor every failure to build or load the copy (its folder or its source
   not made or written, Zig not started, not compiling or not finishing in time, the library not
   loading) is a `cpu_kernel.CompileError`, chained from the system's error, which carries Zig's own
-  report when the text cannot be compiled. `simulate_recordings` turns each into a fallback or a
-  refusal ([An experiment's recordings](#an-experiments-recordings)), and the trainer's simulation
-  call, which has no fallback, into a refusal of the training
-  ([The hybrid representation](#the-hybrid-representation)).
+  report when the text cannot be compiled. The card's one preparation turns the card's into a
+  refusal of the call ([An experiment's recordings](#an-experiments-recordings)); the prior's screen
+  on the model's own kernel runs the processor's copy where there is no card.
 - **No double precision but NVIDIA's trigonometry.** A card computes double precision at a small
   fraction of its single-precision rate, and the fused simulator computes in single precision, so a
   double literal or function slipped into a kernel would make it slower and compute otherwise,
@@ -1518,7 +1412,7 @@ reaches it through those.
   argument past about 105,000. `fused._kernel` runs it on every kernel's PTX, each drive layout's
   included, as it is compiled, before it is loaded or kept, and raises `nvrtc.CompileError` naming
   the lines and counting them in words that fit the count ("at 1 line:", "at 2 lines:"), which a
-  call's fallback takes as it takes any failure to build
+  the card's one preparation refuses as it refuses any failure to build
   (`tests/test_fused_kernel.py::test_a_kernel_whose_ptx_computes_in_double_is_refused_as_it_is_built`,
   `::test_the_double_precision_scan_says_one_line_for_one`);
   the suites also hold every shipped model's kernel to the scan
@@ -1532,8 +1426,8 @@ reaches it through those.
 Six modules build a new way for a posterior to read one spontaneous recording of one channel:
 `core.SBI.statistic_sets` and `core.SBI.generic_set`, the numbers computed from a recording (the
 generic set's code in the second), and `core.SBI.statistics_graphs`, the same numbers with the
-generic set's computed on the card by captured graphs; `core.SBI.training_rows`, a
-training's rows simulated and reduced on the card; `core.SBI.hybrid`, the network and its checks;
+generic set's computed on the card by captured graphs; `core.SBI.training_rows`, the keys of a
+training's passes; `core.SBI.hybrid`, the network and its checks;
 and `core.SBI.hybrid_training`, the flow a posterior is trained with. The command line's
 [sets](command-line.md#sets) family reaches them, through the set modules built on them, and so do
 the window's steps ([The window](#the-window), "The set path"); none writes a file, and the suites run them
@@ -1542,12 +1436,11 @@ and how the representation was set against the hand-made features, is in
 [The statistic sets](science.md#the-statistic-sets),
 [The hybrid representation](science.md#the-hybrid-representation) and
 [The comparison with the hand-made features](science.md#the-comparison-with-the-hand-made-features).
-The trainer's call reaches the drives
-of an experiment, and the one file under `core/` that imports it is the set trainer, which draws its
-pass keys as the call does ([The fused simulator](#the-fused-simulator) says why that is held), so
-the `Reduced` it returns lives in a module of its own (`core/SBI/reduced.py`, which imports nothing of PRISM), which the
-network imports and annotates with
-(`tests/test_hybrid.py::test_reduced_imports_without_the_row_maker`).
+The simulation reaches the drives of an experiment
+([The fused simulator](#the-fused-simulator) says why that is held), so the `Reduced` the
+in-distribution check reads lives in a module of its own (`core/SBI/reduced.py`, which imports
+nothing of PRISM), which the hybrid module imports and annotates with
+(`tests/test_hybrid.py::test_reduced_imports_without_the_simulation`).
 
 - **A statistic set** (`statistic_sets.StatisticSet`) is a name; a version, raised by hand when what
   the set computes changes, as `fused.SIMULATOR_VERSION` is; the names of its numbers, in order, its
@@ -1664,125 +1557,28 @@ network imports and annotates with
   10,000 frames. A sub-batch's own computation, made directly, holds 0.59 GiB at its peak at 8,577
   frames, or at any of the 8 lengths of the 16 where cuFFT's workspace grows (0.35 at 10,000
   frames), and the pool keeps blocks of the sizes every shape asked for.
-- **The trainer's simulation call** (`training_rows.RowSimulator`) is prepared once a training, for a
-  model of one's own and an experiment of exactly one spontaneous recording of one channel; any other
-  model or experiment, or a device that is not a card, is a `ValueError`, a caller's mistake. What the
-  model, the box or the units cannot take is refused as `simulate_recordings` refuses it, by that
-  call's own helpers and in its order, before the card is touched
-  ([An experiment's recordings](#an-experiments-recordings)), and the recording's count of frames,
-  its fine step and its settling are that call's. Then the card's kernel is built, on the step the earlier
-  simulator took for the model, and test-launched on two rows (`recordings.trial_launch`), by the
-  card's one preparation, which the recordings call shares (`recordings.card_kernel`,
-  `tests/test_training_rows.py::test_the_row_maker_and_the_recordings_call_prepare_the_card_by_one_function`),
-  with no fallback to the processor's copy: a card that cannot run its kernel (no CUDA device, a free
-  memory that cannot be read, NVRTC refusing the source, the driver refusing to load or launch it)
-  refuses the training under the model (field `model`) before it starts; but an out-of-memory error
-  in any of these, the reading of the free memory included, says that the card is short of memory,
-  and is raised as it is. Last, the reduction's working memory is measured on the card ("The
-  memory", below).
-- **A pass** (`RowSimulator.simulate`) simulates one recording for each row of the parameters, from
-  starts drawn from the numpy generator given (`user_prior.drawn_inits`, in the caller's order), its
-  dynamics under the pass's key and its measurement noise under the pass's noise key, and returns a
-  `Reduced` in the caller's row order. A training draws each pass's two keys from a generator of its
-  own, seeded by its seed (`pass_keys`, four 32-bit words), so that its passes differ and the training
-  repeats itself, torch's own generators left as they were; a fixed set takes its keys from a
-  generator of its own (`set_keys`, `fixed_generator`), seeded from its seed through a salt: the seed
-  read modulo 2^64, as torch reads one, times 0x9E3779B97F4A7C15 plus 0x632BE59BD9B4E019, modulo
-  2^63. Both numbers are odd, so the salted seed less the seed is odd and the two differ in their
-  lowest 32 bits, the only bits torch's processor generator is seeded from: a fixed set's generator
-  is never the one a training seeded alike draws its keys from, and the two may share a seed
+- **The keys** (`core.SBI.training_rows`). A training draws each call's dynamics key and
+  measurement-noise key from a generator of its own, seeded by its seed (`pass_keys`, four 32-bit
+  words), so that its calls differ and the training repeats itself, torch's own generators left as
+  they were
+  (`tests/test_training_rows.py::test_a_trainings_keys_repeat_at_its_seed_and_differ_at_another`); a
+  fixed set, such as a training's validation rows, takes its keys from a generator of its own
+  (`fixed_generator`), seeded from its seed through a salt: the seed read modulo 2^64, as torch reads
+  one, times 0x9E3779B97F4A7C15 plus 0x632BE59BD9B4E019, modulo 2^63. Both numbers are odd, so the
+  salted seed less the seed is odd and the two differ in their lowest 32 bits, the only bits torch's
+  processor generator is seeded from: a fixed set's generator is never the one a training seeded
+  alike draws its keys from, and the two may share a seed
   (`tests/test_training_rows.py::test_the_fixed_set_keys_differ_from_a_trainings_pass_keys_at_the_same_seed`).
   A fixed set's seed is a whole number torch's generators take, from −2^63 to 2^64 − 1, and a bool,
   a float or a number past either end is refused; seeds that differ only above their lowest 32 bits
   give one fixed set, as they give one training
   (`tests/test_training_rows.py::test_a_fixed_set_s_seed_is_a_whole_number_torch_s_generators_take`).
-  A `step_divisor` multiplies every stride and the settling's steps and divides their steps, in one
-  division each (`clock.rows_clock`'s own `step_divisor`, so that a divided clock is the one built at
-  the divided step, `tests/test_record_clock.py::test_a_divided_clock_equals_one_built_at_the_divided_step`),
-  for the step check's halving at 2. A recording whose fine steps reach `fused.MAX_FINE_STEPS` on
-  either side of its first frame is refused under the experiment before anything is drawn or
-  launched; parameters of the wrong shape, a time scale that is not a finite number above 0 and a
-  divisor that is not a whole number from 1 are each a `ValueError`.
-- **Every row runs its own clock.** A row's stride is the whole number of fine steps a frame its own
-  time scale needs (`clock.stride_for`). The pass's rows are ordered stably by stride, a row's global
-  index, at which its normals are drawn, being its place in that order, and the rows of one stride
-  share a launch on `clock.rows_clock`, which gives the launch that stride and each row its own step:
-  so every row runs the clock `clock.frame_clock` gives it at its own time scale, as it would run
-  alone, with no step it does not need. Its settling and frames are that clock's exactly; its stride
-  and step come from the frame interval over a tensor of time scales, which torch takes as the
-  tensor's reciprocal times the interval, two roundings where `frame_clock` divides once, so that its
-  step in double precision is `frame_clock`'s exactly only at a frame interval that is a power of two
-  (the tests' is 1), and its step in single precision, which the kernel reads, and its stride are
-  `frame_clock`'s but at rare rounding ties (none in a million time scales from 1 to 40 at frame
-  intervals of 0.001, 0.37 and 1/3). Two things would go wrong otherwise. `rows_clock` gives
-  the rows it is handed the stride of the shortest time scale among them, so rows of several strides
-  in one launch would take steps they do not need, and a launch lasts as long as its longest thread;
-  and which rows shared a launch would set each row's step, so that a cut for memory, after another
-  reading of the free memory or a halving, would change a recording. Grouped by stride, a stride's
-  rows are cut into parts at their global places, and rows of a longer stride, after them, leave them
-  as they were, so no cut changes a number
-  (`tests/test_training_rows.py::test_each_row_runs_the_clock_it_would_run_alone`,
-  `::test_rows_of_another_stride_leave_a_strides_rows_unchanged`). Rows that share a time scale, as
-  each batch of the earlier design's training does, share one stride, and so the clock the earlier design's training gives
-  their batch.
-- **The memory.** A stride's rows are simulated in parts, each launched at its rows' global place. A
-  part's whole peak is counted against the budget the kernel's own check reads
-  (`memory.sim_memory_budget_elements`: the free memory reported, less its headroom, within the
-  learned cap and the memory limit): for each row its kernel's outputs, start and final state
-  (`fused.peak_elements`) and its recording copied out of the frame-major output; and the
-  reduction's working memory, a fixed part and a share for each recording of one sub-batch at most,
-  measured when the call is prepared, from torch's own peak count of what one recording and one
-  sub-batch of synthetic recordings of the experiment's length allocate while the code a pass runs
-  reduces them, times 1.25 (`training_rows._MARGIN`): a part's sub-batch may hold another number of
-  recordings than the two measured, and a training's recordings may take a little more than synthetic
-  ones (`tests/test_training_rows.py::test_a_part_holds_no_more_on_the_card_than_its_count`). A part
-  is as many whole sub-batches of `training_rows.SUB_BATCH` (256) recordings, counted from its
-  stride's first row, as the budget holds; when it holds less than one, as many rows as it holds, up
-  to that sub-batch's end. One row the budget does not hold raises `torch.OutOfMemoryError` before
-  anything of the part is spent. An allocation that fails anywhere in a part (the kernel's outputs,
-  the copy, the reduction) is noted in the learned cap and halves the part, in whole sub-batches down
-  to one and only then in rows, with a warning record, and the halves run again
-  (`::test_a_part_whose_allocation_fails_is_halved_and_changes_no_number`); one row that still cannot
-  be allocated raises `torch.OutOfMemoryError`, whatever form the card's failure took
-  (`::test_one_row_that_does_not_fit_raises_out_of_memory`). An out-of-memory error at any point, the
-  reading of the free memory and the test launch included, reaches the caller as an out-of-memory
-  error, never as a failure of the card.
-- **One credit a pass.** A pass that completes is one unit of work for the learned cap, however many
-  its parts (`memory.budget_note_ok`, once at the end of `simulate`): counted a part at a time, the
-  dozens of parts of each pass would let the cap up within a few passes, and on a card whose free
-  memory reads high a part would fail, and be run again, every few passes for the whole training
-  (`::test_a_pass_is_one_unit_of_work_for_the_learned_cap_however_many_its_parts`;
-  [Memory planning](#memory-planning-and-out-of-memory-recovery) has the cap).
-- **The reduction.** Each part is reduced on the card at once, a sub-batch at a time from its first
-  row, and copied to the processor at its rows' places in the caller's order, each sub-batch's
-  results let go before the next is reduced, for the part's count holds one sub-batch's working
-  memory (`::test_a_sub_batch_is_let_go_before_the_next_is_reduced`); its kernel's output is
-  let go once each recording is copied out of it. A recording gives (`reduced.Reduced`) its
-  trace, the recording less its mean over its population standard deviation, both taken in double
-  precision and the trace rounded once to single precision (0 throughout where that deviation is not
-  above 0: a constant recording, or one with a frame that is not finite); its offset, the mean; its
-  log scale, the log of the deviation; the chosen sets' numbers, at the frame interval in the cell's
-  time unit; whether all of these are finite; and its final state. Every sum over frames is taken in
-  an order fixed by the recording's length alone (`generic_set.row_sums`), so that a recording's
-  trace, offset and log scale are its own whatever batch it is in. Since parts are cut in whole
-  sub-batches aligned to each stride's first row, a recording's batch-mates in the statistic sets
-  never depend on how memory cut the pass: a pass is the same, bit for bit, however it is cut, for
-  any set, today's features included, with measurement noise and without
-  (`::test_a_set_is_the_same_bit_for_bit_however_it_is_cut`). Below one sub-batch (a budget that
-  holds less than one, or a halving past one), the traces, offsets, log scales, marks and final
-  states, and a batch-invariant set's numbers, stay the same, bit for bit; today's features depend on
-  the recordings reduced beside each there, and in their ill-conditioned numbers can move far past
-  their last bits. A pass's traces are pinned processor memory allocated on each call (torch
-  keeps freed pinned blocks and hands them back), so that a `Reduced` a caller holds is never
-  overwritten by a later call. `reduce_recordings` reduces recordings a caller already holds by the
-  same code, in sub-batches from its first row, with no final states
-  (`::test_the_pass_s_own_recordings_reduce_to_the_pass_bit_for_bit`).
 - **The flat input** (`hybrid.pack`) holds each row's trace, then its numbers, then its offset and
   its log scale, so that its last columns are in the scaling's order; the element spread's reader
   (`set_records.ElementReader`) reads it
   (`tests/test_hybrid.py::test_the_flat_input_holds_trace_numbers_offset_and_scale`). Rows whose
-  traces are in pinned memory, as a pass leaves them, are gathered into pinned memory and copied to a
-  card without waiting.
+  traces are in pinned memory are gathered into pinned memory and copied to a card without
+  waiting.
 - **The scaling** (`hybrid.Scaling`), against whose range the in-distribution check measures, is the
   set encoder's: fitted by `set_encoder.fit_set_scaling` over a training's finite recordings and held
   in the encoder's buffers, which no training step moves
@@ -1822,8 +1618,8 @@ Narrowing round steps through the same stages; it writes no file, and the suites
 
 - **Prepared once** (`SetSimulator`), for a model of one's own and an experiment of one channel,
   whose family the batches' designs are drawn from. What the model, the box or the units cannot take
-  is refused as `simulate_recordings` refuses it, by that call's own helpers and in its order, before
-  the card is touched; an entry point the family names that the model does not declare is refused
+  is refused by the recordings path's helpers, before the card is touched
+  ([An experiment's recordings](#an-experiments-recordings)); an entry point the family names that the model does not declare is refused
   under the experiment, as a condition on one is, whether or not the family draws a condition, each
   of its entry points being a track of every recording's drive returned
   (`tests/test_set_simulation.py::test_an_entry_point_of_the_family_the_model_does_not_declare_is_refused`).
@@ -1833,9 +1629,8 @@ Narrowing round steps through the same stages; it writes no file, and the suites
   entry point that a condition the family draws may hold or one of the experiment's own conditions
   holds, which an experiment made in code may hold past its family's:
   `::test_every_layout_the_experiment_s_own_designs_take_is_launched_when_prepared`) by the card's one
-  preparation, which the recordings call and the trainer's call share (`recordings.card_kernel`),
-  with no fallback to the processor's copy: a card that cannot run it refuses the call under the
-  model. The factors a setting of each kind the family draws on each of its entry points is put into
+  preparation (`recordings.card_kernel`), with no fallback to the processor's copy: a card that
+  cannot run it refuses the call under the model. The factors a setting of each kind the family draws on each of its entry points is put into
   the cell's units by, those `drives.component_in_cell_units` multiplies it by, are found then and
   kept: reading the units again for each pack of a batch took about half of a batch's time at 256
   and 1,024 rows. Last the statistics' graphs are made (`GraphedStatistics`), and held until
@@ -1854,14 +1649,12 @@ Narrowing round steps through the same stages; it writes no file, and the suites
   a batch, a recording each, in the order of their places. The longest recordings come first, so
   that the launch's first blocks hold its longest threads.
 - **The drive.** A recording's components are its design's, in its condition's order, each entry
-  point's sum divided by its row's scale there (`recordings.entry_scales`), as the recordings call
-  drives a recording. They are packed by `fused.pack_drive` once for each run of places that share a
+  point's sum divided by its row's scale there (`recordings.entry_scales`). They are packed by `fused.pack_drive` once for each run of places that share a
   stride and a count of frames and, within it, for the recordings of each structure of components
   (their kinds, entry points and an exponential's sign, read by its value, in order:
   `::test_an_exponential_is_driven_at_its_own_sign_whatever_its_value`), on that run's clock
   (`MixedClock.run`), each pack padded with empty places to the batch's widest. What a drive is
-  refused for on the box is refused as the recordings call refuses it, by a drive at a single time
-  on each entry point the batch drives (`drives.entry_drive`), before anything is drawn or launched.
+  refused for on the box is refused by a drive at a single time on each entry point the batch drives (`drives.entry_drive`), before anything is drawn or launched.
   The drive returned is, at each of the family's entry points in its order, the drive the kernel read
   at each frame, put back into the entry point's own unit (`recordings.into_entry_units`) and over
   its reference amplitude (`reference_amplitudes`: the largest limit, in size, of the amplitude of
@@ -1901,8 +1694,7 @@ Narrowing round steps through the same stages; it writes no file, and the suites
   sub-batch as soon as the part that holds its last recording is simulated, by `reduce_group`, which
   inference reduces an observation's recordings by: the chosen sets' numbers, read off the raw
   recording, its drive and its tones; then the recording normalised (`normalised`, its frames less
-  their mean over their population standard deviation, which the trainer's call normalises its
-  recordings by too, and which never writes what it is handed:
+  their mean over their population standard deviation, which never writes what it is handed:
   `::test_normalised_writes_nothing_it_is_handed`); its offset and log scale; and whether all of
   these are finite (`::test_an_observed_recording_reduces_as_a_simulated_one`, bit for bit;
   `::test_a_recording_that_blows_up_is_marked_and_its_neighbours_kept`). `reduce_group` refuses, as a
@@ -1998,8 +1790,8 @@ argument, and the store's records are the only files it writes.
   the experiment, a chance the check made before anything is spent keeps below one in a million).
   The share of the box's time scales that would take the family's longest recording past the guard,
   by which drawing again cuts the prior a row of that recording is drawn from, is logged once, as
-  the training is prepared. The drives are scaled as the recordings call scales them, by the row's own dimensional
-  parameters; the prior record's forcing part is never read.
+  the training is prepared. The drives are scaled by the row's own dimensional parameters
+  (`recordings.entry_scales`); the prior record's forcing part is never read.
 - **The calls and the batches.** A pass's rows are drawn 64 at a time into a queue. A simulation
   call takes rows from its front while their frames stay within `call_frames`, the rows of a
   training batch at least, and is simulated once, under one pair of keys
@@ -2024,7 +1816,7 @@ argument, and the store's records are the only files it writes.
   far as the encoder pads any of the family's lengths, in whole frames
   (`set_encoder.most_padded`), in one run with it, so that a batch of any lengths, and its runs'
   padding, is counted at most: once to let go what a first call takes for good, then at two sizes,
-  as the trainer's call measures its reduction's working memory; their fixed part and share a
+  as a reduction's working memory is measured; their fixed part and share a
   frame, times 1.25, and the batch's copy of its recordings out of its call. A call's results are
   each frame's trace and drive and each recording's numbers and place, counted at the same length.
   The batch is the largest power of two of frames whose step fits `BATCH_SHARE` of the room, and
@@ -2169,28 +1961,24 @@ budget's back-off and recovery) are module constants of `core.SBI.memory`.
     its first, longest, recording, plus what is held beside it (the statistics' graphs and one
     sub-batch's reduction). It reads the budget again for each part, and under the memory limit takes
     the batch's results, allocated first, off it.
-  - The trainer's simulation call (`core.SBI.training_rows.RowSimulator`) counts each row at
-    `fused.peak_elements` plus its recording copied out, beside the reduction's working memory
-    measured when it is prepared, and makes a part as many whole sub-batches as the budget holds.
   - The prior's screen on the model's own kernel (`set_prior.KernelScreen`) splits its candidates with
     `fused.rows_that_fit`.
 
-  Each of the three raises an out-of-memory error before anything is spent when not one row fits. An
-  experiment's recordings (`core.SBI.recordings`) raise an out-of-memory error as it is, for the
+  Each of the two raises an out-of-memory error before anything is spent when not one row fits; the
+  card's one preparation (`core.SBI.recordings`) raises an out-of-memory error as it is, for the
   caller to simulate fewer.
-- **The halving.** A part of the set simulation call or of the trainer's that runs out of memory on
-  the card is noted in the learned cap, logged as a warning, its memory released
-  (`release_device_memory`, after the warning) and run again in two halves, down to one recording (one
-  row, for the trainer's call), where the error is raised as `torch.OutOfMemoryError`.
+- **The halving.** A part of the set simulation call that runs out of memory on the card is noted
+  in the learned cap, logged as a warning, its memory released (`release_device_memory`, after the
+  warning) and run again in two halves, down to one recording, where the error is raised as
+  `torch.OutOfMemoryError`.
 - **The learned budget.** On Windows, `torch.cuda.mem_get_info` counts other processes' evictable
   surfaces as free (measured: 15,037 MiB reported against the 5,814 MiB `nvidia-smi` showed), so the
   reading is only an upper bound. `_BUDGET_CAP_ELEMENTS` learns the real ceiling from outcomes:
   - an out-of-memory error at N elements caps the budget at 0.8 N (`budget_note_oom`);
   - after 32 clean units the cap rises by 10 % (`budget_note_ok`), still clamped by the reading;
-  - the credit is per unit of work, not per part: the set simulation call credits once a batch and
-    the trainer's simulation call once a pass, however many their parts (`set_simulation`,
-    `training_rows.RowSimulator.simulate`), because counting the parts let the cap back up within a
-    few units and the back-off never held;
+  - the credit is per unit of work, not per part: the set simulation call credits once a batch,
+    however many its parts (`set_simulation`), because counting the parts let the cap back up within
+    a few units and the back-off never held;
   - it adapts the budget in elements, not the batch width, because whether a batch fits depends on its
     geometry, which the planner already handles; and it is never persisted, because the right cap
     depends on what else is on the card now.

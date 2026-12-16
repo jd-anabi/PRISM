@@ -4,19 +4,19 @@ record clock of its row's time scale, and each recording reduced on the card, a 
 trainer reads.
 
 WHAT IS PREPARED. A ``SetSimulator`` is prepared once, for a model of one's own and an experiment of one channel, whose
-family the batches' designs are drawn from. What the model, the box or the units cannot take is refused as
-``recordings.simulate_recordings`` refuses it, by that call's own helpers and in its order, before the card is touched:
-the experiment's own conditions on the model's entry points, the channel's expression and its scale and offset, the
-units of every setting of the experiment's conditions, the scale of each entry point the family draws on, and the units
-of every kind the family draws there, the model's constants, and the settling. An entry point the family names that the
-model does not declare is refused under the experiment, as a condition on one is, whether or not the family draws a
-condition: each of the family's entry points is a track of every recording's drive returned. The recording's fine step
-and settling are that call's (the frame interval in the cell's time unit over the box's longest time scale, and the
+family the batches' designs are drawn from. What the model, the box or the units cannot take is refused by the
+recordings path's helpers (core/SBI/recordings.py), before the card is touched: the experiment's own conditions on the
+model's entry points, the channel's expression and its scale and offset, the units of every setting of the
+experiment's conditions, the scale of each entry point the family draws on, and the units of every kind the family
+draws there, the model's constants, and the settling. An entry point the family names that the model does not declare
+is refused under the experiment, as a condition on one is, whether or not the family draws a condition: each of the
+family's entry points is a track of every recording's drive returned. The recording's fine step and settling are
+``recordings.settling``'s (the frame interval in the cell's time unit over the box's longest time scale, and the
 configuration's settling at that step). Then the card's kernel of the mixed-clock entry is built and test-launched for
 every drive layout a batch may launch (none, and up to the most components at one entry point that a condition the
-family draws may hold or one of the experiment's own conditions holds), by the card's one preparation, which the
-recordings call shares (``recordings.card_kernel``), with no fallback to the processor's copy: a card that cannot run
-its kernel refuses the call under the model; an out-of-memory error is raised as it is. The source of each layout
+family draws may hold or one of the experiment's own conditions holds), by the card's one preparation
+(``recordings.card_kernel``), with no fallback to the processor's copy: a card that cannot run its kernel refuses the
+call under the model; an out-of-memory error is raised as it is. The source of each layout
 built is read back by ``SetSimulator.kernel_sources``, which a kept set training records. Last the statistics are made
 (``GraphedStatistics``), their graphs captured as lengths are met and held until ``statistics.drop``.
 
@@ -41,18 +41,17 @@ starts are drawn once a batch, one a recording, in the order of their places (``
 
 THE DRIVE. A recording's components are its design's, in its condition's order, converted into the cell's units by the
 factors ``drives.component_in_cell_units`` multiplies their settings by, found once for each kind on each entry point
-and kept, each entry point's sum divided by its row's scale there (``recordings.entry_scales``), as the recordings call
-drives a recording. They are packed by ``fused.pack_drive`` once for each run of places that share a stride and a count
-of frames and, within it, for the recordings of each structure of components (their kinds, entry points and an
-exponential's sign, read by its value, in their order), on that run's clock (``MixedClock.run``), each pack padded with
-empty places to the batch's widest and set at its recordings' places; a spontaneous recording packs none, and empty
-places change no recording, bit for bit. What a drive is refused for on the box is refused as the recordings call
-refuses it, by a drive at a single time on each entry point the batch drives (``drives.entry_drive``), before anything
-is drawn or launched. The drive returned for each recording is, for each of the family's entry points in its order, the
-drive the kernel read at each frame put back into the entry point's own unit (``recordings.into_entry_units``) and over
-that entry point's reference amplitude (``reference_amplitudes``), so that its numbers are of order one; and its tones
-(``Designs.tones``) are read in cycles per unit of the cell's time, the frame interval's unit, from the hertz a design
-gives them in.
+and kept, each entry point's sum divided by its row's scale there (``recordings.entry_scales``). They are packed by
+``fused.pack_drive`` once for each run of places that share a stride and a count of frames and, within it, for the
+recordings of each structure of components (their kinds, entry points and an exponential's sign, read by its value, in
+their order), on that run's clock (``MixedClock.run``), each pack padded with empty places to the batch's widest and
+set at its recordings' places; a spontaneous recording packs none, and empty places change no recording, bit for bit.
+What a drive is refused for on the box is refused by a drive at a single time on each entry point the batch drives
+(``drives.entry_drive``), before anything is drawn or launched. The drive returned for each recording is, for each of
+the family's entry points in its order, the drive the kernel read at each frame put back into the entry point's own
+unit (``recordings.into_entry_units``) and over that entry point's reference amplitude (``reference_amplitudes``), so
+that its numbers are of order one; and its tones (``Designs.tones``) are read in cycles per unit of the cell's time,
+the frame interval's unit, from the hertz a design gives them in.
 
 THE MEMORY. A batch is one ``fused.simulate_mixed`` call, cut only by memory into parts of consecutive places, each at
 its first place (``row0``), so that no cut changes a recording. A part is as long as its first recording, the longest of
@@ -192,8 +191,7 @@ def normalised(x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tenso
     not above 0: a constant recording, or one with a frame that is not finite); its offset, the mean; and its log scale,
     the log of the deviation, each float32. ``x`` is read and never written: it is copied into double precision first,
     whatever its own. Every sum over frames is taken in an order fixed by the length alone (``generic_set.row_sums``),
-    so that a recording's three are its own whatever the recordings beside it. The trainer's reduction
-    (core/SBI/training_rows.py) normalises its recordings by this function too."""
+    so that a recording's three are its own whatever the recordings beside it."""
     frames = x.shape[1]
     z = x.to(torch.float64, copy=True)
     mean = generic_set.row_sums(z) / frames
@@ -257,7 +255,7 @@ def reduce_group(traces: torch.Tensor, drive: torch.Tensor, tones: torch.Tensor,
 class SetSimulator:
     """A batch of designs simulated on the card and reduced, a length at a time (the module's account), for the model
     of one's own ``spec`` (its registry entry) and ``experiment``, an experiment of one channel whose family the
-    designs are drawn from. ``rescale_idx`` names the box's dimensional parameters as the recordings call takes them:
+    designs are drawn from. ``rescale_idx`` names the box's dimensional parameters by their places in a row:
     they give each row's time scale and its channel's scale and offset, and an entry point's scale; the non-dimensional
     parameters are the model's own, in its order, and are read by name only for a derived scale. ``tokens`` are the
     units file's, and ``t_scale_hi`` is the box's longest time scale, in the cell's time unit; ``chosen`` is the
@@ -266,7 +264,7 @@ class SetSimulator:
 
     Prepared once, as the module says: a ValueError for a ``spec`` that is not a model of one's own, an experiment of
     another number of channels than one, a device that is not a card, or a ``part_rows`` that is not a whole number from
-    1; what the model, the box or the units cannot take refused as the recordings call refuses it, before the card is
+    1; what the model, the box or the units cannot take refused by the recordings path's helpers, before the card is
     touched; a card that cannot run the kernel refused under the model; and an out-of-memory error raised as it is.
     ``chosen`` is the sets read, as a tuple; ``reference`` the family's reference amplitudes; ``statistics`` the
     statistics' graphs, which ``statistics.drop`` lets go."""
@@ -290,7 +288,7 @@ class SetSimulator:
             raise ValueError(f"A part is a whole number of recordings, 1 or more; got {part_rows!r}.")
         model, family = spec.name, experiment.family
         draws = family.conditions[1] > 0 and bool(family.kinds)
-        # What the model, the box and the units cannot take, refused as the recordings call refuses it, in its order.
+        # What the model, the box and the units cannot take, refused by the recordings path's helpers.
         recordings.refuse_conditions(compiled, model, experiment.conditions)
         _refuse_family_entry_points(compiled, model, family)
         (channel,) = experiment.channels
@@ -312,7 +310,7 @@ class SetSimulator:
         for name in dict.fromkeys(name for name, _kind in drawn):
             drives.scale_source(entries[name], rescale_idx)
         self._constants = drives.constants_in_cell_units(compiled, tokens) if own or drawn else {}
-        # The frame interval in the cell's time unit, as the recordings call and the configuration convert it.
+        # The frame interval in the cell's time unit, as the configuration converts it.
         dt_exp = experiment.frame_interval * s_to_cell
         dt_nd_min, steady_idx = recordings.settling(dt_exp, t_scale_hi, experiment.frame_interval,
                                                     units.cell_unit("s", tokens))
@@ -376,7 +374,7 @@ class SetSimulator:
         before anything is drawn or launched, for a recording past the fine-step guard, and first for a time scale so
         short that a frame holds 2^63 fine steps or more at the divisor, whose stride no 64-bit whole number holds: the
         guard refuses its row's first recording in the batch's order on that recording's own clock, its stride taken
-        exactly. What a drive is refused for on the box is refused as the recordings call refuses it, before anything
+        exactly. What a drive is refused for on the box is refused by a drive at a single time, before anything
         is drawn or launched. ``torch.OutOfMemoryError`` for a batch whose results the card cannot hold, before
         anything is drawn or launched, and for one recording that does not fit, in its part or in its reduction."""
         if isinstance(step_divisor, bool) or not isinstance(step_divisor, int) or step_divisor < 1:

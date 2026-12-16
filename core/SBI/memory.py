@@ -12,7 +12,7 @@ the planner learns the card's real ceiling from outcomes: an allocation of N ele
 at ``_BUDGET_OOM_BACKOFF`` times N (``budget_note_oom``), a running minimum; after ``_BUDGET_RECOVER_AFTER`` clean
 units of work the cap is raised by ``_BUDGET_RECOVER_STEP`` (``budget_note_ok``). The state is this process's alone and
 is never written anywhere: the right cap depends on what else holds the card now. A unit of work is what its caller
-notes as one: a set simulation call's batch, or a pass of the trainer's simulation call, however many parts it ran in.
+notes as one: a set simulation call's batch, however many parts it ran in.
 
 THE ENVIRONMENT. ``PRISM_VRAM_CEILING_GIB`` (``VRAM_CEILING_ENV``), the one variable this module reads, overrides the
 configuration's memory limit and is read afresh at every plan. This module imports nothing of the code that trains, so
@@ -86,8 +86,8 @@ def budget_note_ok() -> None:
     (optimistic) reading allows anyway -- the cap only ever makes the plan MORE conservative than that reading, never
     less.
 
-    THE UNIT IS THE CALLER'S WHOLE, NOT ITS PARTS: a set simulation call's batch, or a pass of the trainer's simulation
-    call, notes one clean unit however many parts it ran in. Counted a part at a time, the cap probed upward every few
+    THE UNIT IS THE CALLER'S WHOLE, NOT ITS PARTS: a set simulation call's batch notes one clean unit however many
+    parts it ran in. Counted a part at a time, the cap probed upward every few
     batches instead of every _BUDGET_RECOVER_AFTER=32 -- the 0.8x backoff unwound in a few batches and the throttle
     never held, which is why a busy card produced repeated OOMs instead of settling into a slower surviving state.
     """
