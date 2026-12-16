@@ -108,8 +108,7 @@ def is_oom(err: BaseException) -> bool:
       * ``torch.AcceleratorError``  -- a RAW driver cudaErrorMemoryAllocation, from an allocation PyTorch does not own
         (a cuFFT plan, a cuBLAS workspace, the allocator's own cudaMalloc for a new segment) or, on Windows/WDDM, a
         lost eviction race against the desktop.
-      * either of the above wrapped in another error (a simulation's own, chained to its cause), which is how anything
-        raised inside a simulator reaches its caller.
+      * either of the above wrapped in another error, chained to it (raised ``from`` it, or while it was handled).
 
     ``torch.OutOfMemoryError`` and ``torch.AcceleratorError`` both derive DIRECTLY from RuntimeError and neither
     subclasses the other, so no single isinstance() covers both -- hence the message test as well as the type test.

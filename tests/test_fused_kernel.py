@@ -487,12 +487,13 @@ def test_each_drive_kind_follows_its_exact_form(specs):
 
 
 def test_the_drive_is_exact_at_a_time_scale_for_each_row_and_onsets_in_the_settling(specs):
-    """On a clock of a time scale for each row (``clock.rows_clock``, the clock every call of several rows runs on),
-    two rows at 3.55 and 12 ms share one stride and a settling of 4,000 steps, each at its own time scale: the settling
-    spans 0.355 s before the first frame in one row and 1.2 s in the other. A tone with an offset and a phase for each
-    row, a step and a decaying exponential whose onsets fall inside both rows' settlings, each row at a scale of its
-    own, follow their exact forms on the clock's double-precision times, row by row, within 2e-6 of the amplitude over
-    the scale at every fine point; and the step switches on at each row's first fine point at or after its onset."""
+    """On a clock of one stride with a step and a time scale for each row, as the set simulation call hands the drive's
+    packer one for the recordings of one stride, two rows at 3.55 and 12 ms share one stride and a settling of 4,000
+    steps, each at its own time scale: the settling spans 0.355 s before the first frame in one row and 1.2 s in the
+    other. A tone with an offset and a phase for each row, a step and a decaying exponential whose onsets fall inside
+    both rows' settlings, each row at a scale of its own, follow their exact forms on the clock's double-precision
+    times, row by row, within 2e-6 of the amplitude over the scale at every fine point; and the step switches on at each
+    row's first fine point at or after its onset."""
     clk, pack = _rows_drive(specs[_TYPED].compiled, _CARD)
     _check_rows_drive(_probe(pack, clk), clk)
 

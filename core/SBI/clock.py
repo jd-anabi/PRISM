@@ -114,26 +114,13 @@ class FrameClock:
 
 
 def frame_clock(dt_exp, t_scale, n_points, dt_nd_min, steady_idx, *, stride=None) -> FrameClock:
-    """The clock of a batch at one time scale (the training batch, a simulated observation, a probe check)."""
+    """The clock of recordings of ``n_points`` frames at one time scale, at ``stride`` fine steps a frame when given and
+    else ``stride_for``'s: the clock the fine-step guard reads (``fused.refuse_past_the_guard``), in the set simulation
+    call for the first recording whose stride no 64-bit whole number holds, on its own clock at the step divisor
+    (core/SBI/set_simulation.py), and in the set trainer for the family's longest recording before anything is
+    simulated (core/SBI/set_training.py)."""
     delta = float(dt_exp) / float(t_scale)
     s = stride_for(delta / float(dt_nd_min)) if stride is None else int(stride)
     return FrameClock(stride=s, step=delta / s, t_scale=float(t_scale), n_transient=int(steady_idx),
                       transient_step=float(dt_nd_min), n_points=int(n_points), dt_exp=float(dt_exp))
 
-
-def rows_clock(dt_exp, t_scales, n_points, dt_nd_min, steady_idx, *, step_divisor: int = 1) -> FrameClock:
-    """The clock of rows at their own time scales (a predictive-check bin; the arms of a central difference; a stride's
-    rows of a training's pass): ONE stride, from the smallest time scale, and one step per row, so the rows share their
-    step count and their draws. Every row's step is then at or below the certified one.
-
-    ``step_divisor``, a whole number from 1, divides every fine step, the settling's too: the stride and the settling's
-    steps are multiplied by it, each row's step is its frame's model time over the stride times the divisor, in one
-    division, and the settling's step the certified one over the divisor (the step check's halving at 2). At 1 the clock
-    is the undivided one, bit for bit. A ValueError for a divisor that is not a whole number from 1."""
-    if isinstance(step_divisor, bool) or not isinstance(step_divisor, int) or step_divisor < 1:
-        raise ValueError(f"The step divisor is a whole number, 1 or more; got {step_divisor!r}.")
-    ts = torch.as_tensor(t_scales, dtype=torch.float64).reshape(-1)
-    delta = float(dt_exp) / ts
-    s = stride_for(float(delta.max()) / float(dt_nd_min)) * step_divisor
-    return FrameClock(stride=s, step=delta / s, t_scale=ts, n_transient=int(steady_idx) * step_divisor,
-                      transient_step=float(dt_nd_min) / step_divisor, n_points=int(n_points), dt_exp=float(dt_exp))

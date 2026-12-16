@@ -84,7 +84,9 @@ def _drive_times(dtype: torch.dtype) -> tuple:
     row of times for each of three rows, at their own time scales. Both run through the settling first, at times below
     0, to the first kept frame, at 0."""
     shared = clock.frame_clock(1.0, 3.73, 120, 0.025, 200).drive_times(dtype)
-    per_row = clock.rows_clock(1.0, [3.73, 12.0, 30.0], 120, 0.025, 200).drive_times(dtype)
+    scales = torch.tensor([3.73, 12.0, 30.0], dtype=torch.float64)
+    per_row = clock.FrameClock(stride=11, step=(1.0 / scales) / 11, t_scale=scales, n_transient=200,
+                               transient_step=0.025, n_points=120, dt_exp=1.0).drive_times(dtype)
     assert shared.dim() == 1 and per_row.shape[0] == 3 and float(shared[0]) < 0.0   # the settling runs first
     return shared, per_row
 

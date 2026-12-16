@@ -24,34 +24,34 @@ built is read back by ``SetSimulator.kernel_sources``, which a kept set training
 A BATCH. ``SetSimulator.simulate`` takes a row of the box's parameters for each design of a batch (``Designs``, as
 ``design_draws.draw_designs`` draws them or ``design_draws.designs_of`` gives an experiment's own), and returns a
 ``SetBatch``: a ``SetGroup`` for each count of frames the designs hold, the longest first, each holding every recording
-of that length in the batch's order, all on the card. A recording's trace, offset and log scale lie on a variables
-axis, one place for each of the experiment's channels in their order, beside which variables its design keeps
+of that length in the batch's order, all on the card. A recording's trace, offset and log scale lie on a variables axis,
+one place for each of the experiment's channels in their order, beside which variables its design keeps
 (``Designs.kept``); its numbers are laid out in the columns of those variables (``statistic_sets.columns_of``: each
 variable's chosen numbers, then, for several, each pair's chosen numbers of pairs and one presence flag a variable). For
-one channel every tensor holds the
-bytes it held before the axis was there, in the same order. A recording's dynamics draw under the batch's key and its
-measurement noise under its noise key (core/Solvers/fused.py), and its start is drawn from the numpy generator given.
-Each channel is recorded at its row's own scale and offset for it, with its own measurement noise: the kernel draws a
-recording's dynamics from normals counted by its fine step, a block of four within the step, its global index and the
-dynamics' stream, no channel among them, and the measurement noise at a frame from blocks of four counted by the
-frame, the block, its global index and the noise's stream, the c-th channel reading the c-th normal; so the first
-channel reads beside others the very normals, its dynamics' and its noise's, it reads in a call of it alone, and
-each other channel noise of its own. A variable a design hides is simulated as a kept one is, then put to 0 when it is reduced: its
-trace, offset, log scale and numbers, its presence flag among them, so that the recording reads as one of which that
-variable was never measured; the recording is otherwise as it is with the variable kept, bit for bit.
-At a step divisor (``simulate``'s ``step_divisor``, 1 by default) every fine step is divided by it, the settling's too,
-as ``clock.rows_clock`` divides them: a recording's stride is its row's times the divisor and its step half as long at
-2. The kernel is the same at every divisor, the step and the stride reaching it as numbers.
+one channel the variables axis is one place long: it adds no byte to a tensor and moves none. A recording's dynamics
+draw under the batch's key and its measurement noise under its noise key (core/Solvers/fused.py), and its start is drawn
+from the numpy generator given. Each channel is recorded at its row's own scale and offset for it, with its own
+measurement noise: the kernel draws a recording's dynamics from normals counted by its fine step, a block of four within
+the step, its global index and the dynamics' stream, no channel among them, and the measurement noise at a frame from
+blocks of four counted by the frame, the block, its global index and the noise's stream, the c-th channel reading the
+c-th normal; so the first channel reads beside others the very normals, its dynamics' and its noise's, it reads in a
+call of it alone, and each other channel noise of its own. A variable a design hides is simulated as a kept one is, then
+put to 0 when it is reduced: its trace, offset, log scale and numbers, its presence flag among them, so that the
+recording reads as one of which that variable was never measured; the recording is otherwise as it is with the variable
+kept, bit for bit. At a step divisor (``simulate``'s ``step_divisor``, 1 by default) every fine step is divided by it,
+the settling's too: a recording's stride is its row's times the divisor and its step its frame's model time over that
+stride, in one division, half as long at 2; the settling takes the divisor times its steps, each the certified step over
+the divisor. The kernel is the same at every divisor, the step and the stride reaching it as numbers.
 
 THE ORDER. Every recording of a batch is put in one order: by its count of frames, the longest first; then by its row's
 stride, the most fine steps a frame first; then by row; then by slot. A recording's place in that order is its global
 index, at which its normals are drawn, so that the recordings of a batch never draw the same normals and a batch is the
 same however memory cuts it. Each recording carries its row's parameters, its row's channel scale and offset, and its
 row's stride and step: the stride ``clock.strides_for`` gives the frame interval over the row's time scale, over the
-fine step, and the step that interval over the stride, as ``clock.rows_clock`` takes them. A row whose time scale is so
-short that a frame holds 2^63 certified steps or more, a stride no 64-bit whole number holds, is refused first, under
-the experiment, as the fine-step guard refuses its first recording in that order, on that recording's own clock. The
-starts are drawn once a batch, one a recording, in the order of their places (``user_prior.drawn_inits``).
+fine step, and the step that interval over the stride. A row whose time scale is so short that a frame holds 2^63
+certified steps or more, a stride no 64-bit whole number holds, is refused first, under the experiment, as the fine-step
+guard refuses its first recording in that order, on that recording's own clock. The starts are drawn once a batch, one a
+recording, in the order of their places (``user_prior.drawn_inits``).
 
 THE DRIVE. A recording's components are its design's, in its condition's order, converted into the cell's units by the
 factors ``drives.component_in_cell_units`` multiplies their settings by, found once for each kind on each entry point
@@ -505,12 +505,11 @@ class SetSimulator:
         ``rng`` (a ``numpy.random.RandomState``, by ``user_prior.drawn_inits``, one a recording in the batch's order). A
         ``SetBatch``, as the module says.
 
-        ``step_divisor``, a whole number from 1, divides every fine step, the settling's too, as
-        ``clock.rows_clock`` divides it: each recording's stride is its row's stride times the divisor and its step
-        its frame's model time over that stride, in one division; the settling's steps are multiplied by it and its
-        step divided. At 1 the batch is the undivided one, bit for bit. The step and the stride reach the kernel as
-        numbers, so its source is the same at every divisor. The guard reads each recording's own clock at the
-        divisor.
+        ``step_divisor``, a whole number from 1, divides every fine step, the settling's too: each recording's stride is
+        its row's stride times the divisor and its step its frame's model time over that stride, in one division; the
+        settling's steps are multiplied by it and its step divided. At 1 the batch is the undivided one, bit for bit.
+        The step and the stride reach the kernel as numbers, so its source is the same at every divisor. The guard reads
+        each recording's own clock at the divisor.
 
         A ValueError, a caller's mistake, for a divisor that is not a whole number from 1, before anything else is
         read; for parameters of the wrong shape, designs that are not one a row, not of the family's entry points or

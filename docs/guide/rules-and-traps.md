@@ -846,8 +846,8 @@ the window's Training, Checks, Inference and Narrowing round steps.
   `tests/test_set_simulation.py::test_a_batch_is_the_same_bit_for_bit_however_memory_cuts_it`,
   `::test_a_part_whose_launch_runs_out_of_memory_is_halved_and_changes_no_number` and
   `::test_a_reduction_that_runs_out_of_memory_is_halved_and_changes_no_number`.
-- **Every row runs its own clock.** `core.SBI.clock.rows_clock` gives the rows it is handed one
-  stride, the shortest time scale's, so rows of several strides launched together on it would take
+- **Every row runs its own clock.** A clock that gave the rows of a launch one stride, the shortest
+  time scale's, would make rows of several strides launched together on it take
   steps they do not need, and each row's step would depend on which rows shared its launch: a cut for
   memory would change its recording. Guard: the set simulation call takes each row's stride by
   `clock.strides_for` (each ratio's `clock.stride_for` in one tensor operation) and runs every

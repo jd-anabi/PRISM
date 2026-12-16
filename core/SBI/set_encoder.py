@@ -60,25 +60,23 @@ the clipped values' mean and population standard deviation, a deviation of 0 rea
 scaling, one for every slot. A number a flag marks is fitted over the recordings where its flag is 1 alone, and enters
 the element as exactly 0 where its flag is 0: what its set holds there (0 in the generic set, a sentinel in the
 hand-made features) is no measurement, and standardised it would read as one; one whose flag is 1 for no recording is
-held at 0 (clipped at 0 and 0). A flag passes as it is, 0 or 1:
-its scaling clips it at 0 and 1, less 0, over 1, and the element takes it unscaled whatever scaling is loaded. For
-several variables the scaling's columns are the numbers, then each variable's offset, then each variable's log scale,
-each a column of its own; a variable's offset and log scale are marked by its presence flag, so that each is fitted
-over the recordings that keep its variable alone and enters as exactly 0 where a recording hides it; and a hidden
-variable's inputs are read as 0 (SEVERAL VARIABLES), so that nothing a recording holds of a variable it hides enters
-the scaling. The encoder holds the scaling as buffers alone, never trained, and reports the one it holds
-(``SetEncoder.scaling``), so that a state loaded into it brings its own.
+held at 0 (clipped at 0 and 0). A flag passes as it is, 0 or 1: its scaling clips it at 0 and 1, less 0, over 1, and the
+element takes it unscaled whatever scaling is loaded. For several variables the scaling's columns are the numbers, then
+each variable's offset, then each variable's log scale, each a column of its own; a variable's offset and log scale are
+marked by its presence flag, so that each is fitted over the recordings that keep its variable alone and enters as
+exactly 0 where a recording hides it; and a hidden variable's inputs are read as 0 (SEVERAL VARIABLES), so that nothing
+a recording holds of a variable it hides enters the scaling. The encoder holds the scaling as buffers alone, never
+trained, and reports the one it holds (``SetEncoder.scaling``), so that a state loaded into it brings its own.
 
 THE RANGE THE TRAINING READ (``SetEncoder.widen``). Beside the scaling the encoder holds, as the buffers ``seen_lo`` and
 ``seen_hi``, each input's least and largest value over every recording its training read: each number, the offset and
 the log scale, raw, as the scaling's clip reads them, over each training batch's finite recordings, a number whose flag
-is 0 left out (what its set holds there is no measurement), every input of a variable the recording hides left out,
-and a flag read always (``SetEncoder.range_read``). They
-start empty, at +inf and -inf; the trainer widens them by each training batch and by nothing else, and nothing the
-encoder reads moves them. They are the encoder's state, kept with a kept training and with the posterior, so that a
-resume puts them back. A recording's numbers are its own whatever it is read beside, so the padding of a run of lengths
-read in one launch never reaches them. An inference holds each recording's numbers to them
-(core/SBI/set_inference.py).
+is 0 left out (what its set holds there is no measurement), every input of a variable the recording hides left out, and
+a flag read always (``SetEncoder.range_read``). They start empty, at +inf and -inf; the trainer widens them by each
+training batch and by nothing else, and nothing the encoder reads moves them. They are the encoder's state, kept with a
+kept training and with the posterior, so that a resume puts them back. A recording's numbers are its own whatever it is
+read beside, so the padding of a run of lengths read in one launch never reaches them. An inference holds each
+recording's numbers to them (core/SBI/set_inference.py).
 
 THE FLAGS (``flags_of``, the statistic sets' own, core/SBI/statistic_sets.py): each chosen number's flag, by its place
 among the chosen numbers: the place of the flag that marks it, from its set's account; a flag's own place for a flag;

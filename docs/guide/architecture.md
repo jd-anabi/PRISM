@@ -117,7 +117,7 @@ when it holds nothing but a docstring.
   it imports nothing of the earlier design's training.
 - `clock.py`: the record clock, how a simulated cell is put on a recording's frames: `FrameClock`
   (the stride, the recorded step, the transient, the frames and the drive's times),
-  its constructors `frame_clock` and `rows_clock`, and `RECORD_CLOCK`, the name a set training's identity
+  its constructor `frame_clock`, and `RECORD_CLOCK`, the name a set training's identity
   carries
   ([The record clock](#the-record-clock)).
 - `summaries.py`: `gen_stats`, the hand-made features of spontaneous recordings, in sub-batches the memory
@@ -324,8 +324,7 @@ when it holds nothing but a docstring.
   (`pack_drive`), its memory (`peak_elements`, `rows_that_fit`), its guard (`MAX_FINE_STEPS`) and the
   name its recordings carry (`SIMULATOR_VERSION`); the mixed-clock entry, each recording of a
   launch at a stride and a length of its own (`MixedClock`, `simulate_mixed`, `build`'s `mixed`)
-  ([The fused simulator](#the-fused-simulator)); and `SimulationError`, the error a launch that fails
-  is raised as.
+  ([The fused simulator](#the-fused-simulator)).
 - `Solvers/cpu_kernel.py`: the fused simulator's kernel on the processor: the card's kernel's text
   compiled by Zig's C compiler, which the `ziglang` package ships, loaded with ctypes and run over the
   processor's cores (`build`, `simulate`), in a folder of the process's own under the system's
@@ -1094,11 +1093,12 @@ runs on one: an experiment's recordings, a set training's rows and a predictive 
   transient is already dropped) and `drive_times()`. Only the tests read those now: the fused
   simulator reads the clock's fields (its stride, its transient, its frame count and its frame
   interval) and forms the drive's times as `drive_times()` forms them.
-- **The constructors.** `frame_clock(dt_exp, t_scale, n_points, dt_nd_min, steady_idx, *,
-  stride=None)` builds one batch's clock, at a given stride when asked. `rows_clock(dt_exp, t_scales,
-  n_points, dt_nd_min, steady_idx, *, step_divisor=1)` gives several rows one stride, from the smallest of
-  their time scales, and each row its own step; no caller under `core/` builds one now, and the set
-  simulation call takes each recording's stride and step, and a step divisor, by its arithmetic.
+- **The constructor.** `frame_clock(dt_exp, t_scale, n_points, dt_nd_min, steady_idx, *,
+  stride=None)` builds the clock of recordings at one time scale, at a given stride when asked: the
+  clock the fine-step guard reads, in the set simulation call and in the set trainer before it
+  simulates anything. The set simulation call takes each recording's stride and step, and a step
+  divisor, by its own arithmetic (`clock.strides_for`), and hands the drive's packer a clock of one
+  stride and a step and a time scale for each recording (a `FrameClock` whose step is a tensor).
 - **The drive's times** (`drive_times()`) are (j − n_tr) · `dt_nd_min` · t_scale through the
   transient and (j − n_tr) · `dt_exp` / s after it: zero at the first kept frame, negative before.
   The force builder (`core.forcing.build_nondim_force_tensor`) takes them as
@@ -1666,7 +1666,7 @@ Narrowing round steps through the same stages; it writes no file, and the suites
   recording, reading the generic set and reading today's features). Each recording carries its row's
   parameters, channel scale and offset, stride and step: the stride `clock.strides_for` gives the
   frame interval over the row's time scale, over the fine step, and the step that interval over the
-  stride, as `clock.rows_clock` takes them; a row whose stride no 64-bit whole number holds is
+  stride; a row whose stride no 64-bit whole number holds is
   refused first ([The fused simulator](#the-fused-simulator), "The guard"); the starts are drawn once
   a batch, a recording each, in the order of their places. The longest recordings come first, so
   that the launch's first blocks hold its longest threads.

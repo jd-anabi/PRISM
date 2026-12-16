@@ -400,6 +400,7 @@ def _drawn_kept(family: Family, rows: int, generator: torch.Generator) -> torch.
     below = [place for place, chance in enumerate(chances) if chance < 1.0]
     if below:
         drawn = torch.rand((rows, len(below)), generator=generator, dtype=torch.float64)
+        # indexed by the list ``below``: the j-th column drawn is the place below[j]'s, in the list's order
         kept[:, below] = drawn < torch.tensor([chances[place] for place in below], dtype=torch.float64)
     return kept
 

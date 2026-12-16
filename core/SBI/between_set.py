@@ -54,7 +54,7 @@ one is independent; the window's neighbouring bins correlate by -2/3 (by 4/9 in 
 two independent noises read a mean coherence between 1/(K B) and 1/(ceil(K/2) ceil(B/2)). 256 frames is the longest
 power of two at which the shortest recording of the development family's grid, 1,000 frames (1 s at frames of 1 ms),
 holds the five segments that bring a band of one bin's mean to a third at most: it holds 6 (512 would hold 2, and a
-band of one bin would read 1/2 to 1 for any pair). The segments held: 6 at 1,000 frames, 77 at 10,000 and 468 at 60,000.
+band of one bin would read 1/2 to 1 for any pair). The segments held: 6 at 1,000 frames, 77 at 10,000 and 467 at 60,000.
 So two independent noises read, in the bands of one bin, a mean between 1/6 and 1/3 at 1,000 frames and between 1/77
 and 1/39 at 10,000, and in the widest band (51 bins) between 2.5e-4 and 9.9e-4 at 10,000; measured (400 pairs of 1,000
 frames and 200 of 10,000), 0.16 and 0.17 in the bands of one bin at 1,000, 0.014 and 0.016 at 10,000, and 4.3e-4 in
@@ -112,7 +112,7 @@ _FREQUENCIES = np.arange(SEGMENT // 2 + 1) / SEGMENT
 def _band_bins(lo: float, hi: float) -> tuple[int, int]:
     held = np.flatnonzero((_FREQUENCIES >= lo) & (_FREQUENCIES < hi))
     if held.size == 0:
-        raise ImportError(f"the between set's band [{lo}, {hi}) holds no bin of a segment of {SEGMENT} frames")
+        raise ValueError(f"the between set's band [{lo}, {hi}) holds no bin of a segment of {SEGMENT} frames")
     return int(held[0]), int(held[-1]) + 1
 
 

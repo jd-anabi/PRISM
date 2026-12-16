@@ -1101,7 +1101,7 @@ independent noises read a band's mean coherence between 1/(K B) and 1/(⌈K/2⌉
 are 256 frames long because that is the longest power of two at which the shortest recording of the
 development family's grid, 1,000 frames, holds the five segments that bring a band of one bin's mean
 to a third at most: it holds 6 (at 512 frames it would hold 2, and a band of one bin would read
-between 1/2 and 1 for any pair). A recording holds 6 segments at 1,000 frames, 77 at 10,000 and 468
+between 1/2 and 1 for any pair). A recording holds 6 segments at 1,000 frames, 77 at 10,000 and 467
 at 60,000. Measured on 15 December 2026 over 400 pairs of independent white noises of 1,000 frames
 and 200 of 10,000, the mean coherence was 0.16 and 0.17 in the two bands of one bin at 1,000 frames
 (bounds 1/6 and 1/3), 0.014 and 0.016 at 10,000 (bounds 1/77 and 1/39), and 4.3e-4 in the widest

@@ -1,8 +1,7 @@
 """The record clock (core/SBI/clock.py): how a simulated cell is put on a recording's frames. The stride and the
 recorded step at every time scale, and the strides of many ratios at once within what 64-bit whole numbers hold; a
-clock with a step per row, and its every fine step divided once by a step divisor;
-the transient at the step the prior's screen certified; and the drive's time counted from
-the first kept frame."""
+clock with a step and a time scale per row; the transient at the step the prior's screen certified; and the drive's
+time counted from the first kept frame."""
 import dataclasses
 import inspect
 import math
@@ -69,56 +68,31 @@ def test_the_transient_runs_at_the_certified_step_and_the_drive_starts_at_the_fi
         assert torch.allclose(frames, torch.arange(c.n_points, dtype=torch.float64) * DT_EXP, rtol=0, atol=1e-9)
 
 
-def test_a_clock_with_a_step_per_row_shares_one_stride():
-    """A predictive-check bin's rows, or a central difference's arms, sit at their own time scales: one stride,
-    from the smallest, and a step per row, all at or below the certified one; the drive's recorded part is the
-    same for every row, its transient part each row's own."""
+def test_a_clock_with_a_step_per_row_shares_the_recorded_times_and_settles_each_row_at_its_own_scale():
+    """A clock of one stride with a step and a time scale for each row, as the set simulation call hands the drive's
+    packer one for the recordings of one stride: the drive's recorded part is the same for every row, its transient
+    part each row's own, at the row's time scale."""
     ts = torch.tensor([3.73, 5.0, 12.0, 39.0], dtype=torch.float64)
-    c = clock.rows_clock(DT_EXP, ts, 300, DT_MIN, STEADY)
-    assert c.per_row and c.stride == 11
-    assert torch.allclose(c.step, (DT_EXP / ts) / 11) and bool((c.step <= DT_MIN * (1 + 1e-6)).all())
+    c = clock.FrameClock(stride=11, step=(DT_EXP / ts) / 11, t_scale=ts, n_transient=STEADY, transient_step=DT_MIN,
+                         n_points=300, dt_exp=DT_EXP)
+    assert c.per_row
     t = c.drive_times(dtype=torch.float64)
     assert t.shape == (4, c.n_fine) and bool((t[:, STEADY] == 0).all())
     assert torch.equal(t[0, STEADY:], t[3, STEADY:])
     assert torch.allclose(t[:, 0], -STEADY * DT_MIN * ts)
 
 
-def test_a_divided_clock_equals_one_built_at_the_divided_step():
-    """A step divisor puts every fine step of a clock with a step per row at its step over the divisor, each taken in
-    one division: at 2 (the step check's halving) and at 3, the stride is the divisor times the clock's own, each row's
-    step its frame's model time over that stride, bit for bit (not the clock's own step divided again, two roundings),
-    and the settling the divisor times as many steps at the certified step over the divisor; the frames, the frame
-    interval and the time scales are the clock's own. At 1 it is the clock as it was, bit for bit."""
-    ts = torch.tensor([3.73, 5.0, 7.215, 12.0, 39.0], dtype=torch.float64)
-    delta = DT_EXP / ts
-    s = clock.stride_for(float(delta.max()) / DT_MIN)
-    plain = clock.rows_clock(DT_EXP, ts, 300, DT_MIN, STEADY)
-    assert plain.stride == s == 11 and torch.equal(plain.step, delta / s)
-    for divisor in (1, 2, 3):
-        c = clock.rows_clock(DT_EXP, ts, 300, DT_MIN, STEADY, step_divisor=divisor)
-        assert c.stride == divisor * s and torch.equal(c.step, delta / (s * divisor)), divisor
-        assert (c.n_transient, c.transient_step) == (divisor * STEADY, DT_MIN / divisor), divisor
-        assert (c.n_points, c.dt_exp) == (300, DT_EXP) and torch.equal(c.t_scale, ts)
-    one = clock.rows_clock(DT_EXP, ts, 300, DT_MIN, STEADY, step_divisor=1)
-    assert (one.stride, one.n_transient, one.transient_step) == (plain.stride, plain.n_transient, plain.transient_step)
-    assert torch.equal(one.step, plain.step)
-
-
 def test_a_frame_clock_takes_no_segment_length():
-    """A clock holds what its simulation reads and nothing else: neither constructor takes the most steps one recorded
-    segment integrates, by position or by name, and a clock holds no such field, since the fused simulator runs a
-    recording in one launch and never cuts it into segments."""
+    """A clock holds what its simulation reads and nothing else: its constructor does not take the most steps one
+    recorded segment integrates, by position or by name, and a clock holds no such field, since the fused simulator runs
+    a recording in one launch and never cuts it into segments; and the module builds no clock of several rows."""
     assert "chunk_len" not in {field.name for field in dataclasses.fields(clock.FrameClock)}
-    for build in (clock.frame_clock, clock.rows_clock):
-        assert "chunk_len" not in inspect.signature(build).parameters, build.__name__
+    assert "chunk_len" not in inspect.signature(clock.frame_clock).parameters
     with pytest.raises(TypeError):
         clock.frame_clock(DT_EXP, 3.73, 300, DT_MIN, STEADY, chunk_len=100_000)
     with pytest.raises(TypeError):
-        clock.rows_clock(DT_EXP, [3.73, 12.0], 300, DT_MIN, STEADY, chunk_len=100_000)
-    with pytest.raises(TypeError):
         clock.frame_clock(DT_EXP, 3.73, 300, DT_MIN, STEADY, 100_000)
-    with pytest.raises(TypeError):
-        clock.rows_clock(DT_EXP, [3.73, 12.0], 300, DT_MIN, STEADY, 100_000)
+    assert not hasattr(clock, "rows_clock")
 
 
 def test_strides_for_takes_ratios_below_two_to_the_63_and_refuses_the_rest():

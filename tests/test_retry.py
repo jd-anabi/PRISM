@@ -27,12 +27,9 @@ from tests._runs import (Clock, RunText, StandIn, at as _at,
                          controller_on as _controller_on, ended as _ended, note as _note,
                          say as _say, set_spec as _training, start_run, turn_until)
 
-# the graphics card's own words for a failure that is no lack of memory, two lines of them; and the words the
-# simulation's error gives before the card's, naming the kernel the launch failed on
+# the graphics card's own words for a failure that is no lack of memory, two lines of them
 _ILLEGAL = ("CUDA error: an illegal memory access was encountered\nCUDA kernel errors might be asynchronously reported "
             "at some other API call, so the stacktrace below might be incorrect.")
-_KERNEL = ("The recordings of 4,096 frames failed on the card's simulation kernel (cuda:0), which had been built "
-           "and test-launched")
 
 
 def _to_the_sets(app, stand_in, text, passes=2) -> None:
@@ -53,20 +50,10 @@ def _card(message):
     return torch.AcceleratorError(message)
 
 
-def _simulated(card):
-    """``card``, the graphics card's own error, as the simulation raises it: under the simulation's error, whose
-    message names the kernel the launch failed on, then the card's error's kind and whole message."""
-    from core.Solvers.fused import SimulationError
-    error = SimulationError(f"{_KERNEL}: {type(card).__name__}: {card}")
-    error.__cause__ = card
-    return error
-
-
-def _device_failure(in_the_simulation=True):
-    """The graphics card's library reporting a failure of the card that is no lack of memory, in its own two lines:
-    as the simulation raises it, or, in the fit, as it is."""
-    card = _card(_ILLEGAL)
-    return _simulated(card) if in_the_simulation else card
+def _device_failure():
+    """The graphics card's library reporting a failure of the card that is no lack of memory, in its own two lines,
+    as it is raised in the simulation and in the fit."""
+    return _card(_ILLEGAL)
 
 
 def _waiting(app, held) -> None:
@@ -647,7 +634,7 @@ def test_when_only_reopening_can_help_a_set_trainings_page_says_so(tmp_path, sto
     device.kept_fit = _note(build_fit_record(store, passes=2), 2)
     start_run(host, device, spec=_training())
     _to_the_sets(app, device, text)
-    device.fail(_device_failure(in_the_simulation=False))
+    device.fail(_device_failure())
     _ended(app, held)
     assert (len(device.calls), reopened(), _failure(view), _said_alone(view)) == (
         1, True, f"{_DEVICE.format(_ILLEGAL.splitlines()[0])} Close PRISM and open it again; the Training step will "
@@ -676,7 +663,7 @@ def test_when_only_reopening_can_help_a_narrowing_rounds_page_names_its_own_step
         stand_in.kept_fit = kept
         start_run(host, stand_in, spec=_training("Narrowing round", members=trainings))
         _say(app, stand_in, text, *lines)
-        stand_in.fail(_device_failure(in_the_simulation=False))
+        stand_in.fail(_device_failure())
         _ended(app, held)
         assert (held.status.outcome, held.status.reopen, _failure(view)) == ("failed", True, said), (
             _failure(view), held.status)

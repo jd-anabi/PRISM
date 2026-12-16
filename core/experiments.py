@@ -80,6 +80,7 @@ import json
 import math
 import os
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, fields
 from pathlib import Path
 
@@ -342,7 +343,7 @@ def default_experiment(model: str, first_variable: str) -> Experiment:
 
 # ── the variables ────────────────────────────────────────────────────────────────────────────────────────────────────
 
-def subset_of(experiment: Experiment, variables) -> tuple[str, ...]:
+def subset_of(experiment: Experiment, variables: Sequence[str] | None) -> tuple[str, ...]:
     """The variables of ``experiment`` a stage records: every channel's name for ``variables`` None, else the names
     ``variables`` gives, each a channel's, in the channels' order whatever the order given. A ValueError for a name that
     is no channel's, a name given twice, none given, and one text given for a sequence of names, whose letters would

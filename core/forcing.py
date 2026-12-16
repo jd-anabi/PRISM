@@ -1,11 +1,10 @@
 """Time-driven external forcing tensors, built for one carrier shape at a time.
 
-``build_nondim_force_tensor`` builds the two tones, a sine and a triangle wave, the carriers an experiment's drive
-hands it (core/drives.py, which builds a step and an exponential from their onsets itself). Each follows the same
-recipe: build F_dim on the dimensional time grid, then nondimensionalize as F_nd = (F_dim - f_offset) / f_scale with the
+``build_nondim_force_tensor`` builds the two tones, a sine and a triangle wave, the carriers an experiment's drive hands
+it (core/drives.py, which builds a step and an exponential from their onsets itself). Each follows the same recipe:
+build F_dim on the dimensional time grid, then nondimensionalize as F_nd = (F_dim - f_offset) / f_scale with the
 identical rescale logic (f_scale/f_offset from the rescale block if present, else Hopf-style f_scale = x_scale /
-t_scale). An
-index that names T and no f_scale -- a tier-1 box's inferred index -- raises RuntimeError instead
+t_scale). An index that names T and no f_scale -- a tier-1 box's inferred index -- raises RuntimeError instead
 (``require_simulator_index``).
 
 Kept light on purpose (torch, numpy, the helpers and ``core.SBI.derived``, which imports only torch;

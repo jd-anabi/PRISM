@@ -315,11 +315,14 @@ def _check_long_drive(drive: torch.Tensor, clk: clock.FrameClock) -> None:
 
 
 def _rows_drive(compiled, device: torch.device) -> tuple[clock.FrameClock, torch.Tensor]:
-    """A clock of a time scale for each row (``clock.rows_clock``, the clock every call of several rows runs on): two
-    rows at 3.55 and 12 ms sharing one stride and a settling of 4,000 steps, each at its own time scale, so that the
+    """A clock of one stride with a step and a time scale for each row, as the set simulation call hands the drive's
+    packer one for the recordings of one stride: two rows at 3.55 and 12 ms sharing one stride, 12 (the stride the
+    shorter time scale's frame needs), and a settling of 4,000 steps, each at its own time scale, so that the
     settling spans 0.355 s before the first frame in one row and 1.2 s in the other; and the packed drive on ``device``
     of three recordings a row, each driven by one of the per-row clock's three components, each row at its scale."""
-    clk = clock.rows_clock(1.0, [3.55, 12.0], 6000, 0.025, 4000)
+    scales = torch.tensor([3.55, 12.0], dtype=torch.float64)
+    clk = clock.FrameClock(stride=12, step=(1.0 / scales) / 12, t_scale=scales, n_transient=4000, transient_step=0.025,
+                           n_points=6000, dt_exp=1.0)
     assert clk.per_row and clk.stride == 12
     tone = dict(_ROWS_TONE, phase=torch.tensor(_ROWS_PHASES, dtype=torch.float64))
     conditions = [[drives.Component("F", "sin", tone)], [drives.Component("F", "step", _ROWS_STEP)],

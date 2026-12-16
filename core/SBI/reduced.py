@@ -22,7 +22,10 @@ class Reduced:
     (rows, width), the chosen sets' numbers, in the order chosen; ``finite`` (rows,) bool, whether every frame of the
     recording, its offset, its log scale and every number are finite; and ``final`` (rows, variables), the state at its
     last frame, or empty, (rows, 0), where none is kept, as the element spread keeps none. The offset, the log scale,
-    the numbers and the final states are float32."""
+    the numbers and the final states are float32. The names hold for one variable: for several, the element spread's
+    rows (``set_records.element_rows``) are the encoder's inputs in their order cut at the last two columns, so that
+    ``statistics`` holds the numbers, each variable's offset and every log scale but the last two, ``offset`` the
+    next-to-last variable's log scale and ``log_scale`` the last one's."""
     traces: torch.Tensor
     offset: torch.Tensor
     log_scale: torch.Tensor
