@@ -609,26 +609,27 @@ def test_a_pair_set_is_refused_where_it_cannot_be_read():
 
 
 # ── on the card ─────────────────────────────────────────────────────────────────────────────────────────────────────
-# The most the generic set holds on the card while it computes a batch, the recordings among it, in bytes a frame of a
-# recording: the figure tests/test_statistic_sets.py measured for it and holds its own longest batch to.
-_GENERIC_PEAK_BYTES_A_FRAME = 93
+# What the set simulation call counts a sub-batch's reduction at, a frame of a recording, for the two variables of a
+# pair: the between set is computed beside no graph and counted by nothing else, so it must fit in it.
+_PAIR_COUNT_BYTES_A_FRAME = 2 * set_simulation._REDUCTION_BYTES_A_FRAME
 
 
 @pytest.mark.gpu
-def test_the_between_set_fits_the_per_recording_budget_of_the_generic_set():
+def test_the_between_set_fits_the_reductions_count_of_a_pair_of_variables():
     """The most the between set holds on the card while it computes a batch of pairs, both recordings among it, from
     torch's count of the memory allocated, in bytes a frame of a recording (a pair of variables of one recording): at
-    1,024 recordings of 1,000 frames, and at 60,000 frames as many as the card's memory budget holds at the generic
-    set's figure, at most 1,024, it is no more than the generic set's 93, so that a recording's numbers of a pair fit
-    where its numbers of one variable do. Measured, about 41 bytes at 1,000 frames and 45 at 10,000 and 60,000, at 1 to
-    1,024 recordings."""
+    1,024 recordings of 1,000 frames, and at 60,000 frames as many as the card's memory budget holds at that figure, at
+    most 1,024, it is no more than what the set simulation call counts the reduction of two variables at, 2 x 24 = 48
+    bytes a frame (``beside_bytes``), the one count it is computed inside: the generic set's own figure lives in its
+    graphs' pool, which the between set never touches. Measured, about 41 bytes at 1,000 frames and 45 at 10,000 and
+    60,000, at 1 to 1,024 recordings."""
     card = torch.device("cuda", torch.cuda.current_device())
     generator = torch.Generator(device="cuda").manual_seed(173)
     for n in (1000, 60000):
         rows = 1024
         if n == 60000:
             budget = 4 * memory.sim_memory_budget_elements(card, torch.float32)
-            rows = max(1, min(1024, budget // (_GENERIC_PEAK_BYTES_A_FRAME * n)))
+            rows = max(1, min(1024, budget // (_PAIR_COUNT_BYTES_A_FRAME * n)))
         torch.cuda.synchronize(card)
         torch.cuda.empty_cache()
         before = torch.cuda.memory_allocated(card)
@@ -640,6 +641,6 @@ def test_the_between_set_fits_the_per_recording_budget_of_the_generic_set():
         torch.cuda.synchronize(card)
         held = (torch.cuda.max_memory_allocated(card) - before) / (rows * n)
         assert bool(torch.isfinite(got).all()) and got.shape == (rows, len(NAMES))
-        assert held <= _GENERIC_PEAK_BYTES_A_FRAME, (n, rows, held)
+        assert held <= _PAIR_COUNT_BYTES_A_FRAME, (n, rows, held)
         del got, first, second
         torch.cuda.empty_cache()

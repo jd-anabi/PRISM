@@ -1111,7 +1111,9 @@ largest deviations were 5e-7 in a coherence and 1e-7 in a cross-correlation; eac
 suite is about ten times its largest, 5e-6 and 1e-6
 (`tests/test_between_set.py::test_float32_on_the_card_is_the_float64_reference_within_its_tolerance`).
 On the card the set holds about 45 bytes a frame of a recording at its peak (41 at 1,000 frames),
-both of the pair's recordings among them: within the 93 the generic set holds for one variable's. It
+both of the pair's recordings among them: within the 48 the set simulation call counts a sub-batch's
+reduction at for two variables, the one count it is computed inside, since nothing else counts it (the
+generic set's own figure lives in its graphs' pool, which this set never touches). It
 shares no transform with the generic set, whose transform of the whole recording stays inside its
 captured graphs; each recording's segments are transformed once for each pair it is in.
 

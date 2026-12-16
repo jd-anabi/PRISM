@@ -833,7 +833,9 @@ def test_a_batch_widened_into_columns_that_read_pairs_holds_each_pair_it_records
     recording; x's presence its kept mark and p's 0. A batch of (x, p), p hidden in one row, its pair read, widened into
     (x, p, q): x's and p's numbers and the pair (x, p)'s at their places, bit for bit, the pair's flag 1 where both are
     kept and 0 where p is hidden; q's numbers and the pairs (x, q) and (p, q) 0, their flags among them; the presence
-    flags after the pairs, q's 0. A batch of the columns' own variables is returned as it is. A batch of (p, x), its
+    flags after the pairs, q's 0. A batch of (x, q) and one of (p, q), widened into (x, p, q): each variable's numbers
+    at its own place, the batch's one pair at its place among the columns' pairs, the second and the third, bit for
+    bit, every other pair 0. A batch of the columns' own variables is returned as it is. A batch of (p, x), its
     variables in another order than the columns', is a ValueError: a pair reads its two in the columns' order."""
     generator = torch.Generator().manual_seed(19)
     designs = draw_designs(_development().family, 3, torch.Generator().manual_seed(5), _GRID)
@@ -867,6 +869,31 @@ def test_a_batch_widened_into_columns_that_read_pairs_holds_each_pair_it_records
         assert torch.equal(mine.statistics[:, presence:presence + 2], theirs.kept.float())
         assert not bool(mine.statistics[:, presence + 2].any())
     assert seen > 0
+    # A batch of (x, q) and one of (p, q): the batch's one pair, its first among its own, lands at its place among the
+    # columns' pairs, the second and the third, the other two pairs 0, the variable it lacks 0.
+    for held in (("x", "q"), ("p", "q")):
+        at = [three.variables.index(name) for name in held]
+        k, lacking = statistic_sets.pairs_of(three.variables).index(tuple(at)), ({0, 1, 2} - set(at)).pop()
+        batch = _reduced(_laid_on(designs, held, torch.tensor([[True, False], [True, True], [True, True]])),
+                         generator, paired)
+        read = 0
+        for mine, theirs in zip(set_simulation.widened(batch, three).groups, batch.groups):
+            kept = theirs.kept.all(dim=1)
+            read += int(kept.sum())
+            for t, v in enumerate(at):
+                assert torch.equal(_bits(mine.statistics[:, 73 * v:73 * (v + 1)]),
+                                   _bits(theirs.statistics[:, 73 * t:73 * (t + 1)])), (held, v)
+            assert not bool(mine.statistics[:, 73 * lacking:73 * (lacking + 1)].any()), held
+            for j in range(3):
+                block = mine.statistics[:, pairs + j * _PAIR:pairs + (j + 1) * _PAIR]
+                if j != k:
+                    assert not bool(block.any()), (held, j)
+                    continue
+                assert torch.equal(_bits(block), _bits(theirs.statistics[:, 146:146 + _PAIR])), held
+                assert torch.equal(block[:, -1], kept.float()) and bool(block[kept, :-1].ne(0).any(dim=1).all())
+            assert torch.equal(mine.statistics[:, [presence + v for v in at]], theirs.kept.float()), held
+            assert not bool(mine.statistics[:, presence + lacking].any()), held
+        assert read > 0, held
     with pytest.raises(ValueError, match="order"):
         set_simulation.widened(_reduced(_laid_on(designs, ("p", "x")), generator, paired), three)
 

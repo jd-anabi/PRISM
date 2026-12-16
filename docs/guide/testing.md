@@ -280,7 +280,7 @@ and the session guards).
   than a segment, a pair with a variable hidden reading 0 and its flag 0); the set in the registry;
   the columns of several variables placing each pair's numbers after the variables' own, in the
   experiment's order; the refusals of a set of pairs where no pair is read; and its peak on the card
-  within the generic set's figure a frame a recording.
+  within what the set simulation call counts a sub-batch's reduction of two variables at.
   `tests/test_driven_numbers.py` (22 tests, 5 of them on the card): the generic
   set's 26 driven numbers against known answers (a linear filter's gain and phase, a quadratic
   nonlinearity's second harmonic, a locked tone's coherence and an unlocked neighbour's) and against
@@ -1000,8 +1000,8 @@ repository root:
   them, and 1,024 pairs of 1,000 frames against their halves; a frame that is not finite in either
   recording a row of NaN beside neighbours it leaves as they were; the shortest recording of the
   development family's grid finite; and the most it holds of the card, 1,024 pairs of 1,000 frames
-  and as many of 60,000 as the budget holds at the generic set's figure, within that figure, 93
-  bytes a frame a recording.
+  and as many of 60,000 as the budget holds at 48 bytes a frame a recording, within that figure,
+  what the set simulation call counts a sub-batch's reduction of two variables at.
 - `tests/test_driven_numbers.py`, 5: on the card, each driven number against its independent float64
   computation at 1,000 and 10,000 frames (the card's FFT is cuFFT's); the driven numbers of a batch
   against its rows one at a time and its halves, bit for bit, at 1,000, 1,001 and 10,000 frames;

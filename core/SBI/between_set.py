@@ -72,8 +72,10 @@ set: the generic set transforms each recording whole, zero-padded to twice its l
 in (core/SBI/statistics_graphs.py), which hand back its numbers alone, and the coherence reads the transforms of the
 segments, other frames; so each recording's segments are transformed here, once for each pair it is in. At its peak the
 set holds about 45 bytes a frame of a recording on the card (41 at 1,000 frames), both of the pair's recordings among
-them, while it holds both variables' transforms and a product of them: within the generic set's own figure of 93 a
-frame of one variable's recording (measured at 1, 16, 256 and 1,024 recordings of 1,000, 10,000 and 60,000 frames).
+them, while it holds both variables' transforms and a product of them (measured at 1, 16, 256 and 1,024 recordings of
+1,000, 10,000 and 60,000 frames). Nothing but the reduction's count a frame of each variable
+(core/SBI/set_simulation.py, beside_bytes) counts it, and it is held to two variables' count, 48 bytes; the generic
+set's own figure lives in its graphs' pool, which this set never touches.
 
 FLOAT32. The recordings are rounded to float32 (to 2^-24 of each value), and every per-frame and per-bin quantity is
 float32; each sum is taken in float32 in windows of 64 and only its total widened to double, and every number is formed

@@ -142,7 +142,8 @@ STATISTICS_BYTES = int(2.25 * 2 ** 30)
 #: What reducing one sub-batch of the statistics holds, in bytes a frame of it and a variable: its recordings normalised
 #: in double precision (8, and 8 for the squares summed) to traces in single precision (4), and 4 to spare, which a
 #: variable's own copy of its recordings, read by the sets, takes. Counted beside a part's outputs, though a sub-batch
-#: is reduced once they are let go.
+#: is reduced once they are let go. It must cover the between set too, which nothing else counts: read on a sub-batch's
+#: pairs one after another, it holds at most two variables' count a frame, both of the pair's recordings among it.
 _REDUCTION_BYTES_A_FRAME = 24
 #: And for each of the family's entry points, while a part's outputs are copied into the batch's results: the drive
 #: gathered out of the outputs (4), put in double precision (8), multiplied by its factor into the entry point's unit
