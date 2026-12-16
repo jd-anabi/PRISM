@@ -2199,29 +2199,42 @@ def test_with_no_finite_validation_loss_the_end_keeps_the_last_state_and_warns(m
     assert "last state is kept" in warned[0], warned
 
 
-def test_a_kept_pass_puts_back_the_counts_the_best_and_the_rate(tmp_path):
-    """A pass kept as the trainer keeps one (``take``, saved and read back as a kept training's state is) and put back
-    into a new training (``restore``) gives it the passes, the best loss and state, both counts of passes without an
-    improvement, the halvings with the halving made after the pass and not yet counted, the stop, the rate and the
-    optimiser's moments, the networks, the histories, the validation's dropped counts, the time trained so far and the
-    generators; the next pass then goes as it goes in the training never stopped."""
-    recipe = set_training.SetRecipe(lr=1e-3, halve_after=2, stop_after=10, min_delta=0.25)
-    kept = _ruled(recipe)
-    _passes(kept, 2.0, 1.0, 1.0, 1.0)
-    kept.encoder.weight.grad = torch.ones(1)
-    kept.optimizer.step()
-    kept.validation_dropped = {"recordings": 3, "rows": 2}
+def _restored(kept, folder: Path):
+    """``kept``'s last pass kept as the trainer keeps one (``take``, saved and read back in ``folder`` by the kept
+    training's own save and load, with the time trained so far) and put back into a new training of the same recipe
+    and most passes (``restore``), which is handed the generators the pass held and the time."""
     kept.generators = lambda: {"training": "its state"}
     kept.settings, kept.network, kept.started_at = {"seed": 5}, "0" * 16, 1.0
     snapshot, start = kept.take()
     assert start == {"settings": {"seed": 5}, "network": "0" * 16, "started": 1.0}
-    fit_state.save_state(tmp_path, {**snapshot, "wall_seconds": 321.0, "processes": 1})
-    resumed, put = _ruled(recipe), []
+    folder.mkdir()
+    fit_state.save_state(folder, {**snapshot, "wall_seconds": 321.0, "processes": 1})
+    resumed, put = _ruled(kept.recipe, max_passes=kept.max_passes), []
     resumed.put_generators = put.append
-    resumed.restore(fit_state.load_state(tmp_path))
-    assert (resumed.passes, resumed.best, _numbers(resumed.best_state)) == (4, 1.0, (2.0, -2.0))
-    assert _counts(resumed) == _counts(kept) == (2, 0, 0, True, None)
-    assert _rate(resumed) == _rate(kept) == 5e-4
+    resumed.restore(fit_state.load_state(folder))
+    assert (resumed.wall_before, put) == (321.0, [{"training": "its state"}])
+    return resumed
+
+
+def test_a_kept_pass_puts_back_the_counts_the_best_and_the_rate(tmp_path):
+    """A pass kept as the trainer keeps one (``take``, saved and read back as a kept training's state is) and put back
+    into a new training (``restore``) gives it the passes, the best loss and state, both counts of passes without an
+    improvement, the halvings, those counted and the one made after the pass and not yet counted, the rate and the
+    optimiser's moments, the networks, the histories, the validation's dropped counts, the time trained so far and the
+    generators; the next pass then goes as it goes in the training never stopped. A training kept at its stop is put
+    back stopped, so that it trains no pass more."""
+    recipe = set_training.SetRecipe(lr=1e-3, halve_after=2, stop_after=10, min_delta=0.25)
+    kept = _ruled(recipe)
+    # The best at the second pass; the rate halved after the fourth, that halving counted as the fifth runs at it, and
+    # halved again after the sixth, the pass kept.
+    _passes(kept, 2.0, 1.0, 1.0, 1.0, 1.0, 1.0)
+    kept.encoder.weight.grad = torch.ones(1)
+    kept.optimizer.step()
+    kept.validation_dropped = {"recordings": 3, "rows": 2}
+    resumed = _restored(kept, tmp_path / "running")
+    assert (resumed.passes, resumed.best, _numbers(resumed.best_state)) == (6, 1.0, (2.0, -2.0))
+    assert _counts(resumed) == _counts(kept) == (4, 0, 1, True, None)
+    assert _rate(resumed) == _rate(kept) == 2.5e-4
     mine, theirs = resumed.optimizer.state_dict(), kept.optimizer.state_dict()
     assert mine["param_groups"] == theirs["param_groups"] and list(mine["state"]) == list(theirs["state"]) == [0]
     assert set(mine["state"][0]) == set(theirs["state"][0])
@@ -2230,12 +2243,17 @@ def test_a_kept_pass_puts_back_the_counts_the_best_and_the_rate(tmp_path):
     _same_state(resumed.estimator, kept.estimator)
     np.testing.assert_equal(resumed.history, kept.history)
     assert resumed.validation_dropped == {"recordings": 3, "rows": 2}
-    assert (resumed.wall_before, put) == (321.0, [{"training": "its state"}])
     for training in (kept, resumed):
         _pass(training, 1.0)
-    assert _counts(resumed) == _counts(kept) == (3, 1, 1, False, None)
-    assert _rate(resumed) == _rate(kept) == 5e-4
+    assert _counts(resumed) == _counts(kept) == (5, 1, 2, False, None)
+    assert _rate(resumed) == _rate(kept) == 2.5e-4
     np.testing.assert_equal(resumed.history, kept.history)
+    # Kept at the pass its patience ran out on: put back stopped.
+    stopped = _ruled(set_training.SetRecipe(halve_after=10, stop_after=2, min_delta=0.25))
+    _passes(stopped, 1.0, 1.0, 1.0)
+    again = _restored(stopped, tmp_path / "stopped")
+    assert (again.passes, again.best) == (3, 1.0)
+    assert _counts(again) == _counts(stopped) == (2, 2, 0, False, "patience")
 
 
 # ── the built-in sizes, and a training's place in an average ─────────────────────────────────────────────────────────
