@@ -528,7 +528,8 @@ def _a_narrowed_posterior(cfg, store):
         seed=5, device="cuda")
     traces = {}
     for group in simulated.batch.groups:
-        raw = group.traces.double() * torch.exp(group.log_scale.double())[:, None] + group.offset.double()[:, None]
+        raw = (group.traces[:, 0].double() * torch.exp(group.log_scale[:, 0].double())[:, None]
+               + group.offset[:, 0].double()[:, None])
         traces.update(zip(group.slot.tolist(), raw))
     observed = []
     for slot, recording in enumerate(design.recordings):

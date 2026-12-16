@@ -1201,7 +1201,8 @@ def _simulated_observation(card, store, posterior, prior, design, *, seed: int):
                                                        seed=seed, device="cuda")
     traces = {}
     for group in simulated.batch.groups:
-        raw = group.traces.double() * torch.exp(group.log_scale.double())[:, None] + group.offset.double()[:, None]
+        raw = (group.traces[:, 0].double() * torch.exp(group.log_scale[:, 0].double())[:, None]
+               + group.offset[:, 0].double()[:, None])
         for slot, trace in zip(group.slot.tolist(), raw):
             traces[slot] = trace
     conditions = {condition.name: condition for condition in design.conditions}

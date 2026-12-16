@@ -154,7 +154,7 @@ from core.runs import public_entry
 from core.SBI import (design_draws, hybrid, memory, reparam, set_inference, set_records, set_rounds, set_training,
                       training_rows)
 from core.SBI.design_draws import Designs
-from core.SBI.set_simulation import SetBatch, SetGroup, SetSimulator
+from core.SBI.set_simulation import GROUP_FIELDS, SetBatch, SetGroup, SetSimulator
 from core.SBI.set_training import Rows, RowDraws
 
 log = logging.getLogger(__name__)
@@ -181,8 +181,6 @@ HALF_STEP = 2
 DRAW_SHARE = 0.5
 PROCESSOR_DRAWS = 2 ** 16
 _PROBE_OBSERVATIONS, _PROBE_DRAWS = 8, 64
-#: A group's tensors.
-_GROUP_FIELDS = ("row", "slot", "traces", "drive", "statistics", "offset", "log_scale", "finite")
 
 
 # ── the check's generators ───────────────────────────────────────────────────────────────────────────────────────────
@@ -355,18 +353,21 @@ def readable_rows(batch: SetBatch) -> torch.Tensor:
 
 def _room(rows: Rows, width: int, entries: int) -> dict:
     """The processor's room for every recording of ``rows``, for each length, the longest first, with the place the
-    next copy goes to."""
+    next copy goes to: each field of a group (``GROUP_FIELDS``), a recording's trace, offset, log scale and kept
+    variables on the axis of its designs' variables."""
     frames = rows.designs.frames[rows.designs.present]
+    variables = len(rows.designs.variables)
     lengths, counts = torch.unique(frames, return_counts=True)
     room = {}
     for length, count in sorted(zip(lengths.tolist(), counts.tolist()), reverse=True):
         room[int(length)] = {"at": 0, "row": torch.empty(count, dtype=torch.int64),
                              "slot": torch.empty(count, dtype=torch.int64),
-                             "traces": torch.empty((count, length), dtype=torch.float32),
+                             "traces": torch.empty((count, variables, length), dtype=torch.float32),
                              "drive": torch.empty((count, entries, length), dtype=torch.float32),
                              "statistics": torch.empty((count, width), dtype=torch.float32),
-                             "offset": torch.empty(count, dtype=torch.float32),
-                             "log_scale": torch.empty(count, dtype=torch.float32),
+                             "offset": torch.empty((count, variables), dtype=torch.float32),
+                             "log_scale": torch.empty((count, variables), dtype=torch.float32),
+                             "kept": torch.empty((count, variables), dtype=torch.bool),
                              "finite": torch.empty(count, dtype=torch.bool)}
     return room
 
@@ -377,7 +378,7 @@ def _kept(room: dict, call: SetBatch, start: int) -> None:
         held = room[int(group.frames)]
         at, count = held["at"], int(group.row.shape[0])
         held["row"][at:at + count].copy_(group.row.to("cpu") + start)
-        for name in _GROUP_FIELDS[1:]:
+        for name in GROUP_FIELDS[1:]:
             held[name][at:at + count].copy_(getattr(group, name))
         held["at"] = at + count
 
@@ -442,7 +443,7 @@ def simulated_at(cfg, posterior, drawn: Drawn, *, device, step_divisor: int = 1)
     finally:
         simulator.statistics.drop()
     assert all(held["at"] == int(held["row"].shape[0]) for held in room.values()), "a length's room was not filled"
-    groups = tuple(SetGroup(frames=length, **{field: held[field] for field in _GROUP_FIELDS})
+    groups = tuple(SetGroup(frames=length, **{field: held[field] for field in GROUP_FIELDS})
                    for length, held in room.items())
     batch = SetBatch(groups=groups, designs=rows.designs, rows=rows.count)
     return Simulated(rows=rows, physical=physical_of(cfg, rows), batch=batch,
@@ -517,12 +518,13 @@ def simulated_truth(cfg, posterior, designs: Designs, truth: torch.Tensor, *, na
 
 
 def channel_recordings(batch: SetBatch, row: int = 0) -> list:
-    """The recordings of the row ``row`` of the simulated ``batch``, in its slots' order, each put back in the channel's
-    units (its traces times its scale plus its offset), float64 on the processor, with whether it is finite: the
-    simulation's reduction found it so and every frame is a finite number."""
+    """The recordings of the row ``row`` of the simulated ``batch``, in its slots' order, each its one variable's put
+    back in the channel's units (its trace times its scale plus its offset), float64 on the processor, with whether it
+    is finite: the simulation's reduction found it so and every frame is a finite number."""
     held = {}
     for group in batch.groups:
-        raw = group.traces.double() * torch.exp(group.log_scale.double())[:, None] + group.offset.double()[:, None]
+        raw = (group.traces[:, 0].double() * torch.exp(group.log_scale[:, 0].double())[:, None]
+               + group.offset[:, 0].double()[:, None])
         for at, slot, trace, finite in zip(group.row.tolist(), group.slot.tolist(), raw.to("cpu"),
                                            group.finite.tolist()):
             if at == row:
@@ -532,7 +534,7 @@ def channel_recordings(batch: SetBatch, row: int = 0) -> list:
 
 # ── the reading and the draws ────────────────────────────────────────────────────────────────────────────────────────
 def _on(batch: SetBatch, device) -> SetBatch:
-    groups = tuple(SetGroup(frames=group.frames, **{name: getattr(group, name).to(device) for name in _GROUP_FIELDS})
+    groups = tuple(SetGroup(frames=group.frames, **{name: getattr(group, name).to(device) for name in GROUP_FIELDS})
                    for group in batch.groups)
     return SetBatch(groups=groups, designs=batch.designs, rows=batch.rows)
 

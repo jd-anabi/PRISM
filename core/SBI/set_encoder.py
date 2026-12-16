@@ -4,13 +4,14 @@ number's flag.
 
 WHAT IT READS. A batch as the set simulation call returns it (``SetBatch``, core/SBI/set_simulation.py), its recordings
 in groups of one length: each recording's row and slot; its trace, its frames less their mean over their standard
-deviation; its drive at each of the family's entry points, over that entry point's reference amplitude, 0 throughout
-for a spontaneous recording; the chosen sets' numbers; its offset and its log scale, the mean and the log of that
-deviation; and whether these are finite. A group's traces and drive are as long as the group, and no two recordings
-share a row and a slot. Beside it, the tags of the batch's designs (``design_draws.tag_features``), (rows, slots,
-components, n_tag): each component's kind, entry point, settings placed in their boxes and sign, all 0 for a component
-that is absent. Tags of another shape than the designs and the encoder give, and a group whose traces or drive are not
-as long as the group, are refused.
+deviation, on a variables axis of one place, the one variable the encoder reads; its drive at each of the family's
+entry points, over that entry point's reference amplitude, 0 throughout for a spontaneous recording; the chosen sets'
+numbers; its offset and its log scale, the mean and the log of that deviation, one each a variable; and whether these
+are finite. A group's traces and drive are as long as the group, and no two recordings share a row and a slot. Beside
+it, the tags of the batch's designs (``design_draws.tag_features``), (rows, slots, components, n_tag): each
+component's kind, entry point, settings placed in their boxes and sign, all 0 for a component that is absent. Tags of
+another shape than the designs and the encoder give, a group whose traces or drive are not as long as the group, and
+one whose traces hold another count of variables than one, are refused.
 
 THE ELEMENT. Each recording becomes one vector, its element, from five parts joined:
     * the learned part's two branches, the hybrid representation's (core/SBI/hybrid.py), each pooled by its mean and
@@ -191,8 +192,9 @@ def _flag_places(flags, n_numbers: int) -> tuple[int, ...]:
 
 # ── the scaling ───────────────────────────────────────────────────────────────────────────────────────────────────────
 def _inputs(group) -> torch.Tensor:
-    """Each recording's numbers, then its offset and its log scale: (n, numbers + 2), in the scaling's order."""
-    return torch.cat([group.statistics, group.offset[:, None], group.log_scale[:, None]], dim=1)
+    """Each recording's numbers, then each variable's offset, then each variable's log scale: (n, numbers + 2 times
+    the variables), in the scaling's order; for one variable its numbers, its offset and its log scale."""
+    return torch.cat([group.statistics, group.offset, group.log_scale], dim=1)
 
 
 def fit_set_scaling(batch, flags) -> Scaling:
@@ -513,7 +515,8 @@ class SetEncoder(nn.Module):
         a row, NaN throughout for a recording that is not finite. A ValueError for a batch without its designs (None in
         their place); for tags of another shape than the batch's designs and the encoder's tag give, (rows, slots,
         components, tag), or that are not a tensor; for a group whose numbers or drive are of another width than the
-        encoder's, or whose traces or drive are not as long as the group; with the learned part, for a group of fewer
+        encoder's, whose traces or drive are not as long as the group, or whose traces hold another count of variables
+        than one; with the learned part, for a group of fewer
         than ``FEWEST_LEARNED_FRAMES``; and for a part replaced that the encoder does not read, or by a value of another
         shape than its own or that is not finite."""
         return [element.masked_fill(~finite[:, None], math.nan)
@@ -542,7 +545,7 @@ class SetEncoder(nn.Module):
             finite = group.finite.to(device)
             n = int(finite.shape[0])
             if self.learned:
-                traces = group.traces.to(device).masked_fill(~finite[:, None], 0.0)
+                traces = group.traces[:, 0].to(device).masked_fill(~finite[:, None], 0.0)
                 add("response", traces.mean(dim=-1), finite)
                 drive = group.drive.to(device).masked_fill(~finite[:, None, None], 0.0).mean(dim=-1)
                 add("drive", drive, finite[:, None].expand_as(drive))
@@ -596,6 +599,9 @@ class SetEncoder(nn.Module):
             if (traces, drive) != (group.frames, group.frames):
                 raise ValueError(f"A group of {group.frames:,} frames holds traces of {traces:,} frames and a drive of "
                                  f"{drive:,}: a group's traces and its drive are each as long as the group.")
+            if group.traces.dim() != 3 or group.traces.shape[1] != 1:
+                raise ValueError(f"The encoder reads recordings of one variable, each trace (1, frames); a group holds "
+                                 f"traces of {tuple(group.traces.shape)}.")
             if self.learned and group.frames < FEWEST_LEARNED_FRAMES:
                 raise ValueError(f"The learned part reads recordings of {FEWEST_LEARNED_FRAMES} frames or more (its "
                                  f"spectrogram's windows of {_N_FFT:,} frames are padded at each end by half a window "
@@ -686,8 +692,8 @@ class SetEncoder(nn.Module):
         read off the recording's own trace."""
         out = ~group.finite
         # Filled in place, the join being a tensor of its own (its backward keeps nothing of it): one copy of the
-        # group's frames, not two.
-        tracks = torch.cat([group.traces[:, None, :], group.drive], dim=1).masked_fill_(out[:, None, None], 0.0)
+        # group's frames, not two. The trace is its one variable's, on its variables axis.
+        tracks = torch.cat([group.traces, group.drive], dim=1).masked_fill_(out[:, None, None], 0.0)
         coded = self.trace_branch(self._tracks_replaced(tracks, group.finite[:, None, None], given))
         spectrum = torch.stft(tracks[:, 0], _N_FFT, _HOP, window=self.window, return_complex=True)
         magnitudes = torch.log1p(spectrum.abs())
@@ -711,7 +717,7 @@ class SetEncoder(nn.Module):
         tracks = torch.zeros((sum(counts), 1 + self.n_entries, longest), dtype=torch.float32, device=device)
         first = 0
         for group, count in zip(groups, counts):
-            tracks[first:first + count, 0, :group.frames] = group.traces
+            tracks[first:first + count, 0, :group.frames] = group.traces[:, 0]
             tracks[first:first + count, 1:, :group.frames] = group.drive
             first += count
         finite = torch.cat([group.finite for group in groups])

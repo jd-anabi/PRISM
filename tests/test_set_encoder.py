@@ -3,10 +3,13 @@ as one set, each recording an element pooled with its row's; the scaling it hold
 
 WHAT THESE LOCK DOWN, on synthetic batches laid out as the set simulation call lays one out (a group a length, the
 longest first, each recording's row and slot, its trace, its drive, the generic set's 73 numbers with their flags, its
-offset and its log scale), for designs of the typed 3D model's development family at 600 and 1,000 frames of 1 ms, on
-the processor unless marked:
+offset and its log scale, the trace, the offset and the log scale on a variables axis of one, its one variable kept),
+for designs of the typed 3D model's development family at 600 and 1,000 frames of 1 ms, on the processor unless marked:
     * The learned part's branches and the clipping are of their widths, kernels, strides and percentiles, and each
       branch reads a recording's trace, or the log of one plus its spectrogram's magnitudes, bit for bit.
+    * A batch whose traces, offsets and log scales lie on a variables axis of one reads as the same batch read before
+      the axis was there, bit for bit (its scaling, representation, elements, range read and part sums, digests frozen
+      here); a group of another count of variables is refused.
     * The representation ignores the order of a row's recordings, within 1e-6; an empty slot changes nothing, bit for
       bit, wherever it lies; and the same batch gives the same bits: each on the processor and on the card.
     * A recording that is not finite is out of its row's pool and out of its count, and nothing of it reaches the
@@ -44,6 +47,7 @@ the processor unless marked:
 Nothing here writes a file or simulates.
 """
 import contextlib
+import hashlib
 import math
 import re
 import warnings
@@ -58,7 +62,7 @@ from torch.utils._python_dispatch import TorchDispatchMode
 from core import config, rng
 from core.experiments import Box, read_experiment
 from core.SBI import set_encoder, statistic_sets
-from core.SBI.design_draws import Designs, designs_of, draw_designs, length_grid, tag_features
+from core.SBI.design_draws import DESIGN_FIELDS, Designs, designs_of, draw_designs, length_grid, tag_features
 from core.SBI.hybrid import Scaling
 from core.SBI.set_encoder import FEWEST_LEARNED_FRAMES, SetEncoder, fit_set_scaling, flags_of
 from core.SBI.set_simulation import SetBatch, SetGroup
@@ -111,10 +115,11 @@ def _slots_inserted(designs: Designs, at: int, count: int = 1) -> Designs:
 
 
 def _stacked(*rows: Designs) -> Designs:
-    """Designs of one row each stacked into one batch's, each filled with empty slots to the widest."""
+    """Designs of one row each stacked into one batch's, each filled with empty slots to the widest, each row's kept
+    variables its own."""
     slots = max(int(one.present.shape[1]) for one in rows)
     padded = [_slots_inserted(one, int(one.present.shape[1]), slots - int(one.present.shape[1])) for one in rows]
-    return replace(rows[0], **{name: torch.cat([getattr(one, name) for one in padded]) for name in _ABSENT})
+    return replace(rows[0], **{name: torch.cat([getattr(one, name) for one in padded]) for name in DESIGN_FIELDS})
 
 
 def _slots_permuted(designs: Designs, row: int, order: list[int]) -> Designs:
@@ -173,30 +178,35 @@ def _not_finite(one: SimpleNamespace) -> SimpleNamespace:
 
 def _batch(designs: Designs, recorded: dict, *, device=_CPU) -> SetBatch:
     """The recordings ``recorded`` laid out as the set simulation call lays out a batch: a group for each length, the
-    longest first, each group's recordings by row and slot, every tensor on ``device``."""
+    longest first, each group's recordings by row and slot, each one's trace, offset and log scale on a variables axis
+    of one, its row's kept variables beside them, every tensor on ``device``."""
     groups = []
     for frames in sorted({one.frames for one in recorded.values()}, reverse=True):
         places = sorted(place for place, one in recorded.items() if one.frames == frames)
         ones = [recorded[place] for place in places]
+        rows = torch.tensor([row for row, _slot in places], dtype=torch.int64)
         groups.append(SetGroup(
-            frames=frames, row=torch.tensor([row for row, _slot in places], dtype=torch.int64, device=device),
+            frames=frames, row=rows.to(device),
             slot=torch.tensor([slot for _row, slot in places], dtype=torch.int64, device=device),
-            traces=torch.stack([one.trace for one in ones]).to(device),
+            traces=torch.stack([one.trace for one in ones])[:, None, :].to(device),
             drive=torch.stack([one.drive for one in ones]).to(device),
             statistics=torch.stack([one.numbers for one in ones]).to(device),
-            offset=torch.tensor([one.offset for one in ones], dtype=torch.float32, device=device),
-            log_scale=torch.tensor([one.log_scale for one in ones], dtype=torch.float32, device=device),
+            offset=torch.tensor([[one.offset] for one in ones], dtype=torch.float32, device=device),
+            log_scale=torch.tensor([[one.log_scale] for one in ones], dtype=torch.float32, device=device),
+            kept=designs.kept[rows].to(device),
             finite=torch.tensor([one.finite for one in ones], dtype=torch.bool, device=device)))
     return SetBatch(groups=tuple(groups), designs=designs, rows=int(designs.present.shape[0]))
 
 
 def _group(frames: int, numbers: torch.Tensor, offset: torch.Tensor, log_scale: torch.Tensor,
            finite: torch.Tensor) -> SetGroup:
-    """A group of recordings that holds what the scaling reads, their traces and drive 0, each its own row."""
+    """A group of recordings that holds what the scaling reads, their traces and drive 0, each its own row, its one
+    variable kept."""
     n = numbers.shape[0]
     return SetGroup(frames=frames, row=torch.arange(n), slot=torch.zeros(n, dtype=torch.int64),
-                    traces=torch.zeros((n, frames)), drive=torch.zeros((n, 1, frames)), statistics=numbers.float(),
-                    offset=offset.float(), log_scale=log_scale.float(), finite=finite)
+                    traces=torch.zeros((n, 1, frames)), drive=torch.zeros((n, 1, frames)), statistics=numbers.float(),
+                    offset=offset.float()[:, None], log_scale=log_scale.float()[:, None],
+                    kept=torch.ones((n, 1), dtype=torch.bool), finite=finite)
 
 
 # ── the encoder ───────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -274,8 +284,9 @@ def test_the_branches_and_the_clipping_are_of_their_shapes(development, family):
     alone = designs_of(development, [(None, frames)])
     designs = _stacked(alone, alone, alone)
     batch = SetBatch(groups=(SetGroup(frames=frames, row=torch.arange(3), slot=torch.zeros(3, dtype=torch.int64),
-                                      traces=trace, drive=torch.zeros((3, 0, frames)), statistics=torch.zeros((3, 0)),
-                                      offset=torch.zeros(3), log_scale=torch.zeros(3),
+                                      traces=trace[:, None, :], drive=torch.zeros((3, 0, frames)),
+                                      statistics=torch.zeros((3, 0)), offset=torch.zeros((3, 1)),
+                                      log_scale=torch.zeros((3, 1)), kept=torch.ones((3, 1), dtype=torch.bool),
                                       finite=torch.ones(3, dtype=torch.bool)),), designs=designs, rows=3)
     hooks = [_inputs_to(branch) for branch in (mine.trace_branch, mine.spectrogram_branch)]
     mine(batch, tag_features(designs, family))
@@ -283,6 +294,62 @@ def test_the_branches_and_the_clipping_are_of_their_shapes(development, family):
     for (seen, hook), expected in zip(hooks, (trace[:, None, :], torch.log1p(spectrum.abs()))):
         hook.remove()
         assert torch.equal(seen[0], expected)
+
+
+#: What the encoder below read of its batch, each sha256 over its dtype's name, its element count and its bytes, never
+#: its shape, read before a recording's trace, offset and log scale were laid on a variables axis.
+_AXIS_DIGESTS = {
+    "scaling": "4258aa0c6d68927cef19a8f1d0ed8d6b49e8d2f244cf2585113b61d34a1df7a2",
+    "representation": "c1cc7731789b2c30d2eccf95fa7e0b7f509f8542c9b57638681a1ed473c7a826",
+    "readable": "2d1d578aa7e4739e6ecc5e67bf05effecd1a03b1c34244632005128469e82ba5",
+    "elements": "49e8f1b1cff9f110350b05b1cc4e40e67cdd97ff95d6584c7b5d6733402f7fdb",
+    "seen": "2311cf65509eb811e0577d2b2a5df80d1a83102ae9e1562f45afc8211a352cda",
+    "part sums": "d372ea31d8574d91f3e5157733c08b0c5b02d0fdf7ee6b2b76e4ea346da4d734",
+    "part counts": "69af679bdde83356c5176f88282fc504f669b15f89689e0e09f01f8e6745ee0f",
+}
+
+
+def _digest(tensor: torch.Tensor) -> str:
+    """A tensor's sha256 over its dtype's name, its element count and its bytes, never its shape: equal means the same
+    numbers in the same order, bit for bit, however they are laid out."""
+    flat = tensor.detach().to("cpu").contiguous()
+    data = flat.to(torch.uint8) if flat.dtype == torch.bool else flat
+    digest = hashlib.sha256(f"{flat.dtype}|{flat.numel()}|".encode("utf-8"))
+    digest.update(data.numpy().tobytes())
+    return digest.hexdigest()
+
+
+def test_the_encoder_reads_a_variables_axis_of_one_as_it_read_a_trace(family):
+    """A batch of one variable, each recording's trace (variables, frames) and its offset and log scale one a variable,
+    reads as the same batch read before the axis was there, bit for bit, on the processor: the scaling fitted on it,
+    the representation of an encoder of that scaling at a seed and whether each row reads, the elements, the range the
+    training read once widened by it, and each part's sums and counts. The batch's lengths, 600, 700 and 1,000 frames,
+    are read both padded (600 and 700, one run) and alone (1,000), and one recording of 700 frames is not finite."""
+    designs = draw_designs(family, 6, torch.Generator().manual_seed(21), (600, 700, 1_000))
+    recorded = _recorded(designs, seed=22)
+    spoiled = sorted(place for place, one in recorded.items() if one.frames == 700)[0]
+    recorded[spoiled] = _not_finite(recorded[spoiled])
+    batch, tags = _batch(designs, recorded), tag_features(designs, family)
+    assert [group.frames for group in batch.groups] == [1_000, 700, 600]
+    for group in batch.groups:
+        n = int(group.row.shape[0])
+        assert tuple(group.traces.shape) == (n, 1, group.frames)
+        assert tuple(group.offset.shape) == tuple(group.log_scale.shape) == tuple(group.kept.shape) == (n, 1)
+        assert bool(group.kept.all())
+    assert set_encoder.read_buckets([group.frames for group in batch.groups]) == ((600, 700), (1_000,))
+    scaling = fit_set_scaling(batch, _FLAGS)
+    encoder = _encoder(scaling, seed=23)
+    representation, readable = encoder(batch, tags)
+    elements = torch.cat(encoder.elements(batch, tags))
+    encoder.widen(batch)
+    sums = encoder.part_sums(batch, tags)
+    read = {"scaling": torch.cat([scaling.lo, scaling.hi, scaling.mean, scaling.std]),
+            "representation": representation, "readable": readable, "elements": elements,
+            "seen": torch.cat([encoder.seen_lo, encoder.seen_hi]),
+            "part sums": torch.cat([total.reshape(-1) for total, _count in sums.values()]),
+            "part counts": torch.cat([count.reshape(-1) for _total, count in sums.values()])}
+    assert list(sums) == ["response", "drive", "spectrogram", "offset_scale", "tag", "log_length"]
+    assert {name: _digest(value) for name, value in read.items()} == _AXIS_DIGESTS
 
 
 @pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
@@ -379,7 +446,7 @@ def test_a_row_with_no_finite_recording_is_unreadable(family):
     for unreadable in (1, 2):
         torch.testing.assert_close(got[unreadable], nothing[0], rtol=0.0, atol=1e-6)
 
-    first = replace(designs, **{name: getattr(designs, name)[:1] for name in _ABSENT})
+    first = replace(designs, **{name: getattr(designs, name)[:1] for name in DESIGN_FIELDS})
     alone, readable_alone = encoder(_batch(first, {place: one for place, one in recorded.items() if place[0] == 0}),
                                     tags[:1])
     assert readable_alone.tolist() == [True]
@@ -666,7 +733,7 @@ def _range_of(*batches: SetBatch) -> tuple[torch.Tensor, torch.Tensor]:
     number whose flag is 0 left out and a flag read always; +inf and -inf where none is read."""
     place, own = torch.tensor(_FLAGS + (-1, -1)), torch.arange(_N + 2)
     marked, at = (place >= 0) & (place != own), torch.where(place >= 0, place, own)
-    inputs = torch.cat([torch.cat([group.statistics, group.offset[:, None], group.log_scale[:, None]], dim=1)
+    inputs = torch.cat([torch.cat([group.statistics, group.offset, group.log_scale], dim=1)
                         for batch in batches for group in batch.groups]).cpu()
     finite = torch.cat([group.finite for batch in batches for group in batch.groups]).cpu()
     read = finite[:, None] & ~(marked & (inputs[:, at] == 0))
@@ -711,7 +778,7 @@ def test_the_range_the_training_read_starts_empty_and_widens_by_each_recordings_
     assert torch.equal(encoder.seen_lo, lo) and torch.equal(encoder.seen_hi, hi)
     # The recording that is not finite is left out, and so is each number whose flag is 0: read, they would move it.
     assert float(encoder.seen_hi.max()) < 1e9
-    everything = torch.cat([torch.cat([group.statistics, group.offset[:, None], group.log_scale[:, None]], dim=1)
+    everything = torch.cat([torch.cat([group.statistics, group.offset, group.log_scale], dim=1)
                             [group.finite] for group in batch.groups])
     assert bool((everything.amin(dim=0) < lo).any()), "no number whose flag is 0 lies below the range"
     encoder.widen(second)
@@ -795,12 +862,12 @@ def _per_length_reference(encoder: SetEncoder, batch: SetBatch, tags: torch.Tens
         out = ~group.finite
         parts = []
         if encoder.learned:
-            tracks = torch.cat([group.traces[:, None, :], group.drive], dim=1).masked_fill_(out[:, None, None], 0.0)
+            tracks = torch.cat([group.traces, group.drive], dim=1).masked_fill_(out[:, None, None], 0.0)
             coded = encoder.trace_branch(tracks)
             spectrum = torch.stft(tracks[:, 0], 1_024, 256, window=encoder.window, return_complex=True)
             heard = encoder.spectrogram_branch(torch.log1p(spectrum.abs()))
             parts += [coded.mean(dim=-1), coded.amax(dim=-1), heard.mean(dim=-1), heard.amax(dim=-1)]
-        inputs = torch.cat([group.statistics, group.offset[:, None], group.log_scale[:, None]], dim=1)
+        inputs = torch.cat([group.statistics, group.offset, group.log_scale], dim=1)
         inputs = inputs.masked_fill_(out[:, None], 0.0)
         scaled = (torch.minimum(torch.maximum(inputs, encoder.lo), encoder.hi) - encoder.mean) / encoder.std
         scaled = torch.where(encoder.is_flag, inputs, scaled)
@@ -1463,7 +1530,7 @@ def test_a_group_whose_length_is_not_its_traces_or_its_drives_is_refused(family)
     n = group.frames
     assert n - 1 >= FEWEST_LEARNED_FRAMES
     cases = [(replace(group, frames=n - 1), (n - 1, n, n)),
-             (replace(group, traces=group.traces[:, :-1]), (n, n - 1, n)),
+             (replace(group, traces=group.traces[..., :-1]), (n, n - 1, n)),
              (replace(group, drive=group.drive[..., :-1]), (n, n, n - 1))]
     for learned in (True, False):
         encoder = _encoder(learned=learned)
@@ -1472,6 +1539,23 @@ def test_a_group_whose_length_is_not_its_traces_or_its_drives_is_refused(family)
             for read in (encoder, encoder.elements):
                 with pytest.raises(ValueError, match=f"{frames:,} frames holds traces of {traces:,} frames and a drive "
                                                      f"of {drive:,}"):
+                    read(broken, tags)
+
+
+def test_a_group_of_another_count_of_variables_than_one_is_refused(family):
+    """The encoder reads recordings of one variable: a group whose traces lie on a variables axis of two, or on none, is
+    refused by the representation, the elements and the part sums alike, with the learned part and without, naming the
+    traces' shape."""
+    designs = _drawn(family, 2, seed=37)
+    batch, tags = _batch(designs, _recorded(designs, seed=38)), tag_features(designs, family)
+    group = batch.groups[0]
+    for traces in (group.traces.expand(-1, 2, -1), group.traces[:, 0]):
+        broken = replace(batch, groups=(replace(group, traces=traces),) + batch.groups[1:])
+        for learned in (True, False):
+            encoder = _encoder(learned=learned)
+            for read in (encoder, encoder.elements, encoder.part_sums):
+                with pytest.raises(ValueError, match=re.escape(f"one variable, each trace (1, frames); a group holds "
+                                                               f"traces of {tuple(traces.shape)}")):
                     read(broken, tags)
 
 

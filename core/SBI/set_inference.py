@@ -425,7 +425,7 @@ def _joined(parts: list[SetGroup]) -> SetGroup:
     slot = torch.cat([part.slot for part in parts])
     order = torch.argsort(slot)
     fields = {name: torch.cat([getattr(part, name) for part in parts])[order]
-              for name in ("row", "traces", "drive", "statistics", "offset", "log_scale", "finite")}
+              for name in set_simulation.GROUP_FIELDS if name != "slot"}
     return SetGroup(frames=parts[0].frames, slot=slot[order], **fields)
 
 
@@ -459,9 +459,11 @@ def observed_batch(cfg, posterior, experiment, observed: Sequence[Observed]) -> 
     for frames in sorted(by_length, reverse=True):
         parts = []
         for interval, slots in by_length[frames].items():
+            # Each recording's trace on the variables axis, its one variable, which its design keeps.
             traces = torch.stack([observed[slot].trace for slot in slots]).to(device=device, dtype=torch.float32)
             parts.append(set_simulation.reduce_group(
-                traces, torch.stack([tracks[slot] for slot in slots]).to(device), tones[slots].to(device),
+                traces[:, None, :], torch.stack([tracks[slot] for slot in slots]).to(device), tones[slots].to(device),
+                kept=designs.kept[[0] * len(slots)].to(device),
                 rows=torch.zeros(len(slots), dtype=torch.int64, device=device),
                 slots=torch.tensor(slots, dtype=torch.int64, device=device), frame_interval=interval * s_to_cell,
                 statistics=statistics))

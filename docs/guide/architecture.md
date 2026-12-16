@@ -1698,14 +1698,18 @@ Narrowing round steps through the same stages; it writes no file, and the suites
   statistics' at a time (`statistics_graphs.sub_batch_rows`), counted from its first place, each
   sub-batch as soon as the part that holds its last recording is simulated, by `reduce_group`, which
   inference reduces an observation's recordings by: the chosen sets' numbers, read off the raw
-  recording, its drive and its tones; then the recording normalised (`normalised`, its frames less
-  their mean over their population standard deviation, which never writes what it is handed:
-  `::test_normalised_writes_nothing_it_is_handed`); its offset and log scale; and whether all of
-  these are finite (`::test_an_observed_recording_reduces_as_a_simulated_one`, bit for bit;
+  recording's one variable, its drive and its tones; then each variable of the recording normalised
+  (`normalised`, its frames less their mean over their population standard deviation, which never
+  writes what it is handed: `::test_normalised_writes_nothing_it_is_handed`); each variable's offset
+  and log scale; and whether all of these are finite, for every variable the recording's design keeps
+  (`::test_an_observed_recording_reduces_as_a_simulated_one`, bit for bit;
   `::test_a_recording_that_blows_up_is_marked_and_its_neighbours_kept`). `reduce_group` refuses, as a
-  `ValueError` before any number is computed, a drive that is not (n, entry points, frames) float32
-  on the recordings' device and tones that are not (n, 2, 2) float64 on it
-  (`::test_reduce_group_refuses_a_drive_and_tones_that_are_not_its_inputs`). A sub-batch holds the
+  `ValueError` before any number is computed, recordings that are not (n, variables, frames) float32
+  or that hold another count of variables than one, the sets' numbers being read off one, a drive
+  that is not (n, entry points, frames) float32 on the recordings' device, tones that are not
+  (n, 2, 2) float64 on it and kept variables that are not (n, variables) bool on it
+  (`::test_reduce_group_refuses_recordings_a_drive_tones_and_kept_variables_that_are_not_its_inputs`).
+  A sub-batch holds the
   same recordings however memory cuts the batch into parts, so a batch is the same, bit for bit,
   however it is cut, for any set: today's features too, whose numbers depend on the recordings
   computed beside them (`::test_a_batch_is_the_same_bit_for_bit_however_memory_cuts_it`;
@@ -1716,7 +1720,22 @@ Narrowing round steps through the same stages; it writes no file, and the suites
   numbers stay the same, bit for bit, and a set whose numbers depend on the recordings beside them
   may differ (`::test_a_reduction_that_runs_out_of_memory_is_halved_and_changes_no_number`). A batch
   comes back as a `SetBatch`, a `SetGroup` for each length, the longest first, every field on the
-  card.
+  card. A group's fields, which `set_simulation.GROUP_FIELDS` names in order for whatever moves,
+  cuts or joins groups (the set trainer's cut of a call into its batches, the calibration's and the
+  checks' copies, inference's join of an observation's recordings), are each recording's row and
+  slot; its trace, on a variables axis, (n, variables, frames); its drive; the chosen sets' numbers;
+  its offset and its log scale, one for each variable, (n, variables); which variables its design
+  keeps (`kept`, (n, variables) bool, its row's `Designs.kept`); and whether it is finite. The
+  variables are the experiment's channels', in their order, and designs that keep other variables
+  are a `ValueError` before anything is drawn
+  (`::test_designs_of_other_variables_than_the_experiments_are_refused`). An experiment of one
+  channel, the only kind the call prepares for, lays its recordings on a variables axis of one, its
+  one variable kept, and every field holds the bytes the call gave before the axis was there
+  (`::test_one_variable_lays_its_recordings_on_a_variables_axis_of_one_with_the_same_bytes`, the
+  bench design's digests frozen there); the set encoder reads that axis as it read a trace
+  (`tests/test_set_encoder.py::test_the_encoder_reads_a_variables_axis_of_one_as_it_read_a_trace`)
+  and refuses a group of another count of variables
+  (`tests/test_set_encoder.py::test_a_group_of_another_count_of_variables_than_one_is_refused`).
 - **Its speed.** Measured on 2 December 2026 on the card (an RTX 5070 Ti, quiet) at the development
   family's draws: recordings of its 16 lengths from 1,000 to 10,000 frames, about 17.3 a row and
   4,000 frames each on average, the entrained cell's parameters at time scales drawn log-uniformly

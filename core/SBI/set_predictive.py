@@ -279,13 +279,14 @@ def _empty(rows: int, frames: list, device) -> list:
 @torch.no_grad()
 def _read_into(out: list, batch: SetBatch, frame_interval: float, *, start: int, device, batch_frames: int) -> None:
     """Read each recording of ``batch``, whose first row is ``start`` of ``out``'s, into ``out`` at its row and slot, a
-    batch of at most ``batch_frames`` frames at a time, on ``device``."""
+    batch of at most ``batch_frames`` frames at a time, on ``device``: its one variable's trace and log scale."""
     for group in batch.groups:
         frames, count = int(group.frames), int(group.row.shape[0])
         step = max(1, int(batch_frames) // max(frames, 1))
         for first in range(0, count, step):
             last = min(first + step, count)
-            read = _read(group.traces[first:last].to(device), group.log_scale[first:last].to(device), frame_interval)
+            read = _read(group.traces[first:last, 0].to(device), group.log_scale[first:last, 0].to(device),
+                         frame_interval)
             rows = group.row[first:last].to(device) + int(start)
             slots = group.slot[first:last].to(device)
             for slot in torch.unique(slots).tolist():
@@ -671,14 +672,15 @@ def _first_tone(designs) -> "float | None":
 
 
 def _levels(simulated, slots: int) -> tuple[torch.Tensor, torch.Tensor]:
-    """Each simulated recording's mean and deviation, (rows, slots) float64, NaN where there is none."""
+    """Each simulated recording's mean and deviation, its one variable's, (rows, slots) float64, NaN where there is
+    none."""
     rows = int(simulated.batch.rows)
     mean = torch.full((rows, slots), math.nan, dtype=torch.float64)
     deviation = torch.full((rows, slots), math.nan, dtype=torch.float64)
     for group in simulated.batch.groups:
         row, slot = group.row.to("cpu"), group.slot.to("cpu")
-        mean[row, slot] = group.offset.to("cpu", torch.float64)
-        deviation[row, slot] = torch.exp(group.log_scale.to("cpu", torch.float64))
+        mean[row, slot] = group.offset[:, 0].to("cpu", torch.float64)
+        deviation[row, slot] = torch.exp(group.log_scale[:, 0].to("cpu", torch.float64))
     return mean, deviation
 
 

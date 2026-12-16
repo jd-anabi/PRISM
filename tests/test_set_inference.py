@@ -179,10 +179,10 @@ def test_a_tone_is_read_in_cycles_per_unit_of_the_cells_time(cfg, held, tmp_path
     present = [name for one in held.posterior.sets for name in one.names].index("tone1_present_1f")
     assert float(group.statistics[0, present]) == 1.0
     in_hertz = torch.tensor([[[_TONE, 0.0], [math.nan, math.nan]]], dtype=torch.float64)
-    trace = torch.from_numpy(np.load(path)).to(torch.float32)[None]
-    left = set_simulation.reduce_group(trace, group.drive, in_hertz, rows=torch.zeros(1, dtype=torch.int64),
-                                       slots=torch.zeros(1, dtype=torch.int64), frame_interval=1.0,
-                                       statistics=_statistics(held.posterior))
+    trace = torch.from_numpy(np.load(path)).to(torch.float32)[None, None]
+    left = set_simulation.reduce_group(trace, group.drive, in_hertz, kept=group.kept,
+                                       rows=torch.zeros(1, dtype=torch.int64), slots=torch.zeros(1, dtype=torch.int64),
+                                       frame_interval=1.0, statistics=_statistics(held.posterior))
     assert float(left.statistics[0, present]) == 0.0
 
 
@@ -221,11 +221,12 @@ def test_an_observations_recordings_are_reduced_together_one_group_a_length_each
     assert [group.slot.tolist() for group in batch.groups] == [[1], [0, 2]]
     assert [group.row.tolist() for group in batch.groups] == [[0], [0, 0]]
     group = batch.groups[1]
-    trace = torch.from_numpy(np.load(given[2].path)).to(torch.float32)[None]
+    trace = torch.from_numpy(np.load(given[2].path)).to(torch.float32)[None, None]
     tones = torch.tensor([[[_TONE / s_to_cell, 0.0], [math.nan, math.nan]]], dtype=torch.float64)
 
     def alone(interval: float):
-        return set_simulation.reduce_group(trace, group.drive[1:], tones, rows=torch.zeros(1, dtype=torch.int64),
+        return set_simulation.reduce_group(trace, group.drive[1:], tones, kept=group.kept[1:],
+                                           rows=torch.zeros(1, dtype=torch.int64),
                                            slots=torch.full((1,), 2, dtype=torch.int64),
                                            frame_interval=interval * s_to_cell, statistics=_statistics(held.posterior))
 
@@ -414,7 +415,7 @@ def test_an_observation_whose_file_or_record_cannot_be_read_is_refused_under_the
 def _inputs_of(batch) -> torch.Tensor:
     """The first recording of ``batch``'s one group: its numbers, then its offset and its log scale, as reduced."""
     (group,) = batch.groups
-    return torch.cat([group.statistics, group.offset[:, None], group.log_scale[:, None]], dim=1)[0]
+    return torch.cat([group.statistics, group.offset, group.log_scale], dim=1)[0]
 
 
 _NAMES = list(_GENERIC[0].names) + ["offset", "log_scale"]
@@ -509,7 +510,7 @@ def test_a_recording_past_the_scalings_range_is_warned_by_its_excursion(cfg, hel
     given = [GivenRecording(str(inside), None, _INTERVAL), GivenRecording(str(past), None, _INTERVAL)]
     batch, _tags = _reduced(cfg, posterior, held.experiment, given)
     (group,) = batch.groups
-    read = torch.cat([group.statistics, group.offset[:, None], group.log_scale[:, None]], dim=1)[0]
+    read = torch.cat([group.statistics, group.offset, group.log_scale], dim=1)[0]
     encoder = posterior.encoder
     with torch.no_grad():
         encoder.lo.copy_(read - 1.0)
@@ -800,10 +801,11 @@ def test_a_recording_that_is_not_finite_reads_as_nothing_and_the_next_keeps_its_
     assert whole[0].distance != whole[1].distance, whole
     (group,) = batch.groups
     keep = torch.tensor([False, True], device=group.finite.device)
-    broken = replace(group, finite=group.finite & keep, traces=torch.where(keep[:, None], group.traces, math.nan),
+    broken = replace(group, finite=group.finite & keep,
+                     traces=torch.where(keep[:, None, None], group.traces, math.nan),
                      statistics=torch.where(keep[:, None], group.statistics, math.nan),
-                     offset=torch.where(keep, group.offset, math.nan),
-                     log_scale=torch.where(keep, group.log_scale, math.nan))
+                     offset=torch.where(keep[:, None], group.offset, math.nan),
+                     log_scale=torch.where(keep[:, None], group.log_scale, math.nan))
     first, second = set_inference.in_distribution(posterior, replace(batch, groups=(broken,)), tags)
     assert (first.finite, first.distance, first.distance_threshold, first.excursion, first.excursion_threshold,
             first.past_range, first.outside) == (False, None, None, None, None, (), False), first

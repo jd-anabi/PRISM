@@ -92,7 +92,7 @@ from core.Helpers import file_manager
 from core.refusals import Refusal, default_clause, default_text, require_at_least
 from core.runs import public_entry
 from core.SBI import design_draws, hybrid, set_calibration, set_inference, set_records, set_training
-from core.SBI.set_simulation import SetBatch, SetGroup, SetSimulator
+from core.SBI.set_simulation import GROUP_FIELDS, SetBatch, SetGroup, SetSimulator
 
 log = logging.getLogger(__name__)
 
@@ -120,8 +120,6 @@ FEWEST_PAIRS = 4
 FEWEST_ROWS = 2
 #: The rows whose log densities are read at once.
 _DENSITY_ROWS = 4096
-#: A group's tensors.
-_GROUP_FIELDS = ("row", "slot", "traces", "drive", "statistics", "offset", "log_scale", "finite")
 
 
 # ── the classifier ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -297,7 +295,7 @@ def _log_densities(posterior, theta: torch.Tensor, representation: torch.Tensor)
 
 
 def _moved(batch: SetBatch, device) -> SetBatch:
-    groups = tuple(SetGroup(frames=group.frames, **{name: getattr(group, name).to(device) for name in _GROUP_FIELDS})
+    groups = tuple(SetGroup(frames=group.frames, **{name: getattr(group, name).to(device) for name in GROUP_FIELDS})
                    for group in batch.groups)
     return SetBatch(groups=groups, designs=batch.designs, rows=batch.rows)
 

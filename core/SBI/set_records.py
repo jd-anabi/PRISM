@@ -394,10 +394,11 @@ def element_rows(encoder: SetEncoder, batch, tags: torch.Tensor) -> Reduced:
     """``batch``'s recordings (a ``SetBatch``, its designs' tags ``tags``) as the rows the element spread reads, on the
     processor, a recording a row, its groups in their order: each row's trace its element vector (``encoder.elements``,
     NaN for a recording that is not finite), its numbers, offset and log scale as the encoder read them, a number whose
-    flag marks it unmeasured read at the scaling's mean, and whether it is finite."""
+    flag marks it unmeasured read at the scaling's mean, and whether it is finite. The offset and the log scale are its
+    one variable's, as the encoder reads them."""
     traces, inputs, finite = [], [], []
     for group, element in zip(batch.groups, encoder.elements(batch, tags)):
-        read = torch.cat([group.statistics, group.offset[:, None], group.log_scale[:, None]], dim=1)
+        read = torch.cat([group.statistics, group.offset, group.log_scale], dim=1)
         read = read.to(device=encoder.mean.device, dtype=torch.float32)
         unmeasured = encoder.flagged & (read.index_select(1, encoder.flag_index) == 0)
         read = torch.where(unmeasured, encoder.mean, read)

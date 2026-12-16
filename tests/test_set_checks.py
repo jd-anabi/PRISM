@@ -194,9 +194,10 @@ def _made_up(posterior, drawn, step_divisor: int, unreadable: int) -> set_calibr
     statistics = torch.randn((2 * count, width), generator=generator)
     statistics[~finite] = math.nan
     group = SetGroup(frames=1500, row=row, slot=torch.tensor([0, 1] * count),
-                     traces=torch.randn((2 * count, 1500), generator=generator), drive=torch.zeros((2 * count, 1, 1500)),
-                     statistics=statistics, offset=torch.zeros(2 * count), log_scale=torch.zeros(2 * count),
-                     finite=finite)
+                     traces=torch.randn((2 * count, 1, 1500), generator=generator),
+                     drive=torch.zeros((2 * count, 1, 1500)), statistics=statistics,
+                     offset=torch.zeros((2 * count, 1)), log_scale=torch.zeros((2 * count, 1)),
+                     kept=torch.ones((2 * count, 1), dtype=torch.bool), finite=finite)
     batch = SetBatch(groups=(group,), designs=rows.designs, rows=count)
     return set_calibration.Simulated(rows=rows, physical=torch.zeros((count, 1)), batch=batch,
                                      tags=design_draws.tag_features(rows.designs, posterior.family),
@@ -321,12 +322,12 @@ class _Encoder:
     def __call__(self, batch, tags, replaced=None):
         self.read.append(batch)
         (group,) = batch.groups
-        value = group.offset.double()[:, None]
+        value = group.offset.double()
         if replaced:
             ((part, mean),) = replaced.items()
             self.replaced.append((part, mean.clone()))
             value = value + float(mean.sum())
-        return value, group.log_scale > 0
+        return value, group.log_scale[:, 0] > 0
 
 
 class _Estimator:
@@ -345,10 +346,10 @@ def _rows(values, read, finite) -> tuple:
     scale, and whether its recording is finite."""
     count = len(values)
     group = SetGroup(frames=4, row=torch.arange(count), slot=torch.zeros(count, dtype=torch.int64),
-                     traces=torch.zeros((count, 4)), drive=torch.zeros((count, 1, 4)), statistics=torch.zeros((count, 1)),
-                     offset=torch.tensor(values, dtype=torch.float32),
-                     log_scale=torch.tensor([1.0 if one else 0.0 for one in read]),
-                     finite=torch.tensor(finite))
+                     traces=torch.zeros((count, 1, 4)), drive=torch.zeros((count, 1, 4)),
+                     statistics=torch.zeros((count, 1)), offset=torch.tensor(values, dtype=torch.float32)[:, None],
+                     log_scale=torch.tensor([[1.0 if one else 0.0] for one in read]),
+                     kept=torch.ones((count, 1), dtype=torch.bool), finite=torch.tensor(finite))
     return SimpleNamespace(theta=torch.zeros((count, 3)), designs=None), SetBatch(groups=(group,), designs=None,
                                                                                     rows=count)
 

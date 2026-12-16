@@ -481,8 +481,9 @@ def _simulated(cfg, held, design, unreadable: int, *, noise: int = 6, lost=()):
     statistics = torch.randn((6, width), generator=generator)
     statistics[~finite] = math.nan
     group = SetGroup(frames=1500, row=row, slot=slot,
-                     traces=torch.randn((6, 1500), generator=generator), drive=torch.zeros((6, 1, 1500)),
-                     statistics=statistics, offset=torch.zeros(6), log_scale=torch.zeros(6), finite=finite)
+                     traces=torch.randn((6, 1, 1500), generator=generator), drive=torch.zeros((6, 1, 1500)),
+                     statistics=statistics, offset=torch.zeros((6, 1)), log_scale=torch.zeros((6, 1)),
+                     kept=torch.ones((6, 1), dtype=torch.bool), finite=finite)
     batch = SetBatch(groups=(group,), designs=rows.designs, rows=3)
     return set_calibration.Simulated(rows=rows, physical=set_calibration.physical_of(cfg, rows), batch=batch,
                                      tags=design_draws.tag_features(rows.designs, posterior.family),
@@ -1211,7 +1212,7 @@ def test_a_tiny_calibration_runs_on_the_card(cfg, store):
     assert [group.frames for group in one.batch.groups] == [2000, 1500]
     for mine, theirs in zip(one.batch.groups, two.batch.groups):
         assert mine.traces.device.type == "cpu"
-        for name in ("row", "slot", "traces", "drive", "statistics", "offset", "log_scale", "finite"):
+        for name in set_simulation.GROUP_FIELDS:
             assert torch.equal(getattr(mine, name), getattr(theirs, name)), name
     calibration = set_calibration.calibrate_sets(card, posterior, design, observations=8, n_samples=50, seed=3,
                                                  store=store)

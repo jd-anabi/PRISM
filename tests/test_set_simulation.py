@@ -17,6 +17,9 @@ designs drawn at lengths of 240 and 480 frames:
     * Each recording has its own length and its row's parameters: the groups hold every recording of the designs, a
       group a length, the longest first, in the order of the recordings' global places (longest stride first, then
       row, then slot); and one row's parameters changed change that row's recordings alone.
+    * An experiment of one channel lays each recording's trace, offset and log scale on a variables axis of one, its
+      one variable kept, and every field holds the bytes the call gave before the axis was there (the bench design's
+      digests, frozen here); designs that keep other variables than the experiment's are refused.
     * The drive returned is the recording's condition's carriers at its frames, over the family's largest amplitude,
       every kind of component among them, an exponential at its own sign whatever its value; a spontaneous recording's
       is zero, and so are its driven numbers; a tone given in hertz is read at its frequency in the cell's time unit.
@@ -29,8 +32,9 @@ designs drawn at lengths of 240 and 480 frames:
       stride is twice its own and its step half, the settling's steps twice as many and its step half, and the kernel
       launched is the same, its printed source unchanged; a divisor that is not a whole number from 1 is refused before
       anything of the call is read.
-    * An observed recording reduced alone is reduced as a simulated one, bit for bit; ``reduce_group`` refuses a drive
-      and tones that are not its inputs, and ``normalised`` writes nothing it is handed.
+    * An observed recording reduced alone is reduced as a simulated one, bit for bit; ``reduce_group`` refuses
+      recordings, a drive, tones and kept variables that are not its inputs, and ``normalised`` writes nothing it is
+      handed.
     * Every drive layout the experiment's own designs take is test-launched when the call is prepared.
     * A time scale so short that a frame's stride is past what 64-bit whole numbers hold is refused under the
       experiment as the fine-step guard refuses a recording, and a batch whose results the card cannot hold raises its
@@ -57,8 +61,10 @@ designs drawn at lengths of 240 and 480 frames:
 
 Nothing here writes a file: the models are registered from their files and taken out again.
 """
+import hashlib
 import logging
 import math
+import re
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -81,7 +87,7 @@ _GENERIC = (statistic_sets.choose("generic"),)
 _GRID = (240, 480)
 # A row for each time scale, in ms: on the master box a frame of 1 ms then takes 11, 4, 1, 8, 2 and 11 fine steps.
 _T_SCALES = (3.73, 12.0, 40.0, 5.0, 25.0, 3.73)
-_FIELDS = ("traces", "drive", "statistics", "offset", "log_scale", "finite")
+_FIELDS = ("traces", "drive", "statistics", "offset", "log_scale", "kept", "finite")
 _DRIVEN = slice(len(generic_set.GENERIC_NAMES), len(generic_set.GENERIC_V3_NAMES))
 _PRESENT = generic_set.GENERIC_V3_NAMES.index("tone1_present_1f")
 
@@ -447,7 +453,8 @@ def test_a_length_reduced_in_several_sub_batches_is_the_same_bit_for_bit(typed, 
 def test_each_recording_has_its_own_length_and_its_rows_parameters(cfg, simulator):
     """The groups hold every recording of the designs, a group a length of the grid, the longest first; each its own
     length; and within a group the recordings in the order of their global places: by the stride of their row's time
-    scale, the longest first, then by row, then by slot. Every field is on the card. One row's parameters changed (its
+    scale, the longest first, then by row, then by slot. A recording's trace, offset and log scale lie on a variables
+    axis of one, its one variable kept. Every field is on the card. One row's parameters changed (its
     first non-dimensional parameter, by 5 %) change every recording of that row and none of the others, bit for bit."""
     designs = _designs()
     nd, rescale = _rows(cfg)
@@ -464,8 +471,9 @@ def test_each_recording_has_its_own_length_and_its_rows_parameters(cfg, simulato
     for group in batch.groups:
         n = group.row.shape[0]
         assert (frames[group.row.cpu(), group.slot.cpu()] == group.frames).all()
-        assert group.traces.shape == (n, group.frames) and group.drive.shape == (n, 1, group.frames)
-        assert group.statistics.shape == (n, width) and group.offset.shape == group.log_scale.shape == (n,)
+        assert group.traces.shape == (n, 1, group.frames) and group.drive.shape == (n, 1, group.frames)
+        assert group.statistics.shape == (n, width) and group.offset.shape == group.log_scale.shape == (n, 1)
+        assert group.kept.shape == (n, 1) and group.kept.dtype == torch.bool and bool(group.kept.all())
         assert group.finite.dtype == torch.bool and bool(group.finite.all())
         assert all(getattr(group, name).device.type == "cuda" for name in ("row", "slot") + _FIELDS)
 
@@ -474,10 +482,71 @@ def test_each_recording_has_its_own_length_and_its_rows_parameters(cfg, simulato
     other = _batch(simulator, designs, changed, rescale)
     for mine, theirs in zip(batch.groups, other.groups):
         moved = mine.row == 2
-        assert bool((mine.traces[moved] != theirs.traces[moved]).any(dim=1).all()), mine.frames
+        assert bool((mine.traces[moved] != theirs.traces[moved]).flatten(1).any(dim=1).all()), mine.frames
         for name in _FIELDS:
             assert torch.equal(_bits(getattr(mine, name)[~moved]), _bits(getattr(theirs, name)[~moved])), name
     assert any(bool((group.row == 2).any()) for group in batch.groups)
+
+
+#: The bench design's call below, its one group of 10,000 frames: each field's sha256 over its dtype's name, its element
+#: count and its bytes, never its shape, as the call returned them before a recording's trace, offset and log scale
+#: were laid on a variables axis.
+_BENCH_DIGESTS = {
+    "row": "630820a77e774bb8f14989c676ec933d4cb97987ef9013c416e785d18062b4de",
+    "slot": "a31f54e41739649ca5f9421e8832ccfe60f5ae9d0426bacc664e576b38dd4504",
+    "traces": "1d6fab2a4143f091842b037c309577ad006ed6b589593520b22f14d8dba97ec2",
+    "drive": "e43ec55a54664c75435be2cc4ffa44ef79711c64d8000d842b62ed4df30d21cb",
+    "statistics": "e201b31b9ac68107fec8d9873f98b4561ac54d205678e832ed85154391309f55",
+    "offset": "4b4fe0522990d622b9f0d92cd0141556ae2dc1a8d78ca8b62dc59e08ca13ace0",
+    "log_scale": "584fef2a923d0ef7c39ff0e756c5b152418cb2dde24958074945e986c8dff82e",
+    "finite": "21bb2a85b6cdb18b0e7e0d90daf10fe024f5486ae247902248a673825b32a8dc",
+}
+
+
+def _digest(tensor: torch.Tensor) -> str:
+    """A tensor's sha256 over its dtype's name, its element count and its bytes, never its shape: equal means the same
+    numbers in the same order, bit for bit, however they are laid out."""
+    flat = tensor.detach().to("cpu").contiguous()
+    data = flat.to(torch.uint8) if flat.dtype == torch.bool else flat
+    digest = hashlib.sha256(f"{flat.dtype}|{flat.numel()}|".encode("utf-8"))
+    digest.update(data.numpy().tobytes())
+    return digest.hexdigest()
+
+
+@pytest.mark.gpu
+def test_one_variable_lays_its_recordings_on_a_variables_axis_of_one_with_the_same_bytes(typed, cfg):
+    """An experiment of one channel gives the call it gave before its recordings were laid on a variables axis, bit
+    for bit: the bench design (four recordings of 10 s, two spontaneous and two under its tone) for 16 rows drawn
+    uniformly in the master box by a generator seeded 1, the generic set read, under the keys 1 and 2 and from starts
+    drawn at seed 1. Each recording's trace is (variables, frames) and its offset and log scale one a variable, here
+    one; its one variable is kept; and every field holds the bytes it held, in the same order."""
+    rows = 16
+    bench = read_experiment(config.experiments_folder(_NAME) / "bench.json")
+    own = designs_of(bench)
+    designs = replace(own, **{name: getattr(own, name).expand(rows, *getattr(own, name).shape[1:]).clone()
+                              for name in DESIGN_FIELDS})
+    generator = torch.Generator().manual_seed(1)
+
+    def drawn(table) -> torch.Tensor:
+        lo = torch.tensor([limits[0] for _value, limits in table.values()], dtype=torch.float64)
+        hi = torch.tensor([limits[1] for _value, limits in table.values()], dtype=torch.float64)
+        return (lo + torch.rand((rows, len(table)), generator=generator, dtype=torch.float64) * (hi - lo)).float()
+
+    nd, rescale = drawn(cfg.params_dict), drawn(cfg.rescale_params)
+    sim = _simulator(typed, cfg, bench)
+    try:
+        batch = sim.simulate(nd, rescale, designs, key=fused.key_from_seed(1), noise_key=fused.key_from_seed(2),
+                             rng=np.random.RandomState(1))
+    finally:
+        sim.statistics.drop()
+    (group,) = batch.groups
+    n = 4 * rows
+    assert group.frames == 10_000 and tuple(group.traces.shape) == (n, 1, 10_000)
+    assert tuple(group.offset.shape) == tuple(group.log_scale.shape) == tuple(group.kept.shape) == (n, 1)
+    assert group.kept.dtype == torch.bool and bool(group.kept.all()) and group.kept.device.type == "cuda"
+    assert set_simulation.GROUP_FIELDS == ("row", "slot", "traces", "drive", "statistics", "offset", "log_scale",
+                                           "kept", "finite")
+    assert {name: _digest(getattr(group, name)) for name in _BENCH_DIGESTS} == _BENCH_DIGESTS
 
 
 def _every_kind():
@@ -621,7 +690,7 @@ def test_the_same_keys_give_the_same_batch_and_others_differ(cfg, simulator):
     others = (_batch(simulator, designs, nd, rescale, key=99), _batch(simulator, designs, nd, rescale, noise_key=98))
     for other in others:
         for mine, theirs in zip(other.groups, first.groups):
-            assert bool((mine.traces != theirs.traces).any(dim=1).all()), mine.frames
+            assert bool((mine.traces != theirs.traces).flatten(1).any(dim=1).all()), mine.frames
     assert torch.equal(torch.get_rng_state(), held)
 
 
@@ -685,7 +754,8 @@ def test_an_observed_recording_reduces_as_a_simulated_one(cfg, simulator, monkey
             spontaneous = torch.isnan(tones).flatten(1).all(dim=1)
             for i in {int(spontaneous.nonzero()[0, 0]), int((~spontaneous).nonzero()[0, 0])}:
                 one = set_simulation.reduce_group(traces[i:i + 1], drive[i:i + 1], tones[i:i + 1],
-                                                  rows=given["rows"][i:i + 1], slots=given["slots"][i:i + 1],
+                                                  kept=given["kept"][i:i + 1], rows=given["rows"][i:i + 1],
+                                                  slots=given["slots"][i:i + 1],
                                                   frame_interval=given["frame_interval"], statistics=alone)
                 assert one.frames == group.frames
                 assert int(one.row) == int(group.row[i]) and int(one.slot) == int(group.slot[i])
@@ -697,27 +767,35 @@ def test_an_observed_recording_reduces_as_a_simulated_one(cfg, simulator, monkey
     assert kinds == {True, False}
 
 
-def test_reduce_group_refuses_a_drive_and_tones_that_are_not_its_inputs():
-    """``reduce_group`` takes what the set call hands it, as inference will hand it an observation's recordings: a
-    drive of (n, entry points, frames) float32 and tones of (n, 2, 2) float64, both on the recordings' device. A drive
-    of another precision or on another device, and tones of another shape, precision or device, or none, are each a
-    ValueError saying what was wrong, before any number is computed."""
+def test_reduce_group_refuses_recordings_a_drive_tones_and_kept_variables_that_are_not_its_inputs():
+    """``reduce_group`` takes what the set call hands it, as inference will hand it an observation's recordings:
+    recordings of (n, variables, frames) float32, of one variable, the sets' numbers being read off one; a drive of (n,
+    entry points, frames) float32, tones of (n, 2, 2) float64 and kept variables of (n, variables) bool, each on the
+    recordings' device. Recordings with no variables axis or of two variables, a drive of another precision or on
+    another device, tones of another shape, precision or device, or none, and kept variables of another shape, type or
+    device, or none, are each a ValueError saying what was wrong, before any number is computed."""
     n, frames, meta = 3, 64, torch.device("meta")
-    traces = torch.zeros((n, frames), dtype=torch.float32)
+    traces = torch.zeros((n, 1, frames), dtype=torch.float32)
     drive = torch.zeros((n, 1, frames), dtype=torch.float32)
     tones = torch.full((n, 2, 2), math.nan, dtype=torch.float64)
+    kept = torch.ones((n, 1), dtype=torch.bool)
 
     def statistics(_inputs):
         pytest.fail("a number was computed before the refusal")
 
-    for given, said in (({"drive": drive.double()}, "The drive is"), ({"drive": drive.to(meta)}, "The drive is"),
+    for given, said in (({"traces": traces[:, 0]}, "The recordings are one tensor of (n, variables, frames)"),
+                        ({"traces": traces.expand(-1, 2, -1)}, "the recordings hold 2 variables"),
+                        ({"drive": drive.double()}, "The drive is"), ({"drive": drive.to(meta)}, "The drive is"),
                         ({"tones": tones[:, :1]}, "The tones are"), ({"tones": tones.float()}, "The tones are"),
-                        ({"tones": tones.to(meta)}, "The tones are"), ({"tones": None}, "The tones are")):
-        handed = {"drive": drive, "tones": tones, **given}
+                        ({"tones": tones.to(meta)}, "The tones are"), ({"tones": None}, "The tones are"),
+                        ({"kept": kept[:, :0]}, "The kept variables are"), ({"kept": kept.float()},
+                                                                            "The kept variables are"),
+                        ({"kept": kept.to(meta)}, "The kept variables are"), ({"kept": None}, "The kept variables are")):
+        handed = {"traces": traces, "drive": drive, "tones": tones, "kept": kept, **given}
         with pytest.raises(ValueError) as caught:
-            set_simulation.reduce_group(traces, handed["drive"], handed["tones"], rows=torch.arange(n),
-                                        slots=torch.zeros(n, dtype=torch.int64), frame_interval=1.0,
-                                        statistics=statistics)
+            set_simulation.reduce_group(handed["traces"], handed["drive"], handed["tones"], kept=handed["kept"],
+                                        rows=torch.arange(n), slots=torch.zeros(n, dtype=torch.int64),
+                                        frame_interval=1.0, statistics=statistics)
         assert said in str(caught.value), (given, str(caught.value))
 
 
@@ -921,6 +999,24 @@ def test_a_batch_whose_results_do_not_fit_raises_before_anything_is_drawn(cfg, s
         with pytest.raises(torch.OutOfMemoryError):
             simulator.simulate(*_rows(cfg), _designs(), key=fused.key_from_seed(11),
                                noise_key=fused.key_from_seed(12), rng=generator)
+    assert launches == [] and _held(generator, held)
+
+
+@pytest.mark.gpu
+def test_designs_of_other_variables_than_the_experiments_are_refused(cfg, simulator, monkeypatch):
+    """A recording's trace lies on the experiment's variables, so designs that keep other variables, the two of the
+    development experiment's twin of two variables, are a caller's mistake: a ValueError naming both, before anything
+    is drawn or launched."""
+    launches = _launches(monkeypatch)
+    two = read_experiment(config.experiments_folder(_NAME) / "development-two.json").family
+    designs = draw_designs(two, len(_T_SCALES), torch.Generator().manual_seed(7), _GRID)
+    assert designs.variables == ("x", "p") and designs.entry_points == tuple(_development().family.entry_points)
+    generator = np.random.RandomState(3)
+    held = generator.get_state()
+    with pytest.raises(ValueError, match=re.escape("The designs keep the variables ['x', 'p']")) as caught:
+        simulator.simulate(*_rows(cfg), designs, key=fused.key_from_seed(11), noise_key=fused.key_from_seed(12),
+                           rng=generator)
+    assert "the experiment's are ['x']" in str(caught.value)
     assert launches == [] and _held(generator, held)
 
 

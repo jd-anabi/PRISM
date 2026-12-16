@@ -420,17 +420,18 @@ def test_the_readable_statistics_read_the_recording_in_its_units():
     for kind in ("amplitude", "increments"):
         assert torch.allclose(moved[kind], read[kind], rtol=0, atol=2.0 / frames), kind
     as_float = traces.to(torch.float32)
-    group = set_simulation.reduce_group(as_float, torch.zeros((3, 0, frames)), torch.full((3, 2, 2), math.nan,
-                                                                                         dtype=torch.float64),
-                                        rows=torch.tensor([0, 1, 2]), slots=torch.zeros(3, dtype=torch.int64),
-                                        frame_interval=1.0, statistics=lambda inputs: torch.zeros((3, 0)))
+    group = set_simulation.reduce_group(as_float[:, None], torch.zeros((3, 0, frames)),
+                                        torch.full((3, 2, 2), math.nan, dtype=torch.float64),
+                                        kept=torch.ones((3, 1), dtype=torch.bool), rows=torch.tensor([0, 1, 2]),
+                                        slots=torch.zeros(3, dtype=torch.int64), frame_interval=1.0,
+                                        statistics=lambda inputs: torch.zeros((3, 0)))
     designs = SimpleNamespace(frames=torch.full((3, 1), frames, dtype=torch.int64))
     batch = SetBatch(groups=(group,), designs=designs, rows=3)
     (held,) = set_predictive.batch_readable(batch, _INTERVAL, slots=1, device=_CPU, batch_frames=2 * frames)
     recorded = set_predictive.readable(as_float, _INTERVAL)
     for kind in set_predictive.STATISTICS:
         assert torch.equal(held[kind], recorded[kind]), kind
-    assert not torch.equal(set_predictive.readable(group.traces, _INTERVAL)["spectrum"], recorded["spectrum"]), (
+    assert not torch.equal(set_predictive.readable(group.traces[:, 0], _INTERVAL)["spectrum"], recorded["spectrum"]), (
         "the normalised trace is not the recording as recorded")
 
 
@@ -662,9 +663,9 @@ def _simulated(cfg, held, design):
     width = sum(len(one.columns) for one in posterior.sets)
     statistics = torch.randn((6, width), generator=generator)
     statistics[~finite] = math.nan
-    group = SetGroup(frames=1500, row=row, slot=torch.tensor([0, 1, 0, 1, 0, 1]), traces=traces,
-                     drive=torch.zeros((6, 1, 1500)), statistics=statistics, offset=offset, log_scale=log_scale,
-                     finite=finite)
+    group = SetGroup(frames=1500, row=row, slot=torch.tensor([0, 1, 0, 1, 0, 1]), traces=traces[:, None],
+                     drive=torch.zeros((6, 1, 1500)), statistics=statistics, offset=offset[:, None],
+                     log_scale=log_scale[:, None], kept=torch.ones((6, 1), dtype=torch.bool), finite=finite)
     batch = SetBatch(groups=(group,), designs=rows.designs, rows=3)
     return set_calibration.Simulated(rows=rows, physical=set_calibration.physical_of(cfg, rows), batch=batch,
                                      tags=design_draws.tag_features(rows.designs, posterior.family),

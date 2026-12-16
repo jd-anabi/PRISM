@@ -223,8 +223,7 @@ def _given(nd, rescale, designs, key, noise_key, starts) -> str:
 
 def _made(batch) -> str:
     return _digest(*[getattr(group, name) for group in batch.groups
-                     for name in ("frames", "row", "slot", "traces", "drive", "statistics", "offset", "log_scale",
-                                  "finite")])
+                     for name in ("frames",) + set_simulation.GROUP_FIELDS])
 
 
 @pytest.fixture(scope="module")
@@ -1059,8 +1058,8 @@ def _processor_training(cfg, store, *, pass_rows: int, validation_rows: int, bat
 
 def _stand_in_call(nd, designs, n_numbers: int = 3) -> SetBatch:
     """What a stand-in for the set call gives: a group a length, the longest first, its recordings the last row's
-    first; each recording's first frame its row and its second its slot, its ``n_numbers`` numbers 0, and every
-    recording finite."""
+    first; each recording's first frame its row and its second its slot, on a variables axis of one, its one variable
+    kept, its ``n_numbers`` numbers 0, and every recording finite."""
     pairs = designs.present.nonzero()
     row, slot = pairs[:, 0], pairs[:, 1]
     frames = designs.frames[row, slot]
@@ -1068,11 +1067,12 @@ def _stand_in_call(nd, designs, n_numbers: int = 3) -> SetBatch:
     for length in sorted(set(frames.tolist()), reverse=True):
         at = (frames == length).nonzero().flatten().flip(0)
         n = int(at.numel())
-        traces = torch.zeros((n, length))
-        traces[:, 0], traces[:, 1] = row[at].float(), slot[at].float()
+        traces = torch.zeros((n, 1, length))
+        traces[:, 0, 0], traces[:, 0, 1] = row[at].float(), slot[at].float()
         groups.append(SetGroup(frames=length, row=row[at], slot=slot[at], traces=traces,
                                drive=torch.zeros((n, 1, length)), statistics=torch.zeros((n, n_numbers)),
-                               offset=torch.zeros(n), log_scale=torch.zeros(n), finite=torch.ones(n, dtype=torch.bool)))
+                               offset=torch.zeros((n, 1)), log_scale=torch.zeros((n, 1)),
+                               kept=torch.ones((n, 1), dtype=torch.bool), finite=torch.ones(n, dtype=torch.bool)))
     return SetBatch(groups=tuple(groups), designs=designs, rows=int(nd.shape[0]))
 
 
@@ -1120,8 +1120,8 @@ def test_each_call_is_simulated_once_under_keys_of_its_own_and_cut_into_its_batc
             got = [(group.frames, list(zip(group.row.tolist(), group.slot.tolist()))) for group in batch.groups]
             assert got == [(frames, pairs) for frames, pairs in want if pairs], (start, stop)
             for group in batch.groups:
-                assert torch.equal(group.traces[:, 0], (group.row + start).float())
-                assert torch.equal(group.traces[:, 1], group.slot.float())
+                assert torch.equal(group.traces[:, 0, 0], (group.row + start).float())
+                assert torch.equal(group.traces[:, 0, 1], group.slot.float())
             start = stop
         assert start == rows.count
 
@@ -1223,8 +1223,9 @@ def _numbered_call(nd, designs, generator: torch.Generator, scale: float, stamp:
         finite[-1], values[-1] = False, 1e9
         if stamp is not None:
             values[:, n_numbers] = stamp
-        groups.append(replace(group, statistics=values[:, :n_numbers].contiguous(), offset=values[:, n_numbers],
-                              log_scale=values[:, n_numbers + 1], finite=finite))
+        groups.append(replace(group, statistics=values[:, :n_numbers].contiguous(),
+                              offset=values[:, n_numbers:n_numbers + 1].contiguous(),
+                              log_scale=values[:, n_numbers + 1:n_numbers + 2].contiguous(), finite=finite))
     return replace(batch, groups=tuple(groups))
 
 
@@ -1234,7 +1235,7 @@ def _range_read(batches) -> tuple[torch.Tensor, torch.Tensor]:
     place = torch.tensor(_FLAGS + (-1, -1))
     own = torch.arange(place.numel())
     marked, at = (place >= 0) & (place != own), torch.where(place >= 0, place, own)
-    inputs = torch.cat([torch.cat([group.statistics, group.offset[:, None], group.log_scale[:, None]], dim=1)
+    inputs = torch.cat([torch.cat([group.statistics, group.offset, group.log_scale], dim=1)
                         for batch in batches for group in batch.groups])
     finite = torch.cat([group.finite for batch in batches for group in batch.groups])
     read = finite[:, None] & ~(marked & (inputs[:, at] == 0))

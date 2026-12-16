@@ -23,7 +23,10 @@ built is read back by ``SetSimulator.kernel_sources``, which a kept set training
 A BATCH. ``SetSimulator.simulate`` takes a row of the box's parameters for each design of a batch (``Designs``, as
 ``design_draws.draw_designs`` draws them or ``design_draws.designs_of`` gives an experiment's own), and returns a
 ``SetBatch``: a ``SetGroup`` for each count of frames the designs hold, the longest first, each holding every recording
-of that length in the batch's order, all on the card. A recording's dynamics draw under the batch's key and its
+of that length in the batch's order, all on the card. A recording's trace, offset and log scale lie on a variables
+axis, one place for each of the experiment's channels in their order, here the one channel it records, beside which
+variables its design keeps (``Designs.kept``), here that one; for one channel every tensor holds the bytes it held
+before the axis was there, in the same order. A recording's dynamics draw under the batch's key and its
 measurement noise under its noise key (core/Solvers/fused.py), and its start is drawn from the numpy generator given.
 At a step divisor (``simulate``'s ``step_divisor``, 1 by default) every fine step is divided by it, the settling's too,
 as ``clock.rows_clock`` divides them: a recording's stride is its row's times the divisor and its step half as long at
@@ -75,9 +78,10 @@ THE REDUCTION. A part copies each recording's frames and drive out of its output
 place, and lets its outputs go. Each length's recordings are reduced a sub-batch of the statistics' at a time
 (``statistics_graphs.sub_batch_rows``), counted from the length's first place, each sub-batch as soon as the part that
 holds its last recording is simulated, from what the parts copied, by ``reduce_group``, which inference reduces an
-observation's recordings by: the recording's trace, its frames less their mean over their population standard deviation
-(``normalised``, the trainer's own reduction's); its offset and log scale; the chosen sets' numbers, read off its
-frames, its drive and its tones; and whether all of these are finite. A sub-batch holds the same recordings however
+observation's recordings by: each variable's trace, its frames less their mean over their population standard
+deviation (``normalised``, the trainer's own reduction's); each variable's offset and log scale; the chosen sets'
+numbers, read off its one variable's frames, its drive and its tones; and whether all of these are finite for every
+variable it keeps. A sub-batch holds the same recordings however
 memory cuts the batch into parts, so a batch is the same, bit for bit, however it is cut, for any set: the hand-made
 features too, whose numbers depend on the recordings computed beside them. An out-of-memory error in a reduction halves
 its sub-batch, with a warning record, and the halves are reduced again, down to one recording, whose error is raised as
@@ -127,8 +131,10 @@ _REDUCTION_BYTES_A_FRAME = 24
 _DRIVE_BYTES_A_FRAME = 16
 #: What the reduction's count is multiplied by: the order in which torch lets temporaries go is not counted exactly.
 _MARGIN = 1.25
-#: A group's tensors, every one of them a batch's results on the card.
-_RESULTS = ("row", "slot", "traces", "drive", "statistics", "offset", "log_scale", "finite")
+#: A group's tensors (``SetGroup``), in its order, every one of them a batch's results on the card: what a caller that
+#: copies, cuts, joins or moves a group copies, cuts, joins or moves.
+GROUP_FIELDS: tuple[str, ...] = ("row", "slot", "traces", "drive", "statistics", "offset", "log_scale", "kept",
+                                 "finite")
 
 
 def beside_bytes(entry_points: int) -> int:
@@ -144,11 +150,13 @@ def beside_bytes(entry_points: int) -> int:
 class SetGroup:
     """The recordings of a batch, or of an observation, of one length, ``frames``, reduced, every field on the card, a
     recording a row, in the batch's order: ``row`` and ``slot`` (n,) int64, its place in the designs; ``traces`` (n,
-    frames) float32, its frames less their mean over their population standard deviation (``normalised``); ``drive`` (n,
-    entry points, frames) float32, its drive at each of the family's entry points over that entry point's reference
-    amplitude (``reference_amplitudes``); ``statistics`` (n, the chosen sets' width) float32; ``offset`` and
-    ``log_scale`` (n,) float32, its mean and the log of its deviation; and ``finite`` (n,) bool, whether these are all
-    finite numbers."""
+    variables, frames) float32, each variable's frames less their mean over their population standard deviation
+    (``normalised``); ``drive`` (n, entry points, frames) float32, its drive at each of the family's entry points over
+    that entry point's reference amplitude (``reference_amplitudes``); ``statistics`` (n, the chosen sets' width)
+    float32; ``offset`` and ``log_scale`` (n, variables) float32, each variable's mean and the log of its deviation;
+    ``kept`` (n, variables) bool, the variables its observation records (its design's, ``Designs.kept``); and
+    ``finite`` (n,) bool, whether these are all finite numbers for every variable it keeps. The variables are the
+    experiment's channels, in their order, one for the experiments of one channel the set path reads."""
     frames: int
     row: torch.Tensor
     slot: torch.Tensor
@@ -157,6 +165,7 @@ class SetGroup:
     statistics: torch.Tensor
     offset: torch.Tensor
     log_scale: torch.Tensor
+    kept: torch.Tensor
     finite: torch.Tensor
 
 
@@ -206,26 +215,32 @@ def normalised(x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tenso
 
 
 @torch.no_grad()
-def reduce_group(traces: torch.Tensor, drive: torch.Tensor, tones: torch.Tensor, *, rows: torch.Tensor,
-                 slots: torch.Tensor, frame_interval: float, statistics) -> SetGroup:
+def reduce_group(traces: torch.Tensor, drive: torch.Tensor, tones: torch.Tensor, *, kept: torch.Tensor,
+                 rows: torch.Tensor, slots: torch.Tensor, frame_interval: float, statistics) -> SetGroup:
     """Recordings of one length reduced at once, as a batch reduces its own, a ``SetGroup`` on the recordings' device:
-    ``traces`` (n, frames) float32, the raw recordings in the channel's units; ``drive`` (n, entry points, frames), each
-    recording's drive at each of the family's entry points over its reference amplitude (``reference_amplitudes``);
-    ``tones`` (n, 2, 2) float64, its tones in cycles per unit of the frame interval's time and the entry point each
-    drives, NaN where there is none (``Designs.tones``, the frequencies converted from hertz); ``rows`` and ``slots``,
-    (n,) whole numbers, each recording's place in its designs; ``frame_interval``, in the cell's time unit; and
+    ``traces`` (n, variables, frames) float32, the raw recordings, each variable in its channel's units; ``drive`` (n,
+    entry points, frames), each recording's drive at each of the family's entry points over its reference amplitude
+    (``reference_amplitudes``); ``tones`` (n, 2, 2) float64, its tones in cycles per unit of the frame interval's time
+    and the entry point each drives, NaN where there is none (``Designs.tones``, the frequencies converted from hertz);
+    ``kept`` (n, variables) bool, the variables each recording's observation records; ``rows`` and ``slots``, (n,)
+    whole numbers, each recording's place in its designs; ``frame_interval``, in the cell's time unit; and
     ``statistics``, what computes the chosen sets' numbers of a ``statistic_sets.SetInput`` (a ``GraphedStatistics``).
-    The numbers first, read off the recordings, their drive and their tones (none, for a drive of no entry point); then
-    each recording normalised (``normalised``); a recording is finite when its offset, its log scale and every number
-    are. Its inputs are read and never written. Everything the call holds beside its inputs and its result is of the
-    size of what it is handed: a caller hands it a sub-batch of the statistics' at a time to hold no more than that. A
-    ValueError, before any number is computed, for inputs that are not these: recordings that are not (n, frames)
-    float32; a drive that is not (n, entry points, frames) float32 on their device; tones that are not (n, 2, 2) float64
-    on it; or rows and slots that are not one each a recording."""
-    if not isinstance(traces, torch.Tensor) or traces.dim() != 2 or traces.dtype != torch.float32:
+    The numbers first, read off the recordings' one variable, their drive and their tones (none, for a drive of no
+    entry point); then each variable of each recording normalised (``normalised``); a recording is finite when every
+    number is, and the offset and the log scale of every variable it keeps. Its inputs are read and never written.
+    Everything the call holds beside its inputs and its result is of the size of what it is handed: a caller hands it a
+    sub-batch of the statistics' at a time to hold no more than that. A ValueError, before any number is computed, for
+    inputs that are not these: recordings that are not (n, variables, frames) float32 of one variable, the sets'
+    numbers being read off one; a drive that is not (n, entry points, frames) float32 on their device; tones that are
+    not (n, 2, 2) float64 on it; kept variables that are not (n, variables) bool on it; or rows and slots that are not
+    one each a recording."""
+    if not isinstance(traces, torch.Tensor) or traces.dim() != 3 or traces.dtype != torch.float32:
         given = f"{tuple(traces.shape)} {traces.dtype}" if isinstance(traces, torch.Tensor) else type(traces).__name__
-        raise ValueError(f"The recordings are one tensor of (n, frames) float32; got {given}.")
-    n, frames = traces.shape
+        raise ValueError(f"The recordings are one tensor of (n, variables, frames) float32; got {given}.")
+    n, variables, frames = traces.shape
+    if variables != 1:
+        raise ValueError(f"The chosen sets' numbers are read off a recording's one variable; the recordings hold "
+                         f"{variables} variables.")
     device = traces.device
     if (not isinstance(drive, torch.Tensor) or drive.dim() != 3 or drive.shape[0] != n or drive.shape[2] != frames
             or drive.dtype != torch.float32 or drive.device != device):
@@ -239,17 +254,27 @@ def reduce_group(traces: torch.Tensor, drive: torch.Tensor, tones: torch.Tensor,
                  else type(tones).__name__)
         raise ValueError(f"The tones are one tensor of (n, 2, 2) float64 on the recordings' device, for {n} "
                          f"recordings on {device}; got {given}.")
+    if (not isinstance(kept, torch.Tensor) or tuple(kept.shape) != (n, variables) or kept.dtype != torch.bool
+            or kept.device != device):
+        given = (f"{tuple(kept.shape)} {kept.dtype} on {kept.device}" if isinstance(kept, torch.Tensor)
+                 else type(kept).__name__)
+        raise ValueError(f"The kept variables are one tensor of (n, variables) bool on the recordings' device, for "
+                         f"recordings of {(n, variables)} on {device}; got {given}.")
     row, slot = torch.as_tensor(rows, device=device), torch.as_tensor(slots, device=device)
     if tuple(row.shape) != (n,) or tuple(slot.shape) != (n,):
         raise ValueError(f"The rows and the slots are one each a recording, ({n},); got {tuple(row.shape)} and "
                          f"{tuple(slot.shape)}.")
     driven = drive.shape[1] > 0
-    numbers_ = statistics(statistic_sets.SetInput(traces, frame_interval, drive=drive if driven else None,
+    numbers_ = statistics(statistic_sets.SetInput(traces[:, 0], frame_interval, drive=drive if driven else None,
                                                   tones=tones if driven else None))
-    normal, offset, log_scale = normalised(traces)
-    finite = torch.isfinite(offset) & torch.isfinite(log_scale) & torch.isfinite(numbers_).all(dim=1)
-    return SetGroup(frames=int(frames), row=row.to(torch.int64), slot=slot.to(torch.int64), traces=normal,
-                    drive=drive, statistics=numbers_, offset=offset, log_scale=log_scale, finite=finite)
+    # Each variable of each recording normalised as a recording of its own: a recording's variables a row each.
+    normal, offset, log_scale = normalised(traces.reshape(n * variables, frames))
+    measured = ((torch.isfinite(offset) & torch.isfinite(log_scale)).reshape(n, variables) | ~kept).all(dim=1)
+    finite = measured & torch.isfinite(numbers_).all(dim=1)
+    return SetGroup(frames=int(frames), row=row.to(torch.int64), slot=slot.to(torch.int64),
+                    traces=normal.reshape(n, variables, frames), drive=drive, statistics=numbers_,
+                    offset=offset.reshape(n, variables), log_scale=log_scale.reshape(n, variables), kept=kept,
+                    finite=finite)
 
 
 class SetSimulator:
@@ -322,6 +347,8 @@ class SetSimulator:
         self._s_to_cell, self._dt_exp, self._dt_nd_min, self._steady_idx = s_to_cell, dt_exp, dt_nd_min, steady_idx
         self._part_rows = None if part_rows is None else int(part_rows)
         self._entry_points = tuple(family.entry_points)
+        # The variables a recording's trace lies on, the experiment's channels in their order.
+        self._variables = tuple(one.name for one in experiment.channels)
         # Each of the family's entry points' place among the model's, which the kernel's drive is read at: a track of
         # every recording's drive returned, 0 throughout for a spontaneous one.
         self._at = torch.tensor([compiled.entry_names.index(name) for name in self._entry_points], dtype=torch.int64)
@@ -369,8 +396,9 @@ class SetSimulator:
         divisor.
 
         A ValueError, a caller's mistake, for a divisor that is not a whole number from 1, before anything else is
-        read; for parameters of the wrong shape, designs that are not one a row or not of the family's entry points,
-        or hold no recording, and a time scale that is not a finite number above 0. Refused under the experiment,
+        read; for parameters of the wrong shape, designs that are not one a row, not of the family's entry points or
+        not of the experiment's variables, or hold no recording, and a time scale that is not a finite number above 0.
+        Refused under the experiment,
         before anything is drawn or launched, for a recording past the fine-step guard, and first for a time scale so
         short that a frame holds 2^63 fine steps or more at the divisor, whose stride no 64-bit whole number holds: the
         guard refuses its row's first recording in the batch's order on that recording's own clock, its stride taken
@@ -386,6 +414,9 @@ class SetSimulator:
         if tuple(designs.entry_points) != self._entry_points:
             raise ValueError(f"The designs drive the entry points {list(designs.entry_points)}, and the family's are "
                              f"{list(self._entry_points)}, in that order.")
+        if tuple(designs.variables) != self._variables or tuple(designs.kept.shape) != (rows, len(self._variables)):
+            raise ValueError(f"The designs keep the variables {list(designs.variables)}, {tuple(designs.kept.shape)}, "
+                             f"and the experiment's are {list(self._variables)}, in that order, one row a design.")
         nd = nd.detach().to(device="cpu", dtype=torch.float32)
         rescale = rescale.detach().to(device="cpu", dtype=torch.float32)
         t_scales = rescale[:, self._rescale_idx["t_scale"]].double()
@@ -415,9 +446,9 @@ class SetSimulator:
         count = int(row.shape[0])
         # The batch's results, on the card, before anything is drawn: a batch whose results the card cannot hold raises
         # its out-of-memory error with nothing drawn from the generator.
-        groups = self._empty(row, slot, frames)
+        groups = self._empty(row, slot, frames, designs.kept[row])
         held = math.ceil(sum(getattr(group, name).numel() * getattr(group, name).element_size()
-                             for _first, group in groups for name in _RESULTS) / 4)
+                             for _first, group in groups for name in GROUP_FIELDS) / 4)
         starts = drawn_inits(self._spec, count, rng)
         scale, offset = recordings.channel_columns(self._experiment.channels, rescale, self._rescale_idx)
         tones = designs.tones()[row, slot]
@@ -616,7 +647,7 @@ class SetSimulator:
             for begin in range(low, high, size):
                 end = min(begin + size, high)
                 mine, into = slice(begin - start, end - start), slice(begin - first, end - first)
-                group.traces[into].copy_(result.channels[mine, 0, :frames])
+                group.traces[into].copy_(result.channels[mine, :, :frames])
                 group.drive[into].copy_((result.drive[mine, :, :frames].index_select(1, at).double()
                                          * batch.factor[begin:end, :, None]).to(torch.float32))
         del result
@@ -642,8 +673,9 @@ class SetSimulator:
         size changes no sub-batch."""
         into = slice(begin - first, end - first)
         try:
-            reduced = reduce_group(group.traces[into], group.drive[into], batch.tones[begin:end], rows=group.row[into],
-                                   slots=group.slot[into], frame_interval=self._dt_exp, statistics=self.statistics)
+            reduced = reduce_group(group.traces[into], group.drive[into], batch.tones[begin:end], kept=group.kept[into],
+                                   rows=group.row[into], slots=group.slot[into], frame_interval=self._dt_exp,
+                                   statistics=self.statistics)
         except RuntimeError as err:              # every form of an out-of-memory error derives from it
             if not memory.is_oom(err):
                 raise
@@ -666,20 +698,23 @@ class SetSimulator:
         self._reduce(batch, first, group, begin, middle)
         self._reduce(batch, first, group, middle, end)
 
-    def _empty(self, row: torch.Tensor, slot: torch.Tensor, frames: torch.Tensor) -> list[tuple[int, SetGroup]]:
+    def _empty(self, row: torch.Tensor, slot: torch.Tensor, frames: torch.Tensor,
+               kept: torch.Tensor) -> list[tuple[int, SetGroup]]:
         """The batch's groups to be filled, on the card, each with the place of its first recording: a group a length,
-        the longest first, each recording's row and slot in the batch's order."""
+        the longest first, each recording's row and slot in the batch's order, and the variables its design keeps
+        (``kept``, (recordings, variables), in that order)."""
         lengths, sizes = torch.unique_consecutive(frames, return_counts=True)
         made, first = [], 0
-        card, entries = self._card, len(self._at)
+        card, entries, variables = self._card, len(self._at), len(self._variables)
         for length, size in zip(lengths.tolist(), sizes.tolist()):
             made.append((first, SetGroup(
                 frames=int(length), row=row[first:first + size].to(card), slot=slot[first:first + size].to(card),
-                traces=torch.empty((size, length), dtype=torch.float32, device=card),
+                traces=torch.empty((size, variables, length), dtype=torch.float32, device=card),
                 drive=torch.empty((size, entries, length), dtype=torch.float32, device=card),
                 statistics=torch.empty((size, self._width), dtype=torch.float32, device=card),
-                offset=torch.empty(size, dtype=torch.float32, device=card),
-                log_scale=torch.empty(size, dtype=torch.float32, device=card),
+                offset=torch.empty((size, variables), dtype=torch.float32, device=card),
+                log_scale=torch.empty((size, variables), dtype=torch.float32, device=card),
+                kept=kept[first:first + size].to(card),
                 finite=torch.empty(size, dtype=torch.bool, device=card))))
             first += size
         return made

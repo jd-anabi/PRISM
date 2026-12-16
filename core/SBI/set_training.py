@@ -153,7 +153,7 @@ from core.SBI import (clock, design_draws, fit_state, hybrid_training, memory, r
                       set_records, statistic_sets, training_rows)
 from core.SBI.design_draws import Designs
 from core.SBI.set_encoder import FEWEST_LEARNED_FRAMES, fit_set_scaling, flags_of, most_padded
-from core.SBI.set_simulation import SetBatch, SetGroup, SetSimulator, beside_bytes
+from core.SBI.set_simulation import GROUP_FIELDS, SetBatch, SetGroup, SetSimulator, beside_bytes
 from core.Solvers import fused, nvrtc
 
 log = logging.getLogger(__name__)
@@ -598,8 +598,7 @@ def cut_call(call: SetBatch, parts) -> Iterator[SetBatch]:
                 at = at.to(group.row.device)
                 groups.append(SetGroup(frames=group.frames, row=group.row.index_select(0, at) - start,
                                        **{name: getattr(group, name).index_select(0, at)
-                                          for name in ("slot", "traces", "drive", "statistics", "offset", "log_scale",
-                                                       "finite")}))
+                                          for name in GROUP_FIELDS if name != "row"}))
         yield SetBatch(groups=tuple(groups), designs=part.designs, rows=part.count)
         start = stop
 
@@ -627,18 +626,19 @@ def _peak(encoder, estimator, family, frames: int, count: int, n_params: int, ca
     count, for ``count`` synthetic recordings of ``frames`` frames, a row each, and, when ``beside`` is given, one more
     of ``beside`` frames in a row of its own, which the encoder reads in one run with them when their lengths share one
     (``set_encoder.read_buckets``), padding them to its length: tones in white noise from a generator of the
-    measurement's own, no drive, numbers of 0. The gradients are let go after."""
+    measurement's own, one variable kept, no drive, numbers of 0. The gradients are let go after."""
     noise = torch.Generator(device=card).manual_seed(0)
 
     def group(length: int, first: int, n: int) -> SetGroup:
         cycles = torch.linspace(0.002, 0.2, n, device=card)[:, None]
         traces = torch.sin((2 * math.pi) * cycles * torch.arange(length, dtype=torch.float32, device=card))
         traces = traces + 0.5 * torch.randn((n, length), generator=noise, device=card)
-        zeros = torch.zeros(n, device=card)
+        zeros = torch.zeros((n, 1), device=card)
         return SetGroup(frames=length, row=torch.arange(first, first + n, device=card),
-                        slot=torch.zeros(n, dtype=torch.int64, device=card), traces=traces,
+                        slot=torch.zeros(n, dtype=torch.int64, device=card), traces=traces[:, None, :],
                         drive=torch.zeros((n, encoder.n_entries, length), device=card),
                         statistics=torch.zeros((n, encoder.n_numbers), device=card), offset=zeros, log_scale=zeros,
+                        kept=torch.ones((n, 1), dtype=torch.bool, device=card),
                         finite=torch.ones(n, dtype=torch.bool, device=card))
 
     groups = (group(frames, 0, count),)
