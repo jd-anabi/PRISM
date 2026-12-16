@@ -50,9 +50,11 @@ recordings of 1 to 2 s, its networks fresh:
       is refused naming the variable it leaves out that was kept in every design, and a variable the posterior was not
       trained on naming it; the observation's record holds the experiment's channels and the variables it records, and
       a record written before, of one channel, loads as recording it; a number past the range is named with its
-      variable.
+      variable; the writer of an observation refuses recordings whose columns are not its variables before anything
+      is written.
 On the card: a posterior a tiny training wrote is read back on the card and draws samples from two recordings, every one
-inside the box.
+inside the box; and a cell simulated at a design for a posterior of two variables is recorded and read for the
+variables named, or for both when none is.
 
 Everything is written to the suites' temp store; the models are registered from their files and taken out again.
 """
@@ -882,6 +884,30 @@ def test_the_observation_is_written_under_its_name(cfg, held, store, tmp_path):
     assert store.get("observation", "bench_2").id == written
 
 
+def test_an_observation_is_written_of_recordings_whose_columns_are_its_variables(cfg, held, two, store, tmp_path):
+    """The writer of an observation (``write_set_observation``) refuses recordings whose columns are not the variables
+    it records, a ValueError naming the recording before anything is written: a recording of one variable is (frames,)
+    and one of several (frames, variables). A recording of x and p written as an observation of x alone, or of an
+    experiment of one channel with no variables named, one of x alone written as one of x and p, and one of x alone
+    held as a column of one are each refused, and the store holds no observation more; one of x alone written as one
+    of x is written."""
+    (both,) = set_inference.checked(cfg, two.posterior, two.experiment,
+                                    [GivenRecording(str(_both(tmp_path, "a", 1500, seed=51)), None, _INTERVAL)])
+    (alone,) = set_inference.checked(cfg, two.posterior, two.experiment,
+                                     [GivenRecording(str(_recording(tmp_path, "b", 1500, seed=52)), None, _INTERVAL)],
+                                     variables=["x"])
+    width = two.posterior.encoder.width
+    before = len(store.list("observation"))
+    for experiment, observed, variables in ((two.experiment, both, ["x"]), (held.experiment, both, None),
+                                             (two.experiment, alone, None),
+                                             (two.experiment, replace(alone, trace=alone.trace[:, None]), ["x"])):
+        with pytest.raises(ValueError, match="Recording 1"):
+            set_inference.write_set_observation(store, cfg, experiment, [observed], width=width, variables=variables)
+    assert len(store.list("observation")) == before
+    set_inference.write_set_observation(store, cfg, two.experiment, [alone], width=width, variables=["x"])
+    assert len(store.list("observation")) == before + 1
+
+
 def test_a_taken_observation_name_is_refused_before_any_recording_is_read(cfg, held, store, tmp_path, monkeypatch):
     """The observation's name taken by another observation, or one that is no name, is refused under the observation's
     name before any recording is read and before anything is written; the inference's own name taken is refused under
@@ -1549,6 +1575,46 @@ def test_a_cell_simulated_at_a_design_is_written_with_its_truth_and_read_as_file
                        torch.load(again.samples_path, weights_only=False))
     repeated = set_inference.infer_cell_sets(card, posterior, design, str(cell), seed=7, n_samples=4, store=store)
     assert store.get("observation", repeated.manifest.parents["observation"]).body["x_obs_digest"] == loaded.digest
+
+
+@pytest.fixture(scope="module")
+def two_simulating(cfg, two):
+    """A set posterior as ``two``'s, its training block holding the frames of a batch and of a call, as the trainer
+    writes them, so that observations can be simulated for it."""
+    grid = design_draws.length_grid(two.experiment.family.length, two.experiment.frame_interval)
+    posterior = set_records.write_set_posterior(
+        two.store, cfg, prior=two.store.load_prior(cfg, "p"), experiment=two.experiment,
+        chosen=set_training.chosen_sets(None, variables=2), learned=True, grid=grid, encoder=two.posterior.encoder,
+        estimator=two.posterior.estimator, theta_mean=two.posterior.theta_mean, theta_std=two.posterior.theta_std,
+        spread=two.posterior.spread,
+        training={"passes": 1, "stop": "max_passes", "batch_frames": 2 ** 17, "call_frames": 2 ** 19},
+        name="two_simulating")
+    return SimpleNamespace(store=two.store, posterior=posterior, experiment=two.experiment)
+
+
+@pytest.mark.gpu
+def test_a_cell_is_simulated_and_read_for_the_variables_named(cfg, two_simulating, tmp_path):
+    """A posterior of two variables, x kept in every design and p in half, its networks fresh, read back on the card,
+    and the tier-1 cell simulated at a design of a spontaneous recording of 1.5 s and a tone of 2 s
+    (``infer_cell_sets``): with x alone named, the observation records x alone, in its record and in each of its
+    recordings, each loaded as one trace of its frames, and the inference reads a reading a recording; with no variable
+    named it records x and p, each recording (frames, 2)."""
+    store, card = two_simulating.store, _config("cuda")
+    posterior = set_records.load_set_posterior(store, card, two_simulating.posterior.id)
+    cell = str(_cell(tmp_path))
+    design = _design(two_simulating.experiment, (None, 1.5), ("tone", 2.0))
+    for variables, recorded, shape in ((["x"], ["x"], lambda frames: (frames,)),
+                                       (None, ["x", "p"], lambda frames: (frames, 2))):
+        inference = set_inference.infer_cell_sets(card, posterior, design, cell, variables=variables, seed=7,
+                                                  n_samples=8, store=store)
+        ref = inference.manifest.parents["observation"]
+        body = store.get("observation", ref).body
+        assert body["conditioning"]["variables"] == recorded, variables
+        assert [one["variables"] for one in body["source"]["recordings"]] == [recorded, recorded], variables
+        observation = set_inference.load_set_observation(store, card, ref)
+        assert observation.variables == tuple(recorded), variables
+        assert [tuple(one.trace.shape) for one in observation.recordings] == [shape(1500), shape(2000)], variables
+        assert len(inference.results["recordings"]) == 2, variables
 
 
 @pytest.mark.gpu

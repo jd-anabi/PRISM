@@ -890,10 +890,18 @@ def write_set_observation(store, cfg, experiment, observed: Sequence[Observed], 
     ``own_files``, each recording is a file of the record too, ``recording_file_name``'s, holding ``recording_file``'s
     bytes, and its source names that file and its hash; ``cell``, ``design`` and ``seed``, what a cell simulated at a
     design was simulated from (the cell's file and its hash, the design's name and the hash of its text, the seed),
-    are held in the source under those keys when given. Returns its id."""
+    are held in the source under those keys when given. Returns its id. A ValueError, a caller's mistake, before
+    anything is written, for a recording whose trace is not of its variables' columns: (frames,) for one variable,
+    (frames, variables) for several."""
+    subset = list(experiments.subset_of(experiment, variables))
+    for one in observed:
+        trace = one.trace
+        if not (trace.dim() == 1 if len(subset) == 1 else trace.dim() == 2 and int(trace.shape[1]) == len(subset)):
+            raise ValueError(f"{one.label} is a trace of {tuple(trace.shape)}, and the observation records "
+                             f"{_counted(len(subset), 'variable')} ({', '.join(subset)}): a recording of one variable "
+                             f"is (frames,), one of several (frames, variables), in the experiment's order.")
     traces = [one.trace for one in observed]
     digest = recordings_digest(traces)
-    subset = list(experiments.subset_of(experiment, variables))
     files = ([(recording_file_name(number), recording_file(one.trace)) for number, one in enumerate(observed, start=1)]
              if own_files else [])
     references = ([{"path": file_name, "sha256": hashlib.sha256(data).hexdigest()} for file_name, data in files]

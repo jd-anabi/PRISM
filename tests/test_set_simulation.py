@@ -42,7 +42,7 @@ designs drawn at lengths of 240 and 480 frames:
       anything of the call is read.
     * An observed recording reduced alone is reduced as a simulated one, bit for bit; ``reduce_group`` refuses
       recordings, a drive, tones and kept variables that are not its inputs, and ``normalised`` writes nothing it is
-      handed.
+      handed; a recording is finite when every variable it keeps is, a variable it hides marking nothing.
     * Every drive layout the experiment's own designs take is test-launched when the call is prepared.
     * A time scale so short that a frame's stride is past what 64-bit whole numbers hold is refused under the
       experiment as the fine-step guard refuses a recording, and a batch whose results the card cannot hold raises its
@@ -1164,6 +1164,30 @@ def test_normalised_writes_nothing_it_is_handed():
     for mine, theirs in zip(got32, got64):
         assert mine.dtype == theirs.dtype == torch.float32 and torch.equal(_bits(mine), _bits(theirs))
     assert not bool(got32[0][2].any())
+
+
+def test_a_variable_a_recording_hides_marks_nothing_not_finite_and_a_kept_one_does():
+    """A recording of x and p reduced (``reduce_group``) is finite when every variable it keeps is: a frame of p that is
+    not a number, in a recording that hides p, leaves the recording finite, p's trace, offset, log scale, numbers and
+    presence flag all 0 there; the same frame in a recording that keeps p, or a frame of x, kept in every recording,
+    marks the recording not finite; a recording whose frames are all numbers is finite."""
+    generator = torch.Generator().manual_seed(23)
+    n, frames = 4, 600
+    traces = torch.randn((n, 2, frames), generator=generator, dtype=torch.float64).cumsum(dim=2).float()
+    traces[1, 1, 300] = math.nan        # p, hidden in recording 1
+    traces[2, 1, 300] = math.nan        # p, kept in recording 2
+    traces[3, 0, 300] = math.nan        # x, kept in every recording
+    kept = torch.tensor([[True, True], [True, False], [True, True], [True, False]])
+    columns = statistic_sets.columns_of(_GENERIC, ("x", "p"))
+    group = set_simulation.reduce_group(traces, torch.zeros((n, 0, frames)),
+                                        torch.full((n, 2, 2), math.nan, dtype=torch.float64), kept=kept,
+                                        rows=torch.arange(n), slots=torch.zeros(n, dtype=torch.int64),
+                                        frame_interval=1.0, statistics=None, columns=columns)
+    assert group.finite.tolist() == [True, True, False, False]
+    p = [place for place, name in enumerate(columns.names) if name.startswith("p:")]
+    assert "p:presence" in [columns.names[place] for place in p]
+    assert bool((group.traces[1, 1] == 0).all()) and float(group.offset[1, 1]) == float(group.log_scale[1, 1]) == 0.0
+    assert bool((group.statistics[1, p] == 0).all())
 
 
 def test_the_reference_amplitude_is_1_where_the_family_draws_no_amplitude():

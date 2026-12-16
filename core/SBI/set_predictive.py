@@ -321,8 +321,9 @@ def _read_into(out: list, batch: SetBatch, frame_interval: float, *, start: int,
             rows = group.row[first:last].to(device) + int(start)
             slots = group.slot[first:last].to(device)
             for j, place in enumerate(places):
-                read = _read(group.traces[first:last, place].to(device), group.log_scale[first:last, place].to(device),
-                             frame_interval)
+                # the variable's traces as one block of their own, not a view striding over the other variables
+                trace = group.traces[first:last, place].to(device).contiguous()
+                read = _read(trace, group.log_scale[first:last, place].to(device), frame_interval)
                 for slot in torch.unique(slots).tolist():
                     mine = slots == slot
                     for kind in STATISTICS:

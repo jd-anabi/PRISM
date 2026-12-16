@@ -1872,7 +1872,8 @@ def test_each_variables_offset_and_log_scale_are_scaled_by_their_own_columns(dev
     """The scaling of x and p holds x's offset, p's, then x's log scale and p's, a column each, each fitted over the
     finite recordings that keep its variable (its flag p's presence flag, or x's), clipped at its 0.1 and 99.9
     percentiles in double precision and standardised by its clipped mean and deviation; and each enters the element
-    scaled by its own column, 0 where its variable is hidden."""
+    scaled by its own column, 0 where its variable is hidden; where p is hidden, each of its numbers, the pair's and
+    its presence flag enters the element as exactly 0."""
     family = development_two.family
     designs = _mixed_two(development_two, 8, seed=81)
     recorded = _recorded_two(designs, seed=82)
@@ -1902,6 +1903,7 @@ def test_each_variables_offset_and_log_scale_are_scaled_by_their_own_columns(dev
     encoder(batch, tags)
     hook.remove()
     (handed,) = seen
+    assert bool((handed[~kept[:, 1]][:, _P_PLACES + [_PRESENCE[1]]] == 0).all())
     inputs = torch.cat([torch.cat([group.offset, group.log_scale], dim=1) for group in batch.groups])
     columns = slice(_W, _W + 4)
     scaled = (torch.minimum(torch.maximum(inputs, scaling.lo[columns]), scaling.hi[columns])

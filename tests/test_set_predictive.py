@@ -26,7 +26,8 @@ On the processor:
     * a recording's readable statistics are its own alone and in a batch, read in its own units: its spectrum's level
       moves by twice the log of a scale it is multiplied by, its histograms do not move, and a recording a simulation
       holds normalised reads as it reads recorded; a batch of two variables is read, and given a mean and a deviation,
-      on each variable its rows keep, a variable they hide read by no test;
+      on each variable its rows keep, a variable they hide read by no test, each variable's traces read as a block of
+      their own, with no warning;
     * the tests are three a recording and variable kept: at a design of two recordings, 12 for a posterior of two
       variables, 6 with one named alone, the draws a hundred a test; at a recorded observation of a subset, the
       observation's own variables are read and no other may be named;
@@ -47,6 +48,7 @@ Everything is written to the suites' temp store; the models are registered from 
 import json
 import math
 import time
+import warnings
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -533,6 +535,36 @@ def test_each_kept_variable_is_read_for_its_readable_statistics():
     with pytest.raises(ValueError, match="keep"):
         set_predictive.batch_readable(SetBatch(groups=(group,), designs=mixed, rows=n), _INTERVAL, slots=2,
                                       device=_CPU, batch_frames=3 * frames)
+
+
+def test_each_variable_is_read_from_a_trace_of_its_own_in_one_block_and_warns_of_nothing(monkeypatch):
+    """A batch of two recordings a row of two variables, both kept, read by the readable statistics
+    (``batch_readable``): each variable's traces are handed to the reader as one block of memory of their own, a
+    recording a row, never a view that strides over the other variable, and with every warning made an error the batch
+    is read (torch's sorted search warns of a value tensor that is not one block)."""
+    generator = torch.Generator().manual_seed(31)
+    n, frames = 3, 1500
+    traces = (torch.randn((2 * n, 2, frames), generator=generator, dtype=torch.float64) * 2.0 + 3.0).to(torch.float32)
+    group = set_simulation.reduce_group(traces, torch.zeros((2 * n, 0, frames)),
+                                        torch.full((2 * n, 2, 2), math.nan, dtype=torch.float64),
+                                        kept=torch.ones((2 * n, 2), dtype=torch.bool),
+                                        rows=torch.arange(n).repeat_interleave(2), slots=torch.tensor([0, 1] * n),
+                                        frame_interval=1.0, statistics=None,
+                                        columns=statistic_sets.columns_of(_GENERIC, ("x", "p")))
+    designs = SimpleNamespace(frames=torch.full((n, 2), frames, dtype=torch.int64),
+                              kept=torch.ones((n, 2), dtype=torch.bool), variables=("x", "p"))
+    handed, read = [], set_predictive._read
+
+    def reading(z, log_scale, frame_interval):
+        handed.append(z.is_contiguous())
+        return read(z, log_scale, frame_interval)
+
+    monkeypatch.setattr(set_predictive, "_read", reading)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        set_predictive.batch_readable(SetBatch(groups=(group,), designs=designs, rows=n), _INTERVAL, slots=2,
+                                      device=_CPU, batch_frames=3 * frames)
+    assert handed == [True] * 4
 
 
 class _UnitDraws:
