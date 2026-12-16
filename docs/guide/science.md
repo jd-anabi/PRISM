@@ -645,9 +645,11 @@ in no drift term.
   √(2·temp/(n·beta·lam)) and the channels' variable `c`'s √(2·tau_c·p·(1 − p)/n)/tau (`c` follows the
   open probability `p` and is the calcium feedback on the motor's force).
 - temp enters only the motor's, and tau_c only the channels' variable's.
-- Every experiment PRISM ships records one channel, the bundle's displacement `x`
-  ([The shipped experiments](recordings.md#the-shipped-experiments)), and a set posterior is trained
-  and read on one channel.
+- Five of the experiments PRISM ships record one channel, the bundle's displacement `x`; the other
+  four record the open probability `p` beside it
+  ([The shipped experiments](recordings.md#the-shipped-experiments)). A set posterior is trained and
+  read on one channel: a training, an inference or a simulation of sets refuses an experiment of
+  more than one.
 
 So the data see these three only as latent noise propagating into the displacement. No retraining,
 feature repair or reparameterisation gives them a handle the displacement lacks. In the August 2026

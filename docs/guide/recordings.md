@@ -157,7 +157,7 @@ more: named `intermediates`, `entry_points` through which a drive enters the dri
 
 **Experiment files**, `Resources/Models/<model>/experiments/<name>.json`, one experiment per file
 (`core.config.experiments_folder`), say what is recorded of a model of your own and under which
-drives. Five ship, all in the typed 3D model's folder; the command line's
+drives. Nine ship, all in the typed 3D model's folder; the command line's
 [sets](command-line.md#sets) family reads one, and so does the window: step 1 lists them and says the
 family of the one chosen, the Training step trains on it, and the Checks and Inference steps read the
 pass rule's three designs ([The experiment file](#the-experiment-file)). A bench experiment, written
@@ -595,8 +595,9 @@ its one constant Boltzmann's, for the force scale the bath temperature implies.
   typed model's parameter order and every other section as the built-in's; the units file is the
   built-in's. The window's step 2, Prior, lists these bounds files, and the prior a training of it
   draws from is screened on the model's own kernel, each parameter under its own name, whatever order
-  the file lists them in. Its folder holds five inputs more, of its own, its experiments in `experiments/`: the
-  acceptance experiment, the development experiment and three designs of the development family
+  the file lists them in. Its folder holds nine inputs more, of its own, its experiments in `experiments/`: the
+  acceptance experiment, the development experiment and three designs of the development family,
+  and the development experiment of two variables with its twins of those three designs
   ([The shipped experiments](#the-shipped-experiments)).
 - **It computes what the built-in Nadrowski model computed.** Until that model was deleted, a suite
   compared the two by name at points drawn across the master box: the drift, the noise, the

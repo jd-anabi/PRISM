@@ -86,7 +86,9 @@ PRISM keeps its inputs apart from the records its runs generate.
   under which drives) and, for a user-defined model, its definition, `<NAME>.json`, named for the
   model in capitals. A model's `plans/` does not exist until its first plan is saved from the
   window, and no plan ships; only the typed 3D model's folder holds `experiments/`, with its
-  acceptance experiment, its development experiment and three designs of the development family;
+  acceptance experiment, its development experiment and three designs of the development family,
+  and the development experiment of two variables (the position and the open probability) with its
+  twins of those three designs;
   the command line's [sets](command-line.md#sets) family reads an experiment by its name, and the
   window's step 1 lists them and trains for the one chosen. The window's step 5 writes a bench
   experiment, `experiments/bench/<observation>.json`, from its table of recordings as each inference

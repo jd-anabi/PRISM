@@ -179,20 +179,26 @@ and the session guards).
   its end those it registered.
   `tests/test_experiments.py`: the experiment file (`core.experiments`): the strict reader and every
   problem it names by its place, the reader's rules across the file's parts and against its family,
-  the writer, which reads its own text back, the default experiment and the five shipped
-  experiments; the bench experiment written from a table in canonical form, its conditions named for
+  the writer, which reads its own text back, the default experiment and the nine shipped
+  experiments, the four of two variables among them; the variables a stage records (every channel
+  unless a subset is named, in the channels' order) and the subsets a family can draw, each holding
+  every channel kept at 1; the bench experiment written from a table in canonical form, its conditions named for
   their tones, the training's channel, frame interval and family held, the same text reused and
   another of its name refused, its folder inside the model's folder of experiments, and a row at
   another frame interval, of too few frames or of frames not whole, or a tone on a family of no one
   entry point refused naming its place; it imports no torch at its top, and writes only into a
   folder of the test's own.
-  `tests/test_design_draws.py` (16 tests): the designs a training draws from an experiment's family
+  `tests/test_design_draws.py` (21 tests): the designs a training draws from an experiment's family
   (`core.SBI.design_draws`): every draw within the family's caps; at fixed seeds, the counts against
   the exact law of uniform counts cut by the cap on the recordings in all, the kinds against their
   weights, the settings in their boxes (log-uniform on a log box) and the lengths uniform on their
   grid; the same generator giving the same designs; a family with no spontaneous recording and one
-  with no condition; an experiment's own design; a slot's components as a drive's; the tones; the
-  tags and their indifference to the order of components; the grid of lengths; and every refusal.
+  with no condition; each design's kept variables, drawn after the lengths and each at its chance, a
+  family whose every variable is kept at 1 drawing bit for bit the designs it drew before the mask,
+  and the mask following its rows wherever rows are cut, joined or repeated; an experiment's own
+  design, every variable kept unless a subset is named; a slot's components as a drive's; the
+  tones; the tags and their indifference to the order of components; the grid of lengths; and every
+  refusal.
   It writes no file and runs nothing on the card.
   `tests/test_memory_planner.py` (21 tests): the memory planner (`core.SBI.memory`), by which every
   simulation call plans its memory: a process that imports it holds none of the earlier design's
