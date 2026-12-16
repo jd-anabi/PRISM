@@ -2859,9 +2859,9 @@ def _the_inference_blocks(tmp_path, monkeypatch) -> None:
     page.modes.set_value("cell")
     monkeypatch.setattr(cli, "validate_gt_file", lambda cfg, path: [])        # the cell fits until it is said not to
     assert beside(None).startswith("Cannot start yet: needs a posterior"), page.foot.reason.text()
-    todays = SimpleNamespace(kind="posterior", id="q2", name="retrain_today", region=None,
+    earlier = SimpleNamespace(kind="posterior", id="q2", name="retrain_today", region=None,
                              manifest=SimpleNamespace(body={"mode": "chi"}, parents={}, created=None))
-    assert beside(todays).startswith("Cannot start yet: the posterior in use is not one of sets of recordings"), (
+    assert beside(earlier).startswith("Cannot start yet: the posterior in use is not one of sets of recordings"), (
         page.foot.reason.text())
     page.cell_picker.combo.setCurrentIndex(-1)
     assert beside(sets) == "Cannot start yet: no cell file is chosen.", page.foot.reason.text()
@@ -4673,7 +4673,7 @@ def test_the_checks_buttons_stand_inside_the_smallest_window_with_real_metrics(t
             ident = set_posterior_record(store, typed_cfg(), prior=held.id, name="dev_long").id
             trained = SimpleNamespace(kind="posterior", id=ident, name="dev_long",
                                       manifest=store.get("posterior", ident))
-            todays = SimpleNamespace(kind="posterior", id="20261003T031200", name="retrain", path=tmp_path,
+            earlier = SimpleNamespace(kind="posterior", id="20261003T031200", name="retrain", path=tmp_path,
                                      manifest=SimpleNamespace(parents={"prior": held.id}, body={"mode": "chi"},
                                                               created="2026-10-03T03:12:00+00:00"), posterior=None)
             screen.session = SbiSession(inf_prior=held, posterior=trained)
@@ -4685,7 +4685,7 @@ def test_the_checks_buttons_stand_inside_the_smallest_window_with_real_metrics(t
             assert words == check_catalogue.ALL_THREE_WORDS, words
             for state in ("the longest words", "a posterior of today's design"):
                 if state != "the longest words":
-                    screen.session = SbiSession(inf_prior=held, posterior=todays)
+                    screen.session = SbiSession(inf_prior=held, posterior=earlier)
                     page.read_facts()
                     assert page.foot.reason.text() == (
                         "Cannot start yet: the posterior in use is not one of sets of recordings.")

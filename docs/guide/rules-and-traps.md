@@ -583,7 +583,7 @@ The rules themselves are in
   migration adds can close an unbalanced one), and the drive settings the old rules check would be
   gone. Guard: `core.Helpers.model_store._version_4_form` checks an older file by the version-3 rules
   and compiles a driven one as it is written before `to_version_4` migrates it, in memory. Pinned by
-  `tests/test_user_models.py::test_a_version_3_file_is_checked_by_todays_rules_before_it_migrates`,
+  `tests/test_user_models.py::test_a_version_3_file_is_checked_by_its_own_rules_before_it_migrates`,
   `::test_a_version_3_drift_with_a_drive_is_compiled_as_written_before_it_migrates`,
   `::test_reading_a_model_file_rewrites_nothing_on_disk`,
   `::test_a_version_3_drive_becomes_an_entry_point_on_its_variable` and, for the entry point's name,

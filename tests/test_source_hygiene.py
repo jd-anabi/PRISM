@@ -474,49 +474,49 @@ def test_the_scan_of_removed_modules_catches_an_import_and_a_name_and_spares_a_p
 # by its dotted name or its path in a string (an importlib call, a row of the window's readings, the help's page
 # list) or in a comment, or names its list of kept training code. The scan reads the import graph and the strings
 # from the syntax tree and the comments from the tokens, so a plain word ("the pipeline") is not what is hunted.
-TODAYS_MODULES = ("core.orchestrator", *(f"core.SBI.{name}" for name in (
+EARLIER_MODULES = ("core.orchestrator", *(f"core.SBI.{name}" for name in (
     "pipeline", "train", "chi", "chi_encoder", "chi_probes", "decorrelate", "embedded_network", "training_checkpoint",
     "overlay", "ppc", "analysis", "observations", "prior_screen", "Priors.sbi_prior_wrapper")))
-TODAYS_NAMES = ("FIT_CODE", "FIT_CONSTANTS")
-_TODAYS_MODULE = re.compile(r"(?<![\w.])core[./](?:" + "|".join(
-    re.escape(module.split(".", 1)[1]).replace(r"\.", "[./]") for module in TODAYS_MODULES) + r")(?![\w])")
-_TODAYS_NAME = re.compile(r"(?<![\w])(?:" + "|".join(TODAYS_NAMES) + r")(?![\w])")
+EARLIER_NAMES = ("FIT_CODE", "FIT_CONSTANTS")
+_EARLIER_MODULE = re.compile(r"(?<![\w.])core[./](?:" + "|".join(
+    re.escape(module.split(".", 1)[1]).replace(r"\.", "[./]") for module in EARLIER_MODULES) + r")(?![\w])")
+_EARLIER_NAME = re.compile(r"(?<![\w])(?:" + "|".join(EARLIER_NAMES) + r")(?![\w])")
 
 
-def _todays_design_in(path: Path, rel: str) -> list[str]:
+def _earlier_design_in(path: Path, rel: str) -> list[str]:
     """``"<rel>:<line> <what>"`` for every import of one of today's modules in a Python file, every string or comment
     naming one by its dotted name or path, and every name, string or comment naming today's code lists."""
     text = path.read_text(encoding="utf-8")
     found = [f"{rel}:{line} imports {module}" for line, module in _imports_of(path, rel)
-             if any(module == gone or module.startswith(gone + ".") for gone in TODAYS_MODULES)]
+             if any(module == gone or module.startswith(gone + ".") for gone in EARLIER_MODULES)]
     for node in ast.walk(ast.parse(text)):
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
             found += [f"{rel}:{node.lineno} names {hit!r} in a string"
-                      for hit in _TODAYS_MODULE.findall(node.value) + _TODAYS_NAME.findall(node.value)]
-        elif isinstance(node, ast.Name) and node.id in TODAYS_NAMES:
+                      for hit in _EARLIER_MODULE.findall(node.value) + _EARLIER_NAME.findall(node.value)]
+        elif isinstance(node, ast.Name) and node.id in EARLIER_NAMES:
             found.append(f"{rel}:{node.lineno} reads {node.id}")
-        elif isinstance(node, ast.Attribute) and node.attr in TODAYS_NAMES:
+        elif isinstance(node, ast.Attribute) and node.attr in EARLIER_NAMES:
             found.append(f"{rel}:{node.lineno} reads {node.attr}")
-        elif isinstance(node, ast.alias) and node.name in TODAYS_NAMES:
+        elif isinstance(node, ast.alias) and node.name in EARLIER_NAMES:
             found.append(f"{rel}:{node.lineno} imports {node.name}")
     for token in tokenize.generate_tokens(io.StringIO(text).readline):
         if token.type == tokenize.COMMENT:
             found += [f"{rel}:{token.start[0]} names {hit!r} in a comment"
-                      for hit in _TODAYS_MODULE.findall(token.string) + _TODAYS_NAME.findall(token.string)]
+                      for hit in _EARLIER_MODULE.findall(token.string) + _EARLIER_NAME.findall(token.string)]
     return found
 
 
-def test_no_module_of_core_names_todays_design():
+def test_no_module_of_core_names_the_earlier_design():
     """Today's modules are gone from disk, and no module under core/ imports one, names one in a string or a comment,
     or names today's list of kept training code."""
-    for module in TODAYS_MODULES:
+    for module in EARLIER_MODULES:
         where = _REPO / module.replace(".", "/")
         assert not where.exists() and not where.with_suffix(".py").exists(), f"{module} is still on disk"
-    found = [hit for path in sorted((_REPO / "core").rglob("*.py")) for hit in _todays_design_in(path, _rel(path))]
+    found = [hit for path in sorted((_REPO / "core").rglob("*.py")) for hit in _earlier_design_in(path, _rel(path))]
     assert found == [], "a module of core names today's design:\n  " + "\n  ".join(found)
 
 
-def test_the_scan_of_todays_design_catches_an_import_a_string_a_comment_and_a_name(tmp_path):
+def test_the_scan_of_the_earlier_design_catches_an_import_a_string_a_comment_and_a_name(tmp_path):
     """The scan is checked on a file of its own first, so that it cannot pass by reading nothing: an import of one of
     today's modules, absolute or relative, its dotted name in a string, its path in a comment and a read of today's
     code list are each caught; a plain word, a longer module name that begins like one, a module of the sets of
@@ -535,5 +535,5 @@ def test_the_scan_of_todays_design_catches_an_import_a_string_a_comment_and_a_na
         "codes = set_fit_state.SET_FIT_CODE",                         # 9: the sets' own code list
         "row = 'core.SBI.chi_encoder'",                               # 10: another of today's in a string
     ]), encoding="utf-8")
-    found = _todays_design_in(module, "core/SBI/probe.py")
+    found = _earlier_design_in(module, "core/SBI/probe.py")
     assert sorted({int(hit.split(":")[1].split()[0]) for hit in found}) == [1, 2, 4, 5, 6, 10], found

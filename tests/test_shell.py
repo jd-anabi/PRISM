@@ -890,7 +890,7 @@ def test_the_window_opens_on_home_whatever_was_open():
     assert window.current_place() == ("home", None) and _marked(window.shell.rail) == ["home"]
 
 
-def test_the_window_opens_over_a_settings_file_of_todays_design(store, tmp_path, monkeypatch, typed_listed):
+def test_the_window_opens_over_a_settings_file_of_the_earlier_design(store, tmp_path, monkeypatch, typed_listed):
     """A settings file an earlier PRISM left, of today's design: the keys its first two steps wrote, the folder of
     bounds files it configured the typed model on remembered (the built-in model's whose parameters the typed model
     shares), and the prior that model's screen made, remembered as in use last time with the posterior and the
@@ -6790,7 +6790,7 @@ def test_the_launchers_guard_refuses_every_copy_that_could_start_something():
     assert passed == [], f"the launcher's guard would run a copy with {passed}"
 
 
-def test_the_launcher_runs_only_as_pinned_and_the_pin_is_todays_file():
+def test_the_launcher_runs_only_as_pinned_and_the_pin_is_the_checked_out_file():
     """The launcher's tests run a copy of ``run.bat`` only when it has the digest pinned here (``_LAUNCHER_DIGEST``),
     so that an edit to the launcher is read by a person before any test runs it, and this test changes with it. The
     pin is today's file's: as checked out here, and alike with every line end CRLF, as git writes it on Windows, or

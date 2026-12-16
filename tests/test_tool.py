@@ -2236,7 +2236,7 @@ def test_artifacts_list_puts_an_unusable_directory_last_with_its_reason(browse_s
     assert hits[0] > good_line, f"an incomplete directory is listed after every complete row: {lines}"
 
 
-def test_artifacts_show_says_a_record_of_todays_design_in_one_sentence(tmp_path, capsys, monkeypatch):
+def test_artifacts_show_says_a_record_of_the_earlier_design_in_one_sentence(tmp_path, capsys, monkeypatch):
     """``artifacts show`` of a record an earlier PRISM made -- the twin's prior, a posterior and an observation of the
     design before sets of recordings, a set posterior trained from that prior -- says so first, in the one sentence
     every refusal of it gives, then prints the manifest as for any record, exit 0, never a traceback; and a record of

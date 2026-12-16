@@ -525,7 +525,7 @@ def test_what_the_inference_runs_on_is_named():
     """The first fact names the posterior in use, what it was trained for; with no posterior in use it blocks, saying
     where to get one, and with one of today's design it blocks, saying it is not one of sets of recordings, each as a
     block a person lifts on the page."""
-    from core.gui.step_facts import SET_INFER_USES_TEXT, TODAYS_POSTERIOR_INFER_TEXT, set_inference_facts
+    from core.gui.step_facts import SET_INFER_USES_TEXT, NOT_ON_SETS_POSTERIOR_INFER_TEXT, set_inference_facts
     assert SET_INFER_USES_TEXT.format("retrain_posterior", "development") == (
         "Posterior retrain_posterior, trained for the experiment development."), SET_INFER_USES_TEXT
     assert _said(set_inference_facts(uses=INFERRED)) == [("info", INFERRED)]
@@ -533,7 +533,7 @@ def test_what_the_inference_runs_on_is_named():
     assert _said(none) == [("lock", "Needs a posterior: train one in step 3, or load a saved one.")]
     assert reason_beside(none, live=False, nothing_to_apply=False) == "Cannot start yet: needs a posterior."
     earlier = set_inference_facts(uses="", earlier=True)
-    assert _said(earlier) == [("lock", TODAYS_POSTERIOR_INFER_TEXT)]
+    assert _said(earlier) == [("lock", NOT_ON_SETS_POSTERIOR_INFER_TEXT)]
     assert reason_beside(earlier, live=False, nothing_to_apply=False) == (
         "Cannot start yet: the posterior in use is not one of sets of recordings.")
 

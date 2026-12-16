@@ -49,9 +49,9 @@ ROUND_MAIN_WORDS = "Run the pass rule at its round's design"
 ALL_CHECKS_WORDS = "All checks"
 #: What stops the checks of a posterior: none in use, or one of the earlier design, which they do not read.
 NO_POSTERIOR_BLOCKS = "needs a posterior"
-TODAYS_POSTERIOR_TEXT = ("The posterior in use was not trained on sets of recordings, and these checks read only one "
-                         "that was: train one in step 3, or load a saved one.")
-TODAYS_POSTERIOR_BLOCKS = "the posterior in use is not one of sets of recordings"
+NOT_ON_SETS_POSTERIOR_TEXT = ("The posterior in use was not trained on sets of recordings, and these checks read "
+                              "only one that was: train one in step 3, or load a saved one.")
+NOT_ON_SETS_POSTERIOR_BLOCKS = "the posterior in use is not one of sets of recordings"
 #: What a run of the pass rule writes, said before it starts.
 WRITES_TEXT = ("Each design writes its calibration's record, its predictive check's and the pass rule's own, under "
                "Records.")
@@ -387,7 +387,7 @@ class ValidatePanel(StepPage):
         elif posterior is None:
             blocks.append(Fact("lock", check_lineage.RULE_NEEDS_POSTERIOR_TEXT, NO_POSTERIOR_BLOCKS))
         elif self._set_posterior() is None:
-            blocks.append(Fact("lock", TODAYS_POSTERIOR_TEXT, TODAYS_POSTERIOR_BLOCKS))
+            blocks.append(Fact("lock", NOT_ON_SETS_POSTERIOR_TEXT, NOT_ON_SETS_POSTERIOR_BLOCKS))
         found = check_forms.problems(self.form)
         for key, row in self.form.rows.items():
             row.set_line("err" if key in found else "", found[key][0] if key in found else "")

@@ -354,7 +354,7 @@ def _set_path(w, path, value):
 #: The conditioning block a record of the design before sets of recordings holds, by its kind of observation, as its
 #: last build wrote it: the summary's part, then a forced observation's four forcing values, or a frequency-response
 #: one's probe settings (its width the summary's part alone, the probe set's code having gone first).
-TODAYS_CONDITIONING = {
+LAST_BEFORE_SETS_CONDITIONING = {
     mode: {"input_dim": 50, "forcing_dim": 4 if mode == "forced" else 0, "width": 54 if mode == "forced" else 50,
            "chi_layout": 2 if mode == "chi" else None, "chi_k_pad": 12 if mode == "chi" else None,
            "chi_elem_w": 6 if mode == "chi" else None, "chi_n_freqs": 6 if mode == "chi" else None,
@@ -366,11 +366,11 @@ TODAYS_CONDITIONING = {
     for mode in ("spontaneous", "forced", "chi")}
 
 
-def _todays_conditioning(mode: str) -> dict:
+def _last_before_sets_conditioning(mode: str) -> dict:
     """The conditioning block the last build of the design before sets of recordings wrote for an observation of
     ``mode``, a spontaneous one's for a mode of no kind it knew (its own derivation gave that one to every mode but
     the forced and the frequency-response ones)."""
-    return dict(TODAYS_CONDITIONING.get(mode, TODAYS_CONDITIONING["spontaneous"]))
+    return dict(LAST_BEFORE_SETS_CONDITIONING.get(mode, LAST_BEFORE_SETS_CONDITIONING["spontaneous"]))
 
 
 def _posterior_artifact(store, cfg, *, name="post", amortized=True, region=None, V=None, prior=None, over=None,
@@ -385,7 +385,7 @@ def _posterior_artifact(store, cfg, *, name="post", amortized=True, region=None,
         torch.save(dp, str(w.payload("posterior.pt")))
         w.parents = {"prior": "20260910T100000", **(parents or {})}
         w.body = {
-            "mode": cfg.observation_mode, "conditioning": _todays_conditioning(cfg.observation_mode),
+            "mode": cfg.observation_mode, "conditioning": _last_before_sets_conditioning(cfg.observation_mode),
             "transform": {"param_keys": keys, "log_params": [],
                           "nd_lows": [float(b[0]) for _, b in cfg.params_dict.values()],
                           "nd_highs": [float(b[1]) for _, b in cfg.params_dict.values()],
@@ -776,7 +776,7 @@ def write_observation(store, cfg, *, name: str = "", note: str = "", digest: str
     holds the frequencies its driven recordings were made at, one for each of the block's driven recordings, as the
     engine records them in the cell's units; one of another kind holds none. Returns the record's id."""
     mode = mode or getattr(cfg, "observation_mode", "spontaneous")
-    conditioning = _todays_conditioning(mode)
+    conditioning = _last_before_sets_conditioning(mode)
     if width is not None:
         conditioning = {**conditioning, "width": int(width),
                         "forcing_dim": int(width) - int(conditioning["input_dim"])}

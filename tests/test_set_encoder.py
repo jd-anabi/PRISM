@@ -1090,7 +1090,7 @@ def _in_read_order(designs: Designs, batch: SetBatch) -> SimpleNamespace:
 
 
 @pytest.mark.parametrize("learned", [True, False])
-def test_no_part_replaced_is_todays_reading_bit_for_bit(family, learned):
+def test_no_part_replaced_reads_as_no_part_asked_for_bit_for_bit(family, learned):
     """With no part replaced, None or none named, a batch whose lengths are read alone and in padded runs, one recording
     not finite, reads as it does with no part asked for, bit for bit: its representation, its readable rows and its
     elements; and an encoder built with its sets' names reads as one built without them."""

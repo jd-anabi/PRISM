@@ -878,7 +878,7 @@ def test_the_observation_and_kept_round_writers_write_what_the_engine_writes(sto
     recordings, and one of another kind none. A kept training's record holds the region of a narrowing round exactly as
     its last build wrote one, beside the parents the round names, and none for a training that is not a round. Written in
     seconds; no payload."""
-    from tests._fixtures import TODAYS_CONDITIONING, region_dict, write_observation
+    from tests._fixtures import LAST_BEFORE_SETS_CONDITIONING, region_dict, write_observation
     seen = write_observation(store, None, name="obs_a", digest="fedcba9876543210", mode="chi", width=122, note="a note")
     manifest = store.get("observation", seen)
     assert mf.validate(manifest.to_dict()).id == seen and manifest.payloads == {}
@@ -890,14 +890,14 @@ def test_the_observation_and_kept_round_writers_write_what_the_engine_writes(sto
     assert default.body["x_obs_digest"] == "0123456789abcdef" and default.body["mode"] == "spontaneous"
     for mode in ("spontaneous", "forced", "chi"):
         body = store.get("observation", write_observation(store, None, mode=mode)).body
-        assert body["conditioning"] == TODAYS_CONDITIONING[mode], mode
+        assert body["conditioning"] == LAST_BEFORE_SETS_CONDITIONING[mode], mode
         freqs = body["chi_obs_freqs"]
         if mode == "chi":
-            assert len(freqs) == TODAYS_CONDITIONING["chi"]["chi_n_freqs"], freqs
+            assert len(freqs) == LAST_BEFORE_SETS_CONDITIONING["chi"]["chi_n_freqs"], freqs
             assert all(isinstance(f, float) and f > 0 for f in freqs), freqs
         else:
             assert freqs is None, (mode, freqs)
-    assert default.body["conditioning"] == TODAYS_CONDITIONING["spontaneous"]
+    assert default.body["conditioning"] == LAST_BEFORE_SETS_CONDITIONING["spontaneous"]
     wider = store.get("observation", write_observation(store, None, mode="chi", width=130)).body["conditioning"]
     assert (wider["input_dim"], wider["forcing_dim"], wider["width"]) == (50, 80, 130), wider
     region = region_dict((0, 2), level=0.8)
@@ -1035,7 +1035,7 @@ def test_the_input_use_record_holds_every_summary_channel_as_the_engine_sorts_th
 
 def test_load_prior_refuses_model_param_order_and_box_and_returns_a_wrapper(store):
     """Priors this PRISM made, marked by their kernel screen (one without the mark is refused before anything is
-    compared: test_a_record_of_todays_design_is_refused_with_one_sentence), on a box of the twin's bounds file, a
+    compared: test_a_record_of_the_earlier_design_is_refused_with_one_sentence), on a box of the twin's bounds file, a
     model named like it among them: the marks decide, never the name."""
     cfg = _master_cfg()
     ok = _prior_artifact(store, cfg, name="ok", screen="kernel")
@@ -1068,7 +1068,7 @@ _EARLIER = {"prior": ("prior", "twins_prior"), "posterior": ("posterior", "today
             "observation": ("observation", "todays_obs"), "set_posterior": ("posterior", "dev_seed1")}
 
 
-def test_a_record_of_todays_design_is_refused_with_one_sentence(store):
+def test_a_record_of_the_earlier_design_is_refused_with_one_sentence(store):
     """A record of the design before sets of recordings -- the twin's prior, a posterior and an observation of that
     design, and a posterior on sets of recordings trained from that prior, as the first trainings on sets of recordings left them --
     is refused by every loader of its kind, under its kind's field, in one sentence, before any payload is read: told
@@ -3236,14 +3236,15 @@ def _obs_artifact(store, cfg, *, name, x_obs, digest=None):
     committed manifest.
     """
     from core.Helpers import file_manager
-    from tests._fixtures import TODAYS_CONDITIONING
+    from tests._fixtures import LAST_BEFORE_SETS_CONDITIONING
     d = mf.tensor_digest(x_obs) if digest is None else digest
     with store.create("observation", cfg, name=name) as w:
         file_manager.atomic_torch_save({"x_obs": x_obs, "obs_data": torch.zeros(1, 4, dtype=torch.float64),
                                         "t_dim": torch.zeros(1, 4, dtype=torch.float64)},
                                        w.payload("observation.pt"))
         w.fingerprints["x_obs"] = d
-        w.body = {"mode": cfg.observation_mode, "conditioning": dict(TODAYS_CONDITIONING[cfg.observation_mode]),
+        w.body = {"mode": cfg.observation_mode,
+                  "conditioning": dict(LAST_BEFORE_SETS_CONDITIONING[cfg.observation_mode]),
                   "x_obs_digest": d, "T_obs_cell": 1.0, "n_obs": 4, "forcing_vals": {},
                   "chi_obs_freqs": None, "source": {"kind": "simulated"}}
     return w

@@ -610,14 +610,15 @@ def test_a_seed_of_none_is_drawn_and_recorded(cfg, held, monkeypatch):
 
 # ── a calibration at half the step ───────────────────────────────────────────────────────────────────────────────────
 #: Today's reading of three observations at two spontaneous recordings of 1.5 s, the second unreadable, 40 draws each
-#: at seed 5 (``test_without_half_step_the_calibration_is_todays``), read from a call made before a calibration at
-#: half the step was built: its floor's reading and the histogram's bins each parameter's two ranks lie in.
-_TODAYS_FLOOR = 1.0094776765118982
-_TODAYS_BINS = {"k": [18, 19], "n": [10, 19], "beta": [14, 19], "f_max": [19, 19], "s": [17, 18], "lam": [0, 11],
-                "temp": [13, 15], "tau": [15, 17], "tau_c": [12, 15], "delta_E": [6, 11], "x_scale": [6, 7],
-                "t_scale": [0, 0], "f_scale": [0, 3]}
-_TODAYS_KEYS = {"mode", "check", "design", "seed", "n_samples", "observations", "parameters", "passes", "floor",
-                "non_finite_draws", "in_distribution"}
+#: at seed 5 (``test_without_half_step_the_calibration_is_as_it_was_before_it``), read from a call made before a
+#: calibration at half the step was built: its floor's reading and the histogram's bins each parameter's two ranks
+#: lie in.
+_BEFORE_HALF_STEP_FLOOR = 1.0094776765118982
+_BEFORE_HALF_STEP_BINS = {"k": [18, 19], "n": [10, 19], "beta": [14, 19], "f_max": [19, 19], "s": [17, 18],
+                          "lam": [0, 11], "temp": [13, 15], "tau": [15, 17], "tau_c": [12, 15], "delta_E": [6, 11],
+                          "x_scale": [6, 7], "t_scale": [0, 0], "f_scale": [0, 3]}
+_BEFORE_HALF_STEP_KEYS = {"mode", "check", "design", "seed", "n_samples", "observations", "parameters", "passes",
+                          "floor", "non_finite_draws", "in_distribution"}
 _CONTROL_KEYS = {"step_divisor", "parameters", "passes", "floor", "non_finite_draws", "in_distribution"}
 
 
@@ -627,7 +628,7 @@ def _bins(results: dict) -> dict:
             for entry in results["parameters"]}
 
 
-def test_without_half_step_the_calibration_is_todays(cfg, held, monkeypatch):
+def test_without_half_step_the_calibration_is_as_it_was_before_it(cfg, held, monkeypatch):
     """Without ``half_step``, or with it False, a calibration is today's: three observations at two spontaneous
     recordings of 1.5 s, the second unreadable, 40 draws each at seed 5, simulated once at the step and nothing drawn
     or simulated apart, are read as a call made before a calibration at half the step was built read them: each
@@ -654,11 +655,11 @@ def test_without_half_step_the_calibration_is_todays(cfg, held, monkeypatch):
                                                 store=held.store, **given)
         results = loaded.results
         assert asked == [(3, "calibration", 5)], given
-        assert set(results) == _TODAYS_KEYS, (given, set(results))
+        assert set(results) == _BEFORE_HALF_STEP_KEYS, (given, set(results))
         assert "half_step" not in loaded.manifest.config, given
         assert results["observations"] == {"simulated": 3, "read": 2, "left_out": 1, "time_scales_redrawn": 0}
-        assert _bins(results) == _TODAYS_BINS, given
-        assert results["floor"]["spread"] == _TODAYS_FLOOR, given
+        assert _bins(results) == _BEFORE_HALF_STEP_BINS, given
+        assert results["floor"]["spread"] == _BEFORE_HALF_STEP_FLOOR, given
         json.dumps(results, allow_nan=False)
 
 
@@ -744,7 +745,7 @@ def test_the_control_reads_the_same_truths_at_the_step(cfg, held, monkeypatch):
         read, _readings = set_calibration.read_observations(held.posterior, one, batch_frames=batch_frames)
         assert torch.equal(got["condition"], read), divisor
     assert not torch.equal(half["condition"], step["condition"]), "each reading reads its own simulation"
-    assert set(results) == _TODAYS_KEYS | {"step_divisor", "control"}, set(results)
+    assert set(results) == _BEFORE_HALF_STEP_KEYS | {"step_divisor", "control"}, set(results)
     assert results["step_divisor"] == 2 and results["control"]["step_divisor"] == 1
     control = results["control"]
     assert set(control) == _CONTROL_KEYS, set(control)

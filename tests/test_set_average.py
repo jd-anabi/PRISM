@@ -958,7 +958,7 @@ def _said(caplog) -> list:
     return [record.getMessage() for record in caplog.records if record.getMessage().startswith("[sets]")]
 
 
-def test_one_training_is_todays_single_training(cfg, tmp_path, monkeypatch):
+def test_one_training_is_the_set_trainer_s_own(cfg, tmp_path, monkeypatch):
     """One training is the set trainer's own, ``train_sets``, handed every argument as given and nothing more: no place
     in an average, and nothing averaged. Its seed, when none is given, is drawn and handed on, a whole number below
     2^31, and every other argument at the trainer's own default."""

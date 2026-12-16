@@ -783,7 +783,7 @@ def _clocks(monkeypatch) -> list:
 
 
 @pytest.mark.gpu
-def test_a_divisor_of_one_is_todays_set_call_bit_for_bit(cfg, simulator, monkeypatch):
+def test_a_divisor_of_one_is_the_set_call_given_none_bit_for_bit(cfg, simulator, monkeypatch):
     """A batch at a step divisor of 1 is today's batch, bit for bit, for a design of two lengths and two conditions
     beside a spontaneous recording at two time scales; its launch reads the same clock, every tensor of it the same
     bits and its settling the same. That clock is the one computed here apart from the call: each row's stride the

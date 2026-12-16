@@ -2431,7 +2431,7 @@ _CALLED_IN_A_TOOLKIT_CLASS = frozenset({"paint", "paintSection", "pixmap", "data
                                         "columnCount", "showEvent", "hideEvent"})
 # Ten of them, each with the fallback its guard names as it is written (None: it names none). Typed out so
 # that a guard taken off one of them, or a fallback changed, fails here by name; a new one need not join.
-_GUARDED_TODAY = {
+_GUARDED_WITH_FALLBACKS = {
     "screens/artifact_screen.py: ArtifactScreen.showEvent": "QWidget.showEvent",
     "screens/home_screen.py: HomeScreen.showEvent": "QWidget.showEvent",
     "style.py: PrismStyle.pixelMetric": "QProxyStyle.pixelMetric",
@@ -2683,7 +2683,7 @@ def test_every_method_the_toolkit_calls_while_drawing_reports_its_errors():
     assert refused(helper) == ["Table.data"]
     assert refused(helper, {**_NOT_GUARDED, "widgets/helper.py: Table.data": "the widget's own rows"}) == []
 
-    assert {name: found.get(name, "not found") for name in _GUARDED_TODAY} == _GUARDED_TODAY, listed
+    assert {name: found.get(name, "not found") for name in _GUARDED_WITH_FALLBACKS} == _GUARDED_WITH_FALLBACKS, listed
     missing = [rel for rel in _NOT_GUARDED_FILES if not (gui / rel).is_file()] + sorted(set(_NOT_GUARDED) - excepted)
     assert not missing, f"no longer there, or guarded now, so it stops being an exception: {missing}"
 

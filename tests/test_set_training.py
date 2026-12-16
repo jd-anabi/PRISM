@@ -1418,10 +1418,11 @@ def _written_posterior(store, cfg, prior, experiment=None, *, name: str = ""):
 
 #: The keys of the design before sets of recordings a record's config held: its observation mode, its rotation switch
 #: and its frequency-response settings.
-_TODAYS_CONFIG_KEYS = {"mode", "reparam_rotate", "chi_mode", "chi_k_pad", "chi_f0", "chi_freq_bounds", "chi_max_cycles"}
+_EARLIER_CONFIG_KEYS = {"mode", "reparam_rotate", "chi_mode", "chi_k_pad", "chi_f0", "chi_freq_bounds",
+                        "chi_max_cycles"}
 
 
-def test_a_set_records_config_names_no_key_of_todays_design(cfg, store):
+def test_a_set_records_config_names_no_key_of_the_earlier_design(cfg, store):
     """A record of the design on sets of recordings -- its prior, its posterior -- names in its config no key of the
     design before it; a record's mode, where its kind has one, is its body's. The rest of the block stays: the model,
     the box, the time grid, the units and the device, and, on a box that derives the force scale from the
@@ -1429,7 +1430,7 @@ def test_a_set_records_config_names_no_key_of_todays_design(cfg, store):
     prior = _prior(store, cfg)
     written = _written_posterior(store, cfg, prior)
     for config in (store.get("prior", prior.id).config, written.manifest.config):
-        assert not _TODAYS_CONFIG_KEYS & set(config), sorted(_TODAYS_CONFIG_KEYS & set(config))
+        assert not _EARLIER_CONFIG_KEYS & set(config), sorted(_EARLIER_CONFIG_KEYS & set(config))
         assert config["model"] == cfg.model and config["param_keys"] == list(cfg.params_dict) + list(cfg.rescale_params)
         assert {"nd_lows", "n_grid", "units", "device"} <= set(config), sorted(config)
     assert written.manifest.body["mode"] == "sets"

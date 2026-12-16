@@ -769,7 +769,7 @@ def _settle(app):
         app.processEvents()
 
 
-def test_step_one_shows_no_setting_of_todays_frequency_response_and_no_draft_carries_one():
+def test_step_one_shows_no_setting_of_the_earlier_frequency_response_and_no_draft_carries_one():
     """Step 1 shows neither the drive amplitude nor the band of today's frequency response, nor the kind of observation,
     for the design it trains reads no frequency response, and a chain of loads applies no model the list does not
     hold, one PRISM once shipped among them; no draft carries either, and the help names neither."""
@@ -1782,7 +1782,7 @@ def test_the_gui_control_table_matches_the_tabs_labels():
                 missing.append((key, name, text))
     assert not missing, f"CONTROL names labels no place shows: {missing}\nshown: {seen}"
     # the labels, as the window shows them today
-    labels_today = {
+    labels_shown = {
         "n_directions": "Directions narrowed", "hpd_level": "Region level", "observation": "Observation",
         "num_iterations": "Sweep rounds", "sweep_batch": "Candidates per round",
         "max_sets": "Stable sets to collect", "walk_step": "Random-walk step",
@@ -1804,8 +1804,8 @@ def test_the_gui_control_table_matches_the_tabs_labels():
         "observations": "Observations at each step", "rows": "Held-out rows", "seed": "Seed",
     }
     said = {key: text for key, (place, text) in tuples.items()}
-    differ = {key: (said.get(key), labels_today.get(key)) for key in sorted(said.keys() | labels_today.keys())
-              if said.get(key) != labels_today.get(key)}
+    differ = {key: (said.get(key), labels_shown.get(key)) for key in sorted(said.keys() | labels_shown.keys())
+              if said.get(key) != labels_shown.get(key)}
     assert not differ, f"(in the table, as written here): {differ}"
     # every control a sentence entry quotes, at each place its sentence names
     quoted = (
@@ -3381,7 +3381,7 @@ def test_a_plan_fills_the_round_step_only_on_a_press(tmp_path, monkeypatch):
         assert [rows[key].value() for key in PLAN_ROWS] == [0.995, 2, 3600, 1024, 256, 9]
 
 
-def test_no_draft_field_of_todays_design_is_left():
+def test_no_draft_field_of_the_earlier_design_is_left():
     """Step 1's draft holds the model, the experiment, the statistic sets, the learned part and the units, and nothing
     of today's design: no kind of observation, no slots, no lock-in limit and no rotation; the configuration it makes
     carries none of them either."""

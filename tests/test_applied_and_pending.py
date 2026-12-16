@@ -3401,13 +3401,14 @@ def _an_observation(name="cell_a") -> str:
     from core.artifacts import default_store
     from core.artifacts import manifest as mf
     from core.Helpers import file_manager
-    from tests._fixtures import TODAYS_CONDITIONING, _master_cfg
+    from tests._fixtures import LAST_BEFORE_SETS_CONDITIONING, _master_cfg
     cfg = _master_cfg()
     x_obs = torch.zeros(1, 4, dtype=torch.float64)
     with default_store().create("observation", cfg, name=name) as w:
         file_manager.atomic_torch_save({"x_obs": x_obs, "obs_data": x_obs, "t_dim": x_obs}, w.payload("observation.pt"))
         w.fingerprints["x_obs"] = mf.tensor_digest(x_obs)
-        w.body = {"mode": cfg.observation_mode, "conditioning": dict(TODAYS_CONDITIONING[cfg.observation_mode]),
+        w.body = {"mode": cfg.observation_mode,
+                  "conditioning": dict(LAST_BEFORE_SETS_CONDITIONING[cfg.observation_mode]),
                   "x_obs_digest": mf.tensor_digest(x_obs), "T_obs_cell": 1.0, "n_obs": 4, "forcing_vals": {},
                   "chi_obs_freqs": None, "source": {"kind": "simulated"}}
     return w.id
@@ -5668,7 +5669,7 @@ def test_what_stops_a_set_resume_or_a_continue_is_one_sentence_for_each_cause(tm
                                             store=store) == said + tuple(*more), case
 
 
-def test_the_kept_trainings_on_sets_are_listed_newest_first_and_none_of_todays_design(tmp_path, monkeypatch):
+def test_the_kept_trainings_on_sets_are_listed_newest_first_and_none_of_the_earlier_design(tmp_path, monkeypatch):
     """The list holds the kept trainings on sets of recordings, newest first; one of today's design, which the window
     trains no more, is not listed (Records lists it and deletes it)."""
     from core.artifacts import default_store
@@ -5677,12 +5678,12 @@ def test_the_kept_trainings_on_sets_are_listed_newest_first_and_none_of_todays_d
         store = default_store()
         oldest = build_set_fit_record(store, prior=prior.id, posterior_name="first_solo",
                                       saved_at="2026-12-01T10:00:00+00:00")
-        todays = build_fit_record(store, passes=5, posterior_name="todays", saved_at="2026-12-02T10:00:00+00:00")
+        earlier = build_fit_record(store, passes=5, posterior_name="todays", saved_at="2026-12-02T10:00:00+00:00")
         newest = build_set_fit_record(store, prior=prior.id, posterior_name="second_solo", passes=12,
                                       saved_at="2026-12-03T10:00:00+00:00")
         page.read_facts()
         assert [offer.kept for offer, _parts in page._kept_rows] == [newest, oldest]
-        assert todays in [row.id for row in store.list("fit")]
+        assert earlier in [row.id for row in store.list("fit")]
         labels = {offer.kept: (parts["label"].text(), parts["why"].text(), parts["resume"].isHidden(),
                                parts["delete"].isHidden()) for offer, parts in page._kept_rows}
         assert labels[newest][0] == "second_solo, stopped after pass 12"

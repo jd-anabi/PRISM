@@ -1410,7 +1410,7 @@ def test_a_migrated_entry_point_never_takes_a_taken_name():
     assert model_store.to_version_4(doc3)["entry_points"] == [{"name": "F_x_3"}]
 
 
-def test_a_version_3_file_is_checked_by_todays_rules_before_it_migrates(tmp_path):
+def test_a_version_3_file_is_checked_by_its_own_rules_before_it_migrates(tmp_path):
     """A version-1-to-3 file is checked by the rules it has always been checked by before it migrates, so it is
     refused wherever it was, in the same words, though the migration drops the drive's settings those rules check. The
     small test model's version-1 file with a valid drive on x loads as version 4, the drive an entry point; with a

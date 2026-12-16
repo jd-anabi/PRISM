@@ -8,7 +8,7 @@ from core.gui.run import history
 # A page of a training of the design the window trained before it trained on sets of recordings, as the window wrote it
 # on 24 November 2026: its word "Training", its stages begun by that design's rotation, simulation and fit, its settings
 # naming that design's knobs, and no ``sets`` entry, which the window has written for every training since.
-_TODAYS_PAGE = {
+_EARLIER_RUN_PAGE = {
     "id": "20261124T101500-training", "word": "Training", "name": "retrain_3", "place": ["inference", "training"],
     "started": "2026-11-24T10:15:00-08:00", "ended": "2026-11-24T18:31:00-08:00", "last_heard": None,
     "outcome": "stopped", "stop_reason": None, "stage": "Fitting",
@@ -50,13 +50,13 @@ def _written(folder, page, records_root) -> "object":
     return path
 
 
-def test_the_history_passes_over_a_run_page_of_todays_design(tmp_path, caplog):
+def test_the_history_passes_over_a_run_page_of_the_earlier_design(tmp_path, caplog):
     """A training's page of the design the window trained before it trained on sets of recordings (its word a
     training's, no ``sets`` entry) is no run's history the window can read: every reader passes it over, as though
     it were not there, and the window's log names it once, with why. A training on sets of recordings beside it is
     read as before; so is that old page made running, which no PRISM closes as not seen to end."""
     folder, root = tmp_path / "runs", tmp_path / "Artifacts"
-    old = _written(folder, _TODAYS_PAGE, root)
+    old = _written(folder, _EARLIER_RUN_PAGE, root)
     kept = _written(folder, _SETS_PAGE, root)
     with caplog.at_level(logging.WARNING, logger=history.__name__):
         assert history.read(old) is None
@@ -64,10 +64,10 @@ def test_the_history_passes_over_a_run_page_of_todays_design(tmp_path, caplog):
         assert [record["id"] for record in history.latest(folder, records_root=str(root), n=5)] == [_SETS_PAGE["id"]]
         assert [record["id"] for record in history.runs_of(folder, records_root=str(root))] == [_SETS_PAGE["id"]]
         assert history.newest_unseen(folder, records_root=str(root))["id"] == _SETS_PAGE["id"]
-        assert history.amend(folder, _TODAYS_PAGE["id"], lambda record: record.update(acknowledged=True)) is None
+        assert history.amend(folder, _EARLIER_RUN_PAGE["id"], lambda record: record.update(acknowledged=True)) is None
     said = [record.getMessage() for record in caplog.records if str(old) in record.getMessage()]
     assert len(said) == 1 and "sets of recordings" in said[0], said
-    running = {**_TODAYS_PAGE, "id": "20261124T101500-training-2", "outcome": "running", "ended": None}
+    running = {**_EARLIER_RUN_PAGE, "id": "20261124T101500-training-2", "outcome": "running", "ended": None}
     path = _written(folder, running, root)
     assert history.close_unseen(folder) == ()
     assert json.loads(path.read_text(encoding="utf-8"))["outcome"] == "running"
@@ -76,7 +76,7 @@ def test_the_history_passes_over_a_run_page_of_todays_design(tmp_path, caplog):
 # A page of a calibration of the design the window checked before it trained on sets of recordings, as the window
 # wrote it on 9 December 2026: its stages begun by lines of that design's engine, which the window no longer reads,
 # and its text file holding a warning of that engine's, which the window once said in its own words.
-_TODAYS_CHECK_PAGE = {
+_EARLIER_CHECK_PAGE = {
     "id": "20261209T141500-check", "word": "Check", "name": "Calibration", "place": ["inference", "checks"],
     "started": "2026-12-09T14:15:00-08:00", "ended": "2026-12-09T15:02:00-08:00", "last_heard": None,
     "outcome": "finished", "stop_reason": None, "stage": "Saving",
@@ -91,11 +91,11 @@ _TODAYS_CHECK_PAGE = {
               "stages": {"Simulating the test datasets": 1800.0, "Rank test": 600.0}, "result": {}},
     "result": {"kind": "calibration", "id": "c1", "name": "cal_dec", "asked": "cal_dec"}, "failure": None,
     "text": "20261209T141500-check.txt"}
-_TODAYS_CHECK_WARNING = ("[patho] batch 6: 3 new pathological trajectorie(s) -- 3 non-finite, 0 exactly constant, 0 "
+_EARLIER_CHECK_WARNING = ("[patho] batch 6: 3 new pathological trajectorie(s) -- 3 non-finite, 0 exactly constant, 0 "
                          "over 1e+06 in magnitude, of 2,000 simulated")
 
 
-def test_a_check_page_of_todays_design_is_listed_and_drawn_with_none_of_that_designs_words(tmp_path):
+def test_a_check_page_of_the_earlier_design_is_listed_and_drawn_with_none_of_that_designs_words(tmp_path):
     """A check's page of the design the window checked before it trained on sets of recordings is read as any check's:
     Home lists it among the last runs by its word and name, and the run's page draws it, past, from its two files: its
     end as its history says it, and the warning of that design's engine in its text file said from the engine as it
@@ -104,13 +104,13 @@ def test_a_check_page_of_todays_design_is_listed_and_drawn_with_none_of_that_des
     from core.gui import main_window
     from tests._fixtures import build_run_host
     folder, root = tmp_path / "runs", tmp_path / "Artifacts"
-    path = _written(folder, _TODAYS_CHECK_PAGE, root)
-    text = folder / _TODAYS_CHECK_PAGE["text"]
+    path = _written(folder, _EARLIER_CHECK_PAGE, root)
+    text = folder / _EARLIER_CHECK_PAGE["text"]
     text.write_text("".join(f"2026-12-09 {at} {level} {said}\n" for at, level, said in (
-        ("14:15:01", "info", "Simulating the test datasets"), ("14:20:00", "warning", _TODAYS_CHECK_WARNING),
+        ("14:15:01", "info", "Simulating the test datasets"), ("14:20:00", "warning", _EARLIER_CHECK_WARNING),
         ("14:45:00", "info", "SBC uniformity checks:"))), encoding="utf-8")
     record = history.read(path)
-    assert record is not None and record["id"] == _TODAYS_CHECK_PAGE["id"]
+    assert record is not None and record["id"] == _EARLIER_CHECK_PAGE["id"]
     assert [(row.label, row.outcome) for row in main_window._last_runs(folder, str(root))] == [
         ("Check Calibration", "finished")]
     view = build_run_host().run_view
@@ -118,7 +118,7 @@ def test_a_check_page_of_todays_design_is_listed_and_drawn_with_none_of_that_des
     said = [row.sentence.plain_text() for row in view.message_rows()]
     assert view.mode == "past" and view.sentence.text().startswith("Check finished on"), view.sentence.text()
     assert "The calibration cal_dec is saved." in view.sentence.text(), view.sentence.text()
-    assert len(said) == 1 and said[0].endswith(f"From the engine: {_TODAYS_CHECK_WARNING}."), said
+    assert len(said) == 1 and said[0].endswith(f"From the engine: {_EARLIER_CHECK_WARNING}."), said
     assert not any("Failed simulations" in one for one in said), said
 
 

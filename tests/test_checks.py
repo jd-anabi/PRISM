@@ -730,8 +730,8 @@ def test_a_press_with_no_set_posterior_runs_nothing_and_says_why(tmp_path, monke
         screen.refresh_gates()
         page.redraw()
         assert not page.foot.main_button.isEnabled()
-        from core.gui.panels.inference.validate_tab import TODAYS_POSTERIOR_TEXT
-        assert any(TODAYS_POSTERIOR_TEXT in row.sentence.plain_text() for row in page.foot.facts.rows())
+        from core.gui.panels.inference.validate_tab import NOT_ON_SETS_POSTERIOR_TEXT
+        assert any(NOT_ON_SETS_POSTERIOR_TEXT in row.sentence.plain_text() for row in page.foot.facts.rows())
         page.main_pressed()
         page.informing["input_use"].button.click()
         assert seen == []

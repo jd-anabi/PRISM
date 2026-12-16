@@ -801,9 +801,9 @@ def narrowed_question_words(*, observation_words: str, simulated: bool) -> tuple
 
 # ── the fifth step on sets of recordings ──
 #: What stops an inference: a posterior in use that was not trained on sets of recordings.
-TODAYS_POSTERIOR_INFER_TEXT = ("The posterior in use was not trained on sets of recordings, and this step reads only one "
-                               "that was: train one in step 3, or load a saved one.")
-TODAYS_POSTERIOR_INFER_BLOCKS = "the posterior in use is not one of sets of recordings"
+NOT_ON_SETS_POSTERIOR_INFER_TEXT = ("The posterior in use was not trained on sets of recordings, and this step "
+                                    "reads only one that was: train one in step 3, or load a saved one.")
+NOT_ON_SETS_POSTERIOR_INFER_BLOCKS = "the posterior in use is not one of sets of recordings"
 #: What the inference runs on, said first: the posterior in use, and the experiment it was trained for.
 SET_INFER_USES_TEXT = "Posterior {}, trained for the experiment {}."
 #: What a table of recordings left incomplete says, and the words beside the button.
@@ -874,7 +874,7 @@ def set_inference_facts(*, uses: str = "", earlier: bool = False, narrowed_words
     plan's facts. Reads nothing."""
     facts = []
     if earlier:
-        facts.append(Fact("lock", TODAYS_POSTERIOR_INFER_TEXT, TODAYS_POSTERIOR_INFER_BLOCKS))
+        facts.append(Fact("lock", NOT_ON_SETS_POSTERIOR_INFER_TEXT, NOT_ON_SETS_POSTERIOR_INFER_BLOCKS))
     elif uses:
         facts.append(Fact("info", uses))
     else:

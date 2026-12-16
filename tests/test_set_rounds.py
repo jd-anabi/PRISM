@@ -1129,7 +1129,7 @@ def test_a_continuation_from_a_record_that_will_not_load_is_refused_before_any_t
         store=store))
 
 
-def test_a_round_of_one_training_is_todays(cfg, held, monkeypatch):
+def test_a_round_of_one_training_is_the_trainer_s_one_round(cfg, held, monkeypatch):
     """A round of a posterior of one training is the set trainer's training of a narrowing round, called once, as it
     always was: handed the round's region, its seed, its name and every other argument as given, and no place in an
     average; nothing is trained in turn or averaged, and its posterior is returned as the trainer wrote it. (A round of

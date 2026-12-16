@@ -41,7 +41,7 @@ def _child(code: str, tmp_path, **variables) -> subprocess.CompletedProcess:
                           encoding="utf-8", timeout=300)
 
 
-def test_the_planner_imports_nothing_of_todays_design(tmp_path):
+def test_the_planner_imports_nothing_of_the_earlier_design(tmp_path):
     """A process that imports the planner holds none of today's summaries: every simulation call, the window and the
     command line reach the planner alone."""
     today = ("core.SBI.summaries",)

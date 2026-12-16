@@ -455,7 +455,7 @@ def test_input_use_of_an_average_reports_each_member(cfg, held, monkeypatch):
     json.dumps(results, allow_nan=False)
 
 
-def test_input_use_of_one_training_is_todays(cfg, held, monkeypatch):
+def test_input_use_of_one_training_is_checked_as_it_always_was(cfg, held, monkeypatch):
     """A posterior of one training is checked as it always was: its record holds its loss and each part's rise, and
     nothing of members, the very keys it always held. It reads the rows as the first member of an average of it and
     another training reads them, the first member's coordinates being the average's own: the same loss and the same

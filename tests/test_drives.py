@@ -99,7 +99,7 @@ def _by_hand(kind: str, settings: dict, t: float, sign: float) -> float:
     return settings["amp"] * math.exp(sign * (t - settings["onset"]) / settings["tau"])
 
 
-def test_a_tone_is_today_s_forced_drive():
+def test_a_tone_is_built_by_the_force_builder():
     """A tone, a sine or a triangle, is built by the force builder: it runs from the start of the
     settling, its phase counted at the first kept frame. At the entrained cell's settings, on the record clock of 0.2 s
     of 1 ms frames at the cell's time scale, after the master box's settling of 4,000 steps, a tone's carrier is bit for

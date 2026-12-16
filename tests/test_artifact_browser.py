@@ -1410,8 +1410,8 @@ def _set_records(store):
         store, cfg, prior=prior, name="dev_round", parents={"parent_posterior": ids["one"],
                                                             "observation": ids["observation"]},
         amortized=False, region=set_region_dict()).id
-    ids["todays"] = _posterior_artifact(store, cfg, name="zz_trained", parents={"prior": prior}).id
-    ids["todays_observation"] = write_observation(store, cfg, name="todays_cell")
+    ids["earlier"] = _posterior_artifact(store, cfg, name="zz_trained", parents={"prior": prior}).id
+    ids["earlier_observation"] = write_observation(store, cfg, name="todays_cell")
     ids["calibration"] = build_set_calibration_record(store, cfg, posterior=ids["one"], prior=prior, design="bench")
     ids["predictive"] = build_set_predictive_record(store, cfg, posterior=ids["one"], prior=prior, design="bench",
                                                     flagged=40)
@@ -1419,9 +1419,9 @@ def _set_records(store):
                                               designs={"spontaneous-pair": True, "bench": False})
     ids["step"] = build_step_record(store, cfg, posterior=ids["one"], prior=prior, design="largest")
     ids["timing"] = build_timing_record(store, cfg, prior=prior)
-    ids["todays_calibration"] = write_calibration(store, cfg, posterior=ids["todays"], prior=prior)
-    ids["todays_diagnostic"] = write_diagnostic(store, cfg, diagnostic="laplace", variant="laplace",
-                                                parents={"posterior": ids["todays"], "prior": prior})
+    ids["earlier_calibration"] = write_calibration(store, cfg, posterior=ids["earlier"], prior=prior)
+    ids["earlier_diagnostic"] = write_diagnostic(store, cfg, diagnostic="laplace", variant="laplace",
+                                                parents={"posterior": ids["earlier"], "prior": prior})
     return ids
 
 
@@ -1450,8 +1450,8 @@ def test_records_mode_names_an_average_and_a_narrowed_posterior(store):
     rows = {row.id: row for row in store.list("posterior")}
     assert [browse._mode(rows[ids[word]]) for word in ("one", "average", "narrowed", "narrowed_average")] == [
         "sets", "sets, average of 3", "sets, narrowed", "sets, narrowed average of 3"]
-    todays = _cells_of(scr.table, ids["todays"])
-    assert todays["Mode"] == store.get("posterior", ids["todays"]).body["mode"] and todays["Mode"] != "sets"
+    earlier = _cells_of(scr.table, ids["earlier"])
+    assert earlier["Mode"] == store.get("posterior", ids["earlier"]).body["mode"] and earlier["Mode"] != "sets"
 
 
 def test_records_design_reads_a_posteriors_experiment_and_an_observations_recordings(store):
@@ -1474,14 +1474,14 @@ def test_records_design_reads_a_posteriors_experiment_and_an_observations_record
         region=set_region_dict()).id
     (row,) = [row for row in store.list("posterior") if row.id == gone]
     assert row.design == "development, 20260101T000000", row.design
-    width = store.get("posterior", ids["todays"]).body["conditioning"]["width"]
-    assert _cells_of(scr.table, ids["todays"])["Design"] == str(width)
+    width = store.get("posterior", ids["earlier"]).body["conditioning"]["width"]
+    assert _cells_of(scr.table, ids["earlier"])["Design"] == str(width)
     _show_kind(scr, "observation")
     assert [scr.table.headerItem().text(c) for c in range(scr.table.columnCount())] == [
         "Name", "Created", "Mode", "Design", "Note"]
     assert _cells_of(scr.table, ids["observation"])["Design"] == "development, 2 recordings"
-    width = store.get("observation", ids["todays_observation"]).body["conditioning"]["width"]
-    assert _cells_of(scr.table, ids["todays_observation"])["Design"] == str(width)
+    width = store.get("observation", ids["earlier_observation"]).body["conditioning"]["width"]
+    assert _cells_of(scr.table, ids["earlier_observation"])["Design"] == str(width)
 
 
 def test_calibrations_and_diagnostics_show_their_check_and_design(store):
@@ -1506,7 +1506,7 @@ def test_calibrations_and_diagnostics_show_their_check_and_design(store):
     assert (cells["Check"], cells["Design"], cells["Result"]) == ("Calibration", "The bench design", "Passed")
     cells = _cells_of(scr.table, ids["predictive"])
     assert (cells["Check"], cells["Design"], cells["Result"]) == ("Predictive check", "The bench design", "Failed")
-    cells = _cells_of(scr.table, ids["todays_calibration"])
+    cells = _cells_of(scr.table, ids["earlier_calibration"])
     assert (cells["Check"], cells["Design"], cells["Result"]) == ("", "", "")
     _show_kind(scr, "diagnostic")
     assert [scr.table.headerItem().text(c) for c in range(scr.table.columnCount())] == [
@@ -1521,19 +1521,19 @@ def test_calibrations_and_diagnostics_show_their_check_and_design(store):
     for variant in ("step", "input use"):
         cells = _cells_of(scr.table, ids[f"{variant} saying passes"])
         assert (cells["Design"], cells["Result"]) == ("The bench design", ""), (variant, cells)
-    cells = _cells_of(scr.table, ids["todays_diagnostic"])
+    cells = _cells_of(scr.table, ids["earlier_diagnostic"])
     assert (cells["Check"], cells["Design"], cells["Result"]) == ("laplace", "", "")
 
 
-def test_todays_records_stay_listed_and_readable(store):
+def test_records_of_the_earlier_design_stay_listed_and_readable(store):
     """Records of today's design stay listed beside the new design's, each kind's rows read with their detail pane:
     the posterior and the observation of today's design, its calibration and its diagnostic each selected show their
     manifest, as a record on sets of recordings does."""
     ids = _set_records(store)
     scr = artifact_screen(store)
-    for kind, keys in (("posterior", ("todays", "one")), ("observation", ("todays_observation", "observation")),
-                       ("calibration", ("todays_calibration", "calibration")),
-                       ("diagnostic", ("todays_diagnostic", "pass_rule"))):
+    for kind, keys in (("posterior", ("earlier", "one")), ("observation", ("earlier_observation", "observation")),
+                       ("calibration", ("earlier_calibration", "calibration")),
+                       ("diagnostic", ("earlier_diagnostic", "pass_rule"))):
         _show_kind(scr, kind)
         for key in keys:
             summary = _select_ref(scr.table, ids[key])
