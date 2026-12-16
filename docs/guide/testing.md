@@ -106,7 +106,7 @@ and the session guards).
     check's, its step check's and input use's, its pass rule's, its narrowing round's, the averaged
     set posterior's, the card test's of the whole route, the drill's of a training ended like a power
     cut, and the prior's screened on the model's own kernel: 9 in
-    `tests/test_statistic_sets.py`, 5 in
+    `tests/test_statistic_sets.py`, 5 in `tests/test_between_set.py`, 5 in
     `tests/test_driven_numbers.py`, 10 in `tests/test_statistics_graphs.py`, 41 in
     `tests/test_set_simulation.py`,
     10 in `tests/test_set_encoder.py`, 12 in `tests/test_set_training.py`, 2 in
@@ -115,7 +115,7 @@ and the session guards).
     `tests/test_set_pass_rule.py`, 5 in `tests/test_set_rounds.py`, 3 in `tests/test_set_average.py`,
     1 in `tests/test_set_card.py`, 1 in `tests/test_set_fit_drill.py` and 2 in
     `tests/test_set_prior.py`
-    ([The representation's card tests](#the-representations-card-tests)); 166 in all, in twenty
+    ([The representation's card tests](#the-representations-card-tests)); 171 in all, in twenty-one
     suites ([The card tests in the fast gate](#the-card-tests-in-the-fast-gate));
   - `display`: needs a real screen, and is skipped offscreen. In PowerShell,
     `$env:QT_QPA_PLATFORM = "windows"; python -m pytest -m display; Remove-Item Env:QT_QPA_PLATFORM`
@@ -269,6 +269,18 @@ and the session guards).
   variable; each variable's numbers its sets' on its own recordings, bit for bit, on the card through
   the generic set's graphs replaying one shape's for both; a number no flag of its set marks marked by
   its variable's presence, a hidden variable's numbers, flags and presence 0; and the refusals).
+  `tests/test_between_set.py` (20 tests, 5 of them on the card): the between set's spectra against
+  `scipy.signal.welch` and `scipy.signal.csd` summed over each band's bins, its coherence in a band of
+  one bin against `scipy.signal.coherence`, and its cross-correlation against `numpy.correlate`, all
+  in float64; known answers (two independent noises within the coherence's bias at the segments used,
+  a noise and its linear filter, a delayed copy); its properties (an offset or a scale of either
+  recording, a batch against its rows one at a time, its halves and its frame-major copy, float32
+  against float64, each on the processor and on the card) and its edges (a constant recording, a
+  frame that is not finite, the shortest recording of the development family's grid and one shorter
+  than a segment, a pair with a variable hidden reading 0 and its flag 0); the set in the registry;
+  the columns of several variables placing each pair's numbers after the variables' own, in the
+  experiment's order; the refusals of a set of pairs where no pair is read; and its peak on the card
+  within the generic set's figure a frame a recording.
   `tests/test_driven_numbers.py` (22 tests, 5 of them on the card): the generic
   set's 26 driven numbers against known answers (a linear filter's gain and phase, a quadratic
   nonlinearity's second harmonic, a locked tone's coherence and an unlocked neighbour's) and against
@@ -307,7 +319,8 @@ and the session guards).
   without noise the call of p alone; a variable a design hides simulated, then zeroed with its
   numbers, flags and presence, the recording otherwise as with it kept; a call of two variables the
   same however memory cuts it; the memory counted for one variable the integers it was, growing
-  with a second; and a batch of some variables widened into more, the lacking one hidden; the
+  with a second; and a batch of some variables widened into more, the lacking one hidden, and
+  into columns that read pairs, each pair it holds kept and every other pair 0; the
   drive returned against its condition's carriers, every kind of component among them, an
   exponential at its own sign whatever its value; every layout the experiment's own designs take
   launched when the call is prepared; a spontaneous recording's drive and driven numbers 0; a tone
@@ -937,8 +950,9 @@ and of the child process, each in a folder of its own.
 
 ## The representation's card tests
 
-The six modules of the hybrid representation, `core/SBI/statistic_sets.py`,
-`core/SBI/generic_set.py`, `core/SBI/statistics_graphs.py`, `core/SBI/training_rows.py`,
+The seven modules of the hybrid representation, `core/SBI/statistic_sets.py`,
+`core/SBI/generic_set.py`, `core/SBI/between_set.py`, `core/SBI/statistics_graphs.py`,
+`core/SBI/training_rows.py`,
 `core/SBI/hybrid.py` and `core/SBI/hybrid_training.py`, the set simulation call,
 `core/SBI/set_simulation.py`, the set encoder, `core/SBI/set_encoder.py`, the set trainer's
 three, `core/SBI/set_training.py`, `core/SBI/set_fit_state.py` and `core/SBI/set_records.py`, the
@@ -959,13 +973,13 @@ round step's round, with each kept training's Resume and each average's Continue
 [The set simulation call](architecture.md#the-set-simulation-call),
 [The set encoder](science.md#the-set-encoder), [The set trainer](architecture.md#the-set-trainer)),
 and the command line's card test of them, [sets smoke](command-line.md#sets-smoke)
-(`core/tool/sets.py`), runs them end to end. Their card tests are the 108 gpu-marked tests of their
-sixteen suites, the card test's own and the drill's among them, which run inside every fast gate
-when a card is present. After touching one of the nineteen, or
+(`core/tool/sets.py`), runs them end to end. Their card tests are the 113 gpu-marked tests of their
+seventeen suites, the card test's own and the drill's among them, which run inside every fast gate
+when a card is present. After touching one of the twenty, or
 `core/tool/sets.py`, `core/Solvers/nvrtc.py`, `core/Solvers/fused.py` or `core/SBI/recordings.py`,
 which they run on the card, run them alone, a quick check of the change rather than a gate, from the
 repository root:
-`python -m pytest -m gpu tests/test_statistic_sets.py tests/test_driven_numbers.py tests/test_statistics_graphs.py tests/test_set_simulation.py tests/test_set_encoder.py tests/test_set_training.py tests/test_set_inference.py tests/test_set_calibration.py tests/test_set_predictive.py tests/test_set_checks.py tests/test_set_pass_rule.py tests/test_set_rounds.py tests/test_set_average.py tests/test_set_card.py tests/test_set_fit_drill.py tests/test_set_prior.py -q`.
+`python -m pytest -m gpu tests/test_statistic_sets.py tests/test_driven_numbers.py tests/test_statistics_graphs.py tests/test_set_simulation.py tests/test_set_encoder.py tests/test_set_training.py tests/test_set_inference.py tests/test_set_calibration.py tests/test_set_predictive.py tests/test_set_checks.py tests/test_set_pass_rule.py tests/test_set_rounds.py tests/test_set_average.py tests/test_set_card.py tests/test_set_fit_drill.py tests/test_set_prior.py tests/test_between_set.py -q`.
 
 - `tests/test_statistic_sets.py`, 9: on the card, the generic set's two kernels compiled and loaded,
   with no warning record (a source that stopped compiling would leave torch's operations computing
@@ -980,6 +994,14 @@ repository root:
   than failing), finite, of its width, with no out-of-memory error; and two variables' numbers each
   their sets' on their own recordings, bit for bit, through the sets and through the generic set's
   graphs, which replay one shape's for both.
+- `tests/test_between_set.py`, 5: on the card, the between set's float32 within its tolerance of the
+  float64 references; a batch of pairs against its rows one at a time, its halves and its frame-major
+  copy, bit for bit, at 1,000, 10,000 and 60,000 frames, a constant pair and one not finite among
+  them, and 1,024 pairs of 1,000 frames against their halves; a frame that is not finite in either
+  recording a row of NaN beside neighbours it leaves as they were; the shortest recording of the
+  development family's grid finite; and the most it holds of the card, 1,024 pairs of 1,000 frames
+  and as many of 60,000 as the budget holds at the generic set's figure, within that figure, 93
+  bytes a frame a recording.
 - `tests/test_driven_numbers.py`, 5: on the card, each driven number against its independent float64
   computation at 1,000 and 10,000 frames (the card's FFT is cuFFT's); the driven numbers of a batch
   against its rows one at a time and its halves, bit for bit, at 1,000, 1,001 and 10,000 frames;

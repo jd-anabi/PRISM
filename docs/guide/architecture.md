@@ -148,13 +148,19 @@ when it holds nothing but a docstring.
   units (`entry_scales`, `into_entry_units`, `drive_at_frames`); it writes nothing
   ([An experiment's recordings](#an-experiments-recordings)).
 - `statistic_sets.py`: the named, versioned statistic sets a posterior can read off a batch of one
-  channel's recordings (`StatisticSet`, `SETS`): the generic set's 73 numbers (`GENERIC`) and
-  today's features, groups A to F with their flags (`FEATURES`); what a set is given of a batch
+  channel's recordings, or of a pair of channels' (`StatisticSet`, `SETS`): the generic set's 73
+  numbers (`GENERIC`), today's features, groups A to F with their flags (`FEATURES`), and the between
+  set, which its own module registers; what a set is given of a batch
   (`SetInput`); a choice of sets, each whole or some of its numbers by name or by group (`choose`,
   `Chosen`); a choice's numbers for a batch (`compute`), each row's its own whatever batch it is
   in; each chosen number's flag (`flags_of`); and how the numbers of recordings of several variables
-  are laid out (`Columns`, `columns_of`) and computed (`compute_columns`)
+  are laid out (`Columns`, `columns_of`, the pairs of variables in their order `pairs_of`) and
+  computed (`compute_columns`), a set of pairs read on each pair
   ([The hybrid representation](#the-hybrid-representation)).
+- `between_set.py`: the between set (`BETWEEN`), a set of pairs: 19 numbers read off a pair of a
+  recording's variables, the coherence in 9 bands from Welch's spectra (`spectra`), the
+  cross-correlation at 9 lags (`cross_correlation`) and the pair's flag (`compute`)
+  ([The between set](science.md#the-between-set) in The science).
 - `generic_set.py`: the generic set's code: version 2's 47 numbers off the response alone
   (`version_2`, in two parts, every number but the peak's width and then the width,
   `before_the_width` and `with_the_width`), the 26 driven numbers read at the tones of a driven
@@ -1459,13 +1465,17 @@ nothing of PRISM), which the hybrid module imports and annotates with
   frame interval in the cell's time unit; and, for driven recordings, the drive at each entry point,
   `(rows, entry points, frames)`, and each recording's tones, `(rows, 2, 2)` float64, a frequency in
   cycles per unit of the frame interval's time and an entry point's index each, NaN where there is
-  none; it is checked when made, a `ValueError` for what does not fit. Two sets ship: `generic`,
+  none; it is checked when made, a `ValueError` for what does not fit. Three sets ship: `generic`,
   version 3, 73 numbers computed the same way for any model (`core.SBI.generic_set`: version 2's 47
   off the response alone, `version_2`, then 26 read at the tones of the drive, the group `driven`,
   `driven_numbers`), a spontaneous recording reading the 26 as 0; and `features`, version
   `statistics.FEATURE_SET_VERSION`, today's groups A to F, 30 features, then their eight flags,
   computed by `summaries.gen_stats` on the spontaneous recordings, as the design before sets of recordings
-  computed them, without the group G it had (eleven columns, the response to a tone).
+  computed them, without the group G it had (eleven columns, the response to a tone); and
+  `between`, version 1, a set of pairs (`StatisticSet.pairs`), whose function takes two `SetInput`s,
+  a pair's first variable's and its second's, and gives 19 numbers (`core.SBI.between_set`; [The
+  between set](science.md#the-between-set) in The science); `compute` refuses it, and
+  `compute_columns` reads it on each pair of a recording of several variables.
   The features' function imports `summaries` inside it, which releases a sub-batch's memory through
   the memory planner, `core.SBI.memory`.
 - **A choice** (`statistic_sets.choose`) is a set whole, or the numbers named one by one or by
@@ -1755,7 +1765,9 @@ Narrowing round steps through the same stages; it writes no file, and the suites
   (`::test_a_call_of_two_variables_is_the_same_bits_however_memory_cuts_it`). A batch of some
   variables is laid out in the columns of more by `widened`, each variable it lacks hidden in every
   recording
-  (`::test_a_subset_batch_widened_into_two_variables_holds_zeros_and_hidden_for_the_one_it_lacks`).
+  (`::test_a_subset_batch_widened_into_two_variables_holds_zeros_and_hidden_for_the_one_it_lacks`),
+  and, where the columns read pairs, each pair it holds kept and every other pair 0
+  (`::test_a_batch_widened_into_columns_that_read_pairs_holds_each_pair_it_records_and_0_for_every_other`).
   The calibration's and the predictive check's readers of a recording's one variable refuse a batch
   of several. The set encoder reads the axis of one variable as it read a trace
   (`tests/test_set_encoder.py::test_the_encoder_reads_a_variables_axis_of_one_as_it_read_a_trace`)

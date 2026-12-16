@@ -874,9 +874,10 @@ each recording (`core.SBI.statistic_sets`, the generic set's code in `core.SBI.g
 they are computed is under
 [The hybrid representation](architecture.md#the-hybrid-representation) in Architecture). A set is
 chosen whole, or some of its numbers by name or by group, and a flag comes with the numbers it marks,
-so that no number is read without the flag that says whether it is a measurement. Two sets ship;
-the command line's [sets train](command-line.md#sets-train) chooses them with `--set`, and the
-window's step 1, Model and options, under "Rarely changed".
+so that no number is read without the flag that says whether it is a measurement. Three sets ship,
+two read on each variable's recording and one on each pair of a recording's variables; the command
+line's [sets train](command-line.md#sets-train) chooses them with `--set`, and the window's step 1,
+Model and options, under "Rarely changed".
 
 - **The generic set** (`generic`, version 3) is computed the same way for any model, from a
   recording of one channel: 73 numbers, the 47 of its version 2 first, then 26 driven numbers read
@@ -897,6 +898,12 @@ window's step 1, Model and options, under "Rarely changed".
   rows reduced beside it, and in their ill-conditioned numbers can move far past their last bits
   when those change. A training that reads them therefore reads, at an inference, numbers that
   depend on the recordings given with each.
+- **The between set** (`between`, version 1, `core.SBI.between_set`) is a set of pairs: it reads two
+  of a recording's variables, how they move together, and so is read only on a recording of several,
+  on each pair of them ([Several variables](#several-variables) and
+  [The between set](#the-between-set), below): 19 numbers, the coherence in 9 bands (group
+  `coherence`), the cross-correlation at 9 lags (group `cross_correlation`), and the flag
+  `both_kept`, which marks all of them.
 
 **The generic set's 47 numbers.** A recording of N frames, at least 4, gives z, the recording less
 its mean over its population standard deviation; X, the real FFT of z zero-padded to 2N, so that
@@ -1033,19 +1040,96 @@ An experiment of several channels records each as a variable of its own, at its 
 and with its own measurement noise, and the set simulation call records every one of them in every
 recording. The numbers of such a recording are laid out variable by variable, in the experiment's
 order of its channels: each variable's chosen numbers, read off that variable's own recording alone,
-the generic set's graphs replayed for each; then one presence flag a variable, 1 where the
-recording keeps the variable and 0 where its design hides it
-(`core.SBI.statistic_sets.columns_of`). A variable's numbers are named with the variable first
-(`p:band_01`), and each keeps the flag its set gives it; a number its set's flags do not mark is
-marked by its variable's presence flag. For one variable the numbers are the chosen sets' own, bit
-for bit, with no presence flag.
+the generic set's graphs replayed for each; then the chosen sets of pairs' numbers (the between set's)
+on each pair of variables, the pairs in the experiment's order, (x, p), (x, q), (p, q) for x, p and
+q, each pair's first variable the earlier; then one presence flag a variable, 1 where the recording
+keeps the variable and 0 where its design hides it (`core.SBI.statistic_sets.columns_of`). A
+variable's numbers are named with the variable first (`p:band_01`), a pair's with the pair
+(`x-p:coherence_01`), and each keeps the flag its set gives it; a variable's number its set's flags
+do not mark is marked by its variable's presence flag, and every number of a pair is marked by the
+pair's own flag, `both_kept`. For one variable the numbers are the chosen sets' own, bit for bit,
+with no presence flag, and a set of pairs is refused: one variable holds no pair.
 
 A variable a design hides is simulated as a kept one is, then put to 0: its trace, its offset, its
-log scale and its numbers, its flags and its presence flag among them, so that the recording reads
-as one of which that variable was never measured; the recording is otherwise what it is with the
-variable kept, bit for bit. The first channel of a call of several is, bit for bit, the call of it
+log scale and its numbers, its flags and its presence flag among them, and the numbers of every pair
+it is in, the pair's flag among them, so that the recording reads as one of which that variable was
+never measured; the recording is otherwise what it is with the variable kept, bit for bit. The first channel of a call of several is, bit for bit, the call of it
 alone, its measurement noise included: the card draws a recording's dynamics from normals no channel
 counts, and each channel's measurement noise at a frame from its own normal of the frame's.
+
+### The between set
+
+The between set reads a pair of a recording's variables, the first and the second in the
+experiment's order, each standardised as the generic set's z is (less its mean over its population
+standard deviation), so that an offset or a scale of either changes none of its numbers; frequencies
+are in cycles a frame and lags in frames, as the generic set's are. The spectra are Welch's: each
+recording of N frames is cut into segments of 256 frames, 128 apart, so that each overlaps the next
+by half, K = (N − 256) // 128 + 1 of them; each segment less its own mean and multiplied by a
+periodic Hann window w; X and Y the real FFTs of the first's and the second's segments, bin k at
+k / 256 cycles a frame. At each bin, with c = 2 / (K Σ w²), the one-sided densities are
+Sxx = c Σ |X|², Syy = c Σ |Y|² and Sxy = c Σ conj(X) Y, summed over the segments: what
+`scipy.signal.welch` and `scipy.signal.csd` give at a sampling frequency of 1 with these segments,
+window and detrending.
+
+| group | numbers | each |
+|---|---|---|
+| `coherence` | `coherence_01` to `coherence_09` | the magnitude-squared coherence \|Sxy\|² / (Sxx Syy) in each of 9 bands, each band's three spectra summed over its bins before the ratio, so that a band's coherence is the band's, not the mean of its bins'; the bands are the generic set's own from its fourth, edges at 0.00473, 0.00794, 0.0133, 0.0224, 0.0376, 0.0631, 0.106, 0.178, 0.299 and 0.5 cycles a frame, a band holding the bins in [lo, hi): bins 2; 3; 4 to 5; 6 to 9; 10 to 16; 17 to 27; 28 to 45; 46 to 76; and 77 to 127; from 0 to 1, and 0 for a recording shorter than a segment |
+| `cross_correlation` | `xcorr_m64`, `xcorr_m16`, `xcorr_m4`, `xcorr_m1`, `xcorr_0`, `xcorr_1`, `xcorr_4`, `xcorr_16`, `xcorr_64` | r(l) = Σ z1(t) z2(t + l) / sqrt(Σ z1² Σ z2²), the sums over the frames at which both exist, at lags of 0, 1, 4, 16 and 64 frames each way (`m` for minus); a positive lag reads the second variable l frames after the first, so that a second that follows the first by d frames peaks at d; 0 at a lag of the recording's length or more |
+| | `both_kept` | 1; it marks every number of the pair, which is all 0, the flag among it, in a recording whose design hides either variable |
+
+A pair whose first or second recording is constant, or holds a frame that is not finite, reads a row
+of NaN, the flag among it, and the trainer leaves the recording out: a coherence and a correlation of
+a recording that does not move are 0/0, and reading them as 0 would claim the two independent. The
+generic set's first three bands are left out: below 2 / 256 cycles a frame lie only the DC bin and
+bin 1, which the Hann window's main lobe about DC reaches, where each segment's slow trend leaks; the
+Nyquist bin, whose one-sided density is not doubled, lies in no band either. The lags are 0 and every
+other one of the generic set's autocorrelation lags up to 64, each way: spread by factors of four over
+the time scales the autocorrelation reads, each way because a coupling between two variables has a
+direction that a variable's own autocorrelation does not.
+
+**The bias at the segments used.** Two independent noises do not read a coherence of 0: a coherence
+averaged over n independent complex samples of two independent noises is Beta(1, n − 1), of mean
+1/n. A band holds K segments times its B bins of samples, not all independent: segments overlapping by
+half under a Hann window correlate by 1/6 (their power by 1/36), and every other one is independent;
+the window's neighbouring bins correlate by −2/3 (4/9 in power), bins two apart by 1/6. So two
+independent noises read a band's mean coherence between 1/(K B) and 1/(⌈K/2⌉ ⌈B/2⌉). The segments
+are 256 frames long because that is the longest power of two at which the shortest recording of the
+development family's grid, 1,000 frames, holds the five segments that bring a band of one bin's mean
+to a third at most: it holds 6 (at 512 frames it would hold 2, and a band of one bin would read
+between 1/2 and 1 for any pair). A recording holds 6 segments at 1,000 frames, 77 at 10,000 and 468
+at 60,000. Measured on 15 December 2026 over 400 pairs of independent white noises of 1,000 frames
+and 200 of 10,000, the mean coherence was 0.16 and 0.17 in the two bands of one bin at 1,000 frames
+(bounds 1/6 and 1/3), 0.014 and 0.016 at 10,000 (bounds 1/77 and 1/39), and 4.3e-4 in the widest
+band, of 51 bins, at 10,000 (bounds 2.5e-4 and 9.9e-4), every band within its bounds; a noise and
+the noise through a short smooth filter read above 0.99 in every band at 1,000 frames already.
+
+**Float32.** The recordings are rounded to float32, every per-frame and per-bin quantity is float32,
+each sum is taken in float32 in windows of 64 and only its total widened to double, and every number
+is formed from its sums in double. Measured on 15 December 2026 against the same pairs in float64
+(four kinds of pair at 1,000, 10,000 and 60,000 frames, on the processor and on the card), the
+largest deviations were 5e-7 in a coherence and 1e-7 in a cross-correlation; each tolerance in the
+suite is about ten times its largest, 5e-6 and 1e-6
+(`tests/test_between_set.py::test_float32_on_the_card_is_the_float64_reference_within_its_tolerance`).
+On the card the set holds about 45 bytes a frame of a recording at its peak (41 at 1,000 frames),
+both of the pair's recordings among them: within the 93 the generic set holds for one variable's. It
+shares no transform with the generic set, whose transform of the whole recording stays inside its
+captured graphs; each recording's segments are transformed once for each pair it is in.
+
+**The references.** Check each formula against its reference in `tests/test_between_set.py`, which
+writes the references out in float64 and shares nothing with the module but the definitions: each
+band's three spectra are `scipy.signal.welch`'s and `scipy.signal.csd`'s summed over its bins, and the
+coherence of a band of one bin is `scipy.signal.coherence`'s at that bin
+(`::test_each_bands_coherence_is_the_float64_references_band_averaged_spectra`); each lag's
+cross-correlation is `numpy.correlate` of the pair less its means, normalised
+(`::test_each_lags_cross_correlation_is_numpys_correlate_normalised`). The known answers: two
+independent noises within their bias's bounds, as above; a noise and its linear filter read each
+band's coherence a filter's response gives over the band's bins, |Σ H Sxx|² / (Σ |H|² Sxx Σ Sxx),
+near 1, and the filter's phase in the cross-spectrum; a delayed copy's cross-correlation peaks at its
+delay. The same file holds the set's properties (an offset or a scale of either recording, a batch
+against its rows one at a time, its halves and its frame-major copy, bit for bit, float32 against
+float64), its edges (a constant recording, a frame that is not finite, the shortest recording of the
+development family's grid, a pair with a variable hidden), the columns of several variables, and its
+peak on the card.
 
 ## The hybrid representation
 
