@@ -25,7 +25,8 @@ On the processor:
       seed and a check given neither a design nor an observation, or both;
     * a recording's readable statistics are its own alone and in a batch, read in its own units: its spectrum's level
       moves by twice the log of a scale it is multiplied by, its histograms do not move, and a recording a simulation
-      holds normalised reads as it reads recorded;
+      holds normalised reads as it reads recorded; a batch of two variables is neither read nor given a mean and a
+      deviation, each a ValueError;
     * the record at a design holds each observation's p-values by recording and statistic, its smallest corrected,
       whether it is flagged, the flagged count and the verdict, the draws left out, and the figures of the first
       observation and the most flagged; at a recorded observation it holds the observation as a parent, and an
@@ -433,6 +434,24 @@ def test_the_readable_statistics_read_the_recording_in_its_units():
         assert torch.equal(held[kind], recorded[kind]), kind
     assert not torch.equal(set_predictive.readable(group.traces[:, 0], _INTERVAL)["spectrum"], recorded["spectrum"]), (
         "the normalised trace is not the recording as recorded")
+
+
+def test_a_batch_of_two_variables_is_neither_read_nor_levelled():
+    """The readable statistics (``batch_readable``) and a simulated recording's mean and deviation, which the checks'
+    references are read at, are read off one variable only: a batch whose recordings hold two is a ValueError for each,
+    saying so, rather than its first variable read as the recording."""
+    generator = torch.Generator().manual_seed(29)
+    n, frames = 3, 600
+    group = SetGroup(frames=frames, row=torch.arange(n), slot=torch.zeros(n, dtype=torch.int64),
+                     traces=torch.randn((n, 2, frames), generator=generator), drive=torch.zeros((n, 0, frames)),
+                     statistics=torch.zeros((n, 2)), offset=torch.zeros((n, 2)), log_scale=torch.zeros((n, 2)),
+                     kept=torch.ones((n, 2), dtype=torch.bool), finite=torch.ones(n, dtype=torch.bool))
+    batch = SetBatch(groups=(group,), designs=SimpleNamespace(frames=torch.full((n, 1), frames, dtype=torch.int64),
+                                                              variables=("x", "p")), rows=n)
+    with pytest.raises(ValueError, match="for one variable only; the batch's recordings hold 2 variables"):
+        set_predictive.batch_readable(batch, _INTERVAL, slots=1, device=_CPU, batch_frames=2 * frames)
+    with pytest.raises(ValueError, match="for one variable only; the batch's recordings hold 2 variables"):
+        set_predictive._levels(SimpleNamespace(batch=batch), slots=1)
 
 
 # ── a whole check on the processor ───────────────────────────────────────────────────────────────────────────────────

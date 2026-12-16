@@ -62,9 +62,9 @@ resume puts them back. A recording's numbers are its own whatever it is read bes
 read in one launch never reaches them. An inference holds each recording's numbers to them
 (core/SBI/set_inference.py).
 
-THE FLAGS (``flags_of``): each chosen number's flag, by its place among the chosen numbers: the place of the flag that
-marks it, from its set's account (core/SBI/statistic_sets.py); a flag's own place for a flag; and -1 for a number no
-flag marks. A number reads one flag: a number two flags mark is refused.
+THE FLAGS (``flags_of``, the statistic sets' own, core/SBI/statistic_sets.py): each chosen number's flag, by its place
+among the chosen numbers: the place of the flag that marks it, from its set's account; a flag's own place for a flag;
+and -1 for a number no flag marks. A number reads one flag: a number two flags mark is refused.
 
 THE SHORTEST RECORDING. torch's short-time Fourier transform pads a recording at each end by half a window, reflected
 from the recording itself, which a recording of 512 frames or fewer cannot give: the learned part reads recordings of
@@ -155,21 +155,9 @@ def flags_of(chosen) -> tuple[int, ...]:
     ``statistic_sets.Chosen`` or several, their numbers joined in the order chosen (``statistic_sets.compute``): the
     place among them of the flag that marks the number, from its set's account; a flag's own place for a flag; and -1
     for a number that no flag chosen beside it marks. A ValueError for a chosen number two of its set's flags mark: the
-    encoder reads one flag a number."""
-    parts = (chosen,) if isinstance(chosen, statistic_sets.Chosen) else tuple(chosen)
-    flags, first = [], 0
-    for part in parts:
-        names = part.names
-        places = {name: first + i for i, name in enumerate(names)}
-        marked_by = {}
-        for flag, marked in part.set.flags.items():
-            for name in marked:
-                if name in places and marked_by.setdefault(name, flag) != flag:
-                    raise ValueError(f"Number {name!r} of the set {part.set.name!r} is marked by two flags, "
-                                     f"{marked_by[name]!r} and {flag!r}: the encoder reads one flag a number.")
-        flags += [places[name] if name in part.set.flags else places.get(marked_by.get(name), -1) for name in names]
-        first += len(names)
-    return tuple(flags)
+    encoder reads one flag a number. The flags are the statistic sets' own (``statistic_sets.flags_of``), which lay out
+    the flags of several variables' numbers too (``statistic_sets.columns_of``)."""
+    return statistic_sets.flags_of(chosen)
 
 
 def _flag_places(flags, n_numbers: int) -> tuple[int, ...]:

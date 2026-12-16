@@ -20,6 +20,14 @@ designs drawn at lengths of 240 and 480 frames:
     * An experiment of one channel lays each recording's trace, offset and log scale on a variables axis of one, its
       one variable kept, and every field holds the bytes the call gave before the axis was there (the bench design's
       digests, frozen here); designs that keep other variables than the experiment's are refused.
+    * An experiment of two variables (x, then the open probability p) records each at its own scale and offset with
+      its own measurement noise: x is the call of x alone, bit for bit, and the bytes that call gave before several
+      variables were simulated (frozen here), and p without noise the call of p alone; a variable a design hides is
+      simulated, then its trace, offset, log scale, numbers and presence flag put to 0, the recording otherwise as it
+      is with the variable kept; such a call is the same, bit for bit, however memory cuts it; the memory counted for
+      one variable is the integers it was (frozen here), and grows by a second variable's frames and its share of the
+      reduction; and a batch of some of the variables widened into more (``widened``) holds its own at their places and
+      zeros, hidden, for the variables it lacks.
     * The drive returned is the recording's condition's carriers at its frames, over the family's largest amplitude,
       every kind of component among them, an exponential at its own sign whatever its value; a spontaneous recording's
       is zero, and so are its driven numbers; a tone given in hertz is read at its frequency in the cell's time unit.
@@ -39,8 +47,8 @@ designs drawn at lengths of 240 and 480 frames:
     * A time scale so short that a frame's stride is past what 64-bit whole numbers hold is refused under the
       experiment as the fine-step guard refuses a recording, and a batch whose results the card cannot hold raises its
       out-of-memory error, each before anything is drawn or launched.
-    * Two channels, and a device that is not a card, are refused before the card is touched, and so is an entry point
-      of the family's that the model does not declare.
+    * A device that is not a card is refused before the card is touched, and so is an entry point of the family's that
+      the model does not declare.
     * What the model, the box or the units cannot take is refused before the card is touched: a condition on an entry
       point the model does not declare, or any condition for a model that declares none, under the experiment, naming
       the condition, the entry point and the model; a channel scaled or offset by a parameter the box does not declare,
@@ -61,6 +69,7 @@ designs drawn at lengths of 240 and 480 frames:
 
 Nothing here writes a file: the models are registered from their files and taken out again.
 """
+import functools
 import hashlib
 import logging
 import math
@@ -549,6 +558,266 @@ def test_one_variable_lays_its_recordings_on_a_variables_axis_of_one_with_the_sa
     assert {name: _digest(getattr(group, name)) for name in _BENCH_DIGESTS} == _BENCH_DIGESTS
 
 
+# ── several variables ─────────────────────────────────────────────────────────────────────────────────────────────────
+#: The call of x alone at the suite's own rows (``_designs()`` at ``_rows``, its keys 11 and 12, its starts from a
+#: generator seeded 3, x recorded with a measurement noise of 0.5 nm, the generic set read), each group's fields as
+#: ``_digest`` digests them: the bytes the call gave before it simulated several variables.
+_X_ALONE_DIGESTS = {
+    480: {"row": "62b6b7cf2826c9f4dcd41f716877c005a932470cba567d49da792c2f424d2817",
+          "slot": "1f3947f339dc49ec40d72e2d7d977a08a431c5e3a3488acfab16013c51aa08be",
+          "traces": "f41368adab841b3dfde25ef25b5dfb1ab5842120661169172b5c8da2914e1676",
+          "drive": "cef33db8dafcb5f75ed41e7f8bbe6fc98a75be83c7123c09ebf42734a3e26161",
+          "statistics": "e02331cdb7bdc8b2a28972eab4c3620b9bb81fd08a9e7b140576dbbe10e94dea",
+          "offset": "7d1de60f3545b6fdddf36ba0207b34213e06d0ef526d21188073c30b9bd7a551",
+          "log_scale": "aa16d1c10764229ff957ac7680957585d2e2b9d4bdcdced0a7adb00a7a08497c",
+          "finite": "f828120d905e6b912ebaa9f10ec39851d6eb79ba2e43ac567840c9366f9854f7"},
+    240: {"row": "b64acce674f47e675025d7ef8e47351767a0f4828fe90a2b699dade72a0fc84d",
+          "slot": "0a2cea702eef094d2175d402d5f3498c0817e4dd8d6c872ece2e512710e39f75",
+          "traces": "61788b1fef53f3f861be055c3e537b7bc1488562bd793ffc4edfe2399afcd2d7",
+          "drive": "9294c58b972618fb19c424371ad2ced76e27f075274def19e3c88797b3d18574",
+          "statistics": "ce63385099f9436a345b1ab1661f84f06276466f8e11fe1034ad431b0d17d794",
+          "offset": "344a4c52365bfb2eb3a555bd390a90460ff30b6756a0d8aa64846b9e5e552554",
+          "log_scale": "c25950a027ec6119724f932d4faa851c341b17265b52267e0fbe915898373a43",
+          "finite": "34eee477d75ba6f25fba87553e23fee4ac23d8decd1b910a7a4e14b2325d7918"},
+}
+#: The memory the call counted before it simulated several variables: ``beside_bytes`` for 0 to 3 entry points, in
+#: bytes, and parts of the call of x alone, (recordings, its first's frames, its drive's places), in elements.
+_BESIDE_BYTES = (2_569_519_104, 2_671_919_104, 2_774_319_104, 2_876_719_104)
+_COUNTED = {(1, 480, 0): 667_980_742, (9, 480, 2): 667_988_641, (64, 10_000, 1): 669_260_800,
+            (0, 480, 2): 667_979_776}
+# Each variable's generic numbers among the columns of two, then each variable's presence flag.
+_X, _P = slice(0, 73), slice(73, 146)
+_PRESENT_X, _PRESENT_P = 146, 147
+
+
+def _two(noise_x: float = 0.5, noise_p: float = 0.05):
+    """The typed 3D model's development experiment of two variables: x at x_scale with a measurement noise of
+    ``noise_x`` nm, then the open probability p at its scale of 1 and offset 0 with a noise of ``noise_p``; x kept in
+    every design, p in half of them."""
+    experiment = read_experiment(config.experiments_folder(_NAME) / "development-two.json")
+    x, p = experiment.channels
+    return replace(experiment, channels=(replace(x, noise=noise_x), replace(p, noise=noise_p)))
+
+
+def _laid_on(designs, variables, kept=None):
+    """``designs`` recording ``variables``: every one of them in every row, or as ``kept`` (rows, variables) says."""
+    held = torch.ones((designs.kept.shape[0], len(variables)), dtype=torch.bool) if kept is None else kept
+    return replace(designs, variables=tuple(variables), kept=held)
+
+
+@pytest.fixture(scope="module")
+def pair(typed, cfg):
+    """The call of the experiment of two variables, whole parts; its statistics' graphs let go when the module ends."""
+    made = _simulator(typed, cfg, _two())
+    yield made
+    made.statistics.drop()
+
+
+def _raw(group, v: int) -> torch.Tensor:
+    """Variable ``v`` of each recording of ``group`` put back in its channel's units, float64 on the processor."""
+    return (group.traces[:, v].double() * torch.exp(group.log_scale[:, v].double())[:, None]
+            + group.offset[:, v].double()[:, None]).cpu()
+
+
+@pytest.mark.gpu
+def test_a_call_of_two_variables_records_each_with_its_own_scale_offset_and_noise(typed, cfg, simulator, pair):
+    """The kernel (core/Solvers/fused.py) draws a recording's dynamics from normals counted by its fine step, a block of
+    four within the step, its global index and the dynamics' stream, none of them a channel; and its measurement noise
+    at a frame from blocks of four normals counted by the frame, the block, its global index and the noise's stream,
+    the c-th channel reading the c-th normal. So x, the first channel, reads beside p the very normals it reads recorded
+    alone: x of a call of two variables is the call of x alone, bit for bit, its noise of 0.5 nm included (its trace,
+    offset, log scale, numbers, drive, places and marks), and both are the bytes the call of x alone gave before several
+    variables were simulated. p, recorded at its own scale of 1 and offset 0, is without noise the call of p alone, bit
+    for bit; its noise of 0.05 is its own, about 0.05 from its noiseless trace and uncorrelated with x's, which is about
+    0.5 nm. Every recording keeps both here, its presence flags 1."""
+    designs = _designs()
+    nd, rescale = _rows(cfg)
+    alone = _batch(simulator, designs, nd, rescale)
+    for group in alone.groups:
+        digests = _X_ALONE_DIGESTS[group.frames]
+        assert {name: _digest(getattr(group, name)) for name in digests} == digests, group.frames
+    both = _batch(pair, _laid_on(designs, ("x", "p")), nd, rescale)
+    quiet = _simulator(typed, cfg, _two(0.0, 0.0))
+    try:
+        clean = _batch(quiet, _laid_on(designs, ("x", "p")), nd, rescale)
+    finally:
+        quiet.statistics.drop()
+    two = _two(0.0, 0.0)
+    p_alone = _simulator(typed, cfg, replace(two, channels=two.channels[1:], family=replace(two.family,
+                                                                                          keep={"p": 1.0})))
+    try:
+        only_p = _batch(p_alone, _laid_on(designs, ("p",)), nd, rescale)
+    finally:
+        p_alone.statistics.drop()
+    assert [group.frames for group in both.groups] == [group.frames for group in alone.groups] == [480, 240]
+    noise_x, noise_p = [], []
+    for mine, cleaned, p_own in zip(both.groups, clean.groups, only_p.groups):
+        n = int(mine.row.shape[0])
+        assert tuple(mine.traces.shape) == (n, 2, mine.frames) and tuple(mine.offset.shape) == (n, 2)
+        assert tuple(mine.statistics.shape) == (n, 148) and bool(mine.kept.all()) and bool(mine.finite.all())
+        x_part = {"row": mine.row, "slot": mine.slot, "traces": mine.traces[:, 0], "drive": mine.drive,
+                  "statistics": mine.statistics[:, _X], "offset": mine.offset[:, 0],
+                  "log_scale": mine.log_scale[:, 0], "finite": mine.finite}
+        assert {name: _digest(value) for name, value in x_part.items()} == _X_ALONE_DIGESTS[mine.frames]
+        assert bool((mine.statistics[:, _PRESENT_X:] == 1).all())
+        for name, got, want in (("trace", cleaned.traces[:, 1], p_own.traces[:, 0]),
+                                ("numbers", cleaned.statistics[:, _P], p_own.statistics),
+                                ("offset", cleaned.offset[:, 1], p_own.offset[:, 0]),
+                                ("log scale", cleaned.log_scale[:, 1], p_own.log_scale[:, 0])):
+            assert torch.equal(_bits(got), _bits(want)), (mine.frames, name)
+        noise_x.append((_raw(mine, 0) - _raw(cleaned, 0)).flatten())
+        noise_p.append((_raw(mine, 1) - _raw(cleaned, 1)).flatten())
+    noise_x, noise_p = torch.cat(noise_x), torch.cat(noise_p)
+    assert abs(float(noise_x.std()) / 0.5 - 1) < 0.05 and abs(float(noise_p.std()) / 0.05 - 1) < 0.05
+    assert abs(float(torch.corrcoef(torch.stack([noise_x, noise_p]))[0, 1])) < 5 / math.sqrt(noise_x.numel())
+
+
+@pytest.mark.gpu
+def test_a_hidden_variable_is_simulated_then_zeroed_and_its_numbers_and_flags_are_0(cfg, pair):
+    """development-two's family keeps p in half of its designs: drawn at the suite's seed, rows 0, 2 and 5 hide it. A
+    hidden variable is simulated as a kept one is, then zeroed: a recording that hides p reads, for x, its drive and its
+    mark, what it reads with p kept, bit for bit, and its p, simulated there (a trace and numbers of its own), is here
+    a trace, an offset, a log scale and numbers of 0, its flags among them, and a presence flag of 0; a recording that
+    keeps p reads what it reads with every p kept, bit for bit, its presence flag 1."""
+    designs = draw_designs(_two().family, len(_T_SCALES), torch.Generator().manual_seed(7), _GRID)
+    assert designs.variables == ("x", "p") and designs.kept[:, 1].tolist() == [False, True, False, True, True, False]
+    nd, rescale = _rows(cfg)
+    masked = _batch(pair, designs, nd, rescale)
+    every = _batch(pair, _laid_on(designs, ("x", "p")), nd, rescale)
+    seen = 0
+    for mine, theirs in zip(masked.groups, every.groups):
+        hidden = ~designs.kept[mine.row.cpu(), 1].to(mine.row.device)
+        assert torch.equal(mine.kept[:, 1], ~hidden) and bool(mine.kept[:, 0].all())
+        seen += int(hidden.sum())
+        for name, got, want in (("x's trace", mine.traces[:, 0], theirs.traces[:, 0]),
+                                ("x's offset", mine.offset[:, 0], theirs.offset[:, 0]),
+                                ("x's log scale", mine.log_scale[:, 0], theirs.log_scale[:, 0]),
+                                ("x's numbers", mine.statistics[:, _X], theirs.statistics[:, _X]),
+                                ("x's presence", mine.statistics[:, _PRESENT_X], theirs.statistics[:, _PRESENT_X]),
+                                ("drive", mine.drive, theirs.drive), ("finite", mine.finite, theirs.finite)):
+            assert torch.equal(_bits(got), _bits(want)), (mine.frames, name)
+        for name in ("traces", "offset", "log_scale", "statistics"):
+            assert torch.equal(_bits(getattr(mine, name)[~hidden]), _bits(getattr(theirs, name)[~hidden])), name
+        assert not bool(mine.traces[hidden, 1].any()) and not bool(mine.offset[hidden, 1].any())
+        assert not bool(mine.log_scale[hidden, 1].any()) and not bool(mine.statistics[hidden][:, _P].any())
+        assert not bool(mine.statistics[hidden, _PRESENT_P].any())
+        assert bool((mine.statistics[~hidden, _PRESENT_P] == 1).all())
+        assert bool(theirs.traces[hidden, 1].flatten(1).any(dim=1).all())
+        assert bool(theirs.statistics[hidden][:, _P].any(dim=1).all())
+    assert seen > 0
+
+
+@pytest.mark.gpu
+def test_a_call_of_two_variables_is_the_same_bits_however_memory_cuts_it(typed, cfg, pair, monkeypatch):
+    """A call of two variables, p hidden in some designs, is the same, bit for bit, whole and in parts of 7 recordings
+    and of 1, each part launched at its first place: every field of every recording, both variables' traces, offsets,
+    log scales, kept marks and numbers among them."""
+    designs = draw_designs(_two().family, len(_T_SCALES), torch.Generator().manual_seed(7), _GRID)
+    nd, rescale = _rows(cfg)
+    whole = _batch(pair, designs, nd, rescale)
+    count = int(designs.present.sum())
+    assert not bool(designs.kept.all())
+    for part_rows in (7, 1):
+        cut = _simulator(typed, cfg, _two(), part_rows=part_rows)
+        launches = _launches(monkeypatch)
+        try:
+            _same(_batch(cut, designs, nd, rescale), whole)
+        finally:
+            cut.statistics.drop()
+        assert [launch.row0 for launch in launches] == list(range(0, count, part_rows))
+        monkeypatch.undo()
+
+
+@pytest.mark.gpu
+def test_the_memory_counted_for_one_variable_is_the_same_integers_and_grows_with_the_variables(simulator, pair):
+    """What a part is counted at beside its kernel's outputs (``beside_bytes``), for 0 to 3 entry points, and the
+    elements a part of the call of x alone is counted at, are the integers they were before several variables were
+    simulated. A second variable adds its frames to each recording's outputs (``fused.peak_elements`` of two
+    channels) and its share of a sub-batch's reduction beside them: 24 bytes a frame of the sub-batch, times the
+    margin."""
+    assert tuple(set_simulation.beside_bytes(entries) for entries in range(4)) == _BESIDE_BYTES
+    assert tuple(set_simulation.beside_bytes(entries, 1) for entries in range(4)) == _BESIDE_BYTES
+    assert [set_simulation.beside_bytes(entries, 2) - set_simulation.beside_bytes(entries, 1)
+            for entries in range(4)] == [153_600_000] * 4
+    assert {part: simulator._counted(*part) for part in _COUNTED} == _COUNTED
+    n_vars = pair._kernel.n_vars
+    beside = math.ceil(set_simulation.beside_bytes(1, 2) / 4)
+    for (count, frames, components), one in _COUNTED.items():
+        two = pair._counted(count, frames, components)
+        assert two == fused.peak_elements(count, 1, 2, 1, frames, n_vars, components=components) + beside
+        assert two - one == count * frames + beside - math.ceil(_BESIDE_BYTES[1] / 4)
+
+
+def _reduced(designs, generator: torch.Generator) -> set_simulation.SetBatch:
+    """A batch of ``designs``' recordings made up on the processor (a random walk with noise, each variable its own)
+    and reduced as an observation's are, the generic set read on each variable, laid out in the columns of the designs'
+    variables."""
+    columns = statistic_sets.columns_of(_GENERIC, designs.variables)
+    pairs = designs.present.nonzero()
+    frames = designs.frames[pairs[:, 0], pairs[:, 1]]
+    order = torch.argsort(-frames, stable=True)
+    pairs, frames = pairs[order], frames[order]
+    groups = []
+    for length in sorted(set(frames.tolist()), reverse=True):
+        mine = pairs[frames == length]
+        n, variables = int(mine.shape[0]), len(designs.variables)
+        walk = torch.randn((n, variables, length), generator=generator, dtype=torch.float64).cumsum(dim=2)
+        traces = (walk + torch.randn((n, variables, length), generator=generator, dtype=torch.float64)).float()
+        groups.append(set_simulation.reduce_group(
+            traces, torch.zeros((n, 0, length)), torch.full((n, 2, 2), math.nan, dtype=torch.float64),
+            kept=designs.kept[mine[:, 0]], rows=mine[:, 0], slots=mine[:, 1], frame_interval=1.0,
+            statistics=functools.partial(statistic_sets.compute, _GENERIC), columns=columns))
+    return set_simulation.SetBatch(groups=tuple(groups), designs=designs, rows=int(designs.present.shape[0]))
+
+
+def test_a_subset_batch_widened_into_two_variables_holds_zeros_and_hidden_for_the_one_it_lacks():
+    """A batch of some of the columns' variables laid out in the columns (``widened``): each variable it holds keeps,
+    at its own place among the columns', its trace, offset, log scale and kept mark, and its numbers, bit for bit, its
+    presence flag 1 where it is kept; a variable it lacks is hidden in every recording, its trace, offset, log scale,
+    numbers and presence 0, and its designs keep it nowhere; the drive, the places, the finite marks and the designs'
+    recordings are as they were. A batch of the columns' own variables is laid out as it was, bit for bit, p hidden in
+    one row. A batch of a variable the columns do not hold, and one whose numbers are not laid out for its own
+    variables in the columns' sets, are each a ValueError."""
+    generator = torch.Generator().manual_seed(17)
+    designs = draw_designs(_development().family, 3, torch.Generator().manual_seed(5), _GRID)
+    columns = statistic_sets.columns_of(_GENERIC, ("x", "p"))
+    for held, at in ((("x",), 0), (("p",), 1)):
+        batch = _reduced(_laid_on(designs, held), generator)
+        wide = set_simulation.widened(batch, columns)
+        assert wide.designs.variables == ("x", "p") and wide.rows == batch.rows
+        assert torch.equal(wide.designs.kept[:, at], batch.designs.kept[:, 0])
+        assert not bool(wide.designs.kept[:, 1 - at].any())
+        for name in DESIGN_FIELDS:
+            if name != "kept":
+                assert torch.equal(_bits(getattr(wide.designs, name)), _bits(getattr(designs, name))), name
+        own, lacking = (_X, _P) if at == 0 else (_P, _X)
+        assert len(wide.groups) == len(batch.groups)
+        for mine, theirs in zip(wide.groups, batch.groups):
+            n = int(theirs.row.shape[0])
+            assert mine.frames == theirs.frames and tuple(mine.traces.shape) == (n, 2, mine.frames)
+            for name in ("row", "slot", "drive", "finite"):
+                assert torch.equal(_bits(getattr(mine, name)), _bits(getattr(theirs, name))), name
+            for name in ("traces", "offset", "log_scale", "kept"):
+                assert torch.equal(_bits(getattr(mine, name)[:, at]), _bits(getattr(theirs, name)[:, 0])), name
+                assert not bool(getattr(mine, name)[:, 1 - at].any()), name
+            assert tuple(mine.statistics.shape) == (n, 148)
+            assert torch.equal(_bits(mine.statistics[:, own]), _bits(theirs.statistics))
+            assert not bool(mine.statistics[:, lacking].any())
+            assert torch.equal(mine.statistics[:, _PRESENT_X + at], theirs.kept[:, 0].float())
+            assert not bool(mine.statistics[:, _PRESENT_P - at].any())
+    both = _reduced(_laid_on(designs, ("x", "p"), torch.tensor([[True, False], [True, True], [True, True]])), generator)
+    same = set_simulation.widened(both, columns)
+    assert torch.equal(same.designs.kept, both.designs.kept) and same.designs.variables == ("x", "p")
+    for mine, theirs in zip(same.groups, both.groups):
+        for name in set_simulation.GROUP_FIELDS:
+            assert torch.equal(_bits(getattr(mine, name)), _bits(getattr(theirs, name))), name
+    with pytest.raises(ValueError, match="'q'"):
+        set_simulation.widened(_reduced(_laid_on(designs, ("q",)), generator), columns)
+    some = statistic_sets.columns_of((statistic_sets.choose("generic", ["acf_1"]),), ("x", "p"))
+    with pytest.raises(ValueError, match="laid out"):
+        set_simulation.widened(_reduced(_laid_on(designs, ("x",)), generator), some)
+
+
 def _every_kind():
     """The development experiment, its family drawing every kind of component on its one entry point: sines and
     triangles from the sines' boxes, steps, and exponentials growing and decaying, every amplitude from the sines' box,
@@ -769,11 +1038,12 @@ def test_an_observed_recording_reduces_as_a_simulated_one(cfg, simulator, monkey
 
 def test_reduce_group_refuses_recordings_a_drive_tones_and_kept_variables_that_are_not_its_inputs():
     """``reduce_group`` takes what the set call hands it, as inference will hand it an observation's recordings:
-    recordings of (n, variables, frames) float32, of one variable, the sets' numbers being read off one; a drive of (n,
-    entry points, frames) float32, tones of (n, 2, 2) float64 and kept variables of (n, variables) bool, each on the
-    recordings' device. Recordings with no variables axis or of two variables, a drive of another precision or on
-    another device, tones of another shape, precision or device, or none, and kept variables of another shape, type or
-    device, or none, are each a ValueError saying what was wrong, before any number is computed."""
+    recordings of (n, variables, frames) float32, of the columns' variables, and of one variable without columns; a
+    drive of (n, entry points, frames) float32, tones of (n, 2, 2) float64 and kept variables of (n, variables) bool,
+    each on the recordings' device. Recordings with no variables axis, of two variables without columns or with the
+    columns of one, a drive of another precision or on another device, tones of another shape, precision or device, or
+    none, and kept variables of another shape, type or device, or none, are each a ValueError saying what was wrong,
+    before any number is computed."""
     n, frames, meta = 3, 64, torch.device("meta")
     traces = torch.zeros((n, 1, frames), dtype=torch.float32)
     drive = torch.zeros((n, 1, frames), dtype=torch.float32)
@@ -785,17 +1055,19 @@ def test_reduce_group_refuses_recordings_a_drive_tones_and_kept_variables_that_a
 
     for given, said in (({"traces": traces[:, 0]}, "The recordings are one tensor of (n, variables, frames)"),
                         ({"traces": traces.expand(-1, 2, -1)}, "the recordings hold 2 variables"),
+                        ({"traces": traces.expand(-1, 2, -1), "columns": statistic_sets.columns_of(_GENERIC, ("x",))},
+                         "The columns lay out the variables ['x']; the recordings hold 2 variables"),
                         ({"drive": drive.double()}, "The drive is"), ({"drive": drive.to(meta)}, "The drive is"),
                         ({"tones": tones[:, :1]}, "The tones are"), ({"tones": tones.float()}, "The tones are"),
                         ({"tones": tones.to(meta)}, "The tones are"), ({"tones": None}, "The tones are"),
                         ({"kept": kept[:, :0]}, "The kept variables are"), ({"kept": kept.float()},
                                                                             "The kept variables are"),
                         ({"kept": kept.to(meta)}, "The kept variables are"), ({"kept": None}, "The kept variables are")):
-        handed = {"traces": traces, "drive": drive, "tones": tones, "kept": kept, **given}
+        handed = {"traces": traces, "drive": drive, "tones": tones, "kept": kept, "columns": None, **given}
         with pytest.raises(ValueError) as caught:
             set_simulation.reduce_group(handed["traces"], handed["drive"], handed["tones"], kept=handed["kept"],
                                         rows=torch.arange(n), slots=torch.zeros(n, dtype=torch.int64),
-                                        frame_interval=1.0, statistics=statistics)
+                                        frame_interval=1.0, statistics=statistics, columns=handed["columns"])
         assert said in str(caught.value), (given, str(caught.value))
 
 
@@ -1041,18 +1313,14 @@ def test_an_entry_point_of_the_family_the_model_does_not_declare_is_refused(type
     assert refused.value.field == "experiment" and said in refused.value.message, refused.value.message
 
 
-def test_the_simulator_refuses_two_channels_and_a_processor(typed, cfg, monkeypatch):
-    """The call records one channel, on the card alone: an experiment of two channels, and a device that is not a
-    card, are each a ValueError, a caller's mistake rather than a refusal, saying what was wrong, before the card is
-    touched."""
+def test_the_simulator_refuses_a_processor(typed, cfg, monkeypatch):
+    """The call runs on the card alone: a device that is not a card is a ValueError, a caller's mistake rather than a
+    refusal, saying what was wrong, before the card is touched, for an experiment of one variable and of two."""
     monkeypatch.setattr(recordings, "card_kernel", _never)
     monkeypatch.setattr(fused, "build", _never)
-    development = _development()
-    (channel,) = development.channels
-    two = replace(development, channels=(channel, replace(channel, name="x2")))
     with pytest.raises(ValueError) as caught:
-        _simulator(typed, cfg, two)
-    assert not isinstance(caught.value, Refusal) and "one channel" in str(caught.value), str(caught.value)
+        _simulator(typed, cfg, _two(), device="cpu")
+    assert not isinstance(caught.value, Refusal) and "on the card alone" in str(caught.value), str(caught.value)
     with pytest.raises(ValueError) as caught:
         _simulator(typed, cfg, device="cpu")
     assert not isinstance(caught.value, Refusal) and "on the card alone" in str(caught.value), str(caught.value)

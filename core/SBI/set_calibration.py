@@ -517,10 +517,21 @@ def simulated_truth(cfg, posterior, designs: Designs, truth: torch.Tensor, *, na
         return simulated_at(cfg, posterior, drawn, device=device)
 
 
+def _refuse_several_variables(batch: SetBatch, reading: str) -> None:
+    """A ValueError for a ``batch`` whose recordings hold more than one variable, saying what of a recording is not yet
+    read for several: ``reading``."""
+    counts = sorted({int(group.traces.shape[1]) for group in batch.groups})
+    if any(count != 1 for count in counts):
+        raise ValueError(f"A recording is {reading} for one variable only; the batch's recordings hold "
+                         f"{', '.join(map(str, counts))} variables.")
+
+
 def channel_recordings(batch: SetBatch, row: int = 0) -> list:
     """The recordings of the row ``row`` of the simulated ``batch``, in its slots' order, each its one variable's put
     back in the channel's units (its trace times its scale plus its offset), float64 on the processor, with whether it
-    is finite: the simulation's reduction found it so and every frame is a finite number."""
+    is finite: the simulation's reduction found it so and every frame is a finite number. A ValueError for a batch of
+    more than one variable: which of its variables a recording is read as is not settled."""
+    _refuse_several_variables(batch, "put back in its channel's units")
     held = {}
     for group in batch.groups:
         raw = (group.traces[:, 0].double() * torch.exp(group.log_scale[:, 0].double())[:, None]

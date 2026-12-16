@@ -32,7 +32,8 @@ recordings of 1 to 2 s, its networks fresh:
     * each of the set trainer's refusals of a narrowing round's region reaches a calibration under the posterior, its
       reason kept apart from the trainer's advice to raise the level, which is left out;
     * a check of a narrowed average, the trainings of one round averaged, draws its truths inside the round's region
-      at its design.
+      at its design;
+    * a recording is put back in its channel's units for one variable only, a batch of two refused.
 On the card: a tiny training's posterior calibrated at a design of its family, 8 observations of 50 draws each, the
 observations simulated twice from one seed the same bits; and the same posterior calibrated at half the step, its
 control beside it.
@@ -1178,6 +1179,20 @@ def test_the_clock_guard_reads_only_the_frame_and_least_step(cfg, held, monkeypa
         assert torch.equal(guard.past_the_guard(t_scales, longest), past), frames
         verdicts.extend(past[:80].tolist())
     assert any(verdicts) and not all(verdicts), verdicts
+
+
+def test_a_batch_of_two_variables_is_not_put_back_in_its_channels_units():
+    """A recording is put back in its channel's units (``channel_recordings``) for one variable only: a batch whose
+    recordings hold two is a ValueError saying so, rather than its first variable read as the recording."""
+    generator = torch.Generator().manual_seed(23)
+    n, frames = 3, 300
+    group = SetGroup(frames=frames, row=torch.zeros(n, dtype=torch.int64), slot=torch.arange(n),
+                     traces=torch.randn((n, 2, frames), generator=generator), drive=torch.zeros((n, 0, frames)),
+                     statistics=torch.zeros((n, 2)), offset=torch.zeros((n, 2)), log_scale=torch.zeros((n, 2)),
+                     kept=torch.ones((n, 2), dtype=torch.bool), finite=torch.ones(n, dtype=torch.bool))
+    batch = SetBatch(groups=(group,), designs=SimpleNamespace(variables=("x", "p")), rows=1)
+    with pytest.raises(ValueError, match="for one variable only; the batch's recordings hold 2 variables"):
+        set_calibration.channel_recordings(batch)
 
 
 # ── on the card ──────────────────────────────────────────────────────────────────────────────────────────────────────

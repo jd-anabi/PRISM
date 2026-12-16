@@ -276,10 +276,21 @@ def _empty(rows: int, frames: list, device) -> list:
              for kind, width in widths(length).items()} for length in frames]
 
 
+def _refuse_several_variables(batch: SetBatch, reading: str) -> None:
+    """A ValueError for a ``batch`` whose recordings hold more than one variable, saying what of a recording is not yet
+    read for several: ``reading``."""
+    counts = sorted({int(group.traces.shape[1]) for group in batch.groups})
+    if any(count != 1 for count in counts):
+        raise ValueError(f"A recording is {reading} for one variable only; the batch's recordings hold "
+                         f"{', '.join(map(str, counts))} variables.")
+
+
 @torch.no_grad()
 def _read_into(out: list, batch: SetBatch, frame_interval: float, *, start: int, device, batch_frames: int) -> None:
     """Read each recording of ``batch``, whose first row is ``start`` of ``out``'s, into ``out`` at its row and slot, a
-    batch of at most ``batch_frames`` frames at a time, on ``device``: its one variable's trace and log scale."""
+    batch of at most ``batch_frames`` frames at a time, on ``device``: its one variable's trace and log scale. A
+    ValueError for a batch of more than one variable: which of its variables a recording is read as is not settled."""
+    _refuse_several_variables(batch, "read by the readable statistics")
     for group in batch.groups:
         frames, count = int(group.frames), int(group.row.shape[0])
         step = max(1, int(batch_frames) // max(frames, 1))
@@ -673,7 +684,9 @@ def _first_tone(designs) -> "float | None":
 
 def _levels(simulated, slots: int) -> tuple[torch.Tensor, torch.Tensor]:
     """Each simulated recording's mean and deviation, its one variable's, (rows, slots) float64, NaN where there is
-    none."""
+    none. A ValueError for a batch of more than one variable: which of its variables a recording's levels are is not
+    settled."""
+    _refuse_several_variables(simulated.batch, "given its mean and deviation")
     rows = int(simulated.batch.rows)
     mean = torch.full((rows, slots), math.nan, dtype=torch.float64)
     deviation = torch.full((rows, slots), math.nan, dtype=torch.float64)

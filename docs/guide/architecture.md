@@ -151,8 +151,10 @@ when it holds nothing but a docstring.
   channel's recordings (`StatisticSet`, `SETS`): the generic set's 73 numbers (`GENERIC`) and
   today's features, groups A to F with their flags (`FEATURES`); what a set is given of a batch
   (`SetInput`); a choice of sets, each whole or some of its numbers by name or by group (`choose`,
-  `Chosen`); and a choice's numbers for a batch (`compute`), each row's its own whatever batch it is
-  in ([The hybrid representation](#the-hybrid-representation)).
+  `Chosen`); a choice's numbers for a batch (`compute`), each row's its own whatever batch it is
+  in; each chosen number's flag (`flags_of`); and how the numbers of recordings of several variables
+  are laid out (`Columns`, `columns_of`) and computed (`compute_columns`)
+  ([The hybrid representation](#the-hybrid-representation)).
 - `generic_set.py`: the generic set's code: version 2's 47 numbers off the response alone
   (`version_2`, in two parts, every number but the peak's width and then the width,
   `before_the_width` and `with_the_width`), the 26 driven numbers read at the tones of a driven
@@ -182,7 +184,8 @@ when it holds nothing but a docstring.
   the fused simulator's mixed-clock entry, cut only by memory, each recording on the record clock of
   its row's time scale, and reduced on the card a length at a time (`SetBatch`, `SetGroup`); the
   reduction an observation's recordings go through too (`reduce_group`), the normalisation
-  (`normalised`), the amplitude a drive is read over
+  (`normalised`), a batch of some variables laid out in the columns of more (`widened`), the
+  amplitude a drive is read over
   (`reference_amplitudes`), and what a part is counted at beside its kernel's outputs
   (`beside_bytes`: what the statistics' graphs hold of the card, `STATISTICS_BYTES`, and a
   sub-batch's reduction), which the set trainer counts too. It writes nothing; the command line's
@@ -202,7 +205,7 @@ when it holds nothing but a docstring.
   (`most_padded`), which the set trainer's room counts; its scaling (`fit_set_scaling`), the hybrid
   network's with a flagged number fitted where its flag is 1; the range its training read
   (`seen_lo`, `seen_hi`, widened by `widen` from each training batch, read by `range_read`), part
-  of its state; and each chosen number's flag (`flags_of`). It writes nothing; the command line's
+  of its state; and each chosen number's flag (`flags_of`, the statistic sets'). It writes nothing; the command line's
   [sets](command-line.md#sets) family reaches it, and so do the window's steps, through the set
   stages ([The set encoder](science.md#the-set-encoder)).
 - `set_training.py`: the set trainer (`train_sets`): a posterior trained on rows each a set of
@@ -1621,15 +1624,18 @@ reduce bench recordings (`reduce_group`), and so do the window's Training, Check
 Narrowing round steps through the same stages; it writes no file, and the suites run it
 ([The representation's card tests](testing.md#the-representations-card-tests)).
 
-- **Prepared once** (`SetSimulator`), for a model of one's own and an experiment of one channel,
-  whose family the batches' designs are drawn from. What the model, the box or the units cannot take
+- **Prepared once** (`SetSimulator`), for a model of one's own and an experiment, whose family the
+  batches' designs are drawn from and each of whose channels is a variable every recording records,
+  at its own scale and offset with its own measurement noise
+  (`tests/test_set_simulation.py::test_a_call_of_two_variables_records_each_with_its_own_scale_offset_and_noise`).
+  What the model, the box or the units cannot take
   is refused by the recordings path's helpers, before the card is touched
   ([An experiment's recordings](#an-experiments-recordings)); an entry point the family names that the model does not declare is refused
   under the experiment, as a condition on one is, whether or not the family draws a condition, each
   of its entry points being a track of every recording's drive returned
-  (`tests/test_set_simulation.py::test_an_entry_point_of_the_family_the_model_does_not_declare_is_refused`).
-  Another number of channels than one, a device that is not a card and a `part_rows` that is not a
-  whole number from 1 are each a `ValueError`. The kernel of the mixed-clock entry is built and
+  (`::test_an_entry_point_of_the_family_the_model_does_not_declare_is_refused`).
+  A device that is not a card and a `part_rows` that is not a whole number from 1 are each a
+  `ValueError`. The kernel of the mixed-clock entry is built and
   test-launched for every drive layout a batch may launch (none, and up to the most components at one
   entry point that a condition the family draws may hold or one of the experiment's own conditions
   holds, which an experiment made in code may hold past its family's:
@@ -1670,14 +1676,17 @@ Narrowing round steps through the same stages; it writes no file, and the suites
   (`::test_the_drive_returned_is_the_conditions_carrier_at_the_frames`, every kind of component
   among them; `::test_a_tone_is_read_at_its_frequency_in_the_cell_s_time_unit`).
 - **The memory.** The kernel's outputs run over a part's longest recording for every recording of
-  it, so a part of `n` is counted at `fused.peak_elements(n, 1, 1, entry points, its first
-  recording's frames, variables, components=K)`, K the batch's widest drive, and beside it what the
+  it, so a part of `n` is counted at `fused.peak_elements(n, 1, channels, entry points, its first
+  recording's frames, the model's variables, components=K)`, K the batch's widest drive, and beside it what the
   statistics' graphs hold (`STATISTICS_BYTES`, 2.25 GiB: their pool's free blocks and what a
   length's first run leaves cached, which the budget counts as free though nothing but the graphs can
   use them; torch's peak of reserved memory was 2.11 to 2.19 GiB with every length of the
   development family's grid captured) and what one sub-batch holds while it is copied out of a
-  part's outputs or reduced (24 bytes a frame, and 16 for each of the family's entry points, times
-  1.25). That is checked against the budget the kernel's own check reads
+  part's outputs or reduced (24 bytes a frame for each channel, and 16 for each of the family's
+  entry points, times 1.25: `beside_bytes`). For one channel these are the integers the call counted
+  before it recorded several
+  (`::test_the_memory_counted_for_one_variable_is_the_same_integers_and_grows_with_the_variables`).
+  That is checked against the budget the kernel's own check reads
   (`memory.sim_memory_budget_elements`), read again for each part, and `part_rows`, when given,
   makes no part longer: a part holds as many recordings as the budget holds at its first, and no more
   (`::test_a_part_holds_as_many_recordings_as_the_budget_holds_at_its_first`). The batch's results
@@ -1697,15 +1706,21 @@ Narrowing round steps through the same stages; it writes no file, and the suites
   batch's results, at its place, and lets its outputs go. Each length is reduced a sub-batch of the
   statistics' at a time (`statistics_graphs.sub_batch_rows`), counted from its first place, each
   sub-batch as soon as the part that holds its last recording is simulated, by `reduce_group`, which
-  inference reduces an observation's recordings by: the chosen sets' numbers, read off the raw
-  recording's one variable, its drive and its tones; then each variable of the recording normalised
+  inference reduces an observation's recordings by: the chosen sets' numbers, read off each raw
+  variable's own frames, its drive and its tones, laid out in the columns of the recording's
+  variables (`statistic_sets.compute_columns`: for one variable the sets' own numbers, for several
+  each variable's, then a presence flag a variable; [Several variables](science.md#several-variables)),
+  the generic set's graphs called once a variable; then each variable of the recording normalised
   (`normalised`, its frames less their mean over their population standard deviation, which never
   writes what it is handed: `::test_normalised_writes_nothing_it_is_handed`); each variable's offset
-  and log scale; and whether all of these are finite, for every variable the recording's design keeps
+  and log scale; a variable the design hides, simulated as a kept one is, then put to 0, its trace,
+  offset, log scale and numbers, its presence flag among them
+  (`::test_a_hidden_variable_is_simulated_then_zeroed_and_its_numbers_and_flags_are_0`); and whether
+  all of these are finite, for every variable the recording's design keeps
   (`::test_an_observed_recording_reduces_as_a_simulated_one`, bit for bit;
   `::test_a_recording_that_blows_up_is_marked_and_its_neighbours_kept`). `reduce_group` refuses, as a
   `ValueError` before any number is computed, recordings that are not (n, variables, frames) float32
-  or that hold another count of variables than one, the sets' numbers being read off one, a drive
+  or that hold another count of variables than its columns, or than one without them, a drive
   that is not (n, entry points, frames) float32 on the recordings' device, tones that are not
   (n, 2, 2) float64 on it and kept variables that are not (n, variables) bool on it
   (`::test_reduce_group_refuses_recordings_a_drive_tones_and_kept_variables_that_are_not_its_inputs`).
@@ -1729,10 +1744,20 @@ Narrowing round steps through the same stages; it writes no file, and the suites
   variables are the experiment's channels', in their order, and designs that keep other variables
   are a `ValueError` before anything is drawn
   (`::test_designs_of_other_variables_than_the_experiments_are_refused`). An experiment of one
-  channel, the only kind the call prepares for, lays its recordings on a variables axis of one, its
-  one variable kept, and every field holds the bytes the call gave before the axis was there
+  channel lays its recordings on a variables axis of one, its one variable kept, and every field
+  holds the bytes the call gave before the axis was there
   (`::test_one_variable_lays_its_recordings_on_a_variables_axis_of_one_with_the_same_bytes`, the
-  bench design's digests frozen there); the set encoder reads that axis as it read a trace
+  bench design's digests frozen there). An experiment of several lays each channel at its place, the
+  first channel's every field the call of it alone, bit for bit, the kernel's dynamics drawn from
+  normals no channel counts and each channel's measurement noise from its own normal of a frame's
+  (`::test_a_call_of_two_variables_records_each_with_its_own_scale_offset_and_noise`), the same
+  however memory cuts it
+  (`::test_a_call_of_two_variables_is_the_same_bits_however_memory_cuts_it`). A batch of some
+  variables is laid out in the columns of more by `widened`, each variable it lacks hidden in every
+  recording
+  (`::test_a_subset_batch_widened_into_two_variables_holds_zeros_and_hidden_for_the_one_it_lacks`).
+  The calibration's and the predictive check's readers of a recording's one variable refuse a batch
+  of several. The set encoder reads the axis of one variable as it read a trace
   (`tests/test_set_encoder.py::test_the_encoder_reads_a_variables_axis_of_one_as_it_read_a_trace`)
   and refuses a group of another count of variables
   (`tests/test_set_encoder.py::test_a_group_of_another_count_of_variables_than_one_is_refused`).

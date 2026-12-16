@@ -648,8 +648,9 @@ in no drift term.
 - Five of the experiments PRISM ships record one channel, the bundle's displacement `x`; the other
   four record the open probability `p` beside it
   ([The shipped experiments](recordings.md#the-shipped-experiments)). A set posterior is trained and
-  read on one channel: a training, an inference or a simulation of sets refuses an experiment of
-  more than one.
+  read on one channel: a training or an inference of sets refuses an experiment of more than one,
+  though the set simulation call records every channel, each with its own numbers
+  ([Several variables](#several-variables)).
 
 So the data see these three only as latent noise propagating into the displacement. No retraining,
 feature repair or reparameterisation gives them a handle the displacement lacks. In the August 2026
@@ -1025,6 +1026,26 @@ component of another kind and in noise, at 1,000 and 10,000 frames, on the proce
 (`::test_driven_numbers_match_a_float64_reference`); and to known answers: a linear filter's gain and
 phase at its tone, a quadratic nonlinearity's second harmonic, a coherence of 1 for a locked tone and
 1 / (1 + a²) beside an unlocked neighbour, and each flag's edges.
+
+### Several variables
+
+An experiment of several channels records each as a variable of its own, at its own scale and offset
+and with its own measurement noise, and the set simulation call records every one of them in every
+recording. The numbers of such a recording are laid out variable by variable, in the experiment's
+order of its channels: each variable's chosen numbers, read off that variable's own recording alone,
+the generic set's graphs replayed for each; then one presence flag a variable, 1 where the
+recording keeps the variable and 0 where its design hides it
+(`core.SBI.statistic_sets.columns_of`). A variable's numbers are named with the variable first
+(`p:band_01`), and each keeps the flag its set gives it; a number its set's flags do not mark is
+marked by its variable's presence flag. For one variable the numbers are the chosen sets' own, bit
+for bit, with no presence flag.
+
+A variable a design hides is simulated as a kept one is, then put to 0: its trace, its offset, its
+log scale and its numbers, its flags and its presence flag among them, so that the recording reads
+as one of which that variable was never measured; the recording is otherwise what it is with the
+variable kept, bit for bit. The first channel of a call of several is, bit for bit, the call of it
+alone, its measurement noise included: the card draws a recording's dynamics from normals no channel
+counts, and each channel's measurement noise at a frame from its own normal of the frame's.
 
 ## The hybrid representation
 

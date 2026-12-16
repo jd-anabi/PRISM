@@ -34,6 +34,12 @@ WHAT THESE LOCK DOWN
     * Choosing: a subset brings the flags of what it names, a group stands for its names, the sets are joined in the
       order chosen, and an unknown set or name, or an empty choice, is refused, naming the known names, the nearest
       first.
+    * The columns of several variables: for one variable the chosen sets' own names, flags, numbers and one part a
+      choice; for two, each variable's numbers, its names prefixed with it, then one presence flag a variable, a part
+      for each choice on each variable and one for the presence flags; each variable's numbers its sets computed on its
+      own recordings, bit for bit, through the sets and, on the card, through the generic set's graphs replaying one
+      shape's for both; a number no flag of its set marks marked by its variable's presence flag, and a hidden
+      variable's numbers, flags and presence 0; and columns that cannot be laid out refused.
     * On the card: the generic set's two kernels compile and load, and each set runs at the shortest and the longest
       recordings, spontaneous and driven, the longest in as many as the card's memory budget holds, at most 1,024.
 
@@ -904,6 +910,166 @@ def test_a_drive_or_tones_not_shaped_to_the_recordings_are_refused():
     held = sets.SetInput(x, 1.0, drive=torch.zeros(2, 1, 1000))
     assert held.tones is None and held.drive.shape == (2, 1, 1000)
     assert sets.SetInput(x, 1).frame_interval == 1.0 and isinstance(sets.SetInput(x, 1).frame_interval, float)
+
+
+# ── the columns of several variables ────────────────────────────────────────────────────────────────────────────────
+# Choices each test reads: a set whole; some numbers of one, its flags among them; two sets; a set chosen twice.
+_CHOICES = {
+    "generic": (sets.choose("generic"),),
+    "some": (sets.choose("generic", ["envelope_cv", "acf_1", "crossing_cv"]),),
+    "two sets": (sets.choose("features", ["B"]), sets.choose("generic", ["peak", "acf_2"])),
+    "twice": (sets.choose("generic"), sets.choose("generic", ["driven"])),
+}
+
+
+def _flags_by_hand(chosen) -> list:
+    """Each chosen number's flag among the numbers ``chosen`` joins, read off each set's account by hand: a flag its own
+    place, a number the place of the flag chosen beside it that marks it, any other -1."""
+    flags, first = [], 0
+    for one in chosen:
+        own = {name: first + i for i, name in enumerate(one.names)}
+        for name in one.names:
+            marking = [flag for flag, marked in one.set.flags.items() if name in marked and flag in own]
+            flags.append(own[name] if name in one.set.flags else own[marking[0]] if marking else -1)
+        first += len(one.names)
+    return flags
+
+
+def _inputs(seed: int, n: int = 2000, device="cpu") -> list:
+    """Two variables' recordings, each its own: three recordings of the three kinds a variable, float32 on
+    ``device``."""
+    return [sets.SetInput(torch.as_tensor(_mixed(n, seed=seed + k).astype(np.float32)).to(device), 0.5)
+            for k in range(2)]
+
+
+@pytest.mark.parametrize("which", list(_CHOICES))
+def test_the_columns_of_one_variable_are_the_sets_own(which):
+    """For one variable the columns are what the chosen sets give today: their numbers joined in the order chosen, each
+    by its own name, each number's flag its set's (a flag its own place, a number the place of the flag chosen beside
+    it that marks it, any other -1, the encoder's flags too), one part a choice named by its set and by its turn when a
+    set is chosen again, and no presence flag; computed, the sets' own numbers, bit for bit."""
+    from core.SBI.set_encoder import flags_of
+    chosen = _CHOICES[which]
+    columns = sets.columns_of(chosen, ["x"])
+    joined = tuple(name for one in chosen for name in one.names)
+    assert columns.variables == ("x",) and columns.chosen == chosen and columns.pairs == ()
+    assert columns.names == joined and columns.width == len(joined)
+    assert list(columns.flags) == _flags_by_hand(chosen) and flags_of(chosen) == columns.flags
+    parts = {"generic": (("numbers:generic", 73),), "some": (("numbers:generic", 5),),
+             "two sets": (("numbers:features", len(chosen[0].names)), ("numbers:generic", 4)),
+             "twice": (("numbers:generic", 73), ("numbers:generic#2", 26))}[which]
+    assert columns.parts == parts and sum(count for _name, count in parts) == columns.width
+    if which == "generic":
+        assert columns.flags[NAMES.index("envelope_cv")] == NAMES.index("peak_clear")
+        assert columns.flags[NAMES.index("peak_clear")] == NAMES.index("peak_clear")
+        assert columns.flags[NAMES.index("acf_1")] == -1
+    inputs = _inputs(seed=61)[:1]
+    got = sets.compute_columns(columns, inputs, torch.ones((3, 1), dtype=torch.bool))
+    assert got.dtype == torch.float32 and torch.equal(_bits(got), _bits(sets.compute(chosen, inputs[0])))
+
+
+def test_the_columns_of_two_variables_join_each_variables_numbers_then_a_presence_flag_a_variable():
+    """For two variables the columns are each variable's chosen numbers, x's then p's, each named with its variable
+    first, then one presence flag a variable, 1 where its variable is kept; a part for each choice on each variable,
+    named by its set (and its turn) and its variable, then one for the presence flags."""
+    chosen = _CHOICES["twice"]
+    columns = sets.columns_of(chosen, ("x", "p"))
+    own = tuple(name for one in chosen for name in one.names)
+    assert columns.variables == ("x", "p") and columns.chosen == chosen and columns.pairs == ()
+    assert columns.names == (tuple(f"x:{name}" for name in own) + tuple(f"p:{name}" for name in own)
+                             + ("x:presence", "p:presence"))
+    assert columns.width == 2 * 99 + 2 == len(columns.names) == len(columns.flags)
+    assert columns.parts == (("numbers:generic@x", 73), ("numbers:generic#2@x", 26), ("numbers:generic@p", 73),
+                             ("numbers:generic#2@p", 26), ("presence", 2))
+    inputs = _inputs(seed=63)
+    got = sets.compute_columns(columns, inputs, torch.ones((3, 2), dtype=torch.bool))
+    assert got.shape == (3, 200) and got.dtype == torch.float32
+    assert torch.equal(_bits(got[:, :99]), _bits(sets.compute(chosen, inputs[0])))
+    assert torch.equal(_bits(got[:, 99:198]), _bits(sets.compute(chosen, inputs[1])))
+    assert bool((got[:, 198:] == 1).all())
+    assert not torch.equal(got[:, :99], got[:, 99:198])
+
+
+@pytest.mark.parametrize("device", ["cpu", ON_THE_CARD])
+def test_each_variables_numbers_are_the_set_computed_on_its_own_recordings_bit_for_bit(device):
+    """Each variable's block is its chosen sets computed on its own recordings alone, bit for bit, whatever the other
+    variable's recordings, through the sets directly and, on the card, through the generic set's graphs, called once
+    a variable and replaying the one shape's graphs for both: the second variable captures no shape of its own."""
+    from core.SBI.statistics_graphs import GraphedStatistics
+    chosen = _CHOICES["two sets"]
+    columns = sets.columns_of(chosen, ("x", "p"))
+    width = sum(len(one.columns) for one in chosen)
+    inputs = _inputs(seed=67, device=device)
+    kept = torch.ones((3, 2), dtype=torch.bool, device=device)
+    got = sets.compute_columns(columns, inputs, kept)
+    assert got.device.type == torch.device(device).type and got.shape == (3, 2 * width + 2)
+    for v, one in enumerate(inputs):
+        assert torch.equal(_bits(got[:, v * width:(v + 1) * width]), _bits(sets.compute(chosen, one))), v
+    other = _inputs(seed=91, device=device)
+    moved = sets.compute_columns(columns, [inputs[0], other[1]], kept)
+    assert torch.equal(_bits(moved[:, :width]), _bits(got[:, :width]))
+    assert not torch.equal(moved[:, width:2 * width], got[:, width:2 * width])
+    if device != "cpu":
+        graphs = GraphedStatistics(chosen, device=device)
+        try:
+            graphed = sets.compute_columns(columns, inputs, kept, statistics=graphs)
+            assert torch.equal(_bits(graphed), _bits(got))
+            assert len(graphs.shapes) == 1, graphs.shapes
+        finally:
+            graphs.drop()
+
+
+def test_a_number_no_flag_of_its_set_marks_is_marked_by_its_variables_presence():
+    """For several variables each number keeps the flag its set gives it, and a number no flag of its set marks is
+    marked by its variable's presence flag, so that a hidden variable's every number reads a flag of 0; a flag and a
+    presence flag are their own. Computed with a variable hidden in some rows, that variable's numbers and its own
+    flags are 0 there and its presence 0, whatever its recordings hold, a recording not finite among them; the kept
+    variable's numbers are its own. For one variable a number no flag marks reads none."""
+    chosen = _CHOICES["generic"]
+    one = sets.columns_of(chosen, ("x",))
+    columns = sets.columns_of(chosen, ("x", "p"))
+    by_hand = _flags_by_hand(chosen)
+    presence = {"x": 146, "p": 147}
+    for v, name in enumerate(("x", "p")):
+        start = 73 * v
+        for i, flag in enumerate(by_hand):
+            want = start + flag if flag >= 0 else presence[name]
+            assert columns.flags[start + i] == want, (name, i)
+        assert columns.flags[presence[name]] == presence[name]
+    assert one.flags[NAMES.index("acf_1")] == -1 and -1 not in columns.flags
+    marked = [i for i, flag in enumerate(columns.flags) if flag == presence["p"]]
+    assert marked[0] == 73 + NAMES.index("band_01") and presence["p"] in marked
+    inputs = _inputs(seed=73)
+    spoiled = inputs[1].traces.clone()
+    spoiled[2, 100] = math.nan
+    inputs[1] = sets.SetInput(spoiled, inputs[1].frame_interval)
+    kept = torch.tensor([[True, False], [True, True], [True, False]])
+    got = sets.compute_columns(columns, inputs, kept)
+    hidden = ~kept[:, 1]
+    assert bool((got[hidden][:, 73:146] == 0).all()) and bool((got[hidden][:, 147] == 0).all())
+    assert bool((got[:, 146] == 1).all()) and float(got[1, 147]) == 1.0 and bool(torch.isfinite(got).all())
+    assert torch.equal(_bits(got[:, :73]), _bits(sets.compute(chosen, inputs[0])))
+    assert torch.equal(_bits(got[1, 73:146]), _bits(sets.compute(chosen, inputs[1])[1]))
+    read = got[:, list(columns.flags)]
+    assert bool((read[hidden][:, 73:146] == 0).all()) and bool((read[~hidden][:, 73:146] != 0).any())
+
+
+def test_columns_that_cannot_be_laid_out_are_refused():
+    """No variable, a variable named twice, inputs that are not one a variable, and kept variables that are not one a
+    variable for every row in bool on the recordings' device, are each a ValueError saying what was wrong."""
+    chosen = _CHOICES["generic"]
+    with pytest.raises(ValueError, match="one variable at least"):
+        sets.columns_of(chosen, ())
+    with pytest.raises(ValueError, match="named twice"):
+        sets.columns_of(chosen, ("x", "x"))
+    columns = sets.columns_of(chosen, ("x", "p"))
+    inputs = _inputs(seed=79)
+    with pytest.raises(ValueError, match="one SetInput for each of the 2 variables"):
+        sets.compute_columns(columns, inputs[:1], torch.ones((3, 2), dtype=torch.bool))
+    for kept in (torch.ones((3, 1), dtype=torch.bool), torch.ones((3, 2)), torch.ones((2, 2), dtype=torch.bool),
+                 torch.ones((3, 2), dtype=torch.bool, device="meta")):
+        with pytest.raises(ValueError, match="kept variables"):
+            sets.compute_columns(columns, inputs, kept)
 
 
 # ── on the card ─────────────────────────────────────────────────────────────────────────────────────────────────────

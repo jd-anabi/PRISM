@@ -1,4 +1,5 @@
-"""Statistic sets: named, versioned blocks of numbers that a posterior can read off a batch of one channel's recordings.
+"""Statistic sets: named, versioned blocks of numbers that a posterior can read off a batch of one variable's recordings,
+and how they are laid out for recordings of several variables.
 
 WHAT A SET IS. A name; a version, raised by hand when what the set computes changes (as the fused simulator's version
 is); the names of its numbers, in order, its validity flags among them; which numbers each flag marks; groups, each a
@@ -27,6 +28,18 @@ spontaneous recordings, as the earlier design's training computed them). Each fl
 core/SBI/statistics.py names; groups "A" to "F" are shortcuts for their letters' features. That code is not held to what
 the generic set guarantees: it computes in sub-batches of 256 rows, so a row's features depend on the rows reduced
 beside it, and in their ill-conditioned numbers can move far past their last bits when those change.
+
+THE FLAGS (``flags_of``): each chosen number's flag, by its place among the chosen numbers: the place of the flag that
+marks it, from its set's account; a flag's own place for a flag; and -1 for a number no flag chosen beside it marks. A
+number reads one flag: a number two of its set's flags mark is refused.
+
+SEVERAL VARIABLES (``Columns``, ``columns_of``, ``compute_columns``). A recording of several variables (an experiment's
+channels, in their order) has the chosen sets read on each variable's recording alone, the variables in their order,
+then one presence flag a variable: 1 where the recording keeps the variable, 0 where its design hides it. A hidden
+variable's numbers are 0, its flags among them, so that it reads as a variable nothing was measured of. A number keeps
+the flag its set gives it, and a number no flag of its set marks is marked by its variable's presence flag. A
+variable's names are prefixed ``<variable>:``. For one variable the columns are the chosen sets' own, bit for bit, with
+no presence flag.
 """
 from __future__ import annotations
 
@@ -216,3 +229,135 @@ def compute(chosen: Sequence[Chosen] | Chosen, inputs: SetInput) -> torch.Tensor
             computed[id(part.set)] = part.set.compute(inputs)
         parts.append(computed[id(part.set)].index_select(1, places(part.columns, x.device)))
     return torch.cat(parts, dim=1)
+
+
+# ── the flags, and the columns of several variables ───────────────────────────────────────────────────────────────
+def _as_chosen(chosen) -> tuple[Chosen, ...]:
+    """``chosen``, a ``Chosen`` or several, as a tuple; a TypeError for anything else."""
+    held = (chosen,) if isinstance(chosen, Chosen) else tuple(chosen)
+    for one in held:
+        if not isinstance(one, Chosen):
+            raise TypeError(f"the chosen sets are each a Chosen; got {type(one).__name__}")
+    return held
+
+
+def flags_of(chosen) -> tuple[int, ...]:
+    """Each chosen number's flag for ``chosen``, a ``Chosen`` or several, their numbers joined in the order chosen
+    (``compute``): the place among them of the flag that marks the number, from its set's account; a flag's own place
+    for a flag; and -1 for a number that no flag chosen beside it marks. A ValueError for a chosen number two of its
+    set's flags mark: a number reads one flag."""
+    flags, first = [], 0
+    for part in _as_chosen(chosen):
+        names = part.names
+        own = {name: first + i for i, name in enumerate(names)}
+        marked_by = {}
+        for flag, marked in part.set.flags.items():
+            for name in marked:
+                if name in own and marked_by.setdefault(name, flag) != flag:
+                    raise ValueError(f"Number {name!r} of the set {part.set.name!r} is marked by two flags, "
+                                     f"{marked_by[name]!r} and {flag!r}: the encoder reads one flag a number.")
+        flags += [own[name] if name in part.set.flags else own.get(marked_by.get(name), -1) for name in names]
+        first += len(names)
+    return tuple(flags)
+
+
+def _part_names(chosen: tuple[Chosen, ...]) -> tuple[str, ...]:
+    """Each choice's part name, ``numbers:<set>``, a set chosen again named by its turn (``numbers:generic#2``)."""
+    named, turns = [], {}
+    for part in chosen:
+        turns[part.set.name] = turns.get(part.set.name, 0) + 1
+        turn = turns[part.set.name]
+        named.append(f"numbers:{part.set.name}" if turn == 1 else f"numbers:{part.set.name}#{turn}")
+    return tuple(named)
+
+
+@dataclass(frozen=True)
+class Columns:
+    """How the numbers of a recording of several variables are laid out (``columns_of``): ``variables``, in their
+    order; ``chosen``, the sets read on each of them; ``pairs``, the numbers read on a pair of variables, none here;
+    ``names``, each column's name, a variable's own prefixed ``<variable>:`` when there are several; ``flags``, each
+    column's flag, as ``flags_of`` gives them; ``parts``, the encoder's parts of the numbers, each a name and its count of
+    columns, in order; and ``width``, the count of columns."""
+    variables: tuple[str, ...]
+    chosen: tuple[Chosen, ...]
+    pairs: tuple
+    names: tuple[str, ...]
+    flags: tuple[int, ...]
+    parts: tuple[tuple[str, int], ...]
+    width: int
+
+
+def columns_of(chosen, variables: Sequence[str]) -> Columns:
+    """The columns of ``chosen`` (a ``Chosen`` or several) read on each of ``variables``: each variable's chosen
+    numbers, the variables in their order, then, for several variables, one presence flag a variable, 1 where the
+    recording keeps it and 0 where it hides it. For one variable they are what the chosen sets give it (``compute``),
+    their names, their flags (``flags_of``) and one part a choice, named ``numbers:<set>``, a set chosen again by its
+    turn (``numbers:generic#2``). For several, a variable's names are prefixed ``<variable>:``, its presence flag named
+    ``<variable>:presence``; each number keeps the flag its set gives it, and a number no flag of its set marks is
+    marked by its variable's presence flag, so that every number of a hidden variable reads a flag of 0; the parts are
+    each choice on each variable, ``numbers:<set>@<variable>`` (``numbers:generic#2@x``), then ``presence``, the
+    variables' presence flags. A ValueError for no variable or a variable named twice."""
+    chosen = _as_chosen(chosen)
+    variables = tuple(str(name) for name in variables)
+    if not variables:
+        raise ValueError("The columns are read on one variable at least; got none.")
+    if len(set(variables)) != len(variables):
+        twice = sorted({name for name in variables if variables.count(name) > 1})
+        raise ValueError(f"The variables {list(variables)} hold {twice} named twice: each variable is read once.")
+    own_names = tuple(name for part in chosen for name in part.names)
+    own_flags = flags_of(chosen)
+    counts = tuple(len(part.columns) for part in chosen)
+    if len(variables) == 1:
+        parts = tuple(zip(_part_names(chosen), counts))
+        return Columns(variables=variables, chosen=chosen, pairs=(), names=own_names, flags=own_flags, parts=parts,
+                       width=len(own_names))
+    width = len(own_names)
+    presence = len(variables) * width
+    names, flags, parts = [], [], []
+    for v, variable in enumerate(variables):
+        start = v * width
+        names += [f"{variable}:{name}" for name in own_names]
+        flags += [start + flag if flag >= 0 else presence + v for flag in own_flags]
+        parts += [(f"{name}@{variable}", count) for name, count in zip(_part_names(chosen), counts)]
+    names += [f"{variable}:presence" for variable in variables]
+    flags += [presence + v for v in range(len(variables))]
+    parts.append(("presence", len(variables)))
+    return Columns(variables=variables, chosen=chosen, pairs=(), names=tuple(names), flags=tuple(flags),
+                   parts=tuple(parts), width=len(names))
+
+
+def compute_columns(columns: Columns, inputs: Sequence[SetInput], kept: torch.Tensor, *,
+                    statistics: Callable[[SetInput], torch.Tensor] | None = None) -> torch.Tensor:
+    """The numbers of a batch of recordings of ``columns``' variables, laid out in its columns (``columns_of``),
+    ``(rows, columns.width)`` float32 on the recordings' device: ``inputs``, one ``SetInput`` a variable, in
+    ``columns.variables``' order, each variable's recordings, the same rows on one device; ``kept`` (rows, variables)
+    bool on that device, the variables each recording keeps. Each variable's numbers are the chosen sets computed on its
+    own recordings alone, by ``statistics`` when given (a ``GraphedStatistics`` of ``columns.chosen``, called once a
+    variable, so that variables of one length replay one shape's graphs) and else by ``compute``; a variable a recording
+    hides has numbers of 0 there, its flags among them, whatever its recordings hold. For one variable kept in every
+    recording they are the sets' own, bit for bit. A ValueError for inputs that are not one a variable of the same rows
+    on one device, and for kept variables that are not one a variable for every row in bool on that device."""
+    if not isinstance(columns, Columns):
+        raise TypeError(f"the columns are a Columns (columns_of); got {type(columns).__name__}")
+    inputs = tuple(inputs)
+    count = len(columns.variables)
+    if len(inputs) != count or not all(isinstance(one, SetInput) for one in inputs):
+        raise ValueError(f"The recordings are one SetInput for each of the {count} variables "
+                         f"{list(columns.variables)}, in that order; got {len(inputs)}.")
+    rows, device = int(inputs[0].traces.shape[0]), inputs[0].traces.device
+    if any(int(one.traces.shape[0]) != rows or one.traces.device != device for one in inputs):
+        raise ValueError(f"Each variable's recordings are the same {rows} rows on one device; got "
+                         f"{[(int(one.traces.shape[0]), str(one.traces.device)) for one in inputs]}.")
+    if (not isinstance(kept, torch.Tensor) or tuple(kept.shape) != (rows, count) or kept.dtype != torch.bool
+            or kept.device != device):
+        given = (f"{tuple(kept.shape)} {kept.dtype} on {kept.device}" if isinstance(kept, torch.Tensor)
+                 else type(kept).__name__)
+        raise ValueError(f"The kept variables are one tensor of (rows, variables) bool on the recordings' device, for "
+                         f"{rows} recordings of {count} variables on {device}; got {given}.")
+    numbers = functools.partial(compute, columns.chosen) if statistics is None else statistics
+    # Each variable's numbers as soon as they are computed, hidden ones put to 0: a select, so that a kept variable's
+    # numbers are their own bits, a NaN among them.
+    blocks = [torch.where(kept[:, v, None], numbers(one), 0.0) for v, one in enumerate(inputs)]
+    if count > 1:
+        blocks.append(kept.to(torch.float32))
+    return blocks[0] if len(blocks) == 1 else torch.cat(blocks, dim=1)

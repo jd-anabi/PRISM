@@ -3,10 +3,11 @@ and under their own drives, simulated on the card by the fused simulator's mixed
 record clock of its row's time scale, and each recording reduced on the card, a length at a time, to what a set's
 trainer reads.
 
-WHAT IS PREPARED. A ``SetSimulator`` is prepared once, for a model of one's own and an experiment of one channel, whose
-family the batches' designs are drawn from. What the model, the box or the units cannot take is refused by the
-recordings path's helpers (core/SBI/recordings.py), before the card is touched: the experiment's own conditions on the
-model's entry points, the channel's expression and its scale and offset, the units of every setting of the
+WHAT IS PREPARED. A ``SetSimulator`` is prepared once, for a model of one's own and an experiment, whose family the
+batches' designs are drawn from and each of whose channels is a variable every recording records. What the model, the
+box or the units cannot take is refused by the recordings path's helpers (core/SBI/recordings.py), before the card is
+touched: the experiment's own conditions on the model's entry points, each channel's expression and its scale and
+offset, the units of every setting of the
 experiment's conditions, the scale of each entry point the family draws on, and the units of every kind the family
 draws there, the model's constants, and the settling. An entry point the family names that the model does not declare
 is refused under the experiment, as a condition on one is, whether or not the family draws a condition: each of the
@@ -24,10 +25,19 @@ A BATCH. ``SetSimulator.simulate`` takes a row of the box's parameters for each 
 ``design_draws.draw_designs`` draws them or ``design_draws.designs_of`` gives an experiment's own), and returns a
 ``SetBatch``: a ``SetGroup`` for each count of frames the designs hold, the longest first, each holding every recording
 of that length in the batch's order, all on the card. A recording's trace, offset and log scale lie on a variables
-axis, one place for each of the experiment's channels in their order, here the one channel it records, beside which
-variables its design keeps (``Designs.kept``), here that one; for one channel every tensor holds the bytes it held
-before the axis was there, in the same order. A recording's dynamics draw under the batch's key and its
+axis, one place for each of the experiment's channels in their order, beside which variables its design keeps
+(``Designs.kept``); its numbers are laid out in the columns of those variables (``statistic_sets.columns_of``: each
+variable's chosen numbers, then, for several, one presence flag a variable). For one channel every tensor holds the
+bytes it held before the axis was there, in the same order. A recording's dynamics draw under the batch's key and its
 measurement noise under its noise key (core/Solvers/fused.py), and its start is drawn from the numpy generator given.
+Each channel is recorded at its row's own scale and offset for it, with its own measurement noise: the kernel draws a
+recording's dynamics from normals counted by its fine step, a block of four within the step, its global index and the
+dynamics' stream, no channel among them, and the measurement noise at a frame from blocks of four counted by the
+frame, the block, its global index and the noise's stream, the c-th channel reading the c-th normal; so the first
+channel reads beside others the very normals, its dynamics' and its noise's, it reads in a call of it alone, and
+each other channel noise of its own. A variable a design hides is simulated as a kept one is, then put to 0 when it is reduced: its
+trace, offset, log scale and numbers, its presence flag among them, so that the recording reads as one of which that
+variable was never measured; the recording is otherwise as it is with the variable kept, bit for bit.
 At a step divisor (``simulate``'s ``step_divisor``, 1 by default) every fine step is divided by it, the settling's too,
 as ``clock.rows_clock`` divides them: a recording's stride is its row's times the divisor and its step half as long at
 2. The kernel is the same at every divisor, the step and the stride reaching it as numbers.
@@ -59,12 +69,13 @@ the frame interval's unit, from the hertz a design gives them in.
 THE MEMORY. A batch is one ``fused.simulate_mixed`` call, cut only by memory into parts of consecutive places, each at
 its first place (``row0``), so that no cut changes a recording. A part is as long as its first recording, the longest of
 it, allows: the kernel's outputs run over a part's longest frames for every recording of it, so a part of ``n`` is
-counted at ``fused.peak_elements(n, 1, 1, entry points, its first recording's frames, variables, components=K)``, K the
-batch's widest drive; beside it, what the statistics' graphs hold of the card (their pool's free blocks, which the
-memory budget counts as free though nothing but the graphs can use them, and what the first run of a length leaves
-cached on the graphs' own stream), counted as ``STATISTICS_BYTES``, and what one sub-batch of the statistics holds
-while it is copied out of a part's outputs or reduced (``_REDUCTION_BYTES_A_FRAME`` and ``_DRIVE_BYTES_A_FRAME`` a frame
-of it, a margin on them; ``beside_bytes``). That is checked against the budget the kernel's own check reads
+counted at ``fused.peak_elements(n, 1, channels, entry points, its first recording's frames, the model's variables,
+components=K)``, K the batch's widest drive; beside it, what the statistics' graphs hold of the card (their pool's free
+blocks, which the memory budget counts as free though nothing but the graphs can use them, and what the first run of a
+length leaves cached on the graphs' own stream), counted as ``STATISTICS_BYTES``, and what one sub-batch of the
+statistics holds while it is copied out of a part's outputs or reduced (``_REDUCTION_BYTES_A_FRAME`` a frame of it for
+each channel and ``_DRIVE_BYTES_A_FRAME`` for each entry point, a margin on them; ``beside_bytes``). For one channel
+these are the counts the call made before it recorded several. That is checked against the budget the kernel's own check reads
 (``memory.sim_memory_budget_elements``), read again for each part; ``part_rows``, when given, makes no part longer.
 The batch's results are allocated before anything is drawn, so that a batch whose results the card cannot hold raises
 its out-of-memory error with nothing drawn from the generator, and the budget each part reads has them taken off: the
@@ -80,8 +91,9 @@ place, and lets its outputs go. Each length's recordings are reduced a sub-batch
 holds its last recording is simulated, from what the parts copied, by ``reduce_group``, which inference reduces an
 observation's recordings by: each variable's trace, its frames less their mean over their population standard
 deviation (``normalised``, the trainer's own reduction's); each variable's offset and log scale; the chosen sets'
-numbers, read off its one variable's frames, its drive and its tones; and whether all of these are finite for every
-variable it keeps. A sub-batch holds the same recordings however
+numbers, read off each variable's own frames, its drive and its tones, laid out in the columns
+(``statistic_sets.compute_columns``), the generic set's graphs called once a variable; a hidden variable put to 0; and
+whether all of these are finite for every variable it keeps. A sub-batch holds the same recordings however
 memory cuts the batch into parts, so a batch is the same, bit for bit, however it is cut, for any set: the hand-made
 features too, whose numbers depend on the recordings computed beside them. An out-of-memory error in a reduction halves
 its sub-batch, with a warning record, and the halves are reduced again, down to one recording, whose error is raised as
@@ -90,6 +102,9 @@ sub-batch. There the generic set's numbers stay the same, bit for bit, and a set
 beside them may differ. The generic set's numbers of a recording are its own whatever the recordings beside it, so a
 recording reduced among others, as the inference from sets of recordings reduces an observation's together
 (core/SBI/set_inference.py), has the generic set's numbers it has in its batch, bit for bit.
+
+A BATCH WIDENED. ``widened`` lays a batch of some variables out in the columns of more: each variable it holds at its
+place, each it lacks hidden in every recording, as a design that hides it would leave it.
 
 Nothing here writes a file. Both front ends reach this module: the command line's ``sets`` family (core/tool/sets.py),
 ``sets train`` to simulate its rows and ``sets infer`` to reduce bench recordings, and the window's Training, Checks,
@@ -121,9 +136,10 @@ log = logging.getLogger(__name__)
 #: on the graphs' own stream. Torch's peak of reserved memory while the graphs of the 16 lengths of a grid from 1,000 to
 #: 10,000 frames were captured and replayed, driven and spontaneous, was 2.11 to 2.19 GiB; rounded up.
 STATISTICS_BYTES = int(2.25 * 2 ** 30)
-#: What reducing one sub-batch of the statistics holds, in bytes a frame of it: its recordings normalised in double
-#: precision (8, and 8 for the squares summed) to traces in single precision (4), and 4 to spare. Counted beside a
-#: part's outputs, though a sub-batch is reduced once they are let go.
+#: What reducing one sub-batch of the statistics holds, in bytes a frame of it and a variable: its recordings normalised
+#: in double precision (8, and 8 for the squares summed) to traces in single precision (4), and 4 to spare, which a
+#: variable's own copy of its recordings, read by the sets, takes. Counted beside a part's outputs, though a sub-batch
+#: is reduced once they are let go.
 _REDUCTION_BYTES_A_FRAME = 24
 #: And for each of the family's entry points, while a part's outputs are copied into the batch's results: the drive
 #: gathered out of the outputs (4), put in double precision (8), multiplied by its factor into the entry point's unit
@@ -137,12 +153,13 @@ GROUP_FIELDS: tuple[str, ...] = ("row", "slot", "traces", "drive", "statistics",
                                  "finite")
 
 
-def beside_bytes(entry_points: int) -> int:
+def beside_bytes(entry_points: int, variables: int = 1) -> int:
     """What a part of a batch is counted at beside its kernel's outputs, in bytes, for a family of ``entry_points``
-    entry points: what the statistics' graphs hold (``STATISTICS_BYTES``), and what one sub-batch of the statistics
-    holds while it is copied out of a part's outputs and reduced, a margin on it. A caller that holds a batch's results
-    and works beside them leaves the call this much beside its parts."""
-    reduction = (_REDUCTION_BYTES_A_FRAME + _DRIVE_BYTES_A_FRAME * int(entry_points)) * _MARGIN
+    entry points and recordings of ``variables`` variables: what the statistics' graphs hold (``STATISTICS_BYTES``),
+    and what one sub-batch of the statistics holds while it is copied out of a part's outputs and reduced, a margin on
+    it, every variable's frames normalised at once (``_REDUCTION_BYTES_A_FRAME`` a frame of each variable). A caller
+    that holds a batch's results and works beside them leaves the call this much beside its parts."""
+    reduction = (_REDUCTION_BYTES_A_FRAME * int(variables) + _DRIVE_BYTES_A_FRAME * int(entry_points)) * _MARGIN
     return math.ceil(STATISTICS_BYTES + reduction * statistics_graphs.FRAMES_PER_SUB_BATCH)
 
 
@@ -152,11 +169,13 @@ class SetGroup:
     recording a row, in the batch's order: ``row`` and ``slot`` (n,) int64, its place in the designs; ``traces`` (n,
     variables, frames) float32, each variable's frames less their mean over their population standard deviation
     (``normalised``); ``drive`` (n, entry points, frames) float32, its drive at each of the family's entry points over
-    that entry point's reference amplitude (``reference_amplitudes``); ``statistics`` (n, the chosen sets' width)
-    float32; ``offset`` and ``log_scale`` (n, variables) float32, each variable's mean and the log of its deviation;
+    that entry point's reference amplitude (``reference_amplitudes``); ``statistics`` (n, the columns' width) float32,
+    its numbers laid out in the columns of its variables (``statistic_sets.columns_of``: for one variable the chosen
+    sets' own); ``offset`` and ``log_scale`` (n, variables) float32, each variable's mean and the log of its deviation;
     ``kept`` (n, variables) bool, the variables its observation records (its design's, ``Designs.kept``); and
     ``finite`` (n,) bool, whether these are all finite numbers for every variable it keeps. The variables are the
-    experiment's channels, in their order, one for the experiments of one channel the set path reads."""
+    experiment's channels, in their order. A variable a recording hides holds a trace, an offset, a log scale and
+    numbers of 0, its presence flag among them."""
     frames: int
     row: torch.Tensor
     slot: torch.Tensor
@@ -216,30 +235,37 @@ def normalised(x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tenso
 
 @torch.no_grad()
 def reduce_group(traces: torch.Tensor, drive: torch.Tensor, tones: torch.Tensor, *, kept: torch.Tensor,
-                 rows: torch.Tensor, slots: torch.Tensor, frame_interval: float, statistics) -> SetGroup:
+                 rows: torch.Tensor, slots: torch.Tensor, frame_interval: float, statistics,
+                 columns: statistic_sets.Columns | None = None) -> SetGroup:
     """Recordings of one length reduced at once, as a batch reduces its own, a ``SetGroup`` on the recordings' device:
     ``traces`` (n, variables, frames) float32, the raw recordings, each variable in its channel's units; ``drive`` (n,
     entry points, frames), each recording's drive at each of the family's entry points over its reference amplitude
     (``reference_amplitudes``); ``tones`` (n, 2, 2) float64, its tones in cycles per unit of the frame interval's time
     and the entry point each drives, NaN where there is none (``Designs.tones``, the frequencies converted from hertz);
     ``kept`` (n, variables) bool, the variables each recording's observation records; ``rows`` and ``slots``, (n,)
-    whole numbers, each recording's place in its designs; ``frame_interval``, in the cell's time unit; and
-    ``statistics``, what computes the chosen sets' numbers of a ``statistic_sets.SetInput`` (a ``GraphedStatistics``).
-    The numbers first, read off the recordings' one variable, their drive and their tones (none, for a drive of no
-    entry point); then each variable of each recording normalised (``normalised``); a recording is finite when every
-    number is, and the offset and the log scale of every variable it keeps. Its inputs are read and never written.
-    Everything the call holds beside its inputs and its result is of the size of what it is handed: a caller hands it a
-    sub-batch of the statistics' at a time to hold no more than that. A ValueError, before any number is computed, for
-    inputs that are not these: recordings that are not (n, variables, frames) float32 of one variable, the sets'
-    numbers being read off one; a drive that is not (n, entry points, frames) float32 on their device; tones that are
-    not (n, 2, 2) float64 on it; kept variables that are not (n, variables) bool on it; or rows and slots that are not
-    one each a recording."""
+    whole numbers, each recording's place in its designs; ``frame_interval``, in the cell's time unit; ``statistics``,
+    what computes the chosen sets' numbers of a ``statistic_sets.SetInput`` (a ``GraphedStatistics``); and
+    ``columns``, the columns of the recordings' variables (``statistic_sets.columns_of``), which recordings of one
+    variable may go without. The numbers first, each variable's read off its own frames, the drive and the tones (none,
+    for a drive of no entry point), laid out in the columns (``statistic_sets.compute_columns``), without columns the
+    one variable's numbers as ``statistics`` gives them; then each variable of each recording normalised
+    (``normalised``); a variable a recording hides is then put to 0, its trace, offset and log scale as its numbers; a
+    recording is finite when every number is, and the offset and the log scale of every variable it keeps. Its inputs
+    are read and never written. Everything the call holds beside its inputs and its result is of the size of what it is
+    handed: a caller hands it a sub-batch of the statistics' at a time to hold no more than that. A ValueError, before
+    any number is computed, for inputs that are not these: recordings that are not (n, variables, frames) float32, of
+    the columns' variables when given and else of one variable; a drive that is not (n, entry points, frames) float32
+    on their device; tones that are not (n, 2, 2) float64 on it; kept variables that are not (n, variables) bool on it;
+    or rows and slots that are not one each a recording."""
     if not isinstance(traces, torch.Tensor) or traces.dim() != 3 or traces.dtype != torch.float32:
         given = f"{tuple(traces.shape)} {traces.dtype}" if isinstance(traces, torch.Tensor) else type(traces).__name__
         raise ValueError(f"The recordings are one tensor of (n, variables, frames) float32; got {given}.")
     n, variables, frames = traces.shape
-    if variables != 1:
-        raise ValueError(f"The chosen sets' numbers are read off a recording's one variable; the recordings hold "
+    if columns is None and variables != 1:
+        raise ValueError(f"Without the columns of their variables the chosen sets' numbers are read off a recording's "
+                         f"one variable; the recordings hold {variables} variables.")
+    if columns is not None and len(columns.variables) != variables:
+        raise ValueError(f"The columns lay out the variables {list(columns.variables)}; the recordings hold "
                          f"{variables} variables.")
     device = traces.device
     if (not isinstance(drive, torch.Tensor) or drive.dim() != 3 or drive.shape[0] != n or drive.shape[2] != frames
@@ -265,10 +291,20 @@ def reduce_group(traces: torch.Tensor, drive: torch.Tensor, tones: torch.Tensor,
         raise ValueError(f"The rows and the slots are one each a recording, ({n},); got {tuple(row.shape)} and "
                          f"{tuple(slot.shape)}.")
     driven = drive.shape[1] > 0
-    numbers_ = statistics(statistic_sets.SetInput(traces[:, 0], frame_interval, drive=drive if driven else None,
-                                                  tones=tones if driven else None))
-    # Each variable of each recording normalised as a recording of its own: a recording's variables a row each.
+    inputs = [statistic_sets.SetInput(traces[:, v], frame_interval, drive=drive if driven else None,
+                                      tones=tones if driven else None) for v in range(variables)]
+    if columns is None:
+        numbers_ = statistics(inputs[0])
+    else:
+        numbers_ = statistic_sets.compute_columns(columns, inputs, kept, statistics=statistics)
+    del inputs
+    # Each variable of each recording normalised as a recording of its own: a recording's variables a row each. A
+    # hidden variable, simulated as a kept one is, is then put to 0: a select, so that a kept one keeps its own bits.
     normal, offset, log_scale = normalised(traces.reshape(n * variables, frames))
+    hidden = ~kept.reshape(n * variables)
+    normal.masked_fill_(hidden[:, None], 0.0)
+    offset.masked_fill_(hidden, 0.0)
+    log_scale.masked_fill_(hidden, 0.0)
     measured = ((torch.isfinite(offset) & torch.isfinite(log_scale)).reshape(n, variables) | ~kept).all(dim=1)
     finite = measured & torch.isfinite(numbers_).all(dim=1)
     return SetGroup(frames=int(frames), row=row.to(torch.int64), slot=slot.to(torch.int64),
@@ -277,22 +313,83 @@ def reduce_group(traces: torch.Tensor, drive: torch.Tensor, tones: torch.Tensor,
                     finite=finite)
 
 
+@torch.no_grad()
+def widened(batch: SetBatch, columns: statistic_sets.Columns) -> SetBatch:
+    """``batch``, whose designs' variables are some of ``columns.variables``, laid out in ``columns``
+    (``statistic_sets.columns_of``), every tensor on its own device: each variable it holds keeps its trace, offset, log
+    scale and kept mark at the variable's place among the columns' variables, and its numbers, bit for bit, at its own
+    columns, its presence flag its kept mark; a variable it lacks is hidden in every recording, its trace, offset, log
+    scale, numbers and presence flag 0, and its designs keep it nowhere. The drive, the places, the finite marks and the
+    designs' recordings are as they were; a batch of the columns' own variables is returned as it is. A ValueError for
+    a batch of a variable the columns do not hold, and for one whose numbers are not laid out in the columns of its own
+    variables read with the columns' sets; and for columns that read pairs of variables, which no batch is widened
+    into."""
+    if not isinstance(columns, statistic_sets.Columns):
+        raise TypeError(f"the columns are a statistic_sets.Columns (columns_of); got {type(columns).__name__}")
+    own, wide = tuple(batch.designs.variables), tuple(columns.variables)
+    foreign = [name for name in own if name not in wide]
+    if foreign:
+        raise ValueError(f"The batch records the variables {list(own)}; the columns lay out {list(wide)}, without "
+                         f"{', '.join(repr(name) for name in foreign)}.")
+    if columns.pairs:
+        raise ValueError("The columns read numbers on pairs of variables, which a batch of some of its variables is not "
+                         "widened into.")
+    source = statistic_sets.columns_of(columns.chosen, own)
+    for group in batch.groups:
+        if int(group.statistics.shape[1]) != source.width or int(group.traces.shape[1]) != len(own):
+            raise ValueError(f"A group of the batch holds {int(group.traces.shape[1])} variables and "
+                             f"{int(group.statistics.shape[1])} numbers a recording, not laid out in the columns of "
+                             f"its variables {list(own)}, {source.width} numbers, read with the columns' sets.")
+    if own == wide:
+        return batch
+    # Each variable's block of numbers, a variable's chosen sets' width, at its place in the batch and in the columns.
+    block = sum(len(part.columns) for part in columns.chosen)
+    at = [wide.index(name) for name in own]
+    into = [column for t in at for column in range(t * block, (t + 1) * block)]
+    groups = []
+    for group in batch.groups:
+        n, device = int(group.row.shape[0]), group.traces.device
+        places = torch.tensor(at, dtype=torch.int64, device=device)
+        statistics = group.statistics.new_zeros((n, columns.width))
+        statistics.index_copy_(1, torch.tensor(into, dtype=torch.int64, device=device),
+                               group.statistics[:, :len(own) * block])
+        kept = _laid(group.kept, places, len(wide))
+        if len(wide) > 1:
+            statistics[:, len(wide) * block:] = kept.to(statistics.dtype)
+        groups.append(replace(group, traces=_laid(group.traces, places, len(wide)), statistics=statistics,
+                              offset=_laid(group.offset, places, len(wide)),
+                              log_scale=_laid(group.log_scale, places, len(wide)), kept=kept))
+    designs = batch.designs
+    kept = designs.kept.new_zeros((int(designs.kept.shape[0]), len(wide)))
+    kept[:, at] = designs.kept
+    return replace(batch, groups=tuple(groups), designs=replace(designs, variables=wide, kept=kept))
+
+
+def _laid(held: torch.Tensor, places: torch.Tensor, variables: int) -> torch.Tensor:
+    """``held`` (n, its variables, ...) laid on ``variables`` variables, each of its own at its place in ``places``,
+    every other 0 (False for a mark)."""
+    out = held.new_zeros((int(held.shape[0]), variables, *held.shape[2:]))
+    return out.index_copy_(1, places, held)
+
+
 class SetSimulator:
     """A batch of designs simulated on the card and reduced, a length at a time (the module's account), for the model
-    of one's own ``spec`` (its registry entry) and ``experiment``, an experiment of one channel whose family the
-    designs are drawn from. ``rescale_idx`` names the box's dimensional parameters by their places in a row:
-    they give each row's time scale and its channel's scale and offset, and an entry point's scale; the non-dimensional
+    of one's own ``spec`` (its registry entry) and ``experiment``, whose family the designs are drawn from and whose
+    channels, each a variable, every recording records, each at its own scale and offset with its own measurement
+    noise. ``rescale_idx`` names the box's dimensional parameters by their places in a row:
+    they give each row's time scale and its channels' scales and offsets, and an entry point's scale; the non-dimensional
     parameters are the model's own, in its order, and are read by name only for a derived scale. ``tokens`` are the
     units file's, and ``t_scale_hi`` is the box's longest time scale, in the cell's time unit; ``chosen`` is the
     statistic sets read, a ``statistic_sets.Chosen``, or several, or none; ``device`` is the card; ``part_rows``, when
     given, a whole number from 1, makes no part of a batch longer than that many recordings.
 
-    Prepared once, as the module says: a ValueError for a ``spec`` that is not a model of one's own, an experiment of
-    another number of channels than one, a device that is not a card, or a ``part_rows`` that is not a whole number from
-    1; what the model, the box or the units cannot take refused by the recordings path's helpers, before the card is
-    touched; a card that cannot run the kernel refused under the model; and an out-of-memory error raised as it is.
-    ``chosen`` is the sets read, as a tuple; ``reference`` the family's reference amplitudes; ``statistics`` the
-    statistics' graphs, which ``statistics.drop`` lets go."""
+    Prepared once, as the module says: a ValueError for a ``spec`` that is not a model of one's own, a device that is
+    not a card, or a ``part_rows`` that is not a whole number from 1; what the model, the box or the units cannot take
+    refused by the recordings path's helpers, before the card is touched; a card that cannot run the kernel refused
+    under the model; and an out-of-memory error raised as it is. ``chosen`` is the sets read, as a tuple;
+    ``variables`` the experiment's channels' names, in their order; ``columns`` how a recording's numbers are laid out
+    (``statistic_sets.columns_of`` of the sets read on those variables); ``reference`` the family's reference
+    amplitudes; ``statistics`` the statistics' graphs, which ``statistics.drop`` lets go."""
 
     def __init__(self, spec, experiment, *, rescale_idx: dict, tokens, t_scale_hi: float, chosen, device="cuda",
                  part_rows: int | None = None):
@@ -300,10 +397,6 @@ class SetSimulator:
         if not getattr(spec, "is_user_model", False) or compiled is None:
             raise ValueError(f"The set simulation call simulates a model of one's own, compiled from its model file; "
                              f"{getattr(spec, 'name', spec)!r} is not one.")
-        if len(experiment.channels) != 1:
-            count = len(experiment.channels)
-            raise ValueError(f"The set simulation call records one channel; '{experiment.name}' records {count} "
-                             f"channel{'' if count == 1 else 's'}.")
         device = torch.device(device)
         if device.type != "cuda":
             raise ValueError(f"The set simulation call runs on the card alone, with no processor's copy to fall back "
@@ -316,9 +409,10 @@ class SetSimulator:
         # What the model, the box and the units cannot take, refused by the recordings path's helpers.
         recordings.refuse_conditions(compiled, model, experiment.conditions)
         _refuse_family_entry_points(compiled, model, family)
-        (channel,) = experiment.channels
-        user_model.compile_channel(compiled, channel.name, channel.expr)
-        recordings.refuse_channel_parameters(experiment.channels, rescale_idx)
+        channels = tuple(experiment.channels)
+        for channel in channels:
+            user_model.compile_channel(compiled, channel.name, channel.expr)
+        recordings.refuse_channel_parameters(channels, rescale_idx)
         s_to_cell = units.to_cell(1.0, "s", tokens)
         entries = {entry.name: entry for entry in compiled.entry_points}
         each_own = [drives.condition_components(condition) for condition in experiment.conditions]
@@ -347,12 +441,16 @@ class SetSimulator:
         self._s_to_cell, self._dt_exp, self._dt_nd_min, self._steady_idx = s_to_cell, dt_exp, dt_nd_min, steady_idx
         self._part_rows = None if part_rows is None else int(part_rows)
         self._entry_points = tuple(family.entry_points)
-        # The variables a recording's trace lies on, the experiment's channels in their order.
-        self._variables = tuple(one.name for one in experiment.channels)
+        # The variables a recording's trace lies on, the experiment's channels in their order, and how a recording's
+        # numbers are laid out on them.
+        self.variables = tuple(one.name for one in channels)
+        self.columns = statistic_sets.columns_of(self.chosen, self.variables)
         # Each of the family's entry points' place among the model's, which the kernel's drive is read at: a track of
         # every recording's drive returned, 0 throughout for a spontaneous one.
         self._at = torch.tensor([compiled.entry_names.index(name) for name in self._entry_points], dtype=torch.int64)
-        self._noise = torch.tensor([float(channel.noise)], dtype=torch.float32)
+        # Each channel's measurement noise, its own: the kernel draws the c-th channel's from the c-th normal of a
+        # frame's blocks of four, so that a channel reads the very normals it reads beside others.
+        self._noise = torch.tensor([float(channel.noise) for channel in channels], dtype=torch.float32)
         # Every layout a batch may launch: none, and up to the most components at one entry point that a condition the
         # family draws may hold (all of them may lie on one) or one of the experiment's own conditions holds, which
         # its own designs (``design_draws.designs_of``) take; each test-launched on a step of each count on the model's
@@ -362,15 +460,15 @@ class SetSimulator:
                       for components in each_own if components])
         layouts = [(None,)] + [([drives.Component(compiled.entry_names[0], "step", {"amp": 1.0, "onset": 0.0})] * k,)
                                for k in range(1, most + 1)]
-        self._kernel = recordings.card_kernel(compiled, model, [(channel.name, channel.expr)], self._noise, device,
-                                              conditions=layouts, mixed=True)
+        self._kernel = recordings.card_kernel(compiled, model, [(channel.name, channel.expr) for channel in channels],
+                                              self._noise, device, conditions=layouts, mixed=True)
         self._most = most
         self._card = self._kernel.device
         self.statistics = statistics_graphs.GraphedStatistics(self.chosen, device=self._card)
-        self._width = sum(len(one.columns) for one in self.chosen)
+        self._width = self.columns.width
         # What a part is counted at beside its kernel's outputs: the statistics' graphs, and one sub-batch's copy into
         # the batch's results and its reduction.
-        self._beside = math.ceil(beside_bytes(len(self._at)) / 4)
+        self._beside = math.ceil(beside_bytes(len(self._at), len(self.variables)) / 4)
 
     def kernel_sources(self) -> tuple[str, ...]:
         """The source of every kernel this call built: the mixed-clock kernel's spontaneous layout, then its layout of
@@ -414,9 +512,9 @@ class SetSimulator:
         if tuple(designs.entry_points) != self._entry_points:
             raise ValueError(f"The designs drive the entry points {list(designs.entry_points)}, and the family's are "
                              f"{list(self._entry_points)}, in that order.")
-        if tuple(designs.variables) != self._variables or tuple(designs.kept.shape) != (rows, len(self._variables)):
+        if tuple(designs.variables) != self.variables or tuple(designs.kept.shape) != (rows, len(self.variables)):
             raise ValueError(f"The designs keep the variables {list(designs.variables)}, {tuple(designs.kept.shape)}, "
-                             f"and the experiment's are {list(self._variables)}, in that order, one row a design.")
+                             f"and the experiment's are {list(self.variables)}, in that order, one row a design.")
         nd = nd.detach().to(device="cpu", dtype=torch.float32)
         rescale = rescale.detach().to(device="cpu", dtype=torch.float32)
         t_scales = rescale[:, self._rescale_idx["t_scale"]].double()
@@ -572,9 +670,9 @@ class SetSimulator:
     # ── the memory ────────────────────────────────────────────────────────────────────────────────────────────────────
     def _counted(self, count: int, frames: int, components: int) -> int:
         """The elements a part of ``count`` recordings is counted at, its first of ``frames`` frames and its drive
-        packed in ``components`` places at an entry point: its kernel's outputs, starts, final states and packed drive,
-        and what is held beside them."""
-        return fused.peak_elements(count, 1, 1, self._kernel.n_entries, frames, self._kernel.n_vars,
+        packed in ``components`` places at an entry point: its kernel's outputs, every variable's frames among them,
+        starts, final states and packed drive, and what is held beside them."""
+        return fused.peak_elements(count, 1, len(self.variables), self._kernel.n_entries, frames, self._kernel.n_vars,
                                    components=components) + self._beside
 
     def _part_length(self, batch: _Batch, start: int, count: int) -> int:
@@ -675,7 +773,7 @@ class SetSimulator:
         try:
             reduced = reduce_group(group.traces[into], group.drive[into], batch.tones[begin:end], kept=group.kept[into],
                                    rows=group.row[into], slots=group.slot[into], frame_interval=self._dt_exp,
-                                   statistics=self.statistics)
+                                   statistics=self.statistics, columns=self.columns)
         except RuntimeError as err:              # every form of an out-of-memory error derives from it
             if not memory.is_oom(err):
                 raise
@@ -705,7 +803,7 @@ class SetSimulator:
         (``kept``, (recordings, variables), in that order)."""
         lengths, sizes = torch.unique_consecutive(frames, return_counts=True)
         made, first = [], 0
-        card, entries, variables = self._card, len(self._at), len(self._variables)
+        card, entries, variables = self._card, len(self._at), len(self.variables)
         for length, size in zip(lengths.tolist(), sizes.tolist()):
             made.append((first, SetGroup(
                 frames=int(length), row=row[first:first + size].to(card), slot=slot[first:first + size].to(card),
