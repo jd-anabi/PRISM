@@ -49,25 +49,25 @@ when it holds nothing but a docstring.
 - `experiments.py`: experiment files (`read_experiment`, `experiment_text`, `default_experiment`,
   `Experiment`, `ExperimentRefusal`): what is recorded of a model of one's own and how, at
   `Resources/Models/<model>/experiments/<name>.json`, named by the file's stem: the frame interval,
-  the channels, the conditions (each a named sum of components, a carrier of a kind of `SETTINGS`
-  on one entry point), the recordings of one observation and the family of designs a training
-  draws from, all in physical units, none of which it converts. The reader is strict, as a run
-  plan's is: every problem is named by its place in the file (`channels[0].noise`), all of them in
-  one `ExperimentRefusal` (field `experiment`), and a value refused is not judged again. It checks
-  the parts against each other (a whole number of frames in every recording, an onset inside every
+  the channels, the conditions (each a named sum of components, a carrier of a kind of `SETTINGS` on
+  one entry point), the recordings of one observation and the family of designs a training draws
+  from, all in physical units, none of which it converts. The reader is strict, as a run plan's is:
+  every problem is named by its place in the file (`channels[0].noise`), all of them in one
+  `ExperimentRefusal` (field `experiment`), and a value refused is not judged again. It checks the
+  parts against each other (a whole number of frames in every recording, an onset inside every
   recording of its condition, a growing exponential within e^50, the stated design inside its
   family) and leaves what the model can take to the recordings path
   ([An experiment's recordings](#an-experiments-recordings)). The writer reads its own text back
   before returning it. Each channel is a variable an observation may record: a stage records every
-  one unless a subset is named when it runs (`subset_of`, the names in the channels' order), and
-  the subsets a family's `keep` can draw each hold every channel kept at 1 (`drawn_subsets`). A table of bench recordings is an experiment of its own (`bench_experiment`,
-  `Tone`, `BenchRecording`), written in the model's `experiments/bench/` folder
-  (`write_bench_experiment`), the same text there reused and another refused
-  ([The bench experiment](recordings.md#the-bench-experiment)). It imports the standard library and
-  `core.refusals` only, so an experiment can be read before torch is imported; of the front ends,
-  the command line's [sets](command-line.md#sets) family reads one, and the window's step 1 lists
-  the experiments at the top of the model's folder and reads them, to say the family of the one
-  chosen ([The experiment file](recordings.md#the-experiment-file)).
+  one unless a subset is named when it runs (`subset_of`, the names in the channels' order), and the
+  subsets a family's `keep` can draw each hold every channel kept at 1 (`drawn_subsets`). A table of
+  bench recordings is an experiment of its own (`bench_experiment`, `Tone`, `BenchRecording`),
+  written in the model's `experiments/bench/` folder (`write_bench_experiment`), the same text there
+  reused and another refused ([The bench experiment](recordings.md#the-bench-experiment)). It
+  imports the standard library and `core.refusals` only, so an experiment can be read before torch
+  is imported; of the front ends, the command line's [sets](command-line.md#sets) family reads one,
+  and the window's step 1 lists the experiments at the top of the model's folder and reads them, to
+  say the family of the one chosen ([The experiment file](recordings.md#the-experiment-file)).
 - `runs.py`: the run boundary: `public_entry`, the per-run buffer that becomes `log.txt`, and the
   deferred-cancel sections; sets the `core` logger's level once, at import.
 - `refusals.py`: `Refusal`, `PreflightWarning`, the field registry (`FIELDS`) and the rules that

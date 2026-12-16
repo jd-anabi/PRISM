@@ -35,11 +35,11 @@ designs drawn at lengths of 240 and 480 frames:
     * The same keys give the same batch, other keys another, and torch's own generator is left as it was.
     * A recording that blows up is marked not finite, and its neighbours are as they would be.
     * A batch is one launch when it fits.
-    * At a step divisor of 1 a batch is today's, bit for bit, its clock the same, and that clock is the one computed
-      apart from the call, from the configuration's frame interval, fine step and settling; at 2 each recording's
-      stride is twice its own and its step half, the settling's steps twice as many and its step half, and the kernel
-      launched is the same, its printed source unchanged; a divisor that is not a whole number from 1 is refused before
-      anything of the call is read.
+    * At a step divisor of 1 a batch is the one the call gives when given none, bit for bit, its clock the same, and
+      that clock is the one computed apart from the call, from the configuration's frame interval, fine step and
+      settling; at 2 each recording's stride is twice its own and its step half, the settling's steps twice as many and
+      its step half, and the kernel launched is the same, its printed source unchanged; a divisor that is not a whole
+      number from 1 is refused before anything of the call is read.
     * An observed recording reduced alone is reduced as a simulated one, bit for bit; ``reduce_group`` refuses
       recordings, a drive, tones and kept variables that are not its inputs, and ``normalised`` writes nothing it is
       handed; a recording is finite when every variable it keeps is, a variable it hides marking nothing.
@@ -1237,19 +1237,19 @@ def _clocks(monkeypatch) -> list:
 
 @pytest.mark.gpu
 def test_a_divisor_of_one_is_the_set_call_given_none_bit_for_bit(cfg, simulator, monkeypatch):
-    """A batch at a step divisor of 1 is today's batch, bit for bit, for a design of two lengths and two conditions
-    beside a spontaneous recording at two time scales; its launch reads the same clock, every tensor of it the same
-    bits and its settling the same. That clock is the one computed here apart from the call: each row's stride the
-    ceiling of its frame's certified steps less a millionth of them (the frame interval over its time scale, read in
-    single precision, over the fine step), the recordings the longest first, then the longer stride, then by row and slot,
-    each one's step its frame's model time over its stride, and the settling the configuration's."""
+    """A batch at a step divisor of 1 is the batch the call gives when given none, bit for bit, for a design of two
+    lengths and two conditions beside a spontaneous recording at two time scales; its launch reads the same clock, every
+    tensor of it the same bits and its settling the same. That clock is the one computed here apart from the call: each
+    row's stride the ceiling of its frame's certified steps less a millionth of them (the frame interval over its time
+    scale, read in single precision, over the fine step), the recordings the longest first, then the longer stride, then
+    by row and slot, each one's step its frame's model time over its stride, and the settling the configuration's."""
     designs = _repeated(designs_of(_two_conditions(), _SLOTS), len(_TWO_T_SCALES))
     nd, rescale = _rows(cfg, _TWO_T_SCALES)
     launches = _clocks(monkeypatch)
-    today = _batch(simulator, designs, nd, rescale)
+    undivided = _batch(simulator, designs, nd, rescale)
     (first,) = launches
     launches.clear()
-    _same(_batch(simulator, designs, nd, rescale, step_divisor=1), today)
+    _same(_batch(simulator, designs, nd, rescale, step_divisor=1), undivided)
     (second,) = launches
     for name in ("strides", "frames", "step", "t_scale"):
         assert torch.equal(_bits(getattr(second.clk, name)), _bits(getattr(first.clk, name))), name

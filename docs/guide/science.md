@@ -649,8 +649,10 @@ in no drift term.
   four record the open probability `p` beside it
   ([The shipped experiments](recordings.md#the-shipped-experiments)). A set posterior is trained on
   one channel or several, each a variable of its own ([Several variables](#several-variables), and
-  [The set encoder](#the-set-encoder)), and read on one: an inference of sets refuses an experiment
-  of more than one.
+  [The set encoder](#the-set-encoder)); an inference reads recordings of every variable the
+  posterior was trained on, or of a subset its training drew, a variable not recorded hidden as the
+  training hid it
+  ([Recording files and drive frequencies](recordings.md#recording-files-and-drive-frequencies)).
 
 So the data see these three only as latent noise propagating into the displacement. No retraining,
 feature repair or reparameterisation gives them a handle the displacement lacks. In the August 2026
@@ -1083,14 +1085,18 @@ window and detrending.
 | | `both_kept` | 1; it marks every number of the pair, which is all 0, the flag among it, in a recording whose design hides either variable |
 
 A pair whose first or second recording is constant, or holds a frame that is not finite, reads a row
-of NaN, the flag among it, and the trainer leaves the recording out: a coherence and a correlation of
-a recording that does not move are 0/0, and reading them as 0 would claim the two independent. The
-generic set's first three bands are left out: below 2 / 256 cycles a frame lie only the DC bin and
-bin 1, which the Hann window's main lobe about DC reaches, where each segment's slow trend leaks; the
-Nyquist bin, whose one-sided density is not doubled, lies in no band either. The lags are 0 and every
-other one of the generic set's autocorrelation lags up to 64, each way: spread by factors of four over
-the time scales the autocorrelation reads, each way because a coupling between two variables has a
-direction that a variable's own autocorrelation does not.
+of NaN, the flag among it, and the trainer leaves the recording out: a coherence and a correlation
+of a recording that does not move are 0/0, and reading them as 0 would claim the two independent.
+The generic set's first three bands are left out: below 2 / 256 cycles a frame lie only the DC bin
+and bin 1, which the Hann window's main lobe about DC reaches, where each segment's slow trend
+leaks; the Nyquist bin, whose one-sided density is not doubled, lies in no band either. The lags are
+0 and every other one of the generic set's autocorrelation lags up to 64, each way: spread by
+factors of four over the time scales the autocorrelation reads, each way because a coupling between
+two variables has a direction that a variable's own autocorrelation does not. A delay between the
+two variables lowers their band coherence: the cross-spectrum's phase turns across a band's bins by
+2π times the delay times the band's width, so that summed before the ratio it cancels in part (a
+delay of 5 frames turns it once across the widest band, 0.2 cycles a frame wide); a delayed coupling
+shows in the cross-correlation, at the lags about its delay, more than in the coherences.
 
 **The bias at the segments used.** Two independent noises do not read a coherence of 0: a coherence
 averaged over n independent complex samples of two independent noises is Beta(1, n − 1), of mean
@@ -1115,12 +1121,16 @@ is formed from its sums in double. Measured on 15 December 2026 against the same
 largest deviations were 5e-7 in a coherence and 1e-7 in a cross-correlation; each tolerance in the
 suite is about ten times its largest, 5e-6 and 1e-6
 (`tests/test_between_set.py::test_float32_on_the_card_is_the_float64_reference_within_its_tolerance`).
-On the card the set holds about 45 bytes a frame of a recording at its peak (41 at 1,000 frames),
-both of the pair's recordings among them: within the 48 the set simulation call counts a sub-batch's
-reduction at for two variables, the one count it is computed inside, since nothing else counts it (the
-generic set's own figure lives in its graphs' pool, which this set never touches). It
-shares no transform with the generic set, whose transform of the whole recording stays inside its
-captured graphs; each recording's segments are transformed once for each pair it is in.
+These hold where each variable carries a fair share of its power in each band: in a band holding
+less than about 1e-6 of a variable's power a coherence's deviation grows past them (to about 1e-4 at
+7e-10 of it, measured at 1,000 frames on the processor, a noiseless low-passed variable), a band
+that carries no information either way, and through which the training's rows and the observations
+pass alike, in float32. On the card the set holds about 45 bytes a frame of a recording at its peak
+(41 at 1,000 frames), both of the pair's recordings among them: within the 48 the set simulation
+call counts a sub-batch's reduction at for two variables, the one count it is computed inside, since
+nothing else counts it (the generic set's own figure lives in its graphs' pool, which this set never
+touches). It shares no transform with the generic set, whose transform of the whole recording stays
+inside its captured graphs; each recording's segments are transformed once for each pair it is in.
 
 **The references.** Check each formula against its reference in `tests/test_between_set.py`, which
 writes the references out in float64 and shares nothing with the module but the definitions: each
@@ -1925,9 +1935,12 @@ A set posterior is judged by one rule (`core.SBI.set_pass_rule.pass_rule_sets`; 
   whose readable statistics the posterior's draws reproduce, no more.
 - **How long it takes.** On averages of three trainings of the development experiment the
   calibrations took under a minute a design, and the predictive checks about 42 s at the spontaneous
-  pair, 69 to 82 s at the bench design and 2,727 to 2,823 s at the largest: about 50 minutes in
-  all, nearly all of it the predictive check at the largest design. The window's Checks step runs
-  the three designs one after another, or one design alone.
+  pair, 69 to 82 s at the bench design and 2,727 to 2,823 s at the largest: about 50 minutes in all,
+  nearly all of it the predictive check at the largest design. A posterior of two variables runs
+  each design with both and again with the position alone, its predictive checks reading both
+  variables' tests and draws with both: about three times as long, an estimate from that work, so
+  about 2.3 hours at the largest design alone. The window's Checks step runs the three designs one
+  after another, or one design alone.
 - **What was measured.** In December 2026 single six-hour trainings of the development experiment
   missed the rule at two seeds of three; two averages of three such trainings, from six seeds,
   passed it, their least coverage at 0.95 at or above 0.948 against its line of 0.922 and their floors

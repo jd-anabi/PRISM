@@ -48,13 +48,14 @@ is who sets which, for a check.
   `conftest.py` defaults it; the launchers do not set it, because the window needs a real platform
   plugin.
 - `PRISM_RESOURCES` and `PRISM_ARTIFACTS` move the inputs root and the records root
-  ([Inputs and records](getting-started.md#inputs-and-records) says when each is read, and which root
-  each run writes to). Point `PRISM_ARTIFACTS` at a scratch folder, or wrap the code in
-  `core.artifacts.use_store`, to keep a check's records out of the real `Artifacts/`. Inside a running
-  process, the default store keeps the root it was first built with, so set the variable before
-  anything builds it, or use `core.artifacts.use_store`. A pytest run clears it for its whole session
-  (`_environment_settings_cleared`, under [the session guards](#test-gates-and-markers)): the suites
-  install a records root of their own, and a test that needs the variable sets it itself.
+  ([Inputs and records](getting-started.md#inputs-and-records) says when each is read, and which
+  root each run writes to). Point `PRISM_ARTIFACTS` at a scratch folder, or wrap the code in
+  `core.artifacts.use_store`, to keep a check's records out of the real `Artifacts/`. Inside a
+  running process, the default store keeps the root it was first built with, so set the variable
+  before anything builds it, or use `core.artifacts.use_store`. A pytest run clears
+  `PRISM_ARTIFACTS` for its whole session (`_environment_settings_cleared`, beside
+  [the session guards](#test-gates-and-markers)): the suites install a records root of their own,
+  and a test that needs the variable sets it itself.
 - `PRISM_VRAM_CEILING_GIB` is set by nothing here: export it yourself for a script or a run of the
   tool. A pytest run clears it for its whole session, whatever the shell exports, so the suites and the
   card tests among them run with no memory limit unless a test sets one. (The window's memory limit,
@@ -109,13 +110,13 @@ and the session guards).
     `tests/test_statistic_sets.py`, 5 in `tests/test_between_set.py`, 5 in
     `tests/test_driven_numbers.py`, 10 in `tests/test_statistics_graphs.py`, 41 in
     `tests/test_set_simulation.py`,
-    10 in `tests/test_set_encoder.py`, 14 in `tests/test_set_training.py`, 2 in
+    10 in `tests/test_set_encoder.py`, 14 in `tests/test_set_training.py`, 3 in
     `tests/test_set_inference.py`, 2 in `tests/test_set_calibration.py`, 1 in
     `tests/test_set_predictive.py`, 2 in `tests/test_set_checks.py`, 3 in
     `tests/test_set_pass_rule.py`, 5 in `tests/test_set_rounds.py`, 3 in `tests/test_set_average.py`,
     1 in `tests/test_set_card.py`, 1 in `tests/test_set_fit_drill.py` and 2 in
     `tests/test_set_prior.py`
-    ([The representation's card tests](#the-representations-card-tests)); 174 in all, in twenty-one
+    ([The representation's card tests](#the-representations-card-tests)); 175 in all, in twenty-one
     suites ([The card tests in the fast gate](#the-card-tests-in-the-fast-gate));
   - `display`: needs a real screen, and is skipped offscreen. In PowerShell,
     `$env:QT_QPA_PLATFORM = "windows"; python -m pytest -m display; Remove-Item Env:QT_QPA_PLATFORM`
@@ -304,7 +305,7 @@ and the session guards).
   fixed set draws from, the seeds a fixed set takes among them; it runs nothing on the card.
   `tests/test_hybrid.py` (9 tests): the flat input and the in-distribution check, on synthetic
   rows, and what the check reads of a recording imported without the simulation; it runs nothing on
-  the card. `tests/test_set_simulation.py` (50
+  the card. `tests/test_set_simulation.py` (52
   tests, 41 of them on the card): the set simulation call for the typed 3D model on its master box,
   six rows of the development family's designs at 240 and 480 frames: a batch the same however
   memory cuts it, with measurement noise, reading the generic set and today's features; a part as
@@ -317,7 +318,8 @@ and the session guards).
   variables, x then the open probability p, each at its own scale, offset and noise, x the call of x
   alone, bit for bit, and the bytes that call gave before several variables were simulated, p
   without noise the call of p alone; a variable a design hides simulated, then zeroed with its
-  numbers, flags and presence, the recording otherwise as with it kept; a call of two variables the
+  numbers, flags and presence, the recording otherwise as with it kept, and a frame of it that is not
+  a number marking the recording not finite only where it is kept; a call of two variables the
   same however memory cuts it; the memory counted for one variable the integers it was, growing
   with a second; and a batch of some variables widened into more, the lacking one hidden, and
   into columns that read pairs, each pair it holds kept and every other pair 0; the
@@ -336,32 +338,33 @@ and the session guards).
   constant recording, and a batch one unit of work for the learned cap; and the step divisor: a divisor of 1
   the call given none, bit for bit, on a clock computed apart from the call, a divisor of 2 doubling each stride and the settling's steps and halving
   each step, the kernel's printed source the same at both, and a divisor that is not a whole number
-  from 1 refused. `tests/test_set_encoder.py` (52 tests, 10
-  of them on the card): the set encoder ([The set encoder](science.md#the-set-encoder)) on synthetic
-  batches laid out as the set simulation call lays one out, of the development family's designs at
-  600 and 1,000 frames: its branches and its clipping of their widths, kernels, strides and
-  percentiles, each branch reading a recording's trace or the log of one plus its spectrogram's
-  magnitudes, bit for bit; a variables axis of one read as a trace was, bit for bit, and a group of
-  another count of variables refused; the order of a row's
-  recordings, an empty slot, bit for bit, and the same batch giving the same bits, each on the
-  processor and on the card; a recording that is not finite out of the pool and out of its count, a
-  row with none finite unreadable, and rows of one recording and of thirty-two; the pool and the
-  element's parts, the tag and the length among them; a group's tracks made once; the
-  representation's width; a number whose flag is 0 exactly 0 after scaling, the scaling of a flagged
-  number, each number's flag from its set, and a number two flags mark refused; the drive reaching
-  the representation; the range the training read empty at first, widened by each batch's finite
-  recordings, raw, a number whose flag is 0 left out, left as it is by every reading, and carried by
-  the encoder's state; the lengths of a run read in one launch read from each convolution's own
-  geometry, and a branch that reading cannot read (a layer other than a GELU, a convolution not
-  padded with zeros, a spectrogram convolution that does not keep its length) refused when the
-  encoder is built; the most a recording is padded, in whole frames; a box of lengths or a group too
-  short for the spectrogram, tags of another shape than the batch's, a group whose length is not its
-  traces' or its drive's, a batch without its designs, and what else the encoder cannot read,
-  refused; each part of the input replaced by a value where it is read, in the padded reading too,
-  changing only what reads it, none replaced reading as before, bit for bit, a part that cannot be
-  replaced refused, each part's sums over the recordings that read it, and a set chosen twice two
-  parts, the second named by its turn, each replaced changing only its own numbers; and, on the card, a batch
-  read as on the processor and steps of training. `tests/test_set_training.py` (103 tests, 12 of them on the card): the set trainer, its kept
+  from 1 refused. `tests/test_set_encoder.py` (59 tests, 10 of them on the card): the set encoder
+  ([The set encoder](science.md#the-set-encoder)) on synthetic batches laid out as the set
+  simulation call lays one out, of the development family's designs at 600 and 1,000 frames: its
+  branches and its clipping of their widths, kernels, strides and percentiles, each branch reading a
+  recording's trace or the log of one plus its spectrogram's magnitudes, bit for bit; a variables
+  axis of one read as a trace was, bit for bit, and a group of another count of variables refused;
+  the order of a row's recordings, an empty slot, bit for bit, and the same batch giving the same
+  bits, each on the processor and on the card; a recording that is not finite out of the pool and
+  out of its count, a row with none finite unreadable, and rows of one recording and of thirty-two;
+  the pool and the element's parts, the tag and the length among them; a group's tracks made once;
+  the representation's width; a number whose flag is 0 exactly 0 after scaling, and a variable a
+  recording hides entering the element as exactly 0, its numbers, the pair's and its presence flag;
+  the scaling of a flagged number, each number's flag from its set, and a number two flags mark
+  refused; the drive reaching the representation; the range the training read empty at first,
+  widened by each batch's finite recordings, raw, a number whose flag is 0 left out, left as it is
+  by every reading, and carried by the encoder's state; the lengths of a run read in one launch read
+  from each convolution's own geometry, and a branch that reading cannot read (a layer other than a
+  GELU, a convolution not padded with zeros, a spectrogram convolution that does not keep its
+  length) refused when the encoder is built; the most a recording is padded, in whole frames; a box
+  of lengths or a group too short for the spectrogram, tags of another shape than the batch's, a
+  group whose length is not its traces' or its drive's, a batch without its designs, and what else
+  the encoder cannot read, refused; each part of the input replaced by a value where it is read, in
+  the padded reading too, changing only what reads it, none replaced reading as before, bit for bit,
+  a part that cannot be replaced refused, each part's sums over the recordings that read it, and a
+  set chosen twice two parts, the second named by its turn, each replaced changing only its own
+  numbers; and, on the card, a batch read as on the processor and steps of training.
+  `tests/test_set_training.py` (108 tests, 14 of them on the card): the set trainer, its kept
   trainings and its posterior's record ([The set trainer](architecture.md#the-set-trainer)), for the
   typed 3D model on its master box and its development family cut to recordings of 1 to 2 s: on the
   card, a training batch of the frames measured fitting its share of the room measured in, and a
@@ -420,7 +423,7 @@ and the session guards).
   inside and minus infinity outside, its draws holding no history, a region that keeps none of the
   prior refused, and every row, at the round's fixed design, inside the region, a row past the guard
   drawn again whole and counted.
-  `tests/test_set_inference.py` (75 tests, 2 of them on the card): the inference from sets of
+  `tests/test_set_inference.py` (77 tests, 3 of them on the card): the inference from sets of
   recordings, which the command line's [sets infer](command-line.md#sets-infer) runs: bench recordings read with a set posterior of the typed 3D model's development family cut to
   recordings of 1 to 2 s, its networks fresh: on the processor, a tone read in cycles per unit of the
   cell's time; a recording's drive its condition's at its own frame times, a spontaneous one's 0;
@@ -472,9 +475,11 @@ and the session guards).
   simulated or written, for a cell file that is not there, a value off the box or one missing, a
   design outside the family, a device that is not the card, a seed out of range and a number of
   samples below 1, each under its own key, and for a time scale that would take the design's longest
-  recording past the fine-step guard, under the cell, naming it. On the card, a
+  recording past the fine-step guard, under the cell, naming it; and the writer of an observation
+  refusing recordings whose columns are not its variables, before anything is written. On the card, a
   posterior a tiny training wrote read back there and drawn from for two recordings, every sample
-  inside the box; and a cell simulated at a design and read as files are.
+  inside the box; a cell simulated at a design and read as files are; and a cell simulated at a
+  design for a posterior of two variables, recorded and read for the position alone and for both.
   `tests/test_set_calibration.py` (45 tests, 2 of them on the card): the calibration of a set
   posterior at a design, which the command line's [sets sbc](command-line.md#sets-sbc) runs
   ([Calibration at a design, and the floor](science.md#calibration-at-a-design-and-the-floor)), for
@@ -527,7 +532,7 @@ and the session guards).
   card, a tiny
   training's posterior calibrated at a design of a spontaneous recording and a tone, its observations
   simulated twice from one seed to the same bits, and calibrated there at half the step.
-  `tests/test_set_predictive.py` (26 tests, 1 of them on the card): the readable predictive check of
+  `tests/test_set_predictive.py` (27 tests, 1 of them on the card): the readable predictive check of
   a set posterior, which the command line's [sets ppc](command-line.md#sets-ppc) runs
   ([The readable predictive check](science.md#the-readable-predictive-check)): on the processor,
   observations exchangeable with their draws flagged at most 1 % of the time over 2,000 trials, an
@@ -546,8 +551,9 @@ and the session guards).
   settings each under its own key; the readable
   statistics of a recording the same alone and in a batch, bit for bit, at 1,500 and 10,000 frames,
   in the recording's units, and the same read from a reduced recording as from the recording; each
-  variable a batch of two keeps read for its readable statistics, bit for bit, and given its own
-  mean and deviation, a batch whose rows keep other variables than each other refused; a check of
+  variable a batch of two keeps read for its readable statistics, bit for bit, from its traces as a
+  block of their own with no warning, and given its own mean and deviation, a batch whose rows keep
+  other variables than each other refused; a check of
   a posterior of two variables judging each recording on each variable it keeps, at a design, and at
   an observation of a subset reading its own variables, the variables beside an observation refused
   under them; the
@@ -1011,7 +1017,7 @@ round step's round, with each kept training's Resume and each average's Continue
 [The set simulation call](architecture.md#the-set-simulation-call),
 [The set encoder](science.md#the-set-encoder), [The set trainer](architecture.md#the-set-trainer)),
 and the command line's card test of them, [sets smoke](command-line.md#sets-smoke)
-(`core/tool/sets.py`), runs them end to end. Their card tests are the 116 gpu-marked tests of their
+(`core/tool/sets.py`), runs them end to end. Their card tests are the 117 gpu-marked tests of their
 seventeen suites, the card test's own and the drill's among them, which run inside every fast gate
 when a card is present. After touching one of the twenty, or
 `core/tool/sets.py`, `core/Solvers/nvrtc.py`, `core/Solvers/fused.py` or `core/SBI/recordings.py`,
@@ -1125,14 +1131,17 @@ repository root:
   whole with an encoder of two variables, the frames measured for that encoder on the card, and,
   stopped after its first pass, resumed to the same bits as the training that never stopped (two
   tests); and a block seeded on the processor leaving every card's generator as it found it.
-- `tests/test_set_inference.py`, 2: a tiny training of the development family cut to recordings of
-  1 to 2 s (a pass of 64 rows, a validation of 32, two passes), its posterior read back on the card,
+- `tests/test_set_inference.py`, 3: a tiny training of the development family cut to recordings of 1
+  to 2 s (a pass of 64 rows, a validation of 32, two passes), its posterior read back on the card,
   and two recordings, one spontaneous and one a tone, giving 64 samples, every one finite and inside
   the box; and a tiny training's posterior, as above, drawn from given the tier-1 cell's values
   simulated at a design of a spontaneous recording of 1.5 s and a tone of 2 s, its observation
-  holding the truth, the cell, the design and the seed and its recordings as files, each parameter's truth beside its quantiles, the
-  same summary and samples given those files as recordings, and the same seed simulating the same
-  bits.
+  holding the truth, the cell, the design and the seed and its recordings as files, each parameter's
+  truth beside its quantiles, the same summary and samples given those files as recordings, and the
+  same seed simulating the same bits; and a posterior of two variables, its networks fresh, read
+  back on the card and the same cell simulated at the same design for the position alone and for
+  both, its observation recording the variables named, each recording one trace or two columns, and
+  read a reading a recording.
 - `tests/test_set_calibration.py`, 2: a tiny training's posterior, as above, read back on the card and
   calibrated at a design of a spontaneous recording of 1.5 s and a tone of 2 s, 8 observations of 50
   draws each; the observations simulated twice from one seed, the same bits, their recordings on the
@@ -1151,7 +1160,7 @@ repository root:
   its design, its networks from another seed and its own z-scoring, averaged and read back on the
   card: an input use of 64 held-out rows read by each member, each member named by its place and its
   id with a finite loss and every part its encoder reads, each with a finite rise.
-- `tests/test_set_pass_rule.py`, 2: a set posterior of the development family, its networks fresh,
+- `tests/test_set_pass_rule.py`, 3: a set posterior of the development family, its networks fresh,
   read back on the card and judged at the spontaneous pair alone: a calibration of 8 observations of
   50 draws and a predictive check of 2 observations, each written as its own record and named by the
   rule's as its parent, the floor judged on the tier-1 box, the design's verdict its checks' and the

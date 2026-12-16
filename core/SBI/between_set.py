@@ -22,9 +22,12 @@ the tests (tests/test_between_set.py, which writes the references out with scipy
       Each band's three spectra are summed over its bins, and then its coherence is |Sxy|^2 / (Sxx Syy), from 0 to 1 (a
       ratio whose denominator is 0 reads 0; a value rounding carries past 1 reads 1): summed before the ratio, so that a
       band's coherence is the band's, and a pair related by a filter whose response is about constant over the band
-      reads 1 there. The generic set's first three bands are left out: below 2 / 256 cycles a frame lie only the DC bin
-      and bin 1, which the Hann window's main lobe about DC reaches, where each segment's slow trend leaks. A recording
-      shorter than a segment (N < 256) holds none, and reads its 9 coherences 0.
+      reads 1 there. A delay between the two lowers it: the cross-spectrum's phase turns across a band's bins by 2 pi
+      times the delay times the band's width, and summed it cancels in part (a delay of 5 frames turns it once across
+      band 9, 0.2 cycles a frame wide), so that a delayed coupling shows in the cross-correlation, at the lags about its
+      delay, more than in the coherences. The generic set's first three bands are left out: below 2 / 256 cycles a frame
+      lie only the DC bin and bin 1, which the Hann window's main lobe about DC reaches, where each segment's slow trend
+      leaks. A recording shorter than a segment (N < 256) holds none, and reads its 9 coherences 0.
     * xcorr_m64, xcorr_m16, xcorr_m4, xcorr_m1, xcorr_0, xcorr_1, xcorr_4, xcorr_16, xcorr_64 (group
       "cross_correlation"): the cross-correlation at each of ``LAGS``, r(l) = sum_t z1(t) z2(t + l) / sqrt(sum z1^2 sum
       z2^2), the sums over the t at which both frames exist: a positive lag reads the second variable l frames after the
@@ -81,10 +84,13 @@ FLOAT32. The recordings are rounded to float32 (to 2^-24 of each value), and eve
 float32; each sum is taken in float32 in windows of 64 and only its total widened to double, and every number is formed
 from its sums in double. Measured against the same pairs in float64 (the tests' four kinds at 1,000, 10,000 and 60,000
 frames, on the processor and on the card), the largest deviations are 5e-7 in a coherence (each bin of a segment's
-transform carries about 1e-7 of the segment's power in rounding, a band holding little of it reading the more) and
-1e-7 in a cross-correlation. An amplitude from about 1e-37 costs nothing, the deviations scaled by a power of two before
-they are squared (3e-7 at most, measured at scales of 1e-20 and 1e20), and an offset far above the spread costs the
-recording's own resolution, as the generic set's do (an offset of 1e3 spreads, 7e-6 in a coherence).
+transform carries about 1e-7 of the segment's power in rounding, a band holding little of it reading the more) and 1e-7
+in a cross-correlation. These hold where each variable carries a fair share of its power in each band: in a band holding
+less than about 1e-6 of a variable's power a coherence's deviation grows past them (to about 1e-4 at 7e-10 of it,
+measured at 1,000 frames), a band that carries no information either way, the training's rows and an observation passing
+through the same float32 alike. An amplitude from about 1e-37 costs nothing, the deviations scaled by a power of two
+before they are squared (3e-7 at most, measured at scales of 1e-20 and 1e20), and an offset far above the spread costs
+the recording's own resolution, as the generic set's do (an offset of 1e3 spreads, 7e-6 in a coherence).
 
 Nothing here writes a file.
 """

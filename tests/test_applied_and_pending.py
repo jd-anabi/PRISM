@@ -5671,8 +5671,8 @@ def test_what_stops_a_set_resume_or_a_continue_is_one_sentence_for_each_cause(tm
 
 
 def test_the_kept_trainings_on_sets_are_listed_newest_first_and_none_of_the_earlier_design(tmp_path, monkeypatch):
-    """The list holds the kept trainings on sets of recordings, newest first; one of today's design, which the window
-    trains no more, is not listed (Records lists it and deletes it)."""
+    """The list holds the kept trainings on sets of recordings, newest first; one of the design before sets of
+    recordings, which the window trains no more, is not listed (Records lists it and deletes it)."""
     from core.artifacts import default_store
     from tests._fixtures import build_fit_record, build_set_fit_record
     with training_of_the_typed_model(tmp_path, monkeypatch) as (screen, page, cfg, prior):

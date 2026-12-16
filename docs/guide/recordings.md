@@ -281,8 +281,9 @@ What a bench recording must be:
 
 - **File types.** A recording is a `.npy` file holding one 1-D array, or a `.csv` file of
   comma-separated numbers whose last column is the trace. Earlier columns, such as a time column, are
-  ignored, and a header row of column names cannot be read
-  (`core.Helpers.file_manager.load_experimental_data`).
+  ignored, and a header row of column names cannot be read (an inference reads each file with
+  `core.SBI.set_inference.checked`; the window's table of recordings reads one trace a file with
+  `core.Helpers.file_manager.load_experimental_data`).
 - **Several variables, a column each.** A posterior trained on an experiment of several channels
   ([The experiment file](#the-experiment-file)) reads a recording of several variables as a file of
   a column a variable, in the experiment's order whatever order they were named in: a `.npy` of two
@@ -971,11 +972,11 @@ trainer.
   drawn after the lengths, in the channels' order, one uniform number a design, and kept where the
   number is under its chance. So a family whose every variable is kept at 1 draws, bit for bit, the
   designs a family of one variable draws; and the subsets a family can draw
-  (`experiments.drawn_subsets`) each hold every variable kept at 1: a family that keeps the
-  position at 1 and the open probability at 0.5 draws the two together and the position alone,
-  never the open probability alone. The draw reads the generator it is handed and no other, in a fixed order, so the same
-  generator in the same state gives the same designs, bit for bit, and torch's own generators are
-  left as they were.
+  (`experiments.drawn_subsets`) each hold every variable kept at 1: a family that keeps the position
+  at 1 and the open probability at 0.5 draws the two together and the position alone, never the open
+  probability alone. The draw reads the generator it is handed and no other, in a fixed order, so
+  the same generator in the same state gives the same designs, bit for bit, and torch's own
+  generators are left as they were.
 - **The grid of lengths** (`length_grid`). The statistics are computed in batches of one length, so
   a drawn recording takes one of 16 lengths (`LENGTH_GRID_SIZE`) spread over the family's `length`,
   its two ends among them, log-spaced on a log box and evenly on a linear one, each rounded to a
