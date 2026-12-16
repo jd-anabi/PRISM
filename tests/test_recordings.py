@@ -257,7 +257,8 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
 # reference, the plain stepping of a typed model.
 _KEEP_TO_PUBLIC_NAMES = ("core/SBI/reduced.py", "core/SBI/training_rows.py", "core/SBI/hybrid.py",
                          "core/SBI/hybrid_training.py", "core/SBI/recordings.py", "core/Solvers/fused.py",
-                         "core/SBI/generic_set.py", "core/SBI/statistic_sets.py", "core/SBI/statistics_graphs.py",
+                         "core/SBI/generic_set.py", "core/SBI/between_set.py", "core/SBI/statistic_sets.py",
+                         "core/SBI/statistics_graphs.py",
                          "core/SBI/design_draws.py", "core/SBI/set_simulation.py", "core/SBI/set_encoder.py",
                          "core/SBI/set_training.py", "core/SBI/set_fit_state.py", "core/SBI/set_records.py",
                          "core/SBI/set_inference.py", "core/SBI/set_calibration.py", "core/SBI/set_predictive.py",

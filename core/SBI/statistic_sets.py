@@ -1,14 +1,16 @@
 """Statistic sets: named, versioned blocks of numbers that a posterior can read off a batch of one variable's recordings,
-and how they are laid out for recordings of several variables.
+or of a pair of variables' recordings, and how they are laid out for recordings of several variables.
 
 WHAT A SET IS. A name; a version, raised by hand when what the set computes changes (as the fused simulator's version
 is); the names of its numbers, in order, its validity flags among them; which numbers each flag marks; groups, each a
-shortcut for several of its names; and a function of a batch's ``SetInput`` to ``(rows, len(names))`` float32 on the
-recordings' device. It computes in the recordings' own precision and leaves them as they were. A recording with a
+shortcut for several of its names; whether it is a set of pairs; and a function of a batch's ``SetInput`` to ``(rows,
+len(names))`` float32 on the recordings' device, or for a set of pairs of two ``SetInput``s, the pair's first variable's
+and its second's. It computes in the recordings' own precision and leaves them as they were. A recording with a
 frame that is not finite gives a row of NaN, which the trainer drops and counts, and its neighbours the numbers they
 would have without it. A choice (``choose``) is a set whole, or a subset of its numbers named one by one or by group, a
 flag coming with the numbers it marks; ``compute`` computes the sets of a choice and joins their numbers in the order
-chosen. Nothing here writes a file. Both front ends reach this module: the command line's ``sets`` family
+chosen, a set of pairs refused there (it is read on a pair of variables, ``compute_columns``). Nothing here writes a
+file. Both front ends reach this module: the command line's ``sets`` family
 (core/tool/sets.py), and the window, whose first step lists its sets and whose Training, Checks, Inference and
 Narrowing round steps compute them through the set modules.
 
@@ -29,22 +31,32 @@ core/SBI/statistics.py names; groups "A" to "F" are shortcuts for their letters'
 the generic set guarantees: it computes in sub-batches of 256 rows, so a row's features depend on the rows reduced
 beside it, and in their ill-conditioned numbers can move far past their last bits when those change.
 
+THE BETWEEN SET ("between", version 1): core/SBI/between_set.py, which gives its account and registers it here; a set
+of pairs, 19 numbers read off a pair of a recording's variables, how the two move together: the coherence in 9 bands
+(group "coherence"), the cross-correlation at 9 lags (group "cross_correlation"), and the flag both_kept, which marks
+every one of them.
+
 THE FLAGS (``flags_of``): each chosen number's flag, by its place among the chosen numbers: the place of the flag that
 marks it, from its set's account; a flag's own place for a flag; and -1 for a number no flag chosen beside it marks. A
 number reads one flag: a number two of its set's flags mark is refused.
 
 SEVERAL VARIABLES (``Columns``, ``columns_of``, ``compute_columns``). A recording of several variables (an experiment's
 channels, in their order) has the chosen sets read on each variable's recording alone, the variables in their order,
-then one presence flag a variable: 1 where the recording keeps the variable, 0 where its design hides it. A hidden
-variable's numbers are 0, its flags among them, so that it reads as a variable nothing was measured of. A number keeps
-the flag its set gives it, and a number no flag of its set marks is marked by its variable's presence flag. A
-variable's names are prefixed ``<variable>:``. For one variable the columns are the chosen sets' own, bit for bit, with
-no presence flag.
+then the chosen sets of pairs read on each pair of variables, the pairs in the experiment's order ((x, p), (x, q), (p,
+q) for x, p and q), each pair's first variable the earlier, then one presence flag a variable: 1 where the recording
+keeps the variable, 0 where its design hides it. A hidden variable's numbers are 0, its flags among them, so that it
+reads as a variable nothing was measured of, and so are the numbers of every pair it is in, their flags among them. A
+number keeps the flag its set gives it, and a number no flag of its set marks is marked by its variable's presence
+flag; a pair's every number is marked by a flag of its own set, since no presence flag says whether both of a pair's
+variables were kept. A variable's names are prefixed ``<variable>:``, a pair's ``<first>-<second>:`` (a channel's name
+holds no hyphen). For one variable the columns are the chosen sets' own, bit for bit, with no presence flag, and a set
+of pairs is refused: one variable holds no pair.
 """
 from __future__ import annotations
 
 import difflib
 import functools
+import itertools
 import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -99,13 +111,15 @@ class SetInput:
 @dataclass(frozen=True, eq=False)
 class StatisticSet:
     """A named, versioned set of numbers read off a batch of recordings (the module's account, above). ``compute`` maps
-    a batch's ``SetInput`` to ``(rows, len(names))`` float32 on the recordings' device."""
+    a batch's ``SetInput`` to ``(rows, len(names))`` float32 on the recordings' device; for a set of ``pairs``, two
+    ``SetInput``s, a pair's first variable's recordings and its second's."""
     name: str
     version: int
     names: tuple[str, ...]
     flags: dict[str, tuple[str, ...]]
     groups: dict[str, tuple[str, ...]]
-    compute: Callable[[SetInput], torch.Tensor]
+    compute: Callable[..., torch.Tensor]
+    pairs: bool = False
 
 
 @dataclass(frozen=True)
@@ -214,11 +228,16 @@ def places(columns: tuple[int, ...], device: torch.device) -> torch.Tensor:
 def compute(chosen: Sequence[Chosen] | Chosen, inputs: SetInput) -> torch.Tensor:
     """The chosen sets' numbers for a batch's ``SetInput``: ``(rows, sum of the chosen widths)`` float32 on the
     recordings' device, the sets in the order chosen, each set computed once however often it is chosen. A row whose
-    recording has a frame that is not finite is NaN."""
+    recording has a frame that is not finite is NaN. A ValueError for a set of pairs, which reads two variables'
+    recordings, not one's (``compute_columns``)."""
     if isinstance(chosen, Chosen):
         chosen = (chosen,)
     if not isinstance(inputs, SetInput):
         raise TypeError(f"the sets are computed from a SetInput; got {type(inputs).__name__}")
+    paired = [part.set.name for part in chosen if part.set.pairs]
+    if paired:
+        raise ValueError(f"The {paired[0]} set reads a pair of variables' recordings, not one variable's: it is read "
+                         f"on each pair of a recording of several variables.")
     x = inputs.traces
     if not chosen:
         return torch.empty((x.shape[0], 0), dtype=torch.float32, device=x.device)
@@ -274,10 +293,11 @@ def _part_names(chosen: tuple[Chosen, ...]) -> tuple[str, ...]:
 @dataclass(frozen=True)
 class Columns:
     """How the numbers of a recording of several variables are laid out (``columns_of``): ``variables``, in their
-    order; ``chosen``, the sets read on each of them; ``pairs``, the numbers read on a pair of variables, none here;
-    ``names``, each column's name, a variable's own prefixed ``<variable>:`` when there are several; ``flags``, each
-    column's flag, as ``flags_of`` gives them; ``parts``, the encoder's parts of the numbers, each a name and its count of
-    columns, in order; and ``width``, the count of columns."""
+    order; ``chosen``, the sets read on each of them; ``pairs``, the sets of pairs read on each pair of them, none for
+    one variable; ``names``, each column's name, a variable's own prefixed ``<variable>:`` and a pair's
+    ``<first>-<second>:`` when there are several; ``flags``, each column's flag, as ``flags_of`` gives them; ``parts``,
+    the encoder's parts of the numbers, each a name and its count of columns, in order; and ``width``, the count of
+    columns."""
     variables: tuple[str, ...]
     chosen: tuple[Chosen, ...]
     pairs: tuple
@@ -287,16 +307,27 @@ class Columns:
     width: int
 
 
+def pairs_of(variables: Sequence[str]) -> tuple[tuple[int, int], ...]:
+    """The pairs of ``variables``, each the places of its first and its second, in the experiment's order: (0, 1),
+    (0, 2), (1, 2) for three."""
+    return tuple(itertools.combinations(range(len(variables)), 2))
+
+
 def columns_of(chosen, variables: Sequence[str]) -> Columns:
     """The columns of ``chosen`` (a ``Chosen`` or several) read on each of ``variables``: each variable's chosen
-    numbers, the variables in their order, then, for several variables, one presence flag a variable, 1 where the
-    recording keeps it and 0 where it hides it. For one variable they are what the chosen sets give it (``compute``),
-    their names, their flags (``flags_of``) and one part a choice, named ``numbers:<set>``, a set chosen again by its
-    turn (``numbers:generic#2``). For several, a variable's names are prefixed ``<variable>:``, its presence flag named
-    ``<variable>:presence``; each number keeps the flag its set gives it, and a number no flag of its set marks is
-    marked by its variable's presence flag, so that every number of a hidden variable reads a flag of 0; the parts are
-    each choice on each variable, ``numbers:<set>@<variable>`` (``numbers:generic#2@x``), then ``presence``, the
-    variables' presence flags. A ValueError for no variable or a variable named twice."""
+    numbers, the variables in their order, then, for several variables, the chosen sets of pairs' numbers on each pair
+    of them (``pairs_of``), then one presence flag a variable, 1 where the recording keeps it and 0 where it hides it.
+    The sets read on each variable are the chosen sets that are not of pairs, in the order chosen (``Columns.chosen``),
+    and the sets of pairs the others, in the order chosen (``Columns.pairs``). For one variable they are what the chosen
+    sets give it (``compute``), their names, their flags (``flags_of``) and one part a choice, named ``numbers:<set>``,
+    a set chosen again by its turn (``numbers:generic#2``). For several, a variable's names are prefixed
+    ``<variable>:``, a pair's ``<first>-<second>:``, a variable's presence flag named ``<variable>:presence``; each
+    number keeps the flag its set gives it, and a number of a variable that no flag of its set marks is marked by its
+    variable's presence flag, so that every number of a hidden variable reads a flag of 0; the parts are each choice on
+    each variable, ``numbers:<set>@<variable>`` (``numbers:generic#2@x``), then each choice of pairs on each pair,
+    ``numbers:<set>@<first>-<second>`` (``numbers:between@x-p``), then ``presence``, the variables' presence flags. A
+    ValueError for no variable, a variable named twice, a set of pairs chosen for one variable, and a set of pairs'
+    number no flag of its own chosen beside it marks."""
     chosen = _as_chosen(chosen)
     variables = tuple(str(name) for name in variables)
     if not variables:
@@ -304,25 +335,46 @@ def columns_of(chosen, variables: Sequence[str]) -> Columns:
     if len(set(variables)) != len(variables):
         twice = sorted({name for name in variables if variables.count(name) > 1})
         raise ValueError(f"The variables {list(variables)} hold {twice} named twice: each variable is read once.")
+    paired = tuple(part for part in chosen if part.set.pairs)
+    chosen = tuple(part for part in chosen if not part.set.pairs)
     own_names = tuple(name for part in chosen for name in part.names)
     own_flags = flags_of(chosen)
     counts = tuple(len(part.columns) for part in chosen)
     if len(variables) == 1:
+        if paired:
+            raise ValueError(f"The {paired[0].set.name} set reads a pair of variables; the recordings hold one, "
+                             f"{variables[0]!r}, and so no pair.")
         parts = tuple(zip(_part_names(chosen), counts))
         return Columns(variables=variables, chosen=chosen, pairs=(), names=own_names, flags=own_flags, parts=parts,
                        width=len(own_names))
-    width = len(own_names)
-    presence = len(variables) * width
+    pair_names = tuple(name for part in paired for name in part.names)
+    pair_flags = flags_of(paired)
+    first = 0
+    for part in paired:
+        unmarked = [name for name, flag in zip(part.names, pair_flags[first:]) if flag < 0]
+        first += len(part.columns)
+        if unmarked:
+            raise ValueError(f"Number {unmarked[0]!r} of the set of pairs {part.set.name!r} is marked by no flag of "
+                             f"its set chosen beside it: a pair's numbers are 0 where either of its variables is "
+                             f"hidden, which only a flag of the pair says.")
+    pair_counts = tuple(len(part.columns) for part in paired)
+    width, pairs_width, pairs = len(own_names), len(pair_names), pairs_of(variables)
+    presence = len(variables) * width + len(pairs) * pairs_width
     names, flags, parts = [], [], []
     for v, variable in enumerate(variables):
         start = v * width
         names += [f"{variable}:{name}" for name in own_names]
         flags += [start + flag if flag >= 0 else presence + v for flag in own_flags]
         parts += [(f"{name}@{variable}", count) for name, count in zip(_part_names(chosen), counts)]
+    for j, (first, second) in enumerate(pairs):
+        start, pair = len(variables) * width + j * pairs_width, f"{variables[first]}-{variables[second]}"
+        names += [f"{pair}:{name}" for name in pair_names]
+        flags += [start + flag for flag in pair_flags]
+        parts += [(f"{name}@{pair}", count) for name, count in zip(_part_names(paired), pair_counts)]
     names += [f"{variable}:presence" for variable in variables]
     flags += [presence + v for v in range(len(variables))]
     parts.append(("presence", len(variables)))
-    return Columns(variables=variables, chosen=chosen, pairs=(), names=tuple(names), flags=tuple(flags),
+    return Columns(variables=variables, chosen=chosen, pairs=paired, names=tuple(names), flags=tuple(flags),
                    parts=tuple(parts), width=len(names))
 
 
@@ -334,9 +386,11 @@ def compute_columns(columns: Columns, inputs: Sequence[SetInput], kept: torch.Te
     bool on that device, the variables each recording keeps. Each variable's numbers are the chosen sets computed on its
     own recordings alone, by ``statistics`` when given (a ``GraphedStatistics`` of ``columns.chosen``, called once a
     variable, so that variables of one length replay one shape's graphs) and else by ``compute``; a variable a recording
-    hides has numbers of 0 there, its flags among them, whatever its recordings hold. For one variable kept in every
-    recording they are the sets' own, bit for bit. A ValueError for inputs that are not one a variable of the same rows
-    on one device, and for kept variables that are not one a variable for every row in bool on that device."""
+    hides has numbers of 0 there, its flags among them, whatever its recordings hold. Each pair's numbers are the sets
+    of pairs (``columns.pairs``) computed on its two variables' recordings, each set once a pair, and are 0, their flags
+    among them, where the recording hides either variable. For one variable kept in every recording they are the sets'
+    own, bit for bit. A ValueError for inputs that are not one a variable of the same rows on one device, and for kept
+    variables that are not one a variable for every row in bool on that device."""
     if not isinstance(columns, Columns):
         raise TypeError(f"the columns are a Columns (columns_of); got {type(columns).__name__}")
     inputs = tuple(inputs)
@@ -358,6 +412,26 @@ def compute_columns(columns: Columns, inputs: Sequence[SetInput], kept: torch.Te
     # Each variable's numbers as soon as they are computed, hidden ones put to 0: a select, so that a kept variable's
     # numbers are their own bits, a NaN among them.
     blocks = [torch.where(kept[:, v, None], numbers(one), 0.0) for v, one in enumerate(inputs)]
+    if count > 1 and columns.pairs:
+        for first, second in pairs_of(columns.variables):
+            both = kept[:, first] & kept[:, second]
+            blocks.append(torch.where(both[:, None], _pair_numbers(columns.pairs, inputs[first], inputs[second]), 0.0))
     if count > 1:
         blocks.append(kept.to(torch.float32))
     return blocks[0] if len(blocks) == 1 else torch.cat(blocks, dim=1)
+
+
+def _pair_numbers(paired: tuple[Chosen, ...], first: SetInput, second: SetInput) -> torch.Tensor:
+    """The sets of pairs ``paired`` computed on a pair's ``first`` and ``second`` variables' recordings, each set once,
+    their chosen numbers joined in the order chosen."""
+    computed: dict[int, torch.Tensor] = {}
+    parts = []
+    for part in paired:
+        if id(part.set) not in computed:
+            computed[id(part.set)] = part.set.compute(first, second)
+        parts.append(computed[id(part.set)].index_select(1, places(part.columns, first.traces.device)))
+    return torch.cat(parts, dim=1)
+
+
+# The between set, a set of pairs: its module registers it in SETS, whichever of the two is imported first.
+from core.SBI import between_set  # noqa: E402,F401

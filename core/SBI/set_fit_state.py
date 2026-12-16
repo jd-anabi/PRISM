@@ -24,9 +24,10 @@ but those held in modules that import the trainer, which each of those keeps at 
 even, leaves every set training kept before it one that cannot be resumed. A name's digest covers its own source
 alone, so the list names, beside every function and class of the trainer: the set path's own modules and the
 simulator the set call runs, each whole, their helpers and their constants with them (the set encoder, the design
-draws, the set simulation call, the generic set, the statistic sets and their graphs; the fused simulator, the module
-that prints its kernel and the record clock); and each shared function and class the trainer's draws, its simulation
-call, the features it reads and its networks run, with the helpers each calls in its own module, down to a library:
+draws, the set simulation call, the generic set, the between set, the statistic sets and their graphs; the fused
+simulator, the module that prints its kernel and the record clock); and each shared function and class the trainer's
+draws, its simulation call, the features it reads and its networks run, with the helpers each calls in its own module,
+down to a library:
 the kernel's compiler, the generators' seeding, the prior's product and log-uniform draws, the box's bijections and the
 parameters put in log space, a pass's keys and the validation's generator, the starts, the settling, the channel's and
 the drives' scales and their units, the hand-made features, the builders of the networks, and a narrowing round's one
@@ -115,11 +116,12 @@ SET_FIT_CODE: tuple[str, ...] = (
     "core.SBI.set_training.timing_estimate",
     "core.SBI.set_training.time_sets",
     # the set path's own modules, whole: the set encoder, the design draws, the set simulation call, the generic set,
-    # the statistic sets and their graphs
+    # the between set, the statistic sets and their graphs
     "core.SBI.set_encoder",
     "core.SBI.design_draws",
     "core.SBI.set_simulation",
     "core.SBI.generic_set",
+    "core.SBI.between_set",
     "core.SBI.statistic_sets",
     "core.SBI.statistics_graphs",
     # the simulator the set call runs, whole: the fused simulator, the module that prints its kernel, and the record

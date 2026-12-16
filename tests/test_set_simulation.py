@@ -748,11 +748,11 @@ def test_the_memory_counted_for_one_variable_is_the_same_integers_and_grows_with
         assert two - one == count * frames + beside - math.ceil(_BESIDE_BYTES[1] / 4)
 
 
-def _reduced(designs, generator: torch.Generator) -> set_simulation.SetBatch:
+def _reduced(designs, generator: torch.Generator, sets=_GENERIC) -> set_simulation.SetBatch:
     """A batch of ``designs``' recordings made up on the processor (a random walk with noise, each variable its own)
-    and reduced as an observation's are, the generic set read on each variable, laid out in the columns of the designs'
-    variables."""
-    columns = statistic_sets.columns_of(_GENERIC, designs.variables)
+    and reduced as an observation's are, ``sets`` read (the generic set on each variable by default), laid out in the
+    columns of the designs' variables."""
+    columns = statistic_sets.columns_of(sets, designs.variables)
     pairs = designs.present.nonzero()
     frames = designs.frames[pairs[:, 0], pairs[:, 1]]
     order = torch.argsort(-frames, stable=True)
@@ -766,7 +766,7 @@ def _reduced(designs, generator: torch.Generator) -> set_simulation.SetBatch:
         groups.append(set_simulation.reduce_group(
             traces, torch.zeros((n, 0, length)), torch.full((n, 2, 2), math.nan, dtype=torch.float64),
             kept=designs.kept[mine[:, 0]], rows=mine[:, 0], slots=mine[:, 1], frame_interval=1.0,
-            statistics=functools.partial(statistic_sets.compute, _GENERIC), columns=columns))
+            statistics=functools.partial(statistic_sets.compute, columns.chosen), columns=columns))
     return set_simulation.SetBatch(groups=tuple(groups), designs=designs, rows=int(designs.present.shape[0]))
 
 
@@ -816,6 +816,59 @@ def test_a_subset_batch_widened_into_two_variables_holds_zeros_and_hidden_for_th
     some = statistic_sets.columns_of((statistic_sets.choose("generic", ["acf_1"]),), ("x", "p"))
     with pytest.raises(ValueError, match="laid out"):
         set_simulation.widened(_reduced(_laid_on(designs, ("x",)), generator), some)
+
+
+_PAIR = 19      # the between set's numbers, its flag last
+
+
+def _paired() -> tuple:
+    """The generic set on each variable, and the between set on each pair of variables."""
+    return statistic_sets.choose("generic"), statistic_sets.choose("between")
+
+
+def test_a_batch_widened_into_columns_that_read_pairs_holds_each_pair_it_records_and_0_for_every_other():
+    """Columns that read the between set on each pair of variables beside the generic set on each variable (each
+    variable's 73 numbers, then each pair's 19, the pair's flag last, then the presence flags). A batch of x alone
+    widened into (x, p): x's numbers at x's columns, bit for bit; p's numbers, the pair's and the pair's flag 0 in every
+    recording; x's presence its kept mark and p's 0. A batch of (x, p), p hidden in one row, its pair read, widened into
+    (x, p, q): x's and p's numbers and the pair (x, p)'s at their places, bit for bit, the pair's flag 1 where both are
+    kept and 0 where p is hidden; q's numbers and the pairs (x, q) and (p, q) 0, their flags among them; the presence
+    flags after the pairs, q's 0. A batch of the columns' own variables is returned as it is. A batch of (p, x), its
+    variables in another order than the columns', is a ValueError: a pair reads its two in the columns' order."""
+    generator = torch.Generator().manual_seed(19)
+    designs = draw_designs(_development().family, 3, torch.Generator().manual_seed(5), _GRID)
+    paired = _paired()
+    two = statistic_sets.columns_of(paired, ("x", "p"))
+    assert two.width == 2 * 73 + _PAIR + 2
+    alone = _reduced(_laid_on(designs, ("x",)), generator)
+    for mine, theirs in zip(set_simulation.widened(alone, two).groups, alone.groups):
+        assert torch.equal(_bits(mine.statistics[:, :73]), _bits(theirs.statistics))
+        assert not bool(mine.statistics[:, 73:146 + _PAIR].any())
+        assert torch.equal(mine.statistics[:, 146 + _PAIR], theirs.kept[:, 0].float())
+        assert not bool(mine.statistics[:, 147 + _PAIR].any())
+    both = _reduced(_laid_on(designs, ("x", "p"), torch.tensor([[True, False], [True, True], [True, True]])),
+                    generator, paired)
+    assert set_simulation.widened(both, two) is both
+    three = statistic_sets.columns_of(paired, ("x", "p", "q"))
+    assert three.width == 3 * 73 + 3 * _PAIR + 3
+    pairs, presence = 3 * 73, 3 * 73 + 3 * _PAIR
+    seen = 0
+    for mine, theirs in zip(set_simulation.widened(both, three).groups, both.groups):
+        kept = theirs.kept.all(dim=1)
+        seen += int(kept.sum()) * int((~kept).sum())
+        assert tuple(mine.statistics.shape) == (int(theirs.row.shape[0]), three.width)
+        assert torch.equal(_bits(mine.statistics[:, :146]), _bits(theirs.statistics[:, :146]))
+        assert not bool(mine.statistics[:, 146:pairs].any())
+        pair = mine.statistics[:, pairs:pairs + _PAIR]
+        assert torch.equal(_bits(pair), _bits(theirs.statistics[:, 146:146 + _PAIR]))
+        assert torch.equal(pair[:, -1], kept.float()) and bool(pair[kept, :-1].ne(0).any(dim=1).all())
+        assert not bool(pair[~kept].any())
+        assert not bool(mine.statistics[:, pairs + _PAIR:presence].any())
+        assert torch.equal(mine.statistics[:, presence:presence + 2], theirs.kept.float())
+        assert not bool(mine.statistics[:, presence + 2].any())
+    assert seen > 0
+    with pytest.raises(ValueError, match="order"):
+        set_simulation.widened(_reduced(_laid_on(designs, ("p", "x")), generator, paired), three)
 
 
 def _every_kind():

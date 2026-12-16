@@ -27,7 +27,8 @@ A BATCH. ``SetSimulator.simulate`` takes a row of the box's parameters for each 
 of that length in the batch's order, all on the card. A recording's trace, offset and log scale lie on a variables
 axis, one place for each of the experiment's channels in their order, beside which variables its design keeps
 (``Designs.kept``); its numbers are laid out in the columns of those variables (``statistic_sets.columns_of``: each
-variable's chosen numbers, then, for several, one presence flag a variable). For one channel every tensor holds the
+variable's chosen numbers, then, for several, each pair's chosen numbers of pairs and one presence flag a variable). For
+one channel every tensor holds the
 bytes it held before the axis was there, in the same order. A recording's dynamics draw under the batch's key and its
 measurement noise under its noise key (core/Solvers/fused.py), and its start is drawn from the numpy generator given.
 Each channel is recorded at its row's own scale and offset for it, with its own measurement noise: the kernel draws a
@@ -91,8 +92,9 @@ place, and lets its outputs go. Each length's recordings are reduced a sub-batch
 holds its last recording is simulated, from what the parts copied, by ``reduce_group``, which inference reduces an
 observation's recordings by: each variable's trace, its frames less their mean over their population standard
 deviation (``normalised``, the trainer's own reduction's); each variable's offset and log scale; the chosen sets'
-numbers, read off each variable's own frames, its drive and its tones, laid out in the columns
-(``statistic_sets.compute_columns``), the generic set's graphs called once a variable; a hidden variable put to 0; and
+numbers, read off each variable's own frames, its drive and its tones, and the chosen sets of pairs' off each pair's two
+variables' frames, laid out in the columns (``statistic_sets.compute_columns``), the generic set's graphs called once a
+variable; a hidden variable put to 0, and every pair it is in; and
 whether all of these are finite for every variable it keeps. A sub-batch holds the same recordings however
 memory cuts the batch into parts, so a batch is the same, bit for bit, however it is cut, for any set: the hand-made
 features too, whose numbers depend on the recordings computed beside them. An out-of-memory error in a reduction halves
@@ -104,7 +106,8 @@ recording reduced among others, as the inference from sets of recordings reduces
 (core/SBI/set_inference.py), has the generic set's numbers it has in its batch, bit for bit.
 
 A BATCH WIDENED. ``widened`` lays a batch of some variables out in the columns of more: each variable it holds at its
-place, each it lacks hidden in every recording, as a design that hides it would leave it.
+place, and each pair of them it holds, when the columns read pairs; each variable it lacks hidden in every recording,
+and every pair it is in 0, as a design that hides it would leave them.
 
 Nothing here writes a file. Both front ends reach this module: the command line's ``sets`` family (core/tool/sets.py),
 ``sets train`` to simulate its rows and ``sets infer`` to reduce bench recordings, and the window's Training, Checks,
@@ -175,7 +178,7 @@ class SetGroup:
     ``kept`` (n, variables) bool, the variables its observation records (its design's, ``Designs.kept``); and
     ``finite`` (n,) bool, whether these are all finite numbers for every variable it keeps. The variables are the
     experiment's channels, in their order. A variable a recording hides holds a trace, an offset, a log scale and
-    numbers of 0, its presence flag among them."""
+    numbers of 0, its presence flag among them, and every pair it is in numbers of 0, the pair's flag among them."""
     frames: int
     row: torch.Tensor
     slot: torch.Tensor
@@ -318,12 +321,15 @@ def widened(batch: SetBatch, columns: statistic_sets.Columns) -> SetBatch:
     """``batch``, whose designs' variables are some of ``columns.variables``, laid out in ``columns``
     (``statistic_sets.columns_of``), every tensor on its own device: each variable it holds keeps its trace, offset, log
     scale and kept mark at the variable's place among the columns' variables, and its numbers, bit for bit, at its own
-    columns, its presence flag its kept mark; a variable it lacks is hidden in every recording, its trace, offset, log
-    scale, numbers and presence flag 0, and its designs keep it nowhere. The drive, the places, the finite marks and the
-    designs' recordings are as they were; a batch of the columns' own variables is returned as it is. A ValueError for
-    a batch of a variable the columns do not hold, and for one whose numbers are not laid out in the columns of its own
-    variables read with the columns' sets; and for columns that read pairs of variables, which no batch is widened
-    into."""
+    columns, its presence flag its kept mark; each pair of the variables it holds keeps its numbers, bit for bit, the
+    pair's flag among them, at its pair's columns, when the columns read pairs; a variable it lacks is hidden in every
+    recording, its trace, offset, log scale, numbers and presence flag 0, the numbers of every pair it is in 0, their
+    flags among them, and its designs keep it nowhere. The drive, the places, the finite marks and the designs'
+    recordings are as they were; a batch of the columns' own variables is returned as it is. A ValueError for a batch of
+    a variable the columns do not hold, for one whose numbers are not laid out in the columns of its own variables read
+    with the columns' sets (and its pairs read with the columns' sets of pairs, when it holds several variables), and,
+    for columns that read pairs, for one of several variables in another order than the columns': a pair reads its two
+    in the order of its columns, a pair's numbers read the other way about being other numbers."""
     if not isinstance(columns, statistic_sets.Columns):
         raise TypeError(f"the columns are a statistic_sets.Columns (columns_of); got {type(columns).__name__}")
     own, wide = tuple(batch.designs.variables), tuple(columns.variables)
@@ -331,10 +337,9 @@ def widened(batch: SetBatch, columns: statistic_sets.Columns) -> SetBatch:
     if foreign:
         raise ValueError(f"The batch records the variables {list(own)}; the columns lay out {list(wide)}, without "
                          f"{', '.join(repr(name) for name in foreign)}.")
-    if columns.pairs:
-        raise ValueError("The columns read numbers on pairs of variables, which a batch of some of its variables is not "
-                         "widened into.")
-    source = statistic_sets.columns_of(columns.chosen, own)
+    # A batch of one variable read no pair; one of several read each of its pairs with the columns' sets of pairs.
+    paired = columns.pairs if len(own) > 1 else ()
+    source = statistic_sets.columns_of(columns.chosen + paired, own)
     for group in batch.groups:
         if int(group.statistics.shape[1]) != source.width or int(group.traces.shape[1]) != len(own):
             raise ValueError(f"A group of the batch holds {int(group.traces.shape[1])} variables and "
@@ -342,20 +347,32 @@ def widened(batch: SetBatch, columns: statistic_sets.Columns) -> SetBatch:
                              f"its variables {list(own)}, {source.width} numbers, read with the columns' sets.")
     if own == wide:
         return batch
-    # Each variable's block of numbers, a variable's chosen sets' width, at its place in the batch and in the columns.
-    block = sum(len(part.columns) for part in columns.chosen)
     at = [wide.index(name) for name in own]
+    if paired and at != sorted(at):
+        raise ValueError(f"The batch records the variables {list(own)} in another order than the columns lay them out, "
+                         f"{list(wide)}: a pair's numbers read its two variables in the columns' order.")
+    # Each variable's block of numbers, a variable's chosen sets' width, at its place in the batch and in the columns;
+    # then each pair's block, its sets of pairs' width, at its pair's place in the batch and among the columns' pairs.
+    block = sum(len(part.columns) for part in columns.chosen)
+    pair_block = sum(len(part.columns) for part in columns.pairs)
+    taken = list(range(len(own) * block))
     into = [column for t in at for column in range(t * block, (t + 1) * block)]
+    wide_pairs = statistic_sets.pairs_of(wide)
+    for j, (first, second) in enumerate(statistic_sets.pairs_of(own) if paired else ()):
+        k = wide_pairs.index((at[first], at[second]))
+        taken += range(len(own) * block + j * pair_block, len(own) * block + (j + 1) * pair_block)
+        into += range(len(wide) * block + k * pair_block, len(wide) * block + (k + 1) * pair_block)
+    presence = len(wide) * block + len(wide_pairs) * pair_block
     groups = []
     for group in batch.groups:
         n, device = int(group.row.shape[0]), group.traces.device
         places = torch.tensor(at, dtype=torch.int64, device=device)
         statistics = group.statistics.new_zeros((n, columns.width))
         statistics.index_copy_(1, torch.tensor(into, dtype=torch.int64, device=device),
-                               group.statistics[:, :len(own) * block])
+                               group.statistics.index_select(1, torch.tensor(taken, dtype=torch.int64, device=device)))
         kept = _laid(group.kept, places, len(wide))
         if len(wide) > 1:
-            statistics[:, len(wide) * block:] = kept.to(statistics.dtype)
+            statistics[:, presence:] = kept.to(statistics.dtype)
         groups.append(replace(group, traces=_laid(group.traces, places, len(wide)), statistics=statistics,
                               offset=_laid(group.offset, places, len(wide)),
                               log_scale=_laid(group.log_scale, places, len(wide)), kept=kept))
@@ -389,7 +406,8 @@ class SetSimulator:
     under the model; and an out-of-memory error raised as it is. ``chosen`` is the sets read, as a tuple;
     ``variables`` the experiment's channels' names, in their order; ``columns`` how a recording's numbers are laid out
     (``statistic_sets.columns_of`` of the sets read on those variables); ``reference`` the family's reference
-    amplitudes; ``statistics`` the statistics' graphs, which ``statistics.drop`` lets go."""
+    amplitudes; ``statistics`` the statistics' graphs of the sets read on each variable (``columns.chosen``; a set of
+    pairs is computed beside them, ``statistic_sets.compute_columns``), which ``statistics.drop`` lets go."""
 
     def __init__(self, spec, experiment, *, rescale_idx: dict, tokens, t_scale_hi: float, chosen, device="cuda",
                  part_rows: int | None = None):
@@ -464,7 +482,7 @@ class SetSimulator:
                                               self._noise, device, conditions=layouts, mixed=True)
         self._most = most
         self._card = self._kernel.device
-        self.statistics = statistics_graphs.GraphedStatistics(self.chosen, device=self._card)
+        self.statistics = statistics_graphs.GraphedStatistics(self.columns.chosen, device=self._card)
         self._width = self.columns.width
         # What a part is counted at beside its kernel's outputs: the statistics' graphs, and one sub-batch's copy into
         # the batch's results and its reduction.

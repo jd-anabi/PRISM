@@ -55,7 +55,7 @@ import scipy.signal
 import torch
 from numpy.polynomial import hermite_e
 
-from core.SBI import memory
+from core.SBI import between_set, memory
 from core.SBI import generic_set
 from core.SBI import statistic_sets as sets
 from core.SBI import statistics, summaries
@@ -766,7 +766,7 @@ FEATURE_FLAGS = {
 
 def test_the_two_sets_carry_their_names_versions_flags_and_groups():
     assert generic_set.GENERIC_NAMES == NAMES and len(NAMES) == 47
-    assert sets.SETS == {"generic": sets.GENERIC, "features": sets.FEATURES}
+    assert sets.SETS == {"generic": sets.GENERIC, "features": sets.FEATURES, "between": between_set.BETWEEN}
     assert (sets.GENERIC.name, sets.GENERIC.version, sets.GENERIC.names) == ("generic", 3, NAMES + DRIVEN)
     assert sets.GENERIC.flags == {"peak_clear": MARKED_BY_THE_PEAK, "crossings_enough": ("crossing_cv",),
                                   **DRIVEN_FLAGS}
@@ -873,7 +873,7 @@ def test_an_unknown_set_or_name_is_refused_naming_the_nearest():
     assert _listed(str(err.value))[0] == "B1_log_Q"
     with pytest.raises(ValueError) as err:
         sets.choose("genric")
-    assert "'genric'" in str(err.value) and _listed(str(err.value)) == ["generic", "features"]
+    assert "'genric'" in str(err.value) and _listed(str(err.value)) == ["generic", "between", "features"]
 
 
 def test_an_empty_choice_is_refused():

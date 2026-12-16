@@ -1884,8 +1884,8 @@ def test_a_region_refusal_survives_copy_and_pickle():
 # its networks run, and those that build a narrowing round's design.
 _HELD_WHOLE = (
     "core.SBI.set_encoder", "core.SBI.design_draws", "core.SBI.set_simulation", "core.SBI.generic_set",
-    "core.SBI.statistic_sets", "core.SBI.statistics_graphs", "core.Solvers.fused", "core.Models.cuda_model",
-    "core.SBI.clock",
+    "core.SBI.between_set", "core.SBI.statistic_sets", "core.SBI.statistics_graphs", "core.Solvers.fused",
+    "core.Models.cuda_model", "core.SBI.clock",
 )
 _HELD_SHARED = (
     "core.Solvers.nvrtc.compile_ptx",
