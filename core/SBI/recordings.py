@@ -127,7 +127,7 @@ ENGINES = ("auto", "card", "processor")
 _FAILURES = (RuntimeError, OSError)
 # The clock a kernel is test-launched on: one settling step and two frames one fine step apart.
 _TEST_CLOCK = clock.FrameClock(stride=1, step=1e-3, t_scale=1.0, n_transient=1, transient_step=1e-3, n_points=2,
-                               dt_exp=1e-3, chunk_len=config.CHUNK_LEN)
+                               dt_exp=1e-3)
 
 
 @dataclass(frozen=True)
@@ -368,8 +368,8 @@ def _clock(dt_exp: float, t_scales: torch.Tensor, n_frames: int, dt_nd_min: floa
     of a step per row for more (``clock.rows_clock``), each row at its own time
     scale, ``t_scales``."""
     if t_scales.shape[0] == 1:
-        return clock.frame_clock(dt_exp, float(t_scales[0]), n_frames, dt_nd_min, steady_idx, config.CHUNK_LEN)
-    return clock.rows_clock(dt_exp, t_scales.double().cpu(), n_frames, dt_nd_min, steady_idx, config.CHUNK_LEN)
+        return clock.frame_clock(dt_exp, float(t_scales[0]), n_frames, dt_nd_min, steady_idx)
+    return clock.rows_clock(dt_exp, t_scales.double().cpu(), n_frames, dt_nd_min, steady_idx)
 
 
 def drive_at_frames(compiled, components, rows: int, n_frames: int, frame_interval: float, dtype,

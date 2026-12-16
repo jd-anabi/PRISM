@@ -977,7 +977,7 @@ def _refuse_what_cannot_train(cfg, prior, experiment, learned: bool, spec, *, ro
     experiments.experiment_text(experiment)
     dt_exp, dt_nd_min, steady_idx = _clock_of(cfg, experiment)
     longest_t = float(torch.tensor(float(cfg.t_scale_bounds[1]), dtype=torch.float32))
-    fused.refuse_past_the_guard(clock.frame_clock(dt_exp, longest_t, grid[-1], dt_nd_min, steady_idx, grid[-1]))
+    fused.refuse_past_the_guard(clock.frame_clock(dt_exp, longest_t, grid[-1], dt_nd_min, steady_idx))
     names = list(cfg.params_dict)
     model_names = list(spec.compiled.param_names)
     if sorted(names) != sorted(model_names):

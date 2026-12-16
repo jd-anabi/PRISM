@@ -267,7 +267,7 @@ def test_the_measurement_noise_is_not_the_dynamics_normals_under_one_key():
     step's normal drives; were the word left out, the two would be the same normal."""
     compiled, _ = _decaying()
     clk = clock.FrameClock(stride=1, step=0.01, t_scale=1.0, n_transient=0, transient_step=0.01, n_points=64,
-                           dt_exp=0.01, chunk_len=config.CHUNK_LEN)
+                           dt_exp=0.01)
     kernel = cpu_kernel.build(compiled, [("noisy", "x"), ("quiet", "x")], corrected=False)
     rows, key = 256, fused.key_from_seed(0)
     assert fused.key_from_seed(0) == key
@@ -367,7 +367,7 @@ def _decaying() -> tuple:
     settling of 10 steps."""
     compiled = user_model.parse_user_model(variables=[{"name": "x", "drift": "-x", "D": "0.5"}])
     clk = clock.FrameClock(stride=4, step=0.01, t_scale=1.0, n_transient=10, transient_step=0.01, n_points=32,
-                           dt_exp=0.04, chunk_len=config.CHUNK_LEN)
+                           dt_exp=0.04)
     return compiled, clk
 
 
@@ -404,13 +404,12 @@ def test_the_copy_compiles_under_a_path_with_spaces_and_accents(tmp_path, monkey
 
 _CHILD = """
 import torch
-from core import config
 from core.Models import user_model
 from core.SBI import clock
 from core.Solvers import cpu_kernel
 compiled = user_model.parse_user_model(variables=[{"name": "x", "drift": "-x", "D": "0.5"}])
 clk = clock.FrameClock(stride=4, step=0.01, t_scale=1.0, n_transient=10, transient_step=0.01, n_points=32,
-                       dt_exp=0.04, chunk_len=config.CHUNK_LEN)
+                       dt_exp=0.04)
 kernel = cpu_kernel.build(compiled, [("x", "x")], corrected=True)
 result = cpu_kernel.simulate(kernel, params=torch.zeros((1, 0)), inits=torch.ones((1, 1)), clk=clk,
                              recordings_per_row=1, drive=None, channel_scale=torch.ones((1, 1)),
@@ -476,7 +475,7 @@ def test_a_recording_past_the_guard_is_refused_on_the_processor(specs, monkeypat
 
     def run(stride: int, n_points: int, n_transient: int):
         clk = clock.FrameClock(stride=stride, step=0.01, t_scale=1.0, n_transient=n_transient, transient_step=0.01,
-                               n_points=n_points, dt_exp=1.0, chunk_len=config.CHUNK_LEN)
+                               n_points=n_points, dt_exp=1.0)
         cpu_kernel.simulate(kernel, params=torch.zeros((1, 0)), inits=torch.ones((1, 2)), clk=clk,
                             recordings_per_row=1, drive=None, channel_scale=torch.ones((1, 1)),
                             channel_offset=torch.zeros((1, 1)), measurement_noise=torch.zeros(1), key=(1, 2),
@@ -553,7 +552,7 @@ def test_a_packed_drive_is_counted_in_a_call_s_memory(specs, monkeypatch):
     kernel = cpu_kernel.build(spec.compiled, [("x", "x")], corrected=True)
     rows, recordings = 64, 1
     clk = clock.FrameClock(stride=1, step=0.01, t_scale=1.0, n_transient=1, transient_step=0.01, n_points=2,
-                           dt_exp=0.01, chunk_len=config.CHUNK_LEN)
+                           dt_exp=0.01)
     pack = fused.pack_drive(spec.compiled, [_conditions()[2]], torch.full((rows, 1), 10.0), clk, rows, recordings)
     assert pack.shape == (rows * recordings, 1, 1 + 3 * 9)
     outputs = rows * recordings * ((1 + 1) * clk.n_points + 2 * 3)    # the channel and the drive at each frame, x0, xf

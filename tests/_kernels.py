@@ -17,7 +17,7 @@ from pathlib import Path
 import sympy
 import torch
 
-from core import config, drives, registry
+from core import drives, registry
 from core.Models import stepping, user_model
 from core.SBI import clock
 from core.Solvers import fused
@@ -204,7 +204,7 @@ def _starts(rows: int, recordings: int, row0: int = 0, device: torch.device = _C
 def _clock(n_points: int = 64) -> clock.FrameClock:
     """A record clock of 1 ms frames at a time scale of 3.73 ms: a settling of 40 steps of 0.025, then 11 steps a
     frame."""
-    return clock.frame_clock(1.0, 3.73, n_points, 0.025, 40, config.CHUNK_LEN)
+    return clock.frame_clock(1.0, 3.73, n_points, 0.025, 40)
 
 
 def _assert_same(got: fused.Result, want: fused.Result) -> None:
@@ -232,7 +232,7 @@ def _shared_normals_case(spec, driven: bool, rows: int = 512):
     generator = torch.Generator(device=_CARD).manual_seed(7)
     step = torch.linspace(0.015, 0.02, rows, dtype=torch.float64)
     clk = clock.FrameClock(stride=4, step=step, t_scale=0.0625 / step, n_transient=100, transient_step=0.025,
-                           n_points=51, dt_exp=0.25, chunk_len=config.CHUNK_LEN)
+                           n_points=51, dt_exp=0.25)
     n_vars = len(compiled.var_names)
     if spec.name == "SPRINGTEST2":
         params = 0.5 + 1.5 * torch.rand((rows, 2), generator=generator, device=_CARD)
@@ -280,7 +280,7 @@ def _long_drive(compiled, device: torch.device) -> tuple[clock.FrameClock, torch
     (12 fine steps a 1 ms frame, after a settling of 4,000 steps of 0.025), and its packed drive on ``device``: one row
     of four recordings, each driven by one of the long recording's four components."""
     clk = clock.FrameClock(stride=12, step=(1.0 / 3.55) / 12, t_scale=3.55, n_transient=4000, transient_step=0.025,
-                           n_points=60_000, dt_exp=1.0, chunk_len=config.CHUNK_LEN)
+                           n_points=60_000, dt_exp=1.0)
     conditions = [[drives.Component("F", "sin", _LONG_TONE)], [drives.Component("F", "triangular", _LONG_TRIANGLE)],
                   [drives.Component("F", "step", _LONG_STEP)],
                   [drives.Component("F", "exponential", _LONG_DECAY, -1.0)]]
@@ -319,7 +319,7 @@ def _rows_drive(compiled, device: torch.device) -> tuple[clock.FrameClock, torch
     rows at 3.55 and 12 ms sharing one stride and a settling of 4,000 steps, each at its own time scale, so that the
     settling spans 0.355 s before the first frame in one row and 1.2 s in the other; and the packed drive on ``device``
     of three recordings a row, each driven by one of the per-row clock's three components, each row at its scale."""
-    clk = clock.rows_clock(1.0, [3.55, 12.0], 6000, 0.025, 4000, config.CHUNK_LEN)
+    clk = clock.rows_clock(1.0, [3.55, 12.0], 6000, 0.025, 4000)
     assert clk.per_row and clk.stride == 12
     tone = dict(_ROWS_TONE, phase=torch.tensor(_ROWS_PHASES, dtype=torch.float64))
     conditions = [[drives.Component("F", "sin", tone)], [drives.Component("F", "step", _ROWS_STEP)],

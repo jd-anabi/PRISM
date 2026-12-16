@@ -204,7 +204,7 @@ def _alone(typed, cfg, nd, rescale, starts, key, noise_key, noise: float, frames
     kernel = fused.build(typed.compiled, [("x", "x")], corrected=True)
     t_scales = rescale[:, cfg.rescale_idx["t_scale"]]
     x_scale = cfg.rescale_idx["x_scale"]
-    clocks = [clock.frame_clock(cfg.dt_exp, float(t), frames, cfg.dt_nd_min, cfg.steady_idx, config.CHUNK_LEN)
+    clocks = [clock.frame_clock(cfg.dt_exp, float(t), frames, cfg.dt_nd_min, cfg.steady_idx)
               for t in t_scales]
     order = sorted(range(len(clocks)), key=lambda row: clocks[row].stride)
     recorded, final = [None] * len(clocks), [None] * len(clocks)
@@ -282,7 +282,7 @@ def test_each_row_runs_the_clock_it_would_run_alone(both, cfg, monkeypatch):
     launches = _launches(monkeypatch)
     _pass(both, nd, rescale, 5)
     t_scales = rescale[:, cfg.rescale_idx["t_scale"]].tolist()
-    alone = [clock.frame_clock(cfg.dt_exp, t, both.frames, cfg.dt_nd_min, cfg.steady_idx, config.CHUNK_LEN)
+    alone = [clock.frame_clock(cfg.dt_exp, t, both.frames, cfg.dt_nd_min, cfg.steady_idx)
              for t in t_scales]
     places = {t_scales[row]: place for place, row in enumerate(sorted(range(len(alone)),
                                                                        key=lambda row: alone[row].stride))}
@@ -310,8 +310,7 @@ def test_the_step_divisor_halves_every_fine_step(both, cfg, monkeypatch):
     for launch in launches:
         clk = launch.clk
         for j in range(launch.rows):
-            own = clock.frame_clock(cfg.dt_exp, float(clk.t_scale[j]), both.frames, cfg.dt_nd_min, cfg.steady_idx,
-                                    config.CHUNK_LEN)
+            own = clock.frame_clock(cfg.dt_exp, float(clk.t_scale[j]), both.frames, cfg.dt_nd_min, cfg.steady_idx)
             assert (clk.stride, float(clk.step[j]), clk.n_transient, clk.transient_step) == (
                 2 * own.stride, own.step / 2, 2 * own.n_transient, own.transient_step / 2)
     assert sum(launch.rows for launch in launches) == len(t_scales)
@@ -468,7 +467,7 @@ def test_the_pass_s_own_recordings_reduce_to_the_pass_bit_for_bit(both, generic,
         with monkeypatch.context() as spied:
             launches = _launches(spied)
             got = _pass(sim, nd, rescale, seed)
-        alone = [clock.frame_clock(cfg.dt_exp, t, sim.frames, cfg.dt_nd_min, cfg.steady_idx, config.CHUNK_LEN).stride
+        alone = [clock.frame_clock(cfg.dt_exp, t, sim.frames, cfg.dt_nd_min, cfg.steady_idx).stride
                  for t in rescale[:, cfg.rescale_idx["t_scale"]].tolist()]
         order = sorted(range(len(alone)), key=lambda row: alone[row])
         in_order = torch.cat([launch.recorded for launch in launches])

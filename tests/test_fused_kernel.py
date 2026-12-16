@@ -38,7 +38,7 @@ import pytest
 import torch
 from scipy import stats
 
-from core import config, drives
+from core import drives
 from core.Models import stepping, user_model
 from core.refusals import Refusal
 from core.SBI import clock, memory
@@ -543,7 +543,7 @@ def test_a_recording_past_the_guard_is_refused(specs, monkeypatch):
 
     def run(stride: int, n_points: int, n_transient: int):
         clk = clock.FrameClock(stride=stride, step=0.01, t_scale=1.0, n_transient=n_transient, transient_step=0.01,
-                               n_points=n_points, dt_exp=1.0, chunk_len=config.CHUNK_LEN)
+                               n_points=n_points, dt_exp=1.0)
         fused.simulate(kernel, params=torch.zeros((1, 0), device=_CARD), inits=torch.ones((1, 2), device=_CARD),
                        clk=clk, recordings_per_row=1, drive=None, channel_scale=torch.ones((1, 1), device=_CARD),
                        channel_offset=torch.zeros((1, 1), device=_CARD),
@@ -568,7 +568,7 @@ def test_a_recording_that_blows_up_spoils_only_itself():
                                                       {"name": "y", "drift": "1/x", "D": "0.01"}])
     channels = [("x", "x"), ("y", "y")]
     clk = clock.FrameClock(stride=1, step=2.0 ** -12, t_scale=1.0, n_transient=0, transient_step=2.0 ** -12,
-                           n_points=32, dt_exp=2.0 ** -12, chunk_len=config.CHUNK_LEN)
+                           n_points=32, dt_exp=2.0 ** -12)
     bad, good, recordings = 2, 6, 2
     x0 = torch.tensor([2.0 ** -10] * bad + [1.0] * good, device=_CARD).repeat_interleave(recordings)
     starts = torch.stack([x0, torch.zeros_like(x0)], dim=1)

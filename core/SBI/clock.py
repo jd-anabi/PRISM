@@ -73,7 +73,6 @@ class FrameClock:
     :param transient_step: the transient's step, ``dt_nd_min``.
     :param n_points: frames kept.
     :param dt_exp: the frame interval in physical time.
-    :param chunk_len: the most steps one recorded segment integrates (the caller's ``CHUNK_LEN``).
     """
     stride: int
     step: object
@@ -82,7 +81,6 @@ class FrameClock:
     transient_step: float
     n_points: int
     dt_exp: float
-    chunk_len: int
 
     @property
     def per_row(self) -> bool:
@@ -115,16 +113,15 @@ class FrameClock:
         return x_past_transient[..., ::self.stride][..., :self.n_points]
 
 
-def frame_clock(dt_exp, t_scale, n_points, dt_nd_min, steady_idx, chunk_len, *, stride=None) -> FrameClock:
+def frame_clock(dt_exp, t_scale, n_points, dt_nd_min, steady_idx, *, stride=None) -> FrameClock:
     """The clock of a batch at one time scale (the training batch, a simulated observation, a probe check)."""
     delta = float(dt_exp) / float(t_scale)
     s = stride_for(delta / float(dt_nd_min)) if stride is None else int(stride)
     return FrameClock(stride=s, step=delta / s, t_scale=float(t_scale), n_transient=int(steady_idx),
-                      transient_step=float(dt_nd_min), n_points=int(n_points), dt_exp=float(dt_exp),
-                      chunk_len=int(chunk_len))
+                      transient_step=float(dt_nd_min), n_points=int(n_points), dt_exp=float(dt_exp))
 
 
-def rows_clock(dt_exp, t_scales, n_points, dt_nd_min, steady_idx, chunk_len, *, step_divisor: int = 1) -> FrameClock:
+def rows_clock(dt_exp, t_scales, n_points, dt_nd_min, steady_idx, *, step_divisor: int = 1) -> FrameClock:
     """The clock of rows at their own time scales (a predictive-check bin; the arms of a central difference; a stride's
     rows of a training's pass): ONE stride, from the smallest time scale, and one step per row, so the rows share their
     step count and their draws. Every row's step is then at or below the certified one.
@@ -139,5 +136,4 @@ def rows_clock(dt_exp, t_scales, n_points, dt_nd_min, steady_idx, chunk_len, *, 
     delta = float(dt_exp) / ts
     s = stride_for(float(delta.max()) / float(dt_nd_min)) * step_divisor
     return FrameClock(stride=s, step=delta / s, t_scale=ts, n_transient=int(steady_idx) * step_divisor,
-                      transient_step=float(dt_nd_min) / step_divisor, n_points=int(n_points), dt_exp=float(dt_exp),
-                      chunk_len=int(chunk_len))
+                      transient_step=float(dt_nd_min) / step_divisor, n_points=int(n_points), dt_exp=float(dt_exp))

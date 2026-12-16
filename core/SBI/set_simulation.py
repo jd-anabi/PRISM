@@ -458,7 +458,7 @@ class SetSimulator:
         stride = clock.stride_for(float(ratios[k])) * step_divisor
         fused.refuse_past_the_guard(clock.frame_clock(self._dt_exp, float(t_scales[k]), n,
                                                       self._dt_nd_min / step_divisor, self._steady_idx * step_divisor,
-                                                      stride * n, stride=stride))
+                                                      stride=stride))
 
     # ── the drive ─────────────────────────────────────────────────────────────────────────────────────────────────────
     def _drive(self, designs: Designs, row: torch.Tensor, slot: torch.Tensor, clk: fused.MixedClock, nd: torch.Tensor,

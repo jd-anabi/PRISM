@@ -114,7 +114,7 @@ class KernelScreen:
         if rows == 0:
             return torch.zeros(0, dtype=torch.bool, device=device)
         clk = FrameClock(stride=n_steps, step=dt, t_scale=1.0, n_transient=0, transient_step=dt, n_points=2,
-                         dt_exp=dt, chunk_len=n_steps)
+                         dt_exp=dt)
         fit = fused.rows_that_fit(rows, 1, kernel.n_channels, kernel.n_entries, clk.n_points, kernel.n_vars, device)
         if fit < 1:
             raise torch.OutOfMemoryError(f"Out of memory: not one candidate of the stability screen fits the memory "

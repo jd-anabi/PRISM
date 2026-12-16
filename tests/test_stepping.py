@@ -113,7 +113,7 @@ def test_a_float64_path_is_finite_on_the_shipped_cells(specs):
     params = torch.tensor([[nd[name] for name in compiled.param_names] for _, nd, _, _ in read], dtype=torch.float64)
     starts = torch.tensor([[inits[f"{name}_init"] for name in compiled.var_names] for inits, _, _, _ in read],
                           dtype=torch.float64)
-    clk = clock.frame_clock(1.0, read[0][2]["t_scale"], 200, 0.025, 4000, config.CHUNK_LEN)
+    clk = clock.frame_clock(1.0, read[0][2]["t_scale"], 200, 0.025, 4000)
     n_recorded = clk.stride * (clk.n_points - 1)
     times = clk.drive_times(torch.float64)[:clk.n_transient + n_recorded + 1]
     drive = torch.stack([_cell_drive(forcing, rescale, times) for _, _, rescale, forcing in read]).unsqueeze(1)

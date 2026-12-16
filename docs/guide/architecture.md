@@ -1076,15 +1076,14 @@ runs on one: an experiment's recordings, a set training's rows and a predictive 
 ([An experiment's recordings](#an-experiments-recordings)).
 
 - **A `FrameClock`** holds the stride s, the recorded step h (one value, or one per row), the
-  transient (`steady_idx` steps of `dt_nd_min`), the frame count, the frame interval and the longest
-  recorded segment (`CHUNK_LEN`, handed in by the caller). From them it gives `n_fine` (the
-  transient plus s steps per frame), `frames(x)` (`x[..., ::s][..., :N]`, for a trajectory whose
+  transient (`steady_idx` steps of `dt_nd_min`), the frame count and the frame interval. From them
+  it gives `n_fine` (the transient plus s steps per frame), `frames(x)` (`x[..., ::s][..., :N]`, for a trajectory whose
   transient is already dropped) and `drive_times()`. Only the tests read those now: the fused
   simulator reads the clock's fields (its stride, its transient, its frame count and its frame
   interval) and forms the drive's times as `drive_times()` forms them.
-- **The constructors.** `frame_clock(dt_exp, t_scale, n_points, dt_nd_min, steady_idx, chunk_len, *,
+- **The constructors.** `frame_clock(dt_exp, t_scale, n_points, dt_nd_min, steady_idx, *,
   stride=None)` builds one batch's clock, at a given stride when asked. `rows_clock(dt_exp, t_scales,
-  n_points, dt_nd_min, steady_idx, chunk_len)` gives several rows one stride, from the smallest of
+  n_points, dt_nd_min, steady_idx, *, step_divisor=1)` gives several rows one stride, from the smallest of
   their time scales, and each row its own step: a predictive check's rows and a set training's run on
   one (`core.SBI.recordings`, `core.SBI.training_rows`).
 - **The drive's times** (`drive_times()`) are (j − n_tr) · `dt_nd_min` · t_scale through the

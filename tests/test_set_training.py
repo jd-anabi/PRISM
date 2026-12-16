@@ -1658,7 +1658,7 @@ def test_time_scales_past_the_guard_are_redrawn_and_counted(cfg, store):
         out = []
         for t, frames in zip(t_scales.tolist(), longest.tolist()):
             try:
-                fused.refuse_past_the_guard(clock.frame_clock(1.0, t, frames, 2.5e-5, 0, frames))
+                fused.refuse_past_the_guard(clock.frame_clock(1.0, t, frames, 2.5e-5, 0))
                 out.append(False)
             except Refusal:
                 out.append(True)

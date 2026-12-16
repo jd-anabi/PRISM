@@ -798,9 +798,8 @@ class MixedClock:
 
     def run(self, i: int, j: int) -> FrameClock:
         """The ``FrameClock`` of recordings ``i`` to ``j`` (``j`` excluded), when they share a stride and a count of
-        frames: that stride and count, their steps and time scales, the shared settling and frame interval, and the
-        whole of its fine steps in one segment, as the fused simulator integrates it. A ValueError for recordings that
-        do not share them, or a range that holds none of the clock's."""
+        frames: that stride and count, their steps and time scales, and the shared settling and frame interval. A
+        ValueError for recordings that do not share them, or a range that holds none of the clock's."""
         i, j = int(i), int(j)
         if not 0 <= i < j <= self.count:
             raise ValueError(f"A run is one recording at least of the clock's {self.count}; got {i} to {j}.")
@@ -810,7 +809,7 @@ class MixedClock:
                              f"which a run's clock is one of.")
         return FrameClock(stride=stride, step=self.step[i:j], t_scale=self.t_scale[i:j],
                           n_transient=int(self.n_transient), transient_step=float(self.transient_step),
-                          n_points=frames, dt_exp=float(self.dt_exp), chunk_len=stride * frames)
+                          n_points=frames, dt_exp=float(self.dt_exp))
 
 
 def refuse_mixed_past_the_guard(clk: MixedClock) -> None:

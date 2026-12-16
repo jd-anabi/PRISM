@@ -3,13 +3,15 @@ recorded step at every time scale, and the strides of many ratios at once within
 clock with a step per row, and its every fine step divided once by a step divisor;
 the transient at the step the prior's screen certified; and the drive's time counted from
 the first kept frame."""
+import dataclasses
+import inspect
 import math
 
 import numpy as np
 import pytest
 import torch
 
-from core import config, forcing
+from core import forcing
 from core.Helpers import helpers
 from core.SBI import clock
 
@@ -18,7 +20,7 @@ DT_EXP, DT_MIN, STEADY = 1.0, 0.025, 4000
 
 
 def _clk(t_scale, n_points=10000, **kw):
-    return clock.frame_clock(DT_EXP, t_scale, n_points, DT_MIN, STEADY, config.CHUNK_LEN, **kw)
+    return clock.frame_clock(DT_EXP, t_scale, n_points, DT_MIN, STEADY, **kw)
 
 
 def test_the_stride_and_the_recorded_step_at_every_time_scale():
@@ -72,7 +74,7 @@ def test_a_clock_with_a_step_per_row_shares_one_stride():
     from the smallest, and a step per row, all at or below the certified one; the drive's recorded part is the
     same for every row, its transient part each row's own."""
     ts = torch.tensor([3.73, 5.0, 12.0, 39.0], dtype=torch.float64)
-    c = clock.rows_clock(DT_EXP, ts, 300, DT_MIN, STEADY, config.CHUNK_LEN)
+    c = clock.rows_clock(DT_EXP, ts, 300, DT_MIN, STEADY)
     assert c.per_row and c.stride == 11
     assert torch.allclose(c.step, (DT_EXP / ts) / 11) and bool((c.step <= DT_MIN * (1 + 1e-6)).all())
     t = c.drive_times(dtype=torch.float64)
@@ -86,20 +88,37 @@ def test_a_divided_clock_equals_one_built_at_the_divided_step():
     one division: at 2 (the step check's halving) and at 3, the stride is the divisor times the clock's own, each row's
     step its frame's model time over that stride, bit for bit (not the clock's own step divided again, two roundings),
     and the settling the divisor times as many steps at the certified step over the divisor; the frames, the frame
-    interval, the time scales and the chunk are the clock's own. At 1 it is the clock as it was, bit for bit."""
+    interval and the time scales are the clock's own. At 1 it is the clock as it was, bit for bit."""
     ts = torch.tensor([3.73, 5.0, 7.215, 12.0, 39.0], dtype=torch.float64)
     delta = DT_EXP / ts
     s = clock.stride_for(float(delta.max()) / DT_MIN)
-    plain = clock.rows_clock(DT_EXP, ts, 300, DT_MIN, STEADY, config.CHUNK_LEN)
+    plain = clock.rows_clock(DT_EXP, ts, 300, DT_MIN, STEADY)
     assert plain.stride == s == 11 and torch.equal(plain.step, delta / s)
     for divisor in (1, 2, 3):
-        c = clock.rows_clock(DT_EXP, ts, 300, DT_MIN, STEADY, config.CHUNK_LEN, step_divisor=divisor)
+        c = clock.rows_clock(DT_EXP, ts, 300, DT_MIN, STEADY, step_divisor=divisor)
         assert c.stride == divisor * s and torch.equal(c.step, delta / (s * divisor)), divisor
         assert (c.n_transient, c.transient_step) == (divisor * STEADY, DT_MIN / divisor), divisor
-        assert (c.n_points, c.dt_exp, c.chunk_len) == (300, DT_EXP, config.CHUNK_LEN) and torch.equal(c.t_scale, ts)
-    one = clock.rows_clock(DT_EXP, ts, 300, DT_MIN, STEADY, config.CHUNK_LEN, step_divisor=1)
+        assert (c.n_points, c.dt_exp) == (300, DT_EXP) and torch.equal(c.t_scale, ts)
+    one = clock.rows_clock(DT_EXP, ts, 300, DT_MIN, STEADY, step_divisor=1)
     assert (one.stride, one.n_transient, one.transient_step) == (plain.stride, plain.n_transient, plain.transient_step)
     assert torch.equal(one.step, plain.step)
+
+
+def test_a_frame_clock_takes_no_segment_length():
+    """A clock holds what its simulation reads and nothing else: neither constructor takes the most steps one recorded
+    segment integrates, by position or by name, and a clock holds no such field, since the fused simulator runs a
+    recording in one launch and never cuts it into segments."""
+    assert "chunk_len" not in {field.name for field in dataclasses.fields(clock.FrameClock)}
+    for build in (clock.frame_clock, clock.rows_clock):
+        assert "chunk_len" not in inspect.signature(build).parameters, build.__name__
+    with pytest.raises(TypeError):
+        clock.frame_clock(DT_EXP, 3.73, 300, DT_MIN, STEADY, chunk_len=100_000)
+    with pytest.raises(TypeError):
+        clock.rows_clock(DT_EXP, [3.73, 12.0], 300, DT_MIN, STEADY, chunk_len=100_000)
+    with pytest.raises(TypeError):
+        clock.frame_clock(DT_EXP, 3.73, 300, DT_MIN, STEADY, 100_000)
+    with pytest.raises(TypeError):
+        clock.rows_clock(DT_EXP, [3.73, 12.0], 300, DT_MIN, STEADY, 100_000)
 
 
 def test_strides_for_takes_ratios_below_two_to_the_63_and_refuses_the_rest():

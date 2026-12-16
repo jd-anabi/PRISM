@@ -87,7 +87,7 @@ from dataclasses import replace
 
 import torch
 
-from core import config, drives
+from core import drives
 from core.Helpers import units
 from core.Models import user_model
 from core.SBI import clock, memory, recordings, set_simulation, statistic_sets
@@ -260,8 +260,7 @@ class RowSimulator:
             k = int(torch.where(past, ratios, torch.inf).argmin())
             fused.refuse_past_the_guard(clock.frame_clock(
                 self._dt_exp, float(t_scales[k]), self.frames, self._dt_nd_min / step_divisor,
-                self._steady_idx * step_divisor, config.CHUNK_LEN,
-                stride=clock.stride_for(float(ratios[k])) * step_divisor))
+                self._steady_idx * step_divisor, stride=clock.stride_for(float(ratios[k])) * step_divisor))
         # Each row's stride; the rows in a stable order of stride, a row's place its global index; and each stride's
         # clock, every row on its own step, each fine step divided by the step divisor.
         strides = clock.strides_for(ratios)
@@ -271,7 +270,7 @@ class RowSimulator:
         for stride, count in zip(each.tolist(), counts.tolist()):
             stop = first + count
             clk = clock.rows_clock(self._dt_exp, t_scales[order[first:stop]], self.frames, self._dt_nd_min,
-                                   self._steady_idx, config.CHUNK_LEN, step_divisor=step_divisor)
+                                   self._steady_idx, step_divisor=step_divisor)
             # The guard, before anything is drawn or launched. The strides' tensor holds each stride exactly: a row
             # whose stride 64-bit whole numbers could not hold was refused above.
             fused.refuse_past_the_guard(clk)
