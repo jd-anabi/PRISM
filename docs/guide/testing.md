@@ -590,7 +590,7 @@ and the session guards).
   step check of 8 observations at a design of a spontaneous recording and a tone, and an input use
   of 64 rows of each draw; and an input use of an average of it and a second training, 64 rows of each
   draw read by each member.
-  `tests/test_set_pass_rule.py` (15 tests, 3 of them on the card): the pass rule of a set posterior,
+  `tests/test_set_pass_rule.py` (16 tests, 3 of them on the card): the pass rule of a set posterior,
   which the command line's [sets pass-rule](command-line.md#sets-pass-rule) runs
   ([The pass rule](science.md#the-pass-rule)), for a set posterior of the typed 3D model's
   development family, its networks fresh: on the processor, the calibration and the predictive check
@@ -603,8 +603,10 @@ and the session guards).
   it refused; each check's record written unnamed from one seed, and the rule's naming them as
   parents under keys the store will not delete them under; each check's record named by a line as it
   is written, so that a rule out of the card's memory at a later design leaves those written named;
-  and every refusal before any check runs; each design read from the one file of it, named for it or
-  after it, whose channels are the posterior's, none or two refused naming the files read; a
+  and every refusal before any check runs; each design read from the file named for it when its
+  channels are the posterior's, whatever else is named after it, else from the one twin named after
+  it whose channels are, a twin that cannot be read skipped with a warning, none or two twins refused
+  naming the files read; a
   posterior of two variables read at each design with every subset its training drew, the whole set
   first, its checks' records named under keys the store will not delete them under and its lineage
   read; and the rule passing only when every design passes with every subset, a design read as the

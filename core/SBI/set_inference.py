@@ -213,9 +213,25 @@ def _names(channels) -> str:
     return ", ".join(channel.name for channel in channels)
 
 
+def _recorded(channel) -> tuple:
+    """What of the channel ``channel`` a recording is read by: its name, its expression, its scale and its offset; its
+    measurement noise is no part of it."""
+    return channel.name, channel.expr, channel.scale, channel.offset
+
+
+def recorded_alike(channels, trained) -> bool:
+    """Whether the channels ``channels`` are recorded as the channels ``trained`` are: as many, each its name, its
+    expression, its scale and its offset the same, in their order; a channel's measurement noise is no part of it. The
+    experiment check's own match (``_refuse_another_experiment``), by which the pass rule also finds the file of each
+    of its designs (core/SBI/set_pass_rule.py)."""
+    return len(channels) == len(trained) and all(_recorded(one) == _recorded(held)
+                                                 for one, held in zip(channels, trained))
+
+
 def _refuse_another_experiment(cfg, posterior, experiment) -> None:
     """Refuse, under the experiment, an experiment that records otherwise than the posterior's training did: another
-    model, another count of channels, a channel, in its order, recorded otherwise, or another frame interval."""
+    model, another count of channels, a channel, in its order, recorded otherwise (``recorded_alike``), or another
+    frame interval."""
     trained = posterior.experiment
     label = _posterior_label(posterior)
     if str(experiment.model).lower() != str(cfg.model).lower():
@@ -227,8 +243,7 @@ def _refuse_another_experiment(cfg, posterior, experiment) -> None:
                       f"{_counted(len(trained.channels), 'channel')} ({_names(trained.channels)}): a recording is read "
                       f"as the training's recordings were recorded.", field="experiment")
     for channel, held in zip(experiment.channels, trained.channels):
-        if (channel.name, channel.expr, channel.scale, channel.offset) != (held.name, held.expr, held.scale,
-                                                                           held.offset):
+        if _recorded(channel) != _recorded(held):
             raise Refusal(f"The experiment '{experiment.name}' records the channel {channel.name} as "
                           f"{channel.expr!r} (scale {channel.scale}, offset {channel.offset}), and the posterior "
                           f"'{label}' was trained on the channel {held.name} recorded as {held.expr!r} (scale "

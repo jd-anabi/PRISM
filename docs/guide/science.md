@@ -1876,12 +1876,15 @@ A set posterior is judged by one rule (`core.SBI.set_pass_rule.pass_rule_sets`; 
 - **The designs.** An amortized posterior is checked at three designs, in this order:
   `spontaneous-pair`, two spontaneous recordings of 10 s; `bench`, the typical bench design, two
   spontaneous recordings and two driven at a tone; and `largest`, the largest design of the
-  development family, 32 recordings. Each is read from the model's `experiments/` folder: of the file
-  named for it and its twins named after it (`bench.json`, `bench-*.json`), the one whose channels,
-  each its name, its expression, its scale and its offset, in their order, are the posterior's. A
-  posterior of x alone reads `bench.json`, as it always did; one of x and p reads its twin,
-  `bench-two.json`, the same recordings recording both. No such file, or two, is refused before any
-  check runs, naming the files read: the twin is chosen by what it records, never by a guess. A narrowed posterior is
+  development family, 32 recordings. Each is read from the model's `experiments/` folder: the file
+  named for it (`bench.json`) when its channels, each its name, its expression, its scale and its
+  offset, in their order, are the posterior's, and else the one twin named after it (`bench-*.json`)
+  whose channels are; a twin that cannot be read is skipped, with a warning naming it. A posterior of
+  x alone reads `bench.json`, as it always did, whatever else is saved beside it; one of x and p
+  reads its twin, `bench-two.json`, the same recordings recording both. No such file, or two such
+  twins, is refused before any check runs, naming the files read: the twin is chosen by what it
+  records, never by a guess, and `sets sbc`, `sets ppc`, `sets step` and a cell's inference read a
+  design they are given by its name the same way. A narrowed posterior is
   checked at its round's design alone, read from its region
   ([Narrowing a set posterior](#narrowing-a-set-posterior)). Each design is recorded with the sha256
   of its text as the software writes it; the round's design, which no file holds, is the

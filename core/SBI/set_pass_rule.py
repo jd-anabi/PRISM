@@ -6,11 +6,12 @@ record as its parent.
 THE RULE (``pass_rule_sets``). An amortized posterior is checked at three designs, named ``DESIGNS``, in their order;
 the shipped model's are ``spontaneous-pair``, two spontaneous recordings of 10 s, ``bench``, the typical bench design,
 two spontaneous recordings and two driven at a tone, and ``largest``, the largest design of its family, 32 recordings.
-Each design is read from its file among the model's experiments (``design_file``): of the files named for it
-(``spontaneous-pair.json``) or named after it (``spontaneous-pair-*.json``, its twins), the one whose channels, each its
-name, its expression, its scale and its offset, in their order, are the posterior's; a posterior of the shipped model's
-one variable, x, reads ``spontaneous-pair.json``, as it always did, and one of x and p reads its twin,
-``spontaneous-pair-two.json``. No such file, or two, is refused under the design, naming the files read. At each
+Each design is read from its file among the model's experiments (``read_design``): the file named for it
+(``spontaneous-pair.json``) when its channels, each its name, its expression, its scale and its offset, in their order,
+are the posterior's; else the one file named after it (``spontaneous-pair-*.json``, its twins) whose channels are, a
+twin that cannot be read skipped with a warning naming it. A posterior of the shipped model's one variable, x, reads
+``spontaneous-pair.json``, as it always did, whatever else is saved beside it, and one of x and p reads its twin,
+``spontaneous-pair-two.json``. No such file, or two twins, is refused under the design, naming the files read. At each
 design, with each subset of the posterior's variables its training drew (``experiments.drawn_subsets``: the whole set
 first, then fewer; one subset, the one variable, for a posterior of one), a calibration and then a predictive check
 each handed the subset, each from the rule's seed, each written as the check writes its own, unnamed, under the rule's
@@ -79,7 +80,6 @@ import logging
 import math
 import random
 from dataclasses import replace
-from pathlib import Path
 
 import torch
 
@@ -145,51 +145,59 @@ def round_design(posterior) -> experiments.Experiment:
                    conditions=tuple(conditions.values()), recordings=tuple(recordings))
 
 
-def _recorded_alike(channels, trained) -> bool:
-    """Whether ``channels`` are the channels ``trained``, each its name, its expression, its scale and its offset, in
-    their order; the measurement noise is no part of it."""
-    return len(channels) == len(trained) and all(
-        (one.name, one.expr, one.scale, one.offset) == (held.name, held.expr, held.scale, held.offset)
-        for one, held in zip(channels, trained))
-
-
-def design_file(cfg, posterior, name: str) -> Path:
-    """The file of the design ``name`` the posterior ``posterior`` is checked at: of the model's experiments named
-    ``name`` and its twins named after it (``name-*``), the one whose channels, each its name, its expression, its scale
-    and its offset, in their order, are the posterior's (the module's account). Refused under the design: no file of
-    either name, a file of them that cannot be read, and no such file or two, each naming the files read."""
+def read_design(cfg, posterior, name: str) -> experiments.Experiment:
+    """The design ``name`` the posterior ``posterior`` is checked at, read from its file among the model's experiments
+    (the module's account), each file read once: the file named for it, ``name.json``, when its channels are the
+    posterior's (``set_inference.recorded_alike``, the experiment check's own match); else the one twin named after it,
+    ``name-*.json``, whose channels are, a twin that cannot be read skipped with a warning record naming it. The
+    command line's checks at a design read theirs so too (core/tool/sets.py). Refused under the design: the file named
+    for it when it cannot be read, or when it is not there and no twin is (the reader's own refusal, naming it); and no
+    file of either name whose channels are the posterior's, or two twins whose channels are, naming the files read and
+    the posterior's variables."""
     folder = config.experiments_folder(cfg.model)
-    found = sorted({path for path in (folder / f"{name}.json", *folder.glob(f"{name}-*.json")) if path.is_file()},
-                   key=lambda path: (path.stem != name, path.name))
-    if not found:
-        raise Refusal(f"The model's folder of experiments holds no file of the design '{name}': it is read from "
-                      f"'{name}.json' or a twin named after it, '{name}-<name>.json'.", field="design")
+    named = folder / f"{name}.json"
+    twins = sorted(path for path in folder.glob(f"{name}-*.json") if path.is_file())
     trained = posterior.experiment.channels
+    read = []
+    if named.is_file() or not twins:
+        try:
+            experiment = experiments.read_experiment(named)
+        except experiments.ExperimentRefusal as error:
+            raise Refusal(str(error), field="design") from None
+        if set_inference.recorded_alike(experiment.channels, trained):
+            return experiment
+        read.append(named)
     matching = []
-    for path in found:
+    for path in twins:
         try:
             experiment = experiments.read_experiment(path)
         except experiments.ExperimentRefusal as error:
-            raise Refusal(str(error), field="design") from None
-        if _recorded_alike(experiment.channels, trained):
-            matching.append(path)
-    read = ", ".join(f"'{path.name}'" for path in found)
+            log.warning(f"[sets] the experiment '{path.name}', named after the design '{name}', cannot be read, so it "
+                        f"is not read as a twin of the design: {error}")
+            continue
+        read.append(path)
+        if set_inference.recorded_alike(experiment.channels, trained):
+            matching.append((path, experiment))
+    if len(matching) == 1:
+        return matching[0][1]
     label = posterior.name or posterior.id
-    if len(matching) != 1:
-        held = ", ".join(channel.name for channel in trained)
-        found_here = ("none of them does" if not matching
-                      else ", ".join(f"'{path.name}'" for path in matching) + " each do")
-        raise Refusal(f"The design '{name}' is read from the one file of it whose channels are those the posterior "
-                      f"'{label}' was trained on ({held}), each its name, its expression, its scale and its offset, "
-                      f"in their order; of the files read, {read}, {found_here}.", field="design")
-    (path,) = matching
-    return path
+    held = ", ".join(channel.name for channel in trained)
+    if not read:
+        found_here = ", ".join(f"'{path.name}'" for path in twins) + ", named after it, cannot be read"
+    else:
+        files = ", ".join(f"'{path.name}'" for path in read)
+        found_here = (f"of the files read ({files}), "
+                      + ("none is" if not matching else f"{len(matching)} twins are: "
+                         + ", ".join(f"'{path.name}'" for path, _experiment in matching)))
+    raise Refusal(f"The design '{name}' is read from the file named for it, or else from the one twin named after it, "
+                  f"whose channels are those the posterior '{label}' was trained on ({held}), each its name, its "
+                  f"expression, its scale and its offset, in their order: {found_here}.", field="design")
 
 
 def _designs(cfg, posterior, design: "str | None") -> list:
     """The designs the rule checks the posterior at, each as ``(name, experiment, sha256)``: for a narrowed posterior,
     its round's alone, any name refused; for an amortized one, ``design`` alone when given, a name that is none of
-    ``DESIGNS`` refused, else every one of them, each read from its file (``design_file``). Each checked as the checks
+    ``DESIGNS`` refused, else every one of them, each read from its file (``read_design``). Each checked as the checks
     check their design (``design_of``) and digested; each refused under the design, a model that is not one of one's
     own under the model."""
     label = posterior.name or posterior.id
@@ -204,12 +212,7 @@ def _designs(cfg, posterior, design: "str | None") -> list:
             listed = ", ".join(f"'{name}'" for name in DESIGNS)
             raise Refusal(f"The pass rule judges a set posterior at its designs {listed}, or at one of them alone; got "
                           f"the design {design!r}.", field="design")
-        chosen = []
-        for name in ([design] if design is not None else DESIGNS):
-            try:
-                chosen.append((name, experiments.read_experiment(design_file(cfg, posterior, name))))
-            except experiments.ExperimentRefusal as error:
-                raise Refusal(str(error), field="design") from None
+        chosen = [(name, read_design(cfg, posterior, name)) for name in ([design] if design is not None else DESIGNS)]
     held = []
     for name, experiment in chosen:
         set_calibration.design_of(cfg, posterior, experiment)
@@ -284,7 +287,7 @@ def pass_rule_sets(cfg, posterior, *, design: "str | None" = None, observations:
                    seed: "int | None" = None, device="cuda", name: str = "", note: str = "", store=None,
                    if_name_taken: str = "refuse"):
     """The pass rule of the set posterior ``posterior`` (a ``LoadedSetPosterior``) (the module's account): at every
-    design of it, or at ``design`` alone, each read from its file (``design_file``), and with each subset of its
+    design of it, or at ``design`` alone, each read from its file (``read_design``), and with each subset of its
     variables its training drew, a calibration of ``observations`` observations of ``n_samples`` draws each and
     a predictive check of ``predictive_observations`` observations, simulated on the card ``device`` from the seed
     ``seed`` (one drawn and recorded when None), each written as its own record under ``note``. The rule's record is
@@ -295,9 +298,9 @@ def pass_rule_sets(cfg, posterior, *, design: "str | None" = None, observations:
     under its own key; a device that is not a card, under the device; a seed out of its range; a name that is taken; a
     design that is none of the rule's, any design named for a narrowed posterior, a design file that cannot be read, a
     design the posterior cannot be checked at or that cannot be written as its file, under the design, and a model that
-    is not one of one's own, under the model; no file of a design whose channels are the posterior's, or two, under the
-    design, naming the files read; a prior the posterior was trained from that cannot be read, under the posterior; and
-    no card available, under the device."""
+    is not one of one's own, under the model; no file of a design whose channels are the posterior's, or two twins,
+    under the design, naming the files read; a prior the posterior was trained from that cannot be read, under the
+    posterior; and no card available, under the device."""
     store = resolve_store(store)
     count = require_at_least("observations", observations, 1)
     n = require_at_least("n_samples", n_samples, 1)

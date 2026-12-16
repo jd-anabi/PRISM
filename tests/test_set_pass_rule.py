@@ -20,9 +20,11 @@ On the processor, the two checks standing in, each writing its record as the che
       the store knows, so that no check it names is deleted under it; every refusal comes before any check runs;
     * a line names each check's record as it is written, before the next check runs, so that a rule that runs out of
       the card's memory at a later design leaves those written named;
-    * each design is read from the file of the model's experiments named for it, or named after it, whose channels
-      are the posterior's: a posterior of x alone reads the files it always read, one of x and p their twins; none, or
-      two, refused under the design naming the files read, before anything is checked;
+    * each design is read from the file of the model's experiments named for it when its channels are the
+      posterior's, else from the one named after it whose channels are: a posterior of x alone reads the files it
+      always read, whatever else is named after them, one of x and p their twins; a twin that cannot be read is
+      skipped with a warning; none, or two twins, refused under the design naming the files read, before anything is
+      checked;
     * a posterior of two variables is checked at each design with every subset of its variables its training drew,
       each check's record named under a key the store knows; a design passes only when it passes with every subset,
       the floor judged at the spontaneous pair with each, and the rule passes only when every design passes.
@@ -519,11 +521,11 @@ def test_the_twin_of_each_design_is_the_file_whose_channels_are_the_posteriors(c
     design's entry as it always did."""
     folder = config.experiments_folder(_NAME)
     for design in set_pass_rule.DESIGNS:
-        assert set_pass_rule.design_file(cfg, held.posterior, design) == folder / f"{design}.json"
-        assert set_pass_rule.design_file(cfg, two.posterior, design) == folder / f"{design}-two.json"
+        assert set_pass_rule.read_design(cfg, held.posterior, design) == read_experiment(folder / f"{design}.json")
+        assert set_pass_rule.read_design(cfg, two.posterior, design) == read_experiment(folder / f"{design}-two.json")
     (x,) = held.posterior.experiment.channels
     noisy = replace(held.posterior, experiment=replace(held.posterior.experiment, channels=(replace(x, noise=3.0),)))
-    assert set_pass_rule.design_file(cfg, noisy, "bench") == folder / "bench.json"
+    assert set_pass_rule.read_design(cfg, noisy, "bench") == read_experiment(folder / "bench.json")
     checks = _Checks(held).install(monkeypatch)
     rule = set_pass_rule.pass_rule_sets(cfg, held.posterior, design="bench", store=held.store, **_SMALL)
     assert [(check, design.name, tuple(kwargs["variables"])) for check, design, kwargs in checks.calls] == [
@@ -535,11 +537,12 @@ def test_the_twin_of_each_design_is_the_file_whose_channels_are_the_posteriors(c
 
 
 def test_a_design_with_no_twin_or_two_is_refused_naming_the_files(cfg, held, two, monkeypatch, tmp_path):
-    """A folder of experiments holding no file for a design whose channels are the posterior's, or two, is refused under
-    the design, naming each file read: a posterior of x and p where ``bench.json`` records x alone; one of x alone
-    where ``bench-two.json`` records x and p; one of x and p where ``bench-two.json`` and ``bench-copy.json`` both
-    record them. A folder with no file named for the design at all is refused under the design, naming it, and so is
-    one whose file named for it cannot be read. Each before either check runs or anything is written."""
+    """A folder of experiments holding no file for a design whose channels are the posterior's, or two twins that are,
+    is refused under the design, naming each file read: a posterior of x and p where ``bench.json`` records x alone;
+    one of x alone where ``bench-two.json`` records x and p; one of x and p where ``bench-two.json`` and
+    ``bench-copy.json`` both record them, naming both. A folder with no file named for the design at all is refused
+    under the design, naming it, and so is one whose file named for it cannot be read. Each before either check runs or
+    anything is written."""
     folder = config.experiments_folder(_NAME)
     shipped = {name: (folder / f"{name}.json").read_text(encoding="utf-8") for name in ("bench", "bench-two")}
     monkeypatch.setattr(set_pass_rule.config, "experiments_folder", lambda model: tmp_path)
@@ -561,13 +564,58 @@ def test_a_design_with_no_twin_or_two_is_refused_naming_the_files(cfg, held, two
                                     ({"bench": "{ not an experiment"}, held.posterior, ["bench.json"])):
         holding(**files)
         with pytest.raises(Refusal) as refused:
-            set_pass_rule.design_file(cfg, posterior, "bench")
+            set_pass_rule.read_design(cfg, posterior, "bench")
         said = str(refused.value)
         assert refused.value.field == "design" and all(name in said for name in named), (files.keys(), said)
         with pytest.raises(Refusal) as refused:
             set_pass_rule.pass_rule_sets(cfg, posterior, design="bench", store=held.store, **_SMALL)
         assert refused.value.field == "design", (files.keys(), str(refused.value))
     assert checks.calls == [] and (len(held.store.list("calibration")), len(held.store.list("diagnostic"))) == before
+
+
+def test_the_file_named_for_a_design_is_read_first_and_a_twin_that_cannot_be_read_is_skipped(cfg, held, two,
+                                                                                            monkeypatch, tmp_path,
+                                                                                            caplog):
+    """The file named for a design is read when its channels are the posterior's, whatever else is named after it: a
+    posterior of x alone is checked at ``bench.json`` beside a ``bench-slow.json`` that records x alone too, and
+    beside a ``bench-broken.json`` that cannot be read, which is then never read at all. Only when the file named for
+    the design is not the posterior's are its twins read: a twin that cannot be read is skipped, a warning record
+    naming it, and the one twin whose channels are the posterior's is read, so that a posterior of x and p is checked
+    at ``bench-two.json`` beside ``bench-broken.json``."""
+    folder = config.experiments_folder(_NAME)
+    shipped = {name: (folder / f"{name}.json").read_text(encoding="utf-8") for name in ("bench", "bench-two")}
+    monkeypatch.setattr(set_pass_rule.config, "experiments_folder", lambda model: tmp_path)
+    caplog.set_level(logging.INFO, logger="core")
+
+    def holding(**files):
+        for one in tmp_path.iterdir():
+            one.unlink()
+        for name, text in files.items():
+            (tmp_path / f"{name}.json").write_text(text, encoding="utf-8")
+
+    def warned():
+        return [record.getMessage() for record in caplog.records
+                if record.name == set_pass_rule.__name__ and record.levelno == logging.WARNING]
+
+    broken = "{ not an experiment"
+    for files, at, posterior, read, skipped in (
+            ({"bench": shipped["bench"], "bench-slow": shipped["bench"], "bench-two": shipped["bench-two"]}, held,
+             held.posterior, "bench", False),
+            ({"bench": shipped["bench"], "bench-broken": broken, "bench-two": shipped["bench-two"]}, held,
+             held.posterior, "bench", False),
+            ({"bench": shipped["bench"], "bench-broken": broken, "bench-two": shipped["bench-two"]}, two,
+             two.posterior, "bench-two", True)):
+        holding(**files)
+        caplog.clear()
+        checks = _Checks(at).install(monkeypatch)
+        rule = set_pass_rule.pass_rule_sets(cfg, posterior, design="bench", store=at.store, **_SMALL)
+        assert {design.name for _check, design, _kwargs in checks.calls} == {read}, (sorted(files), read)
+        assert rule.results["designs"][0]["name"] == "bench"
+        said = warned()
+        if skipped:
+            assert len(said) == 1 and "bench-broken.json" in said[0] and "bench" in said[0], said
+        else:
+            assert said == [], (sorted(files), said)
 
 
 def test_a_posterior_of_two_variables_is_read_at_each_design_with_every_subset_its_training_drew(cfg, two,

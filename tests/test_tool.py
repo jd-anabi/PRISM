@@ -22,6 +22,16 @@ def _cfg(bounds):
     return ["--bounds", bounds, "--device", "cpu"]
 
 
+#: The one channel the stand-in posteriors were trained on and the stand-in designs record, so that a design is read
+#: from the file named for it, as the checks read a design whose channels are the posterior's.
+_CHANNELS = (SimpleNamespace(name="x", expr="x", scale=1.0, offset=0.0),)
+
+
+def _trained(ref: str = "sp"):
+    """A set posterior standing in, by its reference ``ref``, trained on ``_CHANNELS``."""
+    return SimpleNamespace(id=ref, name="", experiment=SimpleNamespace(channels=_CHANNELS))
+
+
 def _typed_box() -> str:
     """The typed 3D model's own tier-1 bounds file, which ``prior`` builds its prior over."""
     return str(config.bounds_folder("HAIRBUNDLEGATINGSPRING3D") / "master_tier1.txt")
@@ -646,9 +656,10 @@ def _held_cell_inference(root, monkeypatch):
     recorders of the inference from recordings and of the cell's, and the experiment read."""
     from core import experiments
     from core.SBI import set_inference, set_records
-    held = SimpleNamespace(name="bench", conditions=(SimpleNamespace(name="tone"),))
+    held = SimpleNamespace(name="bench", conditions=(SimpleNamespace(name="tone"),), channels=_CHANNELS)
+    posterior = _trained()
     loads, read = [], []
-    monkeypatch.setattr(set_records, "load_set_posterior", lambda store, cfg, ref, **kw: loads.append(ref) or "POST")
+    monkeypatch.setattr(set_records, "load_set_posterior", lambda store, cfg, ref, **kw: loads.append(ref) or posterior)
     monkeypatch.setattr(experiments, "read_experiment", lambda path: read.append(Path(path)) or held)
     made = SimpleNamespace(kind="inference", path=Path(root) / "inferences" / "rec__20260101T000000",
                            manifest=SimpleNamespace(parents={"observation": "20260101T000001"}))
@@ -660,7 +671,7 @@ def _held_cell_inference(root, monkeypatch):
     recorded, cell = _Rec(made), _Rec(made)
     monkeypatch.setattr(set_inference, "infer_sets", recorded)
     monkeypatch.setattr(set_inference, "infer_cell_sets", cell)
-    return SimpleNamespace(loads=loads, read=read, recorded=recorded, cell=cell, held=held)
+    return SimpleNamespace(loads=loads, read=read, recorded=recorded, cell=cell, held=held, posterior=posterior)
 
 
 def test_every_sets_infer_cell_flag_reaches_infer_cell_sets_as_a_keyword(tool_env, monkeypatch, capsys):
@@ -676,7 +687,7 @@ def test_every_sets_infer_cell_flag_reaches_infer_cell_sets_as_a_keyword(tool_en
                                 "--observation-name", "o1")) == 0
     assert held.loads == ["sp"] and held.recorded.calls == []
     (cfg, posterior, design, typed), kw = held.cell.calls[0]
-    assert (posterior, design, typed) == ("POST", held.held, "c.txt")
+    assert (posterior, design, typed) == (held.posterior, held.held, "c.txt")
     assert held.read == [config.experiments_folder(cfg.model) / "bench.json"]
     assert set(kw) == {"seed", "n_samples", "observation_name", "device", "name", "note", "store"}, sorted(kw)
     assert (kw["seed"], kw["n_samples"], kw["observation_name"]) == (4, 50, "o1")
@@ -686,6 +697,36 @@ def test_every_sets_infer_cell_flag_reaches_infer_cell_sets_as_a_keyword(tool_en
     held.cell.calls.clear()
     assert main(_sets_cell_argv(bounds)) == 0
     assert set(held.cell.calls[0][1]) == {"device", "name", "note", "store"}
+
+
+def test_a_cell_is_simulated_at_the_design_the_pass_rule_reads_for_the_posterior(tool_env, monkeypatch):
+    """``sets infer --cell`` reads its design by its name as the pass rule reads its designs: the file named for it when
+    it records the posterior's channels, else its one twin that does. So the shipped ``bench`` design is
+    ``bench-two.json`` for a posterior of x and p, and ``bench.json`` for one of x alone, the twin beside it never
+    read; the shipped files are read where they stand, and nothing is written there."""
+    from core import experiments
+    from core.SBI import set_inference, set_records
+    bounds, cell, root = tool_env
+    folder = config.experiments_folder("HAIRBUNDLEGATINGSPRING3D")
+    reader, read = experiments.read_experiment, []
+    posteriors = {"two": SimpleNamespace(id="two", name="two",
+                                         experiment=reader(folder / "development-two.json")),
+                  "one": SimpleNamespace(id="one", name="one", experiment=reader(folder / "development.json"))}
+    monkeypatch.setattr(config, "experiments_folder", lambda model: folder)
+    monkeypatch.setattr(experiments, "read_experiment", lambda path: read.append(Path(path).name) or reader(path))
+    monkeypatch.setattr(set_records, "load_set_posterior", lambda store, cfg, ref, **kw: posteriors[ref])
+    made = SimpleNamespace(kind="inference", path=Path(root) / "inferences" / "rec__20260101T000000",
+                           manifest=SimpleNamespace(parents={}))
+    simulated = _Rec(made)
+    monkeypatch.setattr(set_inference, "infer_cell_sets", simulated)
+    for ref, twin, files in (("two", "bench-two", ["bench.json", "bench-two.json"]), ("one", "bench", ["bench.json"])):
+        read.clear()
+        simulated.calls.clear()
+        assert main(["sets", "infer", *_cfg(bounds), "--posterior", ref, "--cell", "c.txt", "--design", "bench"]) == 0
+        (_cfg_, posterior, design, typed), _kw = simulated.calls[0]
+        assert posterior is posteriors[ref] and typed == "c.txt"
+        assert design == reader(folder / f"{twin}.json"), (ref, design.name)
+        assert read == files, (ref, read)
 
 
 def test_sets_infer_takes_the_variables_comma_separated(tool_env, monkeypatch, capsys):
@@ -837,8 +878,8 @@ def test_every_sets_sbc_flag_reaches_calibrate_sets_as_a_keyword(tool_env, monke
     from core import experiments
     from core.SBI import set_calibration, set_records
     bounds, cell, root = tool_env
-    posterior = SimpleNamespace(id="sp")
-    held = SimpleNamespace(name="spontaneous-pair", conditions=())
+    posterior = _trained()
+    held = SimpleNamespace(name="spontaneous-pair", conditions=(), channels=_CHANNELS)
     loads, read = [], []
     monkeypatch.setattr(set_records, "load_set_posterior", lambda store, cfg, ref: loads.append(ref) or posterior)
     monkeypatch.setattr(experiments, "read_experiment", lambda path: read.append(Path(path)) or held)
@@ -896,8 +937,8 @@ def test_every_sets_ppc_flag_reaches_predictive_check_sets_as_a_keyword(tool_env
     from core import experiments
     from core.SBI import set_inference, set_predictive, set_records
     bounds, cell, root = tool_env
-    posterior = SimpleNamespace(id="sp")
-    held = SimpleNamespace(name="spontaneous-pair", conditions=())
+    posterior = _trained()
+    held = SimpleNamespace(name="spontaneous-pair", conditions=(), channels=_CHANNELS)
     observation = SimpleNamespace(id="ob")
     loads, read, observed = [], [], []
     monkeypatch.setattr(set_records, "load_set_posterior", lambda store, cfg, ref: loads.append(ref) or posterior)
@@ -1015,8 +1056,8 @@ def test_every_sets_step_and_input_use_flag_reaches_its_function_as_a_keyword(to
     from core import experiments
     from core.SBI import set_checks, set_records
     bounds, cell, root = tool_env
-    posterior = SimpleNamespace(id="sp")
-    held = SimpleNamespace(name="spontaneous-pair", conditions=())
+    posterior = _trained()
+    held = SimpleNamespace(name="spontaneous-pair", conditions=(), channels=_CHANNELS)
     loads, read = [], []
     monkeypatch.setattr(set_records, "load_set_posterior", lambda store, cfg, ref: loads.append(ref) or posterior)
     monkeypatch.setattr(experiments, "read_experiment", lambda path: read.append(Path(path)) or held)
@@ -1083,8 +1124,8 @@ def test_sbc_ppc_and_step_take_the_variables(tool_env, monkeypatch, capsys):
     from core import experiments
     from core.SBI import set_calibration, set_checks, set_inference, set_predictive, set_records
     bounds, cell, root = tool_env
-    posterior = SimpleNamespace(id="sp")
-    held = SimpleNamespace(name="spontaneous-pair", conditions=())
+    posterior = _trained()
+    held = SimpleNamespace(name="spontaneous-pair", conditions=(), channels=_CHANNELS)
     loads = []
     monkeypatch.setattr(set_records, "load_set_posterior", lambda store, cfg, ref: loads.append(ref) or posterior)
     monkeypatch.setattr(experiments, "read_experiment", lambda path: held)
@@ -1318,8 +1359,8 @@ def test_the_sets_consents_reach_the_loader_and_the_stage_only_when_given(tool_e
     from core.artifacts import Accept
     from core.SBI import set_calibration, set_checks, set_inference, set_pass_rule, set_predictive, set_records
     bounds, cell, root = tool_env
-    posterior = SimpleNamespace(id="sp")
-    held = SimpleNamespace(name="development", conditions=(SimpleNamespace(name="tone"),))
+    posterior = _trained()
+    held = SimpleNamespace(name="development", conditions=(SimpleNamespace(name="tone"),), channels=_CHANNELS)
     loads = []
     monkeypatch.setattr(set_records, "load_set_posterior",
                         lambda store, cfg, ref, **kw: loads.append(kw) or posterior)

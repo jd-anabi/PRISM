@@ -25,7 +25,8 @@ flag's entry here ends with the same clause. The examples are run from the repos
   refusal that names it is the window's and never the tool's.
 - **Experiment files.** The [sets](#sets) family reads one, named by its name with `--experiment`,
   or with `--design` for the design `sets sbc` calibrates at and `sets ppc` and `sets step` check at: the file of that name, with `.json`, in
-  the model's `experiments/` folder ([The experiment file](recordings.md#the-experiment-file)). So
+  the model's `experiments/` folder ([The experiment file](recordings.md#the-experiment-file)), a design read as
+  [sets pass-rule](#sets-pass-rule) reads its own. So
   `experiment`, the key of an experiment file's refusals and of what a model cannot take of one,
   maps to `--experiment` in the tool's table, and `design`, the key of a design's, to `--design`.
   No other subcommand takes an experiment.
@@ -314,7 +315,9 @@ validation, and estimates the training's length up to its cap, keeping no traini
 runs the whole route end to end at small sizes on the card.
 `train`, `timing` and `infer` name the experiment by its name (`--experiment NAME`), and `sbc`, `ppc`,
 `step` and `infer` beside `--cell` their design (`--design NAME`): the file `NAME.json` in the model's
-`experiments/` folder, read when the command runs; or `bench/NAME` (`bench\NAME` alike), the file
+`experiments/` folder, read when the command runs (a design is the file of that name when it records
+the posterior's channels, and else the one twin named after it, `NAME-*.json`, that does, as
+[sets pass-rule](#sets-pass-rule) reads its designs); or `bench/NAME` (`bench\NAME` alike), the file
 `NAME.json` in its `experiments/bench/` folder, where a bench experiment written from a table of bench
 recordings stands ([The bench experiment](recordings.md#the-bench-experiment)). A name with any other
 folder in it is a usage error. The eleven say `mode=SETS` on their `[cfg]` line. Each
@@ -633,7 +636,7 @@ runs on the card alone.
 - `--name NAME` — see [Naming flags](#naming-flags).
 - `--note TEXT` — see [Naming flags](#naming-flags).
 - `--posterior REF` — required: the set posterior to calibrate, by name or id, one `sets train` wrote over this bounds file.
-- `--design NAME` — required: the experiment whose recordings are the design, by its name; it must record the channels, in their order, and the frame interval the posterior was trained on, and each of its recordings must be one the posterior's family could draw.
+- `--design NAME` — required: the experiment whose recordings are the design, by its name, read as [sets pass-rule](#sets-pass-rule) reads its designs; it must record the channels, in their order, and the frame interval the posterior was trained on, and each of its recordings must be one the posterior's family could draw.
 - `--variables NAME[,NAME...]` — the variables each recording at the design keeps, comma-separated, in any order, among those the posterior was trained on and a subset its training drew; the others are hidden, simulated and then put to 0 as a training hides a variable its design does not keep, so the check reads the posterior as an inference given recordings of those variables alone would (default every variable the posterior was trained on).
 - `--observations N` — the observations simulated at the design (default 1000).
 - `--n-samples N` — the samples drawn from the posterior for each observation (default 1000); at some smaller counts, 50 or 100 among them, a calibrated posterior's own coverage lies under some levels (47/51 at 0.95 for 50), and each line there is taken under that expected coverage instead of the level.
@@ -794,10 +797,12 @@ Judges a set posterior by the pass rule (`core.SBI.set_pass_rule.pass_rule_sets`
 designs a calibration, as `sets sbc` makes one, and a predictive check at the design, as `sets ppc`
 makes one, each written as its own record; and, at the spontaneous pair, the floor. An amortized
 posterior's designs are `spontaneous-pair`, `bench` and `largest`, in that order, each read from the
-model's `experiments/` folder: of the file named for it (`bench.json`) and its twins named after it
-(`bench-*.json`), the one whose channels, each its name, its expression, its scale and its offset, in
-their order, are the posterior's, so that a posterior of x alone reads `bench.json` and one of x and
-p its twin `bench-two.json`; a narrowed posterior's is its round's alone, read from its region. A
+model's `experiments/` folder: the file named for it (`bench.json`) when its channels, each its name,
+its expression, its scale and its offset, in their order, are the posterior's, and else the one twin
+named after it (`bench-*.json`) whose channels are, a twin that cannot be read skipped with a warning
+naming it, and two such twins refused, naming both; so a posterior of x alone reads `bench.json`
+whatever else is saved beside it, and one of x and p its twin `bench-two.json`. A narrowed
+posterior's design is its round's alone, read from its region. A
 posterior of several variables is checked at each design with each subset of them its training drew,
 the whole set first and then x alone for the shipped twins, a calibration and a predictive check
 each. A design passes when its calibration's coverage holds, its predictive check passes and, where
@@ -858,9 +863,10 @@ does not match `--bounds` `(--posterior)`; a narrowed posterior without `--accep
 `(--accept-truncated)`; an `--observations`, `--n-samples` or `--predictive-observations` below 1,
 each under its own flag; a device that is not the card `(--device)`; a `--seed` out of range
 `(--seed)`; a taken name; a `--design` that is none of the rule's, any `--design` for a narrowed
-posterior, a design with no file named for it or after it, a file of them that the experiment's
-reader refuses, no such file whose channels are the posterior's or two, naming the files read, and a
-design the posterior cannot be checked at, as `sets sbc` refuses one `(--design)`; a model that is not one
+posterior, a design with no file named for it or after it, the file named for it when the
+experiment's reader refuses it, no such file whose channels are the posterior's or two such twins,
+naming the files read, and a design the posterior cannot be checked at, as `sets sbc` refuses one
+`(--design)`; a model that is not one
 of one's own `(--model)`; a prior the posterior was trained from that cannot be read
 `(--posterior)`; and no card available to the process `(--device)`. As each check's truths are
 drawn, a narrowed posterior's region they cannot be drawn inside, as `sets sbc` refuses one

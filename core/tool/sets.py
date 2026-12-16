@@ -277,13 +277,26 @@ def _experiment(cfg, name: str):
 
 
 def _design(cfg, name: str):
-    """The experiment named ``name`` read as a design; a file the reader refuses refused under the design."""
+    """The experiment named ``name`` read as a design, from the file of that name; a file the reader refuses refused
+    under the design."""
     from core import experiments
     from core.refusals import Refusal
     try:
         return _experiment(cfg, name)
     except experiments.ExperimentRefusal as error:
         raise Refusal(str(error), field="design") from None
+
+
+def _design_for(cfg, posterior, name: str):
+    """The design named ``name`` (``_experiment_name``'s) the posterior ``posterior`` is checked at, or a cell is
+    simulated at for it: for a name below the bench folder, the bench experiment of that name (``_design``); else read
+    from the model's folder of experiments as the pass rule reads each of its designs (``set_pass_rule.read_design``),
+    the file of that name when its channels are the posterior's, else the one twin named after it whose channels
+    are."""
+    if "/" in name:
+        return _design(cfg, name)
+    from core.SBI import set_pass_rule
+    return set_pass_rule.read_design(cfg, posterior, name)
 
 
 def _budget_s(minutes) -> "float | None":
@@ -447,7 +460,7 @@ def _infer_cell(args, store, variables: dict) -> int:
     from core.SBI import set_inference, set_records
     cfg = _config(args)
     posterior = set_records.load_set_posterior(store, cfg, args.posterior, **_accepted(args))
-    design = _design(cfg, name)
+    design = _design_for(cfg, posterior, name)
     inference = set_inference.infer_cell_sets(cfg, posterior, design, args.cell, device=str(cfg.hw.device),
                                               name=args.name, note=args.note, store=store,
                                               **knobs(args, "seed", "n_samples", "observation_name"),
@@ -470,7 +483,7 @@ def _sbc(args, store) -> int:
     from core.SBI import set_calibration, set_records
     cfg = _config(args)
     posterior = set_records.load_set_posterior(store, cfg, args.posterior, **_accepted(args))
-    design = _design(cfg, name)
+    design = _design_for(cfg, posterior, name)
     given = {**variables, **knobs(args, "observations", "n_samples", "seed")}
     if args.half_step:
         given["half_step"] = True
@@ -495,7 +508,7 @@ def _ppc(args, store) -> int:
     posterior = set_records.load_set_posterior(store, cfg, args.posterior, **_accepted(args))
     given = {**knobs(args, "draws", "seed"), **_accepted(args)}
     if at_design:
-        given["design"] = _design(cfg, name)
+        given["design"] = _design_for(cfg, posterior, name)
         given.update(variables)
         given.update(knobs(args, "observations"))
         if args.no_references:
@@ -530,7 +543,7 @@ def _step(args, store) -> int:
     from core.SBI import set_checks, set_records
     cfg = _config(args)
     posterior = set_records.load_set_posterior(store, cfg, args.posterior, **_accepted(args))
-    design = _design(cfg, name)
+    design = _design_for(cfg, posterior, name)
     check = set_checks.step_check_sets(cfg, posterior, design, device=str(cfg.hw.device), name=args.name,
                                        note=args.note, store=store, **variables, **knobs(args, "observations", "seed"))
     report(check)
@@ -709,6 +722,10 @@ def _simulated_recordings(cfg, posterior, prior, design, *, seed: int, device: s
 #: How a flag names an experiment's file, in the model's folder of experiments or in its folder of bench experiments.
 _NAMED = "its file in the model's folder of experiments, without .json, or bench/ and its name for a bench experiment"
 _EXPERIMENT_HELP = f"the experiment the recordings are made under, by its name: {_NAMED}"
+#: The help of ``--design`` on a check at a design and on a cell's inference: a design is read as the pass rule reads
+#: each of its own.
+_DESIGN_HELP = (f"the experiment whose recordings are the design, by its name: {_NAMED}; the file of that name when it "
+                "records the posterior's channels, else the one twin named after it, NAME-*.json, that does")
 
 
 def _accept_flags(p, *, other_observation: bool) -> None:
@@ -843,8 +860,8 @@ def _register_infer(modes) -> None:
     infer.add_argument("--cell", default=None, metavar="PATH",
                        help="a cell file whose values are simulated at --design, on the card, in place of recordings")
     infer.add_argument("--design", default=None, metavar="NAME",
-                       help="the experiment whose recordings the cell is simulated at, by its name, as --experiment "
-                            "names one; with --cell")
+                       help="the experiment whose recordings the cell is simulated at, by its name, read as sets sbc "
+                            "reads its design; with --cell")
     _value_flag(infer, _INFER, "--seed", type=int, default=None, metavar="N",
                 help="the seed the cell's simulation draws its keys and its starts from; with --cell")
     _value_flag(infer, _INFER, "--n-samples", type=int, default=None, metavar="N",
@@ -869,7 +886,7 @@ def _register_sbc(modes) -> None:
     sbc.add_argument("--posterior", required=True, metavar="REF",
                      help="the set posterior to calibrate: its name, or its id")
     sbc.add_argument("--design", required=True, metavar="NAME",
-                     help=f"the experiment whose recordings are the design, by its name: {_NAMED}")
+                     help=_DESIGN_HELP)
     _value_flag(sbc, _SBC, "--variables", default=None, metavar="NAME[,NAME...]",
                 help=_VARIABLES_READ)
     _value_flag(sbc, _SBC, "--observations", type=int, default=None, metavar="N",
@@ -896,7 +913,7 @@ def _register_ppc(modes) -> None:
                      help="the set posterior to check: its name, or its id")
     read = ppc.add_mutually_exclusive_group(required=True)
     read.add_argument("--design", default=None, metavar="NAME",
-                      help=f"the experiment whose recordings are the design, by its name: {_NAMED}; observations "
+                      help=f"{_DESIGN_HELP}; observations "
                            "are simulated there")
     read.add_argument("--observation", default=None, metavar="REF",
                       help="one observation an inference from sets of recordings wrote: its name, or its id")
@@ -947,7 +964,7 @@ def _register_step(modes) -> None:
     step.add_argument("--posterior", required=True, metavar="REF",
                       help="the set posterior to check: its name, or its id")
     step.add_argument("--design", required=True, metavar="NAME",
-                      help=f"the experiment whose recordings are the design, by its name: {_NAMED}")
+                      help=_DESIGN_HELP)
     _value_flag(step, _STEP, "--variables", default=None, metavar="NAME[,NAME...]",
                 help=_VARIABLES_READ)
     _value_flag(step, _STEP, "--observations", type=int, default=None, metavar="N",
