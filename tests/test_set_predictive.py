@@ -785,7 +785,7 @@ def test_a_check_at_a_recorded_observation_holds_it_as_a_parent(cfg, held, monke
     (entry,) = results["per_observation"]
     assert len(entry["p_values"]) == 2 and entry["observation"] == 1
     assert results["flagged"] == int(entry["flagged"])
-    other = replace(observation, channel=replace(observation.channel, scale=None))
+    other = replace(observation, channels=tuple(replace(channel, scale=None) for channel in observation.channels))
     with pytest.raises(Refusal) as refused:
         set_predictive.predictive_check_sets(cfg, held.posterior, observation=other, seed=2, store=held.store)
     assert refused.value.field == "observation", (refused.value.field, str(refused.value))

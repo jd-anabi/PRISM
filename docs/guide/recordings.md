@@ -283,6 +283,22 @@ What a bench recording must be:
   comma-separated numbers whose last column is the trace. Earlier columns, such as a time column, are
   ignored, and a header row of column names cannot be read
   (`core.Helpers.file_manager.load_experimental_data`).
+- **Several variables, a column each.** A posterior trained on an experiment of several channels
+  ([The experiment file](#the-experiment-file)) reads a recording of several variables as a file of
+  a column a variable, in the experiment's order whatever order they were named in: a `.npy` of two
+  dimensions, frames by variables, or a `.csv` whose last columns are the variables, as many as they
+  (a time column before them ignored). Every recording of an inference records the same variables:
+  every channel of the experiment unless some are named (`sets infer --variables x`, say), each a
+  variable the posterior was trained on, and the set of them one its training drew, so one that
+  leaves out a variable the family keeps in every design is refused, naming it (`variables` and
+  `variables_drawn`). A variable not recorded is hidden as the training hid it. A file of another count
+  of columns than the variables, a 1-D `.npy` given for two say, is refused under the recording's
+  columns, naming the recording, its count of columns and the variables (`recording_columns`). A
+  recording of one variable is read as it always was; a narrowing round narrows a posterior of one
+  variable alone, and refuses one of several under the posterior. The observation's record holds the
+  experiment's `channels`, as records, and the `variables` its recordings record; one written before
+  an observation held several variables, its one channel under `channel`, is read as recording that
+  channel.
 - **Frame interval.** Nothing reads a rate from the file: each recording is read at the frame interval
   given beside it, which must be the one the posterior's experiment was trained at (the training read
   its recordings at that interval alone), and a row at another is refused
@@ -882,7 +898,7 @@ for a spontaneous recording) and its frame interval, are an experiment of their 
 and `write_bench_experiment` writes it as `<name>.json` in the model's
 `Resources/Models/<model>/experiments/bench/` folder (`core.config.bench_experiments_folder`), so
 that a listing of the model's own experiments holds none of them. It holds the training's model,
-channel, frame interval and family, so that its recordings are read against the family the
+channels, frame interval and family, so that its recordings are read against the family the
 posterior was trained on, and its recordings are the rows, in their order, each of the length its
 frames take at the training's frame interval. Each distinct drive is one condition, every tone a
 sine on the family's one entry point at its amplitude, frequency and phase, with no offset, named
@@ -998,7 +1014,8 @@ are an extrapolation. Three things flag a recording
   99.9th percentile of the validation set's.
 - **Its numbers lie past the scaling's range**: how far, in widths of that range, with its threshold.
 - **A number lies past the full range the training read, by any amount**: each such number by its
-  name and its statistic set (the offset and the log scale by theirs), the recording's value and the
+  name and its statistic set (the offset and the log scale by theirs), for a posterior of several
+  variables the variable it is of (`the offset of p`) or the pair (`x-p`), the recording's value and the
   least and largest the training read, to nine digits, the first five named in the warning and every
   one in the record. A number whose flag is down for the recording, such as a spontaneous
   recording's gain at a tone, is not read; one whose flag is up and that the training never read
@@ -1006,7 +1023,8 @@ are an extrapolation. Three things flag a recording
 
 Each recording's reading is kept in the inference's `results.recordings`: its distance and its
 excursion with their thresholds, `past_range`, the list of its numbers past the range (each with
-`name`, `set`, `value`, `lo` and `hi`), and `outside`, whether any of the three flags it.
+`name`, `set`, `value`, `lo` and `hi`, and for a posterior of several variables `variable`), and
+`outside`, whether any of the three flags it.
 `results.in_distribution_checked` says whether the first two were read: a posterior whose training
 could fit no element spread reads the range alone, says so once in a warning, and keeps `None` for
 the distance and the excursion. A set posterior written before it kept the range its training read

@@ -412,9 +412,22 @@ def _cell_form(args) -> bool:
     return False
 
 
+def _variables(args) -> dict:
+    """``--variables`` as the inference takes it, ``{"variables": (name, ...)}`` in the order given, or nothing when it
+    was not given, so that the stage reads every channel; a usage error for an empty name among them."""
+    if args.variables is None:
+        return {}
+    names = tuple(part.strip() for part in str(args.variables).split(","))
+    if not all(names):
+        raise UsageError(f"--variables {args.variables!r}: name each variable the recordings record, comma-separated "
+                         f"with no empty name among them: x,p, say.")
+    return {"variables": names}
+
+
 def _infer(args, store) -> int:
+    variables = _variables(args)
     if _cell_form(args):
-        return _infer_cell(args, store)
+        return _infer_cell(args, store, variables)
     name = _experiment_name(args.experiment)
     given = _given_recordings(args.recordings)
     from core.SBI import set_inference, set_records
@@ -424,11 +437,11 @@ def _infer(args, store) -> int:
     _refuse_a_condition_named_spontaneous(experiment)
     inference = set_inference.infer_sets(cfg, posterior, experiment, given, name=args.name, note=args.note,
                                          store=store, **knobs(args, "n_samples", "frame_interval", "observation_name"),
-                                         **_accepted(args))
+                                         **variables, **_accepted(args))
     return _inference_reported(store, inference)
 
 
-def _infer_cell(args, store) -> int:
+def _infer_cell(args, store, variables: dict) -> int:
     name = _experiment_name(args.design, "--design", "bench")
     from core.SBI import set_inference, set_records
     cfg = _config(args)
@@ -437,7 +450,7 @@ def _infer_cell(args, store) -> int:
     inference = set_inference.infer_cell_sets(cfg, posterior, design, args.cell, device=str(cfg.hw.device),
                                               name=args.name, note=args.note, store=store,
                                               **knobs(args, "seed", "n_samples", "observation_name"),
-                                              **_accepted(args))
+                                              **variables, **_accepted(args))
     return _inference_reported(store, inference)
 
 
@@ -805,12 +818,18 @@ def _register_infer(modes) -> None:
                        help=_EXPERIMENT_HELP + "; with --recording, and not with --cell")
     infer.add_argument("--recording", dest="recordings", action="append", default=None,
                        metavar="PATH=CONDITION[@S]",
-                       help="a recording: its file (.npy, or .csv whose last column is read), = and the experiment's "
+                       help="a recording: its file (a column a variable recorded, in the experiment's order: for one "
+                            "variable a .npy of one dimension or a .csv whose last column is read, for several a .npy "
+                            "of frames by variables or a .csv whose last columns are read), = and the experiment's "
                             "condition it was recorded under (spontaneous for none, so no condition of the "
                             "experiment's may be named spontaneous), and @ and the seconds between its frames; give "
                             "it once a recording, with --experiment")
     _value_flag(infer, _INFER, "--frame-interval", type=float, default=None, metavar="S",
                 help="the seconds between the frames of each recording that gives none after @")
+    _value_flag(infer, _INFER, "--variables", default=None, metavar="NAME[,NAME...]",
+                help="the variables each recording records, among those the posterior was trained on, "
+                     "comma-separated, in any order (a file holds them in the experiment's order), a subset its "
+                     "training drew; with --cell, those its recordings keep")
     infer.add_argument("--cell", default=None, metavar="PATH",
                        help="a cell file whose values are simulated at --design, on the card, in place of recordings")
     infer.add_argument("--design", default=None, metavar="NAME",

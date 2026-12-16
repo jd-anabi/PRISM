@@ -452,9 +452,11 @@ def bench_experiment(name: str, *, trained_for: Experiment, recordings) -> Exper
                 ComponentSpec("sin", entry, {"amp": amplitude, "freq": frequency, "phase": phase, "offset": 0.0}, 1)
                 for frequency, amplitude, phase in drive))
         written.append(Recording(drives[drive].name, frames * interval))
+    # the words a bench experiment of one channel was written with before experiments recorded several, kept
+    channels = "channel" if len(trained_for.channels) == 1 else "channels"
     return Experiment(name=name, model=trained_for.model,
                       about=(f"Bench recordings written from a table of {len(rows)}, for the experiment "
-                             f"'{trained_for.name}' a posterior was trained for: its channel, frame interval and "
+                             f"'{trained_for.name}' a posterior was trained for: its {channels}, frame interval and "
                              f"family."),
                       frame_interval=interval, channels=trained_for.channels, conditions=tuple(drives.values()),
                       recordings=tuple(written), family=family)

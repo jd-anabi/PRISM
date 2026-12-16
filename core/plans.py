@@ -93,10 +93,12 @@ _REASONS: dict[str, tuple[str, ...]] = {
     "it belongs to one run": ("name", "note", "seed", "observation_name"),
     "it is a consent": ("accept_truncated", "accept_other_observation"),
     "it is a pick, not a setting": ("prior", "posterior", "observation", "cell", "resume_fit", "drive_phase",
-                                    # the bench recordings an inference from sets of recordings is given, and the
-                                    # frame interval given for those that give none of their own
+                                    # the bench recordings an inference from sets of recordings is given, the
+                                    # frame interval given for those that give none of their own, the variables they
+                                    # record and a file's count of columns
                                     "recording", "recording_condition", "recordings", "recording_length",
-                                    "recording_interval", "frame_interval",
+                                    "recording_interval", "frame_interval", "variables", "variables_drawn",
+                                    "recording_columns",
                                     # the finished training of an average an averaged training, or a round of an
                                     # average, continues after
                                     "continue_after",

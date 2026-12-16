@@ -800,13 +800,13 @@ def write_set_observation(store, cfg, *, name: str = "", experiment: str = "deve
     2 s at 1 ms, the first spontaneous and the rest driven, each listed in its source, ``digest`` its observation's
     digest, its source ``kind`` ("experimental", or "simulated" for a simulated cell). Returns the record's id."""
     listed = [{"path": f"cell_{at}.npy", "sha256": "0" * 64, "condition": "spontaneous" if at == 0 else "driven",
-               "channel": "x", "frame_interval": 0.001, "frames": 2000, "length": 2.0}
+               "variables": ["x"], "frame_interval": 0.001, "frames": 2000, "length": 2.0}
               for at in range(recordings)]
     with store.create("observation", cfg, name=name) as writer:
         writer.fingerprints["x_obs"] = digest
         writer.body = {"mode": "sets",
                        "conditioning": {"experiment": experiment, "frame_interval": 0.001,
-                                        "channel": {"name": "x"}, "width": 64},
+                                        "channels": [{"name": "x"}], "variables": ["x"], "width": 64},
                        "x_obs_digest": digest, "T_obs_cell": None, "n_obs": recordings, "forcing_vals": None,
                        "chi_obs_freqs": None,
                        "source": {"kind": kind, "experiment": experiment, "recordings": listed}}

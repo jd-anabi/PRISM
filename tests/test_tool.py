@@ -102,7 +102,7 @@ def test_the_help_epilog_names_the_core_environment_settings():
 
 
 HOUSE_METAVARS = frozenset({"N", "X", "S", "K", "REF", "PATH", "NAME", "TEXT", "NAME[=PART,...]",
-                            "PATH=CONDITION[@S]"})
+                            "PATH=CONDITION[@S]", "NAME[,NAME...]"})
 
 
 def _parsers(parser=None, path=()):
@@ -686,6 +686,33 @@ def test_every_sets_infer_cell_flag_reaches_infer_cell_sets_as_a_keyword(tool_en
     held.cell.calls.clear()
     assert main(_sets_cell_argv(bounds)) == 0
     assert set(held.cell.calls[0][1]) == {"device", "name", "note", "store"}
+
+
+def test_sets_infer_takes_the_variables_comma_separated(tool_env, monkeypatch, capsys):
+    """``sets infer --variables`` names the variables the recordings record, comma-separated, and reaches the inference
+    from recordings and the cell's as the keyword ``variables``, the names in the order given; without it no keyword is
+    handed on, so that the stage reads every channel. A list with an empty name in it is a usage error, and nothing is
+    loaded."""
+    bounds, cell, root = tool_env
+    held = _held_cell_inference(root, monkeypatch)
+    recordings = ["--experiment", "development", "--recording", "a.npy=tone@0.001"]
+    for given, named in (("x,p", ("x", "p")), ("p,x", ("p", "x")), ("x", ("x",))):
+        held.recorded.calls.clear()
+        assert main(["sets", "infer", *_cfg(bounds), "--posterior", "sp", *recordings, "--variables", given]) == 0
+        assert held.recorded.calls[0][1]["variables"] == named, given
+        held.cell.calls.clear()
+        assert main(_sets_cell_argv(bounds, "--variables", given)) == 0
+        assert held.cell.calls[0][1]["variables"] == named, given
+    held.recorded.calls.clear()
+    assert main(["sets", "infer", *_cfg(bounds), "--posterior", "sp", *recordings]) == 0
+    assert "variables" not in held.recorded.calls[0][1]
+    for bad in ("", "x,", ",p", "x,,p"):
+        held.loads.clear()
+        held.recorded.calls.clear()
+        capsys.readouterr()
+        assert main(["sets", "infer", *_cfg(bounds), "--posterior", "sp", *recordings, "--variables", bad]) == 2, bad
+        assert "--variables" in capsys.readouterr().err, bad
+        assert held.loads == [] and held.recorded.calls == [], bad
 
 
 def test_a_cell_and_recordings_are_one_or_the_other(tool_env, monkeypatch, capsys):

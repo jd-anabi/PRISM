@@ -23,7 +23,9 @@ calibrated or checked at, is ``sets sbc``'s and ``sets ppc``'s ``--design``, whi
 alone takes it.
 One repeatable flag can carry several keys: ``--recording PATH=CONDITION[@S]`` answers every
 check of a recording an inference from sets of recordings is given: its file, its condition, the count
-of recordings, its length and its frame interval. ``sets train``'s wall-clock budget is given in
+of recordings, its length, its frame interval and its file's count of columns. ``--variables`` answers
+both checks of the variables the recordings record: a name the posterior was not trained on, and a
+subset its training never drew. ``sets train``'s wall-clock budget is given in
 minutes by ``--budget-minutes``, which its handler hands the stage in seconds.
 """
 
@@ -90,7 +92,11 @@ FLAG: dict[str, str | None] = {
     "recordings": "--recording",
     "recording_length": "--recording",
     "recording_interval": "--recording",
+    "recording_columns": "--recording",     # a file of another count of columns than the variables recorded
     "frame_interval": "--frame-interval",   # the frame interval of every recording that gives none of its own
+    # the variables the recordings record: a name the posterior was not trained on, and a subset it never drew
+    "variables": "--variables",
+    "variables_drawn": "--variables",
     # a calibration of a set posterior at a design: the experiment that gives it, named by its name, and its draws
     "design": "--design",
     "observations": "--observations",

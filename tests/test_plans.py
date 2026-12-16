@@ -312,6 +312,9 @@ def _bytes(folder, data) -> Path:
     # the finished training of an average an averaged training continues after, a pick
     ("continue_after", "it is a pick, not a setting"),
     ("recording", "it is a pick, not a setting"), ("recording_interval", "it is a pick, not a setting"),
+    # the variables an inference's recordings record, and a recording file's count of columns
+    ("variables", "it is a pick, not a setting"), ("variables_drawn", "it is a pick, not a setting"),
+    ("recording_columns", "it is a pick, not a setting"),
     # a calibration of a set posterior at a design: the design is an experiment
     ("design", "it is a pick, not a setting"),
     # a predictive check's draws of each observation, and the pass rule's predictive checks' observations: the pass
@@ -362,7 +365,7 @@ def test_every_registered_key_is_allowed_or_refused_for_a_stated_reason():
         reasons.setdefault(reason, set()).add(key)
     assert {reason: len(keys) for reason, keys in reasons.items()} == {
         "it belongs to the computer": 1, "it belongs to one run": 4,
-        "it is a consent": 2, "it is a pick, not a setting": 14, "it is the folder the plan stands in": 1,
+        "it is a consent": 2, "it is a pick, not a setting": 17, "it is the folder the plan stands in": 1,
         "it is measured on the card for each training on sets of recordings": 2,
         "it is a size of the pass rule's checks, which decide a design only at their full sizes": 2,
         "it is not a setting of the inference steps": 8}
@@ -373,6 +376,9 @@ def test_every_registered_key_is_allowed_or_refused_for_a_stated_reason():
         # the bench recordings an inference from sets of recordings is given, each with its condition and interval, and
         # the frame interval given for those that give none of their own
         "recording", "recording_condition", "recordings", "recording_length", "recording_interval", "frame_interval",
+        # the variables the recordings record, checked against the posterior's and its training's draws, and a
+        # recording file's count of columns
+        "variables", "variables_drawn", "recording_columns",
         # the finished training of an average an averaged training continues after
         "continue_after",
         # the design a simulated cell is simulated at, an experiment

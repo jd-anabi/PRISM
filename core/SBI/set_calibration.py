@@ -59,8 +59,8 @@ anything is simulated: a given truth is not drawn again. The row is cut into cal
 validation, a pair of keys drawn for each call and then the seed of the starts' generator, all from the check's
 generator, as ``drawn_observations`` draws them, and simulated at the step as ``simulated_at`` simulates, torch's
 generators seeded from the check's seed for the simulation and left as they were. ``channel_recordings`` puts a
-simulated observation's recordings back in the channel's units, each its traces times its scale plus its offset, as
-the files an inference reads hold them.
+simulated observation's recordings back in their channels' units, each variable a recording keeps its trace times its
+scale plus its offset, as the files an inference reads hold them, a column a variable for several.
 
 THE CALIBRATION (``calibrate_sets``). The observations are read by the posterior's encoder once each, in batches of the
 frames of a training batch its record holds (``read_observations``), each batch copied to the encoder's device and let
@@ -198,11 +198,13 @@ def check_generator(name: str, seed: int) -> torch.Generator:
 
 
 # ── the design ───────────────────────────────────────────────────────────────────────────────────────────────────────
-def design_of(cfg, posterior, experiment) -> Designs:
+def design_of(cfg, posterior, experiment, *, variables=None) -> Designs:
     """The design ``experiment`` gives, its own recordings in its order, checked against the set posterior
-    ``posterior``'s family as the module says, as one row of designs of that family; for a narrowed posterior, the
-    design its round was trained at alone. Refused under the design, naming the recording at fault or the count; a
-    configuration whose model is not one of one's own under the model."""
+    ``posterior``'s family as the module says, as one row of designs of that family, keeping the variables
+    ``variables`` names (every channel for None); for a narrowed posterior, the design its round was trained at alone.
+    Refused under the design, naming the recording at fault or the count; a configuration whose model is not one of
+    one's own under the model, and the variables as an inference refuses them (``set_inference.refuse_subset``), under
+    their own keys."""
     name, interval = experiment.name, experiment.frame_interval
     if not experiment.recordings:
         raise Refusal(f"The design '{name}' gives no recording; a design is the recordings an experiment gives.",
@@ -211,9 +213,9 @@ def design_of(cfg, posterior, experiment) -> Designs:
     given = [set_inference.GivenRecording("", recording.condition, interval) for recording in experiment.recordings]
     frames = [round(recording.length / interval) for recording in experiment.recordings]
     try:
-        set_inference.check_described(cfg, posterior, experiment, given, labels, frames)
+        set_inference.check_described(cfg, posterior, experiment, given, labels, frames, variables=variables)
     except Refusal as error:
-        if error.field == "model":
+        if error.field in ("model", "variables", "variables_drawn"):
             raise
         raise Refusal(str(error), field="design") from None
     if set_inference.narrowed_region(posterior) is not None:
@@ -223,7 +225,7 @@ def design_of(cfg, posterior, experiment) -> Designs:
                  "frames": int(count)} for recording, count in zip(experiment.recordings, frames)]
         set_inference.refuse_another_design(posterior, held, labels, field="design")
     slots = [(recording.condition, count) for recording, count in zip(experiment.recordings, frames)]
-    return design_draws.designs_of(replace(experiment, family=posterior.family), slots)
+    return design_draws.designs_of(replace(experiment, family=posterior.family), slots, variables=variables)
 
 
 def design_digest(experiment) -> str:
@@ -517,29 +519,30 @@ def simulated_truth(cfg, posterior, designs: Designs, truth: torch.Tensor, *, na
         return simulated_at(cfg, posterior, drawn, device=device)
 
 
-def _refuse_several_variables(batch: SetBatch, reading: str) -> None:
-    """A ValueError for a ``batch`` whose recordings hold more than one variable, saying what of a recording is not yet
-    read for several: ``reading``."""
-    counts = sorted({int(group.traces.shape[1]) for group in batch.groups})
-    if any(count != 1 for count in counts):
-        raise ValueError(f"A recording is {reading} for one variable only; the batch's recordings hold "
-                         f"{', '.join(map(str, counts))} variables.")
-
-
 def channel_recordings(batch: SetBatch, row: int = 0) -> list:
-    """The recordings of the row ``row`` of the simulated ``batch``, in its slots' order, each its one variable's put
-    back in the channel's units (its trace times its scale plus its offset), float64 on the processor, with whether it
-    is finite: the simulation's reduction found it so and every frame is a finite number. A ValueError for a batch of
-    more than one variable: which of its variables a recording is read as is not settled."""
-    _refuse_several_variables(batch, "put back in its channel's units")
+    """The recordings of the row ``row`` of the simulated ``batch``, in its slots' order, each variable it keeps put
+    back in its channel's units (its trace times its scale plus its offset), float64 on the processor, as an
+    inference's file holds them: (frames,) for a recording that keeps one variable, (frames, variables) for one that
+    keeps several, its variables in the channels' order; each with whether it is finite: the simulation's reduction
+    found it so and every frame is a finite number."""
     held = {}
     for group in batch.groups:
-        raw = (group.traces[:, 0].double() * torch.exp(group.log_scale[:, 0].double())[:, None]
-               + group.offset[:, 0].double()[:, None])
-        for at, slot, trace, finite in zip(group.row.tolist(), group.slot.tolist(), raw.to("cpu"),
-                                           group.finite.tolist()):
-            if at == row:
-                held[slot] = (trace, bool(finite) and bool(torch.isfinite(trace).all()))
+        if int(group.traces.shape[1]) == 1:
+            raw = (group.traces[:, 0].double() * torch.exp(group.log_scale[:, 0].double())[:, None]
+                   + group.offset[:, 0].double()[:, None])
+        else:
+            # each variable put back as the one variable's is, a recording's variables on its first axis
+            raw = (group.traces.double() * torch.exp(group.log_scale.double())[:, :, None]
+                   + group.offset.double()[:, :, None])
+        raw, kept = raw.to("cpu"), group.kept.to("cpu")
+        for i, (at, slot, finite) in enumerate(zip(group.row.tolist(), group.slot.tolist(), group.finite.tolist())):
+            if at != row:
+                continue
+            trace = raw[i]
+            if trace.dim() == 2:
+                trace = trace[kept[i]].T.contiguous()
+                trace = trace.reshape(-1) if int(trace.shape[1]) == 1 else trace
+            held[slot] = (trace, bool(finite) and bool(torch.isfinite(trace).all()))
     return [held[slot] for slot in sorted(held)]
 
 

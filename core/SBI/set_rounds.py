@@ -270,7 +270,8 @@ def region_of(cfg, parent, observation, *, level: float = truncate.DEFAULT_HPD,
     ``n_samples`` draws (the module's account). The observation is checked against the parent as an inference checks
     its recordings, each refusal under the observation, a model that is not one of one's own under the model."""
     experiment, observed = set_inference.recorded(cfg, parent, observation)
-    batch, tags = set_inference.observed_batch(cfg, parent, experiment, observed)
+    batch, tags = set_inference.observed_batch(cfg, parent, experiment, observed,
+                                               variables=list(getattr(observation, "variables", ())) or None)
     try:
         representation, _readings = set_inference.read(parent, batch, tags, observed)
     except Refusal as error:
@@ -365,6 +366,11 @@ def round_sets(cfg, parent, prior, observation, *, hpd_level: float = truncate.D
     if parent.manifest.config.get("model") != cfg.model:
         raise Refusal(f"The posterior '{parent_label}' was trained for the model {parent.manifest.config.get('model')},"
                       f" and this configuration is of {cfg.model}.", field="posterior")
+    variables = tuple(channel.name for channel in parent.experiment.channels)
+    if len(variables) > 1:
+        raise Refusal(f"The posterior '{parent_label}' was trained on {len(variables)} variables "
+                      f"({', '.join(variables)}), and a narrowing round narrows a posterior of one variable alone in "
+                      f"this version.", field="posterior")
     if observation.manifest.config.get("model") != cfg.model:
         raise Refusal(f"The observation '{observation_label}' was recorded for the model "
                       f"{observation.manifest.config.get('model')}, and this configuration is of {cfg.model}.",

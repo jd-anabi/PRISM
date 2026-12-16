@@ -70,6 +70,7 @@ _PER_LEAF = {
     # an inference from recordings, or from a cell simulated at a design, whose seed is drawn and recorded when not given
     "sets infer": {**_CONFIG, **_NAMES, **_none("--posterior", "--experiment", "--recording"),
                    "--frame-interval": (BEHAVIOUR, "none: each recording gives its own after @"),
+                   "--variables": (BEHAVIOUR, "every variable the experiment records"),
                    **_none("--cell", "--design"), "--seed": (VALUE, None),
                    **_value("--n-samples"), **_none("--observation-name")},
     "sets sbc": {**_CONFIG, **_NAMES, **_none("--posterior", "--design"),

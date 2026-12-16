@@ -13,8 +13,9 @@ recordings of 1 to 2 s, its networks fresh:
     * a region is refused in another basis than the parent's it was measured in, and a kept round is refused a resume
       onto another region: another parent's z-scoring, another level, another observation;
     * a round refuses, before anything is drawn or trained, a level outside (0, 1), a count of directions outside 1 to
-      the parameters, a parent of another prior, a narrowed parent around another observation, and a parent or an
-      observation of another model; it warns below a level of 0.99; once its region is drawn, it refuses under the
+      the parameters, a parent of another prior, a narrowed parent around another observation, a parent or an
+      observation of another model, and a parent of several variables; it warns below a level of 0.99; once its
+      region is drawn, it refuses under the
       level, before anything is drawn to train on, a region that keeps none of the prior, one inside which too few
       draws run inside the fine-step guard, and one that keeps too little of the prior for its rows to be drawn;
     * a kept round is resumed only as a round, and a kept training of the family only as a training;
@@ -401,6 +402,22 @@ def test_round_sets_refuses_bad_levels_and_direction_counts_before_any_spend(cfg
     with pytest.raises(Refusal) as refused:
         set_rounds.round_sets(cfg, parent, prior, observation, **{"seed": 3, "store": held.store, **knobs})
     assert refused.value.field == field, (refused.value.field, str(refused.value))
+    assert len(list(held.store.list("posterior"))) == before
+
+
+def test_a_round_of_a_posterior_of_several_variables_is_refused_under_the_posterior(cfg, held, nothing_spent):
+    """A parent of several variables, the held one read as trained on the development experiment of x and p, is refused
+    under the posterior, in one sentence naming its variables, before the region is drawn or anything trained, and
+    nothing is written: a narrowing round reads a posterior of one variable."""
+    two = read_experiment(config.experiments_folder(_NAME) / "development-two.json")
+    parent = replace(held.parent, experiment=replace(two, family=replace(two.family, length=Box(1.0, 2.0, "log"))))
+    before = len(list(held.store.list("posterior")))
+    with pytest.raises(Refusal) as refused:
+        set_rounds.round_sets(cfg, parent, held.prior, held.observation, seed=3, store=held.store)
+    message = str(refused.value)
+    assert refused.value.field == "posterior", (refused.value.field, message)
+    assert "2 variables (x, p)" in message and "one variable" in message, message
+    assert message.endswith(".") and ". " not in message, "one sentence"
     assert len(list(held.store.list("posterior"))) == before
 
 

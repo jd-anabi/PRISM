@@ -33,7 +33,7 @@ recordings of 1 to 2 s, its networks fresh:
       reason kept apart from the trainer's advice to raise the level, which is left out;
     * a check of a narrowed average, the trainings of one round averaged, draws its truths inside the round's region
       at its design;
-    * a recording is put back in its channel's units for one variable only, a batch of two refused.
+    * a recording of two variables is put back in each kept channel's units, as an inference's file holds it.
 On the card: a tiny training's posterior calibrated at a design of its family, 8 observations of 50 draws each, the
 observations simulated twice from one seed the same bits; and the same posterior calibrated at half the step, its
 control beside it.
@@ -1181,18 +1181,27 @@ def test_the_clock_guard_reads_only_the_frame_and_least_step(cfg, held, monkeypa
     assert any(verdicts) and not all(verdicts), verdicts
 
 
-def test_a_batch_of_two_variables_is_not_put_back_in_its_channels_units():
-    """A recording is put back in its channel's units (``channel_recordings``) for one variable only: a batch whose
-    recordings hold two is a ValueError saying so, rather than its first variable read as the recording."""
+def test_a_batch_of_two_variables_is_put_back_in_each_kept_channels_units():
+    """A recording of two variables is put back in its channels' units (``channel_recordings``) a variable at a time,
+    each its trace times its scale plus its offset, as an inference's file holds it: (frames, variables), the channels'
+    order, for one that keeps both; (frames,) for one that keeps x alone, p's left out; and a recording whose frames
+    are not all finite reads so."""
     generator = torch.Generator().manual_seed(23)
     n, frames = 3, 300
-    group = SetGroup(frames=frames, row=torch.zeros(n, dtype=torch.int64), slot=torch.arange(n),
-                     traces=torch.randn((n, 2, frames), generator=generator), drive=torch.zeros((n, 0, frames)),
-                     statistics=torch.zeros((n, 2)), offset=torch.zeros((n, 2)), log_scale=torch.zeros((n, 2)),
-                     kept=torch.ones((n, 2), dtype=torch.bool), finite=torch.ones(n, dtype=torch.bool))
+    traces = torch.randn((n, 2, frames), generator=generator)
+    traces[2, 0, 7] = math.nan
+    offset = torch.tensor([[3.0, 0.5], [2.0, 0.25], [1.0, 0.75]])
+    log_scale = torch.tensor([[0.1, -2.0], [0.2, -2.5], [0.3, -3.0]])
+    kept = torch.tensor([[True, True], [True, False], [True, True]])
+    group = SetGroup(frames=frames, row=torch.zeros(n, dtype=torch.int64), slot=torch.arange(n), traces=traces,
+                     drive=torch.zeros((n, 0, frames)), statistics=torch.zeros((n, 2)), offset=offset,
+                     log_scale=log_scale, kept=kept, finite=torch.ones(n, dtype=torch.bool))
     batch = SetBatch(groups=(group,), designs=SimpleNamespace(variables=("x", "p")), rows=1)
-    with pytest.raises(ValueError, match="for one variable only; the batch's recordings hold 2 variables"):
-        set_calibration.channel_recordings(batch)
+    raw = traces.double() * torch.exp(log_scale.double())[:, :, None] + offset.double()[:, :, None]
+    (both, both_finite), (alone, alone_finite), (gap, gap_finite) = set_calibration.channel_recordings(batch)
+    assert both.dtype == torch.float64 and tuple(both.shape) == (frames, 2) and torch.equal(both, raw[0].T)
+    assert tuple(alone.shape) == (frames,) and torch.equal(alone, raw[1, 0])
+    assert (both_finite, alone_finite, gap_finite) == (True, True, False) and tuple(gap.shape) == (frames, 2)
 
 
 # ── on the card ──────────────────────────────────────────────────────────────────────────────────────────────────────

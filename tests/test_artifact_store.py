@@ -1980,7 +1980,9 @@ def _leg_round_sets(case, monkeypatch, tmp_path):
     monkeypatch.setattr(set_rounds, "region_of", _region)
     monkeypatch.setattr(set_rounds, "designs_at", lambda *a, **k: None)
     monkeypatch.setattr(set_training, "trained_posterior", lambda *a, **k: SimpleNamespace(name="", id="posterior"))
-    parent = SimpleNamespace(id="parent", name="", region=None, accepted=[], sets=(), experiment=None,
+    # its experiment of one channel, which a round reads its variables from and hands on to the stand-ins alone
+    parent = SimpleNamespace(id="parent", name="", region=None, accepted=[], sets=(),
+                             experiment=SimpleNamespace(channels=(SimpleNamespace(name="x"),)),
                              encoder=SimpleNamespace(learned=False),
                              manifest=SimpleNamespace(config={"model": cfg.model}, parents={"prior": "prior"}))
     observation = SimpleNamespace(id="observation", name="", digest="0" * 16, recordings=(),

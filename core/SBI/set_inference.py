@@ -4,19 +4,24 @@ inference written as records.
 
 THE CHECKS (``checked``), made before anything is reduced, each refusal at one recording naming it by its place among
 those given, from 1, and its file as given. First the model, one of one's own, compiled from its model file, under the
-model. Then the experiment, under the experiment: of the configuration's model, of one channel, that channel recorded as
-the posterior's training recorded it (its name, its expression, its scale and its offset; its measurement noise is the
-training's own and is not compared), at the posterior's frame interval. Then the recordings: at least one, under the
-recordings; each given a frame interval, a finite number of seconds above 0 within ``INTERVAL_TOLERANCE`` of the
-experiment's, under the frame interval; each recorded under one of the experiment's conditions or under none, and each
-condition one the family the posterior was trained on could draw (its count of components, and each component's kind,
-entry point and settings), under the condition; the counts the family draws in a set, the recordings in all, the
-spontaneous ones, the conditions and the recordings a condition, each from its fewest to its most, under the
-recordings; and each file there and read as one trace (a ``.npy`` of one dimension, or a ``.csv``'s last column) of
-finite frames, under the recording, of 4 frames or more, of 513 or more when the posterior reads the learned part, and
-as long as the family's recordings, its two ends widened by the same ``INTERVAL_TOLERANCE``, under the length.
-``check_described`` makes the same checks, in the same order and under the same keys, of recordings described rather
-than recorded, a design's own (core/SBI/set_calibration.py), their files left out.
+model. Then the experiment, under the experiment: of the configuration's model, its channels the posterior's training's,
+as many and in their order, each recorded as the training recorded it (its name, its expression, its scale and its
+offset; its measurement noise is the training's own and is not compared), at the posterior's frame interval. Then the
+variables the recordings record (``refuse_subset``): every channel unless some are named, each named one a variable the
+posterior was trained on, under the variables, and the subset one its training drew (``experiments.drawn_subsets``:
+every variable its family keeps in every design among them), under the variables drawn. Then the recordings: at least
+one, under the recordings; each given a frame interval, a finite number of seconds above 0 within
+``INTERVAL_TOLERANCE`` of the experiment's, under the frame interval; each recorded under one of the experiment's
+conditions or under none, and each condition one the family the posterior was trained on could draw (its count of
+components, and each component's kind, entry point and settings), under the condition; the counts the family draws in a
+set, the recordings in all, the spontaneous ones, the conditions and the recordings a condition, each from its fewest
+to its most, under the recordings; and each file there, read as a trace of finite frames, under the recording, of a
+column a variable recorded, in the experiment's order, under the columns (a ``.npy`` of one dimension, or a ``.csv``'s
+last column, for one variable; a ``.npy`` of two, frames by variables, or a ``.csv``'s last columns, for several), of 4
+frames or more, of 513 or more when the posterior reads the learned part, and as long as the family's recordings, its
+two ends widened by the same ``INTERVAL_TOLERANCE``, under the length. ``check_described`` makes the same checks, in the
+same order and under the same keys, of recordings described rather than recorded, a design's own
+(core/SBI/set_calibration.py), their files left out.
 
 THE REDUCTION (``observed_batch``). An observation's recordings are reduced together, as a group of their own, and
 nothing else is reduced beside them: one design of one row, a slot a recording in the order given
@@ -29,7 +34,11 @@ over the entry point's reference amplitude (``set_simulation.reference_amplitude
 tones, in hertz divided by the seconds' worth of the cell's time unit, so in cycles per unit of the cell's time, as
 the set simulation call converts a design's. Recordings of one length at different frame intervals are reduced one
 interval at a time and joined. The chosen sets' numbers are ``statistic_sets.compute``'s, which the set simulation
-call's graphed statistics give bit for bit. The generic set's numbers of a recording are its own whatever the
+call's graphed statistics give bit for bit. For a posterior of several variables a recording lies on the variables
+axis of all its experiment's channels, each recorded variable's column at its channel's place and a variable not
+recorded hidden by its design (its trace 0, and its numbers, offset and log scale 0 once reduced, as a training hides
+one), its numbers laid out in the columns of the posterior's variables (``statistic_sets.columns_of``); a recording of a
+posterior of one variable is reduced as it always was. The generic set's numbers of a recording are its own whatever the
 recordings reduced beside it; the hand-made features, computed by their own code, are not: they depend on the
 recordings reduced beside them, here the observation's own of its length and frame interval, and in their
 ill-conditioned numbers a recording's can move far past their last bits when those change. The encoder places a
@@ -44,7 +53,8 @@ numbers' excursion past the scaling's range, each against the 99.9th percentile 
 element spread the training fitted holds (``hybrid.distances``, ``hybrid.excursions``); and each of its numbers, its
 offset and its log scale against the full range the training read (``SetEncoder.widen``), raw, a number whose flag is
 0 not read, past it by any amount. A recording that any part flags is warned about, by its number and its file, naming
-each part, and the numbers past the range with their values and the range; the inference still runs. A posterior whose
+each part, and the numbers past the range with their values and the range, each, for a posterior of several
+variables, with the variable or the pair of them it is of; the inference still runs. A posterior whose
 training fitted no element spread checks the range alone, and says so. Nothing read moves the range. An averaged
 posterior (core/SBI/set_average.py) reads each recording through every member, and a recording lies outside when any
 member's reading says so. The flow is drawn
@@ -52,24 +62,28 @@ from given the representation, its draws put back from the z-scored coordinates 
 box's bijection, built with the posterior's own log box, into the physical parameters.
 
 THE RECORDS. The observation (kind ``observation``, under the name given for it, else unnamed), its body's ``mode`` ``"sets"``, the mark of an
-observation of this PRISM (core/artifacts/earlier.py); its ``conditioning`` the experiment's name, its frame interval, its channel
-and the representation's width; ``x_obs_digest`` (``recordings_digest``) over the recordings in their order;
-``n_obs`` the number of recordings; and ``source`` each recording's file (resolved) and its hash, its condition (None
-for a spontaneous recording; else its name, and its components with their settings), its channel, its frame interval,
-its frames and its length; the recordings themselves, float64, in ``recordings.pt``. The inference (kind ``inference``),
+observation of this PRISM (core/artifacts/earlier.py); its ``conditioning`` the experiment's name, its frame interval, its
+channels (``channels``, each a record), the variables its recordings record (``variables``, the same for each, in the
+channels' order) and the representation's width; ``x_obs_digest`` (``recordings_digest``) over the recordings in their
+order; ``n_obs`` the number of recordings; and ``source`` each recording's file (resolved) and its hash, its condition
+(None for a spontaneous recording; else its name, and its components with their settings), its variables, its frame
+interval, its frames and its length; the recordings themselves, float64, in ``recordings.pt``, each (frames,) for one
+variable and (frames, variables) for several, as their files hold them. The inference (kind ``inference``),
 its parents the posterior and the observation: the samples, in ``samples.pt``, and ``results``, each parameter's 5 %, 50
 % and 95 % quantiles, the number of samples, each recording's in-distribution reading (its distance and excursion with
-their thresholds, each number past the range the training read with its set, its value and the range, and whether it
-lies outside) and whether the recordings were read against an element spread (``in_distribution_checked``);
+their thresholds, each number past the range the training read with its set, its value and the range, and for a
+posterior of several variables its variable, and whether it lies outside) and whether the recordings were read against
+an element spread (``in_distribution_checked``);
 ``results.json`` is a copy of them to read.
 
 THE OBSERVATION READ BACK (``load_set_observation``). An observation of sets is read back with its recordings, each
 with its condition rebuilt from its record, its frame interval, its frames, its length and its file as the inference
 read it; refused, under the observation, for one that is not there, of another mode or another model, whose record lacks
 a part it reads, whose file of recordings cannot be read or does not hold the recordings its record describes, or whose
-recordings do not give its digest again (``recordings_digest``). Its channel is compared with a posterior's where one
-reads it, as an inference compares an experiment's (``recorded``, which checks it as an inference checks its
-recordings). An observation simulated from a known truth (``write_set_observation`` given it) holds that truth in its
+recordings do not give its digest again (``recordings_digest``). A record written before an observation held several
+variables, its one channel under ``channel``, is read as recording that channel. Its channels are compared with a
+posterior's where one reads it, as an inference compares an experiment's, and its variables as an inference's
+(``recorded``, which checks it as an inference checks its recordings). An observation simulated from a known truth (``write_set_observation`` given it) holds that truth in its
 source, of kind ``"simulated"``, its non-dimensional parameters under ``params`` and its dimensional ones under
 ``rescale``; a bench observation's source is of kind ``"experimental"``.
 
@@ -78,8 +92,9 @@ and checked against the box, under the cell, are one truth, simulated once at th
 recordings a design gives (``set_calibration.design_of``, every refusal of it under the design), on the card, as one
 observation of a given truth (``set_calibration.simulated_truth``, its time scale held to the fine-step guard under the
 cell, its keys and its starts drawn from the generator of the check ``CELL_CHECK`` at the seed given or drawn and
-recorded). Its recordings, put back in the channel's units (``set_calibration.channel_recordings``), are recordings as
-an inference is given them, at the design's frame interval, each named by its file in the observation's record,
+recorded), its design keeping the variables named (every channel unless some are). Its recordings, each of the
+variables kept put back in its channel's units (``set_calibration.channel_recordings``), are recordings as an inference
+is given them, at the design's frame interval, each named by its file in the observation's record,
 ``recording-<k>.npy`` (``recording_file_name``), the file an inference reads (``recording_file``): a recording that is
 not finite is refused under the cell. They are then read and drawn from as an inference reads and draws from its
 recordings, a recording that reduces to numbers not all finite refused under the cell, and written as an inference
@@ -153,8 +168,10 @@ _QUANTILES = (0.05, 0.5, 0.95)
 
 @dataclass(frozen=True)
 class GivenRecording:
-    """A bench recording an inference is given: ``path``, its file, a ``.npy`` of one dimension or a ``.csv`` whose
-    last column is read, in the channel's units as the experiment records it; ``condition``, the name of the
+    """A bench recording an inference is given: ``path``, its file, in each channel's units as the experiment records
+    it, a column a variable recorded, in the experiment's order (for one variable a ``.npy`` of one dimension or a
+    ``.csv`` whose last column is read; for several a ``.npy`` of frames by variables or a ``.csv`` whose last columns
+    are read); ``condition``, the name of the
     experiment's condition it was recorded under, None for a spontaneous recording; and ``frame_interval``, the seconds
     between its frames, None when none was given, which the checks refuse."""
     path: str
@@ -165,7 +182,8 @@ class GivenRecording:
 @dataclass(frozen=True, eq=False)
 class Observed:
     """A recording checked (``checked``): ``given``, as it was given; ``label``, how a sentence names it, its place
-    among those given, from 1, and its file as given; ``trace``, its frames, (frames,) float64 on the processor;
+    among those given, from 1, and its file as given; ``trace``, its frames, float64 on the processor, (frames,) for
+    an observation of one variable and (frames, variables) for one of several, its variables in the experiment's order;
     ``condition``, the experiment's condition it was recorded under (an ``experiments.Condition``), None for a
     spontaneous recording; ``frames`` and ``length``, its frames and its length in seconds at its own frame interval;
     and ``file``, its file resolved and its hash (``provenance.file_ref``)."""
@@ -187,26 +205,67 @@ def _posterior_label(posterior) -> str:
     return posterior.name or posterior.id
 
 
+def _counted(count: int, what: str) -> str:
+    return f"{count:,} {what}" + ("" if count == 1 else "s")
+
+
+def _names(channels) -> str:
+    return ", ".join(channel.name for channel in channels)
+
+
 def _refuse_another_experiment(cfg, posterior, experiment) -> None:
-    """Refuse, under the experiment, an experiment that records otherwise than the posterior's training did."""
+    """Refuse, under the experiment, an experiment that records otherwise than the posterior's training did: another
+    model, another count of channels, a channel, in its order, recorded otherwise, or another frame interval."""
     trained = posterior.experiment
     label = _posterior_label(posterior)
     if str(experiment.model).lower() != str(cfg.model).lower():
         raise Refusal(f"The experiment '{experiment.name}' is of the model {experiment.model}, and this box is of "
                       f"{cfg.model}.", field="experiment")
-    if len(experiment.channels) != 1:
-        raise Refusal(f"The experiment '{experiment.name}' records {len(experiment.channels)} channels, and a set "
-                      f"posterior reads one.", field="experiment")
-    (channel,), (held,) = experiment.channels, trained.channels
-    if (channel.name, channel.expr, channel.scale, channel.offset) != (held.name, held.expr, held.scale, held.offset):
-        raise Refusal(f"The experiment '{experiment.name}' records the channel {channel.name} as {channel.expr!r} "
-                      f"(scale {channel.scale}, offset {channel.offset}), and the posterior '{label}' was trained on "
-                      f"the channel {held.name} recorded as {held.expr!r} (scale {held.scale}, offset {held.offset}): "
-                      f"a recording is read as the training's recordings were recorded.", field="experiment")
+    if len(experiment.channels) != len(trained.channels):
+        raise Refusal(f"The experiment '{experiment.name}' records {_counted(len(experiment.channels), 'channel')} "
+                      f"({_names(experiment.channels)}), and the posterior '{label}' was trained on "
+                      f"{_counted(len(trained.channels), 'channel')} ({_names(trained.channels)}): a recording is read "
+                      f"as the training's recordings were recorded.", field="experiment")
+    for channel, held in zip(experiment.channels, trained.channels):
+        if (channel.name, channel.expr, channel.scale, channel.offset) != (held.name, held.expr, held.scale,
+                                                                           held.offset):
+            raise Refusal(f"The experiment '{experiment.name}' records the channel {channel.name} as "
+                          f"{channel.expr!r} (scale {channel.scale}, offset {channel.offset}), and the posterior "
+                          f"'{label}' was trained on the channel {held.name} recorded as {held.expr!r} (scale "
+                          f"{held.scale}, offset {held.offset}): a recording is read as the training's recordings were "
+                          f"recorded.", field="experiment")
     if abs(experiment.frame_interval - trained.frame_interval) > experiments.FRAME_TOLERANCE * trained.frame_interval:
         raise Refusal(f"The experiment '{experiment.name}' records at a frame interval of "
                       f"{experiment.frame_interval:g} s, and the posterior '{label}' was trained at a frame interval "
                       f"of {trained.frame_interval:g} s.", field="experiment")
+
+
+def refuse_subset(posterior, experiment, variables) -> tuple[str, ...]:
+    """The variables ``variables`` names, of ``experiment``'s channels, in the channels' order whatever the order given,
+    every channel's for None (``experiments.subset_of``), checked for the set posterior ``posterior``: refused under
+    the variables for a name that is no variable the posterior was trained on, naming it, a name given twice, none
+    given, and the names given as one text; and under the variables drawn for a subset its training never drew
+    (``experiments.drawn_subsets`` of its family), naming the variable its family keeps in every design that the
+    subset leaves out."""
+    label = _posterior_label(posterior)
+    trained = tuple(channel.name for channel in posterior.experiment.channels)
+    if variables is not None and not isinstance(variables, str):
+        for name in variables:
+            if name not in trained:
+                raise Refusal(f"The variable {name!r} is not one the posterior '{label}' was trained on: its "
+                              f"variables are {', '.join(trained)}.", field="variables")
+    try:
+        subset = experiments.subset_of(experiment, variables)
+    except ValueError as error:
+        raise Refusal(str(error), field="variables") from None
+    if subset not in experiments.drawn_subsets(replace(posterior.experiment, family=posterior.family)):
+        # every subset that holds each variable kept at 1 is drawn, so one that is not leaves out such a variable
+        keep = posterior.family.keep
+        (left_out, *_rest) = [name for name in trained if keep[name] >= 1.0 and name not in subset]
+        raise Refusal(f"The variables {', '.join(subset)} leave out {left_out!r}, which the family the posterior "
+                      f"'{label}' was trained on keeps in every design: its training never read a recording without "
+                      f"it.", field="variables_drawn")
+    return subset
 
 
 def _refuse_an_interval(label: str, interval, experiment) -> None:
@@ -302,24 +361,61 @@ def _refuse_the_counts(labels: list[str], given: Sequence[GivenRecording], poste
                           f"least {family.repeats[0]} a condition.", field="recordings")
 
 
-def _read_one(label: str, given: GivenRecording) -> tuple[torch.Tensor, dict]:
-    """The frames of the recording ``given`` (float64 on the processor) and its file's reference; refused, under the
-    recording, for a file that is not there, that cannot be read as one trace, or that holds a frame that is not a
-    finite number."""
+def _columns_said(label: str, columns: int, subset: Sequence[str]) -> Refusal:
+    """The refusal, under the columns of a recording, of a file of ``columns`` columns for the variables ``subset``."""
+    return Refusal(f"{label} holds {_counted(columns, 'column')}, and the observation records "
+                   f"{_counted(len(subset), 'variable')} ({', '.join(subset)}): a recording's file holds a column a "
+                   f"variable, in the experiment's order (a .csv its last columns).", field="recording_columns")
+
+
+def _frames_of(path: Path, label: str, subset: Sequence[str]) -> np.ndarray:
+    """The frames the file ``path`` holds for the variables ``subset``: for one variable a ``.npy`` of one dimension
+    (its lengths of 1 squeezed out) or a ``.csv``'s last column, (frames,); for several a ``.npy`` of two, (frames,
+    variables), or a ``.csv``'s last columns, as many as the variables. A ValueError for a file that cannot be read as
+    a trace; the refusal under the columns for one of another count of columns."""
+    count = len(subset)
+    suffix = path.suffix.lower()
+    if suffix == ".npy":
+        held = np.load(str(path))
+        if held.ndim != 1:
+            held = held.squeeze()
+        columns = 1 if held.ndim == 1 else int(held.shape[1]) if held.ndim == 2 else None
+        if columns is None:
+            raise ValueError(f"Expected 1D array in {path}, got shape {held.shape}" if count == 1 else
+                             f"Expected an array of frames by variables in {path}, got shape {held.shape}")
+        if columns != count:
+            raise _columns_said(label, columns, subset)
+        return held
+    if suffix == ".csv":
+        held = np.loadtxt(str(path), delimiter=",", ndmin=2)
+        if int(held.shape[1]) < count:
+            raise _columns_said(label, int(held.shape[1]), subset)
+        return held[:, -1] if count == 1 else held[:, -count:]
+    raise ValueError(f"Unsupported file extension '{suffix}'. Use .npy or .csv.")
+
+
+def _read_one(label: str, given: GivenRecording, subset: Sequence[str]) -> tuple[torch.Tensor, dict]:
+    """The frames of the recording ``given`` of the variables ``subset`` (float64 on the processor, (frames,) for one
+    variable and (frames, variables) for several, ``_frames_of``) and its file's reference; refused, under the
+    recording, for a file that is not there, that cannot be read as a trace, or that holds a frame that is not a finite
+    number, and under the columns for one of a count of columns that is not its variables'."""
     path = Path(given.path)
     if not path.is_file():
         raise Refusal(f"{label} was not found: no file is there.", field="recording")
+    what = "one trace" if len(subset) == 1 else f"a trace of {len(subset)} columns"
     try:
-        trace = file_manager.load_experimental_data(str(path), torch.float64)
+        trace = torch.tensor(_frames_of(path, label, subset), dtype=torch.float64)
+    except Refusal:
+        raise
     except (OSError, ValueError, TypeError, RuntimeError, EOFError) as error:
-        raise Refusal(f"{label} could not be read as one trace: {str(error).rstrip('.')}.",
-                      field="recording") from None
-    trace = trace.reshape(-1)
+        raise Refusal(f"{label} could not be read as {what}: {str(error).rstrip('.')}.", field="recording") from None
+    if len(subset) == 1:
+        trace = trace.reshape(-1)
     finite = torch.isfinite(trace)
     if not bool(finite.all()):
         first = int(torch.nonzero(~finite)[0, 0])
         raise Refusal(f"{label} holds frames that are not finite numbers, the first at frame {first:,} of "
-                      f"{trace.numel():,}.", field="recording")
+                      f"{int(trace.shape[0]):,}.", field="recording")
     return trace, provenance.file_ref(path)
 
 
@@ -374,13 +470,15 @@ def _refuse_the_conditions(labels: list[str], given: Sequence[GivenRecording], p
 
 
 def check_described(cfg, posterior, experiment, given: Sequence[GivenRecording], labels: Sequence[str],
-                    frames: Sequence[int]) -> list[float]:
-    """The recordings ``given``, named by ``labels``, of ``frames`` frames each, checked for the set posterior
-    ``posterior`` and the experiment ``experiment`` as ``checked`` checks the recordings it is given, in its order and
-    under its keys, but for their files, which are not read: recordings described, not recorded, as a design's are
-    (core/SBI/set_calibration.py). Each one's length in seconds, in the order given."""
+                    frames: Sequence[int], *, variables=None) -> list[float]:
+    """The recordings ``given``, named by ``labels``, of ``frames`` frames each, recording the variables ``variables``
+    names (every channel of ``experiment``'s for None), checked for the set posterior ``posterior`` and the experiment
+    ``experiment`` as ``checked`` checks the recordings it is given, in its order and under its keys, but for their
+    files, which are not read: recordings described, not recorded, as a design's are (core/SBI/set_calibration.py).
+    Each one's length in seconds, in the order given."""
     _refuse_a_model_not_ones_own(cfg)
     _refuse_another_experiment(cfg, posterior, experiment)
+    refuse_subset(posterior, experiment, variables)
     given, labels = list(given), list(labels)
     if not given:
         raise Refusal("A check of recordings reads at least one recording; none was given.", field="recordings")
@@ -390,13 +488,15 @@ def check_described(cfg, posterior, experiment, given: Sequence[GivenRecording],
 
 
 def checked(cfg, posterior, experiment, given: Sequence[GivenRecording], *,
-            frame_interval: "float | None" = None) -> list[Observed]:
+            frame_interval: "float | None" = None, variables=None) -> list[Observed]:
     """The recordings ``given`` checked for the set posterior ``posterior`` (a ``LoadedSetPosterior``) and the
-    experiment ``experiment`` they were recorded under, and read (the module's account): each an ``Observed``, in the
-    order given, a recording that gives no frame interval of its own given ``frame_interval`` (when not None). Every
-    refusal is made before anything is reduced."""
+    experiment ``experiment`` they were recorded under, each recording the variables ``variables`` names (every channel
+    for None), and read (the module's account): each an ``Observed``, in the order given, a recording that gives no
+    frame interval of its own given ``frame_interval`` (when not None). Every refusal is made before anything is
+    reduced."""
     _refuse_a_model_not_ones_own(cfg)
     _refuse_another_experiment(cfg, posterior, experiment)
+    subset = refuse_subset(posterior, experiment, variables)
     given = list(given)
     if frame_interval is not None:
         _refuse_a_shared_interval(frame_interval, experiment)
@@ -408,8 +508,8 @@ def checked(cfg, posterior, experiment, given: Sequence[GivenRecording], *,
     conditions = _refuse_the_conditions(labels, given, posterior, experiment)
     observed = []
     for label, one in zip(labels, given):
-        trace, file = _read_one(label, one)
-        frames = int(trace.numel())
+        trace, file = _read_one(label, one, subset)
+        frames = int(trace.shape[0])
         length = _refuse_a_length(label, frames, one.frame_interval, posterior)
         observed.append(Observed(given=one, label=label, trace=trace,
                                  condition=None if one.condition is None else conditions[one.condition],
@@ -430,13 +530,17 @@ def _joined(parts: list[SetGroup]) -> SetGroup:
 
 
 @torch.no_grad()
-def observed_batch(cfg, posterior, experiment, observed: Sequence[Observed]) -> tuple[SetBatch, torch.Tensor]:
-    """The recordings ``observed`` (``checked``'s) reduced together, as the module's account says, on the encoder's
-    device: their batch, of one row, and its tags (``design_draws.tag_features``), on the processor."""
+def observed_batch(cfg, posterior, experiment, observed: Sequence[Observed], *,
+                   variables=None) -> tuple[SetBatch, torch.Tensor]:
+    """The recordings ``observed`` (``checked``'s, of the variables ``variables`` names, every channel for None)
+    reduced together, as the module's account says, on the encoder's device: their batch, of one row, and its tags
+    (``design_draws.tag_features``), on the processor."""
     family = posterior.family
+    subset = refuse_subset(posterior, experiment, variables)
+    names = tuple(channel.name for channel in experiment.channels)
     designs = design_draws.designs_of(replace(experiment, family=family),
                                       [(None if one.condition is None else one.condition.name, one.frames)
-                                       for one in observed])
+                                       for one in observed], variables=subset)
     tags = design_draws.tag_features(designs, family)
     device = hybrid.device_of(posterior.encoder)
     s_to_cell = units.to_cell(1.0, "s", cfg.units_dict)
@@ -445,7 +549,12 @@ def observed_batch(cfg, posterior, experiment, observed: Sequence[Observed]) -> 
     compiled = registry.get(cfg.model).compiled
     at = [compiled.entry_names.index(name) for name in family.entry_points]
     reference = set_simulation.reference_amplitudes(family)
-    statistics = functools.partial(statistic_sets.compute, posterior.sets)
+    if len(names) == 1:
+        columns, statistics = None, functools.partial(statistic_sets.compute, posterior.sets)
+    else:
+        columns = statistic_sets.columns_of(posterior.sets, names)
+        statistics = functools.partial(statistic_sets.compute, columns.chosen)
+    places = [names.index(name) for name in subset]
     tracks = []
     for one in observed:
         components = [] if one.condition is None else drives.condition_components(one.condition)
@@ -459,14 +568,23 @@ def observed_batch(cfg, posterior, experiment, observed: Sequence[Observed]) -> 
     for frames in sorted(by_length, reverse=True):
         parts = []
         for interval, slots in by_length[frames].items():
-            # Each recording's trace on the variables axis, its one variable, which its design keeps.
-            traces = torch.stack([observed[slot].trace for slot in slots]).to(device=device, dtype=torch.float32)
+            if columns is None:
+                # Each recording's trace on the variables axis, its one variable, which its design keeps.
+                traces = torch.stack([observed[slot].trace for slot in slots]).to(device=device, dtype=torch.float32)
+                traces = traces[:, None, :]
+            else:
+                # Each recording's columns at their channels' places on the variables axis, a variable it does not
+                # record 0, which its design hides.
+                traces = torch.zeros((len(slots), len(names), frames), dtype=torch.float32, device=device)
+                for i, slot in enumerate(slots):
+                    held = observed[slot].trace.reshape(frames, len(subset))
+                    traces[i, places] = held.T.to(device=device, dtype=torch.float32)
             parts.append(set_simulation.reduce_group(
-                traces[:, None, :], torch.stack([tracks[slot] for slot in slots]).to(device), tones[slots].to(device),
+                traces, torch.stack([tracks[slot] for slot in slots]).to(device), tones[slots].to(device),
                 kept=designs.kept[[0] * len(slots)].to(device),
                 rows=torch.zeros(len(slots), dtype=torch.int64, device=device),
                 slots=torch.tensor(slots, dtype=torch.int64, device=device), frame_interval=interval * s_to_cell,
-                statistics=statistics))
+                statistics=statistics, columns=columns))
         groups.append(_joined(parts))
     return SetBatch(groups=tuple(groups), designs=designs, rows=1), tags
 
@@ -484,14 +602,17 @@ def _finite_or_none(value) -> "float | None":
 @dataclass(frozen=True)
 class PastRange:
     """A recording's number past the range its posterior's training read (``SetEncoder.widen``): ``name``, the
-    number's, ``offset`` or ``log_scale``; ``set``, the name of the statistic set it is of, None for the offset and the
-    log scale; ``value``, the recording's; and ``lo`` and ``hi``, the least and the largest the training read, both None
-    where it read none."""
+    number's, ``offset`` or ``log_scale`` (or ``presence``, a variable's presence flag); ``set``, the name of the
+    statistic set it is of, None for the offset, the log scale and the presence flag; ``value``, the recording's;
+    ``lo`` and ``hi``, the least and the largest the training read, both None where it read none; and ``variable``,
+    for a posterior of several variables, the variable it is of, or the pair (``<first>-<second>``) a number of a set
+    of pairs is of, None for a posterior of one."""
     name: str
     set: "str | None"
     value: float
     lo: "float | None"
     hi: "float | None"
+    variable: "str | None" = None
 
 
 @dataclass(frozen=True)
@@ -513,6 +634,26 @@ class Reading:
     outside: bool
 
 
+def _inputs_named(posterior) -> list[tuple]:
+    """Each input the posterior's encoder reads, in its order, by its name, its statistic set (None for the offset, the
+    log scale and a presence flag) and the variable or the pair it is of (None for a posterior of one variable): the
+    numbers, then each variable's offset, then each one's log scale."""
+    experiment = getattr(posterior, "experiment", None)
+    variables = () if experiment is None else tuple(channel.name for channel in experiment.channels)
+    if len(variables) <= 1:
+        names = [(name, chosen.set.name, None) for chosen in posterior.sets for name in chosen.names]
+        return names + [("offset", None, None), ("log_scale", None, None)]
+    columns = statistic_sets.columns_of(posterior.sets, variables)
+    names = [(name, chosen.set.name, variable)
+             for variable in variables for chosen in columns.chosen for name in chosen.names]
+    names += [(name, chosen.set.name, f"{variables[first]}-{variables[second]}")
+              for first, second in statistic_sets.pairs_of(variables) for chosen in columns.pairs
+              for name in chosen.names]
+    names += [("presence", None, variable) for variable in variables]
+    return (names + [("offset", None, variable) for variable in variables]
+            + [("log_scale", None, variable) for variable in variables])
+
+
 @torch.no_grad()
 def in_distribution(posterior, batch: SetBatch, tags: torch.Tensor) -> "list[Reading]":
     """Each recording of ``batch`` (a ``SetBatch``, its designs' tags ``tags``) read against what the posterior
@@ -529,8 +670,7 @@ def in_distribution(posterior, batch: SetBatch, tags: torch.Tensor) -> "list[Rea
         each = [in_distribution(member, batch, tags) for member in members]
         return [next((reading for reading in readings if reading.outside), readings[0]) for readings in zip(*each)]
     encoder, spread = posterior.encoder, posterior.spread
-    names = [(name, chosen.set.name) for chosen in posterior.sets for name in chosen.names]
-    names += [("offset", None), ("log_scale", None)]
+    names = _inputs_named(posterior)
     groups = tuple(batch.groups)
     count = sum(int(group.finite.shape[0]) for group in groups)
     if spread is not None and count:
@@ -557,7 +697,7 @@ def in_distribution(posterior, batch: SetBatch, tags: torch.Tensor) -> "list[Rea
                 continue
             past_range = tuple(PastRange(name=names[column][0], set=names[column][1],
                                          value=float(inputs[i, column]), lo=_finite_or_none(ends[column][0]),
-                                         hi=_finite_or_none(ends[column][1]))
+                                         hi=_finite_or_none(ends[column][1]), variable=names[column][2])
                                for column in torch.nonzero(past[i]).flatten().tolist())
             d, e = distance[at], excursion[at]
             beyond = spread is not None and (d > thresholds[0] or e > thresholds[1])
@@ -570,6 +710,8 @@ def in_distribution(posterior, batch: SetBatch, tags: torch.Tensor) -> "list[Rea
 
 def _past_said(past: PastRange) -> str:
     what = f"the {past.name.replace('_', ' ')}" if past.set is None else f"{past.name} ({past.set})"
+    if past.variable is not None:
+        what += f" of {past.variable}"
     if past.lo is None or past.hi is None:
         return f"{what} is {past.value:.9g}, which the training never read"
     return f"{what} is {past.value:.9g}, where the training read {past.lo:.9g} to {past.hi:.9g}"
@@ -604,7 +746,9 @@ def _reading(number: int, one: Observed, reading: Reading) -> dict:
             "distance_threshold": finite_or_none(reading.distance_threshold),
             "excursion": finite_or_none(reading.excursion),
             "excursion_threshold": finite_or_none(reading.excursion_threshold),
-            "past_range": [{"name": past.name, "set": past.set, "value": past.value, "lo": past.lo, "hi": past.hi}
+            # the variable a number is of, for a posterior of several variables alone
+            "past_range": [{"name": past.name, "set": past.set, "value": past.value, "lo": past.lo, "hi": past.hi,
+                            **({} if past.variable is None else {"variable": past.variable})}
                            for past in reading.past_range],
             "outside": reading.outside}
 
@@ -659,10 +803,18 @@ def draws(cfg, posterior, representation: torch.Tensor, n: int) -> torch.Tensor:
 # ── the records ──────────────────────────────────────────────────────────────────────────────────────────────────────
 def recordings_digest(traces: Sequence[torch.Tensor]) -> str:
     """The digest of an observation's recordings, in their order: 16 hexadecimal digits of the sha256 over each
-    recording's number of frames, eight bytes little-endian, then its frames' float64 bytes."""
+    recording's number of frames, eight bytes little-endian, then, for a recording of several variables, (frames,
+    variables), its number of variables, eight bytes too, then its frames' float64 bytes, a frame's variables
+    together."""
     digest = hashlib.sha256()
     for trace in traces:
-        frames = trace.detach().to("cpu", torch.float64).contiguous().reshape(-1)
+        held = trace.detach().to("cpu", torch.float64).contiguous()
+        if held.dim() == 2:
+            digest.update(int(held.shape[0]).to_bytes(8, "little"))
+            digest.update(int(held.shape[1]).to_bytes(8, "little"))
+            digest.update(held.numpy().tobytes())
+            continue
+        frames = held.reshape(-1)
         digest.update(int(frames.numel()).to_bytes(8, "little"))
         digest.update(frames.numpy().tobytes())
     return digest.hexdigest()[:16]
@@ -686,19 +838,27 @@ def recording_file_name(number: int) -> str:
 
 
 def recording_file(trace: torch.Tensor) -> bytes:
-    """The recording ``trace`` as the file an inference reads: a ``.npy`` of one dimension, float64, in the channel's
-    units."""
+    """The recording ``trace`` as the file an inference reads, float64, each variable in its channel's units: a ``.npy``
+    of one dimension for a recording of one variable, and of (frames, variables) for one of several, (frames,
+    variables)."""
     held = io.BytesIO()
-    np.save(held, trace.detach().to("cpu", torch.float64).reshape(-1).numpy())
+    frames = trace.detach().to("cpu", torch.float64)
+    np.save(held, (frames.contiguous() if frames.dim() == 2 else frames.reshape(-1)).numpy())
     return held.getvalue()
 
 
-def write_set_observation(store, cfg, experiment, observed: Sequence[Observed], *, width: int,
+def _channel_record(channel) -> dict:
+    return {"name": channel.name, "expr": channel.expr, "scale": channel.scale, "offset": channel.offset,
+            "noise": channel.noise}
+
+
+def write_set_observation(store, cfg, experiment, observed: Sequence[Observed], *, width: int, variables=None,
                           truth: "torch.Tensor | None" = None, name: str = "",
                           if_name_taken: str = "refuse", own_files: bool = False, cell: "dict | None" = None,
                           design: "dict | None" = None, seed: "int | None" = None) -> str:
     """Write the observation of the recordings ``observed`` (``checked``'s, or recordings simulated as they would be),
-    made under ``experiment``, read into a representation of ``width``, to ``store`` (the module's account), under
+    made under ``experiment``, each recording the variables ``variables`` names (every channel for None,
+    ``experiments.subset_of``), read into a representation of ``width``, to ``store`` (the module's account), under
     ``name`` (unnamed when blank; ``if_name_taken`` says what is done with a name another observation holds); with
     ``truth``, the parameters they were simulated from in the box's order, its source is ``"simulated"`` and holds
     them, its non-dimensional parameters under ``params`` and its dimensional ones under ``rescale``, by name. With
@@ -708,14 +868,14 @@ def write_set_observation(store, cfg, experiment, observed: Sequence[Observed], 
     are held in the source under those keys when given. Returns its id."""
     traces = [one.trace for one in observed]
     digest = recordings_digest(traces)
-    (channel,) = experiment.channels
+    subset = list(experiments.subset_of(experiment, variables))
     files = ([(recording_file_name(number), recording_file(one.trace)) for number, one in enumerate(observed, start=1)]
              if own_files else [])
     references = ([{"path": file_name, "sha256": hashlib.sha256(data).hexdigest()} for file_name, data in files]
                   if own_files else [one.file for one in observed])
     source = {"kind": "experimental" if truth is None else "simulated", "experiment": experiment.name,
               "recordings": [{"path": reference["path"], "sha256": reference["sha256"],
-                              "condition": condition_record(one.condition), "channel": channel.name,
+                              "condition": condition_record(one.condition), "variables": list(subset),
                               "frame_interval": float(one.given.frame_interval), "frames": one.frames,
                               "length": one.length} for one, reference in zip(observed, references)]}
     if truth is not None:
@@ -735,9 +895,8 @@ def write_set_observation(store, cfg, experiment, observed: Sequence[Observed], 
         w.body = {
             "mode": "sets",
             "conditioning": {"experiment": experiment.name, "frame_interval": experiment.frame_interval,
-                             "channel": {"name": channel.name, "expr": channel.expr, "scale": channel.scale,
-                                         "offset": channel.offset, "noise": channel.noise},
-                             "width": int(width)},
+                             "channels": [_channel_record(channel) for channel in experiment.channels],
+                             "variables": subset, "width": int(width)},
             "x_obs_digest": digest,
             "T_obs_cell": None,
             "n_obs": len(observed),
@@ -831,22 +990,25 @@ def narrowed_reading(posterior, slots: Sequence[dict], labels: Sequence[str], di
 
 def recorded(cfg, posterior, observation) -> tuple:
     """The recorded ``observation`` (a ``LoadedSetObservation``) checked against the set posterior as an inference
-    checks its recordings (``check_described``): the experiment it stands for and its recordings as ``Observed``.
-    Every refusal under the observation, a model that is not one of one's own under the model."""
+    checks its recordings (``check_described``), its channels and the variables it records among them: the experiment
+    it stands for and its recordings as ``Observed``. Every refusal under the observation, a model that is not one of
+    one's own under the model."""
     label = observation.name or observation.id
     conditions = {}
     for one in observation.recordings:
         if one.condition is not None:
             conditions.setdefault(one.condition.name, one.condition)
+    channels = tuple(observation.channels) or (observation.channel,)
     experiment = replace(posterior.experiment, name=observation.experiment, frame_interval=observation.frame_interval,
-                         channels=(observation.channel,), conditions=tuple(conditions.values()),
+                         channels=channels, conditions=tuple(conditions.values()),
                          recordings=tuple(experiments.Recording(None if one.condition is None else one.condition.name,
                                                                 one.length) for one in observation.recordings))
     given = [GivenRecording(one.path, None if one.condition is None else one.condition.name, one.frame_interval)
              for one in observation.recordings]
     labels = [f"Recording {number} ('{one.path}')" for number, one in enumerate(given, start=1)]
     try:
-        check_described(cfg, posterior, experiment, given, labels, [one.frames for one in observation.recordings])
+        check_described(cfg, posterior, experiment, given, labels, [one.frames for one in observation.recordings],
+                        variables=list(observation.variables) or None)
     except Refusal as error:
         if error.field == "model":
             raise
@@ -879,11 +1041,11 @@ def _described(summary: list[dict]) -> str:
 
 
 def _drawn(cfg, posterior, experiment, observed: Sequence[Observed], n: int,
-           truth: "torch.Tensor | None" = None) -> tuple:
-    """The recordings ``observed`` reduced (``observed_batch``), read (``read``) and drawn from ``n`` times
-    (``draws``): the samples, each parameter's summary, its truth beside it when ``truth`` is given, logged, and each
-    recording's in-distribution reading."""
-    batch, tags = observed_batch(cfg, posterior, experiment, observed)
+           truth: "torch.Tensor | None" = None, *, variables=None) -> tuple:
+    """The recordings ``observed``, of the variables ``variables`` names, reduced (``observed_batch``), read (``read``)
+    and drawn from ``n`` times (``draws``): the samples, each parameter's summary, its truth beside it when ``truth`` is
+    given, logged, and each recording's in-distribution reading."""
+    batch, tags = observed_batch(cfg, posterior, experiment, observed, variables=variables)
     representation, readings = read(posterior, batch, tags, observed)
     samples = draws(cfg, posterior, representation, n)
     keys = list(cfg.params_dict) + list(cfg.rescale_params)
@@ -936,11 +1098,12 @@ def _free_names(store, name: str, observation_name: str, if_name_taken: str) -> 
 
 
 @public_entry
-def infer_sets(cfg, posterior, experiment, recordings: Sequence[GivenRecording], *,
+def infer_sets(cfg, posterior, experiment, recordings: Sequence[GivenRecording], *, variables=None,
                frame_interval: "float | None" = None, n_samples: "int | None" = None, name: str = "", note: str = "",
                observation_name: str = "", store=None, if_name_taken: str = "refuse", accept=None):
     """The posterior ``posterior`` (a ``LoadedSetPosterior``) drawn from given the bench ``recordings`` (each a
-    ``GivenRecording``) made under ``experiment``'s conditions (the module's account), each that gives no frame
+    ``GivenRecording``) made under ``experiment``'s conditions (the module's account), each recording the variables
+    ``variables`` names (every channel of the experiment's for None; ``refuse_subset``), each that gives no frame
     interval of its own at ``frame_interval`` seconds (when not None): ``n_samples`` samples (``N_SAMPLES`` when None).
     The observation is written to ``store`` (the process's store when None) under ``observation_name`` (unnamed when
     blank), and then the inference under ``name``, with ``note`` (``if_name_taken`` says what is done with a name
@@ -959,15 +1122,17 @@ def infer_sets(cfg, posterior, experiment, recordings: Sequence[GivenRecording],
     store = resolve_store(store)
     n = require_at_least("n_samples", N_SAMPLES if n_samples is None else n_samples, 1)
     _free_names(store, name, observation_name, if_name_taken)
-    observed = checked(cfg, posterior, experiment, recordings, frame_interval=frame_interval)
+    observed = checked(cfg, posterior, experiment, recordings, frame_interval=frame_interval, variables=variables)
+    subset = experiments.subset_of(experiment, variables)
     accepted = narrowed_reading(posterior, slots_of(observed), [one.label for one in observed],
                                 recordings_digest([one.trace for one in observed]), accept, design_field="recordings")
     log.info(f"[sets] {len(observed)} recording{'' if len(observed) == 1 else 's'} read with the posterior "
-             f"'{_posterior_label(posterior)}', {n:,} samples to draw.")
+             f"'{_posterior_label(posterior)}'" + (f", of {', '.join(subset)}" if len(experiment.channels) > 1 else "")
+             + f", {n:,} samples to draw.")
     _say_recordings(observed)
-    drawn = _drawn(cfg, posterior, experiment, observed, n)
+    drawn = _drawn(cfg, posterior, experiment, observed, n, variables=subset)
     return _inference_written(store, cfg, posterior, experiment, observed, drawn, n, accepted, name=name, note=note,
-                              observation_name=observation_name, if_name_taken=if_name_taken)
+                              observation_name=observation_name, if_name_taken=if_name_taken, variables=subset)
 
 
 def _say_recordings(observed: Sequence[Observed]) -> None:
@@ -1010,7 +1175,7 @@ def _cell_recordings(design, recorded: Sequence, cell) -> list[Observed]:
             raise Refusal(f"{label} of the cell '{cell}' simulated at the design '{design.name}' is not finite: the "
                           f"simulation of the cell's values left the finite numbers, so no posterior can read it.",
                           field="cell")
-        frames = int(trace.numel())
+        frames = int(trace.shape[0])
         observed.append(Observed(given=given, label=label, trace=trace,
                                  condition=None if recording.condition is None else conditions[recording.condition],
                                  frames=frames, length=frames * interval,
@@ -1019,12 +1184,14 @@ def _cell_recordings(design, recorded: Sequence, cell) -> list[Observed]:
 
 
 @public_entry
-def infer_cell_sets(cfg, posterior, design, cell, *, seed: "int | None" = None, n_samples: "int | None" = None,
-                    observation_name: str = "", name: str = "", note: str = "", device="cuda", store=None,
-                    if_name_taken: str = "refuse", accept=None):
+def infer_cell_sets(cfg, posterior, design, cell, *, variables=None, seed: "int | None" = None,
+                    n_samples: "int | None" = None, observation_name: str = "", name: str = "", note: str = "",
+                    device="cuda", store=None, if_name_taken: str = "refuse", accept=None):
     """The posterior ``posterior`` (a ``LoadedSetPosterior``) drawn from given the cell file ``cell``'s values simulated
-    at the design the experiment ``design`` gives, on the card ``device`` (the module's account of a cell simulated at
-    a design), from the seed ``seed`` (one drawn and recorded when None): ``n_samples`` samples (``N_SAMPLES`` when
+    at the design the experiment ``design`` gives, its recordings recording the variables ``variables`` names (every
+    channel of the design's for None; ``refuse_subset``, its refusals under their own keys), on the card ``device`` (the
+    module's account of a cell simulated at a design), from the seed ``seed`` (one drawn and recorded when None):
+    ``n_samples`` samples (``N_SAMPLES`` when
     None). The observation, its truth, its cell, its design and its seed in its source and its recordings files of its
     record, is written to ``store`` (the process's store when None) under ``observation_name`` (unnamed when blank),
     and then the inference under ``name``, with ``note``, each holding each parameter's truth beside its quantiles, as
@@ -1051,7 +1218,8 @@ def infer_cell_sets(cfg, posterior, design, cell, *, seed: "int | None" = None, 
     seed = rng.require_seed(random.randrange(2 ** 31) if drawn_seed else seed)
     _free_names(store, name, observation_name, if_name_taken)
     truth, cell_file = _cell_truth(cfg, cell)
-    designs = set_calibration.design_of(cfg, posterior, design)
+    designs = set_calibration.design_of(cfg, posterior, design, variables=variables)
+    subset = experiments.subset_of(design, variables)
     design_record = {"name": design.name, "sha256": set_calibration.design_digest(design)}
     set_calibration.truth_rows(cfg, posterior, designs, truth)
     if not torch.cuda.is_available():
@@ -1068,7 +1236,7 @@ def infer_cell_sets(cfg, posterior, design, cell, *, seed: "int | None" = None, 
                                 recordings_digest([one.trace for one in observed]), accept, design_field="design")
     _say_recordings(observed)
     try:
-        drawn = _drawn(cfg, posterior, design, observed, n, truth=truth)
+        drawn = _drawn(cfg, posterior, design, observed, n, truth=truth, variables=subset)
     except Refusal as error:
         if error.field != "recording":
             raise
@@ -1076,13 +1244,14 @@ def infer_cell_sets(cfg, posterior, design, cell, *, seed: "int | None" = None, 
                       f"cannot read: {error}", field="cell") from None
     return _inference_written(store, cfg, posterior, design, observed, drawn, n, accepted, name=name, note=note,
                               observation_name=observation_name, if_name_taken=if_name_taken, truth=truth,
-                              own_files=True, cell=cell_file, design=design_record, seed=seed)
+                              own_files=True, cell=cell_file, design=design_record, seed=seed, variables=subset)
 
 
 # ── the observation read back ────────────────────────────────────────────────────────────────────────────────────────
 @dataclass(frozen=True, eq=False)
 class SetRecording:
-    """One recording of an observation of sets read back: ``trace``, its frames, (frames,) float64 on the processor;
+    """One recording of an observation of sets read back: ``trace``, its frames, float64 on the processor, (frames,) for
+    an observation of one variable and (frames, variables) for one of several;
     ``condition``, the condition it was recorded under (an ``experiments.Condition``), None for a spontaneous recording;
     ``frame_interval``, the seconds between its frames; ``frames`` and ``length``, its frames and its length in
     seconds; and ``path`` and ``sha256``, its file as the inference read it and the file's hash."""
@@ -1098,14 +1267,17 @@ class SetRecording:
 @dataclass
 class LoadedSetObservation(Loaded):
     """An observation of sets read back (``load_set_observation``): ``experiment``, the name of the experiment its
-    recordings were recorded under; ``frame_interval``, that experiment's, in seconds; ``channel``, the channel recorded
-    (an ``experiments.Channel``); ``recordings``, each a ``SetRecording``, in their order; and ``digest``, the digest
-    over them (``recordings_digest``)."""
+    recordings were recorded under; ``frame_interval``, that experiment's, in seconds; ``channel``, the channel of the
+    first variable recorded (an ``experiments.Channel``); ``recordings``, each a ``SetRecording``, in their order;
+    ``digest``, the digest over them (``recordings_digest``); ``channels``, the experiment's channels, in their order;
+    and ``variables``, the names of those its recordings record, in the channels' order."""
     experiment: str = ""
     frame_interval: float = 0.0
     channel: object = None
     recordings: tuple = ()
     digest: str = ""
+    channels: tuple = ()
+    variables: tuple = ()
 
 
 def condition_of(record) -> "experiments.Condition | None":
@@ -1145,9 +1317,14 @@ def load_set_observation(store, cfg, ref: str) -> LoadedSetObservation:
         refuse(f"was recorded for the model {m.config.get('model')}, and this configuration is of {cfg.model}.")
     try:
         held, described = body["conditioning"], body["source"]["recordings"]
-        channel = held["channel"]
-        channel = experiments.Channel(name=channel["name"], expr=channel["expr"], scale=channel["scale"],
-                                      offset=channel["offset"], noise=float(channel["noise"]))
+        if "channels" not in held and "channel" in held:
+            # written before an observation held several variables: its one channel, recorded
+            kept, variables = [held["channel"]], [held["channel"]["name"]]
+        else:
+            kept, variables = held["channels"], held["variables"]
+        channels = tuple(experiments.Channel(name=one["name"], expr=one["expr"], scale=one["scale"],
+                                             offset=one["offset"], noise=float(one["noise"])) for one in kept)
+        variables = tuple(str(name) for name in variables)
         experiment, frame_interval, digest = held["experiment"], float(held["frame_interval"]), body["x_obs_digest"]
         records = [(one["path"], one["sha256"], condition_of(one["condition"]), float(one["frame_interval"]),
                     int(one["frames"]), float(one["length"])) for one in described]
@@ -1157,6 +1334,12 @@ def load_set_observation(store, cfg, ref: str) -> LoadedSetObservation:
     except (TypeError, ValueError, AttributeError, IndexError) as error:
         raise Refusal(f"Observation '{label}' has a record that cannot be read ({str(error).rstrip('.')}): it was "
                       f"changed since it was written.", field="observation") from None
+    names = [channel.name for channel in channels]
+    if (isinstance(held.get("variables"), str) or not variables or len(set(variables)) != len(variables)
+            or list(variables) != [name for name in names if name in variables]):
+        refuse(f"has a record whose variables {list(variables)} are not among its channels {names}, each once and in "
+               f"their order: it was changed since it was written.")
+    count = len(variables)
     try:
         traces = torch.load(str(sub / RECORDINGS_FILE), map_location="cpu", weights_only=True)["recordings"]
         if not isinstance(traces, (list, tuple)) or not all(isinstance(trace, torch.Tensor) for trace in traces):
@@ -1168,18 +1351,25 @@ def load_set_observation(store, cfg, ref: str) -> LoadedSetObservation:
             "it is not a file of recordings")
         raise Refusal(f"Observation '{label}' has a file of recordings, {RECORDINGS_FILE}, that cannot be read: "
                       f"{said}.", field="observation") from None
-    frames = [int(trace.numel()) for trace in traces]
+    if count > 1 and not all(trace.dim() == 2 and int(trace.shape[1]) == count for trace in traces):
+        refuse(f"has a file of recordings, {RECORDINGS_FILE}, holding recordings of the shapes "
+               f"{[list(trace.shape) for trace in traces]}, and its record describes recordings of {count} variables, "
+               f"a column each: it was changed since it was written.")
+    frames = [int(trace.numel()) if count == 1 else int(trace.shape[0]) for trace in traces]
     if frames != [record[4] for record in records]:
         refuse(f"has a file of recordings, {RECORDINGS_FILE}, holding recordings of {frames} frames, and its record "
                f"describes recordings of {[record[4] for record in records]}: it was changed since it was written.")
     if recordings_digest(traces) != digest:
         refuse(f"has recordings that do not give its digest {digest} again: its file of recordings, {RECORDINGS_FILE}, "
                f"was changed since it was written.")
-    recordings = tuple(SetRecording(trace=trace.detach().to("cpu", torch.float64).reshape(-1), condition=condition,
-                                    frame_interval=interval, frames=count, length=length, path=path, sha256=sha256)
-                       for trace, (path, sha256, condition, interval, count, length) in zip(traces, records))
+    recordings = tuple(SetRecording(trace=(trace.detach().to("cpu", torch.float64).reshape(-1) if count == 1
+                                           else trace.detach().to("cpu", torch.float64)),
+                                    condition=condition, frame_interval=interval, frames=frames_, length=length,
+                                    path=path, sha256=sha256)
+                       for trace, (path, sha256, condition, interval, frames_, length) in zip(traces, records))
     return LoadedSetObservation("observation", m.id, m.name, m, sub, experiment=experiment,
-                                frame_interval=frame_interval, channel=channel, recordings=recordings, digest=digest)
+                                frame_interval=frame_interval, channel=channels[names.index(variables[0])],
+                                recordings=recordings, digest=digest, channels=channels, variables=variables)
 
 
 # A narrowing round's training rebuilds its design's conditions here: a kept set training holds this code as loaded.

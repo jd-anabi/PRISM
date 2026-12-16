@@ -509,9 +509,14 @@ condition's drive at its own frame times, as a training reduces the recordings i
 
 Or, given a cell file and a design (`--cell` and `--design`, in place of `--experiment` and
 `--recording`), draws them given the cell's values simulated once at the recordings the design
-gives, on the card (`core.SBI.set_inference.infer_cell_sets`): the recordings are put back in the
-channel's units, written as files of the observation's record, and read and drawn from as recordings
+gives, on the card (`core.SBI.set_inference.infer_cell_sets`): the recordings are put back in their
+channels' units, written as files of the observation's record, and read and drawn from as recordings
 given are, so an inference given those files reads what this one read.
+
+A posterior trained on an experiment of several channels reads recordings of several variables, a
+column a variable in each file, in the experiment's order: every channel unless `--variables` names
+some, each recording recording the same ones, the variables not recorded hidden as the training hid
+them ([Recording files and drive frequencies](recordings.md#recording-files-and-drive-frequencies)).
 
 The window's Inference step is the same two forms: on "Your recordings" it writes its table's drives
 as the bench experiment `bench/<observation>` ([The bench experiment](recordings.md#the-bench-experiment))
@@ -525,9 +530,10 @@ cell" it is `--cell` and `--design`, the design one of the pass rule's three.
 - `--name NAME` — names the inference only; see [Naming flags](#naming-flags).
 - `--note TEXT` — see [Naming flags](#naming-flags).
 - `--posterior REF` — required: the set posterior to draw from, by name or id, one `sets train` wrote over this bounds file.
-- `--experiment NAME` — with `--recording`: the experiment the recordings were made under, by its name; it must record the channel and the frame interval the posterior was trained on.
-- `--recording PATH=CONDITION[@S]` — with `--experiment`, once a recording: its file (a `.npy` of one dimension, or a `.csv` whose last column is read, in the channel's own unit), then `=` and the experiment's condition it was made under (`spontaneous` for none, so an experiment holding a condition of that name is refused: rename it in the experiment's file), then `@` and the seconds between its frames. The condition is read after the last `=`, and the frame interval after the `@` that follows it, so a file's name may hold either.
+- `--experiment NAME` — with `--recording`: the experiment the recordings were made under, by its name; it must record the channels, in their order, and the frame interval the posterior was trained on.
+- `--recording PATH=CONDITION[@S]` — with `--experiment`, once a recording: its file (a column a variable recorded, in the experiment's order, each in its channel's own unit: for one variable a `.npy` of one dimension or a `.csv` whose last column is read, for several a `.npy` of frames by variables or a `.csv` whose last columns are read), then `=` and the experiment's condition it was made under (`spontaneous` for none, so an experiment holding a condition of that name is refused: rename it in the experiment's file), then `@` and the seconds between its frames. The condition is read after the last `=`, and the frame interval after the `@` that follows it, so a file's name may hold either.
 - `--frame-interval S` — the seconds between the frames of every recording that gives none after `@`, handed to the inference as its own and checked as a recording's is, its refusal ending `(--frame-interval)` (default none: each recording gives its own after @).
+- `--variables NAME[,NAME...]` — the variables each recording records, comma-separated, in any order (a file holds them in the experiment's order), among those the posterior was trained on and a subset its training drew; with `--cell`, the variables its recordings keep (default every variable the experiment records).
 - `--cell PATH` — with `--design`: the cell file whose values are simulated; every parameter of the bounds file must be among them, inside its box, and a value the bounds file does not declare is warned about and left out.
 - `--design NAME` — with `--cell`: the experiment whose recordings the cell is simulated at, by its name, as `sets sbc` reads one.
 - `--seed N` — with `--cell`: the seed the cell's simulation draws its keys and its starts from; without it the stage draws one and records it, so the run is not reproduced from its command line alone (default none: one is drawn and recorded).
@@ -539,8 +545,8 @@ cell" it is `--cell` and `--design`, the design one of the pass rule's three.
 **Writes** two records and prints a line for each: the observation, under `--observation-name` or
 unnamed, `[prism] observation <name>__<id>  <path>`, then `[prism] inference <name>__<id>  <path>`. The
 observation's mode is `sets`, which `artifacts list observation` shows; it holds each recording's
-file and its hash, its condition with its components and their settings, its channel, its frame
-interval, its frames and its length, and the recordings themselves. `sets ppc --observation` takes
+file and its hash, its condition with its components and their settings, its variables, its frame
+interval, its frames and its length, and the recordings themselves, beside the experiment's channels. `sets ppc --observation` takes
 it. The inference holds the samples
 and `results`: each parameter's summary, logged as `[sets] posterior summary (5 % / median / 95 %):`
 and kept as `results.posterior_summary`, and each recording's reading against the recordings the
@@ -553,16 +559,20 @@ the recordings are not the observation its region was drawn around, which is war
 cell, the observation's source is of kind `simulated` and holds the truth (`params`, `rescale`), the
 cell's file and its hash (`cell`), the design's name and the hash of its text (`design`) and the
 seed (`seed`); its recordings are files of its record, `recording-1.npy` and on, each a `.npy` of one
-dimension in the channel's unit, named with its hash in the source; and the inference's summary
+dimension for one variable and of frames by variables for several, each in its channel's unit, named
+with its hash in the source; and the inference's summary
 holds each parameter's `truth` beside its quantiles, printed beside them.
 
 **Refuses**, before any recording is reduced: a posterior that is not there, is not a set
 posterior, does not match `--bounds`, or was written in an older record format, without the range
 its training read `(--posterior)`; a narrowed posterior without `--accept-truncated`
 `(--accept-truncated)`; an experiment file that is not there or
-that the experiment's reader refuses, and an experiment of another model, of more than one channel,
-or that records its channel or its frame interval otherwise than the posterior's training did, and
-an experiment holding a condition named `spontaneous`, which stands for none `(--experiment)`; an
+that the experiment's reader refuses, and an experiment of another model, of another count of
+channels, or that records a channel, in its order, or its frame interval otherwise than the
+posterior's training did, and an experiment holding a condition named `spontaneous`, which stands
+for none `(--experiment)`; a variable the posterior was not trained on, named, one named twice, and
+none, and variables that leave out one the family keeps in every design, naming it, a subset the
+training never drew `(--variables)`; an
 `--n-samples` below 1 `(--n-samples)`; a taken name; an `--observation-name` another observation
 holds, or that is no name, before any recording is read `(--observation-name)`; a model that is not one of one's own
 `(--model)`; and a `--frame-interval` that is not a number above 0, or more than 1 % from the
@@ -572,7 +582,8 @@ interval missing, not a number above 0, or more than 1 % from the experiment's; 
 experiment does not hold, or one the family the posterior was trained on could not draw; a recording
 past the most recordings, spontaneous recordings, conditions or recordings a condition the family
 draws in a set, and fewer than its fewest, which names no recording; a file that is not there, that
-cannot be read as one trace, or that holds a frame that is not a finite number; and a recording of
+cannot be read as a trace, or that holds a frame that is not a finite number; a file of another count
+of columns than the variables recorded, naming both counts; and a recording of
 fewer than 4 frames, of fewer than 513 when the posterior reads the learned part, or longer or
 shorter than the family's recordings, each end widened by 1 %. Once the recordings are reduced,
 before anything is drawn or written, a recording that reduces to numbers that are not all finite,
@@ -584,7 +595,8 @@ its region was drawn around, by their digest, without `--accept-other-observatio
 `(--accept-other-observation)`.
 
 Given a cell, it **refuses** before anything is simulated: the posterior and `--n-samples` as above;
-a device that is not the card, or no card `(--device)`; a `--seed` out of range `(--seed)`; a
+a device that is not the card, or no card `(--device)`; the variables as above `(--variables)`; a
+`--seed` out of range `(--seed)`; a
 taken name, and an `--observation-name` as above; a cell file that is not there or cannot be read,
 whose values miss a parameter of the bounds file or lie off its box `(--cell)`; a design file that is
 not there or that the reader refuses, and a design the posterior cannot read, as `sets sbc` refuses
@@ -598,7 +610,8 @@ reduces to numbers that are not all finite `(--cell)`.
 **Usage errors**: an `--experiment` or a `--design` with a folder in it other than `bench`, and a
 `--recording` with no `=`, no file or no condition, or with an `@` and no number after it; both
 forms (`--cell` or `--design` beside `--experiment` or `--recording`), neither, a flag of one form
-without its other, `--seed` beside recordings and `--frame-interval` beside a cell.
+without its other, `--seed` beside recordings and `--frame-interval` beside a cell; and a
+`--variables` with an empty name among its names.
 
 **Exit codes** as in [Exit codes](#exit-codes).
 
@@ -619,7 +632,7 @@ runs on the card alone.
 - `--name NAME` — see [Naming flags](#naming-flags).
 - `--note TEXT` — see [Naming flags](#naming-flags).
 - `--posterior REF` — required: the set posterior to calibrate, by name or id, one `sets train` wrote over this bounds file.
-- `--design NAME` — required: the experiment whose recordings are the design, by its name; it must record the channel and the frame interval the posterior was trained on, and each of its recordings must be one the posterior's family could draw.
+- `--design NAME` — required: the experiment whose recordings are the design, by its name; it must record the channels, in their order, and the frame interval the posterior was trained on, and each of its recordings must be one the posterior's family could draw.
 - `--observations N` — the observations simulated at the design (default 1000).
 - `--n-samples N` — the samples drawn from the posterior for each observation (default 1000); at some smaller counts, 50 or 100 among them, a calibrated posterior's own coverage lies under some levels (47/51 at 0.95 for 50), and each line there is taken under that expected coverage instead of the level.
 - `--seed N` — the seed the truths, their simulation and the draws are drawn from; without it the calibration draws one and records it, so the run is not reproduced from its command line alone (default none: one is drawn and recorded).
@@ -660,8 +673,8 @@ reader refuses `(--design)`; an `--observations` or an `--n-samples` below 1, ea
 a device that is not the card `(--device)`; a `--seed` out of range `(--seed)`; a taken name; a
 model that is not one of one's own `(--model)`; a design the posterior cannot be calibrated at,
 naming the recording at fault by its number in the design, from 1 `(--design)`: of another model or
-of more than one channel, recording its channel or its frame interval otherwise than the posterior's
-training did, a condition the posterior's family could not draw, more or fewer recordings of a kind
+of another count of channels, recording a channel, in its order, or its frame interval otherwise than
+the posterior's training did, a condition the posterior's family could not draw, more or fewer recordings of a kind
 than the family draws in a set, or a recording of fewer frames than the posterior reads or longer or
 shorter than the family's recordings, each end widened by 1 %, and, for a narrowed posterior, a
 design other than its round's `(--design)`; a prior the posterior was trained from that cannot be
@@ -1032,7 +1045,8 @@ without `--accept-truncated` `(--accept-truncated)`; a prior that is not there o
 `--bounds` `(--prior)`; an observation that is not there, is not one of sets, is of another model, or
 whose file of recordings was changed since it was written `(--observation)`; a `--level` not strictly
 between 0 and 1 `(--level)`; a `--directions` below 1 or above the box's parameters `(--directions)`;
-a device that is not the card `(--device)`; a parent of another model `(--posterior)`, and a parent
+a device that is not the card `(--device)`; a parent of another model, and a parent trained on
+several variables, which a round does not narrow in this version `(--posterior)`, and a parent
 trained from another prior than `--prior` `(--prior)`; a narrowed parent drawn around another
 observation, or an observation of another design than its round's `(--observation)`; a `--seed` out
 of range `(--seed)`; a taken name; and a kept round that is not there or holds no region that can be

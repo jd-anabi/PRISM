@@ -27,8 +27,9 @@ Three shapes of entry:
   one beside it, the batches, the network and the fit of its training and its narrowing round, and the expected
   epochs), checks (its checks' sizes) or infers on (the recording length, the spontaneous and driven recordings and
   the drive's amplitude and frequency), the frames of a training on sets of recordings, which are measured on the
-  card, the pass rule's sizes, which only its full sizes decide, and the settings of the predictive check that only the
-  command line sets.
+  card, the pass rule's sizes, which only its full sizes decide, the settings of the predictive check that only the
+  command line sets, and the variables an inference's recordings record, which only the command line names (the
+  window's inference reads every variable its experiment records).
 
 No setting stands only on the Training page any more (``ON_TRAINING_ALONE`` is empty): the page trains on sets of
 recordings, and every setting of its training is a row a refusal names; the earlier design's expected epochs and
@@ -142,9 +143,11 @@ CONTROL: dict[str, tuple[str | tuple[str, ...], str] | str | None] = {
     # an inference on sets of recordings: the table of recordings, every recording's frame interval, and the design a
     # cell is simulated at
     "recordings": _TABLE, "recording": _TABLE, "recording_condition": _TABLE, "recording_length": _TABLE,
-    "recording_interval": _TABLE,
+    "recording_interval": _TABLE, "recording_columns": _TABLE,
     "frame_interval": ("infer", "Frame interval of every recording"),
     "design": ("infer", "Design to simulate it at"),
+    # the variables the recordings record, which no step's form offers yet: the window infers on every variable
+    "variables": None, "variables_drawn": None,
 }
 
 

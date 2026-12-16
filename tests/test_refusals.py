@@ -53,7 +53,7 @@ BASE_KEYS = (
 SETS_KEYS = ("pass_rows", "validation_rows", "batch_frames", "call_frames", "max_passes", "wall_s", "sets", "learned",
              "trainings", "continue_after", "recording", "recording_condition", "recordings", "recording_length",
              "recording_interval", "frame_interval", "design", "observations", "draws", "predictive_observations",
-             "rows")
+             "rows", "variables", "variables_drawn", "recording_columns")
 
 
 def _shape(exc, key):
@@ -104,7 +104,7 @@ def test_the_registry_holds_exactly_the_initial_keys_with_neutral_descriptions()
     reader and refuses an unknown key with a KeyError: a message can only be built for a field a
     front end can map."""
     assert set(FIELDS) == set(BASE_KEYS) | set(SETS_KEYS)
-    assert len(FIELDS) == len(BASE_KEYS) + len(SETS_KEYS) == 56, "a key is listed twice above"
+    assert len(FIELDS) == len(BASE_KEYS) + len(SETS_KEYS) == 59, "a key is listed twice above"
     control_words = re.compile(r"\b(tab|box|flag|button|click|tick|dialog)\b")
     for key, f in FIELDS.items():
         assert isinstance(f, Field) and f.key == key, key
@@ -1117,7 +1117,11 @@ def test_every_field_key_has_a_flag_and_every_key_literal_under_core_is_register
     # carries each recording an inference is given, so it answers every check of a recording
     assert tool_fields.FLAG["wall_s"] == "--budget-minutes" and tool_fields.FLAG["learned"] == "--no-learned"
     assert {key for key, flag in tool_fields.FLAG.items() if flag == "--recording"} == {
-        "recording", "recording_condition", "recordings", "recording_length", "recording_interval"}
+        "recording", "recording_condition", "recordings", "recording_length", "recording_interval",
+        "recording_columns"}
+    # one flag names the variables the recordings record, and answers both of their checks
+    assert {key for key, flag in tool_fields.FLAG.items() if flag == "--variables"} == {"variables",
+                                                                                       "variables_drawn"}
     # the note is a flag so this table can name one (config_args.add_name_flags), and the
     # artifact is positional, so its entry is None and fix_sentence adds NOTHING -- set_note's
     # "no complete <kind> artifact named or id'd ..." refusal carries field="artifact", and the
@@ -1143,7 +1147,9 @@ def test_every_field_key_has_a_flag_and_every_key_literal_under_core_is_register
         "batch_frames": "--batch-frames", "call_frames": "--call-frames", "max_passes": "--max-passes",
         "wall_s": "--budget-minutes", "sets": "--set", "learned": "--no-learned", "recording": "--recording",
         "recording_condition": "--recording", "recordings": "--recording", "recording_length": "--recording",
-        "recording_interval": "--recording", "frame_interval": "--frame-interval", "design": "--design",
+        "recording_interval": "--recording", "recording_columns": "--recording",
+        "frame_interval": "--frame-interval", "variables": "--variables", "variables_drawn": "--variables",
+        "design": "--design",
         "observations": "--observations", "draws": "--draws", "trainings": "--trainings",
         "continue_after": "--continue-after", "predictive_observations": "--predictive-observations",
     }

@@ -639,6 +639,7 @@ def test_every_field_key_has_a_window_control_and_the_fix_sentences_name_it():
         "recording_condition": "Set it in the 'Recordings, grouped by drive' box in step 5, Inference.",
         "recording_length": "Set it in the 'Recordings, grouped by drive' box in step 5, Inference.",
         "recording_interval": "Set it in the 'Recordings, grouped by drive' box in step 5, Inference.",
+        "recording_columns": "Set it in the 'Recordings, grouped by drive' box in step 5, Inference.",
         "frame_interval": "Set it in the 'Frame interval of every recording' box in step 5, Inference.",
         "drive_phase": "Set it in the 'Drive phase at the first frame' box in step 5, Inference.",
         "design": "Set it in the 'Design to simulate it at' box in step 5, Inference.",
@@ -673,13 +674,16 @@ def test_every_field_key_has_a_window_control_and_the_fix_sentences_name_it():
         # the frames of a call and of a batch, measured on the card for each training on sets of recordings
         "batch_frames", "call_frames",
         # the predictive check's sizes, which only the command line sets
-        "draws", "predictive_observations"}
+        "draws", "predictive_observations",
+        # the variables an inference's recordings record, which only the command line names
+        "variables", "variables_drawn"}
     assert gui_fields.CONTROL["resume_fit"] == ("Look at the kept trainings in step 3, Training, or the kept narrowing "
                                                 "rounds in step 6, Narrowing round.")
 
     # (e) the table's row names every refusal of the table; a design and the bench experiment on their own steps
     table = {key for key, entry in gui_fields.CONTROL.items() if entry == ("infer", "Recordings, grouped by drive")}
-    assert table == {"recordings", "recording", "recording_condition", "recording_length", "recording_interval"}
+    assert table == {"recordings", "recording", "recording_condition", "recording_length", "recording_interval",
+                     "recording_columns"}
     assert gui_fields.fix_sentence("design", here="checks") == (
         "Correct the design's file in the model's folder of experiments.")
     assert gui_fields.fix_sentence("experiment", here="infer") == (
@@ -1671,7 +1675,9 @@ def test_a_rebuilt_page_names_every_refusal_key_it_can_receive():
                              "infer_cell_sets", "predictive_check_sets")
     assert {"n_samples", "name", "observation_name", "cell", "accept_other_observation", "recordings", "recording",
             "frame_interval", "design", "observation", "experiment"} <= inferred, sorted(inferred)
-    unanswered = {"device", "batch_frames", "call_frames"}
+    # the variables an inference's recordings record: the window hands its inference none, so that it reads every
+    # variable its experiment records, and neither refusal of them can reach it
+    unanswered = {"device", "batch_frames", "call_frames", "variables", "variables_drawn"}
     from tests._fixtures import step_pages
     narrowed = _refusal_keys("round_sets")
     assert {"n_directions", "hpd_level", "wall_s", "pass_rows", "validation_rows", "max_passes", "name", "observation",
@@ -1795,7 +1801,8 @@ def test_the_gui_control_table_matches_the_tabs_labels():
         "n_samples": "Posterior draws", "observation_name": "Name of the observation",
         "recordings": "Recordings, grouped by drive", "recording": "Recordings, grouped by drive",
         "recording_condition": "Recordings, grouped by drive", "recording_length": "Recordings, grouped by drive",
-        "recording_interval": "Recordings, grouped by drive", "frame_interval": "Frame interval of every recording",
+        "recording_interval": "Recordings, grouped by drive", "recording_columns": "Recordings, grouped by drive",
+        "frame_interval": "Frame interval of every recording",
         "design": "Design to simulate it at", "drive_phase": "Drive phase at the first frame",
         "experiment": "Experiment for training",
         "sets": "Statistic sets", "learned": "Statistic sets",

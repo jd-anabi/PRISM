@@ -40,7 +40,17 @@ recordings of 1 to 2 s, its networks fresh:
     * an observation of sets reads back with its recordings, each with its condition, its frame interval, its frames,
       its length and its file, and one whose file of recordings no longer gives its digest or of another model is
       refused under the observation, one of another mode in the one sentence of a record an earlier PRISM made; so is one whose file of recordings is garbage, cut short or of another shape, or whose record
-      lacks a part or holds one of another shape, and nothing else escapes the loader.
+      lacks a part or holds one of another shape, and nothing else escapes the loader;
+    * recordings of one variable read, bit for bit, as they did before an observation could hold several: their digest,
+      their batch, their tags and their representation equal a literal taken then;
+    * a posterior of two variables, x kept in every design and p in half, reads recordings of x alone with p hidden
+      (its trace, its offset, its log scale and its numbers 0, its presence flag 0) and x's numbers its own; a file of
+      several variables is a .npy of (frames, variables) or a .csv's last columns, in the experiment's order, and one
+      of another count of columns is refused naming the recording and both counts; a subset the training never drew
+      is refused naming the variable it leaves out that was kept in every design, and a variable the posterior was not
+      trained on naming it; the observation's record holds the experiment's channels and the variables it records, and
+      a record written before, of one channel, loads as recording it; a number past the range is named with its
+      variable.
 On the card: a posterior a tiny training wrote is read back on the card and draws samples from two recordings, every one
 inside the box.
 
@@ -270,9 +280,9 @@ def test_the_observation_record_holds_each_recordings_file_hash_condition_interv
     (channel,) = held.experiment.channels
     assert body["conditioning"] == {
         "experiment": held.experiment.name, "frame_interval": _INTERVAL,
-        "channel": {"name": channel.name, "expr": channel.expr, "scale": channel.scale, "offset": channel.offset,
-                    "noise": channel.noise},
-        "width": held.posterior.encoder.width}
+        "channels": [{"name": channel.name, "expr": channel.expr, "scale": channel.scale, "offset": channel.offset,
+                      "noise": channel.noise}],
+        "variables": [channel.name], "width": held.posterior.encoder.width}
     source = body["source"]
     assert (source["kind"], source["experiment"]) == ("experimental", held.experiment.name)
     tone = {"name": "tone", "components": [{"kind": "sin", "entry_point": "F", "sign": 1,
@@ -280,7 +290,7 @@ def test_the_observation_record_holds_each_recordings_file_hash_condition_interv
     assert len(source["recordings"]) == 2
     for kept, path, frames, condition in zip(source["recordings"], (a, b), (1500, 1800), (None, tone)):
         assert kept == {"path": str(path.resolve()), "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
-                        "condition": condition, "channel": "x", "frame_interval": _INTERVAL, "frames": frames,
+                        "condition": condition, "variables": ["x"], "frame_interval": _INTERVAL, "frames": frames,
                         "length": pytest.approx(frames * _INTERVAL)}, kept
     payload = torch.load(store.path("observation", observation.id) / "recordings.pt", weights_only=False)
     assert len(payload["recordings"]) == 2
@@ -323,6 +333,7 @@ def test_a_set_observation_loads_and_its_digest_is_checked(cfg, held, store, tmp
     assert (observation.kind, observation.id, observation.path) == ("observation", ref, store.path("observation", ref))
     assert (observation.experiment, observation.frame_interval) == (held.experiment.name, _INTERVAL)
     assert observation.channel == held.experiment.channels[0]
+    assert (observation.channels, observation.variables) == (held.experiment.channels, ("x",))
     traces = [torch.from_numpy(np.load(path)) for path in (a, b)]
     assert observation.digest == set_inference.recordings_digest(traces)
     (tone,) = (condition for condition in held.experiment.conditions if condition.name == "tone")
@@ -376,10 +387,14 @@ def _without(body: dict, key: str) -> dict:
     (None, {"recordings": [1, 2]}, None, "file of recordings"),
     (None, {"recordings": torch.tensor(3.0)}, None, "file of recordings"),
     (None, {"traces": "kept"}, None, "file of recordings"),
-    (None, None, lambda body: {**body, "conditioning": _without(body["conditioning"], "channel")}, "lacks 'channel'"),
+    (None, None, lambda body: {**body, "conditioning": _without(body["conditioning"], "channels")},
+     "lacks 'channels'"),
+    (None, None, lambda body: {**body, "conditioning": {**body["conditioning"], "variables": ["p"]}},
+     "variables ['p']"),
     (None, None, lambda body: {**body, "source": None}, "record that cannot be read"),
 ], ids=["garbage", "a-pickle-of-nothing", "truncated", "foreign-list", "foreign-numbers", "foreign-one-number",
-        "missing-key-in-the-file", "missing-key-in-the-record", "a-record-of-another-shape"])
+        "missing-key-in-the-file", "missing-key-in-the-record", "variables-not-among-its-channels",
+        "a-record-of-another-shape"])
 def test_an_observation_whose_file_or_record_cannot_be_read_is_refused_under_the_observation(cfg, held, store,
                                                                                               tmp_path, raw, payload,
                                                                                               body, said):
@@ -565,7 +580,8 @@ def _loud(experiment):
 @pytest.mark.parametrize("bad, field, label, said", [
     (lambda f, e: ([GivenRecording(str(f / "absent.npy"), None, _INTERVAL)], e), "recording", "Recording 2",
      "not found"),
-    (lambda f, e: ([GivenRecording(_two_columns(f), None, _INTERVAL)], e), "recording", "Recording 2", "one trace"),
+    (lambda f, e: ([GivenRecording(_two_columns(f), None, _INTERVAL)], e), "recording_columns", "Recording 2",
+     "2 columns"),
     (lambda f, e: ([GivenRecording(_not_finite(f), None, _INTERVAL)], e), "recording", "Recording 2", "not finite"),
     (lambda f, e: ([GivenRecording(_text(f), None, _INTERVAL)], e), "recording", "Recording 2", ".txt"),
     (lambda f, e: ([GivenRecording(_ok(f, "b"), "drum", _INTERVAL)], e), "recording_condition", "Recording 2",
@@ -887,6 +903,339 @@ def test_a_taken_observation_name_is_refused_before_any_recording_is_read(cfg, h
                                      observation_name=observation_name, store=store)
         assert refused.value.field == field and said in str(refused.value), (field, str(refused.value))
     assert (len(store.list("observation")), len(store.list("inference"))) == before
+
+
+# ── one variable, as before ──────────────────────────────────────────────────────────────────────────────────────────
+#: What two recordings of one variable read to before an observation could hold several variables, taken then on the
+#: processor with the held posterior: their digest (``recordings_digest``), and one sha256 over every group of their
+#: batch (its frames, then each field's name, dtype, count of elements and bytes, in ``GROUP_FIELDS``' order), their
+#: tags and their representation (``_read_digest``).
+_ONE_VARIABLE_RECORDINGS = "c04308eef024d98a"
+_ONE_VARIABLE_READ = "a32269314f7d3eb2e3c2ca45f6abbd73fbc32fdd3d18ced75b79690d42532dda"
+
+
+def _digested(digest, name: str, value: torch.Tensor) -> None:
+    held = value.detach().to("cpu").contiguous()
+    data = held.to(torch.uint8) if held.dtype == torch.bool else held
+    digest.update(f"{name}|{held.dtype}|{held.numel()}|".encode("utf-8"))
+    digest.update(data.numpy().tobytes())
+
+
+def _read_digest(batch, tags, representation) -> str:
+    digest = hashlib.sha256()
+    for group in batch.groups:
+        digest.update(f"frames|{group.frames}|".encode("utf-8"))
+        for name in set_simulation.GROUP_FIELDS:
+            _digested(digest, name, getattr(group, name))
+    _digested(digest, "tags", tags)
+    _digested(digest, "representation", representation)
+    return digest.hexdigest()
+
+
+def test_one_variable_files_read_as_before_bit_for_bit(cfg, held, tmp_path):
+    """Two recordings of one variable, a spontaneous one of 1,500 frames and a tone of 1,800, each a .npy of one
+    dimension, read with the held posterior of x alone: their digest, every field of every group of their batch, their
+    tags and their representation are, bit for bit, what they were before an observation could hold several
+    variables."""
+    given = [GivenRecording(str(_recording(tmp_path, "quiet", 1500, seed=31)), None, _INTERVAL),
+             GivenRecording(str(_recording(tmp_path, "driven", 1800, tone=True, seed=32)), "tone", _INTERVAL)]
+    observed = set_inference.checked(cfg, held.posterior, held.experiment, given)
+    assert set_inference.recordings_digest([one.trace for one in observed]) == _ONE_VARIABLE_RECORDINGS
+    assert set_simulation.GROUP_FIELDS == ("row", "slot", "traces", "drive", "statistics", "offset", "log_scale",
+                                           "kept", "finite")
+    batch, tags = set_inference.observed_batch(cfg, held.posterior, held.experiment, observed)
+    with torch.no_grad():
+        representation, _held = held.posterior.encoder(batch, tags)
+    assert _read_digest(batch, tags, representation) == _ONE_VARIABLE_READ
+
+
+# ── several variables ────────────────────────────────────────────────────────────────────────────────────────────────
+def _two_experiment(lo: float = 1.0, hi: float = 2.0):
+    """The typed 3D model's development experiment of two variables, the position x kept in every design and the open
+    probability p in half of them, its family's recordings ``lo`` to ``hi`` seconds long and its own recordings ``lo``
+    long."""
+    experiment = read_experiment(config.experiments_folder(_NAME) / "development-two.json")
+    return replace(experiment, recordings=tuple(replace(recording, length=lo) for recording in experiment.recordings),
+                   family=replace(experiment.family, length=Box(lo, hi, "log")))
+
+
+@pytest.fixture(scope="module")
+def two(cfg, tmp_path_factory):
+    """A set posterior of the development family of two variables cut to recordings of 1 to 2 s, reading the generic set
+    on each variable, the between set on the pair and the learned part, its networks fresh, written with its prior in a
+    store of its own; its element spread flags nothing, and nor does the range its training read, from -1e30 to 1e30."""
+    store = ArtifactStore(tmp_path_factory.mktemp("set-inference-two"))
+    prior = store.load_prior(cfg, _prior_artifact(store, cfg, name="p").id)
+    experiment = _two_experiment()
+    chosen = set_training.chosen_sets(None, variables=2)
+    columns = set_training.columns_read(experiment, chosen)
+    grid = design_draws.length_grid(experiment.family.length, experiment.frame_interval)
+    n_params = len(cfg.params_dict) + len(cfg.rescale_params)
+    shape = set_training.encoder_shape(experiment, chosen, learned=True, n_params=n_params)
+    with rng.seeded(5, _CPU):
+        encoder, estimator = set_records.build_networks(shape, columns.flags, _CPU, sets=columns.parts)
+    encoder.seen_lo.fill_(-1e30)
+    encoder.seen_hi.fill_(1e30)
+    width = shape["element_width"]
+    spread = hybrid.Spread(mean=torch.zeros(width, dtype=torch.float64),
+                           precision=torch.eye(width, dtype=torch.float64) * 1e-12, distance_threshold=1e30,
+                           scaling=encoder.scaling, excursion_threshold=1e30)
+    posterior = set_records.write_set_posterior(
+        store, cfg, prior=prior, experiment=experiment, chosen=chosen, learned=True, grid=grid, encoder=encoder,
+        estimator=estimator, theta_mean=torch.zeros(n_params, dtype=torch.float64),
+        theta_std=torch.ones(n_params, dtype=torch.float64), spread=spread,
+        training={"passes": 1, "stop": "max_passes"}, name="two")
+    return SimpleNamespace(store=store, posterior=posterior, experiment=experiment, columns=columns)
+
+
+def _both(folder: Path, name: str, frames: int, *, tone: bool = False, seed: int = 0, csv: bool = False) -> Path:
+    """A recording of the position and the open probability, ``frames`` frames 1 ms apart: x a level of 3 nm with white
+    noise of 0.5 nm and, with ``tone``, a sinusoid of 2 nm at the experiment's tone; p 0.5 with white noise of 0.05.
+    Written as ``name``.npy of (frames, 2), x's column first, or with ``csv`` as ``name``.csv of a column of times,
+    then x, then p."""
+    generator = np.random.default_rng(seed)
+    t = np.arange(frames) * _INTERVAL
+    x = 3.0 + generator.normal(0.0, 0.5, frames)
+    if tone:
+        x = x + 2.0 * np.sin(2 * np.pi * _TONE * t)
+    p = 0.5 + generator.normal(0.0, 0.05, frames)
+    if csv:
+        path = folder / f"{name}.csv"
+        np.savetxt(path, np.column_stack([t, x, p]), delimiter=",")
+    else:
+        path = folder / f"{name}.npy"
+        np.save(path, np.column_stack([x, p]))
+    return path
+
+
+def test_a_two_variable_posterior_reads_a_position_alone_observation_with_p_hidden(cfg, held, two, store, tmp_path):
+    """A posterior of x and p given recordings of x alone, the subset its training drew whenever it left p out: each
+    recording a .npy of one dimension, as a recording of one variable is; its design keeps x and hides p, whose trace,
+    offset, log scale and numbers, the pair's among them, read 0, and its presence flag 0; x's trace, offset, log scale
+    and numbers are the ones x reads as a recording of a posterior of x alone. The inference runs, and its observation
+    records x alone among the experiment's two channels."""
+    given = [GivenRecording(str(_recording(tmp_path, "quiet", 1500, seed=41)), None, _INTERVAL),
+             GivenRecording(str(_recording(tmp_path, "driven", 1500, tone=True, seed=42)), "tone", _INTERVAL)]
+    observed = set_inference.checked(cfg, two.posterior, two.experiment, given, variables=["x"])
+    assert [tuple(one.trace.shape) for one in observed] == [(1500,), (1500,)]
+    batch, _tags = set_inference.observed_batch(cfg, two.posterior, two.experiment, observed, variables=["x"])
+    assert batch.designs.kept.tolist() == [[True, False]]
+    (group,) = batch.groups
+    assert group.kept.tolist() == [[True, False], [True, False]]
+    assert bool((group.traces[:, 1] == 0).all())
+    assert group.offset[:, 1].tolist() == [0.0, 0.0] and group.log_scale[:, 1].tolist() == [0.0, 0.0]
+    names = two.columns.names
+    hidden = [place for place, name in enumerate(names) if name.startswith(("p:", "x-p:"))]
+    assert hidden and bool((group.statistics[:, hidden] == 0).all())
+    assert group.statistics[:, names.index("x:presence")].tolist() == [1.0, 1.0]
+    own = [place for place, name in enumerate(names) if name.startswith("x:") and name != "x:presence"]
+    alone, _ = set_inference.observed_batch(cfg, held.posterior, held.experiment,
+                                            set_inference.checked(cfg, held.posterior, held.experiment, given))
+    (one,) = alone.groups
+    assert torch.equal(group.statistics[:, own], one.statistics)
+    assert torch.equal(group.traces[:, :1], one.traces)
+    assert torch.equal(group.offset[:, :1], one.offset) and torch.equal(group.log_scale[:, :1], one.log_scale)
+    inference = set_inference.infer_sets(cfg, two.posterior, two.experiment, given, variables=["x"], n_samples=8,
+                                         store=store)
+    body = store.get("observation", inference.manifest.parents["observation"]).body
+    assert body["conditioning"]["variables"] == ["x"]
+    assert [channel["name"] for channel in body["conditioning"]["channels"]] == ["x", "p"]
+    assert bool(torch.isfinite(torch.load(inference.samples_path, weights_only=False)).all())
+
+
+def test_a_npy_of_frames_by_variables_is_read_in_the_experiments_order(cfg, two, tmp_path):
+    """A .npy of two dimensions, (frames, variables), is a recording of its observation's variables, its columns in the
+    experiment's order whatever order they are named in: x's column the position, p's the open probability, each
+    reduced off its own column, its offset its column's mean."""
+    path = _both(tmp_path, "both", 1500, seed=43)
+    held = np.load(path)
+    given = [GivenRecording(str(path), None, _INTERVAL)]
+    for variables in (None, ["x", "p"], ["p", "x"]):
+        (one,) = set_inference.checked(cfg, two.posterior, two.experiment, given, variables=variables)
+        assert one.trace.dtype == torch.float64 and torch.equal(one.trace, torch.from_numpy(held)), variables
+        assert (one.frames, one.length) == (1500, pytest.approx(1.5)), variables
+    batch, _tags = set_inference.observed_batch(cfg, two.posterior, two.experiment, [one], variables=["p", "x"])
+    (group,) = batch.groups
+    assert group.kept.tolist() == [[True, True]]
+    for column in (0, 1):
+        assert float(group.offset[0, column]) == pytest.approx(float(held[:, column].mean()), abs=1e-4), column
+    assert torch.equal(group.statistics[:, two.columns.names.index("p:presence")], torch.ones(1))
+
+
+def test_a_csvs_last_columns_are_its_variables(cfg, two, tmp_path):
+    """A .csv's last columns are its observation's variables, in the experiment's order, the columns before them (a
+    column of times) left out: a file of times, x and p is read as x and p; for an observation of x alone its last
+    column alone is read, as a recording of one variable's is."""
+    path = _both(tmp_path, "both", 1500, seed=44, csv=True)
+    held = np.loadtxt(path, delimiter=",", ndmin=2)
+    given = [GivenRecording(str(path), None, _INTERVAL)]
+    (one,) = set_inference.checked(cfg, two.posterior, two.experiment, given)
+    assert torch.equal(one.trace, torch.from_numpy(np.ascontiguousarray(held[:, 1:])))
+    (alone,) = set_inference.checked(cfg, two.posterior, two.experiment, given, variables=["x"])
+    assert torch.equal(alone.trace, torch.from_numpy(np.ascontiguousarray(held[:, -1])))
+
+
+def _columns_refused(cfg, posterior, experiment, store, monkeypatch, path: Path, variables=None) -> str:
+    """The refusal of the one recording ``path``, read for ``variables`` of ``experiment``, under the columns of a
+    recording, before anything is reduced or written: its sentence."""
+    def reduced(*_args, **_kwargs):
+        raise AssertionError("a recording was reduced")
+
+    monkeypatch.setattr(set_inference, "observed_batch", reduced)
+    with pytest.raises(Refusal) as refused:
+        set_inference.infer_sets(cfg, posterior, experiment, [GivenRecording(str(path), None, _INTERVAL)],
+                                 variables=variables, n_samples=4, store=store)
+    message = str(refused.value)
+    assert refused.value.field == "recording_columns", (refused.value.field, message)
+    assert f"Recording 1 ('{path}')" in message, message
+    assert store.list("observation") == [] and store.list("inference") == []
+    return message
+
+
+def test_a_one_dimensional_npy_given_for_two_variables_is_refused_naming_the_recording(cfg, two, store, tmp_path,
+                                                                                      monkeypatch):
+    """A .npy of one dimension, one column, given for an observation of x and p is refused under the columns of a
+    recording, naming the recording, its one column and the two variables."""
+    message = _columns_refused(cfg, two.posterior, two.experiment, store, monkeypatch,
+                               _recording(tmp_path, "one", 1500, seed=45))
+    assert "1 column," in message and "2 variables" in message, message
+
+
+def test_a_npy_of_three_columns_given_for_two_variables_is_refused_naming_the_recording(cfg, two, store, tmp_path,
+                                                                                       monkeypatch):
+    """A .npy of three columns given for an observation of x and p is refused under the columns of a recording, naming
+    the recording, its three columns and the two variables."""
+    path = tmp_path / "three.npy"
+    np.save(path, np.column_stack([np.load(_both(tmp_path, "both", 1500, seed=46)), np.ones(1500)]))
+    message = _columns_refused(cfg, two.posterior, two.experiment, store, monkeypatch, path)
+    assert "3 columns" in message and "2 variables" in message, message
+
+
+def test_a_csv_of_fewer_columns_than_its_variables_is_refused_naming_the_recording(cfg, two, store, tmp_path,
+                                                                                  monkeypatch):
+    """A .csv of one column given for an observation of x and p is refused under the columns of a recording, naming the
+    recording, its one column and the two variables."""
+    path = tmp_path / "one.csv"
+    np.savetxt(path, np.load(_recording(tmp_path, "one", 1500, seed=47))[:, None], delimiter=",")
+    message = _columns_refused(cfg, two.posterior, two.experiment, store, monkeypatch, path)
+    assert "1 column," in message and "2 variables" in message, message
+
+
+def test_a_subset_leaving_out_the_variable_kept_at_1_is_refused_naming_it(cfg, two, store, tmp_path):
+    """An observation of p alone, which the training never drew since x is kept in every design, is refused under the
+    variables drawn, naming x, before any recording is read and before anything is written; so is a design described
+    of p alone. The subsets it drew are taken, in the channels' order whatever order they are named in."""
+    given = [GivenRecording(str(tmp_path / "absent.npy"), None, _INTERVAL)]
+    with pytest.raises(Refusal) as refused:
+        set_inference.infer_sets(cfg, two.posterior, two.experiment, given, variables=["p"], n_samples=4, store=store)
+    assert refused.value.field == "variables_drawn" and "'x'" in str(refused.value), str(refused.value)
+    assert store.list("observation") == [] and store.list("inference") == []
+    with pytest.raises(Refusal) as refused:
+        set_inference.check_described(cfg, two.posterior, two.experiment, given, ["Recording 1"], [1500],
+                                      variables=["p"])
+    assert refused.value.field == "variables_drawn" and "'x'" in str(refused.value), str(refused.value)
+    for variables, subset in ((None, ("x", "p")), (["p", "x"], ("x", "p")), (["x"], ("x",))):
+        assert set_inference.refuse_subset(two.posterior, two.experiment, variables) == subset, variables
+
+
+def test_a_variable_the_posterior_was_not_trained_on_is_refused_naming_it(cfg, held, two, store, tmp_path):
+    """A variable named that the posterior was not trained on is refused under the variables, naming it: c of a
+    posterior of x and p, p of one of x alone; so are a variable named twice, none named, and the names given as one
+    text; each before any recording is read and before anything is written."""
+    given = [GivenRecording(str(tmp_path / "absent.npy"), None, _INTERVAL)]
+    for loaded, variables, said in ((two, ["x", "c"], "'c'"), (held, ["p"], "'p'"), (two, ["x", "x"], "'x'"),
+                                    (two, [], "no variable"), (two, "x,p", "'x,p'")):
+        with pytest.raises(Refusal) as refused:
+            set_inference.infer_sets(cfg, loaded.posterior, loaded.experiment, given, variables=variables,
+                                     n_samples=4, store=store)
+        assert refused.value.field == "variables" and said in str(refused.value), (variables, str(refused.value))
+    assert store.list("observation") == [] and store.list("inference") == []
+
+
+def test_the_observation_record_holds_its_variables_and_a_record_written_before_loads_as_one(cfg, held, two, store,
+                                                                                           tmp_path):
+    """The observation's record holds the experiment's channels, each as a record, and the variables it records, the
+    same for each of its recordings; it loads back with them, its channel the first variable's, and each recording of
+    x and p as its file holds it, (frames, variables). An observation of x alone records x and loads its recordings
+    of one dimension. A record written before an observation could hold several variables, its one channel under
+    "channel", loads as recording that channel alone."""
+    a = _both(tmp_path, "a", 1500, seed=48)
+    b = _both(tmp_path, "b", 1800, tone=True, seed=49)
+    given = [GivenRecording(str(a), None, _INTERVAL), GivenRecording(str(b), "tone", _INTERVAL)]
+    inference = set_inference.infer_sets(cfg, two.posterior, two.experiment, given, n_samples=4, store=store)
+    ref = inference.manifest.parents["observation"]
+    body = store.get("observation", ref).body
+    x, p = two.experiment.channels
+    assert body["conditioning"]["channels"] == [{"name": one.name, "expr": one.expr, "scale": one.scale,
+                                                 "offset": one.offset, "noise": one.noise} for one in (x, p)]
+    assert body["conditioning"]["variables"] == ["x", "p"]
+    assert [one["variables"] for one in body["source"]["recordings"]] == [["x", "p"], ["x", "p"]]
+    assert [one["frames"] for one in body["source"]["recordings"]] == [1500, 1800]
+    traces = [torch.from_numpy(np.load(path)) for path in (a, b)]
+    assert body["x_obs_digest"] == set_inference.recordings_digest(traces)
+    observation = set_inference.load_set_observation(store, cfg, ref)
+    assert (observation.variables, observation.channels, observation.channel) == (("x", "p"), (x, p), x)
+    for one, trace in zip(observation.recordings, traces):
+        assert one.trace.dtype == torch.float64 and torch.equal(one.trace, trace) and one.frames == trace.shape[0]
+
+    alone = set_inference.infer_sets(cfg, two.posterior, two.experiment,
+                                     [GivenRecording(str(_recording(tmp_path, "c", 1500, seed=50)), None, _INTERVAL)],
+                                     variables=["x"], n_samples=4, store=store)
+    of_x = set_inference.load_set_observation(store, cfg, alone.manifest.parents["observation"])
+    assert (of_x.variables, of_x.channels, of_x.channel) == (("x",), (x, p), x)
+    assert of_x.recordings[0].trace.dim() == 1
+
+    # an observation of one variable's record as it was written before: its one channel under "channel"
+    one_variable = set_inference.infer_sets(cfg, held.posterior, held.experiment,
+                                            [GivenRecording(_ok(tmp_path, "d"), None, _INTERVAL)], n_samples=4,
+                                            store=store)
+    kept = store.get("observation", one_variable.manifest.parents["observation"])
+    (channel,) = held.experiment.channels
+    conditioning = {key: value for key, value in kept.body["conditioning"].items()
+                    if key not in ("channels", "variables")}
+    conditioning["channel"] = {"name": channel.name, "expr": channel.expr, "scale": channel.scale,
+                               "offset": channel.offset, "noise": channel.noise}
+    recordings = [{**{key: value for key, value in one.items() if key != "variables"}, "channel": channel.name}
+                  for one in kept.body["source"]["recordings"]]
+    whole = (store.path("observation", kept.id) / set_inference.RECORDINGS_FILE).read_bytes()
+    with store.create("observation", cfg) as w:
+        w.payload(set_inference.RECORDINGS_FILE).write_bytes(whole)
+        w.body = {**kept.body, "conditioning": conditioning,
+                  "source": {**kept.body["source"], "recordings": recordings}}
+    earlier = set_inference.load_set_observation(store, cfg, w.id)
+    assert (earlier.variables, earlier.channels, earlier.channel) == (("x",), (channel,), channel)
+    assert earlier.digest == kept.body["x_obs_digest"] and earlier.recordings[0].trace.dim() == 1
+
+
+def test_the_in_distribution_warning_names_the_variable(cfg, two, store, tmp_path, caplog):
+    """For a posterior of several variables, a number, an offset or a log scale past the range the training read is
+    named with the variable it is of, in the reading, the results and the warning: p's offset and x's log scale set
+    past the range are the offset of p and the log scale of x."""
+    posterior = set_records.load_set_posterior(two.store, cfg, two.posterior.id)
+    given = [GivenRecording(str(_both(tmp_path, "a", 1500, seed=51)), None, _INTERVAL)]
+    observed = set_inference.checked(cfg, posterior, two.experiment, given)
+    batch, tags = set_inference.observed_batch(cfg, posterior, two.experiment, observed)
+    (group,) = batch.groups
+    encoder, numbers = posterior.encoder, two.columns.width
+    # the numbers, then x's offset and p's, then x's log scale and p's
+    offset_p, log_scale_x = numbers + 1, numbers + 2
+    values = (float(group.offset[0, 1]), float(group.log_scale[0, 0]))
+    for place, value in zip((offset_p, log_scale_x), values):
+        encoder.seen_hi[place] = value - 1.0
+    ends = [(float(encoder.seen_lo[place]), float(encoder.seen_hi[place])) for place in (offset_p, log_scale_x)]
+    (reading,) = set_inference.in_distribution(posterior, batch, tags)
+    assert reading.past_range == (
+        set_inference.PastRange(name="offset", set=None, value=values[0], lo=ends[0][0], hi=ends[0][1], variable="p"),
+        set_inference.PastRange(name="log_scale", set=None, value=values[1], lo=ends[1][0], hi=ends[1][1],
+                                variable="x"))
+    caplog.set_level(logging.INFO, logger="core")
+    inference = set_inference.infer_sets(cfg, posterior, two.experiment, given, n_samples=8, store=store)
+    (kept,) = inference.results["recordings"]
+    assert kept["past_range"] == [
+        {"name": "offset", "set": None, "value": values[0], "lo": ends[0][0], "hi": ends[0][1], "variable": "p"},
+        {"name": "log_scale", "set": None, "value": values[1], "lo": ends[1][0], "hi": ends[1][1], "variable": "x"}]
+    warned = [record.getMessage() for record in caplog.records if record.levelno >= logging.WARNING]
+    assert len(warned) == 1 and "the offset of p is" in warned[0] and "the log scale of x is" in warned[0], warned
 
 
 # ── a narrowed posterior ─────────────────────────────────────────────────────────────────────────────────────────────

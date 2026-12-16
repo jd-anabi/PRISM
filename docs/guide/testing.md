@@ -420,13 +420,13 @@ and the session guards).
   inside and minus infinity outside, its draws holding no history, a region that keeps none of the
   prior refused, and every row, at the round's fixed design, inside the region, a row past the guard
   drawn again whole and counted.
-  `tests/test_set_inference.py` (63 tests, 2 of them on the card): the inference from sets of
+  `tests/test_set_inference.py` (75 tests, 2 of them on the card): the inference from sets of
   recordings, which the command line's [sets infer](command-line.md#sets-infer) runs: bench recordings read with a set posterior of the typed 3D model's development family cut to
   recordings of 1 to 2 s, its networks fresh: on the processor, a tone read in cycles per unit of the
   cell's time; a recording's drive its condition's at its own frame times, a spontaneous one's 0;
   an observation's recordings reduced as a group of their own, one group a length, each at its own
   frame interval, a recording's numbers the ones it reduces to alone; a length between the grid's
-  read; the observation's record holding each recording's file, hash, condition, channel, frame
+  read; the observation's record holding each recording's file, hash, condition, variables, frame
   interval and length, and the inference's its samples and each recording's in-distribution
   reading; a recording past the scaling's range warned about by its excursion and the inference
   run, one far from the training's elements warned about by its distance, a number past the range
@@ -435,7 +435,20 @@ and the session guards).
   the rest; a number whose range the training never read named so), a recording flagged by each
   part alone warned about with both records written and the range left as it was, a recording that
   is not finite read as nothing and the next keeping its own reading, and a posterior with no
-  element spread checking the range alone and saying so; each check of a recording (a missing file, a file of two columns, of
+  element spread checking the range alone and saying so; recordings of one variable read, digest,
+  batch, tags and representation, bit for bit as before an observation could hold several, against a
+  literal; a posterior of two variables, x and the open probability p, reading an observation of x
+  alone with p hidden (its trace, offset, log scale and numbers 0, its presence flag down) and x's
+  numbers those a posterior of x alone reads; a `.npy` of frames by variables and a `.csv`'s last
+  columns read in the experiment's order whatever the order the variables are named in; a file of
+  another count of columns than the variables (a 1-D `.npy` or a one-column `.csv` for two, a `.npy`
+  of three columns) refused under the recording's columns naming the recording and both counts; a
+  subset that leaves out the variable kept in every design refused, naming it, and a variable the
+  posterior was not trained on, one named twice, none and the names given as one text refused under
+  the variables; the observation's record holding its channels and variables, read back with them,
+  and one written before an observation held several variables read as recording its one channel;
+  the in-distribution warning naming the variable a number, offset or log scale past its range is of;
+  each check of a recording (a missing file, a file of two columns, of
   numbers not finite or of text, a condition unknown or one whose settings lie outside the family,
   more recordings than a set holds, too few frames, too few for the learned part, a length past the
   family's longest, no frame interval or one off the experiment's) refusing before anything is
@@ -503,7 +516,8 @@ and the session guards).
   drawing its truths inside the round's region at its design, at the step and at half of it; and a
   truth given rather than drawn simulated from the check's generator, torch's left as they were, its
   row the trainer's, and held to the trainer's own fine-step guard at every time scale; and a batch
-  of two variables refused where a recording is put back in its channel's units. On the
+  of two variables put back in each kept channel's units, a column a variable for a recording that
+  keeps both and one trace for one that keeps x alone. On the
   card, a tiny
   training's posterior calibrated at a design of a spontaneous recording and a tone, its observations
   simulated twice from one seed to the same bits, and calibrated there at half the step.
@@ -578,7 +592,7 @@ and the session guards).
   On the card, a tiny pass rule of the posterior at the spontaneous pair, 8 observations of 50 draws
   and 2 predictive observations; and a tiny pass rule of a tiny round's narrowed posterior at its
   round's design, at the same sizes.
-  `tests/test_set_rounds.py` (42 tests, 5 of them on the card): the narrowing round of a set
+  `tests/test_set_rounds.py` (43 tests, 5 of them on the card): the narrowing round of a set
   posterior, which the command line's [sets round](command-line.md#sets-round) runs
   ([Narrowing a set posterior](science.md#narrowing-a-set-posterior)), for a set posterior of the
   typed 3D model's development family cut to recordings of 1 to 2 s, its networks fresh: on the
@@ -589,7 +603,8 @@ and the session guards).
   drawn or trained; a level outside (0, 1), a count of directions outside 1 to the box's parameters,
   another prior, a parent or an observation of another model, a narrowed parent around another
   observation and a device that is not the card each refused under its own key before anything is
-  spent, and a level below 0.99 warned about; a region that keeps none of the prior, too little for
+  spent, a parent of several variables refused under the posterior in one sentence naming them, and a
+  level below 0.99 warned about; a region that keeps none of the prior, too little for
   its rows to be drawn, or too little inside the fine-step guard refused under the level before
   anything is drawn to train on; a kept round resumed only as a round, and a kept training of the
   family only as a training; a narrowed posterior's record, which reads back only

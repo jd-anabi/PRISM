@@ -126,14 +126,18 @@ FIELDS: dict[str, Field] = {f.key: f for f in (
     # averaged, and the finished training of an average stopped between two of its trainings to continue after
     Field("trainings", "the count of trainings", "1"),                             # set_average.train_averaged_sets
     Field("continue_after", "the finished training to continue after", None),
-    # an inference from sets of recordings (core/SBI/set_inference.py): what is checked of each recording given, and
-    # the frame interval given for those that give none of their own
+    # an inference from sets of recordings (core/SBI/set_inference.py): what is checked of each recording given, the
+    # frame interval given for those that give none of their own, the variables the recordings record (a name the
+    # posterior was not trained on, and a subset its training never drew), and a file's count of columns
     Field("recording", "the recording", None),
     Field("recording_condition", "the recording's condition", None),
     Field("recordings", "the recordings given", None),
     Field("recording_length", "the recording's length", None),
     Field("recording_interval", "the recording's frame interval", None),
     Field("frame_interval", "the frame interval of the recordings that give none of their own", None),
+    Field("variables", "the variables the recordings record", None),
+    Field("variables_drawn", "the variables the recordings record, as the training drew them", None),
+    Field("recording_columns", "the recording's columns", None),
     # a calibration of a set posterior at a design (core/SBI/set_calibration.py): the experiment whose recordings are
     # the design, and the observations simulated there
     Field("design", "the design an experiment gives", None),
