@@ -9,11 +9,16 @@ autouse at session and function scope, and the check that no panel outlives its 
 scope; a test requests the last two by name, ``brought_forward`` and ``windows_asked``, to read what
 each kept, and no other by name. One more, at session scope, sets what is alive once the suites are
 collected aside from the collector of cycles, so that the collection each test's end asks for walks
-only what the tests made since.
+only what the tests made since. And one, the first set up, clears the two settings of the environment
+the suites must not read, ``PRISM_ARTIFACTS`` and ``PRISM_VRAM_CEILING_GIB``, for the whole session.
 """
 from pathlib import Path
 
 import pytest
+
+#: The settings of the environment a person exports in a shell for a check or a run, which the suites must not read:
+#: the records' root, and the memory limit of a simulation batch, which takes precedence over the one Settings keeps.
+CLEARED_SETTINGS = ("PRISM_ARTIFACTS", "PRISM_VRAM_CEILING_GIB")
 
 
 @pytest.fixture(scope="session")
@@ -24,10 +29,28 @@ def qapp():
 
 
 @pytest.fixture(scope="session", autouse=True)
-def _sandbox_default_store(tmp_path_factory):
+def _environment_settings_cleared():
+    """``CLEARED_SETTINGS`` are cleared for the whole session, before any other fixture of any scope is set up, and
+    put back at its end, so that a run reads neither whatever the shell that started it exports, as the gate's run,
+    which clears both itself, reads neither. Exported, the memory limit's number takes precedence over the limit
+    Settings keeps and greys its options, which the tests of that group do not expect unless they set it, and every run
+    a test starts records it as the run's limit; and the records' root moves the folder ``_sandbox_default_store``
+    watches as the real Artifacts/. A test or a fixture that needs either sets it itself, with ``monkeypatch``, which
+    puts it back cleared. The clearing is the session's, once, and not each test's: ``tests/test_tool.py``'s
+    ``tool_env`` sets the records' root for its module's tests, which run the tool in the process, and a clearing at
+    each test's start, after it, would take the root away from them and let the tool write into the real Artifacts/."""
+    with pytest.MonkeyPatch.context() as patch:
+        for name in CLEARED_SETTINGS:
+            patch.delenv(name, raising=False)
+        yield
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _sandbox_default_store(tmp_path_factory, _environment_settings_cleared):
     """Every stage now WRITES its artifact, so the whole session runs against a temp root; the real
     Artifacts/ must gain nothing. Replaces the per-suite PERSIST_OBSERVATIONS / _CKPT_DIRS_AT_IMPORT
-    sandboxing the runners used to carry."""
+    sandboxing the runners used to carry. The root is read once the environment's settings are cleared,
+    so the folder watched is the real Artifacts/ whatever the shell exports."""
     from core import config
     from core.artifacts import ArtifactStore, set_default_store
     real = config.artifacts_root()

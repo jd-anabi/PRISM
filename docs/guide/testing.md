@@ -52,8 +52,12 @@ is who sets which, for a check.
   each run writes to). Point `PRISM_ARTIFACTS` at a scratch folder, or wrap the code in
   `core.artifacts.use_store`, to keep a check's records out of the real `Artifacts/`. Inside a running
   process, the default store keeps the root it was first built with, so set the variable before
-  anything builds it, or use `core.artifacts.use_store`.
-- `PRISM_VRAM_CEILING_GIB` is set by nothing here: export it yourself. (The window's memory limit,
+  anything builds it, or use `core.artifacts.use_store`. A pytest run clears it for its whole session
+  (`_environment_settings_cleared`, under [the session guards](#test-gates-and-markers)): the suites
+  install a records root of their own, and a test that needs the variable sets it itself.
+- `PRISM_VRAM_CEILING_GIB` is set by nothing here: export it yourself for a script or a run of the
+  tool. A pytest run clears it for its whole session, whatever the shell exports, so the suites and the
+  card tests among them run with no memory limit unless a test sets one. (The window's memory limit,
   kept in Settings, is put back after every test, so a test cannot leave one for the next.)
   [Environment variables](command-line.md#environment-variables) says when it is read.
 - `PYTORCH_CUDA_ALLOC_CONF` is given an allocator policy by `core/config.py` when it is imported,
@@ -708,9 +712,18 @@ and the session guards).
 - **Never edit a source file while a suite runs.** Several tests read source with
   `inspect.getsource`, which reads the file as it is now with the line numbers the function was loaded
   with, so an edit mid-run produces a failure that is not real.
+- **One session fixture clears two settings of the environment**, `_environment_settings_cleared`,
+  the first fixture set up: `PRISM_ARTIFACTS` and `PRISM_VRAM_CEILING_GIB` are cleared for the whole
+  session and put back at its end, so that a run reads neither whatever the shell exports, as the gate
+  of record runs. Exported, the memory limit's number takes precedence over the limit Settings keeps
+  and greys its options, which the tests of that group expect only when they set it; and the records'
+  root would move the folder `_sandbox_default_store` watches. A test or a fixture that needs either
+  sets it with `monkeypatch`. The clearing is the session's and not each test's, because the tool's
+  suite sets the records' root for its whole module, and a clearing at each test's start would take it
+  away and let the tool write into the real `Artifacts/`.
 - **The session guards**, autouse fixtures in `tests/conftest.py` that stand for the whole process:
   - `_sandbox_default_store`: a temporary records root for the whole session, and a check at teardown
-    that the real `Artifacts/` gained nothing;
+    that the real `Artifacts/` gained nothing, read once the environment's settings are cleared;
   - `_settings_home`: a temporary settings file for the session, so no panel reads the real
     `PRISM.ini` and no test writes it; at teardown the real file must be unchanged and its folder must
     hold exactly what it held (`tests/_settings_folder.py`), so a PRISM opened while a suite runs
@@ -845,7 +858,7 @@ and the session guards).
 The fast gate is the one gate, the card's tests among it. The suites run on the processor apart from
 the gpu-marked tests, so a tensor built on the wrong device passes the rest and fails only on the
 card; with a card present, the gpu-marked tests run on it inside every fast gate, at small sizes,
-with no memory limit unless `PRISM_VRAM_CEILING_GIB` is exported
+with no memory limit, since a pytest run clears `PRISM_VRAM_CEILING_GIB` for its session
 ([the markers](#test-gates-and-markers) count them by suite;
 [What a green suite does not certify](#what-a-green-suite-does-not-certify) says what they leave
 out). The kernel's card tests and the representation's card tests, below, are the fast gate's own
