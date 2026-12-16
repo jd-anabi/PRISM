@@ -1,8 +1,10 @@
 """Time-driven external forcing tensors, built for one carrier shape at a time.
 
-``build_nondim_force_tensor`` builds four carrier shapes. Every kind follows the same recipe: build F_dim on the
-dimensional time grid, then nondimensionalize as F_nd = (F_dim - f_offset) / f_scale with the identical rescale logic
-(f_scale/f_offset from the rescale block if present, else Hopf-style f_scale = x_scale / t_scale). An
+``build_nondim_force_tensor`` builds the two tones, a sine and a triangle wave, the carriers an experiment's drive
+hands it (core/drives.py, which builds a step and an exponential from their onsets itself). Each follows the same
+recipe: build F_dim on the dimensional time grid, then nondimensionalize as F_nd = (F_dim - f_offset) / f_scale with the
+identical rescale logic (f_scale/f_offset from the rescale block if present, else Hopf-style f_scale = x_scale /
+t_scale). An
 index that names T and no f_scale -- a tier-1 box's inferred index -- raises RuntimeError instead
 (``require_simulator_index``).
 
@@ -15,15 +17,20 @@ import torch
 from core.Helpers import helpers
 from core.SBI import derived as _derived
 
+# The kinds an older model file's per-variable forcing may name, and each kind's settings: the model file's reader
+# checks such a file against them before it migrates it (core/Helpers/model_store.py). An experiment's kinds are the
+# same four (core/experiments.py, SETTINGS), with settings of their own.
 FORCE_KINDS = ("sin", "step", "triangular", "exponential")
 
-# Forcing parameter names per kind (the <name>_<var> suffix convention is applied by the caller).
 FORCING_PARAM_NAMES = {
     "sin":         ("amp", "freq", "phase", "offset"),
     "triangular":  ("amp", "freq", "phase", "offset"),
     "step":        ("amp", "t0", "offset"),
     "exponential": ("amp", "tau", "offset"),
 }
+
+# The kinds the builder builds: the tones.
+_TONES = ("sin", "triangular")
 
 
 def require_simulator_index(rescale_idx: dict) -> None:
@@ -51,18 +58,15 @@ def build_nondim_force_tensor(
     rescale_idx: dict,
     kind: str = "sin",
     *,
-    exp_sign: float = 1.0,
     name_suffix: str = "",
     t_dim: torch.Tensor | None = None,
 ) -> torch.Tensor:
     """
-    Build a batch of non-dimensional force tensors for one carrier ``kind``.
+    Build a batch of non-dimensional force tensors for one tone ``kind``.
 
-    Carriers (all built in dimensional time t_dim, then nondimensionalized):
+    Carriers (both built in dimensional time t_dim, then nondimensionalized):
         sin         : amp * sin(2*pi*freq*t_dim + phase) + offset
         triangular  : amp * (2/pi) * asin(sin(2*pi*freq*t_dim + phase)) + offset
-        step        : offset + amp * (t_dim >= t0)
-        exponential : amp * exp(exp_sign * t_dim / tau) + offset      (exp_sign = +1 grow / -1 decay)
 
     :param forcing_params: forcing parameter values, shape (batch, n_forcing).
     :param t_nd: non-dimensional time vector, shape (T,).
@@ -75,8 +79,7 @@ def build_nondim_force_tensor(
                         "f_scale" nor "T", f_scale = x_scale / t_scale and f_offset = 0 (Hopf-style
                         nondim). One that names "T" and no "f_scale" raises RuntimeError
                         (``require_simulator_index``).
-    :param kind: one of FORCE_KINDS.
-    :param exp_sign: +1.0 or -1.0; the exponential's grow/decay sign (spec metadata, not a parameter).
+    :param kind: "sin" or "triangular"; any other kind is a ValueError.
     :param name_suffix: appended to every forcing param name before the forcing_idx lookup.
     :param t_dim: the drive's physical time at every point, ``(T,)`` or ``(batch, T)``, counted from the
                   recording's first frame (``core.SBI.clock.FrameClock.drive_times``); each row's t_offset is
@@ -86,8 +89,8 @@ def build_nondim_force_tensor(
              legacy un-suffixed sin + "amp_y" case, else 1.
     """
     require_simulator_index(rescale_idx)
-    if kind not in FORCE_KINDS:
-        raise ValueError(f"Unknown forcing kind '{kind}'. Valid: {FORCE_KINDS}.")
+    if kind not in _TONES:
+        raise ValueError(f"Unknown forcing kind '{kind}'. Valid: {', '.join(repr(tone) for tone in _TONES)}.")
 
     def fp(name: str) -> torch.Tensor:
         key = name + name_suffix
@@ -116,27 +119,17 @@ def build_nondim_force_tensor(
 
     amp = fp("amp")
     offset = fp("offset")
-
-    if kind in ("sin", "triangular"):
-        freq = fp("freq")
-        phase = fp("phase")
-        sin_term = torch.sin(2 * np.pi * freq * t_dim + phase)           # (batch, T)
-        if kind == "sin":
-            carrier = sin_term
-        else:
-            carrier = (2.0 / np.pi) * torch.asin(sin_term)
-        f_x_nd = (amp * carrier + offset - f_offset) / f_scale
-        if kind == "sin" and not name_suffix and "amp_y" in forcing_idx:
-            # Legacy second channel (ND Hopf): shares freq/phase/offset/f_scale/f_offset, own amplitude.
-            amp_y = forcing_params[:, forcing_idx["amp_y"]].unsqueeze(1)
-            f_y_nd = (amp_y * carrier + offset - f_offset) / f_scale
-            return torch.stack([f_x_nd, f_y_nd], dim=1)                  # (batch, 2, T)
-        return f_x_nd.unsqueeze(1)                                       # (batch, 1, T)
-
-    if kind == "step":
-        t0 = fp("t0")
-        f_dim = offset + amp * (t_dim >= t0).to(t_dim.dtype)
-    else:  # exponential
-        tau = fp("tau")
-        f_dim = amp * torch.exp(exp_sign * t_dim / tau) + offset
-    return ((f_dim - f_offset) / f_scale).unsqueeze(1)                   # (batch, 1, T)
+    freq = fp("freq")
+    phase = fp("phase")
+    sin_term = torch.sin(2 * np.pi * freq * t_dim + phase)               # (batch, T)
+    if kind == "sin":
+        carrier = sin_term
+    else:
+        carrier = (2.0 / np.pi) * torch.asin(sin_term)
+    f_x_nd = (amp * carrier + offset - f_offset) / f_scale
+    if kind == "sin" and not name_suffix and "amp_y" in forcing_idx:
+        # Legacy second channel (ND Hopf): shares freq/phase/offset/f_scale/f_offset, own amplitude.
+        amp_y = forcing_params[:, forcing_idx["amp_y"]].unsqueeze(1)
+        f_y_nd = (amp_y * carrier + offset - f_offset) / f_scale
+        return torch.stack([f_x_nd, f_y_nd], dim=1)                      # (batch, 2, T)
+    return f_x_nd.unsqueeze(1)                                           # (batch, 1, T)

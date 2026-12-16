@@ -78,8 +78,10 @@ when it holds nothing but a docstring.
 - `registry.py`: the model registry: the models of your own loaded from the inputs root (each model
   file read in the version-4 form and compiled), and nothing else; `config.VALID_MODELS` and
   `config.VALID_LABELS` list the models it holds and their labels, empty until it loads them.
-- `forcing.py`: the drive builder (`build_nondim_force_tensor`), the zero drive and the check that raises
-  `RuntimeError` on an inferred rescale index (`require_simulator_index`).
+- `forcing.py`: the tone builder (`build_nondim_force_tensor`, a sine or a triangle wave), the
+  kinds an older model file's per-variable forcing may name and their settings (`FORCE_KINDS`,
+  `FORCING_PARAM_NAMES`), which the model file's reader checks such a file against, and the check
+  that raises `RuntimeError` on an inferred rescale index (`require_simulator_index`).
 - `drives.py`: a typed model's drive, the drive at each entry point of a user model
   (`entry_drive`): the sum of its components (`Component`, each a carrier of a kind of
   `experiments.SETTINGS` with exactly that kind's settings), divided by the entry point's scale,
@@ -93,9 +95,9 @@ when it holds nothing but a docstring.
   `forcing.build_nondim_force_tensor` at a force scale of 1, written once, and runs through the
   settling; a `step`, its amplitude from its onset on, and an
   `exponential`, `amp * exp(sign * (t - onset) / tau)` from its onset on, by itself, each 0 before
-  its onset and with no offset (the force builder of `core/forcing.py` has a step and an
-  exponential of its own, each with an offset and the step's onset named `t0`, which a drive built
-  here does not use). An
+  its onset and with no offset (an older model file's per-variable forcing gave a step and an
+  exponential an offset each and named the step's onset `t0`; the force builder of `core/forcing.py`
+  builds the tones alone). An
   experiment's condition becomes its components through `condition_components`, their settings
   still in the file's physical units, and a component's settings and the model's constants are put
   into the cell's units (`component_in_cell_units`, `constants_in_cell_units`). It reads no
@@ -290,7 +292,6 @@ when it holds nothing but a docstring.
   between devices.
 - `Priors/Scaling Priors/scaling_prior.py`: the rescale block's prior, uniform or log-uniform per
   parameter.
-- `Priors/Forcing Priors/forcing_prior.py`: the drive parameters' prior.
 - `Priors/Product Prior/product_prior.py`: `ProductPrior`, the ND prior and the rescale prior as one
   distribution.
 
@@ -1088,7 +1089,7 @@ runs on one: an experiment's recordings, a set training's rows and a predictive 
   one (`core.SBI.recordings`, `core.SBI.training_rows`).
 - **The drive's times** (`drive_times()`) are (j − n_tr) · `dt_nd_min` · t_scale through the
   transient and (j − n_tr) · `dt_exp` / s after it: zero at the first kept frame, negative before.
-  The force builder (`core.forcing.build_nondim_force_tensor` and its sine wrapper) takes them as
+  The force builder (`core.forcing.build_nondim_force_tensor`) takes them as
   `t_dim=` and adds each row's `t_offset` when the index it is handed names one, as a box's does
   when the bounds file declares it. For a drive at an entry point, `core.drives.carrier` hands them
   to the builder for a tone, at an index that names no `t_offset`, and evaluates a step and an

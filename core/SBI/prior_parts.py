@@ -15,9 +15,8 @@ from torch.distributions import Distribution
 
 from core.config import SimConfig
 
-# The folders of these three modules have spaces in their names, so they are imported by name.
+# The folders of these two modules have spaces in their names, so they are imported by name.
 ScalingPrior = importlib.import_module("core.SBI.Priors.Scaling Priors.scaling_prior").ScalingPrior
-ForcingPrior = importlib.import_module("core.SBI.Priors.Forcing Priors.forcing_prior").ForcingPrior
 ProductPrior = importlib.import_module("core.SBI.Priors.Product Prior.product_prior").ProductPrior
 
 
@@ -36,26 +35,6 @@ def build_rescale_prior(cfg: SimConfig) -> Distribution:
     )
     scaling = ScalingPrior(cfg.hw.dtype, cfg.hw.device)
     return scaling.construct_prior(bounds, types)
-
-
-def build_forcing_prior(cfg: SimConfig) -> Distribution:
-    """
-    Construct the forcing-parameter prior from the bounds file's Forcing section (cfg.force_params_dict).
-
-    'freq' uses log-uniform — hair bundle resonances span decades of Hz, and uniform
-    over-weights the high end. All other forcing params (amp, phase, offset) use
-    uniform — amp bound can include 0 (log-uniform would fail), phase is a bounded
-    angle, offset can be negative.
-    """
-    if not cfg.has_forcing:
-        return None                                   # no drive -> no forcing prior (spontaneous model)
-    bounds = [row[1] for row in cfg.force_params_dict.values()]
-    types = tuple(
-        "log-uni" if name == "freq" else "uniform"
-        for name in cfg.force_params_dict.keys()
-    )
-    forcing = ForcingPrior(cfg.hw.dtype, cfg.hw.device)
-    return forcing.construct_prior(bounds, types)
 
 
 def find_nd_gmm(obj, _depth: int = 0):

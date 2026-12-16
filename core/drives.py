@@ -24,8 +24,8 @@ THE CARRIERS. A drive's time is counted from the first kept frame, negative thro
 formulas, in their operation order, are written in one place. A ``step`` is its amplitude from its onset on and 0
 before it; an ``exponential`` is amp * exp(sign * (t - onset) / tau) from its onset on, growing for a sign of 1 and
 decaying for -1, and 0 before it. Neither has an offset, which would be a second step at the onset. The force
-builder of core/forcing.py takes a step and an exponential of its own, each with an offset and the step's onset named
-t0; a drive built here uses its tones alone.
+builder of core/forcing.py builds the tones alone; an older model file's per-variable forcing gave a step and an
+exponential an offset each and named the step's onset t0, and a component given either is told so.
 
 A BOX'S OFFSETS. The force builder of core/forcing.py adds a box's ``t_offset`` to a drive's times and takes the box's
 ``f_offset`` off a drive before dividing it by the force scale. A drive built here reads neither: an experiment
@@ -73,8 +73,9 @@ _TONES = ("sin", "triangular")
 # The force builder's rescale index at a force scale of 1. The builder reads the t_scale column only to make a force
 # scale of x_scale / t_scale, which an index naming f_scale never asks for, and the drive's times are handed to it.
 _UNIT_FORCE_SCALE = {"t_scale": 0, "f_scale": 1}
-# What a kind that starts at its onset, a step or an exponential, is told of a setting the force builder's step or
-# exponential takes and it does not: the force builder names a step's onset t0, and gives both kinds an offset.
+# What a kind that starts at its onset, a step or an exponential, is told of a setting an older model file's
+# per-variable forcing gave its step or exponential and it does not take: that forcing named a step's onset t0, and gave
+# both kinds an offset.
 _FORCE_BUILDER_ONLY = {
     "t0": "Its onset is 'onset', not 't0'.",
     "offset": "It takes no 'offset': it is 0 before its onset, and an offset would be a second step at the onset.",

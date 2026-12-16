@@ -9,7 +9,8 @@ WHAT THESE LOCK DOWN
       trajectory: a variable is its row, exactly; an intermediate is computed elementwise by the model's
       own function, only those the channel needs; a parameter holds for its row; and a name that is no
       variable, intermediate or parameter of the model is refused, keyed to the experiment.
-    * core/forcing.py's step/triangular/exponential kinds follow the nondimensionalization of its sine.
+    * core/forcing.py's builder builds the tones alone, its triangle wave following the nondimensionalization of its
+      sine; a step or an exponential, which an experiment's drive builds itself, is refused.
     * model_store's emitted bounds/cells/units triple round-trips through the untouched config path.
     * model_store reads the model file's versions 1 to 4 -- an older file checked by the rules it has
       always been checked by, then migrated in memory, nothing on disk rewritten; a version-4 file
@@ -24,6 +25,7 @@ Run:  pytest tests/test_user_models.py
 """
 import copy
 import dataclasses
+import inspect
 import math
 import os
 import sys
@@ -786,26 +788,29 @@ def test_a_channel_names_only_state_intermediates_and_parameters():
 # ── forcing ──────────────────────────────────────────────────────────────────────────────────────
 
 
-def test_forcing_new_kinds_shapes_and_values():
+def test_the_force_builder_builds_the_tones_alone():
+    """core/forcing.py's builder builds the tones, a sine and a triangle wave, which an experiment's drive hands it
+    (core/drives.py): the triangle wave follows the nondimensionalization of its sine. A step or an exponential, which
+    the drive builds itself from its onset, is a ValueError naming the two kinds the builder builds, and the builder
+    takes no exponential's sign."""
     rp = torch.tensor([[62.14, 3.73, 10.0]])
     ridx = {"x_scale": 0, "t_scale": 1, "f_scale": 2}
     t_nd = torch.linspace(0, 1, 50)
     t_dim = 3.73 * t_nd
 
-    fp = torch.tensor([[2.0, 1.5, 0.5]])                          # amp t0|tau offset
-    out = forcing.build_nondim_force_tensor(fp, t_nd, rp, {"amp": 0, "t0": 1, "offset": 2}, ridx, kind="step")
-    assert out.shape == (1, 1, 50)
-    assert torch.allclose(out[0, 0], (0.5 + 2.0 * (t_dim >= 1.5).float()) / 10.0)
-
-    out = forcing.build_nondim_force_tensor(fp, t_nd, rp, {"amp": 0, "tau": 1, "offset": 2}, ridx,
-                                            kind="exponential", exp_sign=-1.0)
-    assert torch.allclose(out[0, 0], (2.0 * torch.exp(-t_dim / 1.5) + 0.5) / 10.0, atol=1e-6)
-
     fp4 = torch.tensor([[3.0, 2.0, 0.4, 0.1]])                    # amp freq phase offset
     out = forcing.build_nondim_force_tensor(fp4, t_nd, rp, {"amp": 0, "freq": 1, "phase": 2, "offset": 3},
                                             ridx, kind="triangular")
+    assert out.shape == (1, 1, 50)
     tri = (2 / np.pi) * torch.asin(torch.sin(2 * np.pi * 2.0 * t_dim + 0.4))
     assert torch.allclose(out[0, 0], (3.0 * tri + 0.1) / 10.0, atol=1e-6)
+
+    fp = torch.tensor([[2.0, 1.5, 0.5]])                          # amp t0|tau offset
+    for kind, names in (("step", {"amp": 0, "t0": 1, "offset": 2}),
+                        ("exponential", {"amp": 0, "tau": 1, "offset": 2})):
+        with pytest.raises(ValueError, match=r"Valid: 'sin', 'triangular'\.$"):
+            forcing.build_nondim_force_tensor(fp, t_nd, rp, names, ridx, kind=kind)
+    assert "exp_sign" not in inspect.signature(forcing.build_nondim_force_tensor).parameters
 
 
 # ── registry ─────────────────────────────────────────────────────────────────────────────────────

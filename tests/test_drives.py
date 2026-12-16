@@ -4,7 +4,8 @@ WHAT THESE LOCK DOWN
     * A tone is the force builder's: a sine's or a triangle's carrier divided by a scale is, bit for bit, what
       forcing.build_nondim_force_tensor gives with the same settings at that force scale.
     * A step and an exponential start at their onset: a step is its amplitude from the onset on, an exponential
-      amp * exp(sign * (t - onset) / tau), and each is 0 before it. Neither takes an offset, nor the force builder's t0.
+      amp * exp(sign * (t - onset) / tau), and each is 0 before it. Neither takes an offset, nor the t0 an older model
+      file's step named its onset.
     * An experiment's condition becomes its components, their settings still in the file's physical units.
     * The box chooses each entry point's scale: its column of the scale's name, else the derived expression when the
       box declares every input of it, and x_scale / t_scale for an entry point with neither unit nor scale. A box that
