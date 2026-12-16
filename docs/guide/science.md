@@ -1509,6 +1509,16 @@ given, and is one row of that family's designs; the experiment's own family bloc
   spontaneous recording of 10 s, 0.69 of the prior's spread over those twelve: a set posterior given
   two such recordings is to narrow at least as far. The check reports the reading and holds it to no
   bar itself; the pass rule holds it to the bar ([The pass rule](#the-pass-rule)).
+- **A subset of the variables.** A posterior of several variables (x and the open probability p, say)
+  was trained on designs that keep some of its variables and hide the others, each subset its family's
+  keep draws ([Several variables](#several-variables)). It is calibrated at a design with a subset
+  named, every variable when none is: each recording keeps those and hides the others, a hidden
+  variable simulated and then put to 0, its trace, its numbers, its offset and its log scale, exactly
+  as a training hides it, so the check reads the posterior as an inference given recordings of those
+  variables alone would. A subset the training never drew, one leaving out a variable its family keeps
+  in every design, is refused before anything is simulated, as an inference refuses it. The record
+  says which variables were read. A posterior of one variable is calibrated as it always was, to the
+  bit.
 - **Its own streams.** Each check draws from a seed of its own: 16 hexadecimal digits of the sha256
   of the check's name and the seed given, modulo 2^63, never the seed itself, from which a training
   of that seed draws its rows, nor the seed its validation's generator is salted to, so that a check
@@ -1574,7 +1584,11 @@ calibration simulates its own, or on one recorded observation an inference wrote
   among the draws the test went through to read its full count, not after them; an observed
   statistic that is not finite is judged by no p-value.
 - **The correction.** An observation is judged by three tests a recording, 6 for a pair of
-  recordings, 12 for a bench of four and 96 for 32, and flagged when its smallest p-value times its
+  recordings, 12 for a bench of four and 96 for 32; of a posterior of several variables, three a
+  recording and variable it keeps, each variable of a recording read as a recording of its own in its
+  channel's units and a hidden one read by no test, so 12 for a pair of recordings keeping x and p.
+  At a design the variables kept are those named, as the calibration keeps them; at a recorded
+  observation, those it records. It is flagged when its smallest p-value times its
   tests lies under 0.01: Bonferroni's correction, so that an observation exchangeable with its
   draws is flagged at most once in a hundred, whatever its tests, and a correct posterior's own
   observation at worst about twice in a hundred, on that approximation, and in typical cases less,
@@ -1615,7 +1629,8 @@ check of its own that asks the same (`core.SBI.set_checks.step_check_sets`; the 
 
 - **The same observations at both steps.** Observations are drawn at the design as the calibration
   draws its own ([Calibration at a design, and the floor](#calibration-at-a-design-and-the-floor)),
-  under the check's own name: their truths, their keys and their starts are drawn once, and simulated
+  each recording keeping the variables named and hiding the others as the calibration does, under the
+  check's own name: their truths, their keys and their starts are drawn once, and simulated
   at half the step and then at the step. At half the step every stride is doubled and every step
   halved, and the settling's steps with them, so the frames fall at the same times and the settling
   lasts as long. A recording at half the step takes twice the fine steps, so each time scale is drawn
@@ -1686,14 +1701,17 @@ on the card, its truths drawn once with the guard read at half the step.
 A set posterior's encoder reads several parts of each recording: the learned part's response, drive
 and spectrogram, each chosen statistic set's numbers (a set chosen twice is two parts, the second
 named by its turn, `numbers:generic#2`), the offset and the log scale, the tag of the
-recording's condition and its length ([The set encoder](#the-set-encoder)). How much the posterior
+recording's condition and its length ([The set encoder](#the-set-encoder)); for a posterior of several
+variables, each variable's whole (`variable:x`), everything the encoder reads of it at once, is a part
+too, beside its own parts and the between set's. How much the posterior
 leans on each is read by replacing it, alone, by its mean, and measuring how far the loss rises
 (`core.SBI.set_checks.input_use_sets`; the command line's
 [sets input-use](command-line.md#sets-input-use)).
 
 - **The rows.** Two draws of rows of the posterior's family, each drawn and simulated as the training
   draws and simulates its validation, from the check's own seed: the held-out rows, then as many
-  more standing in for the training's.
+  more standing in for the training's. Each row keeps the variables its draw keeps, as a training's
+  rows do, so the input use names no subset of the variables.
 - **The means.** Each part's mean is taken over every recording of the stand-in rows that reads it,
   spontaneous recordings among them, a column at a time: the response and each drive's track over
   each recording's own frames, the spectrogram over its windows, a number only where the encoder
@@ -1855,10 +1873,15 @@ average.
 A set posterior is judged by one rule (`core.SBI.set_pass_rule.pass_rule_sets`; the command line's
 [sets pass-rule](command-line.md#sets-pass-rule)), read from the checks above at fixed designs.
 
-- **The designs.** An amortized posterior is checked at three experiments of the model's
-  `experiments/` folder, in this order: `spontaneous-pair`, two spontaneous recordings of 10 s;
-  `bench`, the typical bench design, two spontaneous recordings and two driven at a tone; and
-  `largest`, the largest design of the development family, 32 recordings. A narrowed posterior is
+- **The designs.** An amortized posterior is checked at three designs, in this order:
+  `spontaneous-pair`, two spontaneous recordings of 10 s; `bench`, the typical bench design, two
+  spontaneous recordings and two driven at a tone; and `largest`, the largest design of the
+  development family, 32 recordings. Each is read from the model's `experiments/` folder: of the file
+  named for it and its twins named after it (`bench.json`, `bench-*.json`), the one whose channels,
+  each its name, its expression, its scale and its offset, in their order, are the posterior's. A
+  posterior of x alone reads `bench.json`, as it always did; one of x and p reads its twin,
+  `bench-two.json`, the same recordings recording both. No such file, or two, is refused before any
+  check runs, naming the files read: the twin is chosen by what it records, never by a guess. A narrowed posterior is
   checked at its round's design alone, read from its region
   ([Narrowing a set posterior](#narrowing-a-set-posterior)). Each design is recorded with the sha256
   of its text as the software writes it; the round's design, which no file holds, is the
@@ -1869,6 +1892,13 @@ A set posterior is judged by one rule (`core.SBI.set_pass_rule.pass_rule_sets`; 
   predictive check ([The readable predictive check](#the-readable-predictive-check)), each written as
   its own record from the rule's seed. The design passes when the calibration's coverage holds, every
   parameter at every level, the predictive check passes, and, where the floor is judged, it holds.
+- **Every subset.** A posterior of several variables is read in the field on recordings of whichever
+  of them a bench records, so it is checked at each design with each subset of its variables its
+  training drew: the whole set first, then fewer (x and p, then x alone, for the shipped twins, whose
+  family keeps x in every design and p in half). A design passes only when it passes with every
+  subset, the floor judged at the spontaneous pair with each; the entry of the design reads as the
+  subset that decides it, the first that fails, else the whole set, and lists every subset's own. A
+  posterior of one variable has one subset, its own, and is judged as it always was.
 - **Paired, not independent.** Every design's checks draw from the rule's one seed, each check's
   streams salted by its name, so the three designs' calibrations draw largely the same truths, and
   their predictive checks the same: the three verdicts are paired readings of one set of truths, not
@@ -1882,9 +1912,9 @@ A set posterior is judged by one rule (`core.SBI.set_pass_rule.pass_rule_sets`; 
   10 s, and the sha256 recorded beside the reading says which file it was. No bar was measured at the driven designs, nor on
   another box, so there the reading is reported and not judged; a narrowed posterior's narrowing is
   read against its region's spread, not the prior's, so its floor is reported and not judged either.
-- **The rule.** It passes when every design passes, and is stated only when every design of the
-  posterior was checked in its record: a design checked alone is judged, and the rule left
-  unstated.
+- **The rule.** It passes when every design passes, with every subset, and is stated only when every
+  design of the posterior was checked in its record: a design checked alone is judged, and the rule
+  left unstated.
 - **The sizes.** The checks' own full sizes: 1,000 observations of 1,000 draws for each calibration
   and 100 observations for each predictive check. A rule read smaller is recorded as not full size:
   its lines are wider and its predictive share is read over fewer observations, so it is a reading,
@@ -1903,8 +1933,9 @@ A set posterior is judged by one rule (`core.SBI.set_pass_rule.pass_rule_sets`; 
 
 `tests/test_set_pass_rule.py` pins each design's verdict with the two checks standing in, the floor's
 bar and where it is judged, the rule stated only when every design ran, the sizes, a narrowed
-posterior's round's design, the records and their parents, every refusal before any check runs, and
-a tiny pass rule on the card.
+posterior's round's design, the records and their parents, every refusal before any check runs, each
+design's twin and its refusals, a posterior of two variables read with every subset and passing only
+when every design passes with each, and tiny pass rules on the card, of one variable and of two.
 
 ## Open questions
 

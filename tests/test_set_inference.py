@@ -1124,8 +1124,17 @@ def test_a_csv_of_fewer_columns_than_its_variables_is_refused_naming_the_recordi
 def test_a_subset_leaving_out_the_variable_kept_at_1_is_refused_naming_it(cfg, two, store, tmp_path):
     """An observation of p alone, which the training never drew since x is kept in every design, is refused under the
     variables drawn, naming x, before any recording is read and before anything is written; so is a design described
-    of p alone. The subsets it drew are taken, in the channels' order whatever order they are named in."""
+    of p alone. The subsets it drew are taken, in the channels' order whatever order they are named in. An experiment
+    whose channels stand in another order than the posterior's, p and then x, is refused under the experiment by the
+    subset's own check too, with every variable or both named, though the checks of an inference refuse it first; x
+    alone is read from it as from the posterior's."""
     given = [GivenRecording(str(tmp_path / "absent.npy"), None, _INTERVAL)]
+    swapped = replace(two.experiment, channels=tuple(reversed(two.experiment.channels)))
+    for variables in (None, ["x", "p"]):
+        with pytest.raises(Refusal) as refused:
+            set_inference.refuse_subset(two.posterior, swapped, variables)
+        assert refused.value.field == "experiment" and "p, x" in str(refused.value), str(refused.value)
+    assert set_inference.refuse_subset(two.posterior, swapped, ["x"]) == ("x",)
     with pytest.raises(Refusal) as refused:
         set_inference.infer_sets(cfg, two.posterior, two.experiment, given, variables=["p"], n_samples=4, store=store)
     assert refused.value.field == "variables_drawn" and "'x'" in str(refused.value), str(refused.value)

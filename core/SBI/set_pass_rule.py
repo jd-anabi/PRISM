@@ -3,18 +3,26 @@
 record, and, at the spontaneous pair, the floor; read into one record of kind ``diagnostic`` that names every check's
 record as its parent.
 
-THE RULE (``pass_rule_sets``). An amortized posterior is checked at three designs, the experiments of the model's
-folder of experiments named ``DESIGNS``, in their order; the shipped model's are ``spontaneous-pair``, two spontaneous
-recordings of 10 s, ``bench``, the typical bench design, two spontaneous recordings and two driven at a tone, and
-``largest``, the largest design of its family, 32 recordings. At each, a calibration and then a
-predictive check, each from the rule's seed, each written as the check writes its own, unnamed, under the rule's note.
+THE RULE (``pass_rule_sets``). An amortized posterior is checked at three designs, named ``DESIGNS``, in their order;
+the shipped model's are ``spontaneous-pair``, two spontaneous recordings of 10 s, ``bench``, the typical bench design,
+two spontaneous recordings and two driven at a tone, and ``largest``, the largest design of its family, 32 recordings.
+Each design is read from its file among the model's experiments (``design_file``): of the files named for it
+(``spontaneous-pair.json``) or named after it (``spontaneous-pair-*.json``, its twins), the one whose channels, each its
+name, its expression, its scale and its offset, in their order, are the posterior's; a posterior of the shipped model's
+one variable, x, reads ``spontaneous-pair.json``, as it always did, and one of x and p reads its twin,
+``spontaneous-pair-two.json``. No such file, or two, is refused under the design, naming the files read. At each
+design, with each subset of the posterior's variables its training drew (``experiments.drawn_subsets``: the whole set
+first, then fewer; one subset, the one variable, for a posterior of one), a calibration and then a predictive check
+each handed the subset, each from the rule's seed, each written as the check writes its own, unnamed, under the rule's
+note.
 The three designs' checks all draw from the rule's one seed, so they draw largely the same truths, and their verdicts
 are paired, not independent: three passes are not three independent pieces of evidence. A design passes when:
     * its calibration's coverage holds, every parameter at every level (its ``passes``);
     * its predictive check passes, no more of its observations flagged than its share allows (its ``passes``);
     * and, where the floor is judged, the floor's reading is at or under ``FLOOR_BAR``.
-The rule passes when every design passes, and is stated only when every design of the posterior was checked in its
-record: a design named alone is checked and judged, and the rule left unstated (None).
+A design of a posterior of several variables passes only when it passes so with every subset its training drew, the
+floor judged with each. The rule passes when every design passes, and is stated only when every design of the
+posterior was checked in its record: a design named alone is checked and judged, and the rule left unstated (None).
 
 THE FLOOR. The calibration's floor reading is its parameters' narrowing, each its draws' standard deviation in the
 flow's coordinates, the prior's being 1 there, averaged over the box's parameters but the temperature T, which is
@@ -41,7 +49,8 @@ not a sharp test (core/SBI/set_predictive.py): a design that passes it is one wh
 reproduce, no more.
 
 THE RECORD. Kind ``diagnostic``, its parents the posterior, the prior it was trained from and every check's record,
-each under its check and its design joined by an underscore (``parent_key``), which the store knows as a calibration's
+each under its check and its design joined by an underscore (``parent_key``), and for a subset of several variables its
+variables after an at sign, joined by plus signs (``calibration_bench@x+p``), which the store knows as a calibration's
 keys, so that no check the rule names can be deleted under it. Its body is the store's four parts: ``diagnostic``
 ``"sets"``, ``variant`` ``"pass rule"``, ``settings`` (the designs checked, the three sizes and the seed, copied into
 the record's configuration) and ``results``: ``mode`` ``"sets"``, ``what`` ``"set pass rule"``, ``full_size``, the
@@ -50,7 +59,11 @@ seed, and for each design in its order its name and the sha256 of its text as th
 of its calibration and its predictive check, whether its coverage holds, its parameter of least coverage at 0.95
 (``LEAST_LEVEL``) with its line, its floor (its reading, the temperature's, whether it is judged, its bar and whether
 it holds), its predictive check's flagged and read observations and whether it passes, and whether the design passes;
-then the rule's verdict.
+then the rule's verdict. For a posterior of several variables each design's entry also names the experiment its twin
+holds (``experiment``) and holds, under ``subsets``, one such entry for each subset, its ``variables`` among it; the
+design's own fields are those of the subset that decides it, the first that fails, else the whole set's, its
+``variables`` naming that subset, and it passes only when every subset passes. The entry of a posterior of one variable
+is as it always was.
 ``results.json`` is a copy of the results. A number that is not finite is recorded as None. A seed of None draws one,
 records it and hands it to every check.
 
@@ -66,6 +79,7 @@ import logging
 import math
 import random
 from dataclasses import replace
+from pathlib import Path
 
 import torch
 
@@ -103,9 +117,16 @@ VARIANT = "pass rule"
 WHAT = "set pass rule"
 
 
-def parent_key(check: str, design: str) -> str:
-    """The key the rule's record names the record of ``check`` (one of ``CHECKS``) at the design ``design`` under."""
-    return f"{check}_{design}"
+def parent_key(check: str, design: str, variables: "tuple[str, ...] | None" = None) -> str:
+    """The key the rule's record names the record of ``check`` (one of ``CHECKS``) at the design ``design`` under, read
+    with the subset ``variables``: the check and the design joined by an underscore for one variable or None, as a
+    posterior of one variable's always were, and for several their names after an at sign, joined by plus signs. A
+    training draws at most one subset of one variable, the variables it keeps in every design, so no two subsets share a
+    key."""
+    key = f"{check}_{design}"
+    if variables is None or len(variables) <= 1:
+        return key
+    return f"{key}@{'+'.join(variables)}"
 
 
 def round_design(posterior) -> experiments.Experiment:
@@ -124,18 +145,60 @@ def round_design(posterior) -> experiments.Experiment:
                    conditions=tuple(conditions.values()), recordings=tuple(recordings))
 
 
+def _recorded_alike(channels, trained) -> bool:
+    """Whether ``channels`` are the channels ``trained``, each its name, its expression, its scale and its offset, in
+    their order; the measurement noise is no part of it."""
+    return len(channels) == len(trained) and all(
+        (one.name, one.expr, one.scale, one.offset) == (held.name, held.expr, held.scale, held.offset)
+        for one, held in zip(channels, trained))
+
+
+def design_file(cfg, posterior, name: str) -> Path:
+    """The file of the design ``name`` the posterior ``posterior`` is checked at: of the model's experiments named
+    ``name`` and its twins named after it (``name-*``), the one whose channels, each its name, its expression, its scale
+    and its offset, in their order, are the posterior's (the module's account). Refused under the design: no file of
+    either name, a file of them that cannot be read, and no such file or two, each naming the files read."""
+    folder = config.experiments_folder(cfg.model)
+    found = sorted({path for path in (folder / f"{name}.json", *folder.glob(f"{name}-*.json")) if path.is_file()},
+                   key=lambda path: (path.stem != name, path.name))
+    if not found:
+        raise Refusal(f"The model's folder of experiments holds no file of the design '{name}': it is read from "
+                      f"'{name}.json' or a twin named after it, '{name}-<name>.json'.", field="design")
+    trained = posterior.experiment.channels
+    matching = []
+    for path in found:
+        try:
+            experiment = experiments.read_experiment(path)
+        except experiments.ExperimentRefusal as error:
+            raise Refusal(str(error), field="design") from None
+        if _recorded_alike(experiment.channels, trained):
+            matching.append(path)
+    read = ", ".join(f"'{path.name}'" for path in found)
+    label = posterior.name or posterior.id
+    if len(matching) != 1:
+        held = ", ".join(channel.name for channel in trained)
+        found_here = ("none of them does" if not matching
+                      else ", ".join(f"'{path.name}'" for path in matching) + " each do")
+        raise Refusal(f"The design '{name}' is read from the one file of it whose channels are those the posterior "
+                      f"'{label}' was trained on ({held}), each its name, its expression, its scale and its offset, "
+                      f"in their order; of the files read, {read}, {found_here}.", field="design")
+    (path,) = matching
+    return path
+
+
 def _designs(cfg, posterior, design: "str | None") -> list:
-    """The designs the rule checks the posterior at, each as ``(experiment, sha256)``: for a narrowed posterior, its
-    round's alone, any name refused; for an amortized one, ``design`` alone when given, a name that is none of
-    ``DESIGNS`` refused, else every one of them. Each checked as the checks check their design (``design_of``) and
-    digested; each refused under the design, a model that is not one of one's own under the model."""
+    """The designs the rule checks the posterior at, each as ``(name, experiment, sha256)``: for a narrowed posterior,
+    its round's alone, any name refused; for an amortized one, ``design`` alone when given, a name that is none of
+    ``DESIGNS`` refused, else every one of them, each read from its file (``design_file``). Each checked as the checks
+    check their design (``design_of``) and digested; each refused under the design, a model that is not one of one's
+    own under the model."""
     label = posterior.name or posterior.id
     if set_inference.narrowed_region(posterior) is not None:
         if design is not None:
             raise Refusal(f"The posterior '{label}' is narrowed, and a narrowed posterior is judged at the design its "
                           f"round was trained at alone, read from its region; got the design {design!r}.",
                           field="design")
-        chosen = [round_design(posterior)]
+        chosen = [(ROUND, round_design(posterior))]
     else:
         if design is not None and design not in DESIGNS:
             listed = ", ".join(f"'{name}'" for name in DESIGNS)
@@ -144,13 +207,13 @@ def _designs(cfg, posterior, design: "str | None") -> list:
         chosen = []
         for name in ([design] if design is not None else DESIGNS):
             try:
-                chosen.append(experiments.read_experiment(config.experiments_folder(cfg.model) / f"{name}.json"))
+                chosen.append((name, experiments.read_experiment(design_file(cfg, posterior, name))))
             except experiments.ExperimentRefusal as error:
                 raise Refusal(str(error), field="design") from None
     held = []
-    for experiment in chosen:
+    for name, experiment in chosen:
         set_calibration.design_of(cfg, posterior, experiment)
-        held.append((experiment, set_calibration.design_digest(experiment)))
+        held.append((name, experiment, set_calibration.design_digest(experiment)))
     return held
 
 
@@ -201,8 +264,18 @@ def _said(label: str, entry: dict) -> str:
     reading = "-" if floor["spread"] is None else f"{floor['spread']:.3f}"
     judged = (f"the floor {reading} against its bar {floor['bar']:g}, "
               + ("held" if floor["holds"] else "not held") if floor["judged"] else f"the floor {reading}, not judged")
-    return (f"[sets] the pass rule of the posterior '{label}' at the design '{entry['name']}': {coverage}; "
+    subset = f" with {', '.join(entry['variables'])}" if "variables" in entry else ""
+    return (f"[sets] the pass rule of the posterior '{label}' at the design '{entry['name']}'{subset}: {coverage}; "
             f"{predictive}; {judged}: " + ("passes." if entry["passes"] else "fails."))
+
+
+def _decided(name: str, experiment, subsets: list) -> dict:
+    """The entry of the design ``name`` of a posterior of several variables, read from ``experiment``, its subsets'
+    entries ``subsets`` in their order (the module's account): the fields of the subset that decides it, the first that
+    fails, else the whole set's; the experiment; and every subset's entry."""
+    deciding = next((one for one in subsets if not one["passes"]), subsets[0])
+    return {**deciding, "experiment": experiment.name, "subsets": subsets,
+            "passes": all(one["passes"] for one in subsets)}
 
 
 @public_entry
@@ -211,7 +284,8 @@ def pass_rule_sets(cfg, posterior, *, design: "str | None" = None, observations:
                    seed: "int | None" = None, device="cuda", name: str = "", note: str = "", store=None,
                    if_name_taken: str = "refuse"):
     """The pass rule of the set posterior ``posterior`` (a ``LoadedSetPosterior``) (the module's account): at every
-    design of it, or at ``design`` alone, a calibration of ``observations`` observations of ``n_samples`` draws each and
+    design of it, or at ``design`` alone, each read from its file (``design_file``), and with each subset of its
+    variables its training drew, a calibration of ``observations`` observations of ``n_samples`` draws each and
     a predictive check of ``predictive_observations`` observations, simulated on the card ``device`` from the seed
     ``seed`` (one drawn and recorded when None), each written as its own record under ``note``. The rule's record is
     written to ``store`` (the process's store when None) under ``name``, with ``note`` (``if_name_taken`` says what is
@@ -221,8 +295,9 @@ def pass_rule_sets(cfg, posterior, *, design: "str | None" = None, observations:
     under its own key; a device that is not a card, under the device; a seed out of its range; a name that is taken; a
     design that is none of the rule's, any design named for a narrowed posterior, a design file that cannot be read, a
     design the posterior cannot be checked at or that cannot be written as its file, under the design, and a model that
-    is not one of one's own, under the model; a prior the posterior was trained from that cannot be read, under the
-    posterior; and no card available, under the device."""
+    is not one of one's own, under the model; no file of a design whose channels are the posterior's, or two, under the
+    design, naming the files read; a prior the posterior was trained from that cannot be read, under the posterior; and
+    no card available, under the device."""
     store = resolve_store(store)
     count = require_at_least("observations", observations, 1)
     n = require_at_least("n_samples", n_samples, 1)
@@ -247,27 +322,36 @@ def pass_rule_sets(cfg, posterior, *, design: "str | None" = None, observations:
     if not torch.cuda.is_available():
         raise Refusal("No card is available to this process, and the pass rule of a set posterior simulates its "
                       "checks on the card.", field="device")
-    names = [experiment.name for experiment, _digest in designs]
+    names = [one for one, _experiment, _digest in designs]
+    subsets = experiments.drawn_subsets(replace(posterior.experiment, family=posterior.family))
+    several = len(posterior.experiment.channels) > 1
     log.info(f"[sets] the pass rule of the posterior '{label}' at the design" + ("s " if len(names) > 1 else " ")
-             + ", ".join(f"'{one}'" for one in names) + f": a calibration of {count:,} observations of {n:,} draws "
-             f"each and a predictive check of {predictive_count:,} observations at each, seed {seed}"
-             + (" (drawn)." if drawn_seed else "."))
+             + ", ".join(f"'{one}'" for one in names)
+             + (" with each subset of its variables its training drew, " + "; ".join(", ".join(one) for one in subsets)
+                if several else "")
+             + f": a calibration of {count:,} observations of {n:,} draws each and a predictive check of "
+             f"{predictive_count:,} observations at each, seed {seed}" + (" (drawn)." if drawn_seed else "."))
     entries, parents = [], {"posterior": posterior.id, "prior": prior.id}
-    for experiment, digest in designs:
-        calibration = set_calibration.calibrate_sets(cfg, posterior, experiment, observations=count, n_samples=n,
-                                                     seed=seed, device=device, note=note, store=store)
-        log.info(f"[sets] the calibration at the design '{experiment.name}' is written as calibration "
-                 f"{calibration.id}.")
-        predictive = set_predictive.predictive_check_sets(cfg, posterior, design=experiment,
-                                                          observations=predictive_count, seed=seed, device=device,
-                                                          note=note, store=store)
-        log.info(f"[sets] the predictive check at the design '{experiment.name}' is written as calibration "
-                 f"{predictive.id}.")
-        entry = _entry(experiment.name, digest, calibration, predictive, amortized)
-        log.info(_said(label, entry))
-        entries.append(entry)
-        parents[parent_key("calibration", experiment.name)] = calibration.id
-        parents[parent_key("predictive", experiment.name)] = predictive.id
+    for at_design, experiment, digest in designs:
+        read = []
+        for subset in subsets:
+            at = f"the design '{at_design}'" + (f" with {', '.join(subset)}" if several else "")
+            calibration = set_calibration.calibrate_sets(cfg, posterior, experiment, variables=subset,
+                                                         observations=count, n_samples=n, seed=seed, device=device,
+                                                         note=note, store=store)
+            log.info(f"[sets] the calibration at {at} is written as calibration {calibration.id}.")
+            predictive = set_predictive.predictive_check_sets(cfg, posterior, design=experiment, variables=subset,
+                                                              observations=predictive_count, seed=seed,
+                                                              device=device, note=note, store=store)
+            log.info(f"[sets] the predictive check at {at} is written as calibration {predictive.id}.")
+            entry = _entry(at_design, digest, calibration, predictive, amortized)
+            if several:
+                entry["variables"] = list(subset)
+            log.info(_said(label, entry))
+            read.append(entry)
+            parents[parent_key("calibration", at_design, subset)] = calibration.id
+            parents[parent_key("predictive", at_design, subset)] = predictive.id
+        entries.append(_decided(at_design, experiment, read) if several else read[0])
     every = design is None
     passes = all(entry["passes"] for entry in entries) if every else None
     full_size = (count, n, predictive_count) == (CALIBRATION_OBSERVATIONS, CALIBRATION_DRAWS, PREDICTIVE_OBSERVATIONS)

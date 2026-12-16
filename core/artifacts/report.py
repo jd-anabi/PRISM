@@ -206,10 +206,9 @@ def render_lineage(store, kind: str, ref: str) -> str:
     The one refusal is the head ref: ``store.get``'s own StoreError, unchanged.
     """
     # Lazily, so this module's own imports stay standard library (see the module docstring), and
-    # INVERTED from the store's table -- ``parent key -> kind`` -- so a parent key added there is
-    # followed here without a second list to keep in step.
-    from .store import StoreError, _PARENT_KEYS
-    key_kind = {key: k for k, keys in _PARENT_KEYS.items() for key in keys}
+    # read from the store's own ``parent key -> kind`` -- so a parent key added there is followed
+    # here without a second list to keep in step.
+    from .store import StoreError, kind_of_parent_key
     head = store.get(kind, ref)
     out = [f"Lineage of {kind} {head.name or '(unnamed)'} [{head.id}]", RULE, ""]
     queue = [(kind, head.id, head, "")]
@@ -236,7 +235,7 @@ def render_lineage(store, kind: str, ref: str) -> str:
         pairs = [(pk, m.parents[pk]) for pk in sorted(m.parents) if m.parents[pk]]
         out.append(f"{INDENT}parents: " + (", ".join(f"{pk}={pid}" for pk, pid in pairs) or NONE))
         for pk, pid in pairs:
-            pkind = key_kind.get(pk)
+            pkind = kind_of_parent_key(pk)
             if pkind is None:
                 # Not silence: a parent key no kind claims is a writer this reader does not know about,
                 # and a chain that dropped it would read as complete.

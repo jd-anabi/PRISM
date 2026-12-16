@@ -21,7 +21,11 @@ On the processor:
     * each check refuses before anything is drawn: too few observations or rows, each with its own default, a device
       that is not a card, a seed out of range and a design outside the posterior's family;
     * a set posterior that chooses one set twice is written and read back, its two choices two parts named apart, each
-      replaced changing only its own numbers where they are read.
+      replaced changing only its own numbers where they are read;
+    * of a posterior of two variables, the step check draws and simulates at the design's rows keeping the variables
+      named, its settings holding them, a subset its training never drew refused before anything is drawn; and the
+      input use draws its rows as the training draws them, each row keeping x and p or x alone, and names each
+      variable's whole a part beside the parts of its own.
 On the card: a tiny step check and input use of the fresh posterior, 8 observations at a design of a spontaneous
 recording and a tone, and 64 rows of each draw; and a tiny input use of an average of it and a second training, 64 rows
 of each draw read by each member.
@@ -48,7 +52,7 @@ from core.SBI import (design_draws, hybrid, set_average, set_calibration, set_ch
                       statistic_sets)
 from core.SBI.set_encoder import flags_of
 from core.SBI.set_simulation import SetBatch, SetGroup
-from tests._fixtures import _prior_artifact
+from tests._fixtures import _prior_artifact, made_up_set_batch, two_variable_set_posterior
 
 _NAME = "HAIRBUNDLEGATINGSPRING3D"
 _CPU = torch.device("cpu")
@@ -124,6 +128,17 @@ def held(cfg, tmp_path_factory):
         estimator=estimator, theta_mean=torch.zeros(n_params, dtype=torch.float64),
         theta_std=torch.ones(n_params, dtype=torch.float64), spread=None,
         training={"passes": 1, "stop": "max_passes", "batch_frames": 2 ** 17, "call_frames": 2 ** 19}, name="held")
+    return SimpleNamespace(store=store, posterior=posterior, prior=prior, experiment=experiment)
+
+
+@pytest.fixture(scope="module")
+def two(cfg, tmp_path_factory):
+    """A set posterior of the development family of two variables, x kept in every design and p in half of them, cut
+    to recordings of 1 to 2 s, reading the generic set on each variable and the between set on the pair, its networks
+    fresh, written with its prior in a store of its own."""
+    store = ArtifactStore(tmp_path_factory.mktemp("set-checks-two"))
+    prior = store.load_prior(cfg, _prior_artifact(store, cfg, name="p").id)
+    posterior, experiment = two_variable_set_posterior(store, cfg, prior, lo=1.0, hi=2.0)
     return SimpleNamespace(store=store, posterior=posterior, prior=prior, experiment=experiment)
 
 
@@ -245,7 +260,7 @@ def test_a_step_check_leaves_out_and_counts_what_it_cannot_read(cfg, held, monke
     assert manifest.parents == {"posterior": posterior.id, "prior": held.prior.id}
     assert set(manifest.body) == {"diagnostic", "variant", "settings", "results"}
     assert (loaded.diagnostic, loaded.variant) == ("sets", "step")
-    assert loaded.settings == {"design": "design", "observations": 8, "seed": 5}
+    assert loaded.settings == {"design": "design", "observations": 8, "seed": 5, "variables": ["x"]}
     assert manifest.config["observations"] == 8 and manifest.config["seed"] == 5
     results = loaded.results
     digest = hashlib.sha256(experiments.experiment_text(design).encode("utf-8")).hexdigest()
@@ -262,6 +277,93 @@ def test_a_step_check_leaves_out_and_counts_what_it_cannot_read(cfg, held, monke
     density = results["log_density"]
     assert (density["observations"], density["left_out"]) == (5, 1) and math.isfinite(density["mean"])
     assert json.loads((loaded.path / "results.json").read_text(encoding="utf-8")) == results
+    json.dumps(results, allow_nan=False)
+
+
+def test_the_step_check_takes_the_designs_subset(cfg, two, monkeypatch):
+    """A posterior of two variables, x kept in every design and p in half of them, its step check at a design of two
+    spontaneous recordings of 1.5 s with x alone named: its truths are drawn at the design's rows keeping x and hiding
+    p, simulated there at both steps (made up here as the simulation reduces its own, p put to 0), and its settings,
+    in the record and its configuration, hold the variables read, x alone. With none named, every row keeps both, and
+    the settings hold both. p alone, which leaves out x, kept in every design of the family, is refused under the
+    variables drawn before anything is drawn or written."""
+    design = _design(two.experiment, (None, 1.5), (None, 1.5))
+    asked, simulated = [], []
+    real_drawn = set_calibration.drawn_observations
+
+    def drawn_observations(c, p, prior, designs, **kwargs):
+        asked.append(designs)
+        return real_drawn(c, p, prior, designs, **{**kwargs, "device": _CPU})
+
+    def simulated_at(c, p, drawn, *, device, step_divisor=1):
+        batch = made_up_set_batch(p, drawn.rows.designs, torch.Generator().manual_seed(20 + step_divisor))
+        simulated.append((step_divisor, drawn.rows.designs.kept.clone()))
+        return set_calibration.Simulated(rows=drawn.rows, physical=set_calibration.physical_of(c, drawn.rows),
+                                         batch=batch, tags=design_draws.tag_features(drawn.rows.designs, p.family),
+                                         readable=set_calibration.readable_rows(batch), redrawn=drawn.redrawn)
+
+    monkeypatch.setattr(set_calibration, "drawn_observations", drawn_observations)
+    monkeypatch.setattr(set_calibration, "simulated_at", simulated_at)
+    monkeypatch.setattr(set_checks.torch.cuda, "is_available", lambda: True)
+    for given, kept, read in (({"variables": ("x",)}, [True, False], ["x"]), ({}, [True, True], ["x", "p"])):
+        asked.clear()
+        simulated.clear()
+        loaded = set_checks.step_check_sets(cfg, two.posterior, design, observations=4, seed=5, store=two.store,
+                                            **given)
+        (designs,) = asked
+        assert designs.variables == ("x", "p") and designs.kept.tolist() == [kept], given
+        assert [divisor for divisor, _kept in simulated] == [2, 1], given
+        assert all(one.tolist() == [kept] * 4 for _divisor, one in simulated), given
+        assert loaded.settings == {"design": "design", "observations": 4, "seed": 5, "variables": read}, given
+        assert loaded.manifest.config["variables"] == read, given
+    asked.clear()
+    before = len(two.store.list("diagnostic"))
+    with pytest.raises(Refusal) as refused:
+        set_checks.step_check_sets(cfg, two.posterior, design, observations=4, seed=5, store=two.store,
+                                   variables=("p",))
+    assert refused.value.field == "variables_drawn", (refused.value.field, str(refused.value))
+    assert asked == [] and len(two.store.list("diagnostic")) == before
+
+
+def test_input_use_names_each_variable_a_part(cfg, two, monkeypatch):
+    """A posterior of two variables, its input use's held-out and stand-in rows drawn as its training draws them, each
+    row keeping x and, as the family's keep draws it, p or not, and simulated as made up on the processor as the
+    simulation reduces its own: the record names, in the encoder's order, every part the encoder reads, each
+    variable's whole (``variable:x``, ``variable:p``) beside its own parts, each with its rise, a finite number, over
+    the rows read. The rows read keep x in every row and p in some and not in others."""
+    drawn = []
+    real = set_training.Validation.drawn
+
+    def drawn_rows(*args):
+        validation = real(*args)
+        drawn.append(validation)
+        return validation
+
+    generator = torch.Generator().manual_seed(3)
+
+    def batches(_simulator, validation):
+        for parts in validation.batches:
+            for part_rows in parts:
+                yield part_rows, made_up_set_batch(two.posterior, part_rows.designs, generator)
+
+    monkeypatch.setattr(set_training.Validation, "drawn", staticmethod(drawn_rows))
+    monkeypatch.setattr(set_checks.rng, "seeded", lambda *args: contextlib.nullcontext())
+    monkeypatch.setattr(set_checks, "SetSimulator",
+                        lambda *args, **kwargs: SimpleNamespace(statistics=SimpleNamespace(drop=lambda: None)))
+    monkeypatch.setattr(set_checks, "_batches", batches)
+    monkeypatch.setattr(set_checks.torch.cuda, "is_available", lambda: True)
+    results = set_checks.input_use_sets(cfg, two.posterior, rows=32, seed=5, store=two.store).results
+    names = [entry["part"] for entry in results["parts"]]
+    assert names == list(two.posterior.encoder.parts)
+    assert {"variable:x", "variable:p", "numbers:generic@x", "numbers:generic@p"} <= set(names), names
+    assert names.index("variable:x") < names.index("variable:p")
+    assert results["rows"]["read"] > 0
+    for entry in results["parts"]:
+        assert entry["rows"] + entry["left_out"] == results["rows"]["read"], entry
+        assert entry["rise"] is not None and math.isfinite(entry["rise"]), entry
+    kept = torch.cat([part_rows.designs.kept for validation in drawn for parts in validation.batches
+                      for part_rows in parts])
+    assert len(drawn) == 2 and bool(kept[:, 0].all()) and bool(kept[:, 1].any()) and not bool(kept[:, 1].all())
     json.dumps(results, allow_nan=False)
 
 

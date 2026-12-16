@@ -111,11 +111,11 @@ and the session guards).
     `tests/test_set_simulation.py`,
     10 in `tests/test_set_encoder.py`, 14 in `tests/test_set_training.py`, 2 in
     `tests/test_set_inference.py`, 2 in `tests/test_set_calibration.py`, 1 in
-    `tests/test_set_predictive.py`, 2 in `tests/test_set_checks.py`, 2 in
+    `tests/test_set_predictive.py`, 2 in `tests/test_set_checks.py`, 3 in
     `tests/test_set_pass_rule.py`, 5 in `tests/test_set_rounds.py`, 3 in `tests/test_set_average.py`,
     1 in `tests/test_set_card.py`, 1 in `tests/test_set_fit_drill.py` and 2 in
     `tests/test_set_prior.py`
-    ([The representation's card tests](#the-representations-card-tests)); 173 in all, in twenty-one
+    ([The representation's card tests](#the-representations-card-tests)); 174 in all, in twenty-one
     suites ([The card tests in the fast gate](#the-card-tests-in-the-fast-gate));
   - `display`: needs a real screen, and is skipped offscreen. In PowerShell,
     `$env:QT_QPA_PLATFORM = "windows"; python -m pytest -m display; Remove-Item Env:QT_QPA_PLATFORM`
@@ -475,7 +475,7 @@ and the session guards).
   recording past the fine-step guard, under the cell, naming it. On the card, a
   posterior a tiny training wrote read back there and drawn from for two recordings, every sample
   inside the box; and a cell simulated at a design and read as files are.
-  `tests/test_set_calibration.py` (43 tests, 2 of them on the card): the calibration of a set
+  `tests/test_set_calibration.py` (45 tests, 2 of them on the card): the calibration of a set
   posterior at a design, which the command line's [sets sbc](command-line.md#sets-sbc) runs
   ([Calibration at a design, and the floor](science.md#calibration-at-a-design-and-the-floor)), for
   a set posterior of the typed 3D model's development family cut to recordings of 1 to 2 s, its
@@ -517,11 +517,17 @@ and the session guards).
   truth given rather than drawn simulated from the check's generator, torch's left as they were, its
   row the trainer's, and held to the trainer's own fine-step guard at every time scale; and a batch
   of two variables put back in each kept channel's units, a column a variable for a recording that
-  keeps both and one trace for one that keeps x alone. On the
+  keeps both and one trace for one that keeps x alone; a calibration of one variable, named or not,
+  the same bits as a call made before several variables were read, its floor and its keys too; and a
+  calibration of a posterior of two variables at a subset, through the design its family reads:
+  every recording keeping the subset and the hidden variable simulated and put to 0, its trace, its
+  offset, its log scale and its numbers, the subset recorded in its channels' order, and a subset the
+  training never drew, a variable it was not trained on and a name alone each refused under the
+  variables before anything is simulated. On the
   card, a tiny
   training's posterior calibrated at a design of a spontaneous recording and a tone, its observations
   simulated twice from one seed to the same bits, and calibrated there at half the step.
-  `tests/test_set_predictive.py` (23 tests, 1 of them on the card): the readable predictive check of
+  `tests/test_set_predictive.py` (26 tests, 1 of them on the card): the readable predictive check of
   a set posterior, which the command line's [sets ppc](command-line.md#sets-ppc) runs
   ([The readable predictive check](science.md#the-readable-predictive-check)): on the processor,
   observations exchangeable with their draws flagged at most 1 % of the time over 2,000 trials, an
@@ -535,11 +541,16 @@ and the session guards).
   them read by neither; a draw a test lost drawn again after the main draws, so that a test that lost one of its
   600 can flag again, a check that loses none asking for its main draws alone and judging as it
   always did, and a test still short after five rounds recorded as one that cannot flag, warned of
-  and counted; three tests a recording, the draws at least a hundred a test, fewer refused under the
-  draws before anything is simulated, and the other settings each under its own key; the readable
+  and counted; three tests a recording, and three a recording and variable it keeps, the draws at
+  least a hundred a test, fewer refused under the draws before anything is simulated, and the other
+  settings each under its own key; the readable
   statistics of a recording the same alone and in a batch, bit for bit, at 1,500 and 10,000 frames,
-  in the recording's units, and the same read from a reduced recording as from the recording; a
-  batch of two variables neither read nor given a mean and a deviation; the
+  in the recording's units, and the same read from a reduced recording as from the recording; each
+  variable a batch of two keeps read for its readable statistics, bit for bit, and given its own
+  mean and deviation, a batch whose rows keep other variables than each other refused; a check of
+  a posterior of two variables judging each recording on each variable it keeps, at a design, and at
+  an observation of a subset reading its own variables, the variables beside an observation refused
+  under them; the
   record at a design, its p-values, its verdict, its figures and its parents, and at a recorded
   observation, which is a parent, one recorded on another channel's scale refused under the
   observation; what the observations drew again named for what was drawn; a narrowed posterior
@@ -547,7 +558,7 @@ and the session guards).
   warned about and the consent recorded, and another design never, each refusal before anything is
   drawn; and its streams its own. On the card, a tiny training's posterior checked at a design
   of a spontaneous recording and a tone, 2 observations of 600 draws, the references on.
-  `tests/test_set_checks.py` (13 tests, 2 of them on the card): the step check and the use of each
+  `tests/test_set_checks.py` (15 tests, 2 of them on the card): the step check and the use of each
   part of the input of a set posterior, which the command line's [sets step](command-line.md#sets-step)
   and [sets input-use](command-line.md#sets-input-use) run
   ([The step check of a set posterior](science.md#the-step-check-of-a-set-posterior),
@@ -571,11 +582,15 @@ and the session guards).
   device, the seed and a design outside the family each refused under its own key before anything is
   drawn; and a set posterior
   choosing the generic set twice written and read back, its two choices two parts named apart, each
-  replaced changing only its own numbers where they are read. On the card, a tiny
+  replaced changing only its own numbers where they are read; a step check of a posterior of two
+  variables at a subset, its observations keeping it, its settings recording it, and a subset the
+  training never drew refused before anything is written; and an input use of a posterior of two
+  variables naming each variable's whole a part beside its own parts, each with a finite rise, its
+  rows keeping the variables its family draws. On the card, a tiny
   step check of 8 observations at a design of a spontaneous recording and a tone, and an input use
   of 64 rows of each draw; and an input use of an average of it and a second training, 64 rows of each
   draw read by each member.
-  `tests/test_set_pass_rule.py` (10 tests, 2 of them on the card): the pass rule of a set posterior,
+  `tests/test_set_pass_rule.py` (15 tests, 3 of them on the card): the pass rule of a set posterior,
   which the command line's [sets pass-rule](command-line.md#sets-pass-rule) runs
   ([The pass rule](science.md#the-pass-rule)), for a set posterior of the typed 3D model's
   development family, its networks fresh: on the processor, the calibration and the predictive check
@@ -588,10 +603,16 @@ and the session guards).
   it refused; each check's record written unnamed from one seed, and the rule's naming them as
   parents under keys the store will not delete them under; each check's record named by a line as it
   is written, so that a rule out of the card's memory at a later design leaves those written named;
-  and every refusal before any check runs.
+  and every refusal before any check runs; each design read from the one file of it, named for it or
+  after it, whose channels are the posterior's, none or two refused naming the files read; a
+  posterior of two variables read at each design with every subset its training drew, the whole set
+  first, its checks' records named under keys the store will not delete them under and its lineage
+  read; and the rule passing only when every design passes with every subset, a design read as the
+  subset that fails it, the floor judged at the spontaneous pair with each.
   On the card, a tiny pass rule of the posterior at the spontaneous pair, 8 observations of 50 draws
-  and 2 predictive observations; and a tiny pass rule of a tiny round's narrowed posterior at its
-  round's design, at the same sizes.
+  and 2 predictive observations; a tiny pass rule of a tiny round's narrowed posterior at its
+  round's design, at the same sizes; and a tiny pass rule of a posterior of two variables at the
+  spontaneous pair's twin with each subset, at the same sizes.
   `tests/test_set_rounds.py` (43 tests, 5 of them on the card): the narrowing round of a set
   posterior, which the command line's [sets round](command-line.md#sets-round) runs
   ([Narrowing a set posterior](science.md#narrowing-a-set-posterior)), for a set posterior of the
@@ -988,7 +1009,7 @@ round step's round, with each kept training's Resume and each average's Continue
 [The set simulation call](architecture.md#the-set-simulation-call),
 [The set encoder](science.md#the-set-encoder), [The set trainer](architecture.md#the-set-trainer)),
 and the command line's card test of them, [sets smoke](command-line.md#sets-smoke)
-(`core/tool/sets.py`), runs them end to end. Their card tests are the 113 gpu-marked tests of their
+(`core/tool/sets.py`), runs them end to end. Their card tests are the 116 gpu-marked tests of their
 seventeen suites, the card test's own and the drill's among them, which run inside every fast gate
 when a card is present. After touching one of the twenty, or
 `core/tool/sets.py`, `core/Solvers/nvrtc.py`, `core/Solvers/fused.py` or `core/SBI/recordings.py`,
@@ -1136,7 +1157,10 @@ repository root:
   1 to 2 s, a simulated observation at a design of a spontaneous recording and a tone of 1 s, and a
   round of two passes on it, its narrowed posterior read back on the card and judged at the same
   sizes with no design named: its one entry at the round's design, its two checks' records named,
-  and the rule stated.
+  and the rule stated. And a posterior of two variables of the development family's twin, its
+  networks fresh, read back on the card and judged at the spontaneous pair's twin with x and p and
+  with x alone at the same sizes: its entry at the twin, each subset's two checks' records named, and
+  the rule unstated.
 - `tests/test_set_rounds.py`, 5: a tiny training's posterior, as above, a simulated observation at a
   design of a spontaneous recording and a tone of 1 s, and a round of two passes on it (a pass of 64
   rows, a validation of 32) along the parent's five best-constrained axes at 0.999: every row the

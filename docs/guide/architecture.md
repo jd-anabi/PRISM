@@ -779,8 +779,9 @@ is how the store is built, in `core/artifacts/`.
   removed under the average that reads it; a calibration is named, by the pass rule of a set
   posterior, as `calibration_<design>` and `predictive_<design>`, the calibration and the predictive
   check it read at each design (`spontaneous-pair`, `bench`, `largest`, and a narrowed posterior's
-  `round`; `core.SBI.set_pass_rule`'s `parent_key`), so that no check is removed under the rule that
-  read it.
+  `round`; `core.SBI.set_pass_rule`'s `parent_key`), and, for a posterior of several variables, the
+  same with the subset read after an at sign (`calibration_bench@x+p`), which `kind_of_parent_key`
+  reads as a calibration's key, so that no check is removed under the rule that read it.
 - **A folder an older build left is no kind.** A folder `fdt/` beside the kind directories, where an
   older PRISM kept its effective-temperature records, is neither a kind nor a legacy directory: no
   listing, load or sweep reads, names or removes it; nor is a folder `simulations/`, where an earlier

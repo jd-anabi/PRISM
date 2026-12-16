@@ -24,7 +24,9 @@ each row on its own, a recording's statistics are its own whatever recordings ar
 tests hold them. On the card the transform is cuFFT's, which promises no such sameness across the counts of rows it
 transforms together: there a recording's statistics are its own to rounding, and no test holds them to the bit. A
 batch of a simulation's recordings, normalised as the set simulation call holds them, reads as
-the same recordings read as recorded (``batch_readable``), in batches of at most ``READ_FRAMES`` frames.
+the same recordings read as recorded (``batch_readable``), in batches of at most ``READ_FRAMES`` frames. A recording
+of several variables is read variable by variable, each variable it keeps a recording of its own in its channel's
+units, and a variable it hides is read by no test: what a test reads is one variable of one recording.
 
 THE P-VALUE (``discrepancy``, ``p_value``, ``judged``). One statistic of one recording is one test. Its reference is
 the mean and the population spread of each of its numbers over the observed and its draws together, N + 1 recordings,
@@ -42,7 +44,8 @@ not finite is left out of the reference and the p-value, and counted (and made u
 as left out the draws not finite among those it went through to read its full count, not one drawn after them, which
 it never read; an observed statistic that is not finite is judged by no p-value.
 
-THE CORRECTION (``count_tests``, ``flagged``). An observation is judged by three tests a recording, and flagged when its
+THE CORRECTION (``count_tests``, ``flagged``). An observation is judged by three tests a recording and variable it
+keeps (three a recording for a posterior of one variable), and flagged when its
 smallest p-value times its tests lies under ``LEVEL`` (Bonferroni's correction: an observation exchangeable with its
 draws is flagged at most one time in a hundred; a correct posterior's own observation at worst about twice that, on
 the approximation THE P-VALUE names, and in typical cases less, its flagged share falling toward 0 as the statistics
@@ -50,7 +53,8 @@ inform the parameters). The smallest p-value is one over the draws and one, so t
 ``DRAWS_A_TEST`` times the tests, a corrected 1 % reachable; fewer are refused. A test that reads fewer draws than
 that, its lost draws not all made up, may not reach it (at 600 draws and 6 tests, one draw lost leaves one over 600
 times 6, which is 1 % and not under it): whether each test can still flag (``reachable``, read by the flagged rule
-itself) is recorded, and each that cannot is warned of, naming the observation, the recording and the statistic. A
+itself) is recorded, and each that cannot is warned of, naming the observation, the recording (and, of several
+variables, the variable) and the statistic. A
 design passes when at most ``PASS_SHARE`` of the observations read are flagged: 4 of 100, which a correct posterior
 passes in typical cases at least as easily as a share of 1 % an observation would. Of 100 observations read, a
 posterior flagging 1 % of them fails a design 0.34 % of the time (five flagged or more, by the binomial count), and
@@ -78,11 +82,14 @@ the next is simulated. The flow is drawn from under torch's generators seeded fr
 the statistics is logged once the check is done.
 
 AT A DESIGN. ``observations`` observations simulated at the design as a calibration simulates its own
-(``set_calibration.simulated_observations``, under the check's own name, ``CHECK``), read by the encoder
+(``set_calibration.simulated_observations``, under the check's own name, ``CHECK``), each recording keeping the
+variables ``variables`` names (every variable the posterior was trained on for None) and hiding the others, as a
+calibration at that subset keeps them, and its draws simulated at the same rows; read by the encoder
 (``set_calibration.read_observations``); one none of whose recordings is finite is left out and counted. With
 ``references``, three references are judged as observations are, reported and not judged: white noise, Gaussian at each
 recording's mean and spread, and a pure tone at the design's first tone frequency (``TONE`` hertz for a design with
-none), at each recording's mean and spread, each for the first ``REFERENCE_OBSERVATIONS`` observations read, their
+none), at each recording's mean and spread, each variable kept at its own, each for the first
+``REFERENCE_OBSERVATIONS`` observations read, their
 recordings reduced as an inference reduces a recorded observation's (``set_inference.observed_batch``); and the
 parameters outside the box, each parameter in turn ``OUTSIDE`` of its width past its high end (in the log on a log box)
 and the others at the box's middle, simulated at the design, one past the guard left out and counted. Each reference's
@@ -95,7 +102,8 @@ region: the flow was trained on rows inside it, and a draw it makes outside is s
 
 AT A RECORDED OBSERVATION. One observation an inference from sets of recordings wrote
 (``set_inference.load_set_observation``), its recordings checked against the posterior as an inference checks its own
-(``set_inference.check_described``) and reduced and read as an inference reads them; each refusal there is made under
+(``set_inference.check_described``) and reduced and read as an inference reads them, its own variables kept and the
+others hidden, no other variables to be named; each refusal there is made under
 the observation, a model that is not one of one's own staying under the model. Its draws are simulated at its own
 design, at the posterior's frame interval, and each is read at that interval, the observation at its own. There is no
 verdict of a design. A narrowed posterior reads a recorded observation as an inference reads recordings
@@ -106,18 +114,21 @@ is accepted, and one of another digest than its region's observation only with t
 THE RECORD. Kind ``calibration``, its parents the posterior, the prior it was trained from and, at a recorded
 observation, the observation; its body holds its results alone, as every calibration's does: ``mode`` ``"sets"`` and
 ``check`` ``"predictive"``, the design's name and the sha256 of its file's text as the software writes it, or the
-observation's id; the seed, the draws and the tests; the statistics' settings; the observations simulated, read and
-left out; for each observation read, its p-values by recording and statistic, the draws each test read and left out
+observation's id; the seed, the draws and the tests; for a posterior of several variables, the variables read; the
+statistics' settings; the observations simulated, read and left out; for each observation read, its p-values by
+recording and statistic (recording by recording, each recording's variables in their order, for several variables),
+the draws each test read and left out
 and whether it can still flag (None for a test not judged), the draws simulated, drawn again and left out past the
 guard, the draws drawn again in place of those lost (``drawn_again``), its smallest p-value, that times its tests and
 whether it is flagged; the flagged count, the count of observations holding a test that cannot flag
 (``unreachable``), and whether the design passes; each reference's observations, those read, flagged and holding a
 test that cannot flag, and their share; and which observations the figures show. The figures, PNG files of the
 record, show the draws' 5 to 95 % band and their median against the observed, a figure a statistic and a panel a
-recording, for the first observation read and the most flagged, the one of smallest corrected p-value; a recording's
+recording (a recording and variable, for several), for the first observation read and the most flagged, the one of smallest corrected p-value; a recording's
 band is read over the draws its tests read, its first full count of finite draws, not a draw drawn after them. A
 narrowed posterior's results hold, under ``accepted``, the consents it was read under, and the consent to read another
-observation after them when it was used.
+observation after them when it was used. Its configuration holds the observations, the draws, the seed, whether the
+references were judged and the variables read, in the channels' order.
 ``results.json`` is a copy of the results to read. A seed of None draws one and records it.
 
 Every knob is an argument; the store's record is the only file written. The command line's ``sets ppc``
@@ -136,7 +147,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 import torch
 
-from core import registry, rng
+from core import experiments, registry, rng
 from core.artifacts.store import check_if_name_taken, resolve_store
 from core.config import named_device
 from core.Helpers import file_manager
@@ -186,9 +197,10 @@ _QUANTILE_ELEMENTS = 2 ** 23
 
 
 # ── the readable statistics ──────────────────────────────────────────────────────────────────────────────────────────
-def count_tests(recordings: int) -> int:
-    """The tests an observation of ``recordings`` recordings is judged by: one a readable statistic of each."""
-    return len(STATISTICS) * int(recordings)
+def count_tests(recordings: int, variables: int = 1) -> int:
+    """The tests an observation of ``recordings`` recordings, each keeping ``variables`` variables, is judged by: one a
+    readable statistic of each variable of each."""
+    return len(STATISTICS) * int(recordings) * int(variables)
 
 
 def widths(frames: int) -> dict:
@@ -276,43 +288,55 @@ def _empty(rows: int, frames: list, device) -> list:
              for kind, width in widths(length).items()} for length in frames]
 
 
-def _refuse_several_variables(batch: SetBatch, reading: str) -> None:
-    """A ValueError for a ``batch`` whose recordings hold more than one variable, saying what of a recording is not yet
-    read for several: ``reading``."""
-    counts = sorted({int(group.traces.shape[1]) for group in batch.groups})
-    if any(count != 1 for count in counts):
-        raise ValueError(f"A recording is {reading} for one variable only; the batch's recordings hold "
-                         f"{', '.join(map(str, counts))} variables.")
+def kept_places(designs) -> list:
+    """The places on the variables axis of the variables the rows of ``designs`` keep, in the channels' order, one set
+    of variables over every row; a ValueError for rows that keep other variables than each other."""
+    kept = designs.kept
+    if not bool((kept == kept[:1]).all()):
+        raise ValueError("A batch read by the readable statistics keeps one set of variables over all its rows; its "
+                         "rows keep other variables than each other.")
+    return [place for place, keeps in enumerate(kept[0].tolist()) if keeps]
+
+
+def unit_frames(designs) -> list:
+    """Each recording's frames, one length a slot over every row, once for each variable its rows keep: the frames
+    of what each test reads, recording by recording and, within each, variable by variable."""
+    count = len(kept_places(designs))
+    return [length for length in _slot_frames(designs) for _variable in range(count)]
 
 
 @torch.no_grad()
 def _read_into(out: list, batch: SetBatch, frame_interval: float, *, start: int, device, batch_frames: int) -> None:
-    """Read each recording of ``batch``, whose first row is ``start`` of ``out``'s, into ``out`` at its row and slot, a
-    batch of at most ``batch_frames`` frames at a time, on ``device``: its one variable's trace and log scale. A
-    ValueError for a batch of more than one variable: which of its variables a recording is read as is not settled."""
-    _refuse_several_variables(batch, "read by the readable statistics")
+    """Read each recording of ``batch``, whose first row is ``start`` of ``out``'s, into ``out`` at its row, its slot
+    and each variable its rows keep (``kept_places``), recording by recording and, within each, variable by variable,
+    a batch of at most ``batch_frames`` frames at a time, on ``device``: each kept variable's trace and log scale, a
+    variable a recording hides read by none."""
+    places = kept_places(batch.designs)
+    kept = len(places)
     for group in batch.groups:
         frames, count = int(group.frames), int(group.row.shape[0])
         step = max(1, int(batch_frames) // max(frames, 1))
         for first in range(0, count, step):
             last = min(first + step, count)
-            read = _read(group.traces[first:last, 0].to(device), group.log_scale[first:last, 0].to(device),
-                         frame_interval)
             rows = group.row[first:last].to(device) + int(start)
             slots = group.slot[first:last].to(device)
-            for slot in torch.unique(slots).tolist():
-                mine = slots == slot
-                for kind in STATISTICS:
-                    out[slot][kind][rows[mine]] = read[kind][mine]
+            for j, place in enumerate(places):
+                read = _read(group.traces[first:last, place].to(device), group.log_scale[first:last, place].to(device),
+                             frame_interval)
+                for slot in torch.unique(slots).tolist():
+                    mine = slots == slot
+                    for kind in STATISTICS:
+                        out[slot * kept + j][kind][rows[mine]] = read[kind][mine]
 
 
 @torch.no_grad()
 def batch_readable(batch: SetBatch, frame_interval: float, *, slots: int, device, batch_frames: int = READ_FRAMES):
     """The readable statistics of every recording of ``batch``, as the set simulation call or an observation's
-    reduction holds them, normalised, each slot one length over the rows: for each of its ``slots`` slots, ``{kind:
+    reduction holds them, normalised, each slot one length over the rows and one set of variables kept over them: for
+    each of its ``slots`` slots and, within each, each variable its rows keep, in the channels' order, ``{kind:
     (rows, width)}`` float32 on the processor, NaN for a recording the batch does not hold; read on ``device`` in
     batches of at most ``batch_frames`` frames."""
-    frames = _slot_frames(batch.designs)[:int(slots)]
+    frames = unit_frames(batch.designs)[:int(slots) * len(kept_places(batch.designs))]
     out = _empty(int(batch.rows), frames, device)
     _read_into(out, batch, frame_interval, start=0, device=device, batch_frames=batch_frames)
     return [{kind: values.to("cpu") for kind, values in one.items()} for one in out]
@@ -421,7 +445,8 @@ class Drawn:
 
 class Draws:
     """The posterior's draws given an observation, each simulated at ``designs`` (one row) and read by the readable
-    statistics (the module's account): ``count`` a call of ``statistics``, for the set posterior ``posterior`` trained
+    statistics, each variable the row keeps (the module's account): ``count`` a call of ``statistics``, for the set
+    posterior ``posterior`` trained
     from ``prior``, simulated on the card ``device`` from the draws' own generator at ``seed``. ``spent`` holds the
     seconds spent drawing from the flow, simulating and reading; ``close`` lets the simulation's statistics go."""
 
@@ -429,7 +454,7 @@ class Draws:
         self.cfg, self.posterior, self.count = cfg, posterior, int(count)
         self.card = named_device(device)
         self.rows = set_calibration.row_draws(cfg, posterior, prior)
-        self.frames = _slot_frames(designs)
+        self.frames = unit_frames(designs)
         self.longest = max(self.frames)
         self.interval = float(posterior.experiment.frame_interval)
         held = torch.zeros((1, 0))
@@ -521,7 +546,7 @@ def _observations(observations) -> int:
         raise Refusal(said, field="observations") from None
 
 
-def _draws(draws, tests: int, recordings: int) -> int:
+def _draws(draws, tests: int, recordings: int, variables: int = 1) -> int:
     """The draws an observation takes: ``DRAWS_A_TEST`` times its tests when None; fewer refused under the draws."""
     least = DRAWS_A_TEST * int(tests)
     if draws is None:
@@ -529,8 +554,9 @@ def _draws(draws, tests: int, recordings: int) -> int:
     n = require_at_least("draws", draws, 1)
     if n < least:
         plural = "" if recordings == 1 else "s"
-        raise Refusal(f"An observation of {recordings:,} recording{plural} is judged by {tests:,} tests, three a "
-                      f"recording, and its smallest p-value, one over the draws and one at the least, falls under "
+        each = "a recording" if variables == 1 else f"a recording and variable, of {variables} variables"
+        raise Refusal(f"An observation of {recordings:,} recording{plural} is judged by {tests:,} tests, three "
+                      f"{each}, and its smallest p-value, one over the draws and one at the least, falls under "
                       f"{LEVEL:g} once multiplied by its tests only with {least:,} draws or more, a hundred a test; "
                       f"got {n:,}{default_clause('draws')}.", field="draws")
     return n
@@ -603,12 +629,14 @@ def topped_up(drawer, observed: list, representation: torch.Tensor) -> Drawn:
     return drawn
 
 
-def _judge(number: int, observed: list, drawn: Drawn, tests: int, count: int, label: str = "observation") -> dict:
+def _judge(number: int, observed: list, drawn: Drawn, tests: int, count: int, label: str = "observation",
+           units: "list | None" = None) -> dict:
     """The entry of observation ``number``: each of its tests judged on its first ``count`` finite draws, whether each
     can still flag, and its verdict; a warning for each test that cannot, naming the observation as ``label`` says it
-    and the recording."""
+    and what the test reads as ``units`` names each, the recording by its place when None."""
     p_values, left_out, read, can = [], [], [], []
     for slot, (mine, theirs) in enumerate(zip(observed, drawn.statistics), start=1):
+        unit = f"recording {slot}" if units is None else units[slot - 1]
         verdicts = [judged(mine[kind], theirs[kind], most=count) for kind in STATISTICS]
         p_values.append([verdict.p for verdict in verdicts])
         left_out.append([verdict.left_out for verdict in verdicts])
@@ -617,7 +645,7 @@ def _judge(number: int, observed: list, drawn: Drawn, tests: int, count: int, la
         can.append([reachable(verdict.read, tests) if seen else None for verdict, seen in zip(verdicts, judgeable)])
         for kind, verdict, flag in zip(STATISTICS, verdicts, can[-1]):
             if flag is False:
-                log.warning(f"[sets] {label} {number}, recording {slot}: its {kind} test read {verdict.read:,} of its "
+                log.warning(f"[sets] {label} {number}, {unit}: its {kind} test read {verdict.read:,} of its "
                             f"{count:,} draws, {drawn.rounds} rounds of drawing again after its main draws, and "
                             f"cannot flag it: one over the draws read and one, times its {tests} tests, is not under "
                             f"{LEVEL:g}.")
@@ -638,8 +666,8 @@ class _Judging:
     """The observations judged one by one, in their order, keeping what the figures of the first and of the most
     flagged show."""
 
-    def __init__(self, drawer: Draws, tests: int):
-        self.drawer, self.tests = drawer, int(tests)
+    def __init__(self, drawer: Draws, tests: int, units: "list | None" = None):
+        self.drawer, self.tests, self.units = drawer, int(tests), units
         self.entries, self.shown = [], {}
         self.most = None
 
@@ -647,7 +675,7 @@ class _Judging:
                label: str = "observation") -> tuple[dict, Drawn]:
         """Observation ``number``'s entry and its draws, topped up (``topped_up``), its figures not kept."""
         drawn = topped_up(self.drawer, observed, representation)
-        return _judge(number, observed, drawn, self.tests, int(self.drawer.count), label), drawn
+        return _judge(number, observed, drawn, self.tests, int(self.drawer.count), label, self.units), drawn
 
     def one(self, number: int, observed: list, representation: torch.Tensor) -> dict:
         entry, drawn = self.judged(number, observed, representation)
@@ -683,24 +711,30 @@ def _first_tone(designs) -> "float | None":
 
 
 def _levels(simulated, slots: int) -> tuple[torch.Tensor, torch.Tensor]:
-    """Each simulated recording's mean and deviation, its one variable's, (rows, slots) float64, NaN where there is
-    none. A ValueError for a batch of more than one variable: which of its variables a recording's levels are is not
-    settled."""
-    _refuse_several_variables(simulated.batch, "given its mean and deviation")
+    """Each simulated recording's mean and deviation, of each variable its rows keep (``kept_places``), (rows, slots
+    times the variables kept) float64, recording by recording and, within each, variable by variable, NaN where there
+    is none."""
+    places = kept_places(simulated.batch.designs)
+    kept = len(places)
     rows = int(simulated.batch.rows)
-    mean = torch.full((rows, slots), math.nan, dtype=torch.float64)
-    deviation = torch.full((rows, slots), math.nan, dtype=torch.float64)
+    mean = torch.full((rows, slots * kept), math.nan, dtype=torch.float64)
+    deviation = torch.full((rows, slots * kept), math.nan, dtype=torch.float64)
     for group in simulated.batch.groups:
         row, slot = group.row.to("cpu"), group.slot.to("cpu")
-        mean[row, slot] = group.offset[:, 0].to("cpu", torch.float64)
-        deviation[row, slot] = torch.exp(group.log_scale[:, 0].to("cpu", torch.float64))
+        for j, place in enumerate(places):
+            mean[row, slot * kept + j] = group.offset[:, place].to("cpu", torch.float64)
+            deviation[row, slot * kept + j] = torch.exp(group.log_scale[:, place].to("cpu", torch.float64))
     return mean, deviation
 
 
-def _made(cfg, posterior, design, traces: list, device) -> tuple:
-    """Recordings made up at the design read as an inference reads an observation's: its representation (1, width) and
-    whether the encoder could read it."""
+def _made(cfg, posterior, design, traces: list, device, variables) -> tuple:
+    """Recordings made up at the design read as an inference reads an observation's: ``traces``, recording by recording
+    and, within each, each of the variables ``variables`` names in the channels' order; its representation (1, width)
+    and whether the encoder could read it."""
     conditions = {condition.name: condition for condition in design.conditions}
+    kept = len(variables)
+    if kept > 1:
+        traces = [torch.stack(traces[slot * kept:(slot + 1) * kept], dim=1) for slot in range(len(traces) // kept)]
     observed = []
     for number, (recording, trace) in enumerate(zip(design.recordings, traces), start=1):
         given = set_inference.GivenRecording(f"reference recording {number}", recording.condition,
@@ -710,7 +744,7 @@ def _made(cfg, posterior, design, traces: list, device) -> tuple:
             given=given, label=f"Recording {number}", trace=trace,
             condition=None if recording.condition is None else conditions[recording.condition], frames=frames,
             length=frames * design.frame_interval, file={}))
-    batch, tags = set_inference.observed_batch(cfg, posterior, design, observed)
+    batch, tags = set_inference.observed_batch(cfg, posterior, design, observed, variables=variables)
     representation, held = posterior.encoder(batch, tags.to(device))
     return representation, bool(held.reshape(-1)[0])
 
@@ -736,15 +770,15 @@ def _outside(cfg, posterior) -> torch.Tensor:
 
 
 @torch.no_grad()
-def _references(cfg, posterior, prior, design, designs, simulated, judging: _Judging, *, seed: int, card,
-                device) -> dict:
-    """The three references at the design (the module's account), each judged as an observation is: their counts, the
-    flagged and their share."""
+def _references(cfg, posterior, prior, design, designs, simulated, judging: _Judging, *, seed: int, card, device,
+                variables) -> dict:
+    """The three references at the design (the module's account), each recording keeping the variables ``variables``
+    names, each judged as an observation is: their counts, the flagged and their share."""
     generator = set_calibration.check_generator(REFERENCES, seed)
     slots = len(design.recordings)
     frames = [int(value) for value in designs.frames[0].tolist()]
     interval = float(design.frame_interval)
-    tests = count_tests(slots)
+    kept = len(variables)
     mean, deviation = _levels(simulated, slots)
     chosen = torch.nonzero(simulated.readable).flatten().tolist()[:REFERENCE_OBSERVATIONS]
     frequency = _first_tone(designs)
@@ -753,18 +787,19 @@ def _references(cfg, posterior, prior, design, designs, simulated, judging: _Jud
     for row in chosen:
         noise, tone = [], []
         for slot, count in enumerate(frames):
-            level, spread = float(mean[row, slot]), float(deviation[row, slot])
-            noise.append(level + spread * torch.randn(count, generator=generator, dtype=torch.float64))
-            phase = 2 * math.pi * float(torch.rand((), generator=generator, dtype=torch.float64))
-            t = torch.arange(count, dtype=torch.float64) * interval
-            tone.append(level + math.sqrt(2.0) * spread * torch.sin(2 * math.pi * frequency * t + phase))
+            for unit in range(slot * kept, (slot + 1) * kept):
+                level, spread = float(mean[row, unit]), float(deviation[row, unit])
+                noise.append(level + spread * torch.randn(count, generator=generator, dtype=torch.float64))
+                phase = 2 * math.pi * float(torch.rand((), generator=generator, dtype=torch.float64))
+                t = torch.arange(count, dtype=torch.float64) * interval
+                tone.append(level + math.sqrt(2.0) * spread * torch.sin(2 * math.pi * frequency * t + phase))
         made["white_noise"].append(noise)
         made["pure_tone"].append(tone)
     results = {}
     for name, observations in made.items():
         entries, read = [], 0
         for number, traces in enumerate(observations, start=1):
-            representation, held = _made(cfg, posterior, design, traces, device)
+            representation, held = _made(cfg, posterior, design, traces, device, variables)
             if not held:
                 continue
             read += 1
@@ -833,7 +868,7 @@ def _abscissa(kind: str, frames: int, frame_interval: float) -> tuple[np.ndarray
     return np.arange(len(LAGS) * INCREMENT_BINS), "increment's bin, at lags of " + ", ".join(map(str, LAGS)) + " frames"
 
 
-def _figure(title: str, kind: str, shown: dict, frames: list, frame_interval: float):
+def _figure(title: str, kind: str, shown: dict, frames: list, frame_interval: float, labels: list):
     from matplotlib import pyplot as plt
     slots = len(frames)
     columns = min(4, slots)
@@ -851,7 +886,7 @@ def _figure(title: str, kind: str, shown: dict, frames: list, frame_interval: fl
         ax.plot(x, shown["observed"][slot][kind].numpy(), color="black", linewidth=1, label="observed")
         if kind == "spectrum":
             ax.set_xscale("log")
-        ax.set_title(f"Recording {slot + 1}", fontsize=8)
+        ax.set_title(labels[slot], fontsize=8)
         ax.set_xlabel(label, fontsize=7)
         ax.tick_params(labelsize=6)
     axes[0][0].legend(fontsize=6)
@@ -861,23 +896,35 @@ def _figure(title: str, kind: str, shown: dict, frames: list, frame_interval: fl
 
 
 # ── the check ────────────────────────────────────────────────────────────────────────────────────────────────────────
+def _columns(trace: torch.Tensor, kept: int) -> list:
+    """A recorded recording's trace, (frames,) for one variable or (frames, variables), as each of its ``kept``
+    variables' own, in their order."""
+    if kept == 1 and trace.dim() == 1:
+        return [trace]
+    held = trace.reshape(int(trace.shape[0]), kept)
+    return [held[:, j] for j in range(kept)]
+
+
 @public_entry
-def predictive_check_sets(cfg, posterior, *, design=None, observation=None, observations: int = OBSERVATIONS,
-                          draws: "int | None" = None, references: bool = True, seed: "int | None" = None,
-                          device="cuda", name: str = "", note: str = "", store=None, if_name_taken: str = "refuse",
-                          accept=None):
+def predictive_check_sets(cfg, posterior, *, design=None, observation=None, variables=None,
+                          observations: int = OBSERVATIONS, draws: "int | None" = None, references: bool = True,
+                          seed: "int | None" = None, device="cuda", name: str = "", note: str = "", store=None,
+                          if_name_taken: str = "refuse", accept=None):
     """The readable predictive check of the set posterior ``posterior`` (a ``LoadedSetPosterior``), at the design the
     experiment ``design`` gives or on the recorded ``observation`` (a ``set_inference.LoadedSetObservation``), one of
-    the two (the module's account): at a design, ``observations`` observations simulated on the card ``device``, with
-    the ``references`` judged beside them; ``draws`` draws of each observation (``DRAWS_A_TEST`` times its tests when
+    the two (the module's account): at a design, ``observations`` observations simulated on the card ``device``, each
+    recording keeping the variables ``variables`` names (every variable the posterior was trained on for None), with
+    the ``references`` judged beside them; at a recorded observation, the variables it records; ``draws`` draws of each observation (``DRAWS_A_TEST`` times its tests when
     None), from the seed ``seed`` (one drawn and recorded when None). The record is written to ``store`` (the process's
     store when None) under ``name``, with ``note`` (``if_name_taken`` says what is done with a name another calibration
     takes meanwhile), and read back.
 
     Refused before anything is simulated: neither a design nor an observation, under the design, or both, under the
-    observation; a number of observations below 1, under the observations; a device that is not a card, under the
+    observation; variables named beside a recorded observation, whose variables are its own, under the variables; a
+    number of observations below 1, under the observations; a device that is not a card, under the
     device; a seed out of its range; a name that is taken; a design the posterior cannot be checked at, or that cannot
-    be written as its file, under the design; a recorded observation the posterior cannot read, under the observation,
+    be written as its file, under the design; the variables as an inference refuses them, under the variables and the
+    variables drawn; a recorded observation the posterior cannot read, under the observation,
     and for a narrowed posterior one of another design than its round's, under the observation, or of another digest
     than its region's without the consent to read another observation ``accept`` gives, under that consent;
     a model that is not one of one's own, under the model; fewer draws than a hundred a test, under the draws; a prior
@@ -891,6 +938,10 @@ def predictive_check_sets(cfg, posterior, *, design=None, observation=None, obse
     if design is not None and observation is not None:
         raise Refusal("A predictive check of a set posterior reads a design or one recorded observation, not both; "
                       "both were given.", field="observation")
+    if observation is not None and variables is not None:
+        named = ", ".join(map(str, variables)) if isinstance(variables, (list, tuple)) else repr(variables)
+        raise Refusal(f"A predictive check at a recorded observation reads the variables the observation records, its "
+                      f"own; got the variables {named} named beside it.", field="variables")
     at_design = design is not None
     count = _observations(observations) if at_design else 1
     card = named_device(device)
@@ -902,7 +953,9 @@ def predictive_check_sets(cfg, posterior, *, design=None, observation=None, obse
     store.assert_name_free("calibration", name)
     check_if_name_taken(if_name_taken)
     if at_design:
-        designs = set_calibration.design_of(cfg, posterior, design)
+        designs = set_calibration.design_of(cfg, posterior, design, variables=variables)
+        subset = experiments.subset_of(design, variables)
+        channels = len(design.channels)
         digest = set_calibration.design_digest(design)
         recordings = len(design.recordings)
         accepted = (None if set_inference.narrowed_region(posterior) is None
@@ -912,9 +965,14 @@ def predictive_check_sets(cfg, posterior, *, design=None, observation=None, obse
         accepted = set_inference.narrowed_reading(posterior, set_inference.slots_of(observed),
                                                   [one.label for one in observed], observation.digest, accept,
                                                   design_field="observation")
+        subset = experiments.subset_of(experiment, list(observation.variables) or None)
+        channels = len(experiment.channels)
         recordings = len(observed)
-    tests = count_tests(recordings)
-    n = _draws(draws, tests, recordings)
+    kept = len(subset)
+    tests = count_tests(recordings, kept)
+    n = _draws(draws, tests, recordings, kept)
+    units = [f"recording {slot}" + (f", {variable}" if channels > 1 else "") for slot in range(1, recordings + 1)
+             for variable in subset]
     prior = _prior(store, cfg, posterior)
     if not torch.cuda.is_available():
         raise Refusal("No card is available to this process, and a predictive check of a set posterior simulates its "
@@ -922,7 +980,8 @@ def predictive_check_sets(cfg, posterior, *, design=None, observation=None, obse
     label = posterior.name or posterior.id
     device_read = hybrid.device_of(posterior.encoder)
     where = f"the design '{design.name}'" if at_design else f"the observation '{observation.name or observation.id}'"
-    log.info(f"[sets] the predictive check of the posterior '{label}' at {where}: "
+    log.info(f"[sets] the predictive check of the posterior '{label}' at {where}"
+             + (f", reading {', '.join(subset)}" if channels > 1 else "") + ": "
              + (f"{count:,} observations simulated, " if at_design else "")
              + f"{n:,} draws each, {tests} tests an observation, seed {seed}" + (" (drawn)." if drawn_seed else "."))
     training = posterior.manifest.body["training"]
@@ -938,7 +997,7 @@ def predictive_check_sets(cfg, posterior, *, design=None, observation=None, obse
                  + (f"; {left_out:,} left out, none of their recordings finite." if left_out else "."))
         frame_interval = float(design.frame_interval)
     else:
-        batch, tags = set_inference.observed_batch(cfg, posterior, experiment, observed)
+        batch, tags = set_inference.observed_batch(cfg, posterior, experiment, observed, variables=subset)
         try:
             representation, _readings = set_inference.read(posterior, batch, tags, observed)
         except Refusal as error:
@@ -947,7 +1006,7 @@ def predictive_check_sets(cfg, posterior, *, design=None, observation=None, obse
         numbers = [1]
         frame_interval = float(observation.frame_interval)
     drawer = Draws(cfg, posterior, prior, designs, count=n, seed=seed, device=card)
-    judging = _Judging(drawer, tests)
+    judging = _Judging(drawer, tests, units)
     try:
         with rng.seeded(set_calibration.check_seed(DRAWS, seed), representation.device):
             for number in numbers:
@@ -955,12 +1014,12 @@ def predictive_check_sets(cfg, posterior, *, design=None, observation=None, obse
                     mine = [{kind: one[kind][number - 1] for kind in STATISTICS} for one in statistics]
                 else:
                     mine = [{kind: values[0] for kind, values in
-                             readable(one.trace[None].to(device_read), float(one.given.frame_interval)).items()}
-                            for one in observed]
+                             readable(trace[None].to(device_read), float(one.given.frame_interval)).items()}
+                            for one in observed for trace in _columns(one.trace, kept)]
                 entry = judging.one(number, mine, representation[number - 1:number])
                 log.info(_said(entry, count))
             reference = (_references(cfg, posterior, prior, design, designs, simulated, judging, seed=seed, card=card,
-                                     device=device_read) if at_design and references else None)
+                                     device=device_read, variables=subset) if at_design and references else None)
     finally:
         drawer.close()
     spent = drawer.spent
@@ -979,7 +1038,7 @@ def predictive_check_sets(cfg, posterior, *, design=None, observation=None, obse
     results = {"mode": "sets", "check": CHECK,
                "design": {"name": design.name, "sha256": digest} if at_design else None,
                "observation": None if at_design else observation.id, "seed": seed, "draws": n, "tests": tests,
-               "level": LEVEL,
+               **({"variables": list(subset)} if channels > 1 else {}), "level": LEVEL,
                "statistics": {"names": list(STATISTICS), "spectrum_run": SPECTRUM_RUN, "amplitude_bins": AMPLITUDE_BINS,
                               "increment_bins": INCREMENT_BINS, "span": SPAN, "lags": list(LAGS)},
                "observations": ({"simulated": count, "read": read, "left_out": count - read,
@@ -997,17 +1056,20 @@ def predictive_check_sets(cfg, posterior, *, design=None, observation=None, obse
             share = "-" if held["share"] is None else f"{held['share']:.0%}"
             log.info(f"[sets] the reference {which.replace('_', ' ')}: {held['flagged']} of {held['read']} read "
                      f"flagged ({share}).")
-    frames = [int(value) for value in designs.frames[0].tolist()]
+    frames = [int(value) for value in designs.frames[0].tolist() for _variable in subset]
+    labels = [unit[0].upper() + unit[1:] for unit in units]
+    each = "each recording" + (" and variable" if channels > 1 else "")
     with store.create("calibration", cfg, name=name, note=note, if_name_taken=if_name_taken) as w:
         sink = w.fig_sink()
         for number in dict.fromkeys(x for x in (first, most) if x is not None):
             for kind in STATISTICS:
                 sink(f"Observation {number}, {kind}",
-                     _figure(f"Observation {number}: the {kind} of each recording, the draws against the observed",
-                             kind, judging.shown[number], frames, frame_interval))
+                     _figure(f"Observation {number}: the {kind} of {each}, the draws against the observed",
+                             kind, judging.shown[number], frames, frame_interval, labels))
         file_manager.atomic_write_text(w.payload("results.json"), json.dumps(results, indent=2, allow_nan=False))
         w.parents = {"posterior": posterior.id, "prior": prior.id,
                      **({} if at_design else {"observation": observation.id})}
-        w.config.update({"observations": count, "draws": n, "seed": seed, "references": bool(references and at_design)})
+        w.config.update({"observations": count, "draws": n, "seed": seed, "references": bool(references and at_design),
+                         "variables": list(subset)})
         w.body = {"results": results}
     return store.load_calibration(w.id)

@@ -25,8 +25,11 @@ On the processor:
       seed and a check given neither a design nor an observation, or both;
     * a recording's readable statistics are its own alone and in a batch, read in its own units: its spectrum's level
       moves by twice the log of a scale it is multiplied by, its histograms do not move, and a recording a simulation
-      holds normalised reads as it reads recorded; a batch of two variables is neither read nor given a mean and a
-      deviation, each a ValueError;
+      holds normalised reads as it reads recorded; a batch of two variables is read, and given a mean and a deviation,
+      on each variable its rows keep, a variable they hide read by no test;
+    * the tests are three a recording and variable kept: at a design of two recordings, 12 for a posterior of two
+      variables, 6 with one named alone, the draws a hundred a test; at a recorded observation of a subset, the
+      observation's own variables are read and no other may be named;
     * the record at a design holds each observation's p-values by recording and statistic, its smallest corrected,
       whether it is flagged, the flagged count and the verdict, the draws left out, and the figures of the first
       observation and the most flagged; at a recorded observation it holds the observation as a parent, and an
@@ -59,7 +62,7 @@ from core.SBI import (design_draws, hybrid, set_calibration, set_inference, set_
                       set_simulation, set_training, statistic_sets)
 from core.SBI.set_encoder import flags_of
 from core.SBI.set_simulation import SetBatch, SetGroup
-from tests._fixtures import _prior_artifact
+from tests._fixtures import _prior_artifact, made_up_set_batch, two_variable_set_posterior
 
 _NAME = "HAIRBUNDLEGATINGSPRING3D"
 _CPU = torch.device("cpu")
@@ -152,6 +155,17 @@ def held(cfg, tmp_path_factory):
     whole = read_experiment(config.experiments_folder(_NAME) / "development.json")
     full, _full_prior = _posterior(cfg, store, whole, "full")
     return SimpleNamespace(store=store, posterior=posterior, prior=prior, experiment=experiment, full=full)
+
+
+@pytest.fixture(scope="module")
+def two(cfg, tmp_path_factory):
+    """A set posterior of the development family of two variables, x kept in every design and p in half of them, cut
+    to recordings of 1 to 2 s, reading the generic set on each variable and the between set on the pair, its networks
+    fresh, written with its prior in a store of its own."""
+    store = ArtifactStore(tmp_path_factory.mktemp("set-predictive-two"))
+    prior = store.load_prior(cfg, _prior_artifact(store, cfg, name="p").id)
+    posterior, experiment = two_variable_set_posterior(store, cfg, prior, lo=1.0, hi=2.0)
+    return SimpleNamespace(store=store, posterior=posterior, prior=prior, experiment=experiment)
 
 
 # ── the p-value ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -339,6 +353,36 @@ def test_the_tests_are_three_a_recording(cfg, held, monkeypatch):
         set_predictive.predictive_check_sets(cfg, held.full, design=largest, draws=9600, store=held.store)
 
 
+def test_the_tests_count_each_kept_variable(cfg, two, monkeypatch):
+    """Each recording is judged on each variable its observation keeps by the three statistics: one variable's count is
+    what it was, 6 for two recordings, and two variables' twice it, 12, 192 at the largest design's thirty-two. A
+    posterior of two variables at a design of two spontaneous recordings takes 1,200 draws, 1,199 refused under the
+    draws naming the 1,200 and three a recording and variable; with x alone named, 600, 599 refused. Each refusal comes
+    before anything is simulated."""
+    assert set_predictive.count_tests(2) == set_predictive.count_tests(2, 1) == 6
+    assert (set_predictive.count_tests(2, 2), set_predictive.count_tests(32, 2)) == (12, 192)
+
+    class Reached(Exception):
+        pass
+
+    def simulate(*_args, **_kwargs):
+        raise Reached
+
+    monkeypatch.setattr(set_calibration, "simulated_observations", simulate)
+    monkeypatch.setattr(set_predictive.torch.cuda, "is_available", lambda: True)
+    design = _design(two.experiment, (None, 1.5), (None, 1.5))
+    for given, least in (({}, 1200), ({"variables": ("x",)}, 600)):
+        with pytest.raises(Refusal) as refused:
+            set_predictive.predictive_check_sets(cfg, two.posterior, design=design, draws=least - 1, store=two.store,
+                                                 **given)
+        said = str(refused.value)
+        assert refused.value.field == "draws" and f"{least:,} draws or more" in said, said
+        assert "three a recording and variable" in said, said
+        with pytest.raises(Reached):
+            set_predictive.predictive_check_sets(cfg, two.posterior, design=design, draws=least, store=two.store,
+                                                 **given)
+
+
 def test_fewer_draws_than_one_hundred_times_the_tests_are_refused(cfg, held, monkeypatch):
     """At a design of two recordings, 6 tests: 599 draws are refused under the draws before anything is simulated, so
     that the least p-value times the tests can always fall under 1 %; and so are a number of observations below 1 (its
@@ -426,7 +470,8 @@ def test_the_readable_statistics_read_the_recording_in_its_units():
                                         kept=torch.ones((3, 1), dtype=torch.bool), rows=torch.tensor([0, 1, 2]),
                                         slots=torch.zeros(3, dtype=torch.int64), frame_interval=1.0,
                                         statistics=lambda inputs: torch.zeros((3, 0)))
-    designs = SimpleNamespace(frames=torch.full((3, 1), frames, dtype=torch.int64))
+    designs = SimpleNamespace(frames=torch.full((3, 1), frames, dtype=torch.int64),
+                              kept=torch.ones((3, 1), dtype=torch.bool))
     batch = SetBatch(groups=(group,), designs=designs, rows=3)
     (held,) = set_predictive.batch_readable(batch, _INTERVAL, slots=1, device=_CPU, batch_frames=2 * frames)
     recorded = set_predictive.readable(as_float, _INTERVAL)
@@ -436,22 +481,154 @@ def test_the_readable_statistics_read_the_recording_in_its_units():
         "the normalised trace is not the recording as recorded")
 
 
-def test_a_batch_of_two_variables_is_neither_read_nor_levelled():
-    """The readable statistics (``batch_readable``) and a simulated recording's mean and deviation, which the checks'
-    references are read at, are read off one variable only: a batch whose recordings hold two is a ValueError for each,
-    saying so, rather than its first variable read as the recording."""
+def test_each_kept_variable_is_read_for_its_readable_statistics():
+    """A batch of two recordings a row of two variables, x and p, held normalised as a simulation holds them, read by
+    the readable statistics (``batch_readable``), recording by recording and, within each, variable by variable: with
+    both kept, four readings a row, each the statistics of that variable of that recording as recorded, bit for bit,
+    and each with its mean and its deviation (``_levels``); with p hidden, two readings a row, x's alone, p read by none.
+    One variable reads as it always did, a reading a recording. Rows that keep other variables than each other are
+    not read together, a ValueError."""
     generator = torch.Generator().manual_seed(29)
-    n, frames = 3, 600
-    group = SetGroup(frames=frames, row=torch.arange(n), slot=torch.zeros(n, dtype=torch.int64),
-                     traces=torch.randn((n, 2, frames), generator=generator), drive=torch.zeros((n, 0, frames)),
-                     statistics=torch.zeros((n, 2)), offset=torch.zeros((n, 2)), log_scale=torch.zeros((n, 2)),
-                     kept=torch.ones((n, 2), dtype=torch.bool), finite=torch.ones(n, dtype=torch.bool))
-    batch = SetBatch(groups=(group,), designs=SimpleNamespace(frames=torch.full((n, 1), frames, dtype=torch.int64),
-                                                              variables=("x", "p")), rows=n)
-    with pytest.raises(ValueError, match="for one variable only; the batch's recordings hold 2 variables"):
-        set_predictive.batch_readable(batch, _INTERVAL, slots=1, device=_CPU, batch_frames=2 * frames)
-    with pytest.raises(ValueError, match="for one variable only; the batch's recordings hold 2 variables"):
-        set_predictive._levels(SimpleNamespace(batch=batch), slots=1)
+    n, frames = 3, 1500
+    recorded = (torch.randn((n, 2, 2, frames), generator=generator, dtype=torch.float64) * 2.0 + 3.0).to(torch.float32)
+    traces = recorded.reshape(2 * n, 2, frames)
+    row, slot = torch.arange(n).repeat_interleave(2), torch.tensor([0, 1] * n)
+    for kept in ((True, True), (True, False)):
+        held = torch.tensor([kept] * (2 * n))
+        group = set_simulation.reduce_group(traces, torch.zeros((2 * n, 0, frames)),
+                                            torch.full((2 * n, 2, 2), math.nan, dtype=torch.float64), kept=held,
+                                            rows=row, slots=slot, frame_interval=1.0,
+                                            statistics=None, columns=statistic_sets.columns_of(_GENERIC, ("x", "p")))
+        designs = SimpleNamespace(frames=torch.full((n, 2), frames, dtype=torch.int64),
+                                  kept=torch.tensor([kept] * n), variables=("x", "p"))
+        batch = SetBatch(groups=(group,), designs=designs, rows=n)
+        read = set_predictive.batch_readable(batch, _INTERVAL, slots=2, device=_CPU, batch_frames=3 * frames)
+        places = [v for v, keeps in enumerate(kept) if keeps]
+        assert len(read) == 2 * len(places), kept
+        mean, deviation = set_predictive._levels(SimpleNamespace(batch=batch), slots=2)
+        assert tuple(mean.shape) == tuple(deviation.shape) == (n, 2 * len(places)), kept
+        for recording in range(2):
+            for j, v in enumerate(places):
+                unit = recording * len(places) + j
+                alone = set_predictive.readable(recorded[:, recording, v], _INTERVAL)
+                for kind in set_predictive.STATISTICS:
+                    assert torch.equal(read[unit][kind], alone[kind]), (kept, recording, v, kind)
+                values = recorded[:, recording, v].to(torch.float64)
+                assert torch.allclose(mean[:, unit], values.mean(dim=1), rtol=1e-5), (kept, recording, v)
+                assert torch.allclose(deviation[:, unit], values.std(dim=1, correction=0), rtol=1e-4), (kept, v)
+    one = set_simulation.reduce_group(traces[:, :1].clone(), torch.zeros((2 * n, 0, frames)),
+                                      torch.full((2 * n, 2, 2), math.nan, dtype=torch.float64),
+                                      kept=torch.ones((2 * n, 1), dtype=torch.bool), rows=row, slots=slot,
+                                      frame_interval=1.0, statistics=lambda inputs: torch.zeros((2 * n, 0)))
+    designs = SimpleNamespace(frames=torch.full((n, 2), frames, dtype=torch.int64),
+                              kept=torch.ones((n, 1), dtype=torch.bool), variables=("x",))
+    read = set_predictive.batch_readable(SetBatch(groups=(one,), designs=designs, rows=n), _INTERVAL, slots=2,
+                                         device=_CPU, batch_frames=3 * frames)
+    assert len(read) == 2
+    for recording in range(2):
+        alone = set_predictive.readable(recorded[:, recording, 0], _INTERVAL)
+        assert all(torch.equal(read[recording][kind], alone[kind]) for kind in set_predictive.STATISTICS)
+    mixed = SimpleNamespace(frames=torch.full((n, 2), frames, dtype=torch.int64),
+                            kept=torch.tensor([[True, True], [True, False], [True, True]]), variables=("x", "p"))
+    with pytest.raises(ValueError, match="keep"):
+        set_predictive.batch_readable(SetBatch(groups=(group,), designs=mixed, rows=n), _INTERVAL, slots=2,
+                                      device=_CPU, batch_frames=3 * frames)
+
+
+class _UnitDraws:
+    """The posterior's draws standing in on the processor at a design of several variables: each draw a recording of
+    a slow random process for each recording and variable its designs keep, read by the readable statistics, the
+    draws' own seeds; ``made`` holds each drawer, its designs among it."""
+    made = []
+
+    def __init__(self, cfg, posterior, prior, designs, *, count, seed, device):
+        kept = designs.kept[0].tolist()
+        self.designs, self.count = designs, count
+        self.frames = [frames for frames in designs.frames[0].tolist() for keeps in kept if keeps]
+        self.generator = torch.Generator().manual_seed(seed)
+        self.spent = {"flow": 0.0, "simulation": 0.0, "statistics": 0.0}
+        _UnitDraws.made.append(self)
+
+    def statistics(self, representation, count=None):
+        count = self.count if count is None else int(count)
+        statistics = [set_predictive.readable(_process(self.generator, count, frames), _INTERVAL)
+                      for frames in self.frames]
+        return set_predictive.Drawn(statistics=statistics, draws=count, redrawn=0, past=0)
+
+    def close(self):
+        pass
+
+
+def test_a_check_of_two_variables_judges_each_recording_on_each_kept_variable(cfg, two, monkeypatch):
+    """A posterior of two variables checked at a design of two spontaneous recordings of 1.5 s, three observations made
+    up as a simulation reduces its own: with x alone named, its draws are simulated at the design's rows keeping x and
+    hiding p, and each observation is judged by 6 tests, x's three statistics of each recording; with none named, by
+    12, each recording's x and then its p. The record's configuration holds the variables read, and its results name
+    them, the p-values laid out recording by recording, each recording's variables in turn."""
+    design = _design(two.experiment, (None, 1.5), (None, 1.5))
+
+    def simulate(c, posterior, prior, designs, *, count, name, seed, device):
+        draws = set_calibration.row_draws(c, posterior, prior)
+        rows = set_calibration.drawn_truths(draws, designs, set_calibration.check_generator(name, seed), count=count,
+                                            name=name, seed=seed, device=_CPU)
+        batch = made_up_set_batch(posterior, rows.designs, torch.Generator().manual_seed(seed))
+        return set_calibration.Simulated(rows=rows, physical=set_calibration.physical_of(c, rows), batch=batch,
+                                         tags=design_draws.tag_features(rows.designs, posterior.family),
+                                         readable=set_calibration.readable_rows(batch), redrawn=draws.redrawn)
+
+    monkeypatch.setattr(set_calibration, "simulated_observations", simulate)
+    monkeypatch.setattr(set_predictive.torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(set_predictive, "Draws", _UnitDraws)
+    for given, kept, read in (({"variables": ("x",)}, [True, False], ["x"]), ({}, [True, True], ["x", "p"])):
+        _UnitDraws.made.clear()
+        loaded = set_predictive.predictive_check_sets(cfg, two.posterior, design=design, observations=3,
+                                                      references=False, seed=5, store=two.store, **given)
+        (made,) = _UnitDraws.made
+        assert made.designs.kept.tolist() == [kept] and made.count == 100 * 3 * 2 * len(read), given
+        results = loaded.results
+        assert results["tests"] == 3 * 2 * len(read) and results["variables"] == read, given
+        assert loaded.manifest.config["variables"] == read, given
+        for entry in results["per_observation"]:
+            assert len(entry["p_values"]) == 2 * len(read) and all(len(one) == 3 for one in entry["p_values"])
+        json.dumps(results, allow_nan=False)
+
+
+def test_a_check_at_an_observation_of_a_subset_reads_its_own_variables(cfg, two, monkeypatch, tmp_path):
+    """A recorded observation of a posterior of two variables recording x alone, two recordings, one spontaneous and one
+    a tone, written by an inference: its check reads x alone, its own variable, as the inference read it, its draws
+    simulated at its design's rows keeping x and hiding p, 6 tests of 600 draws, and nothing is simulated before any
+    refusal. Naming variables beside a recorded observation is refused under the variables, before anything is drawn:
+    an observation's variables are its own."""
+    t = np.arange(1500) * _INTERVAL
+    noise = np.random.default_rng(4)
+    paths = []
+    for name, tone in (("a", False), ("b", True)):
+        trace = 3.0 + noise.normal(0.0, 0.5, 1500) + (2.0 * np.sin(2 * np.pi * 31.64 * t) if tone else 0.0)
+        paths.append(tmp_path / f"{name}.npy")
+        np.save(paths[-1], trace)
+    given = [set_inference.GivenRecording(str(paths[0]), None, _INTERVAL),
+             set_inference.GivenRecording(str(paths[1]), "tone", _INTERVAL)]
+    inference = set_inference.infer_sets(cfg, two.posterior, two.experiment, given, variables=("x",), n_samples=4,
+                                         store=two.store)
+    observation = set_inference.load_set_observation(two.store, cfg, inference.manifest.parents["observation"])
+    assert tuple(observation.variables) == ("x",)
+    _UnitDraws.made.clear()
+    monkeypatch.setattr(set_predictive.torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(set_predictive, "Draws", _UnitDraws)
+    for variables in (("x",), ("x", "p")):
+        with pytest.raises(Refusal) as refused:
+            set_predictive.predictive_check_sets(cfg, two.posterior, observation=observation, variables=variables,
+                                                 seed=2, store=two.store)
+        assert refused.value.field == "variables", (variables, refused.value.field, str(refused.value))
+    assert _UnitDraws.made == []
+    loaded = set_predictive.predictive_check_sets(cfg, two.posterior, observation=observation, seed=2,
+                                                  store=two.store)
+    (made,) = _UnitDraws.made
+    assert made.designs.kept.tolist() == [[True, False]] and made.count == 600 and made.frames == [1500, 1500]
+    results = loaded.results
+    assert results["tests"] == 6 and results["variables"] == ["x"] and loaded.manifest.config["variables"] == ["x"]
+    (entry,) = results["per_observation"]
+    assert len(entry["p_values"]) == 2 and entry["observation"] == 1
 
 
 # ── a whole check on the processor ───────────────────────────────────────────────────────────────────────────────────

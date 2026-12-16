@@ -1074,6 +1074,53 @@ def test_every_sets_step_and_input_use_flag_reaches_its_function_as_a_keyword(to
     assert stepped.calls == []
 
 
+def test_sbc_ppc_and_step_take_the_variables(tool_env, monkeypatch, capsys):
+    """``sets sbc``, ``sets ppc`` at a design and ``sets step`` each take ``--variables``, the variables read at the
+    design, comma-separated, and hand them on as the keyword ``variables``, the names in the order given; without it no
+    keyword is handed on, so that the check reads every variable the posterior was trained on. A list with an empty
+    name in it is a usage error, as is ``--variables`` beside ``sets ppc --observation``, an observation's variables
+    being its own; nothing is loaded."""
+    from core import experiments
+    from core.SBI import set_calibration, set_checks, set_inference, set_predictive, set_records
+    bounds, cell, root = tool_env
+    posterior = SimpleNamespace(id="sp")
+    held = SimpleNamespace(name="spontaneous-pair", conditions=())
+    loads = []
+    monkeypatch.setattr(set_records, "load_set_posterior", lambda store, cfg, ref: loads.append(ref) or posterior)
+    monkeypatch.setattr(experiments, "read_experiment", lambda path: held)
+    monkeypatch.setattr(set_inference, "load_set_observation", lambda store, cfg, ref: SimpleNamespace(id=ref))
+    calibrated, checked = _Rec(_art(root, "calibration")), _Rec(_art(root, "calibration"))
+    stepped = _Rec(_art(root, "diagnostic"))
+    monkeypatch.setattr(set_calibration, "calibrate_sets", calibrated)
+    monkeypatch.setattr(set_predictive, "predictive_check_sets", checked)
+    monkeypatch.setattr(set_checks, "step_check_sets", stepped)
+    at = ["--posterior", "sp", "--design", "spontaneous-pair"]
+    commands = ((["sets", "sbc", *_cfg(bounds), *at], calibrated), (["sets", "ppc", *_cfg(bounds), *at], checked),
+                (["sets", "step", *_cfg(bounds), *at], stepped))
+    for argv, reached in commands:
+        for given, named in (("x,p", ("x", "p")), ("p,x", ("p", "x")), ("x", ("x",))):
+            reached.calls.clear()
+            assert main([*argv, "--variables", given]) == 0, (argv[1], given)
+            assert reached.calls[0][1]["variables"] == named, (argv[1], given)
+        reached.calls.clear()
+        assert main(argv) == 0
+        assert "variables" not in reached.calls[0][1], argv[1]
+        for bad in ("", "x,", ",p", "x,,p"):
+            loads.clear()
+            reached.calls.clear()
+            capsys.readouterr()
+            assert main([*argv, "--variables", bad]) == 2, (argv[1], bad)
+            assert "--variables" in capsys.readouterr().err, (argv[1], bad)
+            assert loads == [] and reached.calls == [], (argv[1], bad)
+    loads.clear()
+    checked.calls.clear()
+    capsys.readouterr()
+    assert main(["sets", "ppc", *_cfg(bounds), "--posterior", "sp", "--observation", "ob", "--variables", "x"]) == 2
+    err = capsys.readouterr().err
+    assert "--variables" in err and "--observation" in err, err
+    assert loads == [] and checked.calls == []
+
+
 def _sets_round_argv(bounds, *more):
     return ["sets", "round", *_cfg(bounds), "--posterior", "sp", "--prior", "tp", "--observation", "ob", *more]
 

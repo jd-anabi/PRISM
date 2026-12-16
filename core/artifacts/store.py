@@ -69,7 +69,9 @@ _PARENT_KEYS = {"prior": ("prior",),
                 # The pass rule of a set posterior names the calibration and the predictive check it read at each
                 # design, its check and its design joined by an underscore (core/SBI/set_pass_rule.py's
                 # ``parent_key``), so that neither can be deleted under it: its three designs and a narrowed
-                # posterior's round's.
+                # posterior's round's. A posterior of several variables is read with each subset of them its training
+                # drew, the keys of a subset of several followed by an at sign and its variables, which no table can
+                # list: ``kind_of_parent_key`` reads them as these keys' kind.
                 "calibration": tuple(f"{check}_{design}" for design in ("spontaneous-pair", "bench", "largest", "round")
                                      for check in ("calibration", "predictive")),
                 "inference": (), "diagnostic": (),
@@ -79,6 +81,18 @@ _PARENT_KEYS = {"prior": ("prior",),
                 "fit": ()}
 # The kind each ``parents`` key names, for the walk that tells a record of an earlier PRISM by its parents.
 _KIND_OF_PARENT_KEY = {key: kind for kind, keys in _PARENT_KEYS.items() for key in keys}
+
+
+def kind_of_parent_key(key: str) -> "str | None":
+    """The kind of artifact the ``parents`` key ``key`` names, None for a key no kind claims: the table's, and for a
+    key of the pass rule's at a subset of several variables (a calibration's key, an at sign and the variables), a
+    calibration."""
+    kind = _KIND_OF_PARENT_KEY.get(key)
+    if kind is None and "@" in key:
+        base, _at, variables = key.partition("@")
+        if variables and _KIND_OF_PARENT_KEY.get(base) == "calibration":
+            return "calibration"
+    return kind
 # The checks on sets of recordings that decide, by the check a calibration's results name or a diagnostic's variant:
 # a row's result is read as passed or failed for these alone, never for a check that informs.
 _DECIDING_CHECKS = ("calibration", "predictive", "pass rule")
@@ -823,7 +837,8 @@ class ArtifactStore:
         out = []
         for k in KIND_DIRS:
             for _, m, _ in self._entries(k):
-                if m is not None and any(m.parents.get(pk) == id_ for pk in _PARENT_KEYS.get(kind, ())):
+                if m is not None and any(ref == id_ and kind_of_parent_key(pk) == kind
+                                         for pk, ref in (m.parents or {}).items()):
                     out.append((k, m.id, m.name))
         return out
 
@@ -1193,8 +1208,8 @@ class ArtifactStore:
             key = (one.kind, one.id)
             if key not in answers:
                 answers[key] = False                     # a record named again on its own path is not read twice
-                parents = [record(_KIND_OF_PARENT_KEY[name], ident) for name, ident in (one.parents or {}).items()
-                           if name in _KIND_OF_PARENT_KEY]
+                parents = [record(kind_of_parent_key(name), ident) for name, ident in (one.parents or {}).items()
+                           if kind_of_parent_key(name) is not None]
                 answers[key] = earlier.is_earlier(one) or any(walk(parent) for parent in parents if parent is not None)
             return answers[key]
 

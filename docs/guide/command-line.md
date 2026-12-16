@@ -620,7 +620,8 @@ without its other, `--seed` beside recordings and `--frame-interval` beside a ce
 Calibrates a set posterior at a design (`core.SBI.set_calibration.calibrate_sets`): the recordings an
 experiment gives, each its condition or none and its length, at its frame interval, the experiment's
 own family block not read. Observations are simulated there on the card from truths drawn as the
-training drew its rows, from the prior the posterior was trained from; the posterior draws
+training drew its rows, from the prior the posterior was trained from, each recording keeping the
+variables `--variables` names and hiding the others; the posterior draws
 `--n-samples` samples for each, and each parameter's coverage at 0.5, 0.8, 0.9 and 0.95 is read
 against a line four binomial errors under the level, beside the floor of its spread
 ([Calibration at a design, and the floor](science.md#calibration-at-a-design-and-the-floor)). It
@@ -633,6 +634,7 @@ runs on the card alone.
 - `--note TEXT` — see [Naming flags](#naming-flags).
 - `--posterior REF` — required: the set posterior to calibrate, by name or id, one `sets train` wrote over this bounds file.
 - `--design NAME` — required: the experiment whose recordings are the design, by its name; it must record the channels, in their order, and the frame interval the posterior was trained on, and each of its recordings must be one the posterior's family could draw.
+- `--variables NAME[,NAME...]` — the variables each recording at the design keeps, comma-separated, in any order, among those the posterior was trained on and a subset its training drew; the others are hidden, simulated and then put to 0 as a training hides a variable its design does not keep, so the check reads the posterior as an inference given recordings of those variables alone would (default every variable the posterior was trained on).
 - `--observations N` — the observations simulated at the design (default 1000).
 - `--n-samples N` — the samples drawn from the posterior for each observation (default 1000); at some smaller counts, 50 or 100 among them, a calibrated posterior's own coverage lies under some levels (47/51 at 0.95 for 50), and each line there is taken under that expected coverage instead of the level.
 - `--seed N` — the seed the truths, their simulation and the draws are drawn from; without it the calibration draws one and records it, so the run is not reproduced from its command line alone (default none: one is drawn and recorded).
@@ -664,7 +666,8 @@ step, those of them the guard at the step would have drawn again too
 (`time_scales_redrawn_at_the_step`; `rows_redrawn_at_the_step` for a narrowed posterior); `control`
 holds the control's step divisor, 1, its parameters, its verdict, its floor, its draws that were not
 finite and its in-distribution shares; the record's configuration holds `half_step` true; and the
-control's coverage table, floor and verdict are logged after the reading's.
+control's coverage table, floor and verdict are logged after the reading's. The record's
+configuration holds the variables read, in the channels' order.
 
 **Refuses**, before anything is simulated: a posterior that is not there, is not a set posterior or
 does not match `--bounds` `(--posterior)`; a narrowed posterior without `--accept-truncated`
@@ -677,14 +680,16 @@ of another count of channels, recording a channel, in its order, or its frame in
 the posterior's training did, a condition the posterior's family could not draw, more or fewer recordings of a kind
 than the family draws in a set, or a recording of fewer frames than the posterior reads or longer or
 shorter than the family's recordings, each end widened by 1 %, and, for a narrowed posterior, a
-design other than its round's `(--design)`; a prior the posterior was trained from that cannot be
-read `(--posterior)`; and no card available to the process `(--device)`. As its truths are drawn,
-before anything is simulated, a narrowed posterior's region that keeps none of the prior, or so
+design other than its round's `(--design)`; a variable the posterior was not trained on, named, one named twice, and none, and variables that leave out one the family keeps in every design, naming it, a subset the training never drew `(--variables)`; a prior the posterior was
+trained from that cannot be read `(--posterior)`; and no card available to the process `(--device)`.
+As its truths are drawn, before anything is simulated, a narrowed posterior's region that keeps none
+of the prior, or so
 little of it inside the simulator's fine-step guard that its truths cannot be drawn there
 `(--posterior)`: the region is the posterior's own, and a round at a higher level or along fewer
 directions draws one that keeps more.
 
-**Usage errors**: a `--design` with a folder in it.
+**Usage errors**: a `--design` with a folder in it, and a `--variables` with an empty name among its
+names.
 
 **Exit codes** as in [Exit codes](#exit-codes).
 
@@ -695,7 +700,8 @@ Checks a set posterior's draws against observations by statistics a person can r
 histogram of its frames and the histograms of its increments at lags of 1, 10 and 100 frames. For
 each observation the posterior draws `--draws` parameter sets given it, each simulated on the card at
 the observation's own design and read by the same statistics, and each statistic of each recording is
-one test, judged by a p-value against the draws; an observation is flagged when its smallest p-value
+one test (of each variable a recording keeps, for a posterior of several variables, each read as a
+recording of its own), judged by a p-value against the draws; an observation is flagged when its smallest p-value
 times its tests lies under 0.01 ([The readable predictive check](science.md#the-readable-predictive-check)).
 At a design (`--design`), observations are simulated there as `sets sbc` simulates its own, and the
 design passes when at most 4 % of those read are flagged; with them, three references are judged
@@ -712,9 +718,10 @@ design. It runs on the card alone.
 - `--posterior REF` — required: the set posterior to check, by name or id, one `sets train` wrote over this bounds file.
 - `--design NAME` — the experiment whose recordings are the design, by its name, as `sets sbc` reads one; this or `--observation`, one of the two.
 - `--observation REF` — one observation `sets infer` wrote, by name or id (`artifacts list observation` shows them, their mode `sets`); its recordings must be ones the posterior could read, recorded on the channel and at the frame interval it was trained on; this or `--design`, one of the two.
+- `--variables NAME[,NAME...]` — with `--design` only: the variables each recording at the design keeps, comma-separated, in any order, among those the posterior was trained on and a subset its training drew, the others hidden as `sets sbc` hides them; an observation's variables are its own, those it records (default every variable the posterior was trained on).
 - `--observations N` — with `--design` only: the observations simulated at the design (default 100).
 - `--no-references` — with `--design` only: judge no reference.
-- `--draws N` — the posterior's draws given each observation, each simulated at its design; at least a hundred a test, so that a corrected p-value under 0.01 can be reached: 600 for two recordings, 1,200 for four (default a hundred times the tests, three a recording).
+- `--draws N` — the posterior's draws given each observation, each simulated at its design; at least a hundred a test, so that a corrected p-value under 0.01 can be reached: 600 for two recordings of one variable, 1,200 for four, or for two recordings of two variables (default a hundred times the tests, three a recording and variable read).
 - `--seed N` — the seed the observations, their draws and the references are drawn from; without it the check draws one and records it, so the run is not reproduced from its command line alone (default none: one is drawn and recorded).
 - `--accept-truncated` — see [Acceptance flags](#acceptance-flags).
 - `--accept-other-observation` — see [Acceptance flags](#acceptance-flags).
@@ -723,11 +730,13 @@ design. It runs on the card alone.
 from and, on a recorded observation, the observation, and prints
 `[prism] calibration <name>__<id>  <path>`. Its results, in the manifest and in `results.json`,
 hold `mode` `sets` and `check` `predictive`, the design's name and the hash of its file or the
-observation's id, the seed, the draws and the tests, and the statistics' settings; the observations
+observation's id, the seed, the draws and the tests, for a posterior of several variables the
+variables read (`variables`), and the statistics' settings; the observations
 simulated, read and left out (one none of whose recordings is finite is left out and counted), at a
 design with what their truths drew again past the guard (`time_scales_redrawn`, or `rows_redrawn`
 for a narrowed posterior); for
-each observation read, its p-values by recording and statistic, the draws each test read and left
+each observation read, its p-values by recording and statistic (by recording and then, within each,
+by variable in the channels' order, for several variables), the draws each test read and left
 out (a draw any of whose numbers is not finite is left out of its test and counted, among the draws
 the test went through to read its full count) and whether it
 can still flag (`reachable`; None for a test not judged), its draws simulated, drawn again and left
@@ -742,8 +751,9 @@ no draw draws nothing more. A test still short after the rounds is warned of, by
 recording and statistic, since one over its draws read and one, times the tests, may no longer fall
 under 0.01.
 The figures, PNG files of the record, show the draws' 5 to 95 % band and their median against the
-observed, one a statistic, a panel a recording, for the first observation read and the most flagged,
-each recording's band read over the draws its tests read.
+observed, one a statistic, a panel a recording (a recording and variable, for several), for the first
+observation read and the most flagged, each recording's band read over the draws its tests read. The
+record's configuration holds the variables read, in the channels' order.
 Each observation's verdict, the time spent drawing, simulating and reading, the flagged count and the
 references are logged as `[sets]` lines. With a narrowed posterior, the observations at a design are
 simulated from truths drawn inside its region at its round's design, and `results.accepted` lists the
@@ -758,7 +768,8 @@ reader refuses `(--design)`; an observation that is not there, is not one of set
 model, or whose file of recordings was changed since it was written, by its digest
 `(--observation)`; an `--observations` below 1 `(--observations)`; a device that is not the card
 `(--device)`; a `--seed` out of range `(--seed)`; a taken name; a model that is not one of one's own
-`(--model)`; a design the posterior cannot be checked at, as `sets sbc` refuses one `(--design)`; an
+`(--model)`; a design the posterior cannot be checked at, as `sets sbc` refuses one `(--design)`; the
+variables at a design, as `sets sbc` refuses them `(--variables)`; an
 observation the posterior cannot read, recorded on another channel or at another frame interval, of
 recordings the posterior's family could not draw, or of a length it does not read `(--observation)`;
 fewer `--draws` than a hundred a test `(--draws)`; a prior the posterior was trained from that cannot
@@ -772,7 +783,8 @@ truths are drawn, a narrowed posterior's region they cannot be drawn inside, as 
 one `(--posterior)`.
 
 **Usage errors**: neither `--design` nor `--observation`, or both; a `--design` with a folder in it;
-and `--observations` or `--no-references` beside `--observation`.
+`--observations`, `--no-references` or `--variables` beside `--observation`; and a `--variables` with
+an empty name among its names.
 
 **Exit codes** as in [Exit codes](#exit-codes).
 
@@ -781,11 +793,16 @@ and `--observations` or `--no-references` beside `--observation`.
 Judges a set posterior by the pass rule (`core.SBI.set_pass_rule.pass_rule_sets`): at each of its
 designs a calibration, as `sets sbc` makes one, and a predictive check at the design, as `sets ppc`
 makes one, each written as its own record; and, at the spontaneous pair, the floor. An amortized
-posterior's designs are the experiments `spontaneous-pair`, `bench` and `largest` of the model's
-`experiments/` folder, in that order; a narrowed posterior's is its round's alone, read from its
-region. A design passes when its calibration's coverage holds, its predictive check passes and,
-where the floor is judged, the floor's reading is at or under 0.69; the rule passes when every
-design does, and is stated only when every design of the posterior was checked
+posterior's designs are `spontaneous-pair`, `bench` and `largest`, in that order, each read from the
+model's `experiments/` folder: of the file named for it (`bench.json`) and its twins named after it
+(`bench-*.json`), the one whose channels, each its name, its expression, its scale and its offset, in
+their order, are the posterior's, so that a posterior of x alone reads `bench.json` and one of x and
+p its twin `bench-two.json`; a narrowed posterior's is its round's alone, read from its region. A
+posterior of several variables is checked at each design with each subset of them its training drew,
+the whole set first and then x alone for the shipped twins, a calibration and a predictive check
+each. A design passes when its calibration's coverage holds, its predictive check passes and, where
+the floor is judged, the floor's reading is at or under 0.69, with every subset; the rule passes when
+every design does, and is stated only when every design of the posterior was checked
 ([The pass rule](science.md#the-pass-rule)). It runs on the card alone.
 
 - `--bounds PATH` — required; see [Configuration flags](#configuration-flags).
@@ -804,14 +821,16 @@ design does, and is stated only when every design of the posterior was checked
 The three sizes default to the checks' own full sizes; a rule read at a smaller one is recorded as
 not full size (`results.full_size` false), a reading and not a verdict to act on.
 
-**Writes**, design by design, a calibration's record and a predictive check's, each of the kind
-`calibration`, unnamed, as `sets sbc` and `sets ppc` write theirs; then the rule's, of the kind
-`diagnostic`, its parents the posterior, the prior it was trained from and every check's record,
-each under its check and its design joined by an underscore (`calibration_bench`,
-`predictive_bench`), so that `artifacts rm` refuses to remove a check the rule names. As each
-check's record is written a `[sets]` line names it ("the calibration at the design 'bench' is
-written as calibration `<id>`."), so that a rule that fails at a later design, out of the card's
-memory say, leaves the records written before it named. When the rule ends it prints a
+**Writes**, design by design and, within each, subset by subset, a calibration's record and a
+predictive check's, each of the kind `calibration`, unnamed, as `sets sbc` and `sets ppc` write
+theirs; then the rule's, of the kind `diagnostic`, its parents the posterior, the prior it was
+trained from and every check's record, each under its check and its design joined by an underscore
+(`calibration_bench`, `predictive_bench`), and for a subset of several variables its variables after
+an at sign, joined by plus signs (`calibration_bench@x+p`), so that `artifacts rm` refuses to remove a
+check the rule names. As each check's record is written a `[sets]` line names it ("the calibration
+at the design 'bench' is written as calibration `<id>`.", "the design 'bench' with x, p" for a
+subset), so that a rule that fails at a later design, out of the card's memory say, leaves the
+records written before it named. When the rule ends it prints a
 `[prism] calibration <name>__<id>  <path>` line for each check, in their order, then
 `[prism] diagnostic <name>__<id>  <path>`. Its `diagnostic` is `sets` and its `variant`
 `pass rule`; its settings hold the designs checked, the three sizes and the seed; its results, in
@@ -823,8 +842,12 @@ whether its coverage holds, its parameter of least coverage at 0.95 with its lin
 reading, the temperature's apart, whether it is judged, the bar and whether it holds; not judged
 but at the spontaneous pair on a box whose parameters but T are tier-1's twelve, and never for a
 narrowed posterior), its predictive check's flagged and read observations and whether it passes, and
-whether the design passes; then `passes`, None when a design was named alone. Each design's verdict
-and the rule's are logged as `[sets]` lines. With a narrowed posterior, `results.accepted` lists
+whether the design passes; then `passes`, None when a design was named alone. For a posterior of
+several variables each design's entry also names the experiment its twin holds (`experiment`) and
+holds, under `subsets`, one such entry for each subset, its `variables` among it; the design's own
+fields are those of the subset that decides it, the first that fails or else the whole set's, its
+`variables` naming that subset, and it passes only when every subset passes. Each design's verdict,
+with each subset for several variables, and the rule's are logged as `[sets]` lines. With a narrowed posterior, `results.accepted` lists
 `truncated`. Every check draws from the one seed, so the designs' verdicts are paired readings of
 largely the same truths, not independent trials; and the floor's design is trusted by its name, its
 file's sha256 recorded beside it. The window's Checks step runs the rule at all three designs, or at
@@ -835,8 +858,9 @@ does not match `--bounds` `(--posterior)`; a narrowed posterior without `--accep
 `(--accept-truncated)`; an `--observations`, `--n-samples` or `--predictive-observations` below 1,
 each under its own flag; a device that is not the card `(--device)`; a `--seed` out of range
 `(--seed)`; a taken name; a `--design` that is none of the rule's, any `--design` for a narrowed
-posterior, a design file that is not there or that the experiment's reader refuses, and a design
-the posterior cannot be checked at, as `sets sbc` refuses one `(--design)`; a model that is not one
+posterior, a design with no file named for it or after it, a file of them that the experiment's
+reader refuses, no such file whose channels are the posterior's or two, naming the files read, and a
+design the posterior cannot be checked at, as `sets sbc` refuses one `(--design)`; a model that is not one
 of one's own `(--model)`; a prior the posterior was trained from that cannot be read
 `(--posterior)`; and no card available to the process `(--device)`. As each check's truths are
 drawn, a narrowed posterior's region they cannot be drawn inside, as `sets sbc` refuses one
@@ -865,13 +889,15 @@ judged. It runs on the card alone.
 - `--note TEXT` — see [Naming flags](#naming-flags).
 - `--posterior REF` — required: the set posterior to check, by name or id, one `sets train` wrote over this bounds file.
 - `--design NAME` — required: the experiment whose recordings are the design, by its name, as `sets sbc` reads one.
+- `--variables NAME[,NAME...]` — the variables each recording at the design keeps, comma-separated, in any order, among those the posterior was trained on and a subset its training drew; the others are hidden, simulated and then put to 0 as a training hides a variable its design does not keep, so the check reads the posterior as an inference given recordings of those variables alone would (default every variable the posterior was trained on).
 - `--observations N` — the observations simulated at the design, at both steps; at least 4, two for each half the classifier is trained on (default 2000).
 - `--seed N` — the seed the observations, their simulation and the classifier are drawn from; without it the check draws one and records it, so the run is not reproduced from its command line alone (default none: one is drawn and recorded).
 - `--accept-truncated` — see [Acceptance flags](#acceptance-flags).
 
 **Writes** a record of the kind `diagnostic`, its parents the posterior and the prior it was trained
 from, and prints `[prism] diagnostic <name>__<id>  <path>`. Its `diagnostic` is `sets` and its
-`variant` `step`; its settings hold the design's name, the observations and the seed; its results,
+`variant` `step`; its settings hold the design's name, the observations, the seed and the variables
+read, in the channels' order; its results,
 in the manifest and in `results.json`, hold `mode` `sets` and `what` `set step`, the design's name
 and the hash of its file, the seed and the step divisor, 2; the observations simulated, read at both
 steps and left out (one none of whose recordings is finite at one step or both is left out and
@@ -894,12 +920,13 @@ does not match `--bounds` `(--posterior)`; a narrowed posterior without `--accep
 reader refuses `(--design)`; an `--observations` below 4 `(--observations)`; a device that is not the
 card `(--device)`; a `--seed` out of range `(--seed)`; a taken name; a model that is not one of one's
 own `(--model)`; a design the posterior cannot be checked at, as `sets sbc` refuses one, a narrowed
-posterior's other than its round's among them `(--design)`; a prior the posterior was trained from
-that cannot be read `(--posterior)`; and no card available to the process `(--device)`. As the
-truths are drawn, a narrowed posterior's region they cannot be drawn inside, as `sets sbc` refuses
-one `(--posterior)`.
+posterior's other than its round's among them `(--design)`; the variables, as `sets sbc` refuses them
+`(--variables)`; a prior the posterior was trained from that cannot be read `(--posterior)`; and no
+card available to the process `(--device)`. As the truths are drawn, a narrowed posterior's region
+they cannot be drawn inside, as `sets sbc` refuses one `(--posterior)`.
 
-**Usage errors**: a `--design` with a folder in it.
+**Usage errors**: a `--design` with a folder in it, and a `--variables` with an empty name among its
+names.
 
 **Exit codes** as in [Exit codes](#exit-codes).
 
@@ -908,9 +935,12 @@ one `(--posterior)`.
 Reads how far a set posterior's loss rises when each part of the input its encoder reads is replaced
 by its mean (`core.SBI.set_checks.input_use_sets`): the learned part's response, drive and
 spectrogram, each chosen statistic set's numbers (a set chosen twice is two parts, the second named
-by its turn, `numbers:generic#2`), the offset and the log scale, the tag and the length. `--rows`
+by its turn, `numbers:generic#2`), the offset and the log scale, the tag and the length; for a
+posterior of several variables, each variable's whole (`variable:x`, `variable:p`) beside its own
+parts and the between set's. `--rows`
 held-out rows of the posterior's family are drawn and simulated on the card as the
-training draws and simulates its validation, and as many more standing in for the training's, over
+training draws and simulates its validation, each row keeping the variables its draw keeps, so no
+subset is named, and as many more standing in for the training's, over
 whose recordings each part's mean is taken; each held-out row is read as it is and with each part in
 turn replaced by its mean where it is read ([The use of each part of the
 input](science.md#the-use-of-each-part-of-the-input)). The rises are reported, not judged. An

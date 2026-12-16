@@ -793,6 +793,67 @@ def write_observation(store, cfg, *, name: str = "", note: str = "", digest: str
     return writer.id
 
 
+def two_variable_set_posterior(store, cfg, prior, *, lo: "float | None" = None, hi: "float | None" = None,
+                               learned: bool = False, name: str = "two", seed: int = 5):
+    """A set posterior of the typed 3D model's development experiment of two variables (the position x kept in every
+    design, the open probability p in half of them), written with ``prior`` to ``store``: its family's recordings
+    ``lo`` to ``hi`` seconds long and its own ``lo`` long when both are given, else the whole family; reading the
+    generic set on each variable and the between set on the pair, the learned part with ``learned``; its networks
+    fresh from ``seed``, the range its training read from -1e30 to 1e30, and its training block holding the frames of a
+    batch and of a call. Returns the posterior and its experiment."""
+    from dataclasses import replace
+
+    from core import config, rng
+    from core.experiments import Box, read_experiment
+    from core.SBI import design_draws, set_records, set_training
+    experiment = read_experiment(config.experiments_folder("HAIRBUNDLEGATINGSPRING3D") / "development-two.json")
+    if lo is not None and hi is not None:
+        experiment = replace(experiment,
+                             recordings=tuple(replace(recording, length=lo) for recording in experiment.recordings),
+                             family=replace(experiment.family, length=Box(lo, hi, "log")))
+    chosen = set_training.chosen_sets(None, variables=2)
+    columns = set_training.columns_read(experiment, chosen)
+    grid = design_draws.length_grid(experiment.family.length, experiment.frame_interval)
+    n_params = len(cfg.params_dict) + len(cfg.rescale_params)
+    shape = set_training.encoder_shape(experiment, chosen, learned=learned, n_params=n_params)
+    with rng.seeded(seed, torch.device("cpu")):
+        encoder, estimator = set_records.build_networks(shape, columns.flags, torch.device("cpu"), sets=columns.parts)
+    encoder.seen_lo.fill_(-1e30)
+    encoder.seen_hi.fill_(1e30)
+    posterior = set_records.write_set_posterior(
+        store, cfg, prior=prior, experiment=experiment, chosen=chosen, learned=learned, grid=grid, encoder=encoder,
+        estimator=estimator, theta_mean=torch.zeros(n_params, dtype=torch.float64),
+        theta_std=torch.ones(n_params, dtype=torch.float64), spread=None,
+        training={"passes": 1, "stop": "max_passes", "batch_frames": 2 ** 17, "call_frames": 2 ** 19}, name=name)
+    return posterior, experiment
+
+
+def made_up_set_batch(posterior, designs, generator: torch.Generator):
+    """A batch at ``designs`` made up on the processor as the set simulation call reduces its own
+    (``set_simulation.reduce_group``): each present recording's traces drawn from ``generator``, a normal number a
+    frame on every variable of the designs, read by the posterior's sets in its columns (none for one variable), each
+    row's kept variables the designs', so that a variable a row hides is put to 0 as a simulation puts it; no drive, and
+    no tone. A group a length, the longest first."""
+    import functools
+    import math
+
+    from core.SBI import set_simulation, statistic_sets
+    names = tuple(designs.variables)
+    columns = statistic_sets.columns_of(posterior.sets, names) if len(names) > 1 else None
+    statistics = functools.partial(statistic_sets.compute, columns.chosen if columns is not None else posterior.sets)
+    entries = len(posterior.family.entry_points)
+    groups = []
+    for length in sorted(set(designs.frames[designs.present].tolist()), reverse=True):
+        row, slot = torch.nonzero(designs.present & (designs.frames == length), as_tuple=True)
+        n = int(row.numel())
+        traces = torch.randn((n, len(names), int(length)), generator=generator)
+        groups.append(set_simulation.reduce_group(
+            traces, torch.zeros((n, entries, int(length))), torch.full((n, 2, 2), math.nan, dtype=torch.float64),
+            kept=designs.kept[row].clone(), rows=row, slots=slot,
+            frame_interval=float(posterior.experiment.frame_interval), statistics=statistics, columns=columns))
+    return set_simulation.SetBatch(groups=tuple(groups), designs=designs, rows=int(designs.frames.shape[0]))
+
+
 def write_set_observation(store, cfg, *, name: str = "", experiment: str = "development", recordings: int = 2,
                           digest: str = "0123456789abcdef", kind: str = "experimental") -> str:
     """One observation record on sets of recordings in ``store``, its manifest alone (no payload, so a loader refuses

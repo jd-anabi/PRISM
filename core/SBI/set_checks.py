@@ -3,7 +3,8 @@ check, whether the posterior reads observations simulated at half the step as it
 each part of the input, how far the posterior's loss rises when each part its encoder reads is replaced by its mean.
 
 THE STEP CHECK (``step_check_sets``). Observations are drawn at a design as the calibration draws its own
-(``set_calibration.drawn_observations``, the check's name ``"step"``): the same truths, the same design, the same keys
+(``set_calibration.drawn_observations``, the check's name ``"step"``), each recording keeping the variables named, every
+variable the posterior was trained on when none is, and hiding the others: the same truths, the same design, the same keys
 and the same starts for both steps, each time scale drawn inside the simulator's fine-step guard at half the step, so
 that every truth runs at both; the record counts the time scales drawn again past the guard at half the step
 (``time_scales_redrawn``) and, beside them, how many of those the guard at the step would have drawn again too
@@ -36,10 +37,12 @@ as it was.
 THE USE OF EACH PART (``input_use_sets``). Two draws of rows of the posterior's family, each drawn as the trainer draws
 its validation (``set_training.Validation.drawn``: its rows, its calls, each call's keys and the seed of its starts'
 generator) from the check's generator (the check's name ``"input use"``), torch's generators seeded from the check's
-seed: the held-out rows, then the rows standing in for the training's. Each is simulated call by call as the trainer
+seed: the held-out rows, then the rows standing in for the training's, each row keeping the variables its draw keeps
+as a training's rows keep them, so that no subset of the variables is named. Each is simulated call by call as the trainer
 simulates its validation, the card's cached memory let go before each call, and read a training batch at a time. Each
 part the encoder reads (``SetEncoder.parts``: the learned part's response, drive and spectrogram, each chosen set's
-numbers, the offset and the log scale, the tag and the length) has its mean taken over every recording of the
+numbers, the offset and the log scale, the tag and the length; for a posterior of several variables, each variable's
+whole, ``variable:<name>``, beside the parts of its own and each pair's) has its mean taken over every recording of the
 stand-in rows that reads it (``SetEncoder.part_sums``), spontaneous recordings among them, a column no recording reads
 held at 0. Then each held-out row is read as it is and with each part in turn replaced by its mean, where it is read
 (``SetEncoder.forward``'s ``replaced``); its loss, the negative log density of its truth given its representation, is
@@ -85,7 +88,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from core import registry, rng
+from core import experiments, registry, rng
 from core.artifacts.store import check_if_name_taken, resolve_store
 from core.config import named_device
 from core.Helpers import file_manager
@@ -306,19 +309,23 @@ def _not_finite(batch: SetBatch) -> int:
 
 # ── the step check ───────────────────────────────────────────────────────────────────────────────────────────────────
 @public_entry
-def step_check_sets(cfg, posterior, design, *, observations: int = OBSERVATIONS, seed: "int | None" = None,
-                    device="cuda", name: str = "", note: str = "", store=None, if_name_taken: str = "refuse"):
+def step_check_sets(cfg, posterior, design, *, variables=None, observations: int = OBSERVATIONS,
+                    seed: "int | None" = None, device="cuda", name: str = "", note: str = "", store=None,
+                    if_name_taken: str = "refuse"):
     """The step check of the set posterior ``posterior`` (a ``LoadedSetPosterior``) at the design the experiment
-    ``design`` gives (the module's account): ``observations`` observations simulated on the card ``device`` at half the
-    step and at the step from the seed ``seed`` (one drawn and recorded when None). The record is written to ``store``
-    (the process's store when None) under ``name``, with ``note`` (``if_name_taken`` says what is done with a name
-    another diagnostic takes meanwhile), and read back.
+    ``design`` gives (the module's account), each recording keeping the variables ``variables`` names (every variable
+    the posterior was trained on for None) and hiding the others, as a calibration at that subset keeps them:
+    ``observations`` observations simulated on the card ``device`` at half the step and at the step from the seed
+    ``seed`` (one drawn and recorded when None). The record is written to ``store`` (the process's store when None)
+    under ``name``, with ``note`` (``if_name_taken`` says what is done with a name another diagnostic takes meanwhile),
+    and read back; its settings hold the variables read, in the channels' order.
 
     Refused before anything is drawn: fewer than ``FEWEST_PAIRS`` observations, under the observations; a device that
     is not a card, under the device; a seed out of its range; a name that is taken; a design the posterior cannot be
     checked at, or that cannot be written as its file, under the design, and a model that is not one of one's own,
-    under the model; a prior the posterior was trained from that cannot be read, under the posterior; and no card
-    available, under the device."""
+    under the model; the variables as an inference refuses them, under the variables and the variables drawn; a prior
+    the posterior was trained from that cannot be read, under the posterior; and no card available, under the
+    device."""
     store = resolve_store(store)
     count = _at_least("observations", observations, FEWEST_PAIRS, OBSERVATIONS)
     card = _card(device, "A step check")
@@ -326,12 +333,14 @@ def step_check_sets(cfg, posterior, design, *, observations: int = OBSERVATIONS,
     seed = rng.require_seed(random.randrange(2 ** 31) if drawn_seed else seed)
     store.assert_name_free("diagnostic", name)
     check_if_name_taken(if_name_taken)
-    designs = set_calibration.design_of(cfg, posterior, design)
+    designs = set_calibration.design_of(cfg, posterior, design, variables=variables)
+    subset = experiments.subset_of(design, variables)
     digest = set_calibration.design_digest(design)
     prior = _prior(store, cfg, posterior)
     _card_there("a step check")
     label = posterior.name or posterior.id
-    log.info(f"[sets] the step check of the posterior '{label}' at the design '{design.name}': {count:,} observations "
+    log.info(f"[sets] the step check of the posterior '{label}' at the design '{design.name}'"
+             + (f", reading {', '.join(subset)}" if len(design.channels) > 1 else "") + f": {count:,} observations "
              f"simulated at half the step and at the step, seed {seed}" + (" (drawn)." if drawn_seed else "."))
     training = posterior.manifest.body["training"]
     drawn = set_calibration.drawn_observations(cfg, posterior, prior, designs, count=count, name=STEP, seed=seed,
@@ -368,7 +377,7 @@ def step_check_sets(cfg, posterior, design, *, observations: int = OBSERVATIONS,
         log.info(f"[sets] the log density of each truth at half the step less at the step: "
                  f"{difference['mean']:+.4f} (standard error {error}) over {difference['observations']:,} "
                  f"observations" + ("; beyond three standard errors." if difference["beyond"] else "."))
-    settings = {"design": design.name, "observations": count, "seed": seed}
+    settings = {"design": design.name, "observations": count, "seed": seed, "variables": list(subset)}
     redrawn = set_calibration.redrawn_key(posterior)
     results = _plain({"mode": "sets", "what": "set step", "design": {"name": design.name, "sha256": digest},
                       "seed": seed, "step_divisor": set_calibration.HALF_STEP,

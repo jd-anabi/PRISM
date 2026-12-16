@@ -1870,15 +1870,17 @@ def _leg_pass_rule_sets(case, monkeypatch, tmp_path):
         "passes": True, "parameters": [{"name": "k", "coverage": [{"level": 0.95, "coverage": 1.0, "line": 0.9}]}],
         "floor": {"parameters": ["k"], "spread": 0.5, "temperature": None}})
     predictive = SimpleNamespace(id="predictive", results={"passes": True, "flagged": 0, "observations": {"read": 2}})
-    monkeypatch.setattr(set_pass_rule.experiments, "read_experiment",
-                        lambda path: experiments.default_experiment(cfg.model, "x"))
+    experiment = experiments.default_experiment(cfg.model, "x")
+    monkeypatch.setattr(set_pass_rule, "design_file", lambda c, posterior, name: tmp_path / f"{name}.json")
+    monkeypatch.setattr(set_pass_rule.experiments, "read_experiment", lambda path: experiment)
     monkeypatch.setattr(set_calibration, "design_of", _design)
     monkeypatch.setattr(set_calibration, "design_digest", lambda experiment: "digest")
     monkeypatch.setattr(set_pass_rule.set_records, "load_training_prior", lambda store, c, ref: SimpleNamespace(id=ref))
     monkeypatch.setattr(set_pass_rule.torch.cuda, "is_available", lambda: True)
     monkeypatch.setattr(set_calibration, "calibrate_sets", lambda *a, **k: calibration)
     monkeypatch.setattr(set_predictive, "predictive_check_sets", lambda *a, **k: predictive)
-    posterior = SimpleNamespace(id="posterior", name="", manifest=SimpleNamespace(parents={"prior": "prior"}))
+    posterior = SimpleNamespace(id="posterior", name="", manifest=SimpleNamespace(parents={"prior": "prior"}),
+                                experiment=experiment, family=experiment.family)
     observations = 0 if case == "refusal" else 2
     return cfg, lambda: set_pass_rule.pass_rule_sets(cfg, posterior, design="bench", observations=observations,
                                                      n_samples=4, predictive_observations=2, seed=1,

@@ -413,14 +413,15 @@ def _cell_form(args) -> bool:
 
 
 def _variables(args) -> dict:
-    """``--variables`` as the inference takes it, ``{"variables": (name, ...)}`` in the order given, or nothing when it
-    was not given, so that the stage reads every channel; a usage error for an empty name among them."""
+    """``--variables`` as the inference and the checks at a design take it, ``{"variables": (name, ...)}`` in the order
+    given, or nothing when it was not given, so that the stage reads every channel; a usage error for an empty name
+    among them."""
     if args.variables is None:
         return {}
     names = tuple(part.strip() for part in str(args.variables).split(","))
     if not all(names):
-        raise UsageError(f"--variables {args.variables!r}: name each variable the recordings record, comma-separated "
-                         f"with no empty name among them: x,p, say.")
+        raise UsageError(f"--variables {args.variables!r}: name each variable read, comma-separated with no empty name "
+                         f"among them: x,p, say.")
     return {"variables": names}
 
 
@@ -465,11 +466,12 @@ def _inference_reported(store, inference) -> int:
 
 def _sbc(args, store) -> int:
     name = _experiment_name(args.design, "--design", "spontaneous-pair")
+    variables = _variables(args)
     from core.SBI import set_calibration, set_records
     cfg = _config(args)
     posterior = set_records.load_set_posterior(store, cfg, args.posterior, **_accepted(args))
     design = _design(cfg, name)
-    given = knobs(args, "observations", "n_samples", "seed")
+    given = {**variables, **knobs(args, "observations", "n_samples", "seed")}
     if args.half_step:
         given["half_step"] = True
     calibration = set_calibration.calibrate_sets(cfg, posterior, design, device=str(cfg.hw.device), name=args.name,
@@ -483,6 +485,10 @@ def _ppc(args, store) -> int:
     if not at_design and (args.observations is not None or args.no_references):
         raise UsageError("--observations and --no-references are settings of a check at a design: give them with "
                          "--design, not with --observation.")
+    if not at_design and args.variables is not None:
+        raise UsageError("--variables names the variables read at a design: give it with --design, not with "
+                         "--observation, whose variables are its own.")
+    variables = _variables(args)
     name = _experiment_name(args.design, "--design", "spontaneous-pair") if at_design else None
     from core.SBI import set_inference, set_predictive, set_records
     cfg = _config(args)
@@ -490,6 +496,7 @@ def _ppc(args, store) -> int:
     given = {**knobs(args, "draws", "seed"), **_accepted(args)}
     if at_design:
         given["design"] = _design(cfg, name)
+        given.update(variables)
         given.update(knobs(args, "observations"))
         if args.no_references:
             given["references"] = False
@@ -509,20 +516,23 @@ def _pass_rule(args, store) -> int:
                                         store=store, **knobs(args, "design", "observations", "n_samples",
                                                              "predictive_observations", "seed"))
     for entry in rule.results["designs"]:
-        report(*(SimpleNamespace(kind="calibration", path=store.path("calibration", entry[check]))
-                 for check in ("calibration", "predictive")))
+        # A design of a posterior of several variables names the checks of each subset of them it was read with.
+        for one in entry.get("subsets", [entry]):
+            report(*(SimpleNamespace(kind="calibration", path=store.path("calibration", one[check]))
+                     for check in ("calibration", "predictive")))
     report(rule)
     return 0
 
 
 def _step(args, store) -> int:
     name = _experiment_name(args.design, "--design", "spontaneous-pair")
+    variables = _variables(args)
     from core.SBI import set_checks, set_records
     cfg = _config(args)
     posterior = set_records.load_set_posterior(store, cfg, args.posterior, **_accepted(args))
     design = _design(cfg, name)
     check = set_checks.step_check_sets(cfg, posterior, design, device=str(cfg.hw.device), name=args.name,
-                                       note=args.note, store=store, **knobs(args, "observations", "seed"))
+                                       note=args.note, store=store, **variables, **knobs(args, "observations", "seed"))
     report(check)
     return 0
 
@@ -845,6 +855,12 @@ def _register_infer(modes) -> None:
     infer.set_defaults(handler=_infer, interrupt_note=INFER_INTERRUPT_NOTE)
 
 
+#: The help of ``--variables`` on a check at a design.
+_VARIABLES_READ = ("the variables each recording at the design keeps, among those the posterior was trained on, "
+                   "comma-separated, in any order, a subset its training drew; the others are hidden, as a training "
+                   "hides a variable its design does not keep")
+
+
 def _register_sbc(modes) -> None:
     text = "calibrate a set posterior at a design, the recordings an experiment gives, on observations simulated there"
     sbc = modes.add_parser("sbc", help=text, description=text, allow_abbrev=False)
@@ -854,6 +870,8 @@ def _register_sbc(modes) -> None:
                      help="the set posterior to calibrate: its name, or its id")
     sbc.add_argument("--design", required=True, metavar="NAME",
                      help=f"the experiment whose recordings are the design, by its name: {_NAMED}")
+    _value_flag(sbc, _SBC, "--variables", default=None, metavar="NAME[,NAME...]",
+                help=_VARIABLES_READ)
     _value_flag(sbc, _SBC, "--observations", type=int, default=None, metavar="N",
                 help="the observations simulated at the design, their truths drawn from the posterior's prior")
     _value_flag(sbc, _SBC, "--n-samples", type=int, default=None, metavar="N",
@@ -882,6 +900,8 @@ def _register_ppc(modes) -> None:
                            "are simulated there")
     read.add_argument("--observation", default=None, metavar="REF",
                       help="one observation an inference from sets of recordings wrote: its name, or its id")
+    _value_flag(ppc, _PPC, "--variables", default=None, metavar="NAME[,NAME...]",
+                help="with --design, " + _VARIABLES_READ + "; an observation's are its own")
     _value_flag(ppc, _PPC, "--observations", type=int, default=None, metavar="N",
                 help="with --design, the observations simulated there, their truths drawn from the posterior's prior")
     ppc.add_argument("--no-references", action="store_true",
@@ -928,6 +948,8 @@ def _register_step(modes) -> None:
                       help="the set posterior to check: its name, or its id")
     step.add_argument("--design", required=True, metavar="NAME",
                       help=f"the experiment whose recordings are the design, by its name: {_NAMED}")
+    _value_flag(step, _STEP, "--variables", default=None, metavar="NAME[,NAME...]",
+                help=_VARIABLES_READ)
     _value_flag(step, _STEP, "--observations", type=int, default=None, metavar="N",
                 help="the observations simulated at the design at both steps, their truths drawn from the "
                      "posterior's prior")

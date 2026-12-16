@@ -509,7 +509,7 @@ def test_every_registry_default_is_the_trees_own_default():
                  | {"device", "n_samples"})
     rest = {k: f.default for k, f in FIELDS.items() if k not in looked_at}
     no_constant = {"seed": "none: one is drawn and recorded",
-                   "draws": "a hundred times its tests, three a recording"}
+                   "draws": "a hundred times its tests, three a recording and variable read"}
     assert rest == {k: no_constant.get(k) for k in rest}, rest
 
 

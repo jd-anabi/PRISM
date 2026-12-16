@@ -433,7 +433,9 @@ def simulated_at(cfg, posterior, drawn: Drawn, *, device, step_divisor: int = 1)
     simulator = SetSimulator(registry.get(cfg.model), posterior.experiment, rescale_idx=cfg.rescale_idx,
                              tokens=cfg.units_dict, t_scale_hi=cfg.t_scale_bounds[1], chosen=posterior.sets,
                              device=card)
-    room = _room(rows, sum(len(one.columns) for one in posterior.sets), len(posterior.family.entry_points))
+    # As wide as the simulator writes a recording's numbers: the columns of every variable the posterior reads, which
+    # for one variable are its chosen sets' numbers alone.
+    room = _room(rows, simulator.columns.width, len(posterior.family.entry_points))
     try:
         start = 0
         for call, (key, noise_key) in zip(drawn.calls, drawn.keys):
@@ -838,21 +840,25 @@ def _say_lost(lost: dict, reading: str = "") -> None:
 
 # ── the calibration ──────────────────────────────────────────────────────────────────────────────────────────────────
 @public_entry
-def calibrate_sets(cfg, posterior, design, *, observations: int = OBSERVATIONS, n_samples: int = N_SAMPLES,
-                   seed: "int | None" = None, half_step: bool = False, device="cuda", name: str = "", note: str = "",
-                   store=None, if_name_taken: str = "refuse"):
+def calibrate_sets(cfg, posterior, design, *, variables=None, observations: int = OBSERVATIONS,
+                   n_samples: int = N_SAMPLES, seed: "int | None" = None, half_step: bool = False, device="cuda",
+                   name: str = "", note: str = "", store=None, if_name_taken: str = "refuse"):
     """The set posterior ``posterior`` (a ``LoadedSetPosterior``) calibrated at the design the experiment ``design``
-    gives (the module's account): ``observations`` observations simulated on the card ``device`` from the seed
-    ``seed`` (one drawn and recorded when None), ``n_samples`` draws of each; with ``half_step``, simulated at half
-    the step and read beside a control at the step, both in the one record (the module's account of the half step).
+    gives (the module's account), each of its recordings keeping the variables ``variables`` names, every variable the
+    posterior was trained on for None, and hiding the others, as a training hides a variable its design does not keep:
+    ``observations`` observations simulated on the card ``device`` from the seed ``seed`` (one drawn and recorded when
+    None), ``n_samples`` draws of each; with ``half_step``, simulated at half the step and read beside a control at the
+    step, both in the one record (the module's account of the half step). The record's configuration holds the
+    variables read, in the channels' order.
     The record is written to ``store`` (the process's store when None) under ``name``, with ``note``
     (``if_name_taken`` says what is done with a name another calibration takes meanwhile), and read back.
 
     Refused before anything is simulated: a number of observations or of draws below 1, each under its own key; a
     device that is not a card, under the device; a seed out of its range; a name that is taken; a design the posterior
     cannot be calibrated at (``design_of``), or that cannot be written as its file, under the design, and a model that
-    is not one of one's own, under the model; a prior the posterior was trained from that cannot be read, under the
-    posterior; and no card available, under the device."""
+    is not one of one's own, under the model; the variables as an inference refuses them, under the variables and the
+    variables drawn; a prior the posterior was trained from that cannot be read, under the posterior; and no card
+    available, under the device."""
     store = resolve_store(store)
     count = require_at_least("observations", observations, 1)
     n = require_at_least("n_samples", n_samples, 1)
@@ -864,7 +870,8 @@ def calibrate_sets(cfg, posterior, design, *, observations: int = OBSERVATIONS, 
     seed = rng.require_seed(random.randrange(2 ** 31) if drawn else seed)
     store.assert_name_free("calibration", name)
     check_if_name_taken(if_name_taken)
-    designs = design_of(cfg, posterior, design)
+    designs = design_of(cfg, posterior, design, variables=variables)
+    subset = experiments.subset_of(design, variables)
     digest = design_digest(design)
     label = posterior.name or posterior.id
     reference = posterior.manifest.parents.get("prior")
@@ -878,7 +885,9 @@ def calibrate_sets(cfg, posterior, design, *, observations: int = OBSERVATIONS, 
                       "observations on the card.", field="device")
     at_half = bool(half_step)
     log.info(f"[sets] calibrating the posterior '{label}' at the design '{design.name}'"
-             + (" at half the step" if at_half else "") + f": {count:,} observations simulated"
+             + (" at half the step" if at_half else "")
+             + (f", reading {', '.join(subset)}" if len(design.channels) > 1 else "")
+             + f": {count:,} observations simulated"
              + (" at half the step and again at the step, its control" if at_half else "")
              + f", {n:,} draws each, seed {seed}" + (" (drawn)." if drawn else "."))
     batch_frames = int(posterior.manifest.body["training"]["batch_frames"])
@@ -938,7 +947,7 @@ def calibrate_sets(cfg, posterior, design, *, observations: int = OBSERVATIONS, 
     with store.create("calibration", cfg, name=name, note=note, if_name_taken=if_name_taken) as w:
         file_manager.atomic_write_text(w.payload("results.json"), json.dumps(results, indent=2, allow_nan=False))
         w.parents = {"posterior": posterior.id, "prior": prior.id}
-        w.config.update({"observations": count, "n_samples": n, "seed": seed})
+        w.config.update({"observations": count, "n_samples": n, "seed": seed, "variables": list(subset)})
         if at_half:
             w.config["half_step"] = True
         w.body = {"results": results}

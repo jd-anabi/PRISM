@@ -244,9 +244,12 @@ def refuse_subset(posterior, experiment, variables) -> tuple[str, ...]:
     """The variables ``variables`` names, of ``experiment``'s channels, in the channels' order whatever the order given,
     every channel's for None (``experiments.subset_of``), checked for the set posterior ``posterior``: refused under
     the variables for a name that is no variable the posterior was trained on, naming it, a name given twice, none
-    given, and the names given as one text; and under the variables drawn for a subset its training never drew
+    given, and the names given as one text; under the variables drawn for a subset its training never drew
     (``experiments.drawn_subsets`` of its family), naming the variable its family keeps in every design that the
-    subset leaves out."""
+    subset leaves out; and under the experiment for an experiment whose channels stand in another order than the
+    posterior's, whose subsets are then read in an order its training never read them in. It is called once the
+    experiment is checked against the posterior's (``check_described`` checks it first), which refuses such an
+    experiment itself."""
     label = _posterior_label(posterior)
     trained = tuple(channel.name for channel in posterior.experiment.channels)
     if variables is not None and not isinstance(variables, str):
@@ -259,9 +262,16 @@ def refuse_subset(posterior, experiment, variables) -> tuple[str, ...]:
     except ValueError as error:
         raise Refusal(str(error), field="variables") from None
     if subset not in experiments.drawn_subsets(replace(posterior.experiment, family=posterior.family)):
-        # every subset that holds each variable kept at 1 is drawn, so one that is not leaves out such a variable
+        # every subset that holds each variable kept at 1, in the channels' order, is drawn, so one that is not either
+        # leaves out such a variable or is read from channels in another order than the posterior's
         keep = posterior.family.keep
-        (left_out, *_rest) = [name for name in trained if keep[name] >= 1.0 and name not in subset]
+        left_out = [name for name in trained if keep[name] >= 1.0 and name not in subset]
+        if not left_out:
+            raise Refusal(f"The experiment '{experiment.name}' records its variables in the order "
+                          f"{_names(experiment.channels)}, and the posterior '{label}' was trained on them in the order "
+                          f"{', '.join(trained)}: a recording is read as the training's recordings were recorded.",
+                          field="experiment")
+        left_out = left_out[0]
         raise Refusal(f"The variables {', '.join(subset)} leave out {left_out!r}, which the family the posterior "
                       f"'{label}' was trained on keeps in every design: its training never read a recording without "
                       f"it.", field="variables_drawn")

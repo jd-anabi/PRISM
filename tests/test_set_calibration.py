@@ -60,7 +60,7 @@ from core.SBI import (design_draws, hybrid, reparam, set_average, set_calibratio
                       set_simulation, set_training, statistic_sets, training_rows)
 from core.SBI.set_encoder import flags_of
 from core.SBI.set_simulation import SetBatch, SetGroup
-from tests._fixtures import _prior_artifact
+from tests._fixtures import _prior_artifact, made_up_set_batch, two_variable_set_posterior
 
 _NAME = "HAIRBUNDLEGATINGSPRING3D"
 _CPU = torch.device("cpu")
@@ -144,6 +144,17 @@ def held(cfg, tmp_path_factory):
         estimator=estimator, theta_mean=torch.linspace(-0.5, 0.5, n_params, dtype=torch.float64),
         theta_std=torch.linspace(0.5, 2.0, n_params, dtype=torch.float64), spread=spread,
         training={"passes": 1, "stop": "max_passes", "batch_frames": 2 ** 17, "call_frames": 2 ** 19}, name="held")
+    return SimpleNamespace(store=store, posterior=posterior, prior=prior, experiment=experiment)
+
+
+@pytest.fixture(scope="module")
+def two(cfg, tmp_path_factory):
+    """A set posterior of the development family of two variables, x kept in every design and p in half of them, cut
+    to recordings of 1 to 2 s, reading the generic set on each variable and the between set on the pair, its networks
+    fresh, written with its prior in a store of its own."""
+    store = ArtifactStore(tmp_path_factory.mktemp("set-calibration-two"))
+    prior = store.load_prior(cfg, _prior_artifact(store, cfg, name="p").id)
+    posterior, experiment = two_variable_set_posterior(store, cfg, prior, lo=1.0, hi=2.0)
     return SimpleNamespace(store=store, posterior=posterior, prior=prior, experiment=experiment)
 
 
@@ -663,6 +674,106 @@ def test_without_half_step_the_calibration_is_as_it_was_before_it(cfg, held, mon
         assert _bins(results) == _BEFORE_HALF_STEP_BINS, given
         assert results["floor"]["spread"] == _BEFORE_HALF_STEP_FLOOR, given
         json.dumps(results, allow_nan=False)
+
+
+# ── a subset of the variables ────────────────────────────────────────────────────────────────────────────────────────
+#: What the flow's ranking (``ranked``) gave, read from a call made before a check read a subset of variables, for the
+#: calibration of ``test_without_half_step_the_calibration_is_as_it_was_before_it``: three observations at two
+#: spontaneous recordings of 1.5 s, the second unreadable, 40 draws each at seed 5; the sha256 ``_ranked_digest`` takes
+#: of the ranks, the spreads and the finite draws, read alike in two processes.
+_ONE_VARIABLE_RANKED = "6120484d1f04857ae6c259f76380ac2d665162eee3bd5bf0925c51a260e2e293"
+
+
+def _ranked_digest(ranks: torch.Tensor, spreads: torch.Tensor, finite: torch.Tensor) -> str:
+    """The sha256 of ``ranked``'s three tensors, each its type, its shape and its bytes, in that order."""
+    digest = hashlib.sha256()
+    for tensor in (ranks.to(torch.int64), spreads.to(torch.float64), finite.to(torch.bool)):
+        tensor = tensor.detach().to("cpu").contiguous()
+        digest.update(f"{tensor.dtype}|{tuple(tensor.shape)}|".encode())
+        digest.update(tensor.numpy().tobytes())
+    return digest.hexdigest()
+
+
+def test_a_one_variable_calibration_is_the_same_bits_as_before(cfg, held, monkeypatch):
+    """A calibration of the posterior of one variable reads as one read before a check read a subset of variables: with
+    no variables named, with None, and with its one variable, x, named, its three observations at two spontaneous
+    recordings of 1.5 s, the second unreadable, 40 draws each at seed 5, are ranked to the bit as then, and its floor
+    reads as then. The record's configuration holds the variables read, x alone."""
+    design = _design(held.experiment, (None, 1.5), (None, 1.5))
+    simulated = _simulated(cfg, held, design, unreadable=1)
+    ranked = []
+    real = set_calibration.ranked
+
+    def ranking(*args, **kwargs):
+        out = real(*args, **kwargs)
+        ranked.append(out)
+        return out
+
+    monkeypatch.setattr(set_calibration, "ranked", ranking)
+    monkeypatch.setattr(set_calibration, "simulated_observations",
+                        lambda c, posterior, prior, designs, *, count, name, seed, device: simulated)
+    monkeypatch.setattr(set_calibration.torch.cuda, "is_available", lambda: True)
+    for given in ({}, {"variables": None}, {"variables": ("x",)}, {"variables": ["x"]}):
+        ranked.clear()
+        loaded = set_calibration.calibrate_sets(cfg, held.posterior, design, observations=3, n_samples=40, seed=5,
+                                                store=held.store, **given)
+        (one,) = ranked
+        assert _ranked_digest(*one) == _ONE_VARIABLE_RANKED, given
+        assert loaded.results["floor"]["spread"] == _BEFORE_HALF_STEP_FLOOR, given
+        assert set(loaded.results) == _BEFORE_HALF_STEP_KEYS, given
+        assert loaded.manifest.config["variables"] == ["x"], given
+
+
+def test_a_calibration_at_a_subset_simulates_the_hidden_variable_zeroed_and_records_the_subset(cfg, two, monkeypatch):
+    """A posterior of two variables, x kept in every design and p in half of them, calibrated at a design of two
+    spontaneous recordings of 1.5 s with x alone named: its truths are drawn and its observations simulated at the
+    design's rows, each keeping x and hiding p, made up here as the set simulation call reduces its own, p simulated and
+    then its trace, its own numbers, its offset and its log scale put to 0; the record's configuration holds the
+    variables read, x alone, and its results hold what a calibration's always held. With none named, every row keeps
+    both, and the record holds both. p alone, which leaves out x, kept in every design of the family, is refused under
+    the variables drawn; a name the posterior was not trained on, and the names given as one text, under the variables;
+    each before anything is simulated or written."""
+    design = _design(two.experiment, (None, 1.5), (None, 1.5))
+    names = statistic_sets.columns_of(two.posterior.sets, ("x", "p")).names
+    own_p = [k for k, name in enumerate(names) if name.startswith("p:")]
+    asked = []
+
+    def simulate(c, posterior, prior, designs, *, count, name, seed, device):
+        draws = set_calibration.row_draws(c, posterior, prior)
+        rows = set_calibration.drawn_truths(draws, designs, set_calibration.check_generator(name, seed), count=count,
+                                            name=name, seed=seed, device=_CPU)
+        batch = made_up_set_batch(posterior, rows.designs, torch.Generator().manual_seed(seed))
+        asked.append((designs, batch))
+        return set_calibration.Simulated(rows=rows, physical=set_calibration.physical_of(c, rows), batch=batch,
+                                         tags=design_draws.tag_features(rows.designs, posterior.family),
+                                         readable=set_calibration.readable_rows(batch), redrawn=draws.redrawn)
+
+    monkeypatch.setattr(set_calibration, "simulated_observations", simulate)
+    monkeypatch.setattr(set_calibration.torch.cuda, "is_available", lambda: True)
+    for given, kept, recorded in (({"variables": ("x",)}, [True, False], ["x"]),
+                                  ({"variables": ["p", "x"]}, [True, True], ["x", "p"]),
+                                  ({}, [True, True], ["x", "p"])):
+        asked.clear()
+        loaded = set_calibration.calibrate_sets(cfg, two.posterior, design, observations=3, n_samples=20, seed=5,
+                                                store=two.store, **given)
+        ((designs, batch),) = asked
+        assert designs.variables == ("x", "p") and designs.kept.tolist() == [kept], given
+        for group in batch.groups:
+            assert group.kept.tolist() == [kept] * int(group.row.shape[0]), given
+            hidden = [not bool(group.traces[:, 1].any()), not bool(group.offset[:, 1].any()),
+                      not bool(group.log_scale[:, 1].any()), not bool(group.statistics[:, own_p].any())]
+            assert hidden == [not kept[1]] * 4, (given, hidden)
+        assert loaded.manifest.config["variables"] == recorded, given
+        assert set(loaded.results) == _BEFORE_HALF_STEP_KEYS, given
+        assert loaded.results["observations"]["simulated"] == 3, given
+    asked.clear()
+    before = len(two.store.list("calibration"))
+    for variables, field in ((("p",), "variables_drawn"), (("x", "q"), "variables"), ("x", "variables")):
+        with pytest.raises(Refusal) as refused:
+            set_calibration.calibrate_sets(cfg, two.posterior, design, observations=3, n_samples=20, seed=5,
+                                           store=two.store, variables=variables)
+        assert refused.value.field == field, (variables, refused.value.field, str(refused.value))
+    assert asked == [] and len(two.store.list("calibration")) == before
 
 
 def _at_half_the_step(cfg, held, design, monkeypatch, *, posterior=None, unreadable=None, lost=None):
