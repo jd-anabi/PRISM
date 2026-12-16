@@ -47,6 +47,13 @@ experiment's numbers that are constants of ``core/config.py`` are literals here,
 end. It reads its own text back before it returns it, so that reader and writer cannot drift, and what could not be
 read back as it was given is an ``ExperimentRefusal`` and not a file.
 
+THE VARIABLES. Each channel is a variable an observation may record, and the family's ``keep`` is the chance each is
+recorded in a design a training draws, read in the order of the channels whatever the file's order, so that
+``tuple(family.keep)`` names the variables in order. A stage that reads an experiment's own recordings, or a design named
+for a check, records every variable unless a subset is named when it runs (``subset_of``): the names given, in the
+channels' order. The subsets a family can draw (``drawn_subsets``) each hold every channel kept at 1, beside any of
+those kept below it.
+
 THE BENCH EXPERIMENT (``bench_experiment``, ``write_bench_experiment``). Bench recordings given as a table, each row a
 file, its frames, the tones it was driven by (none for a spontaneous recording) and its frame interval, are an
 experiment of their own, written in the ``BENCH_FOLDER`` inside the model's folder of experiments
@@ -68,6 +75,7 @@ too. What the reader would refuse of the experiment, as a length its family does
 under the experiment.
 """
 import difflib
+import itertools
 import json
 import math
 import os
@@ -330,6 +338,48 @@ def default_experiment(model: str, first_variable: str) -> Experiment:
         family=Family(spontaneous=(1, DEFAULT_MOST_RECORDINGS), conditions=(0, 0), repeats=(1, 1), components=(1, 1),
                       recordings=(1, DEFAULT_MOST_RECORDINGS), kinds={}, entry_points=(), boxes={},
                       length=Box(SHORTEST_LENGTH_S, LONGEST_LENGTH_S, "log"), keep={first_variable: 1.0}))
+
+
+# ── the variables ────────────────────────────────────────────────────────────────────────────────────────────────────
+
+def subset_of(experiment: Experiment, variables) -> tuple[str, ...]:
+    """The variables of ``experiment`` a stage records: every channel's name for ``variables`` None, else the names
+    ``variables`` gives, each a channel's, in the channels' order whatever the order given. A ValueError for a name that
+    is no channel's, a name given twice, none given, and one text given for a sequence of names, whose letters would
+    read as names."""
+    names = tuple(channel.name for channel in experiment.channels)
+    if variables is None:
+        return names
+    if isinstance(variables, str):
+        raise ValueError(f"The variables named are a list of the experiment's variables, {_listed(names)}; got the "
+                         f"text {variables!r}.")
+    given = list(variables)
+    for name in given:
+        if name not in names:
+            raise ValueError(f"The experiment '{experiment.name}' records no variable named {name!r}; its variables are "
+                             f"{_listed(names)}.{_nearest(name, names)}")
+    for name in given:
+        if given.count(name) > 1:
+            raise ValueError(f"The variable {name!r} is named twice; the variables named are among the experiment's, "
+                             f"{_listed(names)}, each at most once.")
+    if not given:
+        raise ValueError(f"A subset names at least one of the experiment's variables, {_listed(names)}; no variable was "
+                         f"named.")
+    return tuple(name for name in names if name in given)
+
+
+def drawn_subsets(experiment: Experiment) -> tuple[tuple[str, ...], ...]:
+    """Every subset of ``experiment``'s variables its family's ``keep`` can draw, each in the channels' order: every
+    channel kept at 1, with each set of those kept below 1. The whole set first, then fewer variables, subsets of as
+    many in the channels' order."""
+    names = tuple(channel.name for channel in experiment.channels)
+    keep = experiment.family.keep
+    below = [name for name in names if keep[name] < 1.0]
+    subsets = []
+    for count in range(len(below), -1, -1):
+        for chosen in itertools.combinations(below, count):
+            subsets.append(tuple(name for name in names if keep[name] >= 1.0 or name in chosen))
+    return tuple(subsets)
 
 
 # ── the bench experiment ─────────────────────────────────────────────────────────────────────────────────────────────

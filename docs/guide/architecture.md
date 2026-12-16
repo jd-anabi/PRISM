@@ -58,7 +58,9 @@ when it holds nothing but a docstring.
   recording of its condition, a growing exponential within e^50, the stated design inside its
   family) and leaves what the model can take to the recordings path
   ([An experiment's recordings](#an-experiments-recordings)). The writer reads its own text back
-  before returning it. A table of bench recordings is an experiment of its own (`bench_experiment`,
+  before returning it. Each channel is a variable an observation may record: a stage records every
+  one unless a subset is named when it runs (`subset_of`, the names in the channels' order), and
+  the subsets a family's `keep` can draw each hold every channel kept at 1 (`drawn_subsets`). A table of bench recordings is an experiment of its own (`bench_experiment`,
   `Tone`, `BenchRecording`), written in the model's `experiments/bench/` folder
   (`write_bench_experiment`), the same text there reused and another refused
   ([The bench experiment](recordings.md#the-bench-experiment)). It imports the standard library and
@@ -166,8 +168,11 @@ when it holds nothing but a docstring.
   the predictive check import it.
 - `design_draws.py`: the designs a training draws, a row a design and a slot a recording
   (`Designs`): each row's drawn from an experiment's family by the caller's generator
-  (`draw_designs`), its lengths from a grid over the family's box of lengths (`length_grid`); the
-  design of an experiment's own recordings (`designs_of`); and what is read of a recording's drive,
+  (`draw_designs`), its lengths from a grid over the family's box of lengths (`length_grid`), and
+  last the variables it keeps, a mask over the experiment's channels (`Designs.kept`; every tensor
+  field a cut of rows, a join and a repeat carry is listed in `DESIGN_FIELDS`); the design of an
+  experiment's own recordings, every variable kept unless a subset is named (`designs_of`); and
+  what is read of a recording's drive,
   its tones, for the generic set's driven numbers (`Designs.tones`), and each component's tag, for
   the network (`tag_features`). It simulates nothing, and only the set simulation call, the set
   trainer and the inference from sets of recordings import it
@@ -1871,7 +1876,8 @@ argument, and the store's records are the only files it writes.
   and the record clock, each whole, their helpers and constants with them; and the shared functions
   and classes the trainer's draws, its simulation call, the features it reads and its networks run,
   and those that build a narrowing round's one design from its region's record (the round's
-  designs, each recording's condition rebuilt from its own),
+  designs, each recording's condition rebuilt from its own, and the variables it keeps named from
+  its experiment, `experiments.subset_of`),
   each with the helpers it calls in its own module (the module's docstring says what is left out,
   and why); the one constant the design draws read, each kind of component's settings in their
   order (`experiments.SETTINGS`), is held by value in the family's part. Once the networks are

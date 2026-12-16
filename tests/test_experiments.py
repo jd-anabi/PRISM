@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 
+from core import experiments
 from core.experiments import (SETTINGS, Box, Channel, Choice, ComponentSpec, Condition, Experiment,
                               ExperimentRefusal, Family, Fixed, Recording, default_experiment, experiment_text,
                               read_experiment)
@@ -554,6 +555,63 @@ def test_reading_an_experiment_imports_no_torch():
              "sys.exit(repr(bad) if bad else 0)")
     result = subprocess.run([sys.executable, "-c", probe], cwd=str(REPO), capture_output=True, text=True, timeout=120)
     assert result.returncode == 0, result.stderr
+
+
+# ── the variables a stage reads, and those a family draws ────────────────────────────────────────────────────────────
+def _recording(names, keep) -> Experiment:
+    """The acceptance experiment recording the variables ``names``, in their order, each its own expression and the
+    position at its scale, its family keeping each at its chance in ``keep``."""
+    channels = tuple(Channel(name, name, "x_scale" if name == "x" else None, 0.0, 0.0) for name in names)
+    return replace(ACCEPTANCE, channels=channels, family=replace(ACCEPTANCE.family, keep=dict(keep)))
+
+
+def test_a_subset_is_the_names_given_in_the_channels_order_and_every_channel_by_default():
+    """A subset of an experiment's variables is named when a stage runs: none named is every channel's name, in the
+    channels' order; the names given are given back in the channels' order, whatever the order they are given in."""
+    three = _recording(("x", "p", "q"), {"x": 1.0, "p": 0.5, "q": 0.5})
+    assert experiments.subset_of(three, None) == ("x", "p", "q")
+    assert experiments.subset_of(three, ["q", "x"]) == ("x", "q")
+    assert experiments.subset_of(three, ("p",)) == ("p",)
+    assert experiments.subset_of(three, ["q", "p", "x"]) == ("x", "p", "q")
+    assert experiments.subset_of(ACCEPTANCE, None) == ("x",) == experiments.subset_of(ACCEPTANCE, ["x"])
+
+
+def test_a_subset_naming_no_channel_or_one_twice_or_none_is_refused():
+    """A subset that names a variable the experiment does not record, names one twice, or names none is a ValueError
+    saying which and naming the experiment's variables; and so is one name given as a text, whose letters would read as
+    names."""
+    two = _recording(("x", "p"), {"x": 1.0, "p": 0.5})
+    for named, words in ((["x", "q"], "'q'"), (["p", "x", "p"], "'p' is named twice"), ([], "no variable was named"),
+                         ((), "no variable was named"), ("xp", "list of")):
+        with pytest.raises(ValueError, match=words) as refused:
+            experiments.subset_of(two, named)
+        assert "x and p" in str(refused.value), (named, str(refused.value))
+
+
+def test_the_subsets_drawn_hold_every_channel_kept_at_1():
+    """The subsets a family's chances can draw: each holds every channel kept at 1, with one of the sets of those kept
+    below it; the whole set first, then fewer variables, ties in the channels' order, each subset in the channels'
+    order. The shipped development experiment draws its position alone; one that keeps the open probability half the
+    time draws both and the position alone, and never the open probability alone."""
+    assert experiments.drawn_subsets(_development()) == (("x",),)
+    assert experiments.drawn_subsets(_recording(("x", "p"), {"x": 1.0, "p": 0.5})) == (("x", "p"), ("x",))
+    assert experiments.drawn_subsets(_recording(("x", "p", "q"), {"x": 1.0, "p": 0.5, "q": 0.25})) == (
+        ("x", "p", "q"), ("x", "p"), ("x", "q"), ("x",))
+    assert experiments.drawn_subsets(_recording(("x", "p", "q"), {"x": 0.5, "p": 1.0, "q": 1.0})) == (
+        ("x", "p", "q"), ("p", "q"))
+    assert experiments.drawn_subsets(_recording(("x", "p"), {"x": 1.0, "p": 1.0})) == (("x", "p"),)
+
+
+def test_keep_is_read_in_the_channels_order_whatever_the_files_order(tmp_path):
+    """A family's chances are read in the order of the experiment's channels, whatever order its file gives them in, so
+    that the family's variables, ``tuple(family.keep)``, are the channels in their order; and the writer writes them
+    so."""
+    document = _base()
+    document["channels"].append({"name": "p", "expr": "p", "offset": 0.0, "noise": 0.05})
+    document["family"]["keep"] = {"p": 0.5, "x": 1.0}
+    read = read_experiment(_write(tmp_path, document))
+    assert tuple(read.family.keep) == ("x", "p") and read.family.keep == {"x": 1.0, "p": 0.5}
+    assert list(json.loads(experiment_text(read))["family"]["keep"]) == ["x", "p"]
 
 
 # ── the bench experiment, from a table of recordings ─────────────────────────────────────────────────────────────────

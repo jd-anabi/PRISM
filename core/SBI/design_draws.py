@@ -4,15 +4,18 @@ grid of lengths a drawn recording takes (``length_grid``).
 
 A DESIGN is one row of recordings: how many are spontaneous; which conditions the others are made under, and how many
 times each is recorded; each condition's components, each a carrier of a kind of ``experiments.SETTINGS`` on an entry
-point, with its settings; and each recording's length, in frames. ``Designs`` holds a batch of them, a row a design and
-a slot a recording, each tensor on the processor. A drawn row's slots are filled from its first: its spontaneous
-recordings, then each condition's recordings together, the conditions in their order; its other slots are absent. An
-experiment's own design (``designs_of``) holds its recordings in the order they are given, a slot each, whatever their
-conditions. A slot's condition is its condition's place among its row's (-1 for a spontaneous recording and an absent
-slot), and its components are its condition's, in their order: each its kind's place in ``KINDS``, its entry point's
-place among the family's (``Designs.entry_points`` names them), its settings in its kind's order in ``SETTINGS``, in
-physical units as an experiment gives them, NaN past its kind's, and its sign, an exponential's, 1 for every other
-kind. An absent component's kind and entry point are -1, and its settings and its sign NaN.
+point, with its settings; each recording's length, in frames; and which of the experiment's variables its observation
+records, the same for each of its recordings. ``Designs`` holds a batch of them, a row a design and a slot a recording,
+each tensor on the processor. A drawn row's slots are filled from its first: its spontaneous recordings, then each
+condition's recordings together, the conditions in their order; its other slots are absent. An experiment's own design
+(``designs_of``) holds its recordings in the order they are given, a slot each, whatever their conditions. A slot's
+condition is its condition's place among its row's (-1 for a spontaneous recording and an absent slot), and its
+components are its condition's, in their order: each its kind's place in ``KINDS``, its entry point's place among the
+family's (``Designs.entry_points`` names them), its settings in its kind's order in ``SETTINGS``, in physical units as
+an experiment gives them, NaN past its kind's, and its sign, an exponential's, 1 for every other kind. An absent
+component's kind and entry point are -1, and its settings and its sign NaN. A row's kept variables are a mask over the
+experiment's channels, in their order (``Designs.variables`` names them): an experiment's own design keeps every one,
+or the subset named (``experiments.subset_of``).
 
 THE DRAW (``draw_designs``) reads the generator it is given and no other, in a fixed order, so that the same generator in
 the same state gives the same designs, bit for bit, and torch's own generators are left as they were. Each count is
@@ -21,7 +24,11 @@ recordings and components -- and every count of a design is drawn again, all of 
 all lie within the family's range and number at least one. Each component's kind is drawn by the family's weights, its
 entry point uniformly among the family's, and each of its settings from its box: uniformly on a linear box,
 log-uniformly on a log box, the value of a fixed one, and an exponential's sign uniformly among a choice's. Each
-recording's length is drawn uniformly from the grid of lengths, each recording its own.
+recording's length is drawn uniformly from the grid of lengths, each recording its own. Last, each variable is kept
+with its chance in the family's ``keep``, independently, a design at a time: a variable kept at 1 always is, and reads
+nothing of the generator, so that a family whose every variable is kept at 1 reads it no further than the lengths and
+draws the designs a family of one variable draws; each variable kept below 1 is kept where a uniform number drawn for
+it is under its chance.
 
 THE GRID OF LENGTHS (``length_grid``). The statistics are computed in batches of one length, so a drawn recording takes
 one of ``LENGTH_GRID_SIZE`` lengths spread over the family's box of lengths, log-spaced on a log box and evenly on a
@@ -59,6 +66,9 @@ _WIDTH = max(len(names) for names in experiments.SETTINGS.values())
 _SINE = KINDS.index("sin")
 _FREQUENCY = experiments.SETTINGS["sin"].index("freq")
 _EXPONENTIAL = KINDS.index("exponential")
+#: The tensor fields of ``Designs``, in their order: what a cut of its rows, a join of several and a design repeated
+#: for every row carry.
+DESIGN_FIELDS: tuple[str, ...] = ("present", "frames", "condition", "kind", "entry", "settings", "sign", "kept")
 
 
 @dataclass(frozen=True, eq=False)
@@ -70,8 +80,9 @@ class Designs:
     place in ``KINDS``; ``entry`` (rows, slots, components) int64, a place in ``entry_points``; ``settings`` (rows,
     slots, components, 4) float64, in their kind's order in ``experiments.SETTINGS``, in physical units, NaN past their
     kind's; and ``sign`` (rows, slots, components) float64, an exponential's sign, 1 for every other kind. An absent
-    component's kind and entry point are -1, and its settings and its sign NaN. ``entry_points`` names the entry
-    points, the family's, in its order."""
+    component's kind and entry point are -1, and its settings and its sign NaN. ``kept`` (rows, variables) bool, whether
+    each row's observation records each of ``variables``. ``entry_points`` names the entry points, the family's, in its
+    order; ``variables`` names the variables, the experiment's channels, in their order."""
     present: torch.Tensor
     frames: torch.Tensor
     condition: torch.Tensor
@@ -79,7 +90,9 @@ class Designs:
     entry: torch.Tensor
     settings: torch.Tensor
     sign: torch.Tensor
+    kept: torch.Tensor
     entry_points: tuple[str, ...]
+    variables: tuple[str, ...]
 
     def components(self, row: int, slot: int) -> list[drives.Component]:
         """The components of the recording at ``row`` and ``slot``, as ``drives.condition_components`` gives a
@@ -160,10 +173,12 @@ def length_grid(length: Box | Fixed, frame_interval: float, size: int = LENGTH_G
 def draw_designs(family: Family, rows: int, generator: torch.Generator, grid: tuple[int, ...]) -> Designs:
     """``rows`` designs drawn from ``family`` (the module's account) by ``generator`` alone, a processor generator, each
     recording's length one of ``grid``'s, in frames (``length_grid``): a row has a slot for each of the family's most
-    recordings in all, and a slot a place for each of its most components a condition. The generator is read in this
-    order: the counts, every row still to draw at each round; then each condition's components, their kinds, their
-    entry points, their settings and their signs, at every place whether it is kept or not; then the lengths, at every
-    slot.
+    recordings in all, and a slot a place for each of its most components a condition; its variables are the family's
+    (``tuple(family.keep)``, the experiment's channels in order). The generator is read in this order: the counts, every
+    row still to draw at each round; then each condition's components, their kinds, their entry points, their settings
+    and their signs, at every place whether it is kept or not; then the lengths, at every slot; then, for the variables
+    kept below 1 alone, in their order, a uniform number a row each, the variable kept where it is under its chance; a
+    variable kept at 1 is kept in every row and reads nothing.
 
     A ValueError for rows that are not a whole number from 1; a generator that is not a processor's torch generator
     (with none, torch would read its own, and the same generator would no longer give the same designs); a grid that
@@ -187,18 +202,25 @@ def draw_designs(family: Family, rows: int, generator: torch.Generator, grid: tu
     kind, entry, settings, sign = _drawn_components(family, components, generator)
     picked = torch.randint(0, len(grid), (rows, family.recordings[1]), generator=generator)
     frames = torch.tensor([int(length) for length in grid], dtype=torch.int64)[picked]
-    return _in_slots(family, spontaneous, repeats, (kind, entry, settings, sign), frames)
+    kept = _drawn_kept(family, rows, generator)
+    return _in_slots(family, spontaneous, repeats, (kind, entry, settings, sign), frames, kept)
 
 
-def designs_of(experiment: Experiment, slots: Sequence[tuple[str | None, int]] | None = None) -> Designs:
+def designs_of(experiment: Experiment, slots: Sequence[tuple[str | None, int]] | None = None, *,
+               variables: Sequence[str] | None = None) -> Designs:
     """The design of one row of ``experiment``'s recordings: a slot for each of ``slots``, in their order, each the name
     of its condition (None for a spontaneous recording) and its length in frames of the experiment's frame interval; by
     default the experiment's own recordings at their own lengths. A slot's condition is its condition's place among the
     experiment's, and its components are the condition's, their entry points placed among its family's; a slot has a
-    place for each of its family's most components a condition, or for the most a condition named holds, if more.
+    place for each of its family's most components a condition, or for the most a condition named holds, if more. Its
+    variables are the experiment's channels, in their order, and it keeps the subset ``variables`` names
+    (``experiments.subset_of``), every one when None, whatever its family's chances.
 
-    A ValueError for no slot, a condition the experiment does not hold, a length that is not a whole number of frames,
-    at least two, and a component on an entry point its family does not name."""
+    A ValueError for a subset that names no variable of the experiment, one twice or none, no slot, a condition the
+    experiment does not hold, a length that is not a whole number of frames, at least two, and a component on an entry
+    point its family does not name."""
+    chosen = experiments.subset_of(experiment, variables)
+    names = tuple(channel.name for channel in experiment.channels)
     if slots is None:
         slots = [(recording.condition, round(recording.length / experiment.frame_interval))
                  for recording in experiment.recordings]
@@ -235,7 +257,9 @@ def designs_of(experiment: Experiment, slots: Sequence[tuple[str | None, int]] |
                    frames=torch.tensor([[int(frames) for _, frames in slots]], dtype=torch.int64),
                    condition=torch.tensor([[-1 if name is None else places[name] for name, _ in slots]],
                                           dtype=torch.int64),
-                   kind=kind, entry=entry, settings=settings, sign=sign, entry_points=entry_points)
+                   kind=kind, entry=entry, settings=settings, sign=sign,
+                   kept=torch.tensor([name in chosen for name in names], dtype=torch.bool).reshape(1, len(names)),
+                   entry_points=entry_points, variables=names)
 
 
 def tag_features(designs: Designs, family: Family) -> torch.Tensor:
@@ -367,6 +391,19 @@ def _drawn_components(family: Family, components: torch.Tensor, generator: torch
     return kind, entry, settings, sign
 
 
+def _drawn_kept(family: Family, rows: int, generator: torch.Generator) -> torch.Tensor:
+    """Each row's kept variables, (rows, the family's variables) bool, in the order of ``family.keep``: a variable kept
+    at 1 in every row, reading nothing; the variables kept below 1 drawn together, a uniform number a row each, in
+    their order, each kept where its number is under its chance."""
+    chances = list(family.keep.values())
+    kept = torch.ones((rows, len(chances)), dtype=torch.bool)
+    below = [place for place, chance in enumerate(chances) if chance < 1.0]
+    if below:
+        drawn = torch.rand((rows, len(below)), generator=generator, dtype=torch.float64)
+        kept[:, below] = drawn < torch.tensor([chances[place] for place in below], dtype=torch.float64)
+    return kept
+
+
 def _from_box(box, where: torch.Tensor) -> torch.Tensor:
     """A setting drawn from its box at ``where``, uniform numbers from 0 to below 1: uniformly on a linear box and
     log-uniformly on a log box, each kept inside its box against rounding, and a fixed setting at its value."""
@@ -388,11 +425,11 @@ def _sign_from_box(box, where: torch.Tensor) -> torch.Tensor:
 
 
 def _in_slots(family: Family, spontaneous: torch.Tensor, repeats: torch.Tensor, drawn: tuple,
-              frames: torch.Tensor) -> Designs:
+              frames: torch.Tensor, kept: torch.Tensor) -> Designs:
     """The drawn designs in their slots: a row's spontaneous recordings first, then each condition's recordings
     together, the conditions in their order, each with its condition's ``drawn`` components (their kinds, entry points,
     settings and signs, (rows, most conditions, most components) each); each present slot at its drawn length in
-    ``frames``; the rest absent."""
+    ``frames``; the rest absent; and each row's ``kept`` variables, the family's."""
     rows, slots = frames.shape
     place = torch.arange(slots)
     present = place < (spontaneous + repeats.sum(1))[:, None]
@@ -414,7 +451,8 @@ def _in_slots(family: Family, spontaneous: torch.Tensor, repeats: torch.Tensor, 
             in_slots.append(torch.where(driven.view(rows, slots, *trailing), part.gather(1, index), empty))
     kind, entry, settings, sign = in_slots
     return Designs(present=present, frames=torch.where(present, frames, 0), condition=condition, kind=kind,
-                   entry=entry, settings=settings, sign=sign, entry_points=tuple(family.entry_points))
+                   entry=entry, settings=settings, sign=sign, kept=kept, entry_points=tuple(family.entry_points),
+                   variables=tuple(family.keep))
 
 
 def _refuse_outside(box, values: torch.Tensor, kind: str, setting: str) -> None:

@@ -13,6 +13,10 @@ recordings of 1 to 10 s) and families made from it:
     * The same generator gives the same designs, a fixed set's (its generator salted from its seed) among them, and
       torch's own generator is left as it was.
     * A family with no spontaneous recording draws only driven ones, and one with no condition only spontaneous ones.
+    * Each design keeps every variable kept at 1 and each kept below 1 at its chance, drawn after the lengths, so that a
+      family whose every variable is kept at 1 draws the designs it drew before, bit for bit; an experiment's own
+      design keeps every variable unless a subset is named; and the kept variables follow their rows wherever rows are
+      cut, joined or repeated.
     * The design of an experiment holds its recordings, its own or those a caller names; a slot's components are its
       condition's, each a drive's component; its tones are its two lowest sines, two at one frequency by entry point.
     * A tag holds a component's kind, entry point, settings and sign, and is the component's own, whatever its place.
@@ -22,6 +26,7 @@ recordings of 1 to 10 s) and families made from it:
 
 Nothing here writes a file or touches the card.
 """
+import hashlib
 import math
 from dataclasses import fields, replace
 
@@ -31,7 +36,8 @@ import torch
 from scipy import stats
 
 from core import config, drives
-from core.experiments import (SETTINGS, Box, Choice, ComponentSpec, Condition, Fixed, Recording, read_experiment)
+from core.experiments import (SETTINGS, Box, Channel, Choice, ComponentSpec, Condition, Fixed, Recording,
+                              read_experiment)
 from core.SBI import design_draws
 from core.SBI.design_draws import KINDS, Designs, designs_of, draw_designs, length_grid, tag_features
 from core.SBI.training_rows import fixed_generator
@@ -53,7 +59,7 @@ _EVERY_KIND_BOXES = {
     "exponential": {"amp": Box(1e-13, 1e-12, "log"), "onset": Box(0.0, 0.5, "linear"), "tau": Box(0.5, 5.0, "log"),
                     "sign": Choice((1, -1))},
 }
-_FIELDS = tuple(field.name for field in fields(Designs) if field.name != "entry_points")
+_FIELDS = design_draws.DESIGN_FIELDS
 
 
 @pytest.fixture(scope="module")
@@ -84,7 +90,7 @@ def _bits(tensor: torch.Tensor) -> torch.Tensor:
 
 
 def _same(one: Designs, other: Designs) -> bool:
-    return one.entry_points == other.entry_points and all(
+    return (one.entry_points, one.variables) == (other.entry_points, other.variables) and all(
         getattr(one, name).shape == getattr(other, name).shape
         and torch.equal(_bits(getattr(one, name)), _bits(getattr(other, name))) for name in _FIELDS)
 
@@ -176,7 +182,7 @@ def test_every_draw_respects_the_caps_and_holds_a_recording(family):
                                ("condition", torch.int64, (rows, slots)), ("kind", torch.int64, (rows, slots, width)),
                                ("entry", torch.int64, (rows, slots, width)),
                                ("settings", torch.float64, (rows, slots, width, 4)),
-                               ("sign", torch.float64, (rows, slots, width))):
+                               ("sign", torch.float64, (rows, slots, width)), ("kept", torch.bool, (rows, 1))):
         tensor = getattr(designs, name)
         assert (tensor.dtype, tuple(tensor.shape), tensor.device.type) == (dtype, shape, "cpu"), name
     present, condition = designs.present, designs.condition
@@ -351,6 +357,132 @@ def test_a_family_with_no_condition_draws_only_spontaneous_ones(family):
     assert designs.tones().isnan().all()
     tags = tag_features(designs, spontaneous)
     assert tags.shape == (2_000, 32, 2, 5) and not tags.any()
+
+
+# ── the variables each design keeps ──────────────────────────────────────────────────────────────────────────────────
+
+# The seven fields a design held before it held its kept variables; and the digests of the development family's 256
+# designs drawn by a generator seeded 1 at its grid, of those seven fields and of the generator's state after the draw,
+# each computed on the processor before the kept variables were drawn.
+_HELD_BEFORE = ("present", "frames", "condition", "kind", "entry", "settings", "sign")
+_DRAWN_BEFORE = "18c290cbeb560959be39276acb17f25ede407d6eba88e5e653298e37a3b32809"
+_LEFT_BEFORE = "3a9dabd60bf66de5267f413024f1bf27f6ee5e2a9ae741f965d76b0ec8f2b005"
+
+
+def _digest(tensors) -> str:
+    """The sha256 of ``tensors``, each its type, its shape and its bytes, in order."""
+    h = hashlib.sha256()
+    for tensor in tensors:
+        h.update(str((tensor.dtype, tuple(tensor.shape))).encode())
+        h.update(tensor.contiguous().numpy().tobytes())
+    return h.hexdigest()
+
+
+def _kept_as(family, keep: dict):
+    """``family`` keeping each variable of ``keep``, in its order, at its chance."""
+    return replace(family, keep=dict(keep))
+
+
+def _of_two(development):
+    """The development experiment with the open probability ``p`` recorded beside the position, kept half the time."""
+    return replace(development, channels=development.channels + (Channel("p", "p", None, 0.0, 0.05),),
+                   family=_kept_as(development.family, {"x": 1.0, "p": 0.5}))
+
+
+def test_a_family_that_keeps_every_variable_draws_the_designs_it_drew_before_bit_for_bit(family):
+    """A family whose every variable is kept at 1, the development family, draws the designs it drew before a design
+    held its kept variables, bit for bit, and reads its generator no further: its 256 designs drawn by a generator
+    seeded 1 at its grid, their seven fields and the generator's state after the draw, each the digest computed on the
+    processor before the kept variables were drawn; and every row keeps its one variable, the position."""
+    generator = torch.Generator().manual_seed(1)
+    designs = draw_designs(family, 256, generator, _GRID)
+    assert _digest([getattr(designs, name) for name in _HELD_BEFORE]) == _DRAWN_BEFORE
+    assert _digest([generator.get_state()]) == _LEFT_BEFORE
+    assert designs.variables == ("x",)
+    kept = designs.kept
+    assert (kept.dtype, tuple(kept.shape), kept.device.type) == (torch.bool, (256, 1), "cpu") and bool(kept.all())
+
+
+def test_a_variable_kept_below_one_is_drawn_after_the_lengths_and_moves_nothing_drawn_before_it(family):
+    """A variable kept below 1 is drawn last: the development family, and the same family keeping the open probability
+    half the time, drawn by generators seeded alike, give the same designs in every field but the kept variables; the
+    open probability is kept where the generator's next uniform number after the lengths, one a row, is under 0.5; and
+    the two generators are left at the same state. Of three variables, the one kept at 1 between two kept below it reads
+    nothing: those two are drawn together, a number a row each, in their order."""
+    one_generator, two_generator = torch.Generator().manual_seed(2), torch.Generator().manual_seed(2)
+    one = draw_designs(family, 2_000, one_generator, _GRID)
+    two = draw_designs(_kept_as(family, {"x": 1.0, "p": 0.5}), 2_000, two_generator, _GRID)
+    assert (one.variables, two.variables) == (("x",), ("x", "p"))
+    for name in design_draws.DESIGN_FIELDS:
+        if name != "kept":
+            assert torch.equal(_bits(getattr(one, name)), _bits(getattr(two, name))), name
+    after = torch.rand((2_000, 1), generator=one_generator, dtype=torch.float64)
+    assert torch.equal(two.kept, torch.cat([torch.ones((2_000, 1), dtype=torch.bool), after < 0.5], dim=1))
+    assert torch.equal(one_generator.get_state(), two_generator.get_state())
+    plain, three_generator = torch.Generator().manual_seed(3), torch.Generator().manual_seed(3)
+    draw_designs(family, 500, plain, _GRID)
+    three = draw_designs(_kept_as(family, {"p": 0.5, "x": 1.0, "q": 0.25}), 500, three_generator, _GRID)
+    after = torch.rand((500, 2), generator=plain, dtype=torch.float64)
+    assert three.variables == ("p", "x", "q")
+    assert torch.equal(three.kept, torch.stack([after[:, 0] < 0.5, torch.ones(500, dtype=torch.bool),
+                                                after[:, 1] < 0.25], dim=1))
+    assert torch.equal(plain.get_state(), three_generator.get_state())
+
+
+def test_each_variable_is_kept_at_its_chance_and_one_kept_at_1_always_is(family):
+    """Over 100,000 designs, the position, kept at 1, is kept in every one; the open probability, kept at 0.5, and a
+    third variable kept at 0.2 are each kept in their share of the designs, and both together in the product of their
+    shares, as drawn independently, each within four standard errors. A family of one or two spontaneous recordings,
+    whose draw is quick."""
+    few = replace(family, spontaneous=(1, 2), conditions=(0, 0), recordings=(1, 2), kinds={}, entry_points=(),
+                  boxes={}, keep={"x": 1.0, "p": 0.5, "q": 0.2})
+    rows = 100_000
+    kept = draw_designs(few, rows, torch.Generator().manual_seed(11), _GRID).kept
+    assert tuple(kept.shape) == (rows, 3) and bool(kept[:, 0].all())
+    for name, held, chance in (("p", kept[:, 1], 0.5), ("q", kept[:, 2], 0.2), ("both", kept[:, 1] & kept[:, 2], 0.1)):
+        share = float(held.double().mean())
+        assert abs(share - chance) < 4 * math.sqrt(chance * (1 - chance) / rows), (name, share)
+
+
+def test_a_design_of_the_experiment_keeps_every_variable_unless_a_subset_is_named(development):
+    """An experiment's own design keeps every variable of the experiment, whatever its family's chances, unless a subset
+    is named, which it keeps alone, whatever the order it is named in; its variables are the experiment's, in order,
+    and the rest of the design is the same whichever are kept. A name that is no variable's is refused."""
+    two = _of_two(development)
+    whole = designs_of(two)
+    assert whole.variables == ("x", "p") and whole.kept.tolist() == [[True, True]]
+    alone = designs_of(development)
+    assert alone.variables == ("x",) and alone.kept.tolist() == [[True]]
+    for named, want in ((["p"], [[False, True]]), (("p", "x"), [[True, True]]), (["x"], [[True, False]])):
+        some = designs_of(two, variables=named)
+        assert some.kept.tolist() == want and some.variables == ("x", "p"), named
+        assert all(torch.equal(_bits(getattr(some, name)), _bits(getattr(whole, name))) for name in _HELD_BEFORE)
+    named = designs_of(two, [(None, 1_500), ("tone", 2_000)], variables=["p"])
+    assert named.frames.tolist() == [[1_500, 2_000]] and named.kept.tolist() == [[False, True]]
+    with pytest.raises(ValueError, match="'q'"):
+        designs_of(two, variables=["q"])
+
+
+def test_the_mask_follows_its_rows_through_taking_and_joining(development, family):
+    """The kept variables are a field of the designs as the rest are (``DESIGN_FIELDS``, every tensor field in order),
+    and follow their rows wherever rows are cut, joined or repeated: a training's rows taken and joined again, a
+    check's designs taken a chunk at a time, and one design repeated for every row."""
+    from core.SBI import set_calibration, set_training
+    designs = draw_designs(_kept_as(family, {"x": 1.0, "p": 0.5}), 40, torch.Generator().manual_seed(4), _GRID)
+    assert design_draws.DESIGN_FIELDS == _HELD_BEFORE + ("kept",)
+    assert design_draws.DESIGN_FIELDS == tuple(field.name for field in fields(Designs)
+                                               if isinstance(getattr(designs, field.name), torch.Tensor))
+    assert bool(designs.kept[:, 1].any()) and not bool(designs.kept[:, 1].all())
+    rows = set_training.Rows(theta=torch.arange(40.0)[:, None], nd=torch.zeros((40, 1)), rescale=torch.zeros((40, 1)),
+                             designs=designs)
+    taken = rows.taken(10, 25)
+    assert torch.equal(taken.designs.kept, designs.kept[10:25]) and taken.designs.variables == ("x", "p")
+    joined = set_training.Rows.joined([rows.taken(0, 10), taken, rows.taken(25, 40)])
+    assert _same(joined.designs, designs) and torch.equal(joined.theta, rows.theta)
+    assert _same(set_calibration._taken(designs, 10, 15), taken.designs)
+    one = designs_of(_of_two(development), variables=["p"])
+    repeated = set_training._repeated(one, 5)
+    assert repeated.kept.tolist() == [[False, True]] * 5 and repeated.variables == ("x", "p")
 
 
 # ── an experiment's design, its components and its tones ────────────────────────────────────────────────────────────

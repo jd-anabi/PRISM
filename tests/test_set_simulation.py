@@ -70,7 +70,7 @@ from core import cli, config, drives, registry
 from core.experiments import Box, Channel, Choice, ComponentSpec, Condition, Fixed, Recording, read_experiment
 from core.refusals import Refusal
 from core.SBI import clock, generic_set, memory, recordings, set_simulation, statistic_sets, statistics_graphs
-from core.SBI.design_draws import designs_of, draw_designs
+from core.SBI.design_draws import DESIGN_FIELDS, designs_of, draw_designs
 from core.SBI.Priors.user_prior import drawn_inits
 from core.SBI.statistics_graphs import GraphedStatistics
 from core.Solvers import cpu_kernel, fused, nvrtc
@@ -764,9 +764,8 @@ def _two_conditions():
 
 def _repeated(designs, rows: int):
     """One row of ``designs`` repeated for ``rows`` rows."""
-    names = ("present", "frames", "condition", "kind", "entry", "settings", "sign")
     return replace(designs, **{name: getattr(designs, name).expand(rows, *getattr(designs, name).shape[1:]).clone()
-                               for name in names})
+                               for name in DESIGN_FIELDS})
 
 
 def _clocks(monkeypatch) -> list:

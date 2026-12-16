@@ -332,8 +332,9 @@ def drawn_truths(draws: RowDraws, designs: Designs, generator: torch.Generator, 
 
 
 def _taken(designs: Designs, start: int, count: int) -> Designs:
-    names = ("present", "frames", "condition", "kind", "entry", "settings", "sign")
-    return replace(designs, **{name: getattr(designs, name)[start:start + count] for name in names})
+    """The ``count`` rows of ``designs`` from ``start``, every field of theirs with them."""
+    return replace(designs, **{name: getattr(designs, name)[start:start + count]
+                               for name in design_draws.DESIGN_FIELDS})
 
 
 def physical_of(cfg, rows: Rows) -> torch.Tensor:

@@ -268,19 +268,18 @@ class Rows:
         return self.designs.frames.sum(dim=1)
 
     def taken(self, start: int, stop: int) -> "Rows":
-        """The rows from ``start`` to ``stop``."""
+        """The rows from ``start`` to ``stop``, every field of their designs with them."""
         d = self.designs
-        designs = replace(d, **{name: getattr(d, name)[start:stop]
-                                for name in ("present", "frames", "condition", "kind", "entry", "settings", "sign")})
+        designs = replace(d, **{name: getattr(d, name)[start:stop] for name in design_draws.DESIGN_FIELDS})
         return Rows(theta=self.theta[start:stop], nd=self.nd[start:stop], rescale=self.rescale[start:stop],
                     designs=designs)
 
     @staticmethod
     def joined(parts) -> "Rows":
-        """Rows joined in their order, their designs drawn from one family."""
+        """Rows joined in their order, their designs drawn from one family, every field of the designs joined."""
         first = parts[0].designs
         designs = replace(first, **{name: torch.cat([getattr(part.designs, name) for part in parts])
-                                    for name in ("present", "frames", "condition", "kind", "entry", "settings", "sign")})
+                                    for name in design_draws.DESIGN_FIELDS})
         return Rows(theta=torch.cat([part.theta for part in parts]), nd=torch.cat([part.nd for part in parts]),
                     rescale=torch.cat([part.rescale for part in parts]), designs=designs)
 
@@ -360,8 +359,7 @@ def _repeated(designs: Designs, rows: int) -> Designs:
         raise ValueError(f"Designs of {given} rows were given for {rows} rows: one design repeated, or one a row.")
     if given == rows:
         return designs
-    held = {name: getattr(designs, name) for name in ("present", "frames", "condition", "kind", "entry", "settings",
-                                                      "sign")}
+    held = {name: getattr(designs, name) for name in design_draws.DESIGN_FIELDS}
     return replace(designs, **{name: value.expand(rows, *value.shape[1:]).clone() for name, value in held.items()})
 
 

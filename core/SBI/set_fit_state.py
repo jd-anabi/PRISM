@@ -30,7 +30,8 @@ call, the features it reads and its networks run, with the helpers each calls in
 the kernel's compiler, the generators' seeding, the prior's product and log-uniform draws, the box's bijections and the
 parameters put in log space, a pass's keys and the validation's generator, the starts, the settling, the channel's and
 the drives' scales and their units, the hand-made features, the builders of the networks, and a narrowing round's one
-design, built from its region's record with each recording's condition rebuilt from its own. It leaves out the shared
+design, built from its region's record with each recording's condition rebuilt from its own and the variables it keeps
+named from its experiment. It leaves out the shared
 modules' constants (a constant has no source of its own, and naming such a module whole would tie every set training to
 all the other code beside it; the one the design draws read, each kind of component's settings in their order, the
 identity's family holds by value), and what
@@ -176,9 +177,11 @@ SET_FIT_CODE: tuple[str, ...] = (
     "core.SBI.hybrid.convolutions",
     "core.SBI.hybrid_training.build_flow",
     "core.SBI.set_records.build_networks",
-    # a narrowing round's one design, built from its region's record, each recording's condition rebuilt from its own
+    # a narrowing round's one design, built from its region's record, each recording's condition rebuilt from its own,
+    # and the variables it keeps, named from its experiment
     "core.SBI.set_rounds.designs_at",
     "core.SBI.set_inference.condition_of",
+    "core.experiments.subset_of",
 )
 
 

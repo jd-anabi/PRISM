@@ -211,7 +211,8 @@ class SetRegion:
 def designs_at(region: SetRegion, posterior) -> design_draws.Designs:
     """The one design of the observation ``region`` was drawn around, as a row of designs of ``posterior``'s family
     (``design_draws.designs_of``), each recording's condition rebuilt from its record (``set_inference.condition_of``)
-    and its frames, in their order."""
+    and its frames, in their order; it keeps every variable of the posterior's experiment, since the region's record
+    names no subset of them."""
     conditions = {}
     for slot in region.design:
         if slot["condition"] is not None:

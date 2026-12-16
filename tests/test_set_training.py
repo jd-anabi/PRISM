@@ -202,9 +202,9 @@ def _hashed(h, value) -> None:
         h.update(str((value.dtype, tuple(value.shape))).encode())
         h.update(value.detach().to("cpu").contiguous().numpy().tobytes())
     elif isinstance(value, design_draws.Designs):
-        for name in ("present", "frames", "condition", "kind", "entry", "settings", "sign"):
+        for name in design_draws.DESIGN_FIELDS:
             _hashed(h, getattr(value, name))
-        h.update(repr(value.entry_points).encode())
+        h.update(repr((value.entry_points, value.variables)).encode())
     else:
         h.update(repr(value).encode())
 
@@ -1724,7 +1724,7 @@ def test_given_designs_draw_no_design_and_change_nothing_else(cfg, store):
     generator = torch.Generator().manual_seed(1)
     designs = design_draws.draw_designs(experiment.family, set_training.CHUNK_ROWS, generator, draws.grid)
     assert torch.equal(drawn.theta, ((latent.double() - draws.theta_mean) / draws.theta_std).float())
-    fields = ("present", "frames", "condition", "kind", "entry", "settings", "sign")
+    fields = design_draws.DESIGN_FIELDS
     assert all(torch.equal(getattr(drawn.designs, name), getattr(designs, name)) for name in fields
                if name not in ("settings", "sign"))
     assert all(torch.equal(getattr(drawn.designs, name).nan_to_num(-7.0), getattr(designs, name).nan_to_num(-7.0))
@@ -1907,7 +1907,7 @@ _HELD_SHARED = (
     "core.SBI.statistics._resolve_dt", "core.SBI.statistics.SummaryStatistics",
     "core.SBI.statistics.derive_valid_flags",
     "core.SBI.hybrid.convolutions", "core.SBI.hybrid_training.build_flow", "core.SBI.set_records.build_networks",
-    "core.SBI.set_rounds.designs_at", "core.SBI.set_inference.condition_of",
+    "core.SBI.set_rounds.designs_at", "core.SBI.set_inference.condition_of", "core.experiments.subset_of",
 )
 
 

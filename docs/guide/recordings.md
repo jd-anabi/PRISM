@@ -919,10 +919,14 @@ trainer.
 
 - **A design** is one row of recordings (`Designs`), each recording with its length in frames and
   its condition's components, each a kind, an entry point, its settings in physical units and its
-  sign. A drawn design holds its spontaneous recordings first, then each condition's recordings
-  together, the conditions in their order. `designs_of` gives an experiment's own recordings, or
-  recordings named by their condition and length, as a design of one row, its recordings in the
-  order they are given, a slot each, whatever their conditions.
+  sign; and the variables its observation records, the same for each of its recordings, a mask
+  over the experiment's channels in their order (`kept`, the channels named by `variables`). A
+  drawn design holds its spontaneous recordings first, then each condition's recordings together,
+  the conditions in their order. `designs_of` gives an experiment's own recordings, or recordings
+  named by their condition and length, as a design of one row, its recordings in the order they
+  are given, a slot each, whatever their conditions; it records every variable unless a subset is
+  named (`experiments.subset_of`: the names given, in the channels' order; a name that is no
+  channel's, one named twice, or none named, is refused).
 - **The draw** (`draw_designs`). Each count is drawn uniformly over its range in the family: the
   spontaneous recordings, the conditions, and each condition's recordings and components; and all of
   a design's counts are drawn again, together, until its recordings in all lie within `recordings`
@@ -930,7 +934,14 @@ trainer.
   uniformly among `entry_points`, and each of its settings from its box: uniformly on a linear box,
   log-uniformly on a log box, a fixed box's value, and an exponential's sign uniformly among a
   choice's. Each recording's length is drawn uniformly from the grid of lengths, each recording its
-  own. The draw reads the generator it is handed and no other, in a fixed order, so the same
+  own. Last, each variable is kept with its chance in `keep`, independently, a design at a time: a
+  variable kept at 1 is recorded in every design and draws nothing, and each one kept below 1 is
+  drawn after the lengths, in the channels' order, one uniform number a design, and kept where the
+  number is under its chance. So a family whose every variable is kept at 1 draws, bit for bit, the
+  designs a family of one variable draws; and the subsets a family can draw
+  (`experiments.drawn_subsets`) each hold every variable kept at 1: a family that keeps the
+  position at 1 and the open probability at 0.5 draws the two together and the position alone,
+  never the open probability alone. The draw reads the generator it is handed and no other, in a fixed order, so the same
   generator in the same state gives the same designs, bit for bit, and torch's own generators are
   left as they were.
 - **The grid of lengths** (`length_grid`). The statistics are computed in batches of one length, so
