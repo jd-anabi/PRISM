@@ -1645,8 +1645,10 @@ def _leg_train_sets(case, monkeypatch, tmp_path):
     monkeypatch.setattr(set_training.set_records, "write_set_posterior",
                         lambda *a, **k: SimpleNamespace(name="", id="posterior"))
     device = "cpu" if case == "refusal" else "cuda"
-    return cfg, lambda: set_training.train_sets(cfg, _prior_stub(), SimpleNamespace(name="family"), seed=1,
-                                                device=device, store=_EntryStore(case))
+    # The experiment's channels say the statistic sets read when none is chosen.
+    experiment = SimpleNamespace(name="family", channels=(SimpleNamespace(name="x"),))
+    return cfg, lambda: set_training.train_sets(cfg, _prior_stub(), experiment, seed=1, device=device,
+                                                store=_EntryStore(case))
 
 
 def _leg_time_sets(case, monkeypatch, tmp_path):
@@ -1688,8 +1690,10 @@ def _leg_time_sets(case, monkeypatch, tmp_path):
     monkeypatch.setattr(set_training, "_TimedTraining", _Timed)
     monkeypatch.setattr(experiments, "experiment_text", lambda experiment: "{}")
     device = "cpu" if case == "refusal" else "cuda"
-    return cfg, lambda: set_training.time_sets(cfg, _prior_stub(), SimpleNamespace(name="family"), seed=1,
-                                               device=device, store=_EntryStore(case))
+    # The experiment's channels say the statistic sets read when none is chosen.
+    experiment = SimpleNamespace(name="family", channels=(SimpleNamespace(name="x"),))
+    return cfg, lambda: set_training.time_sets(cfg, _prior_stub(), experiment, seed=1, device=device,
+                                               store=_EntryStore(case))
 
 
 def _leg_infer_sets(case, monkeypatch, tmp_path):

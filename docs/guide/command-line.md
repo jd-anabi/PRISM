@@ -355,7 +355,7 @@ in turn, each from its own seed, and then averaged into one posterior, as
 - `--note TEXT` — see [Naming flags](#naming-flags).
 - `--prior REF` — required: the prior to train on, by name or id.
 - `--experiment NAME` — required: the experiment whose family the rows are drawn from, by its name.
-- `--set NAME[=PART,...]` — a statistic set to read: its name alone for the whole set, or followed by `=` and the numbers or groups chosen from it, separated by commas, such as `generic=spectrum,peak`; repeatable, once a set. The generic set's numbers of a recording are its own; today's features' are not: they depend on the recordings reduced beside them, so a training that reads `features` reads at inference numbers that depend on the recordings given with each (default the generic set, whole).
+- `--set NAME[=PART,...]` — a statistic set to read: its name alone for the whole set, or followed by `=` and the numbers or groups chosen from it, separated by commas, such as `generic=spectrum,peak`; repeatable, once a set. The generic set's numbers of a recording are its own; today's features' are not: they depend on the recordings reduced beside them, so a training that reads `features` reads at inference numbers that depend on the recordings given with each. The between set reads pairs of variables, so an experiment of one variable refuses it, under the sets (default the generic set, whole, and for an experiment of several variables the between set beside it).
 - `--no-learned` — read the statistic sets alone, not the learned part, which reads each recording's frames and spectrogram.
 - `--seed N` — the seed the rows and the networks are drawn from; without it the tool draws one and passes it, so that the record names it, and the run is not reproduced from its command line alone (default none: one is drawn and recorded, or a resumed training's own).
 - `--budget-minutes X` — the training's wall-clock budget, in minutes; the tool refuses one that is not a finite number of minutes above 0, in the minutes typed, and hands the trainer seconds (default 360).
@@ -405,10 +405,11 @@ differs otherwise `(--prior)`; an experiment file that is not there or that the 
 refuses `(--experiment)`; a device that is not the card `(--device)`; a `--seed` out of range
 `(--seed)`; a knob that is not a number of its kind, naming its flag (`--pass-rows`,
 `--validation-rows`, `--batch-frames`, `--call-frames` and `--max-passes`); a statistic set
-or a number of one this version does not know `(--set)`; a choice with nothing to read, no
+or a number of one this version does not know, or the between set for an experiment of one
+variable `(--set)`; a choice with nothing to read, no
 statistic set's numbers and no learned part `(--no-learned)`; a model that is not one of one's own
-`(--model)`; an experiment the training cannot take `(--experiment)`: of another model or of more
-than one channel, or whose family's shortest recording is too short for the readers chosen, or whose
+`(--model)`; an experiment the training cannot take `(--experiment)`: of another model, or whose
+family's shortest recording is too short for the readers chosen, or whose
 longest the simulator's fine-step guard does not let run, or lets run at too few of the box's time
 scales; a box whose parameters are not the model's `(--bounds)`; a taken name; and a kept training
 that is not there, cannot be resumed or was trained otherwise `(--resume-fit)`. Then, once the card
@@ -1077,7 +1078,7 @@ keeps no training and writes no posterior. It runs on the card alone.
 - `--note TEXT` — see [Naming flags](#naming-flags).
 - `--prior REF` — required: the prior the training timed would train on, by name or id.
 - `--experiment NAME` — required: the experiment whose family the rows are drawn from, by its name.
-- `--set NAME[=PART,...]` — a statistic set to read, as for [sets train](#sets-train) (default the generic set, whole).
+- `--set NAME[=PART,...]` — a statistic set to read, as for [sets train](#sets-train) (default the generic set, whole, and for an experiment of several variables the between set beside it).
 - `--no-learned` — read the statistic sets alone, not the learned part.
 - `--seed N` — the seed the training timed draws its rows and its networks from; without it the tool draws one and passes it, so that the record names it (default none: one is drawn and recorded).
 - `--budget-minutes X` — the wall-clock budget of the training timed, in minutes, the cap the estimate runs up to, refused as [sets train](#sets-train) refuses one (default 360).

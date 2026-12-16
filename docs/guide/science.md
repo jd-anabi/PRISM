@@ -647,10 +647,10 @@ in no drift term.
 - temp enters only the motor's, and tau_c only the channels' variable's.
 - Five of the experiments PRISM ships record one channel, the bundle's displacement `x`; the other
   four record the open probability `p` beside it
-  ([The shipped experiments](recordings.md#the-shipped-experiments)). A set posterior is trained and
-  read on one channel: a training or an inference of sets refuses an experiment of more than one,
-  though the set simulation call records every channel, each with its own numbers
-  ([Several variables](#several-variables)).
+  ([The shipped experiments](recordings.md#the-shipped-experiments)). A set posterior is trained on
+  one channel or several, each a variable of its own ([Several variables](#several-variables), and
+  [The set encoder](#the-set-encoder)), and read on one: an inference of sets refuses an experiment
+  of more than one.
 
 So the data see these three only as latent noise propagating into the displacement. No retraining,
 feature repair or reparameterisation gives them a handle the displacement lacks. In the August 2026
@@ -1057,6 +1057,11 @@ never measured; the recording is otherwise what it is with the variable kept, bi
 alone, its measurement noise included: the card draws a recording's dynamics from normals no channel
 counts, and each channel's measurement noise at a frame from its own normal of the frame's.
 
+A training of several variables given no choice of sets reads the generic set on each variable and
+the between set on each pair; one of one variable reads the generic set alone, and refuses the
+between set, under the sets. The set encoder reads every variable of its experiment
+([The set encoder](#the-set-encoder)).
+
 ### The between set
 
 The between set reads a pair of a recording's variables, the first and the second in the
@@ -1364,6 +1369,15 @@ window's Training, Checks, Inference and Narrowing round steps.
   to the element, 64 wide by default. Without the learned part the element is read from the
   numbers, the offset, the log scale, the tag and the length alone; a choice that holds neither the
   learned part nor a set's numbers is refused.
+- **Several variables.** For an experiment of several, the trace branch reads each variable's trace,
+  a channel each in the experiment's order, then the drive, and the spectrogram branch each
+  variable's spectrogram, their bins stacked a variable after another; beside them stand the
+  numbers in the columns of the variables ([Several variables](#several-variables)), their presence
+  flags among them, then each variable's offset, then each one's log scale. A variable the recording
+  hides enters as exactly 0 throughout, whatever was simulated of it: its trace and its spectrogram,
+  its numbers and those of every pair it is in, its offset and its log scale; its presence flag, 0,
+  says so. An encoder of one variable is built and reads as it always did, bit for bit, with no
+  presence flag.
 - **The pool.** A row's elements are pooled over its recordings that are present and finite: their
   mean, their maximum and the log of their count, so that the representation does not depend on the
   order of the recordings, and a row of one recording and a row of thirty-two are read by one
@@ -1391,7 +1405,9 @@ window's Training, Checks, Inference and Narrowing round steps.
   the crossings' count marks their spread, and each multiple of a tone marks its gain and its phase,
   the fundamental its coherence too; in today's features each of the eight validity flags marks the
   feature or two it vouches for. A number reads one flag, and a number two flags mark is refused. A
-  flag enters as it is, 0 or 1.
+  flag enters as it is, 0 or 1. For several variables each variable's offset and log scale are
+  columns of their own, marked by the variable's presence flag, so that each is fitted over the
+  recordings that keep its variable alone; a hidden variable's inputs never enter the fit.
 - **The shortest recording.** The spectrogram's windows of 1,024 frames are padded at each end by
   half a window reflected from the recording itself, which a recording of 512 frames or fewer cannot
   give, so the learned part reads recordings of 513 frames or more: an encoder with it refuses a box
@@ -1408,7 +1424,8 @@ window's Training, Checks, Inference and Narrowing round steps.
   validation set's, fitted when the training ends. The third is the full range the training read:
   each number's, the offset's and the log scale's least and largest value over every recording of
   every training batch, raw, as the scaling's clip reads them, a number left out where its flag is
-  0, since what its set holds there is no measurement. A recording with any number past that range,
+  0, since what its set holds there is no measurement, and every input of a variable the recording
+  hides with it. A recording with any number past that range,
   by any amount, is flagged. The two percentile parts stand on heavy-tailed scores and let a pure
   tone through (above); the full range flags what no training recording ever showed, and on the
   recordings like the training's it flags fewer than either of them (below). The range is widened by

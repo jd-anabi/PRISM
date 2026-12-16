@@ -949,7 +949,7 @@ def _averaged(monkeypatch) -> list:
 def _handed(store, **given) -> dict:
     """The keywords an averaged training hands each member's training beside its seed, its name and its place: the
     call's, at ``train_averaged_sets``' defaults but those ``given``, its store, and no kept training to resume."""
-    return {"sets": (("generic", None),), "learned": True, "wall_s": None, "pass_rows": None, "validation_rows": None,
+    return {"sets": None, "learned": True, "wall_s": None, "pass_rows": None, "validation_rows": None,
             "batch_frames": None, "call_frames": None, "max_passes": None, "device": "cuda", "note": "",
             "if_name_taken": "refuse", "store": store, "resume_fit": None, **given}
 

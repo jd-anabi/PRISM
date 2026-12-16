@@ -711,7 +711,8 @@ def _fit_flags(p, leaf: str, what: str) -> None:
     p.add_argument("--experiment", required=True, metavar="NAME", help=_EXPERIMENT_HELP)
     _value_flag(p, leaf, "--set", dest="sets", action="append", default=None, metavar="NAME[=PART,...]",
                 help="a statistic set to read, alone for the whole set or followed by = and the numbers or groups "
-                     "chosen from it, separated by commas; give it once a set. The hand-made features depend on the "
+                     "chosen from it, separated by commas; give it once a set. The between set reads pairs of "
+                     "variables, so an experiment of one variable refuses it. The hand-made features depend on the "
                      "recordings reduced beside them, so a training that reads features reads, at an inference, "
                      "numbers that depend on the recordings given with each")
     p.add_argument("--no-learned", action="store_true",

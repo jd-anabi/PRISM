@@ -48,6 +48,8 @@ _CONFIG = {"--bounds": (NONE, None),                       # add_config_flags
            "--device": (VALUE, None)}
 _NAMES = {"--name": (NONE, None), "--note": (NONE, None)}
 _RESUME_FIT = {"--resume-fit": (BEHAVIOUR, "a new training")}            # sets train only
+# the statistic sets a training reads when none is chosen (core.SBI.set_training.chosen_sets)
+_SETS = "the generic set, whole, and for an experiment of several variables the between set beside it"
 
 _PER_LEAF = {
     "prior": {**_CONFIG, **_NAMES,
@@ -56,7 +58,7 @@ _PER_LEAF = {
     # the family of sets of recordings: the trainer's budget is given in minutes and handed on in seconds, and its
     # frames are measured on the card when not given
     "sets train": {**_CONFIG, **_NAMES, **_none("--prior", "--experiment"),
-                   "--set": (BEHAVIOUR, "the generic set, whole"),
+                   "--set": (BEHAVIOUR, _SETS),
                    "--seed": (BEHAVIOUR, "none: one is drawn and recorded, or a resumed training's own"),
                    "--budget-minutes": (VALUE, "360"), **_value("--pass-rows", "--validation-rows", "--max-passes"),
                    "--batch-frames": (BEHAVIOUR, "measured on the card, or a resumed training's own"),
@@ -93,7 +95,7 @@ _PER_LEAF = {
                    "--resume-fit": (BEHAVIOUR, "a new round"), "--continue-after": (BEHAVIOUR, "a new round")},
     # the timing of a short set training takes the trainer's flags but the resumption of a kept training
     "sets timing": {**_CONFIG, **_NAMES, **_none("--prior", "--experiment"),
-                    "--set": (BEHAVIOUR, "the generic set, whole"),
+                    "--set": (BEHAVIOUR, _SETS),
                     "--seed": (BEHAVIOUR, "none: one is drawn and recorded"),
                     "--budget-minutes": (VALUE, "360"), **_value("--pass-rows", "--validation-rows", "--max-passes"),
                     "--batch-frames": (BEHAVIOUR, "measured on the card"),

@@ -29,7 +29,11 @@ On the card, for the typed 3D model on its master box and its development family
     * the kernels a training records are a digest of each layout's source its set simulation call built, NVRTC's
       version and the card's driver's; a resume whose kept kernels differ in a source, or in NVRTC's version, is
       refused once the call is built and its kept training marked as one that cannot be resumed, and one under
-      another driver is warned about and goes on.
+      another driver is warned about and goes on;
+    * a training of the development experiment of two variables, x and p, given no choice of sets, reads the generic
+      set on each and the between set on the pair, writes its posterior, which loads back whole with an encoder of two
+      variables, the frames measured for that encoder on the card, and, stopped after its first pass, resumes to the
+      same bits as the training that never stopped.
 On the processor:
     * a resume refuses a kept training whose code, family (each kind of component's settings in their order among
       it) or prior differs, before anything is built or simulated;
@@ -82,7 +86,12 @@ On the processor:
     * a training given none of its sizes takes the built-in ones: a pass of 32,768 rows, a validation of 4,096, a cap of
       six hours and at most 1,000 passes;
     * a training's place in an average is recorded in its kept training's record and in its posterior's, and a kept
-      training of an average is resumed only in its own place.
+      training of an average is resumed only in its own place;
+    * no choice of sets reads the generic set, and the between set beside it for several variables; the between set
+      chosen for one variable is refused under the sets, before anything is built; an experiment of two variables
+      passes the checks made before anything is spent, its identity holding the chance each variable is kept; and the
+      frames measured for an encoder of one variable are those measured before several variables were read (frozen
+      here), those of two counting what the set call holds for two and each variable's own part of a recording.
 
 Everything is written to the suites' temp store; the models are registered from their files and taken out again.
 """
@@ -168,6 +177,17 @@ def _experiment(lo: float = 1.0, hi: float = 2.0, *, noise: float = 0.5):
     experiment = read_experiment(config.experiments_folder(_NAME) / "development.json")
     (channel,) = experiment.channels
     return replace(experiment, channels=(replace(channel, noise=noise),),
+                   recordings=tuple(replace(recording, length=lo) for recording in experiment.recordings),
+                   family=replace(experiment.family, length=Box(lo, hi, "log")))
+
+
+def _two_experiment(lo: float = 1.0, hi: float = 2.0):
+    """The typed 3D model's development experiment of two variables, x recorded with a measurement noise of 0.5 nm and
+    the open probability p with its own, x kept in every design and p in half, its family's recordings ``lo`` to
+    ``hi`` seconds long and its own recordings ``lo`` long."""
+    experiment = read_experiment(config.experiments_folder(_NAME) / "development-two.json")
+    x, p = experiment.channels
+    return replace(experiment, channels=(replace(x, noise=0.5), p),
                    recordings=tuple(replace(recording, length=lo) for recording in experiment.recordings),
                    family=replace(experiment.family, length=Box(lo, hi, "log")))
 
@@ -547,6 +567,83 @@ def test_a_resumed_training_keeps_the_range_bit_for_bit(stopped):
     assert bool(torch.isfinite(first_lo).any()) and bool(torch.isfinite(first_hi).any())
     assert bool((lo <= first_lo).all()) and bool((hi >= first_hi).all())
     assert not (torch.equal(lo, first_lo) and torch.equal(hi, first_hi))
+
+
+@pytest.fixture(scope="module")
+def two_variables(cfg, tmp_path_factory):
+    """Trainings of the development experiment of two variables, x and p, given no choice of sets, at a pass of 64 rows,
+    a validation of 32 and two passes, in calls of 2^19 frames and batches of 2^17, in a store of their own: one
+    stopped after its first pass, its kept training as listed then; the same training never stopped; and the stopped
+    one resumed."""
+    with use_store(ArtifactStore(tmp_path_factory.mktemp("set-two"))) as store:
+        prior, experiment = _prior(store, cfg), _two_experiment()
+        save_pass = set_fit_state.SetFitSession.save_pass
+
+        def stop_after_the_first(self, take):
+            save_pass(self, take)
+            if self.passes == 1:
+                raise KeyboardInterrupt
+
+        with pytest.MonkeyPatch.context() as stopping:
+            stopping.setattr(set_fit_state.SetFitSession, "save_pass", stop_after_the_first)
+            with pytest.raises(KeyboardInterrupt):
+                set_training.train_sets(cfg, prior, experiment, seed=_SEED, name="resumed", **_CUT, **_TINY)
+        (kept,) = set_fit_state.kept_set_fits(store)
+        whole = set_training.train_sets(cfg, prior, experiment, seed=_SEED, name="whole", **_CUT, **_TINY)
+        resumed = set_training.train_sets(cfg, prior, experiment, seed=_SEED, name="resumed", resume_fit=kept.id,
+                                          **_TINY)
+        yield SimpleNamespace(store=store, prior=prior, experiment=experiment, kept=kept, whole=whole,
+                              resumed=resumed)
+
+
+@pytest.mark.gpu
+def test_a_tiny_training_of_two_variables_writes_its_posterior_and_loads_it_back(two_variables, cfg):
+    """A training of x and p, given no choice of sets, reads the generic set on each and the between set on the pair;
+    its posterior's record holds both variables, the chance each is kept, the sets and an encoder of two variables, and
+    loads back whole: its encoder and flow, its z-scoring, its scaling, of the 167 numbers and each variable's offset
+    and log scale, and its element spread. The frames measured for its encoder on the card are a batch of a power of
+    two and a call of whole batches."""
+    loaded = two_variables.whole
+    body = loaded.manifest.body
+    held = body["conditioning"]
+    assert [one["name"] for one in held["sets"]] == ["generic", "between"]
+    assert [channel["name"] for channel in held["experiment"]["channels"]] == ["x", "p"]
+    assert held["experiment"]["family"]["keep"] == {"x": 1.0, "p": 0.5}
+    assert (held["encoder"]["n_variables"], held["encoder"]["variables"]) == (2, ["x", "p"])
+    assert held["encoder"]["n_numbers"] == 2 * 73 + 19 + 2
+    assert body["training"]["passes"] == 2 and set_fit_state.kept_set_fits(two_variables.store) == []
+    again = set_records.load_set_posterior(two_variables.store, cfg, loaded.id)
+    assert (again.encoder.n_variables, again.encoder.variables) == (2, ("x", "p"))
+    assert {"variable:x", "variable:p", "numbers:between@x-p", "presence"} <= set(again.encoder.parts)
+    _same_state(again.encoder, loaded.encoder)
+    _same_state(again.estimator, loaded.estimator)
+    for name in ("theta_mean", "theta_std"):
+        assert torch.equal(getattr(again, name), getattr(loaded, name))
+    assert tuple(again.scaling.mean.shape) == (2 * 73 + 19 + 2 + 4,)
+    assert again.family == two_variables.experiment.family
+    assert loaded.spread is not None and torch.equal(again.spread.precision, loaded.spread.precision)
+    family = two_variables.experiment.family
+    grid = design_draws.length_grid(family.length, two_variables.experiment.frame_interval)
+    card = torch.device("cuda")
+    encoder, estimator = copy.deepcopy(again.encoder).to(card), copy.deepcopy(again.estimator).to(card)
+    batch, call = set_training.measured_frames(encoder, estimator, family, grid, n_params=int(again.theta_mean.numel()),
+                                               card=card)
+    assert batch == 2 ** int(math.log2(batch)) and call % batch == 0 and call >= batch, (batch, call)
+
+
+@pytest.mark.gpu
+def test_a_tiny_training_of_two_variables_resumes_to_the_same_bits(two_variables):
+    """A training of x and p stopped after its first pass resumes to the same bits as the one never stopped: its
+    networks, its range read, its losses, the rows and recordings it left out and the time scales it drew again."""
+    kept, whole, resumed = two_variables.kept, two_variables.whole, two_variables.resumed
+    assert (kept.can_resume, kept.passes) == (True, 1)
+    assert kept.identity["family"]["family"]["keep"] == {"x": 1.0, "p": 0.5}
+    training, never_stopped = resumed.manifest.body["training"], whole.manifest.body["training"]
+    assert (training["resumed_fit"], training["passes"]) == (True, 2)
+    _same_state(resumed.encoder, whole.encoder)
+    _same_state(resumed.estimator, whole.estimator)
+    for part in ("losses", "dropped", "time_scales_redrawn", "batches", "calls"):
+        assert training[part] == never_stopped[part], (part, training[part], never_stopped[part])
 
 
 @pytest.mark.gpu
@@ -929,7 +1026,7 @@ def test_a_room_that_cannot_hold_a_training_batch_of_the_familys_longest_row_is_
         return fixed + share * frames * count
 
     monkeypatch.setattr(set_training, "_peak", peak)
-    encoder = SimpleNamespace(n_numbers=3, learned=True)
+    encoder = SimpleNamespace(n_numbers=3, learned=True, n_variables=1)
     padded = _padded(grid)
     assert padded > grid[0], padded
     longest = 32 * grid[-1]
@@ -954,7 +1051,8 @@ def test_a_room_that_cannot_hold_a_training_batch_of_the_familys_longest_row_is_
             assert set_training.MARGIN * fixed + each * longest + results * call <= held, (batch, call)
     assert handed and set(handed) == {(grid[0], padded)}, handed
     handed.clear()
-    set_training.measured_frames(SimpleNamespace(n_numbers=3, learned=False), None, family, grid, n_params=8, card=_CPU)
+    set_training.measured_frames(SimpleNamespace(n_numbers=3, learned=False, n_variables=1), None, family, grid,
+                                 n_params=8, card=_CPU)
     assert handed and set(handed) == {(grid[0], None)}, handed
     assert set_training.longest_row(family, grid) == longest
     few = replace(family, spontaneous=(0, 2), conditions=(0, 3), repeats=(1, 2), recordings=(1, 40))
@@ -976,9 +1074,44 @@ def test_the_recording_the_step_is_measured_beside_is_padded_in_whole_frames(mon
 
     monkeypatch.setattr(set_training, "_peak", peak)
     monkeypatch.setattr(memory, "sim_memory_budget_elements", lambda device, dtype: 2 ** 32)
-    set_training.measured_frames(SimpleNamespace(n_numbers=3, learned=True), None, _experiment().family, grid,
-                                 n_params=8, card=_CPU)
+    set_training.measured_frames(SimpleNamespace(n_numbers=3, learned=True, n_variables=1), None, _experiment().family,
+                                 grid, n_params=8, card=_CPU)
     assert handed and set(handed) == {(515, 592)}, handed
+
+
+#: The frames ``measured_frames`` gave an encoder of the generic set's 73 numbers, with the learned part and without, for
+#: the development family cut to 1 to 2 s, the forward and backward standing in as 3 MiB and 2,000 bytes a frame and the
+#: memory budget reading 2^30 elements: read before an encoder read several variables.
+_ONE_VARIABLE_FRAMES = (262_144, 115_605_504)
+
+
+def test_the_memory_measured_for_one_variable_is_the_same_frames(monkeypatch):
+    """The frames a training batch and a simulation call hold, measured on the processor, the forward and backward
+    standing in as a fixed part of 3 MiB and 2,000 bytes a frame and the memory budget reading 2^30 elements: for an
+    encoder of one variable, those measured before several variables were read (frozen here), with the learned part and
+    without; for one of x and p, the room what the set call holds beside its parts for two variables leaves, and each
+    frame's results two traces and the drive's track, each recording's numbers, row, slot and finiteness, and each
+    variable's offset, log scale and whether it is kept."""
+    experiment = _experiment()
+    family, entries = experiment.family, len(experiment.family.entry_points)
+    grid = design_draws.length_grid(family.length, experiment.frame_interval)
+    fixed, share = 3 * 2 ** 20, 2_000
+    monkeypatch.setattr(set_training, "_peak", lambda _encoder, _estimator, _family, frames, count, _n_params, _card,
+                        beside=None: fixed + share * frames * count)
+    monkeypatch.setattr(memory, "sim_memory_budget_elements", lambda device, dtype: 2 ** 30)
+    for learned in (True, False):
+        encoder = SimpleNamespace(n_numbers=73, learned=learned, n_variables=1)
+        assert set_training.measured_frames(encoder, None, family, grid, n_params=24,
+                                            card=_CPU) == _ONE_VARIABLE_FRAMES, learned
+    n_numbers = 2 * 73 + 19 + 2
+    two = SimpleNamespace(n_numbers=n_numbers, learned=True, n_variables=2)
+    room = 4 * 2 ** 30 - set_simulation.beside_bytes(entries, 2)
+    results = 4 * (2 + entries) + (4 * n_numbers + 2 * 9 + 17) / grid[0]
+    each = set_training.MARGIN * share + results
+    batch = 2 ** int(math.floor(math.log2((set_training.BATCH_SHARE * room - set_training.MARGIN * fixed) / each)))
+    longest = set_training.longest_row(family, grid)
+    batches = int((room - set_training.MARGIN * fixed - each * max(batch, longest)) // (results * batch))
+    assert set_training.measured_frames(two, None, family, grid, n_params=24, card=_CPU) == (batch, batches * batch)
 
 
 def _counting_draws(family, grid, generator):
@@ -1635,6 +1768,55 @@ def test_a_choice_of_sets_that_cannot_be_read_is_said_with_one_full_stop(monkeyp
     with pytest.raises(Refusal) as said:
         set_training.chosen_sets((("generic", None),))
     assert str(said.value).endswith(": this choice cannot be read.") and ".." not in str(said.value), str(said.value)
+
+
+def _names(chosen) -> list:
+    return [one.set.name for one in chosen]
+
+
+def test_the_between_set_is_read_by_default_for_several_variables_and_refused_for_one(cfg, store, nothing_built):
+    """No choice of sets reads the generic set whole, and for several variables the between set beside it; a choice
+    given is read as given. The between set named for one variable is refused under the sets, by the choice and by the
+    trainer before anything is built or written. A training of one variable given no choice is held to the identity of
+    one given the generic set; one of two variables names both sets."""
+    assert _names(set_training.chosen_sets(None)) == ["generic"]
+    assert _names(set_training.chosen_sets(None, variables=2)) == ["generic", "between"]
+    assert _names(set_training.chosen_sets((("generic", None),), variables=2)) == ["generic"]
+    assert _names(set_training.chosen_sets((("between", None),), variables=3)) == ["between"]
+    for sets in ((("between", None),), (("generic", None), ("between", None))):
+        with pytest.raises(Refusal) as refused:
+            set_training.chosen_sets(sets)
+        assert refused.value.field == "sets" and "between" in str(refused.value), str(refused.value)
+    prior = _prior(store, cfg)
+    with pytest.raises(Refusal) as refused:
+        set_training.train_sets(cfg, prior, _experiment(), sets=(("between", None),), seed=_SEED, **_TINY)
+    assert refused.value.field == "sets", (refused.value.field, str(refused.value))
+    assert [row for row in store.list("posterior")] == [] and [row for row in store.list("fit")] == []
+    given = dict(learned=True, seed=_SEED, batch_frames=4096, **_TINY)
+    assert (set_training.fit_identity(cfg, prior, _experiment(), sets=None, **given)
+            == set_training.fit_identity(cfg, prior, _experiment(), sets=(("generic", None),), **given))
+    two = set_training.fit_identity(cfg, prior, _two_experiment(), **given)
+    assert [name for name, _version, _numbers in two["sets"]] == ["generic", "between"]
+
+
+def test_a_training_of_two_variables_is_no_longer_refused_and_its_identity_holds_keep(cfg, store, nothing_built):
+    """An experiment of two variables passes every check the trainer makes before it spends anything, and its kept
+    training's identity holds its channels and its family whole, the chance each variable is kept among it: a family
+    keeping p at another chance is another identity."""
+    prior, experiment = _prior(store, cfg), _two_experiment()
+    rows = _TINY["pass_rows"] + _TINY["validation_rows"]
+    grid, *_clock = set_training._refuse_what_cannot_train(cfg, prior, experiment, True, registry.get(_NAME),
+                                                           rows=rows)
+    assert grid == design_draws.length_grid(experiment.family.length, experiment.frame_interval)
+    given = dict(learned=True, seed=_SEED, batch_frames=4096, **_TINY)
+    identity = set_training.fit_identity(cfg, prior, experiment, **given)
+    held = identity["family"]
+    assert [channel["name"] for channel in held["channels"]] == ["x", "p"]
+    assert held["family"]["keep"] == {"x": 1.0, "p": 0.5}
+    other = replace(experiment, family=replace(experiment.family, keep={"x": 1.0, "p": 0.25}))
+    differs = fit_state.first_difference(identity, set_training.fit_identity(cfg, prior, other, **given),
+                                         parts=("family",))
+    assert differs is not None and differs.part == "family", differs
 
 
 def test_time_scales_past_the_guard_are_redrawn_and_counted(cfg, store):

@@ -73,6 +73,12 @@ THE SCALING. Fitted on the first pass's finite recordings (``set_encoder.fit_set
 simulated once for their numbers, every generator put back as it was, and then again to train on, the same rows in the
 same calls, so the same bits.
 
+THE VARIABLES. An experiment records one variable or several, its channels, each recording of a row keeping those its
+design keeps (``Designs.kept``). The statistic sets read are those chosen, laid out in the columns of the experiment's
+variables (``columns_read``); none chosen reads the generic set whole, and for several variables the between set whole
+beside it, on each pair; a set of pairs chosen for one variable is refused, under the sets. The networks are built for
+the experiment's variables (core/SBI/set_encoder.py), a training of one variable as it always was.
+
 THE TRAINING. The flow (``hybrid_training.FLOW``) is built on the representation with no standardisation of it
 (``set_records.build_networks``); the encoder is applied outside the flow, and both are trained through the flow's loss,
 by Adam over every parameter of both (the scaling is no parameter). A recording that is not finite is out of its row's
@@ -152,7 +158,7 @@ from core.runs import public_entry
 from core.SBI import (clock, design_draws, fit_state, hybrid_training, memory, recordings, reparam, set_fit_state,
                       set_records, statistic_sets, training_rows)
 from core.SBI.design_draws import Designs
-from core.SBI.set_encoder import FEWEST_LEARNED_FRAMES, fit_set_scaling, flags_of, most_padded
+from core.SBI.set_encoder import FEWEST_LEARNED_FRAMES, fit_set_scaling, most_padded
 from core.SBI.set_simulation import GROUP_FIELDS, SetBatch, SetGroup, SetSimulator, beside_bytes
 from core.Solvers import fused, nvrtc
 
@@ -604,20 +610,29 @@ def cut_call(call: SetBatch, parts) -> Iterator[SetBatch]:
 
 
 # ── the networks and the memory ──────────────────────────────────────────────────────────────────────────────────────
+def columns_read(experiment, chosen) -> statistic_sets.Columns:
+    """The columns a training of ``experiment`` reads of the statistic sets ``chosen``, on its channels, its variables,
+    in their order (``statistic_sets.columns_of``)."""
+    return statistic_sets.columns_of(chosen, [channel.name for channel in experiment.channels])
+
+
 def encoder_shape(experiment, chosen, *, learned: bool, n_params: int, element_width: int = ELEMENT_WIDTH) -> dict:
     """The shape of the networks a training of ``experiment``'s family builds (``set_records.build_networks``), reading
-    the statistic sets ``chosen`` and, when ``learned``, the learned part, for ``n_params`` inferred parameters: as the
-    posterior's record holds it."""
+    the statistic sets ``chosen`` on its variables (``columns_read``) and, when ``learned``, the learned part, for
+    ``n_params`` inferred parameters: as the posterior's record holds it, the count of variables and their names for
+    several alone, so that the shape of one variable is what it always was."""
     family, length = experiment.family, experiment.family.length
     ends = (length.lo, length.hi) if isinstance(length, experiments.Box) else (length.value, length.value)
     grid = design_draws.length_grid(length, experiment.frame_interval)
     n_tag = int(design_draws.tag_features(design_draws.draw_designs(family, 1, torch.Generator(), grid),
                                           family).shape[-1])
     least = 2 * int(n_params)
-    return {"n_numbers": sum(len(one.columns) for one in chosen), "n_entries": len(family.entry_points),
+    names = [channel.name for channel in experiment.channels]
+    several = {} if len(names) == 1 else {"n_variables": len(names), "variables": names}
+    return {"n_numbers": columns_read(experiment, chosen).width, "n_entries": len(family.entry_points),
             "n_tag": n_tag, "n_params": int(n_params), "length_box": [float(ends[0]), float(ends[1])],
             "frame_interval": float(experiment.frame_interval), "learned": bool(learned),
-            "element_width": int(element_width), "width": 8 * math.ceil(least / 8)}
+            "element_width": int(element_width), "width": 8 * math.ceil(least / 8), **several}
 
 
 def _peak(encoder, estimator, family, frames: int, count: int, n_params: int, card: torch.device,
@@ -626,19 +641,24 @@ def _peak(encoder, estimator, family, frames: int, count: int, n_params: int, ca
     count, for ``count`` synthetic recordings of ``frames`` frames, a row each, and, when ``beside`` is given, one more
     of ``beside`` frames in a row of its own, which the encoder reads in one run with them when their lengths share one
     (``set_encoder.read_buckets``), padding them to its length: tones in white noise from a generator of the
-    measurement's own, one variable kept, no drive, numbers of 0. The gradients are let go after."""
+    measurement's own, every variable of the encoder's kept, each a tone of its own for several, no drive, numbers of 0.
+    The gradients are let go after."""
     noise = torch.Generator(device=card).manual_seed(0)
+    count_of = encoder.n_variables
 
     def group(length: int, first: int, n: int) -> SetGroup:
         cycles = torch.linspace(0.002, 0.2, n, device=card)[:, None]
         traces = torch.sin((2 * math.pi) * cycles * torch.arange(length, dtype=torch.float32, device=card))
-        traces = traces + 0.5 * torch.randn((n, length), generator=noise, device=card)
-        zeros = torch.zeros((n, 1), device=card)
+        if count_of == 1:
+            traces = (traces + 0.5 * torch.randn((n, length), generator=noise, device=card))[:, None, :]
+        else:
+            traces = traces[:, None, :] + 0.5 * torch.randn((n, count_of, length), generator=noise, device=card)
+        zeros = torch.zeros((n, count_of), device=card)
         return SetGroup(frames=length, row=torch.arange(first, first + n, device=card),
-                        slot=torch.zeros(n, dtype=torch.int64, device=card), traces=traces[:, None, :],
+                        slot=torch.zeros(n, dtype=torch.int64, device=card), traces=traces,
                         drive=torch.zeros((n, encoder.n_entries, length), device=card),
                         statistics=torch.zeros((n, encoder.n_numbers), device=card), offset=zeros, log_scale=zeros,
-                        kept=torch.ones((n, 1), dtype=torch.bool, device=card),
+                        kept=torch.ones((n, count_of), dtype=torch.bool, device=card),
                         finite=torch.ones(n, dtype=torch.bool, device=card))
 
     groups = (group(frames, 0, count),)
@@ -690,8 +710,10 @@ def measured_frames(encoder, estimator, family, grid, *, n_params: int, card,
     run pads, and a batch of any lengths is counted at most: once to let go what a first call takes for good, then at
     two sizes, the share of a frame of their own the second's peak less the first's over the frames between them, and
     the fixed part what the first took beyond its share. A call's results, and a batch's copy of its own, are each
-    frame's trace and drive and each recording's numbers and place, counted at the same length. Torch's generators are
-    left as they were.
+    frame's traces, one a variable, and drive, and each recording's numbers and place, counted at the same length: its
+    numbers, its row and its slot, whether it is finite, and each variable's offset, log scale and whether it is kept.
+    What the set call holds beside its parts is counted for the encoder's variables. Torch's generators are left as
+    they were.
 
     Refused under the device, before any row is drawn to train on: a room that cannot hold a training batch of the
     family's longest row, its step, its copy of its recordings and its call's results, the message saying the room and
@@ -709,8 +731,14 @@ def measured_frames(encoder, estimator, family, grid, *, n_params: int, card,
         peaks = [_peak(encoder, estimator, family, shortest, count, n_params, card, beside=beside) for count in sizes]
     share = max(0.0, (peaks[1] - peaks[0]) / ((sizes[1] - sizes[0]) * shortest))
     fixed = max(0.0, peaks[0] - share * sizes[0] * shortest)
-    room = 4 * memory.sim_memory_budget_elements(card, torch.float32) - beside_bytes(len(family.entry_points))
-    results = 4 * (1 + len(family.entry_points)) + (4 * encoder.n_numbers + 25) / shortest
+    count_of = encoder.n_variables
+    room = (4 * memory.sim_memory_budget_elements(card, torch.float32)
+            - beside_bytes(len(family.entry_points), count_of))
+    # A recording's own beside its numbers: its row and slot (8 bytes each) and finiteness (1), and each variable's
+    # offset and log scale (4 each) and, for several variables, whether it is kept (1); for one variable 25 bytes, its
+    # kept variable not counted, as it never was.
+    own = 25 if count_of == 1 else 17 + 9 * count_of
+    results = 4 * (count_of + len(family.entry_points)) + (4 * encoder.n_numbers + own) / shortest
     each = MARGIN * share + results
     longest = longest_row(family, grid)
     need = MARGIN * fixed + (each + results) * longest
@@ -768,14 +796,23 @@ def resolved_knobs(*, wall_s, pass_rows, validation_rows, batch_frames, call_fra
                                  field="max_passes")}
 
 
-def chosen_sets(sets) -> tuple:
+def chosen_sets(sets, *, variables: int = 1) -> tuple:
     """The statistic sets ``sets`` names, each a set's name and the numbers or groups chosen from it (None for the whole
-    set), as ``statistic_sets.choose`` takes them; a set or a number it does not know, or an empty choice of one,
-    refused under the sets, as it says."""
+    set), as ``statistic_sets.choose`` takes them, for recordings of ``variables`` variables; None names the generic
+    set, whole, and for several variables the between set, whole, beside it. A set or a number it does not know, or an
+    empty choice of one, refused under the sets, as it says; so is a set of pairs of variables chosen for recordings of
+    one variable, which hold no pair."""
+    if sets is None:
+        sets = (("generic", None),) + ((("between", None),) if variables > 1 else ())
     try:
-        return tuple(statistic_sets.choose(name, None if only is None else tuple(only)) for name, only in sets)
+        chosen = tuple(statistic_sets.choose(name, None if only is None else tuple(only)) for name, only in sets)
     except ValueError as error:
         raise Refusal(f"The statistic sets chosen cannot be read: {str(error).rstrip('.')}.", field="sets") from None
+    paired = [one.set.name for one in chosen if one.set.pairs]
+    if paired and variables == 1:
+        raise Refusal(f"The {paired[0]} set reads a pair of variables, and the experiment's recordings record one "
+                      f"variable, which makes no pair: choose it for an experiment of several.", field="sets")
+    return chosen
 
 
 def _clock_of(cfg, experiment) -> tuple[float, float, int]:
@@ -877,7 +914,7 @@ class Averaging:
                    tuple(names), asked)
 
 
-def fit_identity(cfg, prior, experiment, *, sets=(("generic", None),), learned: bool = True, seed: int,
+def fit_identity(cfg, prior, experiment, *, sets=None, learned: bool = True, seed: int,
                  wall_s=None, pass_rows=None, validation_rows=None, batch_frames=None, call_frames=None,
                  max_passes=None, region=None) -> dict:
     """A set training's identity (``set_fit_state.IDENTITY_PARTS``) but its network's shape and its kernels, as its kept
@@ -885,14 +922,14 @@ def fit_identity(cfg, prior, experiment, *, sets=(("generic", None),), learned: 
     own (``set_records.load_training_prior``), with the box's parameters, ends and log box; the
     experiment's frame interval, channels and family, and each kind of component with its settings in the order the
     design draws read them (``experiments.SETTINGS``, held by value, a constant having no source of its own to digest);
-    the statistic sets, each with its version and its numbers; the simulator, by
-    its version, the model and the file it was read from, the units file, the box's longest time scale and the clock's
-    steps; the record clock and the step divisor; the settings, the knobs resolved as ``train_sets`` resolves them
-    (``batch_frames`` and ``call_frames`` as given, None until measured), and a narrowing round's ``region`` by its
-    digest (``SetRegion.digest``); the code; and the libraries."""
+    the statistic sets, each with its version and its numbers (``chosen_sets``, for the experiment's variables); the
+    simulator, by its version, the model and the file it was read from, the units file, the box's longest time scale
+    and the clock's steps; the record clock and the step divisor; the settings, the knobs resolved as ``train_sets``
+    resolves them (``batch_frames`` and ``call_frames`` as given, None until measured), and a narrowing round's
+    ``region`` by its digest (``SetRegion.digest``); the code; and the libraries."""
     knobs = resolved_knobs(wall_s=wall_s, pass_rows=pass_rows, validation_rows=validation_rows,
                            batch_frames=batch_frames, call_frames=call_frames, max_passes=max_passes)
-    chosen = chosen_sets(sets)
+    chosen = chosen_sets(sets, variables=len(experiment.channels))
     spec = registry.get(cfg.model)
     grid = design_draws.length_grid(experiment.family.length, experiment.frame_interval)
     dt_exp, dt_nd_min, steady_idx = _clock_of(cfg, experiment)
@@ -941,12 +978,12 @@ def fit_identity(cfg, prior, experiment, *, sets=(("generic", None),), learned: 
 def _refuse_what_cannot_train(cfg, prior, experiment, learned: bool, spec, *, rows: int,
                               narrowing: "Narrowing | None" = None) -> tuple:
     """Refuse, before anything is spent, what the training cannot take: a model that is not one of one's own, an
-    experiment of another model or of more than one channel, a family whose shortest recording the readers chosen cannot
-    read, an experiment that cannot be written as its file, a clock past the fine-step guard even at the box's longest
-    time scale, a box whose non-dimensional parameters are not the model's, a prior of other parameters, and a family
-    whose longest recording so few of the box's time scales let run inside the guard (``RowDraws.inside_share``) that
-    one of ``rows`` rows, a pass's and the validation's, would run through ``REDRAW_ROUNDS`` rounds of time scales drawn
-    again with none inside with a chance above ``GUARD_SHARE_RISK``. Past them, says the share of the box's time scales
+    experiment of another model, a family whose shortest recording the readers chosen cannot read, an experiment that
+    cannot be written as its file, a clock past the fine-step guard even at the box's longest time scale, a box whose
+    non-dimensional parameters are not the model's, a prior of other parameters, and a family whose longest recording
+    so few of the box's time scales let run inside the guard (``RowDraws.inside_share``) that one of ``rows`` rows, a
+    pass's and the validation's, would run through ``REDRAW_ROUNDS`` rounds of time scales drawn again with none inside
+    with a chance above ``GUARD_SHARE_RISK``. Past them, says the share of the box's time scales
     that would take the family's longest recording past the guard, by which a row of that recording's redraw cuts the
     prior. For a narrowing round (``narrowing``) the last check is the round's, under the level: a region that keeps
     none of the prior; one that keeps so little (``RowDraws.region_shares``) that ``REDRAW_ROUNDS`` rounds of
@@ -961,9 +998,6 @@ def _refuse_what_cannot_train(cfg, prior, experiment, learned: bool, spec, *, ro
     if str(experiment.model).lower() != str(cfg.model).lower():
         raise Refusal(f"The experiment '{experiment.name}' is of the model {experiment.model}, and this box is of "
                       f"{cfg.model}.", field="experiment")
-    if len(experiment.channels) != 1:
-        raise Refusal(f"The set trainer reads one channel; the experiment '{experiment.name}' records "
-                      f"{len(experiment.channels)}.", field="experiment")
     grid = design_draws.length_grid(experiment.family.length, experiment.frame_interval)
     fewest = FEWEST_LEARNED_FRAMES if learned else FEWEST_READ_FRAMES
     if grid[0] < fewest:
@@ -1126,6 +1160,7 @@ class _Training:
     def __init__(self, *, cfg, prior, experiment, chosen, learned, seed, knobs, grid, clock_of, spec, card,
                  narrowing: "Narrowing | None" = None):
         self.family, self.experiment, self.chosen, self.learned = experiment.family, experiment, chosen, learned
+        self.columns = columns_read(experiment, chosen)
         self.seed, self.card, self.spec, self.cfg = seed, card, spec, cfg
         self.pass_rows, self.validation_rows = knobs["pass_rows"], knobs["validation_rows"]
         self.max_passes, self.batch_frames, self.call_frames = (knobs["max_passes"], knobs["batch_frames"],
@@ -1159,7 +1194,8 @@ class _Training:
         set; then the scaling of a new training, or a resumed one's state put back."""
         self.draws.z_score()
         shape = encoder_shape(self.experiment, self.chosen, learned=self.learned, n_params=len(self.draws.theta_mean))
-        self.encoder, self.estimator = set_records.build_networks(shape, flags_of(self.chosen), self.card)
+        self.encoder, self.estimator = set_records.build_networks(shape, self.columns.flags, self.card,
+                                                                  sets=self.columns.parts)
         self.network = fit_state.network_digest(nn.ModuleDict({"encoder": self.encoder, "estimator": self.estimator}))
         if resumed is not None and resumed[0].get("network") != self.network:
             raise fit_state.FitMismatch("its networks are not of the shape it was kept with")
@@ -1234,10 +1270,12 @@ class _Training:
             groups.extend(SimpleNamespace(statistics=group.statistics[group.finite].cpu(),
                                           offset=group.offset[group.finite].cpu(),
                                           log_scale=group.log_scale[group.finite].cpu(),
+                                          kept=group.kept[group.finite].cpu(),
                                           finite=torch.ones(int(group.finite.sum()), dtype=torch.bool))
                           for group in call.groups)
             del call
-        scaling = fit_set_scaling(SimpleNamespace(groups=groups), flags_of(self.chosen))
+        scaling = fit_set_scaling(SimpleNamespace(groups=groups), self.columns.flags, sets=self.columns.parts,
+                                  variables=self.columns.variables)
         self.put_generators(held)
         self.draws.redrawn = redrawn
         for name in ("lo", "hi", "mean", "std"):
@@ -1443,14 +1481,15 @@ class _Training:
 
 
 @public_entry
-def train_sets(cfg, prior, experiment, *, sets=(("generic", None),), learned: bool = True, seed: int,
+def train_sets(cfg, prior, experiment, *, sets=None, learned: bool = True, seed: int,
                wall_s: "float | None" = None, pass_rows: "int | None" = None, validation_rows: "int | None" = None,
                batch_frames: "int | None" = None, call_frames: "int | None" = None, max_passes: "int | None" = None,
                device: str = "cuda", name: str = "", note: str = "", store=None, resume_fit: "str | None" = None,
                if_name_taken: str = "refuse") -> set_records.LoadedSetPosterior:
     """A set posterior of ``cfg``'s model on its box, trained from ``prior`` (a ``LoadedPrior``) on rows drawn from
     ``experiment``'s family (the module's account), reading the statistic sets ``sets`` (each a set's name and the
-    numbers or groups chosen from it, None for the whole set) and, when ``learned``, the learned part; from ``seed``, on
+    numbers or groups chosen from it, None for the whole set; None for the generic set, and for an experiment of several
+    variables the between set beside it, ``chosen_sets``) and, when ``learned``, the learned part; from ``seed``, on
     the card ``device``; a pass of ``pass_rows`` rows (32,768 when None), a validation of ``validation_rows`` (4,096),
     at most ``max_passes`` passes (1,000) and the wall-clock cap ``wall_s`` (21,600 s, six hours); a training batch of
     at most ``batch_frames`` frames and a simulation call of at most ``call_frames``, each measured when None, and a
@@ -1460,11 +1499,11 @@ def train_sets(cfg, prior, experiment, *, sets=(("generic", None),), learned: bo
 
     Refused before anything is spent: a device that is not a card, under the device; a seed out of its range; a knob
     that is not a number of its kind, under its own key; a statistic set or a number of one this version does not know,
-    or an empty choice of one, under the sets, and a choice with nothing to read, under the learned part; a model that
-    is not one of one's own, under the model; an experiment of another model or of another number of channels than
-    one, a family too short for its readers or past the fine-step guard, one whose longest recording too few of the
-    box's time scales let run inside the guard, and an experiment that cannot be written as its file, under the
-    experiment; a box of other parameters than the model's, under the bounds; a prior of other parameters, under the
+    or an empty choice of one, or a set of pairs chosen for an experiment of one variable, under the sets, and a choice
+    with nothing to read, under the learned part; a model that is not one of one's own, under the model; an experiment
+    of another model, a family too short for its readers or past the fine-step guard, one whose longest recording too
+    few of the box's time scales let run inside the guard, and an experiment that cannot be written as its file, under
+    the experiment; a box of other parameters than the model's, under the bounds; a prior of other parameters, under the
     prior; a name that is taken; and a kept training that is not there, cannot be resumed or was trained otherwise,
     under the kept training. Refused when the frames are measured, before any row is drawn to train on: a room the
     memory limit leaves that cannot hold a training batch of the family's longest row, under the device. A stop or a
@@ -1499,7 +1538,7 @@ def trained_posterior(cfg, prior, experiment, *, sets, learned: bool, seed: int,
     seed = rng.require_seed(seed)
     knobs = resolved_knobs(wall_s=wall_s, pass_rows=pass_rows, validation_rows=validation_rows,
                            batch_frames=batch_frames, call_frames=call_frames, max_passes=max_passes)
-    chosen = chosen_sets(sets)
+    chosen = chosen_sets(sets, variables=len(experiment.channels))
     if not learned and not any(one.columns for one in chosen):
         raise Refusal("A choice with nothing to read: neither the learned part nor any statistic set's numbers.",
                       field="learned")
@@ -1692,7 +1731,7 @@ def timing_estimate(seconds: dict, losses: dict, *, wall_s: float, max_passes: i
 
 
 @public_entry
-def time_sets(cfg, prior, experiment, *, sets=(("generic", None),), learned: bool = True, seed: int,
+def time_sets(cfg, prior, experiment, *, sets=None, learned: bool = True, seed: int,
               wall_s: "float | None" = None, pass_rows: "int | None" = None, validation_rows: "int | None" = None,
               batch_frames: "int | None" = None, call_frames: "int | None" = None, max_passes: "int | None" = None,
               device: str = "cuda", name: str = "", note: str = "", store=None, if_name_taken: str = "refuse"):
@@ -1722,7 +1761,7 @@ def time_sets(cfg, prior, experiment, *, sets=(("generic", None),), learned: boo
     seed = rng.require_seed(seed)
     knobs = resolved_knobs(wall_s=wall_s, pass_rows=pass_rows, validation_rows=validation_rows,
                            batch_frames=batch_frames, call_frames=call_frames, max_passes=max_passes)
-    chosen = chosen_sets(sets)
+    chosen = chosen_sets(sets, variables=len(experiment.channels))
     if not learned and not any(one.columns for one in chosen):
         raise Refusal("A choice with nothing to read: neither the learned part nor any statistic set's numbers.",
                       field="learned")

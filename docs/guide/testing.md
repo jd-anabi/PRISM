@@ -109,13 +109,13 @@ and the session guards).
     `tests/test_statistic_sets.py`, 5 in `tests/test_between_set.py`, 5 in
     `tests/test_driven_numbers.py`, 10 in `tests/test_statistics_graphs.py`, 41 in
     `tests/test_set_simulation.py`,
-    10 in `tests/test_set_encoder.py`, 12 in `tests/test_set_training.py`, 2 in
+    10 in `tests/test_set_encoder.py`, 14 in `tests/test_set_training.py`, 2 in
     `tests/test_set_inference.py`, 2 in `tests/test_set_calibration.py`, 1 in
     `tests/test_set_predictive.py`, 2 in `tests/test_set_checks.py`, 2 in
     `tests/test_set_pass_rule.py`, 5 in `tests/test_set_rounds.py`, 3 in `tests/test_set_average.py`,
     1 in `tests/test_set_card.py`, 1 in `tests/test_set_fit_drill.py` and 2 in
     `tests/test_set_prior.py`
-    ([The representation's card tests](#the-representations-card-tests)); 171 in all, in twenty-one
+    ([The representation's card tests](#the-representations-card-tests)); 173 in all, in twenty-one
     suites ([The card tests in the fast gate](#the-card-tests-in-the-fast-gate));
   - `display`: needs a real screen, and is skipped offscreen. In PowerShell,
     `$env:QT_QPA_PLATFORM = "windows"; python -m pytest -m display; Remove-Item Env:QT_QPA_PLATFORM`
@@ -1057,7 +1057,7 @@ repository root:
   processor (about 1e-6 apart as measured), float32 throughout, every weight's gradient finite and
   not 0 throughout at the first step, forty steps of Adam bringing a loss below half its first
   value, and the scaling's buffers unmoved.
-- `tests/test_set_training.py`, 12: the set trainer for the typed 3D model on its master box, its
+- `tests/test_set_training.py`, 14: the set trainer for the typed 3D model on its master box, its
   development family cut to recordings of 1 to 2 s: the frames a training batch holds, measured
   where the memory limit leaves 256 MiB beside what the set call holds beside its parts, a power of
   two whose forward and backward over the family's shortest recordings, with the batch's copy of
@@ -1081,8 +1081,12 @@ repository root:
   and, at the same sizes, a short fit's timing, twice: its preparation, the scaling's simulation, one
   pass and its validation each timed, a diagnostic written and read back, no kept training and no
   posterior, and the passes estimated up to the fewer of the most passes and those the wall-clock cap
-  allows, stopped by the most passes at a cap of 55 minutes and by the cap at 30 s; and a block seeded
-  on the processor leaving every card's generator as it found it.
+  allows, stopped by the most passes at a cap of 55 minutes and by the cap at 30 s; a training of the
+  development experiment of two variables, x and p, given no choice of sets, at the same sizes: the
+  generic set read on each and the between set on the pair, its posterior written and loaded back
+  whole with an encoder of two variables, the frames measured for that encoder on the card, and,
+  stopped after its first pass, resumed to the same bits as the training that never stopped (two
+  tests); and a block seeded on the processor leaving every card's generator as it found it.
 - `tests/test_set_inference.py`, 2: a tiny training of the development family cut to recordings of
   1 to 2 s (a pass of 64 rows, a validation of 32, two passes), its posterior read back on the card,
   and two recordings, one spontaneous and one a tone, giving 64 samples, every one finite and inside

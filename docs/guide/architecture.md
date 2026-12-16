@@ -1809,7 +1809,7 @@ argument, and the store's records are the only files it writes.
 
 - **Refused before anything is spent:** a device that is not a card (under the device); a seed out
   of its range; a model that is not one of one's own (under the model); an experiment of another
-  model or of more than one channel, a family whose shortest recording the readers chosen cannot
+  model, a family whose shortest recording the readers chosen cannot
   read (513 frames with the learned part, whose spectrogram's windows of 1,024 frames are padded by
   half a window reflected from the recording; 4 without), a family past the fine-step guard at the
   box's longest time scale, a family whose longest recording so few of the box's time scales let
@@ -1821,8 +1821,9 @@ argument, and the store's records are the only files it writes.
   (under the prior); a taken name; and a kept training that is not there, cannot be resumed or was
   trained otherwise (under the kept training). A knob that is not a number of its kind is refused
   under its own key (the rows of a pass and of the validation, the two frames budgets, the passes
-  and the wall-clock budget); a statistic set or a number of one this version does not know, or an
-  empty choice of one, under the sets; and a choice with nothing to read, no statistic set's numbers
+  and the wall-clock budget); a statistic set or a number of one this version does not know, an
+  empty choice of one, or a set of pairs of variables (the between set) chosen for an experiment of
+  one variable, under the sets; and a choice with nothing to read, no statistic set's numbers
   and no learned part, under the learned part. When the frames are measured, before any row is
   drawn to train on, a room the memory limit leaves that cannot hold a training batch of the
   family's longest row is refused under the device.

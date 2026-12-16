@@ -91,6 +91,7 @@ SET_FIT_CODE: tuple[str, ...] = (
     "core.SBI.set_training.split_batches",
     "core.SBI.set_training.split_calls",
     "core.SBI.set_training.cut_call",
+    "core.SBI.set_training.columns_read",
     "core.SBI.set_training.encoder_shape",
     "core.SBI.set_training._peak",
     "core.SBI.set_training.longest_row",

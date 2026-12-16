@@ -708,7 +708,7 @@ def _held_to(m, cfg, prior, experiment, *, sets, learned, knobs: dict, said: str
     block holds them."""
     conditioning = m.body.get("conditioning") or {}
     chosen = [{"name": one.set.name, "version": one.set.version, "numbers": list(one.names)}
-              for one in set_training.chosen_sets(sets)]
+              for one in set_training.chosen_sets(sets, variables=len(experiment.channels))]
     differ = []
     if (conditioning.get("prior") or {}).get("id") != prior.id:
         differ.append(f"the prior {(conditioning.get('prior') or {}).get('id')}, and {prior.id} is given")
@@ -856,7 +856,7 @@ def continued_turn(store, cfg, m, place, said: str, prior, experiment, *, traini
 
 
 @public_entry
-def train_averaged_sets(cfg, prior, experiment, *, trainings: int = 1, sets=(("generic", None),), learned: bool = True,
+def train_averaged_sets(cfg, prior, experiment, *, trainings: int = 1, sets=None, learned: bool = True,
                         seed: "int | None" = None, wall_s: "float | None" = None, pass_rows: "int | None" = None,
                         validation_rows: "int | None" = None, batch_frames: "int | None" = None,
                         call_frames: "int | None" = None, max_passes: "int | None" = None, device: str = "cuda",
