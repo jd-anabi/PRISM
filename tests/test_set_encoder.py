@@ -33,8 +33,8 @@ for designs of the typed 3D model's development family at 600 and 1,000 frames o
       recording that is not finite reaches none of its run's others; the lengths a run keeps are read from each
       convolution's own geometry, and a branch the padded reading cannot read is refused when the encoder is built.
     * With no part replaced a batch reads as it does with none asked for, bit for bit, and an encoder built with its
-      sets' names as one built without them. Each part replaced (the response, the drive and the spectrogram the
-      learned part reads, a set's numbers, the offset and the log scale, the tag and the length) changes only its own
+      numbers' parts named as one built without them. Each part replaced (the response, the drive and the spectrogram
+      the learned part reads, a set's numbers, the offset and the log scale, the tag and the length) changes only its own
       place in the element and only for the recordings that read it, entering a run read padded over each recording's
       own frames and windows alone, a number whose flag is down left 0; nothing replaced moves the range the training
       read; a part the encoder does not read, a value of another shape or one not finite is refused. Each part's sums
@@ -42,6 +42,14 @@ for designs of the typed 3D model's development family at 600 and 1,000 frames o
       replaced changing only its own numbers.
     * A box of lengths or a group too short for the spectrogram is refused, and so is what the encoder cannot read,
       among it tags of another shape than the batch's and a group whose length is not its frames'.
+    * An encoder of one variable is built as before: the same layers, in the same order, and the same first weights
+      (their digest frozen here), with no presence flag.
+    * An encoder of two variables, x and p, of the development experiment of two variables, the generic set read on
+      each and the between set on the pair: each variable's trace is a channel of the trace branch and each one's
+      spectrogram bins a block of the spectrogram branch's; what a hidden variable was simulated as, not finite
+      included, changes nothing it gives, bit for bit, nor its scaling nor the range read; each variable's offset and
+      log scale are scaled by columns of their own, marked by its presence flag; and the parts name each variable,
+      one part replacing all of a variable as its pieces replaced do.
     * On the card the encoder reads a batch as the processor does, within the card's rounding, and trains.
 
 Nothing here writes a file or simulates.
@@ -65,7 +73,7 @@ from core.SBI import set_encoder, statistic_sets
 from core.SBI.design_draws import DESIGN_FIELDS, Designs, designs_of, draw_designs, length_grid, tag_features
 from core.SBI.hybrid import Scaling
 from core.SBI.set_encoder import FEWEST_LEARNED_FRAMES, SetEncoder, fit_set_scaling, flags_of
-from core.SBI.set_simulation import SetBatch, SetGroup
+from core.SBI.set_simulation import GROUP_FIELDS, SetBatch, SetGroup
 
 _MODEL = "HairBundleGatingSpring3D"
 _CPU = torch.device("cpu")
@@ -1118,8 +1126,9 @@ def test_a_non_finite_recording_reaches_no_other_element_in_its_bucket(family, d
 
 
 # ── the parts replaced ────────────────────────────────────────────────────────────────────────────────────────────────
-# The generic set named, as a posterior read back names its sets; a value for each part, of the part's shape.
-_SETS = (("generic", _N),)
+# The generic set's numbers named as its columns name them, as a posterior read back names them; a value for each
+# part, of the part's shape.
+_SETS = (("numbers:generic", _N),)
 _VALUES = {"response": torch.tensor(0.7), "drive": torch.tensor([0.3]), "spectrogram": torch.full((513,), 0.2),
            "numbers:generic": torch.full((_N,), 0.4), "offset_scale": torch.tensor([0.5, -0.5]),
            "tag": torch.full((32,), 0.1), "log_length": torch.tensor(0.25)}
@@ -1160,7 +1169,7 @@ def _in_read_order(designs: Designs, batch: SetBatch) -> SimpleNamespace:
 def test_no_part_replaced_reads_as_no_part_asked_for_bit_for_bit(family, learned):
     """With no part replaced, None or none named, a batch whose lengths are read alone and in padded runs, one recording
     not finite, reads as it does with no part asked for, bit for bit: its representation, its readable rows and its
-    elements; and an encoder built with its sets' names reads as one built without them."""
+    elements; and an encoder built with its numbers' parts named reads as one built without them."""
     designs, recorded = _mixed(family, 3, seed=41)
     tags = tag_features(designs, family)
     batch = _batch(designs, recorded)
@@ -1285,9 +1294,9 @@ def test_a_replaced_part_enters_where_it_is_read_in_the_padded_reading(developme
 
 def test_a_part_that_cannot_be_replaced_is_refused(family):
     """The encoder lists the parts it reads, each with its shape: the learned part's response, drive and spectrogram,
-    each chosen set's numbers when it was built with its sets' names, the offset and the log scale, the tag and the
-    length. A part it does not read, a value of another shape or one that is not finite is a ValueError naming it;
-    so are sets' names whose numbers are not the encoder's."""
+    each chosen set's numbers when it was built with its numbers' parts named, the offset and the log scale, the tag
+    and the length. A part it does not read, a value of another shape or one that is not finite is a ValueError naming
+    it; so are parts whose numbers are not the encoder's."""
     designs, recorded = _mixed(family, 3, seed=41)
     tags = tag_features(designs, family)
     batch = _batch(designs, recorded)
@@ -1305,7 +1314,7 @@ def test_a_part_that_cannot_be_replaced_is_refused(family):
             encoder(batch, tags, replaced=replaced)
         assert said in str(caught.value), str(caught.value)
     with pytest.raises(ValueError) as caught:
-        _encoder(length_box=_MIXED_BOX, sets=(("generic", _N - 1),))
+        _encoder(length_box=_MIXED_BOX, sets=(("numbers:generic", _N - 1),))
     assert "generic" in str(caught.value), str(caught.value)
 
 
@@ -1318,7 +1327,8 @@ def test_a_set_chosen_twice_is_two_parts_named_by_their_turn(development, family
     designs, recorded = _two_lengths(development)
     tags = tag_features(designs, family)
     batch = _batch(designs, recorded)
-    encoder = _encoder(length_box=_TWO_BOX, learned=False, sets=(("generic", split), ("generic", _N - split)))
+    encoder = _encoder(length_box=_TWO_BOX, learned=False,
+                       sets=(("numbers:generic", split), ("numbers:generic#2", _N - split)))
     assert list(encoder.parts) == ["numbers:generic", "numbers:generic#2", "offset_scale", "tag", "log_length"]
     assert (encoder.parts["numbers:generic"], encoder.parts["numbers:generic#2"]) == ((split,), (_N - split,))
     reads = torch.cat([encoder.range_read(group)[1][:, :_N] & group.finite[:, None] for group in batch.groups])
@@ -1336,7 +1346,7 @@ def test_a_set_chosen_twice_is_two_parts_named_by_their_turn(development, family
         assert torch.equal(got[:, lo:hi][~read], base[:, lo:hi][~read]), part
     hook.remove()
     with pytest.raises(ValueError) as caught:
-        _encoder(length_box=_TWO_BOX, sets=(("generic", split), ("generic", _N - split - 1)))
+        _encoder(length_box=_TWO_BOX, sets=(("numbers:generic", split), ("numbers:generic#2", _N - split - 1)))
     assert "generic" in str(caught.value), str(caught.value)
 
 
@@ -1557,6 +1567,389 @@ def test_a_group_of_another_count_of_variables_than_one_is_refused(family):
                 with pytest.raises(ValueError, match=re.escape(f"one variable, each trace (1, frames); a group holds "
                                                                f"traces of {tuple(traces.shape)}")):
                     read(broken, tags)
+
+
+# ── an encoder of one variable, as it was built ──────────────────────────────────────────────────────────────────────
+#: The state of ``_encoder(seed=0)`` (learned) and of ``_encoder(seed=0, learned=False)``, each entry's name and shape in
+#: the state's order, and one sha256 over every entry's name, dtype, element count and bytes in that order, read off an
+#: encoder built on the processor before an encoder read several variables.
+_ONE_VARIABLE_STATE = {
+    True: ([("lo", (75,)), ("hi", (75,)), ("mean", (75,)), ("std", (75,)), ("seen_lo", (75,)), ("seen_hi", (75,)),
+            ("trace_branch.0.weight", (16, 2, 9)), ("trace_branch.0.bias", (16,)),
+            ("trace_branch.2.weight", (32, 16, 9)), ("trace_branch.2.bias", (32,)),
+            ("trace_branch.4.weight", (64, 32, 9)), ("trace_branch.4.bias", (64,)),
+            ("trace_branch.6.weight", (64, 64, 9)), ("trace_branch.6.bias", (64,)),
+            ("trace_branch.8.weight", (64, 64, 9)), ("trace_branch.8.bias", (64,)),
+            ("trace_branch.10.weight", (64, 64, 9)), ("trace_branch.10.bias", (64,)),
+            ("spectrogram_branch.0.weight", (128, 513, 3)), ("spectrogram_branch.0.bias", (128,)),
+            ("spectrogram_branch.2.weight", (64, 128, 3)), ("spectrogram_branch.2.bias", (64,)),
+            ("spectrogram_branch.4.weight", (64, 64, 3)), ("spectrogram_branch.4.bias", (64,)),
+            ("tag_network.0.weight", (32, 7)), ("tag_network.0.bias", (32,)), ("tag_network.2.weight", (32, 32)),
+            ("tag_network.2.bias", (32,)), ("element_network.0.weight", (128, 364)),
+            ("element_network.0.bias", (128,)), ("element_network.2.weight", (64, 128)),
+            ("element_network.2.bias", (64,)), ("final_network.0.weight", (128, 129)),
+            ("final_network.0.bias", (128,)), ("final_network.2.weight", (24, 128)), ("final_network.2.bias", (24,))],
+           "c3fd4de23c4c725d529113a57db496808e18fd9df22d1f17fda9d756ccb43a73"),
+    False: ([("lo", (75,)), ("hi", (75,)), ("mean", (75,)), ("std", (75,)), ("seen_lo", (75,)), ("seen_hi", (75,)),
+             ("tag_network.0.weight", (32, 7)), ("tag_network.0.bias", (32,)), ("tag_network.2.weight", (32, 32)),
+             ("tag_network.2.bias", (32,)), ("element_network.0.weight", (128, 108)),
+             ("element_network.0.bias", (128,)), ("element_network.2.weight", (64, 128)),
+             ("element_network.2.bias", (64,)), ("final_network.0.weight", (128, 129)),
+             ("final_network.0.bias", (128,)), ("final_network.2.weight", (24, 128)), ("final_network.2.bias", (24,))],
+            "8416fe9ca0c68292d108782d20c37bdc0d3952fe08f8029499ddb15677a16241"),
+}
+
+
+def _state_digest(module: torch.nn.Module) -> str:
+    """One sha256 over every entry of ``module``'s state, in its order: its name, dtype, element count and bytes."""
+    digest = hashlib.sha256()
+    for name, value in module.state_dict().items():
+        flat = value.detach().to("cpu").contiguous()
+        data = flat.to(torch.uint8) if flat.dtype == torch.bool else flat
+        digest.update(f"{name}|{flat.dtype}|{flat.numel()}|".encode("utf-8"))
+        digest.update(data.numpy().tobytes())
+    return digest.hexdigest()
+
+
+@pytest.mark.parametrize("learned", [True, False])
+def test_an_encoder_of_one_variable_builds_the_same_layers_and_initial_weights_as_before(learned):
+    """An encoder of one variable, built on the processor at seed 0, with the learned part and without, holds the state
+    an encoder held before several variables were read: each entry's name and shape, in order, and its bytes (a digest
+    frozen here); its scaling of its numbers, its offset and its log scale, 75 columns, no presence flag among them; and
+    the offset's and the log scale's flags none. Built with its numbers' part named, it holds the same state."""
+    names, digest = _ONE_VARIABLE_STATE[learned]
+    for given in ({}, {"sets": (("numbers:generic", _N),)}, {"n_variables": 1, "variables": ("x",)}):
+        encoder = _encoder(seed=0, learned=learned, **given)
+        assert [(name, tuple(value.shape)) for name, value in encoder.state_dict().items()] == names, given
+        assert _state_digest(encoder) == digest, given
+        assert encoder.n_variables == 1 and "presence" not in encoder.parts, given
+        assert encoder.flag_index[_N:].tolist() == [_N, _N + 1] and not bool(encoder.flagged[_N:].any()), given
+
+
+# ── several variables ────────────────────────────────────────────────────────────────────────────────────────────────
+# x and p, the development experiment of two variables', its numbers laid out as the statistic sets lay out the generic
+# set read on each and the between set on the pair: x's 73, p's 73, the pair's 19, then the two presence flags.
+_TWO = ("x", "p")
+_PAIRED = statistic_sets.columns_of((_GENERIC, statistic_sets.choose("between")), _TWO)
+_W = _PAIRED.width
+
+
+def _spans(columns) -> dict:
+    """Each numbers' part of ``columns``, its first place and the place past its last."""
+    spans, first = {}, 0
+    for part, count in columns.parts:
+        spans[part] = (first, first + count)
+        first += count
+    return spans
+
+
+_SPANS_TWO = _spans(_PAIRED)
+# p's places among the inputs: its numbers, the pair's, its offset and its log scale (its presence flag is no input of
+# its own: it is read off the variables a recording keeps).
+_P_PLACES = (list(range(*_SPANS_TWO["numbers:generic@p"])) + list(range(*_SPANS_TWO["numbers:between@x-p"]))
+             + [_W + 1, _W + 3])
+_PRESENCE = list(range(*_SPANS_TWO["presence"]))
+
+
+@pytest.fixture(scope="module")
+def development_two():
+    """The shipped development experiment of two variables: x always kept, p in half the designs."""
+    return read_experiment(config.experiments_folder(_MODEL) / "development-two.json")
+
+
+def _drive_of(designs: Designs, row: int, slot: int, frames: int) -> torch.Tensor:
+    """A recording's drive as ``_recorded`` makes it: its condition's sines over the family's largest amplitude."""
+    t = torch.arange(frames, dtype=torch.float64) * _FRAME
+    drive = torch.zeros((_ENTRIES, frames), dtype=torch.float64)
+    for kind, entry, settings in zip(designs.kind[row, slot].tolist(), designs.entry[row, slot].tolist(),
+                                     designs.settings[row, slot].tolist()):
+        if kind >= 0:
+            amp, freq, phase, offset = settings
+            drive[entry] += (amp * torch.sin(2 * math.pi * freq * t + phase) + offset) / _AMPLITUDE
+    return drive.float()
+
+
+def _numbers_two(generator: torch.Generator, kept: torch.Tensor) -> torch.Tensor:
+    """The numbers of one recording of x and p, made up as the set simulation call lays them out: each flag 0 or 1,
+    each number it marks 0 where it is 0 and about 2 where it is 1, every other number about 2; a hidden variable's
+    numbers 0, the pair's 0 unless both are kept; the presence flags the variables kept."""
+    values = 2.0 + torch.randn(_W, generator=generator)
+    for place, flag in enumerate(_PAIRED.flags):
+        if flag == place:
+            values[place] = float(torch.rand(1, generator=generator) < 0.5)
+    for v, name in enumerate(_TWO):
+        if not bool(kept[v]):
+            values[slice(*_SPANS_TWO[f"numbers:generic@{name}"])] = 0.0
+    if not bool(kept.all()):
+        values[slice(*_SPANS_TWO["numbers:between@x-p"])] = 0.0
+    values[_PRESENCE] = kept.float()
+    for place, flag in enumerate(_PAIRED.flags):
+        if flag >= 0 and flag != place and values[flag] == 0:
+            values[place] = 0.0
+    return values
+
+
+def _recorded_two(designs: Designs, seed: int) -> dict:
+    """A made-up recording of x and p for each present slot of ``designs``, as the set simulation call reduces one: its
+    traces, standard normal; its drive (``_drive_of``); its numbers (``_numbers_two``); its offsets and log scales,
+    one a variable; the variables its row keeps, a hidden one's trace, offset and log scale 0; and finite."""
+    generator = torch.Generator().manual_seed(seed)
+    made = {}
+    for row, slot in designs.present.nonzero().tolist():
+        frames, kept = int(designs.frames[row, slot]), designs.kept[row].clone()
+        traces = torch.randn((2, frames), generator=generator)
+        offset, log_scale = torch.randn(2, generator=generator), torch.randn(2, generator=generator)
+        numbers = _numbers_two(generator, kept)
+        traces[~kept], offset[~kept], log_scale[~kept] = 0.0, 0.0, 0.0
+        made[row, slot] = SimpleNamespace(frames=frames, traces=traces, drive=_drive_of(designs, row, slot, frames),
+                                          numbers=numbers, offset=offset, log_scale=log_scale, kept=kept, finite=True)
+    return made
+
+
+def _hidden_noised(recorded: dict, seed: int) -> dict:
+    """``recorded`` with every value of a variable its recording hides replaced by noise, some of it not a number or
+    infinite: p's trace, its numbers, the pair's, its offset, its log scale and its presence flag."""
+    generator = torch.Generator().manual_seed(seed)
+    noised = {}
+    for place, one in recorded.items():
+        if bool(one.kept[1]):
+            noised[place] = one
+            continue
+        traces, numbers = one.traces.clone(), one.numbers.clone()
+        traces[1] = 3.0 * torch.randn(one.frames, generator=generator)
+        traces[1, [0, one.frames // 2]] = math.nan
+        noise = 5.0 * torch.randn(_W, generator=generator)
+        for part in ("numbers:generic@p", "numbers:between@x-p"):
+            numbers[slice(*_SPANS_TWO[part])] = noise[slice(*_SPANS_TWO[part])]
+        numbers[_SPANS_TWO["numbers:generic@p"][0]] = math.inf
+        numbers[_PRESENCE[1]] = 0.7
+        noised[place] = SimpleNamespace(**{**vars(one), "traces": traces, "numbers": numbers,
+                                           "offset": torch.tensor([float(one.offset[0]), math.inf]),
+                                           "log_scale": torch.tensor([float(one.log_scale[0]), math.nan])})
+    return noised
+
+
+def _batch_two(designs: Designs, recorded: dict, *, device=_CPU) -> SetBatch:
+    """The recordings of x and p ``recorded`` laid out as the set simulation call lays out a batch (``_batch``), each
+    one's traces, offsets and log scales on a variables axis of two, the variables its row keeps beside them."""
+    groups = []
+    for frames in sorted({one.frames for one in recorded.values()}, reverse=True):
+        places = sorted(place for place, one in recorded.items() if one.frames == frames)
+        ones = [recorded[place] for place in places]
+        groups.append(SetGroup(
+            frames=frames, row=torch.tensor([row for row, _slot in places], dtype=torch.int64, device=device),
+            slot=torch.tensor([slot for _row, slot in places], dtype=torch.int64, device=device),
+            traces=torch.stack([one.traces for one in ones]).to(device),
+            drive=torch.stack([one.drive for one in ones]).to(device),
+            statistics=torch.stack([one.numbers for one in ones]).to(device),
+            offset=torch.stack([one.offset for one in ones]).float().to(device),
+            log_scale=torch.stack([one.log_scale for one in ones]).float().to(device),
+            kept=torch.stack([one.kept for one in ones]).to(device),
+            finite=torch.tensor([one.finite for one in ones], dtype=torch.bool, device=device)))
+    return SetBatch(groups=tuple(groups), designs=designs, rows=int(designs.present.shape[0]))
+
+
+def _only_keeping_p(batch: SetBatch) -> SetBatch:
+    """``batch`` with its recordings that hide p left out."""
+    groups = []
+    for group in batch.groups:
+        at = group.kept[:, 1].nonzero().flatten()
+        groups.append(SetGroup(frames=group.frames, **{name: getattr(group, name).index_select(0, at)
+                                                       for name in GROUP_FIELDS}))
+    return replace(batch, groups=tuple(groups))
+
+
+def _encoder_two(scaling: Scaling | None = None, *, seed: int = 0, device=_CPU, **given) -> SetEncoder:
+    """An encoder of x and p (``_encoder``'s, of ``_PAIRED``'s numbers, flags and parts), its weights drawn under
+    ``seed`` on the processor and moved to ``device``; its scaling ``_wide``'s unless one is given."""
+    arguments = dict(n_numbers=_W, scaling=_wide(_W + 2) if scaling is None else scaling, flags=_PAIRED.flags,
+                     n_entries=_ENTRIES, n_tag=_TAG, n_params=_PARAMS, length_box=_BOX, frame_interval=_FRAME,
+                     sets=_PAIRED.parts, n_variables=2, variables=_TWO)
+    arguments.update(given)
+    with rng.seeded(seed, _CPU):
+        return SetEncoder(**arguments).to(device)
+
+
+def _scaling_two(batch: SetBatch) -> Scaling:
+    return fit_set_scaling(batch, _PAIRED.flags, sets=_PAIRED.parts, variables=_TWO)
+
+
+def _mixed_two(development_two, rows: int, seed: int, grid=(600, 700, 1_000)) -> Designs:
+    """``rows`` designs of the development experiment of two variables drawn at ``grid``, some rows hiding p and some
+    keeping it."""
+    designs = draw_designs(development_two.family, rows, torch.Generator().manual_seed(seed), grid)
+    hides = ~designs.kept[:, 1]
+    assert bool(hides.any()) and not bool(hides.all()) and bool(designs.kept[:, 0].all()), designs.kept
+    return designs
+
+
+def test_an_encoder_of_two_variables_reads_each_variables_trace_and_spectrogram_as_channels_of_its_own(
+        development_two):
+    """An encoder of x and p: its trace branch reads three channels, x's trace, p's, then the drive's one track; its
+    spectrogram branch 1,026, x's 513 bins then p's; its scaling 167 numbers and two offsets and two log scales; and
+    each branch is handed, bit for bit, each variable's own trace, and the log of one plus the magnitudes of each
+    variable's own spectrogram, stacked."""
+    family = development_two.family
+    designs = draw_designs(family, 3, torch.Generator().manual_seed(51), (1_000,))
+    designs = replace(designs, kept=torch.ones_like(designs.kept))
+    batch, tags = _batch_two(designs, _recorded_two(designs, seed=52)), tag_features(designs, family)
+    encoder = _encoder_two(seed=53)
+    assert (encoder.n_variables, encoder.variables, encoder.n_numbers) == (2, _TWO, _W)
+    assert _shapes(encoder.trace_branch, torch.nn.Conv1d)[0] == (3, 16, 9, 4, 4)
+    assert _shapes(encoder.spectrogram_branch, torch.nn.Conv1d)[0] == (1_026, 128, 3, 1, 1)
+    assert tuple(encoder.lo.shape) == (_W + 4,)
+    assert _shapes(encoder.element_network, torch.nn.Linear)[0] == (_W + 4 + 32 + 1 + 2 * 64 + 2 * 64, 128)
+    hooks = [_inputs_to(branch) for branch in (encoder.trace_branch, encoder.spectrogram_branch)]
+    encoder(batch, tags)
+    (group,) = batch.groups
+    spectra = [torch.log1p(torch.stft(group.traces[:, v], 1024, 256, window=torch.hann_window(1024),
+                                      return_complex=True).abs()) for v in range(2)]
+    for (seen, hook), expected in zip(hooks, (torch.cat([group.traces, group.drive], dim=1), torch.cat(spectra, 1))):
+        hook.remove()
+        assert torch.equal(seen[0], expected)
+
+
+def test_what_a_hidden_variable_was_simulated_as_changes_nothing_the_encoder_gives(development_two):
+    """Rows read with p hidden, every value they hold of p replaced by noise, some of it not a number or infinite, read
+    as the rows the set simulation call lays out, p's values 0: the representation, whether each row reads, the
+    elements, the range the training read once widened and each part's sums and counts, bit for bit, with the learned
+    part and without, the batch's lengths read alone and padded."""
+    family = development_two.family
+    designs = _mixed_two(development_two, 6, seed=61)
+    recorded = _recorded_two(designs, seed=62)
+    clean, noisy = _batch_two(designs, recorded), _batch_two(designs, _hidden_noised(recorded, seed=63))
+    assert any(not torch.equal(one.statistics, two.statistics) for one, two in zip(clean.groups, noisy.groups))
+    assert set_encoder.read_buckets([group.frames for group in clean.groups]) == ((600, 700), (1_000,))
+    tags = tag_features(designs, family)
+    scaling = _scaling_two(clean)
+    for learned in (True, False):
+        got = []
+        for batch in (clean, noisy):
+            encoder = _encoder_two(scaling, seed=64, learned=learned)
+            representation, readable = encoder(batch, tags)
+            elements = torch.cat(encoder.elements(batch, tags))
+            sums = encoder.part_sums(batch, tags)
+            encoder.widen(batch)
+            got.append([representation, readable, elements, encoder.seen_lo, encoder.seen_hi]
+                       + [value for total, count in sums.values() for value in (total, count)])
+        assert bool(torch.isfinite(got[0][0]).all()) and bool(got[0][1].all())
+        assert all(torch.equal(_bits(one) if one.dtype == torch.float32 else one,
+                               _bits(two) if two.dtype == torch.float32 else two)
+                   for one, two in zip(*got, strict=True)), learned
+
+
+def test_a_hidden_variable_never_enters_its_scaling_or_the_range_read(development_two):
+    """The scaling of a batch of x and p is the same, bit for bit, whatever a recording holds of p where it hides it,
+    noise not a number among it; each of p's inputs, its numbers, the pair's, its offset and its log scale, is fitted
+    over the recordings that keep p alone, as a batch of those alone fits it; and the range the training read never
+    reads an input of p where p is hidden, so that it widens as those recordings alone widen it."""
+    designs = _mixed_two(development_two, 8, seed=71)
+    recorded = _recorded_two(designs, seed=72)
+    clean, noisy = _batch_two(designs, recorded), _batch_two(designs, _hidden_noised(recorded, seed=73))
+    keeping = _only_keeping_p(clean)
+    scalings = [_scaling_two(batch) for batch in (clean, noisy, keeping)]
+    for name in ("lo", "hi", "mean", "std"):
+        assert torch.equal(getattr(scalings[0], name), getattr(scalings[1], name)), name
+        assert torch.equal(getattr(scalings[0], name)[_P_PLACES], getattr(scalings[2], name)[_P_PLACES]), name
+    assert not torch.equal(scalings[0].mean[_P_PLACES], torch.zeros(len(_P_PLACES)))
+    encoder = _encoder_two(scalings[0])
+    for group in noisy.groups:
+        _inputs, read = encoder.range_read(group)
+        hides = ~group.kept[:, 1]
+        assert not bool(read[hides][:, _P_PLACES].any())
+        assert bool(read[~hides][:, [_W + 1, _W + 3]].all())
+    seen = []
+    for batch in (clean, noisy, keeping):
+        encoder = _encoder_two(scalings[0])
+        encoder.widen(batch)
+        seen.append((encoder.seen_lo, encoder.seen_hi))
+    assert torch.equal(seen[0][0], seen[1][0]) and torch.equal(seen[0][1], seen[1][1])
+    assert torch.equal(seen[0][0][_P_PLACES], seen[2][0][_P_PLACES])
+    assert torch.equal(seen[0][1][_P_PLACES], seen[2][1][_P_PLACES])
+
+
+def test_each_variables_offset_and_log_scale_are_scaled_by_their_own_columns(development_two):
+    """The scaling of x and p holds x's offset, p's, then x's log scale and p's, a column each, each fitted over the
+    finite recordings that keep its variable (its flag p's presence flag, or x's), clipped at its 0.1 and 99.9
+    percentiles in double precision and standardised by its clipped mean and deviation; and each enters the element
+    scaled by its own column, 0 where its variable is hidden."""
+    family = development_two.family
+    designs = _mixed_two(development_two, 8, seed=81)
+    recorded = _recorded_two(designs, seed=82)
+    offset_by, log_by = (torch.tensor([3.0, 0.1]), torch.tensor([100.0, -5.0])), (torch.tensor([0.5, 2.0]),
+                                                                                   torch.tensor([2.0, -1.0]))
+    shifted = {place: SimpleNamespace(**{**vars(one),
+                                         "offset": torch.where(one.kept, one.offset * offset_by[0] + offset_by[1], 0.0),
+                                         "log_scale": torch.where(one.kept, one.log_scale * log_by[0] + log_by[1], 0.0)})
+               for place, one in recorded.items()}
+    batch, tags = _batch_two(designs, shifted), tag_features(designs, family)
+    scaling = _scaling_two(batch)
+    assert tuple(scaling.mean.shape) == (_W + 4,)
+    encoder = _encoder_two(scaling, learned=False)
+    assert encoder.flag_index[_W:].tolist() == _PRESENCE * 2 and bool(encoder.flagged[_W:].all())
+    kept = torch.cat([group.kept for group in batch.groups])
+    for v, (offset, log_scale) in enumerate(((_W, _W + 2), (_W + 1, _W + 3))):
+        for column, field in ((offset, "offset"), (log_scale, "log_scale")):
+            values = torch.cat([getattr(group, field)[:, v] for group in batch.groups])[kept[:, v]]
+            data = values.numpy().astype(np.float64)
+            lo, hi = np.percentile(data, (0.1, 99.9))
+            clipped = np.clip(data, lo, hi)
+            deviation = clipped.std()
+            want = torch.tensor([lo, hi, clipped.mean(), deviation if deviation > 0 else 1.0]).float()
+            got = torch.stack([scaling.lo[column], scaling.hi[column], scaling.mean[column], scaling.std[column]])
+            assert torch.equal(got, want), (v, field)
+    seen, hook = _inputs_to(encoder.element_network)
+    encoder(batch, tags)
+    hook.remove()
+    (handed,) = seen
+    inputs = torch.cat([torch.cat([group.offset, group.log_scale], dim=1) for group in batch.groups])
+    columns = slice(_W, _W + 4)
+    scaled = (torch.minimum(torch.maximum(inputs, scaling.lo[columns]), scaling.hi[columns])
+              - scaling.mean[columns]) / scaling.std[columns]
+    want = torch.where(kept.repeat(1, 2), scaled, 0.0)
+    assert torch.equal(handed[:, columns], want)
+    assert bool((handed[:, [_W + 1, _W + 3]][~kept[:, 1]] == 0).all())
+
+
+def test_the_parts_of_two_variables_name_each_variable_and_one_part_replaces_all_of_a_variable(development_two):
+    """An encoder of x and p names, in the order an element joins them: each variable's response, the drive, each
+    variable's spectrogram, each numbers' part as the columns name it, each variable's offset and log scale, the tag,
+    the length; then one part a variable, all of it: its response, its spectrogram, its numbers, the pair's and its
+    offset and log scale. A variable's part replaced reads, bit for bit, as each of its own replaced by its pieces,
+    changes no row that hides it, and sums as its own; named beside one of its own it is refused."""
+    family = development_two.family
+    designs = _mixed_two(development_two, 6, seed=91)
+    batch, tags = _batch_two(designs, _recorded_two(designs, seed=92)), tag_features(designs, family)
+    encoder = _encoder_two(_scaling_two(batch), seed=93)
+    whole = 1 + 513 + 73 + 19 + 2
+    assert encoder.parts == {
+        "response:x": (), "response:p": (), "drive": (_ENTRIES,), "spectrogram:x": (513,), "spectrogram:p": (513,),
+        "numbers:generic@x": (73,), "numbers:generic@p": (73,), "numbers:between@x-p": (19,), "presence": (2,),
+        "offset_scale@x": (2,), "offset_scale@p": (2,), "tag": (32,), "log_length": (), "variable:x": (whole,),
+        "variable:p": (whole,)}
+    assert list(encoder.parts)[:5] == ["response:x", "response:p", "drive", "spectrogram:x", "spectrogram:p"]
+    assert list(encoder.parts)[-2:] == ["variable:x", "variable:p"]
+    sums = encoder.part_sums(batch, tags)
+    today, readable = encoder(batch, tags)
+    hides = ~designs.kept[:, 1]
+    for name in _TWO:
+        own = [f"response:{name}", f"spectrogram:{name}", f"numbers:generic@{name}", "numbers:between@x-p",
+               f"offset_scale@{name}"]
+        value = torch.linspace(-0.9, 0.9, whole)
+        pieces = dict(zip(own, value.split([1, 513, 73, 19, 2])))
+        pieces[f"response:{name}"] = pieces[f"response:{name}"].reshape(())
+        whole_replaced, _ = encoder(batch, tags, replaced={f"variable:{name}": value})
+        each_replaced, _ = encoder(batch, tags, replaced=pieces)
+        assert torch.equal(_bits(whole_replaced), _bits(each_replaced)), name
+        changed = (whole_replaced != today).any(dim=1)
+        assert bool(changed[readable & ~hides].all()), name
+        if name == "p":
+            assert torch.equal(_bits(whole_replaced[hides]), _bits(today[hides]))
+        total, count = sums[f"variable:{name}"]
+        assert torch.equal(total, torch.cat([sums[part][0].reshape(-1) for part in own]))
+        assert torch.equal(count, torch.cat([sums[part][1].reshape(-1) for part in own]))
+        with pytest.raises(ValueError, match=f"variable:{name}"):
+            encoder(batch, tags, replaced={f"variable:{name}": value, f"offset_scale@{name}": torch.zeros(2)})
 
 
 # ── on the card ───────────────────────────────────────────────────────────────────────────────────────────────────────

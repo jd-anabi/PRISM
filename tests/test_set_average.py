@@ -849,7 +849,7 @@ def test_an_existing_posterior_loads_as_before(cfg, held):
                          weights_only=False)
     with torch.random.fork_rng(devices=[]):
         encoder, estimator = set_records.build_networks(m.body["conditioning"]["encoder"], flags_of(_GENERIC), _CPU,
-                                                        sets=[("generic", len(_GENERIC[0].names))])
+                                                        sets=[("numbers:generic", len(_GENERIC[0].names))])
     encoder.load_state_dict(payload["encoder"])
     estimator.load_state_dict(payload["estimator"])
     encoder.eval()

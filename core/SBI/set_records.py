@@ -79,7 +79,7 @@ from core.refusals import Refusal
 from core.SBI import clock, hybrid, hybrid_training, reparam, statistic_sets
 from core.SBI.hybrid import Scaling, Spread
 from core.SBI.reduced import Reduced
-from core.SBI.set_encoder import SetEncoder, flags_of
+from core.SBI.set_encoder import SetEncoder
 from core.SBI.set_models import trainable_models  # noqa: F401 -- the set path's name for it
 from core.Solvers import fused
 
@@ -123,29 +123,37 @@ class LoadedSetPosterior(Loaded):
 def build_networks(shape: dict, flags, device, *, sets=()) -> tuple[SetEncoder, nn.Module]:
     """The set encoder and the flow in the shape ``shape`` (the record's ``conditioning["encoder"]``: the numbers, the
     entry points, the tag's width, the inferred parameters, the box of lengths, the frame interval, whether the learned
-    part is read, and the element's and the representation's widths), the numbers' flags ``flags``
-    (``set_encoder.flags_of``), on ``device``; ``sets``, each chosen set's name and its count of numbers, names each
-    choice's numbers as a part of the encoder (a set chosen again by its turn), which changes nothing it reads. The
-    encoder holds a scaling of no range
-    until one is fitted or loaded; the flow (``hybrid_training.FLOW``) is built on the representation with no
-    standardisation of it, its first weights drawn from torch's processor generator, the encoder first."""
-    columns = int(shape["n_numbers"]) + 2
+    part is read, and the element's and the representation's widths; for several variables their count and their
+    names, ``n_variables`` and ``variables``, one variable when it holds none, as a record of one variable does), the
+    numbers' flags ``flags`` (``statistic_sets.columns_of``'s), on ``device``; ``sets``, the numbers' parts, each a
+    name and its count of numbers, as the columns name them (``statistic_sets.Columns.parts``), names each part of the
+    encoder's numbers, which for one variable changes nothing it reads, and for several says which variable each number
+    is of. The encoder holds a scaling of no range until one is fitted or loaded; the flow (``hybrid_training.FLOW``)
+    is built on the representation with no standardisation of it, its first weights drawn from torch's processor
+    generator, the encoder first."""
+    n_variables = int(shape.get("n_variables", 1))
+    columns = int(shape["n_numbers"]) + 2 * n_variables
     unfitted = Scaling(lo=torch.zeros(columns), hi=torch.zeros(columns), mean=torch.zeros(columns),
                        std=torch.ones(columns))
     encoder = SetEncoder(n_numbers=int(shape["n_numbers"]), scaling=unfitted, flags=tuple(flags),
                          n_entries=int(shape["n_entries"]), n_tag=int(shape["n_tag"]), n_params=int(shape["n_params"]),
                          length_box=tuple(shape["length_box"]), frame_interval=float(shape["frame_interval"]),
                          learned=bool(shape["learned"]), element_width=int(shape["element_width"]),
-                         width=int(shape["width"]), sets=tuple(sets))
+                         width=int(shape["width"]), sets=tuple(sets), n_variables=n_variables,
+                         variables=tuple(shape.get("variables", ())))
     estimator = hybrid_training.build_flow(nn.Identity(), torch.zeros((2, int(shape["n_params"]))),
                                            torch.zeros((2, encoder.width)), hybrid_training.FLOW, device)
     return encoder.to(device), estimator
 
 
 def _encoder_block(encoder: SetEncoder, n_params: int) -> dict:
+    """The encoder's shape as the record holds it; the count of variables and their names for several alone, so that
+    a record of one variable holds what it always held."""
+    several = {} if encoder.n_variables == 1 else {"n_variables": encoder.n_variables,
+                                                   "variables": list(encoder.variables)}
     return {"n_numbers": encoder.n_numbers, "n_entries": encoder.n_entries, "n_tag": encoder.n_tag,
             "n_params": int(n_params), "length_box": list(encoder.length_box), "frame_interval": encoder.frame_interval,
-            "learned": encoder.learned, "element_width": encoder.element_width, "width": encoder.width}
+            "learned": encoder.learned, "element_width": encoder.element_width, "width": encoder.width, **several}
 
 
 def _plain_state(module: nn.Module) -> dict:
@@ -345,9 +353,9 @@ def _read_back(m, sub, cfg, refuse) -> LoadedSetPosterior:
         said = "no format" if held_format is None else f"format {held_format}"
         refuse(f"has a file of states of {said}, and this version reads format {FORMAT}, whose encoder holds the range "
                f"of what its training read, which an inference holds each recording to: retrain it.")
+    columns = statistic_sets.columns_of(tuple(chosen), [channel.name for channel in experiment.channels])
     with torch.random.fork_rng(devices=[]):
-        encoder, estimator = build_networks(held["encoder"], flags_of(tuple(chosen)), device,
-                                            sets=[(one.set.name, len(one.names)) for one in chosen])
+        encoder, estimator = build_networks(held["encoder"], columns.flags, device, sets=columns.parts)
     encoder.load_state_dict(payload["encoder"])
     estimator.load_state_dict(payload["estimator"])
     encoder.eval()
@@ -393,24 +401,27 @@ class ElementReader(nn.Module):
 def element_rows(encoder: SetEncoder, batch, tags: torch.Tensor) -> Reduced:
     """``batch``'s recordings (a ``SetBatch``, its designs' tags ``tags``) as the rows the element spread reads, on the
     processor, a recording a row, its groups in their order: each row's trace its element vector (``encoder.elements``,
-    NaN for a recording that is not finite), its numbers, offset and log scale as the encoder read them, a number whose
-    flag marks it unmeasured read at the scaling's mean, and whether it is finite. The offset and the log scale are its
-    one variable's, as the encoder reads them."""
+    NaN for a recording that is not finite), its numbers, offset and log scale as the encoder read them
+    (``encoder.inputs_of``), a number whose flag marks it unmeasured read at the scaling's mean, and whether it is
+    finite. For several variables every input of a variable the recording hides is unmeasured, as its presence flag
+    marks it, and the row's columns keep the scaling's order, its numbers, each variable's offset, then each one's log
+    scale: the last variable's log scale is the row's log scale, the one before it its offset, and every column before
+    them its numbers, so that what the spread reads of a row (``hybrid.excursions``) is the encoder's inputs in their
+    order."""
     traces, inputs, finite = [], [], []
     for group, element in zip(batch.groups, encoder.elements(batch, tags)):
-        read = torch.cat([group.statistics, group.offset, group.log_scale], dim=1)
-        read = read.to(device=encoder.mean.device, dtype=torch.float32)
+        read = encoder.inputs_of(group)
         unmeasured = encoder.flagged & (read.index_select(1, encoder.flag_index) == 0)
         read = torch.where(unmeasured, encoder.mean, read)
         traces.append(element.to("cpu", torch.float32))
         inputs.append(read.to("cpu"))
         finite.append(group.finite.to("cpu"))
-    width, n = encoder.element_width, encoder.n_numbers
+    width, columns = encoder.element_width, encoder.n_numbers + 2 * encoder.n_variables
     traces = torch.cat(traces) if traces else torch.empty((0, width))
-    inputs = torch.cat(inputs) if inputs else torch.empty((0, n + 2))
+    inputs = torch.cat(inputs) if inputs else torch.empty((0, columns))
     finite = torch.cat(finite) if finite else torch.empty((0,), dtype=torch.bool)
-    return Reduced(traces=traces, offset=inputs[:, n].contiguous(), log_scale=inputs[:, n + 1].contiguous(),
-                   statistics=inputs[:, :n].contiguous(), finite=finite, final=torch.empty((traces.shape[0], 0)))
+    return Reduced(traces=traces, offset=inputs[:, -2].contiguous(), log_scale=inputs[:, -1].contiguous(),
+                   statistics=inputs[:, :-2].contiguous(), finite=finite, final=torch.empty((traces.shape[0], 0)))
 
 
 def joined_rows(parts: "list[Reduced]") -> Reduced:
