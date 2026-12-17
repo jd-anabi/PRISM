@@ -64,6 +64,9 @@ LEGACY_DIRS: tuple = ("crossval",)
 _PARENT_KEYS = {"prior": ("prior",),
                 # An averaged set posterior names each of its members, in their order, member_1 and on, one key for
                 # each of the most trainings an average holds, so that none of them can be deleted under it.
+                # The trained identifiability report names each posterior that confirms its claims, one trained
+                # without one variable, "confirming_" and that variable's name, which no table can list:
+                # ``kind_of_parent_key`` reads them as a posterior's.
                 "posterior": ("posterior", "parent_posterior", *(f"member_{k}" for k in range(1, MOST_TRAININGS + 1))),
                 "observation": ("observation",),
                 # The pass rule of a set posterior names the calibration and the predictive check it read at each
@@ -81,12 +84,17 @@ _PARENT_KEYS = {"prior": ("prior",),
                 "fit": ()}
 # The kind each ``parents`` key names, for the walk that tells a record of an earlier PRISM by its parents.
 _KIND_OF_PARENT_KEY = {key: kind for kind, keys in _PARENT_KEYS.items() for key in keys}
+#: The start of the key the trained identifiability report names a confirming posterior under, before its variable.
+CONFIRMING = "confirming_"
 
 
 def kind_of_parent_key(key: str) -> "str | None":
-    """The kind of artifact the ``parents`` key ``key`` names, None for a key no kind claims: the table's, and for a
-    key of the pass rule's at a subset of several variables (a calibration's key, an at sign and the variables), a
-    calibration."""
+    """The kind of artifact the ``parents`` key ``key`` names, None for a key no kind claims: the table's; for a key
+    of the pass rule's at a subset of several variables (a calibration's key, an at sign and the variables), a
+    calibration; and for a key of the identifiability report's confirming posteriors (``CONFIRMING`` and a variable's
+    name), a posterior."""
+    if key.startswith(CONFIRMING) and len(key) > len(CONFIRMING):
+        return "posterior"
     kind = _KIND_OF_PARENT_KEY.get(key)
     if kind is None and "@" in key:
         base, _at, variables = key.partition("@")

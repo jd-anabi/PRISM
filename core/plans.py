@@ -103,7 +103,10 @@ _REASONS: dict[str, tuple[str, ...]] = {
                                     # average, continues after
                                     "continue_after",
                                     # the design a simulated cell is simulated at
-                                    "design"),
+                                    "design",
+                                    # a posterior trained without one variable, which confirms the identifiability
+                                    # report's claims on it
+                                    "confirm"),
     "it is the folder the plan stands in": ("model",),
     "it is measured on the card for each training on sets of recordings": ("batch_frames", "call_frames"),
     "it is a size of the pass rule's checks, which decide a design only at their full sizes": (
@@ -115,7 +118,7 @@ _REASONS: dict[str, tuple[str, ...]] = {
         # the model builder
         "param_value", "param_min", "param_max", "init", "x_scale", "t_scale"),
     "it is a setting of the identifiability report, which no step of the window holds yet": (
-        "replicates", "route", "prior_draws"),
+        "replicates", "route", "prior_draws", "threshold"),
 }
 CLASSES: dict[str, str] = {key: reason for reason, keys in _REASONS.items() for key in keys}
 

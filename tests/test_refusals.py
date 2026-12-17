@@ -55,8 +55,9 @@ SETS_KEYS = ("pass_rows", "validation_rows", "batch_frames", "call_frames", "max
              "recording_interval", "frame_interval", "design", "observations", "draws", "predictive_observations",
              "rows", "variables", "variables_drawn", "recording_columns")
 # The keys of the identifiability report, each named by a flag of the command line's identifiability family: the
-# replicates simulated at each point, the route its derivatives are read by, and the points drawn from the prior.
-IDENTIFIABILITY_KEYS = ("replicates", "route", "prior_draws")
+# replicates simulated at each point, the route its derivatives are read by, and the points drawn from the prior; the
+# narrowing a claim that a variable is needed reaches, and a posterior trained without one variable, which confirms it.
+IDENTIFIABILITY_KEYS = ("replicates", "route", "prior_draws", "threshold", "confirm")
 
 
 def _shape(exc, key):
@@ -107,7 +108,7 @@ def test_the_registry_holds_exactly_the_initial_keys_with_neutral_descriptions()
     reader and refuses an unknown key with a KeyError: a message can only be built for a field a
     front end can map."""
     assert set(FIELDS) == set(BASE_KEYS) | set(SETS_KEYS) | set(IDENTIFIABILITY_KEYS)
-    assert len(FIELDS) == len(BASE_KEYS) + len(SETS_KEYS) + len(IDENTIFIABILITY_KEYS) == 62, \
+    assert len(FIELDS) == len(BASE_KEYS) + len(SETS_KEYS) + len(IDENTIFIABILITY_KEYS) == 64, \
         "a key is listed twice above"
     control_words = re.compile(r"\b(tab|box|flag|button|click|tick|dialog)\b")
     for key, f in FIELDS.items():
@@ -519,6 +520,13 @@ def test_every_registry_default_is_the_trees_own_default():
         assert str(_default(stage, "route")) == FIELDS["route"].default == "differences"
         assert str(_default(stage, "prior_draws")) == FIELDS["prior_draws"].default == "8"
         assert _default(stage, "seed") is None
+    # the trained report reads each design and subset at a calibration's sizes, makes no claim without a threshold and
+    # confirms none without a confirming posterior
+    from core.SBI import set_report
+    assert str(_default(set_report.report_sets, "observations")) == FIELDS["observations"].default
+    assert str(_default(set_report.report_sets, "n_samples")) == FIELDS["n_samples"].default
+    assert _default(set_report.report_sets, "threshold") is None and _default(set_report.report_sets, "seed") is None
+    assert FIELDS["threshold"].default is None and FIELDS["confirm"].default is None
 
     looked_at = (set(owned_by_config) | set(owned_by_a_signature) | set(owned_by_the_set_trainer)
                  | set(owned_by_the_calibration) | set(owned_by_the_averaged_training) | set(owned_by_the_pass_rule)
@@ -1169,6 +1177,7 @@ def test_every_field_key_has_a_flag_and_every_key_literal_under_core_is_register
         "observations": "--observations", "draws": "--draws", "trainings": "--trainings",
         "continue_after": "--continue-after", "predictive_observations": "--predictive-observations",
         "replicates": "--replicates", "route": "--route", "prior_draws": "--prior-draws",
+        "threshold": "--threshold", "confirm": "--confirm",
     }
     differ = {key: (tool_fields.FLAG.get(key), flags.get(key)) for key in sorted(tool_fields.FLAG.keys() | flags.keys())
               if tool_fields.FLAG.get(key) != flags.get(key)}

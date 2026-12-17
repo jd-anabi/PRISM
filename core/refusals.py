@@ -163,6 +163,10 @@ FIELDS: dict[str, Field] = {f.key: f for f in (
     Field("replicates", "the replicates simulated at each point", "1024"),             # local_map.REPLICATES
     Field("route", "the route the derivatives are read by", "differences"),            # local_map.MAP_ROUTE
     Field("prior_draws", "the points drawn from the prior", "8"),                      # local_map.PRIOR_DRAWS
+    # the trained identifiability report (core/SBI/set_report.py): the narrowing a claim that a variable is needed
+    # reaches, none judging no claim, and a posterior trained without one variable, which confirms the claims on it
+    Field("threshold", "the narrowing a claim reaches", None),
+    Field("confirm", "the confirming posterior", None),
 )}
 
 

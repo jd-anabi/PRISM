@@ -677,8 +677,9 @@ def test_every_field_key_has_a_window_control_and_the_fix_sentences_name_it():
         "draws", "predictive_observations",
         # the variables an inference's recordings record, which only the command line names
         "variables", "variables_drawn",
-        # the identifiability report's settings, which no step of the window holds yet
-        "replicates", "route", "prior_draws"}
+        # the identifiability report's settings, which no step of the window holds yet, and the posterior that
+        # confirms its claims, which no step picks yet
+        "replicates", "route", "prior_draws", "threshold", "confirm"}
     assert gui_fields.CONTROL["resume_fit"] == ("Look at the kept trainings in step 3, Training, or the kept narrowing "
                                                 "rounds in step 6, Narrowing round.")
 

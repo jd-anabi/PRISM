@@ -1,7 +1,12 @@
-"""``python -m core identifiability <mode>``: how well the parameters of a model of one's own can be told apart at a few
-points of its box, by the representation a set posterior learned or by statistics alone (core/SBI/local_map.py).
+"""``python -m core identifiability <mode>``: how well the parameters of a model of one's own can be told apart, by
+what a set posterior learned (core/SBI/set_report.py) or, at a few points of its box, by the representation it learned
+or by statistics alone (core/SBI/local_map.py).
 
-``map`` reads the local map of a set posterior at a design: at each point, a cell or a draw of the posterior's own
+``report`` reads the trained report of a set posterior: at each design named, with each subset of its variables its
+training drew, its calibration there, each parameter's narrowing and coverage, its principal directions against the
+prior's spread, the log ratio of posterior to prior at the truths and how often its training drew such a design; and,
+given a threshold, which variable is needed for which parameter, each claim read again with a posterior trained without
+that variable. ``map`` reads the local map of a set posterior at a design: at each point, a cell or a draw of the posterior's own
 prior, replicates are simulated at a small step of each parameter on either side, from common random numbers, and
 at the point itself, from numbers of their own that the whitening is made from, and the representation each member
 of the posterior reads (an average's every member, and their mean) gives the Fisher information of each parameter and
@@ -16,7 +21,10 @@ argparse error and a prefix of a longer option is no option.
 THE FLAGS. Every flag is one keyword of its stage, given only when the flag is, so that each default stays with the
 stage that owns it. Each ``--cell`` is one cell's name, in the order given; without one, the stage reads every cell of
 the model's folder that holds every parameter of the box. ``--variables`` is read as ``sets``' checks read it, the names
-comma-separated. ``--seed``, when not given, is not handed on: the stage draws one and records it. ``--route`` is the
+comma-separated. ``--seed``, when not given, is not handed on: the stage draws one and records it. The report's
+``--design`` is given once a design, each named as ``sets sbc`` names one, and without one the stage reads the pass
+rule's designs; each ``--confirm`` is one posterior trained without one variable, loaded by its reference with no
+consent, and is read only with ``--threshold``. ``--route`` is the
 route the derivatives are read by: ``differences``, a central difference at a step of each parameter, or ``cloud``,
 a straight line fitted to calls at small random offsets of every parameter at once, which overstates the information
 of a parameter the representation reads weakly, since the curvature of its response, common to a call's replicates,
@@ -36,11 +44,14 @@ from .config_args import add_config_flags, add_name_flags, knobs, report
 ROUTES = ("differences", "cloud")
 
 #: What Ctrl-C leaves behind: nothing, since each mode's record is written only once it is whole.
+REPORT_INTERRUPT_NOTE = ("the identifiability report of a set posterior writes its record only once it is whole, so "
+                         "nothing was kept; the same command starts it again.")
 MAP_INTERRUPT_NOTE = ("the local map of a set posterior writes its record only once it is whole, so nothing was kept; "
                       "the same command starts it again.")
 ROUGH_INTERRUPT_NOTE = ("the rough report of an experiment writes its record only once it is whole, so nothing was "
                         "kept; the same command starts it again.")
 
+_REPORT = "identifiability report"
 _MAP = "identifiability map"
 _ROUGH = "identifiability rough"
 _KNOBS = ("prior_draws", "seed", "replicates", "route")
@@ -54,6 +65,21 @@ def _cells(args) -> dict:
     """``{"cells": (name, ...)}`` in the order given, or nothing when no ``--cell`` was, so that the stage reads every
     cell of the model's folder that holds the box."""
     return {} if args.cells is None else {"cells": tuple(args.cells)}
+
+
+def _report(args, store) -> int:
+    designs = (None if args.designs is None
+               else tuple(sets.experiment_name(one, "--design", "spontaneous-pair") for one in args.designs))
+    from core.SBI import set_records, set_report
+    cfg = sets.config_of(args)
+    posterior = set_records.load_set_posterior(store, cfg, args.posterior, **sets.consents_of(args))
+    confirming = tuple(set_records.load_set_posterior(store, cfg, ref) for ref in (args.confirm or ()))
+    given = {**({} if designs is None else {"designs": designs}), **({"confirming": confirming} if confirming else {})}
+    reported = set_report.report_sets(cfg, posterior, device=str(cfg.hw.device), name=args.name, note=args.note,
+                                      store=store, **given,
+                                      **knobs(args, "threshold", "observations", "n_samples", "seed"))
+    report(reported)
+    return 0
 
 
 def _map(args, store) -> int:
@@ -107,6 +133,39 @@ def _point_flags(p, leaf: str) -> None:
                          "information")
 
 
+def _register_report(modes) -> None:
+    text = ("the identifiability report of a set posterior: at each design and each subset of its variables its "
+            "training drew, what it learned of each parameter, and which variable it needs for which")
+    reported = modes.add_parser("report", help=text, description=text, allow_abbrev=False)
+    add_config_flags(reported)
+    add_name_flags(reported)
+    reported.add_argument("--posterior", required=True, metavar="REF",
+                          help="the set posterior to report on: its name, or its id")
+    sets.value_flag(reported, _REPORT, "--design", dest="designs", action="append", default=None, metavar="NAME",
+                    help="a design to read the posterior at, by its name: its file in the model's folder of "
+                         "experiments, without .json, the file of that name when it records the posterior's "
+                         "channels, else the one twin named after it, NAME-*.json, that does; give it once a design. A "
+                         "bench experiment is refused")
+    sets.value_flag(reported, _REPORT, "--threshold", type=float, default=None, metavar="X",
+                    help="the narrowing, the posterior's spread over the prior's, at which a variable is claimed "
+                         "needed for a parameter: when some design and subset holding it reach T or below and none "
+                         "lacking it does; above 0 and at most 1")
+    sets.value_flag(reported, _REPORT, "--confirm", action="append", default=None, metavar="REF",
+                    help="a set posterior trained without one variable, from the same prior, on the posterior's "
+                         "experiment with that variable taken out: its name, or its id; the claims on that variable "
+                         "are read again with it at every design. Give it once a variable; read only with "
+                         "--threshold")
+    sets.value_flag(reported, _REPORT, "--observations", type=int, default=None, metavar="N",
+                    help="the observations simulated at each design and subset, as a calibration simulates them")
+    sets.value_flag(reported, _REPORT, "--n-samples", type=int, default=None, metavar="N",
+                    help="the posterior draws of each observation")
+    sets.value_flag(reported, _REPORT, "--seed", type=int, default=None, metavar="N",
+                    help="the seed the observations, their draws, the prior's truths and the designs drawn are drawn "
+                         "from, a calibration's at the same seed")
+    sets.accept_flags(reported, other_observation=False)
+    reported.set_defaults(handler=_report, interrupt_note=REPORT_INTERRUPT_NOTE)
+
+
 def _register_map(modes) -> None:
     text = ("the local map of a set posterior at a design: at each point, how well the representation each member "
             "reads tells each parameter, from replicates simulated there and at a step of each parameter")
@@ -148,10 +207,11 @@ def _register_rough(modes) -> None:
 
 def register(sub) -> dict:
     """``{"identifiability": parent}``: the family's parent parser, its modes under ``mode``."""
-    text = ("map how well a model's parameters can be told apart at a few points of its box, by a set posterior's "
-            "representation or by statistics alone")
+    text = ("how well a model's parameters can be told apart: by what a set posterior learned, or at a few points of "
+            "its box by its representation or by statistics alone")
     p = sub.add_parser("identifiability", help=text, description=text, allow_abbrev=False)
     modes = p.add_subparsers(dest="mode", required=True)
+    _register_report(modes)
     _register_map(modes)
     _register_rough(modes)
     # the metavar names the modes in a bare `identifiability` usage error, never the internal dest

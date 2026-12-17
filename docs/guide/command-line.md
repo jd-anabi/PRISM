@@ -30,8 +30,8 @@ flag's entry here ends with the same clause. The examples are run from the repos
   `experiment`, the key of an experiment file's refusals and of what a model cannot take of one,
   maps to `--experiment` in the tool's table, and `design`, the key of a design's, to `--design`.
   The [identifiability](#identifiability) family reads one the same way: `identifiability rough` its
-  experiment with `--experiment`, and `identifiability map` its design with `--design`. No other
-  subcommand takes an experiment.
+  experiment with `--experiment`, and `identifiability map` and `identifiability report` each design
+  with `--design`. No other subcommand takes an experiment.
 - **What goes where.** The tool's own framing lines (`[cfg]`, `[prism]`, `[smoke]`, and the `artifacts`
   family's listings and reports) are prints on stdout. They
   are not records, so no `log.txt` holds them. A stage's messages are records: information goes to
@@ -251,8 +251,8 @@ Two more are set rather than read as settings:
     names; the stage stopped kept nothing of its own, but a training or a round stopped after a saved
     pass is kept, as a `[fit]` line says; nothing resumes the card test, and the same command runs it
     again, in a fresh store unless `--store-root` names one;
-  - `identifiability map` and `identifiability rough`: each writes its record only once it is whole,
-    so nothing was kept, and the same command starts it again.
+  - `identifiability report`, `identifiability map` and `identifiability rough`: each writes its
+    record only once it is whole, so nothing was kept, and the same command starts it again.
 
 ## prior
 
@@ -1224,8 +1224,12 @@ recordings', fails the run.
 
 ## identifiability
 
-How well a model's parameters can be told apart at a few points of its box (`core.SBI.local_map`),
-the identifiability report's local map and rough report. At each point, a cell or a draw of a prior,
+How well a model's parameters can be told apart: by what a set posterior learned, at a few designs
+(`core.SBI.set_report`, the trained report), or at a few points of its box (`core.SBI.local_map`),
+the local map and the rough report. `report` reads a set posterior as its calibration reads it, at
+each design and with each subset of its variables its training drew, and says which variable it
+needs for which parameter; see [identifiability report](#identifiability-report). For the map and
+the rough report: at each point, a cell or a draw of a prior,
 replicates are simulated from the same random numbers at a small step of each parameter on either
 side, and what reads them gives each parameter's Fisher information and the directions read least.
 What reads them is whitened by the replicates' spread in a call of its own at the point, from random
@@ -1235,8 +1239,8 @@ a set posterior learned, at a design; `rough` reads the generic set's statistics
 variables the between set's, with each variable's offset and scale, at an experiment's own
 recordings and before any training. Each writes one record of the kind `diagnostic`, and the stage
 says, for every point, each parameter's noise beside its information and the parameters whose step
-changed the stride a recording was simulated at. Both run on the card alone.
-The two say `mode=SETS` on their `[cfg]` line, each mode is a parser of its own, and none takes an
+changed the stride a recording was simulated at. All three run on the card alone.
+The three say `mode=SETS` on their `[cfg]` line, each mode is a parser of its own, and none takes an
 abbreviated flag. No step of the window runs them.
 
 The points are the cells of the model's folder named with `--cell`, each once, or without it every
@@ -1251,6 +1255,76 @@ box's low end is above 0 and the parameter itself elsewhere, over the prior's sp
 coordinate, read from 65,536 draws (`core.SBI.local_map.SPREAD_DRAWS`). A difference steps 0.03 of
 that spread (`core.SBI.local_map.STEP`); a cloud's 32 calls stand at normal offsets of 0.05 of it,
 cut at three (`CLOUD_CALLS`, `CLOUD_SPREAD`, `CLOUD_TRUNCATION`).
+
+### identifiability report
+
+The trained identifiability report of a set posterior (`core.SBI.set_report.report_sets`). At each
+design named, an experiment's own recordings, and with each subset of the posterior's variables,
+the whole set first and then fewer, each in the channels' order, the posterior is read as
+[sets sbc](#sets-sbc) reads it there: the same observations, truths and draws at the same seed and
+sizes, so that each parameter's narrowing and coverage are the calibration's own. A subset its
+training never drew is listed as not readable and nothing is simulated for it; a narrowed
+posterior's round drew the whole set alone, at its round's design. Beside the calibration's numbers
+each subset read gives its principal directions, the combinations of the parameters (products of
+their powers, a parameter read in its logarithm where its box's low end is above 0) whose spread
+the posterior narrows most against the prior's, from the covariance of each observation's draws
+against that of 65,536 truths drawn as the observations are (`PRIOR_COVARIANCE_DRAWS`); its log
+ratio, the mean over the observations of the posterior's log density at the truth less the prior's,
+with its standard error, which bounds from below the information the design gives, in nats, tightly
+only when the posterior is exact; and how often the training drew such a design, the share of
+100,000 designs of its family holding as many recordings and keeping the same variables, flagged
+rarely drawn below 1 % (`DESIGN_SHARE_DRAWS`, `RARELY`).
+
+With `--threshold`, a variable is claimed needed for a parameter when some design and subset
+holding it narrow the parameter to the threshold or below and none lacking it does, over every
+design read; a variable no readable subset leaves out cannot be judged, and is listed so. Each claim
+is unconfirmed until a `--confirm` posterior, trained without that variable, is read at every
+design: confirmed when it stays above the threshold at each, not confirmed when it reaches it at any.
+
+- `--bounds PATH` — required; see [Configuration flags](#configuration-flags).
+- `--model NAME` — see [Configuration flags](#configuration-flags) (default the model folder the bounds file is in, upper-cased).
+- `--device auto|cpu|cuda` — see [Configuration flags](#configuration-flags); the observations are simulated on the card, so `cpu` is refused (default auto).
+- `--name NAME` — see [Naming flags](#naming-flags).
+- `--note TEXT` — see [Naming flags](#naming-flags).
+- `--posterior REF` — required: the set posterior to report on, by name or id, one `sets train` or `sets average` wrote over this bounds file.
+- `--design NAME` — a design to read the posterior at, by its name, read as [sets sbc](#sets-sbc) reads its design; give it once a design. A bench experiment is refused (default the pass rule's three designs, a narrowed posterior's round's alone).
+- `--threshold X` — the narrowing, the posterior's spread over the prior's, at which a variable is claimed needed for a parameter, above 0 and at most 1 (default none: no claim is made).
+- `--confirm REF` — a set posterior trained without one variable, by name or id: from the same prior, on the posterior's experiment with that variable taken out, the others recorded alike at the same frame interval, its family the same but for that variable's keep; give it once a variable, with `--threshold` (default none: every claim stays unconfirmed).
+- `--observations N` — the observations simulated at each design and subset (default 1000).
+- `--n-samples N` — the samples drawn from the posterior for each observation (default 1000).
+- `--seed N` — the seed the observations, their draws, the prior's truths and the designs drawn are drawn from, a calibration's at the same seed; without it the stage draws one and records it (default none: one is drawn and recorded).
+- `--accept-truncated` — see [Acceptance flags](#acceptance-flags); a narrowed posterior is read at its round's design alone, and no claim on it is confirmed.
+
+**Writes** a record of the kind `diagnostic`, its variant `identifiability report`, its parents the
+posterior, the prior it was trained from and each confirming posterior under `confirming_` and the
+variable it was trained without (so none of them can be deleted under it), and prints
+`[prism] diagnostic <name>__<id>  <path>`. Its results, in the manifest and in `results.json`, hold
+`mode` `sets` and `what` `identifiability report`; the seed, the observations, the samples and the
+threshold; the coordinates, the parameters read in logarithms and those read as they are; for each
+design its name, the hash of its file and each subset, read or not, with its share of designs drawn,
+each parameter's narrowing, coverage and verdict, its principal directions, its log ratio, its
+observations and its draws that were not finite; the claims, each with the designs and subsets that
+reach the threshold and its status, and the variables not judged; each confirming posterior's
+narrowing at each design; and the report's limits, word for word. The record's settings hold every
+setting it ran with.
+
+**Refuses**, before anything is simulated: a posterior that is not there, is not a set posterior or
+does not match `--bounds`, and a prior it was trained from that cannot be read `(--posterior)`; a
+narrowed posterior without `--accept-truncated` `(--accept-truncated)`; a `--design` that names a
+bench experiment, is given twice or is given for a narrowed posterior, a design file that is not
+there or that the experiment's reader refuses, and a design the posterior cannot be read at, as
+[sets sbc](#sets-sbc) refuses one `(--design)`; a `--threshold` that is not above 0 and at most 1,
+and a `--confirm` without one `(--threshold)`; a confirming posterior from another prior, of an
+experiment that is not the posterior's with one variable taken out, a second for one variable, a
+narrowed one or one given for a narrowed posterior, and one that reads a design with other
+recordings than the posterior's `(--confirm)`; an `--observations` or `--n-samples` below 1, each
+under its own flag; a device that is not the card, or no card available to the process
+`(--device)`; a `--seed` out of range `(--seed)`; and a taken name.
+
+**Usage errors**: a `--design` with any folder in it but `bench/`, and a `--threshold` that is no
+number.
+
+**Exit codes** as in [Exit codes](#exit-codes).
 
 ### identifiability map
 

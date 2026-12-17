@@ -110,6 +110,9 @@ FLAG: dict[str, str | None] = {
     "replicates": "--replicates",
     "route": "--route",
     "prior_draws": "--prior-draws",
+    # the trained identifiability report: the narrowing a claim reaches, and a posterior that confirms the claims
+    "threshold": "--threshold",
+    "confirm": "--confirm",
 }
 
 

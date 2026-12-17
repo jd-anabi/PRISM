@@ -22,6 +22,9 @@ WHAT THESE LOCK DOWN.
     * The weakest direction is the smallest eigenvalue's, each component over its parameter's spread (a power where
       the coordinate is a log), the largest +1; angles between spans are 0 for one span and 90 degrees for orthogonal
       ones; a step and a count given as numpy's numbers are taken.
+    * The principal directions of a posterior covariance against a prior's are the generalised eigenvectors, narrowest
+      first, each narrowing the square root of its eigenvalue and its loadings the eigenvector's powers, the largest
+      +1: the axes for a diagonal pair, and for a mixed pair a functional whose spread falls by its narrowing.
 
 Nothing here simulates, touches the card or writes a file.
 """
@@ -291,6 +294,34 @@ def test_the_weakest_direction_is_the_smallest_eigenvalues_read_as_powers():
     assert [d["eigenvalue"] for d in out] == [0.01, 1.0, 4.0]
     assert out[0]["loadings"][0] == {"name": "b", "power": 1.0}
     assert identifiability.eigenvalues(np.diag([4.0, 0.01, 1.0])) == [0.01, 1.0, 4.0]
+
+
+def test_the_generalised_directions_of_a_diagonal_pair_are_the_axes():
+    """A posterior covariance of diag(0.25, 1, 0.01) against a prior of the identity has the axes as its principal
+    directions, narrowest first: the third parameter's, narrowed to 0.1 of the prior's spread, then the first's, to
+    0.5, then the second's, not narrowed; each direction's loadings the parameters' powers, the largest +1 and the
+    others 0, the largest first and ties in the box's order. A pair of other shapes is refused."""
+    read = identifiability.generalised_directions(np.diag([0.25, 1.0, 0.01]), np.eye(3), ["a", "b", "c"])
+    assert [entry["narrowing"] for entry in read] == pytest.approx([0.1, 0.5, 1.0], rel=1e-12)
+    assert [entry["loadings"] for entry in read] == [
+        [{"name": "c", "power": 1.0}, {"name": "a", "power": 0.0}, {"name": "b", "power": 0.0}],
+        [{"name": "a", "power": 1.0}, {"name": "b", "power": 0.0}, {"name": "c", "power": 0.0}],
+        [{"name": "b", "power": 1.0}, {"name": "a", "power": 0.0}, {"name": "c", "power": 0.0}]]
+    # a direction that mixes two parameters reads as a product of their powers, against a prior that is not the
+    # identity: the functional's posterior spread over its prior spread is its narrowing
+    prior = np.array([[2.0, 0.3], [0.3, 1.0]])
+    posterior = np.array([[0.5, 0.1], [0.1, 0.4]])
+    (narrowest, widest) = identifiability.generalised_directions(posterior, prior, ["k", "tau"])
+    for entry in (narrowest, widest):
+        power = np.array([next(one["power"] for one in entry["loadings"] if one["name"] == name)
+                          for name in ("k", "tau")])
+        assert max(abs(power)) == 1.0
+        assert math.sqrt((power @ posterior @ power) / (power @ prior @ power)) == pytest.approx(entry["narrowing"])
+    assert narrowest["narrowing"] < widest["narrowing"]
+    for bad in ((np.eye(2), np.eye(3), ["a", "b"]), (np.eye(2), np.eye(2), ["a"]),
+                (np.full((2, 2), np.nan), np.eye(2), ["a", "b"])):
+        with pytest.raises(ValueError):
+            identifiability.generalised_directions(*bad)
 
 
 def test_angles_are_0_for_one_span_and_90_for_orthogonal_spans():

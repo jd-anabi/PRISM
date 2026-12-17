@@ -937,6 +937,49 @@ def test_identifiability_map_and_rough_hand_every_flag_to_their_stage(tool_env, 
     assert (loads, read, mapped.calls, rough.calls) == ([], [], [], [])
 
 
+def test_identifiability_report_hands_every_flag_to_its_stage(tool_env, monkeypatch, capsys):
+    """Every flag of ``identifiability report`` is one keyword of its stage, given only when the flag is, so that each
+    default stays with the stage: each --design one name of the designs, in the order given; --threshold, --observations,
+    --n-samples and --seed as typed; each --confirm one confirming posterior, loaded by its reference with no consent,
+    in the order given; the configuration's device. The posterior is loaded by its reference, with the consent to read a
+    narrowed one when it is given and nothing otherwise. A --design that cannot be a name and a --threshold that is no
+    number are usage errors, and nothing is loaded."""
+    from core.SBI import set_records, set_report
+    bounds, cell, root = tool_env
+    posteriors = {"sp": _trained(), "c1": SimpleNamespace(id="c1"), "c2": SimpleNamespace(id="c2")}
+    loads = []
+    monkeypatch.setattr(set_records, "load_set_posterior",
+                        lambda store, cfg, ref, **given: loads.append((ref, given)) or posteriors[ref])
+    reported = _Rec(_art(root, "diagnostic"))
+    monkeypatch.setattr(set_report, "report_sets", reported)
+    every = ("--design", "bench", "--design", "largest", "--threshold", "0.4", "--confirm", "c1", "--confirm", "c2",
+             "--observations", "30", "--n-samples", "200", "--seed", "5", "--name", "r1", "--note", "n")
+    argv = ["identifiability", "report", *_cfg(bounds), "--posterior", "sp"]
+
+    assert main([*argv, *every, "--accept-truncated"]) == 0
+    (cfg, got), kw = reported.calls[0]
+    assert got is posteriors["sp"]
+    assert loads[0][0] == "sp" and set(loads[0][1]) == {"accept"} and loads[0][1]["accept"].truncated is True
+    assert loads[1:] == [("c1", {}), ("c2", {})]
+    assert set(kw) == {"designs", "threshold", "confirming", "observations", "n_samples", "seed", "device", "name",
+                       "note", "store"}
+    assert ((kw["designs"], kw["threshold"], kw["observations"], kw["n_samples"], kw["seed"])
+            == (("bench", "largest"), 0.4, 30, 200, 5))
+    assert kw["confirming"] == (posteriors["c1"], posteriors["c2"])
+    assert (kw["device"], kw["name"], kw["note"]) == ("cpu", "r1", "n")
+    reported.calls.clear()
+    loads.clear()
+    assert main(argv) == 0
+    assert set(reported.calls[0][1]) == {"device", "name", "note", "store"} and loads == [("sp", {})]
+
+    loads.clear()
+    reported.calls.clear()
+    for bad in (["--design", "../bench"], ["--threshold", "half"]):
+        capsys.readouterr()
+        assert main([*argv, *bad]) == 2, bad
+    assert (loads, reported.calls) == ([], [])
+
+
 def test_the_identifiability_routes_are_the_stages_own():
     """The routes ``--route`` offers are the stage's, in its order: the parser module names them itself, since it may
     not import the stage, which imports torch."""

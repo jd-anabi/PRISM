@@ -2116,6 +2116,44 @@ def _leg_rough_sets(case, monkeypatch, tmp_path):
                                              store=_EntryStore(case))
 
 
+def _leg_report_sets(case, monkeypatch, tmp_path):
+    """The trained identifiability report of a set posterior's leg. It hands its working config to its reading of each
+    design's file before anything else, so the seam is there; for "success" the checks of each design and subset, the
+    prior's loading, the card's presence and the reading of each subset stand in too, and the record is written to the
+    store's stand-in. Its own pre-spend refusal is a number of observations below 1."""
+    import contextlib
+
+    from core import experiments
+    from core.SBI import set_report
+
+    cfg = _master_cfg()
+
+    def _read(c, posterior, name):
+        _leak(c)
+        if case == "boom":
+            _raise_injected()
+        return SimpleNamespace(name=name)
+
+    monkeypatch.setattr(set_report.set_pass_rule, "read_design", _read)
+    monkeypatch.setattr(set_report.set_calibration, "design_digest", lambda experiment: "0" * 64)
+    monkeypatch.setattr(set_report.set_calibration, "design_of", lambda *a, **k: "DESIGNS")
+    monkeypatch.setattr(set_report.set_records, "load_training_prior", lambda store, c, ref: SimpleNamespace(id=ref))
+    monkeypatch.setattr(set_report.torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(set_report.set_calibration, "drawn_inside", lambda posterior: contextlib.nullcontext())
+    monkeypatch.setattr(set_report.set_calibration, "row_draws", lambda *a, **k: "SAMPLER")
+    monkeypatch.setattr(set_report, "_prior_covariance", lambda *a, **k: None)
+    monkeypatch.setattr(set_report, "_subset_read", lambda *a, subset, **k: {
+        "variables": list(subset), "readable": True, "drawn_share": 1.0, "rarely_drawn": False, "parameters": [],
+        "directions": [], "log_ratio": {"mean": None, "standard_error": None, "observations": 0, "left_out": 0},
+        "observations": {"read": 0}, "non_finite_draws": {}})
+    experiment = experiments.default_experiment(cfg.model, "x")
+    posterior = SimpleNamespace(id="posterior", name="", experiment=experiment, family=experiment.family, region=None,
+                                manifest=SimpleNamespace(parents={"prior": "prior"}, body={}))
+    observations = 0 if case == "refusal" else 2
+    return cfg, lambda: set_report.report_sets(cfg, posterior, designs=("spontaneous-pair",),
+                                               observations=observations, seed=1, store=_EntryStore(case))
+
+
 _UNTOUCHED_LEGS = {
     "build_set_prior": _leg_build_set_prior,
     "train_sets": _leg_train_sets,
@@ -2132,6 +2170,7 @@ _UNTOUCHED_LEGS = {
     "train_averaged_sets": _leg_train_averaged_sets,
     "map_sets": _leg_map_sets,
     "rough_sets": _leg_rough_sets,
+    "report_sets": _leg_report_sets,
 }
 
 # The field each "refusal" leg's refusal carries, for EVERY entry. The leg used to accept any
@@ -2155,6 +2194,7 @@ _REFUSAL_FIELDS = {
     "train_averaged_sets": "trainings",              # a count of trainings of none, refused before anything
     "map_sets": "replicates",                        # fewer replicates than eight, refused before anything is read
     "rough_sets": "prior_draws",                     # prior draws below 0, refused before anything is read
+    "report_sets": "observations",                   # no observation, refused before anything is simulated
 }
 
 
@@ -2168,8 +2208,9 @@ def test_the_public_entries_carry_public_entry_and_nothing_else_does():
     the use of each part of the input of a set posterior, core/SBI/set_checks.py, the narrowing round of a set
     posterior, core/SBI/set_rounds.py, the average of set posteriors and the averaged training,
     core/SBI/set_average.py, the prior of a model of one's own screened on its own kernel,
-    core/SBI/set_prior.py, and the local map of a set posterior and the rough report of an experiment,
-    core/SBI/local_map.py. Read off the source
+    core/SBI/set_prior.py, the local map of a set posterior and the rough report of an experiment,
+    core/SBI/local_map.py, and the trained identifiability report of a set posterior, core/SBI/set_report.py. Read off
+    the source
     (every `@public_entry` in CODE_ROOTS and CODE_FILES), not off `__wrapped__`, which any
     functools.wraps decorator sets: a public stage added without it hands its body the caller's config,
     and a helper given it copies again inside a stage that already holds a copy. The parametrised pin below runs one leg per
@@ -2210,6 +2251,9 @@ def test_the_public_entries_carry_public_entry_and_nothing_else_does():
     # The local map reads how well a set posterior's representation tells each parameter at a few points of its box,
     # and the rough report how well statistics alone do, before any training.
     want |= {("core/SBI/local_map.py", n) for n in ("map_sets", "rough_sets")}
+    # The trained identifiability report reads a set posterior at each design and subset of its variables as its
+    # calibration reads it there, and claims which variable it needs for which parameter.
+    want |= {("core/SBI/set_report.py", "report_sets")}
     assert found == want, f"missing {sorted(want - found)}; unexpected {sorted(found - want)}"
     assert set(_UNTOUCHED_LEGS) == {name for _, name in want}, sorted(set(_UNTOUCHED_LEGS) ^ {n for _, n in want})
 

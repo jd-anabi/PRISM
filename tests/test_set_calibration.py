@@ -1023,6 +1023,46 @@ def test_ranking_lets_each_batch_of_draws_go_before_the_next_is_drawn(monkeypatc
     assert finite.tolist() == [10, 10] and int(ranks.max()) <= 10
 
 
+def test_ranked_with_a_hook_ranks_to_the_bit_as_without_and_shows_it_every_draw(monkeypatch):
+    """A hook handed to the ranking reads every batch of draws and changes nothing: under one seed, ranked with it and
+    without it, five observations of 40 draws each, in batches of 16 draws an observation, from a flow drawing normals
+    of which some are not finite, give the same ranks, spreads and finite draws, bit for bit. The hook is called after
+    every batch with the first observation of the batch, its draws (draws, observations, parameters) and their finite
+    mask (draws, observations, 1), each the flow's own; its rows times its draws sum to the observations times the
+    draws, each observation's to its draws, and the finite draws it is shown are those counted."""
+    monkeypatch.setattr(set_calibration, "PROCESSOR_DRAWS", 16)
+
+    class Flow:
+        def sample(self, shape, condition):
+            (n,) = shape
+            drawn = torch.randn((n, int(condition.shape[0]), 3))
+            drawn[torch.rand((n, int(condition.shape[0]))) < 0.05] = math.nan
+            return drawn
+
+    condition, truths = torch.zeros((5, 4)), torch.zeros((5, 3))
+    with rng.seeded(11, _CPU):
+        without = set_calibration.ranked(Flow(), condition, truths, 40)
+    seen = []
+
+    def each(first, drawn, finite):
+        assert drawn.dim() == 3 and finite.shape == (*drawn.shape[:2], 1) and finite.dtype == torch.bool
+        assert torch.equal(finite, torch.isfinite(drawn).all(dim=-1, keepdim=True))
+        seen.append((first, int(drawn.shape[0]), int(drawn.shape[1]), finite[..., 0].sum(dim=0).tolist()))
+
+    with rng.seeded(11, _CPU):
+        hooked = set_calibration.ranked(Flow(), condition, truths, 40, each=each)
+    for one, other in zip(without, hooked):
+        assert one.dtype == other.dtype and torch.equal(one, other)
+    assert sum(take * rows for _first, take, rows, _finite in seen) == 5 * 40
+    per_observation, finite_seen = [0] * 5, [0] * 5
+    for first, take, rows, finite in seen:
+        for k in range(rows):
+            per_observation[first + k] += take
+            finite_seen[first + k] += finite[k]
+    assert per_observation == [40] * 5 and finite_seen == hooked[2].tolist()
+    assert min(hooked[2].tolist()) < 40, "the flow drew some draws that are not finite"
+
+
 def test_a_half_step_calibration_lets_the_half_steps_recordings_go_before_the_steps(cfg, held, monkeypatch):
     """At half the step, the processor's copy of the recordings simulated at half the step is let go once read, before
     those at the step are simulated: the two steps' recordings are never held at once."""

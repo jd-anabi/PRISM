@@ -182,7 +182,8 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
     core/SBI/set_average.py, the inference core/SBI/set_inference.py, the calibration core/SBI/set_calibration.py, the
     predictive check core/SBI/set_predictive.py, the pass rule core/SBI/set_pass_rule.py, the step check and the input
     use core/SBI/set_checks.py, the narrowing round core/SBI/set_rounds.py, the prior on the model's own kernel
-    core/SBI/set_prior.py, the local map core/SBI/local_map.py, the fused simulator's two modules,
+    core/SBI/set_prior.py, the local map core/SBI/local_map.py, the trained identifiability report
+    core/SBI/set_report.py, the fused simulator's two modules,
     core/Solvers/fused.py and core/Solvers/cpu_kernel.py, and the command line's families core/tool/sets.py and
     core/tool/identifiability.py and its prior, core/tool/prior.py, which builds the prior on the model's own kernel,
     with, through them, the tool's package
@@ -246,7 +247,7 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
     want = ["core/SBI/design_draws.py", "core/SBI/local_map.py", "core/SBI/recordings.py", "core/SBI/set_average.py",
             "core/SBI/set_calibration.py", "core/SBI/set_checks.py", "core/SBI/set_inference.py",
             "core/SBI/set_pass_rule.py", "core/SBI/set_predictive.py", "core/SBI/set_prior.py",
-            "core/SBI/set_records.py",
+            "core/SBI/set_records.py", "core/SBI/set_report.py",
             "core/SBI/set_rounds.py",
             "core/SBI/set_simulation.py", "core/SBI/set_training.py", "core/SBI/training_rows.py",
             "core/Solvers/cpu_kernel.py", "core/Solvers/fused.py", "core/__main__.py", "core/tool/__init__.py",
@@ -271,6 +272,7 @@ _KEEP_TO_PUBLIC_NAMES = ("core/SBI/reduced.py", "core/SBI/training_rows.py", "co
                          "core/SBI/set_checks.py", "core/SBI/set_rounds.py", "core/SBI/set_average.py",
                          "core/SBI/set_pass_rule.py", "core/SBI/set_models.py", "core/SBI/memory.py",
                          "core/SBI/set_prior.py", "core/SBI/local_map.py", "core/SBI/identifiability.py",
+                         "core/SBI/set_report.py",
                          "core/tool/prior.py", "core/tool/sets.py", "core/tool/identifiability.py",
                          "core/Models/stepping.py")
 

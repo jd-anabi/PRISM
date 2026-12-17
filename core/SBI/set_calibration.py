@@ -601,9 +601,8 @@ def _draw_batch(estimator, condition: torch.Tensor, n_samples: int) -> tuple[int
 
 
 @torch.no_grad()
-def ranked(estimator, condition: torch.Tensor, truths: torch.Tensor, n_samples: int) -> tuple[torch.Tensor,
-                                                                                               torch.Tensor,
-                                                                                               torch.Tensor]:
+def ranked(estimator, condition: torch.Tensor, truths: torch.Tensor, n_samples: int, *,
+           each=None) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """Each observation's rank of its truth among ``n_samples`` draws of the flow ``estimator`` given its
     representation (``condition``, a row an observation), for each parameter, the draws' standard deviation, in the
     flow's coordinates (``truths``, a row an observation), and how many of its draws were finite: (rows, parameters)
@@ -611,7 +610,10 @@ def ranked(estimator, condition: torch.Tensor, truths: torch.Tensor, n_samples: 
     from torch's generators, in batches as the module says; the deviation is the finite draws' own, with one degree of
     freedom taken, NaN for one finite draw or none. A draw any of whose numbers is not finite is left out of its
     observation's rank and deviation, in every parameter, and counted; while every draw is finite the ranks and the
-    deviations are read as they always were, bit for bit."""
+    deviations are read as they always were, bit for bit. ``each``, when given, is shown every batch of draws as it
+    is drawn, before it is ranked, and changes nothing ranked: called with the first observation of the batch's rows,
+    the draws (draws, observations, parameters) and which of them are finite (draws, observations, 1), both the flow's
+    own, on its device."""
     rows, params = int(truths.shape[0]), int(truths.shape[1])
     if rows == 0:
         return (torch.zeros((0, params), dtype=torch.int64), torch.zeros((0, params), dtype=torch.float64),
@@ -632,6 +634,8 @@ def ranked(estimator, condition: torch.Tensor, truths: torch.Tensor, n_samples: 
             take = min(draws, n_samples - seen)
             drawn = estimator.sample((take,), given)
             finite = torch.isfinite(drawn).all(dim=-1, keepdim=True)
+            if each is not None:
+                each(first, drawn, finite)
             if counted is None and bool(finite.all()):
                 below += (drawn < truth).sum(dim=0)
                 values = drawn.to(torch.float64)
@@ -815,15 +819,18 @@ def _described(results: dict, design: str, at: str = "") -> str:
     return "\n".join(lines)
 
 
-def _ranked_results(posterior, representation: torch.Tensor, readable: torch.Tensor, theta: torch.Tensor, *,
-                    n_samples: int, seed: int, names: Sequence[str], simulated: int, redrawn: int,
-                    redrawn_as: str) -> dict:
+def ranked_results(posterior, representation: torch.Tensor, readable: torch.Tensor, theta: torch.Tensor, *,
+                   n_samples: int, seed: int, names: Sequence[str], simulated: int, redrawn: int, redrawn_as: str,
+                   each=None) -> dict:
     """The calibration's results (``calibration_results``) of the observations ``readable`` marks among those whose
     representations are ``representation`` and whose truths are ``theta``: ``n_samples`` draws of each ranked
-    (``ranked``) from torch's generators seeded from the calibration draws' own seed (``check_seed(DRAWS, seed)``)."""
+    (``ranked``) from torch's generators seeded from the calibration draws' own seed (``check_seed(DRAWS, seed)``).
+    ``each``, when given, is handed to the ranking, which shows it every batch of draws, the observations counted
+    among the readable ones alone; without it the ranking is called as it always was."""
     condition = representation[readable.to(representation.device)]
     with rng.seeded(check_seed(DRAWS, seed), condition.device):
-        ranks, spreads, finite = ranked(posterior.estimator, condition, theta[readable], n_samples)
+        ranks, spreads, finite = ranked(posterior.estimator, condition, theta[readable], n_samples,
+                                        **({} if each is None else {"each": each}))
     return calibration_results(names, ranks, spreads, n_samples=n_samples, simulated=simulated, redrawn=redrawn,
                                finite=finite, redrawn_as=redrawn_as)
 
@@ -915,9 +922,9 @@ def calibrate_sets(cfg, posterior, design, *, variables=None, observations: int 
     names = list(cfg.params_dict) + list(cfg.rescale_params)
     redrawn_as = redrawn_key(posterior)
     # Each step's reading, the one at half the step first: its ranks and its in-distribution shares.
-    readings_at = {divisor: {**_ranked_results(posterior, representation, readable, rows.theta, n_samples=n,
-                                               seed=seed, names=names, simulated=rows.count, redrawn=redrawn,
-                                               redrawn_as=redrawn_as),
+    readings_at = {divisor: {**ranked_results(posterior, representation, readable, rows.theta, n_samples=n,
+                                              seed=seed, names=names, simulated=rows.count, redrawn=redrawn,
+                                              redrawn_as=redrawn_as),
                              "in_distribution": in_distribution_shares(readings, posterior.spread is not None)}
                    for divisor, (representation, readings, _readable) in read.items()}
     results = {"mode": "sets", "check": CHECK, "design": {"name": design.name, "sha256": digest}, "seed": seed}

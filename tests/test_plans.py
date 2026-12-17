@@ -325,6 +325,9 @@ def _bytes(folder, data) -> Path:
     ("replicates", "it is a setting of the identifiability report, which no step of the window holds yet"),
     ("route", "it is a setting of the identifiability report, which no step of the window holds yet"),
     ("prior_draws", "it is a setting of the identifiability report, which no step of the window holds yet"),
+    ("threshold", "it is a setting of the identifiability report, which no step of the window holds yet"),
+    # the posterior that confirms the identifiability report's claims, a pick
+    ("confirm", "it is a pick, not a setting"),
 ])
 def test_what_a_plan_may_not_hold_is_refused_with_its_reason(tmp_path, key, reason):
     """A registered name that is no plan setting is told apart from a misspelt one: it says why, and the
@@ -369,13 +372,13 @@ def test_every_registered_key_is_allowed_or_refused_for_a_stated_reason():
         reasons.setdefault(reason, set()).add(key)
     assert {reason: len(keys) for reason, keys in reasons.items()} == {
         "it belongs to the computer": 1, "it belongs to one run": 4,
-        "it is a consent": 2, "it is a pick, not a setting": 17, "it is the folder the plan stands in": 1,
+        "it is a consent": 2, "it is a pick, not a setting": 18, "it is the folder the plan stands in": 1,
         "it is measured on the card for each training on sets of recordings": 2,
         "it is a size of the pass rule's checks, which decide a design only at their full sizes": 2,
         "it is not a setting of the inference steps": 8,
-        "it is a setting of the identifiability report, which no step of the window holds yet": 3}
+        "it is a setting of the identifiability report, which no step of the window holds yet": 4}
     assert reasons["it is a setting of the identifiability report, which no step of the window holds yet"] == {
-        "replicates", "route", "prior_draws"}
+        "replicates", "route", "prior_draws", "threshold"}
     assert reasons["it is a size of the pass rule's checks, which decide a design only at their full sizes"] == {
         "draws", "predictive_observations"}
     assert reasons["it is a pick, not a setting"] == {
@@ -389,7 +392,9 @@ def test_every_registered_key_is_allowed_or_refused_for_a_stated_reason():
         # the finished training of an average an averaged training continues after
         "continue_after",
         # the design a simulated cell is simulated at, an experiment
-        "design"}
+        "design",
+        # a posterior trained without one variable, which confirms the identifiability report's claims on it
+        "confirm"}
     assert reasons["it is measured on the card for each training on sets of recordings"] == {
         "batch_frames", "call_frames"}
 

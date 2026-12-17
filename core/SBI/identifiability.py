@@ -49,6 +49,13 @@ for a parameter read in its log such a component is a power, so that across thos
 product of the parameters each raised to its power; for one read as it is (``s`` and ``delta_E`` on the typed 3D
 model's tier-1 box) it is a linear coefficient of the parameter itself; and the principal angles between two spans of
 directions, in degrees, which say whether a weak direction turns from one point to another.
+
+THE PRINCIPAL DIRECTIONS (``generalised_directions``). A posterior's covariance read against its prior's, both in the
+coordinates above: the generalised eigenvectors ``w`` of ``Sigma_post w = lambda Sigma_prior w``, so that the
+combination ``w . u`` of the coordinates has its spread narrowed by ``sqrt(lambda)``, the posterior's over the
+prior's, and no combination is narrowed more than the first, nor less than the last. Each is read as the Fisher
+matrix's directions are: its components scaled so that the largest in size is +1, a power of a parameter read in its
+log and a linear coefficient of one read as it is.
 """
 from __future__ import annotations
 
@@ -354,6 +361,35 @@ def directions(fisher, names, spread, *, count: int = WEAKEST) -> list[dict]:
         powers = powers / powers[largest]
         order = sorted(range(size), key=lambda j: -abs(float(powers[j])))
         out.append({"eigenvalue": float(values[k]),
+                    "loadings": [{"name": names[j], "power": float(powers[j]) + 0.0} for j in order]})
+    return out
+
+
+def generalised_directions(posterior_cov, prior_cov, names) -> list[dict]:
+    """The principal directions of the covariance ``posterior_cov`` against ``prior_cov``, both of the parameters
+    ``names`` in the coordinates of this module, the narrowest first, each ``{"narrowing": float, "loadings":
+    [{"name": str, "power": float}, ...]}``: a generalised eigenvector ``w`` (``Sigma_post w = lambda Sigma_prior w``),
+    the combination of the coordinates whose spread the posterior narrows to ``sqrt(lambda)`` of the prior's, its
+    components scaled so that the largest in size is +1, every parameter's, the largest in size first (ties in the
+    order of ``names``). A ValueError for matrices that are not square, finite and one row a name, and a prior's that
+    is not positive definite."""
+    posterior, prior = np.asarray(posterior_cov, dtype=np.float64), np.asarray(prior_cov, dtype=np.float64)
+    names = [str(name) for name in names]
+    size = len(names)
+    if posterior.shape != (size, size) or prior.shape != (size, size):
+        raise ValueError(f"The two covariances are one row and one column a parameter, {size}; got "
+                         f"{posterior.shape} and {prior.shape}.")
+    if not (np.isfinite(posterior).all() and np.isfinite(prior).all()):
+        raise ValueError("The two covariances are finite.")
+    posterior, prior = (posterior + posterior.T) / 2.0, (prior + prior.T) / 2.0
+    values, vectors = scipy.linalg.eigh(posterior, prior)
+    out = []
+    for k in range(size):
+        powers = vectors[:, k]
+        largest = int(np.argmax(np.abs(powers)))
+        powers = powers / powers[largest]
+        order = sorted(range(size), key=lambda j: -abs(float(powers[j])))
+        out.append({"narrowing": math.sqrt(max(float(values[k]), 0.0)),
                     "loadings": [{"name": names[j], "power": float(powers[j]) + 0.0} for j in order]})
     return out
 

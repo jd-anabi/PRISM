@@ -149,7 +149,9 @@ CONTROL: dict[str, tuple[str | tuple[str, ...], str] | str | None] = {
     # the variables the recordings record, which no step's form offers yet: the window infers on every variable
     "variables": None, "variables_drawn": None,
     # the identifiability report's settings, which no step of the window holds yet
-    "replicates": None, "route": None, "prior_draws": None,
+    "replicates": None, "route": None, "prior_draws": None, "threshold": None,
+    # the posterior that confirms the identifiability report's claims, which no step of the window picks yet
+    "confirm": None,
 }
 
 
