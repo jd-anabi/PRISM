@@ -1,0 +1,308 @@
+"""The identifiability report's arithmetic: what can be learned of each parameter near a point, read from how a reader
+of simulated observations (a set posterior's representation, or the rough statistics) moves as the parameters move,
+against how much it varies between replicate simulations at the point. Everything here is numpy in double precision on
+the processor; nothing here simulates, imports torch or writes a file.
+
+THE COORDINATES (``logged``, ``coordinates``, ``physical_from``). Each of the box's parameters, in its order (its
+non-dimensional parameters, then its dimensional ones), is read in its log where the box's low end is above 0, and as
+it is where the box reaches 0, so that a step reads as a relative change wherever one can. A caller divides the
+coordinates by the prior's spread in each to put a step of 1 at one prior standard deviation.
+
+THE WHITENING (``shrunk_covariance``, ``whitening``). A reader's numbers at a point vary over replicate simulations; a
+number whose variance over them is at most ``FLOOR_VARIANCE`` tells nothing and is dropped, and the rest are whitened
+by the inverse of the Cholesky factor of their covariance, so that the replicates' noise has unit covariance and a
+squared length reads in units of it. Where the replicates do not outnumber the numbers kept, their sample covariance
+is singular, and it is shrunk towards its diagonal by Schäfer and Strimmer's analytic weight (their correlations
+towards the identity, the variances kept), clipped to [0, 1]; where they do, the sample covariance is taken as it is.
+
+THE DIFFERENCES (``difference_reading``). For each parameter j, each replicate's reading at the point stepped by +h
+and by -h in coordinate j, simulated under the same random numbers, so that a replicate's noise cancels in the
+difference as far as the reader is smooth: ``d_jr = L^-1 (y_r(u + h e_j) - y_r(u - h e_j)) / 2h``; their mean over the
+replicates ``D_j``, the whitened derivative; the noise ``nu_j = trace(Cov_r d_jr) / R``, the squared length the
+replicates' spread adds to ``|D_j|^2`` in expectation; the signal ``|D_j|^2 - nu_j``; and the Fisher matrix
+``D D^T - B``, ``B_ij = trace(Cov_r(d_ir, d_jr)) / R``, so that its diagonal is the signal.
+
+THE CLOUD (``cloud_reading``). Each replicate read at many offsets about the point, each set of offsets under the same
+random numbers: a line fitted through them with an intercept for each replicate (the values and the offsets centred
+over the sets within each replicate), whitened as above, by least squares over every set and replicate; its Fisher
+matrix ``J^T J - tr(E) (X^T X)^-1``, ``E`` the residuals' covariance and ``X`` the centred offsets, the second term
+taking off what the residuals' noise adds to ``J^T J`` in expectation.
+
+THE READING (``eigenvalues``, ``directions``, ``angles``). A Fisher matrix's eigenvalues, ascending; its weakest
+directions, each eigenvector read as powers of the parameters (each component over its parameter's spread, so that the
+direction reads as a product of the parameters each raised to its power), scaled so that the largest in size is +1;
+and the principal angles between two spans of directions, in degrees, which say whether a weak direction turns from
+one point to another.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+import numpy as np
+import scipy.linalg
+
+#: A number whose variance over a point's replicates is at most this is dropped before the whitening: it tells nothing.
+FLOOR_VARIANCE: float = 1e-12
+#: The weakest directions read of a Fisher matrix when no count is given.
+WEAKEST: int = 3
+
+
+# ── the coordinates ──────────────────────────────────────────────────────────────────────────────────────────────────
+def logged(cfg) -> tuple[bool, ...]:
+    """For each of the box of ``cfg``'s parameters, in its order (its non-dimensional parameters, then its dimensional
+    ones), whether it is read in its log: True where its low end is above 0."""
+    boxes = list(cfg.params_dict.values()) + list(cfg.rescale_params.values())
+    return tuple(bool(float(limits[0]) > 0.0) for _value, limits in boxes)
+
+
+def _mask(values: np.ndarray, flags) -> np.ndarray:
+    flags = np.asarray(flags, dtype=bool)
+    if flags.ndim != 1 or values.shape[-1] != flags.shape[0]:
+        raise ValueError(f"The values hold {values.shape[-1]} parameters on their last axis, and {flags.shape} flags "
+                         f"say which are read in their log: one flag a parameter.")
+    return flags
+
+
+def coordinates(physical: np.ndarray, logged) -> np.ndarray:
+    """The coordinates of ``physical`` (the box's parameters on the last axis, in its order, physical), float64: the
+    log of each parameter ``logged`` marks, every other as it is."""
+    values = np.asarray(physical, dtype=np.float64)
+    flags = _mask(values, logged)
+    below = np.flatnonzero(flags & np.any(values.reshape(-1, values.shape[-1]) <= 0.0, axis=0))
+    if below.size:
+        raise ValueError(f"A parameter read in its log is a number above 0; the parameter at place "
+                         f"{int(below[0])} of the box's is not.")
+    out = values.copy()
+    out[..., flags] = np.log(values[..., flags])
+    return out
+
+
+def physical_from(coords: np.ndarray, logged) -> np.ndarray:
+    """The physical parameters of the coordinates ``coords``, float64: the exponential of each parameter ``logged``
+    marks, every other as it is; ``coordinates``' inverse."""
+    values = np.asarray(coords, dtype=np.float64)
+    flags = _mask(values, logged)
+    out = values.copy()
+    out[..., flags] = np.exp(values[..., flags])
+    return out
+
+
+# ── the whitening ────────────────────────────────────────────────────────────────────────────────────────────────────
+def _samples(samples, what: str = "samples") -> np.ndarray:
+    values = np.asarray(samples, dtype=np.float64)
+    if values.ndim != 2 or values.shape[0] < 2:
+        raise ValueError(f"The {what} are (replicates, numbers), two replicates at least; got {values.shape}.")
+    if not np.isfinite(values).all():
+        raise ValueError(f"Every one of the {what} is a finite number: a replicate a reader cannot use is left out "
+                         f"before its numbers are read here.")
+    return values
+
+
+def shrunk_covariance(samples: np.ndarray) -> tuple[np.ndarray, float]:
+    """The covariance of ``samples`` (replicates, numbers), float64, and the weight it was shrunk by: the sample
+    covariance, with one degree of freedom taken, and 0.0 when the replicates outnumber the numbers; else Schäfer and
+    Strimmer's shrinkage towards the diagonal, the correlations towards the identity and the variances kept, by their
+    analytic weight (the sum of the correlations' estimated variances over the sum of their squares, both off the
+    diagonal, each column standardised with one degree of freedom taken), clipped to [0, 1], and that weight. A
+    ValueError for fewer than two replicates or a number that is not finite."""
+    values = _samples(samples)
+    rows, columns = values.shape
+    sample = np.atleast_2d(np.cov(values, rowvar=False, ddof=1))
+    if rows > columns:
+        return sample, 0.0
+    spread = np.sqrt(np.diag(sample))
+    z = (values - values.mean(axis=0)) / np.where(spread > 0.0, spread, 1.0)
+    products = z.T @ z / rows                          # each pair's mean product over the replicates
+    squares = (z * z).T @ (z * z) / rows               # each pair's mean squared product
+    off = ~np.eye(columns, dtype=bool)
+    below = float(np.sum((products ** 2)[off]))
+    weight = 0.0 if below <= 0.0 else float(np.sum((squares - products ** 2)[off])) / below / (rows - 1)
+    weight = min(1.0, max(0.0, weight))
+    shrunk = (1.0 - weight) * sample
+    np.fill_diagonal(shrunk, np.diag(sample))
+    return shrunk, weight
+
+
+@dataclass(frozen=True, eq=False)
+class Whitening:
+    """What whitens a reader's numbers at a point (``whitening``): ``columns``, the places of the numbers kept, int64,
+    ascending; ``matrix`` (kept, kept), lower triangular, the inverse of the Cholesky factor of their covariance;
+    ``shrinkage``, the weight that covariance was shrunk towards its diagonal by (0.0 for none); and ``dropped``, the
+    numbers dropped for varying at most ``FLOOR_VARIANCE`` over the replicates."""
+    columns: np.ndarray
+    matrix: np.ndarray
+    shrinkage: float
+    dropped: int
+
+    @property
+    def width(self) -> int:
+        """The numbers a reading whitened by this holds before any is dropped."""
+        return int(self.columns.shape[0]) + int(self.dropped)
+
+    def apply(self, values: np.ndarray) -> np.ndarray:
+        """``values`` (..., numbers), the numbers kept whitened: ``L^-1 v`` for each vector ``v`` on the last axis."""
+        return np.asarray(values, dtype=np.float64)[..., self.columns] @ self.matrix.T
+
+
+def whitening(samples: np.ndarray) -> Whitening:
+    """The whitening of a reader's numbers from ``samples`` (replicates, numbers), its replicates at a point: each number
+    whose variance over them (one degree of freedom taken) is at most ``FLOOR_VARIANCE`` dropped; the rest whitened by
+    the inverse of the Cholesky factor of their ``shrunk_covariance``. A ValueError for fewer than two replicates, a
+    number that is not finite, and a covariance that is not positive definite."""
+    values = _samples(samples)
+    columns = np.flatnonzero(values.var(axis=0, ddof=1) > FLOOR_VARIANCE).astype(np.int64)
+    dropped = int(values.shape[1] - columns.shape[0])
+    if columns.shape[0] == 0:
+        return Whitening(columns=columns, matrix=np.zeros((0, 0)), shrinkage=0.0, dropped=dropped)
+    covariance, weight = shrunk_covariance(values[:, columns])
+    try:
+        factor = np.linalg.cholesky(covariance)
+    except np.linalg.LinAlgError:
+        raise ValueError(f"The covariance of the {columns.shape[0]} numbers kept over {values.shape[0]} replicates is "
+                         f"not positive definite (shrunk by {weight:g}): some numbers are combinations of others.") \
+            from None
+    matrix = scipy.linalg.solve_triangular(factor, np.eye(columns.shape[0]), lower=True)
+    return Whitening(columns=columns, matrix=matrix, shrinkage=weight, dropped=dropped)
+
+
+# ── the differences ──────────────────────────────────────────────────────────────────────────────────────────────────
+@dataclass(frozen=True, eq=False)
+class DifferenceReading:
+    """The derivatives at a point by differences (``difference_reading``), for P parameters: ``step``, h, in the
+    coordinates; ``mean`` (P, kept), each parameter's whitened mean difference ``D_j``; ``noise`` (P,), ``nu_j``;
+    ``signal`` (P,), ``|D_j|^2 - nu_j``; ``fisher`` (P, P), ``D D^T - B``; and ``replicates``, R."""
+    step: float
+    mean: np.ndarray
+    noise: np.ndarray
+    signal: np.ndarray
+    fisher: np.ndarray
+    replicates: int
+
+
+def _readings(values, whitened: Whitening, what: str) -> np.ndarray:
+    values = np.asarray(values, dtype=np.float64)
+    if values.ndim != 3 or values.shape[1] < 2 or values.shape[2] != whitened.width:
+        raise ValueError(f"The {what} are (sets, replicates, numbers), two replicates at least and the "
+                         f"{whitened.width} numbers the whitening was made from; got {values.shape}.")
+    if not np.isfinite(values).all():
+        raise ValueError(f"Every one of the {what} is a finite number: a replicate a reader cannot use is left out "
+                         f"before its numbers are read here.")
+    return values
+
+
+def difference_reading(plus: np.ndarray, minus: np.ndarray, step: float, white: Whitening) -> DifferenceReading:
+    """The derivatives at a point by central differences (the module's account): ``plus`` and ``minus`` (P, R, numbers),
+    each parameter's R replicates read at the point stepped by +``step`` and by -``step`` in its coordinate, replicate
+    r under the same random numbers at both, whitened by ``white``. A ValueError for readings of other shapes, numbers
+    that are not finite, and a step that is not a finite number above 0."""
+    plus = _readings(plus, white, "readings at +h")
+    minus = _readings(minus, white, "readings at -h")
+    if plus.shape != minus.shape:
+        raise ValueError(f"The readings at +h and at -h are of one shape; got {plus.shape} and {minus.shape}.")
+    if isinstance(step, bool) or not (isinstance(step, (int, float)) and math.isfinite(step) and step > 0):
+        raise ValueError(f"The step is a finite number above 0; got {step!r}.")
+    step = float(step)
+    parameters, replicates = plus.shape[0], plus.shape[1]
+    d = white.apply(plus - minus) / (2.0 * step)
+    mean = d.mean(axis=1)
+    centred = (d - mean[:, None, :]).reshape(parameters, -1)
+    crossed = centred @ centred.T / ((replicates - 1) * replicates)
+    crossed = (crossed + crossed.T) / 2.0
+    noise = np.diag(crossed).copy()
+    fisher = mean @ mean.T - crossed
+    fisher = (fisher + fisher.T) / 2.0
+    return DifferenceReading(step=step, mean=mean, noise=noise, signal=np.sum(mean ** 2, axis=1) - noise,
+                             fisher=fisher, replicates=int(replicates))
+
+
+# ── the cloud ────────────────────────────────────────────────────────────────────────────────────────────────────────
+@dataclass(frozen=True, eq=False)
+class CloudReading:
+    """The derivatives at a point by a cloud (``cloud_reading``), for P parameters: ``jacobian`` (kept, P), the whitened
+    line's slope; ``fisher`` (P, P), ``J^T J - tr(E) (X^T X)^-1``; ``residual``, ``tr(E)``, the whitened residuals'
+    total variance about the line; ``replicates``, R; and ``sets``, K, the sets of offsets each replicate was read at."""
+    jacobian: np.ndarray
+    fisher: np.ndarray
+    residual: float
+    replicates: int
+    sets: int
+
+
+def cloud_reading(values: np.ndarray, offsets: np.ndarray, white: Whitening) -> CloudReading:
+    """The derivatives at a point by a cloud (the module's account): ``values`` (K, R, numbers), replicate r read at
+    the offset ``offsets[k, r]`` (K, R, P) from the point in the coordinates, every set k under the same random
+    numbers, whitened by ``white``; the line fitted with an intercept for each replicate. The residuals' covariance is
+    taken over ``K R - R - P`` degrees of freedom, the R intercepts and the P slopes fitted. A ValueError for values and
+    offsets of other shapes, numbers that are not finite, and sets too few to leave a degree of freedom."""
+    values = _readings(values, white, "values of the cloud")
+    offsets = np.asarray(offsets, dtype=np.float64)
+    if offsets.ndim != 3 or offsets.shape[:2] != values.shape[:2] or not np.isfinite(offsets).all():
+        raise ValueError(f"The offsets are (sets, replicates, parameters), finite, of the values' {values.shape[:2]}; "
+                         f"got {offsets.shape}.")
+    sets, replicates, parameters = offsets.shape
+    freedom = sets * replicates - replicates - parameters
+    if freedom < 1:
+        raise ValueError(f"{sets} sets of {replicates} replicates leave no degree of freedom for the residuals of a "
+                         f"line in {parameters} parameters with an intercept for each replicate.")
+    whitened = white.apply(values)
+    y = (whitened - whitened.mean(axis=0, keepdims=True)).reshape(sets * replicates, -1)
+    x = (offsets - offsets.mean(axis=0, keepdims=True)).reshape(sets * replicates, parameters)
+    slopes, *_ = np.linalg.lstsq(x, y, rcond=None)     # (P, kept): the jacobian's transpose
+    residuals = y - x @ slopes
+    residual = float(np.sum(residuals ** 2)) / freedom
+    fisher = slopes @ slopes.T - residual * np.linalg.inv(x.T @ x)
+    fisher = (fisher + fisher.T) / 2.0
+    return CloudReading(jacobian=slopes.T.copy(), fisher=fisher, residual=residual, replicates=int(replicates),
+                        sets=int(sets))
+
+
+# ── the reading ──────────────────────────────────────────────────────────────────────────────────────────────────────
+def _symmetric(fisher) -> np.ndarray:
+    matrix = np.asarray(fisher, dtype=np.float64)
+    if matrix.ndim != 2 or matrix.shape[0] != matrix.shape[1] or not np.isfinite(matrix).all():
+        raise ValueError(f"A Fisher matrix is square and finite; got {matrix.shape}.")
+    return (matrix + matrix.T) / 2.0
+
+
+def eigenvalues(fisher) -> list[float]:
+    """The eigenvalues of the Fisher matrix ``fisher``, its symmetric part's, ascending."""
+    return [float(value) for value in scipy.linalg.eigh(_symmetric(fisher), eigvals_only=True)]
+
+
+def directions(fisher, names, spread, *, count: int = WEAKEST) -> list[dict]:
+    """The ``count`` weakest directions of the Fisher matrix ``fisher`` (the box's parameters ``names``, in its
+    coordinates divided by each one's ``spread``), weakest first, each ``{"eigenvalue": float, "loadings": [{"name":
+    str, "power": float}, ...]}``: its eigenvector ``e`` read as powers ``e_j / s_j``, scaled so that the largest in size
+    is +1, every parameter's, the largest in size first (ties in the box's order). A ValueError for names or spreads
+    that are not one a parameter, a spread that is not a finite number above 0, and a count below 1."""
+    matrix = _symmetric(fisher)
+    names = [str(name) for name in names]
+    spread = np.asarray(spread, dtype=np.float64)
+    size = matrix.shape[0]
+    if len(names) != size or spread.shape != (size,):
+        raise ValueError(f"The names and the spreads are one a parameter, {size}; got {len(names)} and "
+                         f"{spread.shape}.")
+    if not (np.isfinite(spread).all() and (spread > 0.0).all()):
+        raise ValueError(f"Each spread is a finite number above 0; got {spread.tolist()}.")
+    if isinstance(count, bool) or not isinstance(count, int) or count < 1:
+        raise ValueError(f"The directions read are a whole number, 1 or more; got {count!r}.")
+    values, vectors = scipy.linalg.eigh(matrix)
+    out = []
+    for k in range(min(count, size)):
+        powers = vectors[:, k] / spread
+        largest = int(np.argmax(np.abs(powers)))
+        powers = powers / powers[largest]
+        order = sorted(range(size), key=lambda j: -abs(float(powers[j])))
+        out.append({"eigenvalue": float(values[k]),
+                    "loadings": [{"name": names[j], "power": float(powers[j]) + 0.0} for j in order]})
+    return out
+
+
+def angles(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """The principal angles between the span of ``a``'s columns and the span of ``b``'s, in degrees, as
+    ``scipy.linalg.subspace_angles`` gives them (the largest first); a vector is read as one column."""
+    first, second = np.asarray(a, dtype=np.float64), np.asarray(b, dtype=np.float64)
+    first = first[:, None] if first.ndim == 1 else first
+    second = second[:, None] if second.ndim == 1 else second
+    return np.degrees(scipy.linalg.subspace_angles(first, second))

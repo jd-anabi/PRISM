@@ -168,8 +168,10 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
     recordings path's helpers (``drive_at_frames``), the calibration of a set posterior at a design, which runs the set
     simulation call, the readable predictive check, which runs it too, the step check and the use of each part of the
     input, which run it too, the pass rule, which runs the calibration and the predictive check, the narrowing round,
-    which runs the set trainer, the average of set posteriors, which reads their records, and the prior of a model of
-    one's own screened on its own kernel, which runs the fused simulator with no drive; and, of the front ends, through the command
+    which runs the set trainer, the average of set posteriors, which reads their records, the prior of a model of
+    one's own screened on its own kernel, which runs the fused simulator with no drive, and the local map of the
+    identifiability report, which runs the set simulation call at one design and reads a set posterior's encoder as the
+    calibration does; and, of the front ends, through the command
     line's family of sets of recordings, which runs the set trainer, the average, the inference, the calibration, the
     predictive check, the pass rule, the step check, the input use and the narrowing round, and the window's steps that
     run the set path where a press runs. Under
@@ -179,7 +181,7 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
     core/SBI/set_average.py, the inference core/SBI/set_inference.py, the calibration core/SBI/set_calibration.py, the
     predictive check core/SBI/set_predictive.py, the pass rule core/SBI/set_pass_rule.py, the step check and the input
     use core/SBI/set_checks.py, the narrowing round core/SBI/set_rounds.py, the prior on the model's own kernel
-    core/SBI/set_prior.py, the fused simulator's two modules,
+    core/SBI/set_prior.py, the local map core/SBI/local_map.py, the fused simulator's two modules,
     core/Solvers/fused.py and core/Solvers/cpu_kernel.py, and the command line's family core/tool/sets.py and its prior,
     core/tool/prior.py, which builds the prior on the model's own kernel, with, through them, the tool's package
     core/tool/__init__.py, which registers them, and the tool's entry core/__main__.py,
@@ -208,8 +210,9 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
     module alone, so the tool's other modules, which
     take their siblings from the package, are not counted through it, and one that imported the drives' path itself
     would be. The set simulation call, the set trainer, which reads a family's settling as it does, and the inference
-    are the files that import core.SBI.recordings, and the set trainer, the calibration and the predictive check, which
-    draw their keys from it, are the three files that import the keys, however the import is written."""
+    are the files that import core.SBI.recordings, and the set trainer, the calibration, the predictive check and the
+    local map, which draw their keys from it, are the four files that import the keys, however the import is
+    written."""
     files = sorted((REPO / "core").rglob("*.py"))
     assert len(files) >= 100, len(files)
     imported = {path.relative_to(REPO).as_posix(): _imported(path) for path in files}
@@ -238,7 +241,7 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
     reach_the_drives = [name for name in reach_the_drives if not name.startswith("core/gui/")]
     reach_the_path = sorted(name for name, modules in imported.items() if "core.SBI.recordings" in modules)
     reach_the_keys = sorted(name for name, modules in imported.items() if "core.SBI.training_rows" in modules)
-    want = ["core/SBI/design_draws.py", "core/SBI/recordings.py", "core/SBI/set_average.py",
+    want = ["core/SBI/design_draws.py", "core/SBI/local_map.py", "core/SBI/recordings.py", "core/SBI/set_average.py",
             "core/SBI/set_calibration.py", "core/SBI/set_checks.py", "core/SBI/set_inference.py",
             "core/SBI/set_pass_rule.py", "core/SBI/set_predictive.py", "core/SBI/set_prior.py",
             "core/SBI/set_records.py",
@@ -247,7 +250,8 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
             "core/Solvers/cpu_kernel.py", "core/Solvers/fused.py", "core/__main__.py", "core/tool/__init__.py",
             "core/tool/prior.py", "core/tool/sets.py"]
     calls = ["core/SBI/set_inference.py", "core/SBI/set_simulation.py", "core/SBI/set_training.py"]
-    keys = ["core/SBI/set_calibration.py", "core/SBI/set_predictive.py", "core/SBI/set_training.py"]
+    keys = ["core/SBI/local_map.py", "core/SBI/set_calibration.py", "core/SBI/set_predictive.py",
+            "core/SBI/set_training.py"]
     assert (reach_the_drives, reach_the_path, reach_the_keys) == (want, calls, keys), (
         reach_the_drives, reach_the_path, reach_the_keys)
 
@@ -264,7 +268,7 @@ _KEEP_TO_PUBLIC_NAMES = ("core/SBI/reduced.py", "core/SBI/training_rows.py", "co
                          "core/SBI/set_inference.py", "core/SBI/set_calibration.py", "core/SBI/set_predictive.py",
                          "core/SBI/set_checks.py", "core/SBI/set_rounds.py", "core/SBI/set_average.py",
                          "core/SBI/set_pass_rule.py", "core/SBI/set_models.py", "core/SBI/memory.py",
-                         "core/SBI/set_prior.py",
+                         "core/SBI/set_prior.py", "core/SBI/local_map.py", "core/SBI/identifiability.py",
                          "core/tool/prior.py", "core/tool/sets.py", "core/Models/stepping.py")
 
 
