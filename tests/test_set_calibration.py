@@ -814,9 +814,9 @@ def _rankings(monkeypatch) -> list:
     the seed torch's processor generator was seeded from."""
     rankings, real = [], set_calibration.ranked
 
-    def ranked(estimator, condition, truths, n_samples):
+    def ranked(estimator, condition, truths, n_samples, *, each=None):
         rankings.append({"condition": condition.clone(), "truths": truths.clone(), "seed": torch.initial_seed()})
-        return real(estimator, condition, truths, n_samples)
+        return real(estimator, condition, truths, n_samples, each=each)
 
     monkeypatch.setattr(set_calibration, "ranked", ranked)
     return rankings

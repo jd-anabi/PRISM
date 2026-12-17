@@ -826,18 +826,18 @@ def ranked_results(posterior, representation: torch.Tensor, readable: torch.Tens
     representations are ``representation`` and whose truths are ``theta``: ``n_samples`` draws of each ranked
     (``ranked``) from torch's generators seeded from the calibration draws' own seed (``check_seed(DRAWS, seed)``).
     ``each``, when given, is handed to the ranking, which shows it every batch of draws, the observations counted
-    among the readable ones alone; without it the ranking is called as it always was."""
+    among the readable ones alone; None shows it nothing, and the ranks are read as they always were."""
     condition = representation[readable.to(representation.device)]
     with rng.seeded(check_seed(DRAWS, seed), condition.device):
-        ranks, spreads, finite = ranked(posterior.estimator, condition, theta[readable], n_samples,
-                                        **({} if each is None else {"each": each}))
+        ranks, spreads, finite = ranked(posterior.estimator, condition, theta[readable], n_samples, each=each)
     return calibration_results(names, ranks, spreads, n_samples=n_samples, simulated=simulated, redrawn=redrawn,
                                finite=finite, redrawn_as=redrawn_as)
 
 
-def _say_lost(lost: dict, reading: str = "") -> None:
+def say_lost(lost: dict, reading: str = "") -> None:
     """Warn of the flow's draws that were not finite (``non_finite_draws``), when there were any; ``reading`` names the
-    reading they were drawn for, nothing for a calibration at the step alone."""
+    reading they were drawn for, nothing for a calibration at the step alone. The identifiability report warns of each
+    of its readings by it."""
     if lost["draws"]:
         log.warning(f"[sets] {lost['draws']:,} of the flow's draws{reading}, at {lost['observations']:,} observations, "
                     f"were not finite: each is left out of its observation's ranks and spread, which are read over its "
@@ -937,11 +937,11 @@ def calibrate_sets(cfg, posterior, design, *, variables=None, observations: int 
         results["control"] = {"step_divisor": 1, **{key: control[key] for key in ("parameters", "passes", "floor",
                                                                                   "non_finite_draws",
                                                                                   "in_distribution")}}
-        _say_lost(results["non_finite_draws"], " at half the step")
-        _say_lost(results["control"]["non_finite_draws"], " in the control at the step")
+        say_lost(results["non_finite_draws"], " at half the step")
+        say_lost(results["control"]["non_finite_draws"], " in the control at the step")
     else:
         results.update(readings_at[1])
-        _say_lost(results["non_finite_draws"])
+        say_lost(results["non_finite_draws"])
     if any(expected_coverage(n, level) < level for level in LEVELS):
         log.info(f"[sets] at {n:,} draws a calibrated posterior's expected coverage lies under some levels (at 0.95, "
                  f"{expected_coverage(n, 0.95):.4f}): each line there is taken under that expected coverage instead.")

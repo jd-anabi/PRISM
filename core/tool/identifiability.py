@@ -5,18 +5,19 @@ or by statistics alone (core/SBI/local_map.py).
 ``report`` reads the trained report of a set posterior: at each design named, with each subset of its variables its
 training drew, its calibration there, each parameter's narrowing and coverage, its principal directions against the
 prior's spread, the log ratio of posterior to prior at the truths and how often its training drew such a design; and,
-given a threshold, which variable is needed for which parameter, each claim read again with a posterior trained without
-that variable. ``map`` reads the local map of a set posterior at a design: at each point, a cell or a draw of the posterior's own
-prior, replicates are simulated at a small step of each parameter on either side, from common random numbers, and
-at the point itself, from numbers of their own that the whitening is made from, and the representation each member
-of the posterior reads (an average's every member, and their mean) gives the Fisher information of each parameter and
-the directions the representation tells least. ``rough`` reads the rough
-report of an experiment, with no training: the same at the experiment's own recordings, read by the generic set's
-numbers and, for several variables, the between set's, at the cells and at draws of the box, drawn uniformly or from a
-prior named. Each writes one record, a diagnostic, and the lines each stage says name, for every point, each
-parameter's noise beside its information and the parameters whose step changed the stride a recording was simulated
-at. Each mode is a parser of its own, built with ``allow_abbrev=False``, so a flag that means nothing to a mode is an
-argparse error and a prefix of a longer option is no option.
+given a threshold, which variable is needed for which parameter, each claim read again with a posterior trained
+without that variable. ``map`` reads the local map of a set posterior at a design: at each point, a cell or a draw of
+the posterior's own prior, replicates are simulated at a small step of each parameter on either side, from common
+random numbers, and at the point itself, from numbers of their own that the whitening is made from, and the
+representation each member of the posterior reads (an average's every member, and their mean) gives the Fisher
+information of each parameter and the directions the representation tells least. ``rough`` reads the rough report of
+an experiment, with no training: the same at the experiment's own recordings, read by the generic set's numbers and,
+for several variables, the between set's, at the cells and at draws of the box, drawn uniformly or from a prior named.
+Each writes one record, a diagnostic, and the lines the map and the rough report say name, for every point read, each
+parameter's information beside its standard error (by differences), the noise taken off it, the weakest direction
+beside the angle its point's two halves put between it, and the parameters whose step changed the stride a recording
+was simulated at. Each mode is a parser of its own, built with ``allow_abbrev=False``, so a flag that means nothing to
+a mode is an argparse error and a prefix of a longer option is no option.
 
 THE FLAGS. Every flag is one keyword of its stage, given only when the flag is, so that each default stays with the
 stage that owns it. Each ``--cell`` is one cell's name, in the order given; without one, the stage reads every cell of
@@ -148,8 +149,9 @@ def _register_report(modes) -> None:
                          "bench experiment is refused")
     sets.value_flag(reported, _REPORT, "--threshold", type=float, default=None, metavar="X",
                     help="the narrowing, the posterior's spread over the prior's, at which a variable is claimed "
-                         "needed for a parameter: when some design and subset holding it reach T or below and none "
-                         "lacking it does; above 0 and at most 1")
+                         "needed for a parameter: when some design and subset holding it reach X or below and none "
+                         "lacking it does; above 0 and at most 1. A narrowed posterior, read with its whole set "
+                         "alone, makes no claim")
     sets.value_flag(reported, _REPORT, "--confirm", action="append", default=None, metavar="REF",
                     help="a set posterior trained without one variable, from the same prior, on the posterior's "
                          "experiment with that variable taken out: its name, or its id; the claims on that variable "

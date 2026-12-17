@@ -13,32 +13,39 @@ recordings made up as the set simulation call reduces its own):
       threshold, at it or below, and no readable pair lacking it does, over every design: one lacking it that reaches
       it leaves no claim; a pair lacking it whose narrowing of the parameter is not a finite number, as where every
       draw of its observations was not finite, decides nothing of that parameter, and with no other lacking pair no
-      claim is made on it; a variable no readable pair leaves out cannot be judged, and is listed so, never claimed;
+      claim is made on it, the parameter listed as not judged for the variable; a claim names the pairs lacking its
+      variable that read nothing of its parameter, and says of each pair holding it whether its design was drawn
+      rarely in training; a variable no readable pair leaves out cannot be judged, and is listed so, never claimed;
     * a claim is confirmed when the confirming posterior stays above the threshold at every design, not confirmed when
       it reaches it at any, and unconfirmed with no confirming posterior or where a design it could not read leaves
-      the question open;
+      the question open; a claim made at a threshold set between two of a parameter's narrowings takes the status
+      the confirming posterior's own calibration gives it, each said in a line of its own;
     * the log ratio is the mean of the finite differences with its standard error, those not finite left out and
-      counted; the prior's density at a truth is the latent prior's less the log of the share of it inside the
+      counted, and the line said of a subset says when some were, and that the mean then overstates the bound; the
+      flow's draws that are not finite are warned of at each subset read; the prior's density at a truth is the latent
+      prior's less the log of the share of it inside the
       fine-step guard at the design's longest recording, the set trainer's own share; the posterior's, the flow's at
       the truth less the log of the posterior's spread, so that the report's log ratio is, for a flow of known density
       and a spread other than 1, the hand's: the flow's density less the prior's at the truth put back by the
       posterior's mean and spread;
     * the share of designs drawn counts those of the same variables and the same number of recordings in all, over
-      100,000 designs of the posterior's family from the report's own generator;
+      100,000 designs of the posterior's family from the report's own generator, drawn once a report;
     * the principal directions are read from the posterior's draws' own covariance in log coordinates, against numpy's
-      covariance of the same draws mapped by hand;
+      covariance of the same draws mapped by hand, and handed on first, before the prior's covariance at the design;
     * every subset the training drew is read, at the calibration's own seed and sizes, so that each parameter's
       narrowing and coverage are a calibration's at the same seed, bit for bit; a subset it never drew is listed as
       not readable, and nothing is simulated for it;
     * a threshold outside (0, 1] is refused under the threshold, and so is a confirming posterior with no threshold; a
       confirming posterior of another prior, of an experiment that is not the posterior's with exactly one variable
       taken out, a second for one variable, or one whose design of a name holds other recordings, is refused under its
-      key, and a bench design under the design, each before anything is simulated;
+      key, saying which rule refused it, and designs given as a text, as no name, with a name twice, not a name or a
+      bench design's under the design, each before anything is simulated;
     * the record is a diagnostic of the sets of recordings, naming its posterior, its prior and each confirming
       posterior, which the store then keeps from being deleted under it, with the report's limits written into it;
     * a narrowed posterior, its round trained at two spontaneous recordings of 1.5 s in a region of two directions, is
       read at its round's design alone with the whole set alone, the other subsets listed not readable, drawn in
-      training every time, the consent it was read under recorded; the prior's density there the region's, minus
+      training every time, said to be the round's share, the consent it was read under recorded, and no claim made;
+      the prior's density there the region's, minus
       infinity outside it, less the log of the share of the prior the region keeps and of the share inside it within
       the guard, the set trainer's own two shares; and designs named for it, a confirming posterior for it and a
       narrowed confirming posterior each refused before anything is simulated.
@@ -192,13 +199,17 @@ def _narrowed(cfg, posterior, prior, frames: int = 1500):
 
 # ── the claims ───────────────────────────────────────────────────────────────────────────────────────────────────────
 def test_y_is_needed_for_q_only_when_pairs_holding_y_alone_reach_the_threshold():
-    pairs = {("bench", ("x", "p")): {"k": 0.3, "tau": 0.9}, ("bench", ("x",)): {"k": 0.6, "tau": 0.95},
-             ("largest", ("x", "p")): {"k": 0.45, "tau": 0.8}, ("largest", ("x",)): {"k": 0.55, "tau": 0.7},
-             ("bench", ("p",)): None, ("largest", ("p",)): None}
-    claims, not_judged = set_report.needed_claims(pairs, ("x", "p"), ("k", "tau"), 0.5)
+    """Of the pairs ``PAIRS``, at a threshold of 0.5: p is needed for k, which the pairs of x and p narrow to 0.3 and
+    0.45 and those of x alone, both reading it, to 0.6 and 0.55; each pair of the claim says whether its design was
+    drawn rarely in training with its variables (the largest design's, here), and no pair lacking p leaves k unread. No
+    pair reaches 0.5 for tau. x, which only the pairs of p alone leave out, none of whose observations was read, cannot
+    be judged."""
+    claims, not_judged = set_report.needed_claims(PAIRS, ("x", "p"), ("k", "tau"), 0.5,
+                                                  rarely={("largest", ("x", "p"))})
     assert claims == [{"variable": "p", "parameter": "k", "status": "unconfirmed",
-                       "by": [{"design": "bench", "variables": ["x", "p"], "narrowing": 0.3},
-                              {"design": "largest", "variables": ["x", "p"], "narrowing": 0.45}]}]
+                       "by": [{"design": "bench", "variables": ["x", "p"], "narrowing": 0.3, "rarely_drawn": False},
+                              {"design": "largest", "variables": ["x", "p"], "narrowing": 0.45, "rarely_drawn": True}],
+                       "unread": []}]
     assert not_judged == [{"variable": "x", "reason": "no readable pair leaves it out"}]
 
 
@@ -211,7 +222,8 @@ def test_a_pair_lacking_y_that_reaches_the_threshold_leaves_no_claim_and_one_hol
              ("bench", ("p",)): None, ("largest", ("p",)): None}
     claims, not_judged = set_report.needed_claims(pairs, ("x", "p"), ("k", "tau"), 0.5)
     assert claims == [{"variable": "p", "parameter": "tau", "status": "unconfirmed",
-                       "by": [{"design": "bench", "variables": ["x", "p"], "narrowing": 0.5}]}]
+                       "by": [{"design": "bench", "variables": ["x", "p"], "narrowing": 0.5, "rarely_drawn": False}],
+                       "unread": []}]
     assert not_judged == [{"variable": "x", "reason": "no readable pair leaves it out"}]
 
 
@@ -219,22 +231,43 @@ def test_a_pair_lacking_y_that_reaches_the_threshold_leaves_no_claim_and_one_hol
 def test_a_lacking_pair_with_no_finite_narrowing_of_q_decides_nothing_for_q(unread):
     """A pair whose observations were read but whose every draw was not finite gives no narrowing (None, NaN before
     the record's plain numbers): lacking p, it decides nothing of a parameter it gives none of. With the pairs of x
-    alone giving no narrowing of k, p is not claimed for k, however far the pairs holding it narrow it, and is still
-    judged on tau, which they give; with them giving none of either parameter, p cannot be judged, as no readable pair
-    leaves it out, and nothing is claimed."""
+    alone giving no narrowing of k, p is not claimed for k, however far the pairs holding it narrow it, and is listed
+    as not judged for k alone; it is still judged on tau, which they give; with them giving none of either parameter,
+    p cannot be judged, as no readable pair leaves it out, and nothing is claimed."""
     pairs = {("bench", ("x", "p")): {"k": 0.3, "tau": 0.4}, ("bench", ("x",)): {"k": unread, "tau": 0.7},
              ("largest", ("x", "p")): {"k": 0.4, "tau": 0.45}, ("largest", ("x",)): {"k": unread, "tau": 0.8},
              ("bench", ("p",)): None, ("largest", ("p",)): None}
     claims, not_judged = set_report.needed_claims(pairs, ("x", "p"), ("k", "tau"), 0.5)
     assert claims == [{"variable": "p", "parameter": "tau", "status": "unconfirmed",
-                       "by": [{"design": "bench", "variables": ["x", "p"], "narrowing": 0.4},
-                              {"design": "largest", "variables": ["x", "p"], "narrowing": 0.45}]}]
-    assert not_judged == [{"variable": "x", "reason": "no readable pair leaves it out"}]
+                       "by": [{"design": "bench", "variables": ["x", "p"], "narrowing": 0.4, "rarely_drawn": False},
+                              {"design": "largest", "variables": ["x", "p"], "narrowing": 0.45, "rarely_drawn": False}],
+                       "unread": []}]
+    assert not_judged == [{"variable": "x", "reason": "no readable pair leaves it out"},
+                          {"variable": "p", "parameter": "k",
+                           "reason": "no readable pair that leaves the variable out reads a narrowing of it"}]
     pairs[("bench", ("x",))] = pairs[("largest", ("x",))] = {"k": unread, "tau": unread}
     claims, not_judged = set_report.needed_claims(pairs, ("x", "p"), ("k", "tau"), 0.5)
     assert claims == []
     assert not_judged == [{"variable": "x", "reason": "no readable pair leaves it out"},
                           {"variable": "p", "reason": "no readable pair leaves it out"}]
+
+
+def test_a_claim_names_the_pairs_lacking_its_variable_that_read_nothing_of_its_parameter():
+    """p is claimed needed for k while the pair of x alone at the largest design reads k at 0.6, above the threshold of
+    0.5: the claim names the pairs lacking p that read nothing of k, the bench design's (whose narrowing of k is not a
+    number) and a third design's (none of whose observations was read), so that a reader sees the claim rests on fewer
+    pairs than were read. Its confirmation keeps them, a copy of its own."""
+    pairs = {("bench", ("x", "p")): {"k": 0.3, "tau": 0.9}, ("bench", ("x",)): {"k": math.nan, "tau": 0.95},
+             ("largest", ("x", "p")): {"k": 0.45, "tau": 0.8}, ("largest", ("x",)): {"k": 0.6, "tau": 0.7},
+             ("third", ("x", "p")): {"k": 0.7, "tau": 0.9}, ("third", ("x",)): None}
+    claims, not_judged = set_report.needed_claims(pairs, ("x", "p"), ("k", "tau"), 0.5)
+    assert claims == [{"variable": "p", "parameter": "k", "status": "unconfirmed",
+                       "by": [{"design": "bench", "variables": ["x", "p"], "narrowing": 0.3, "rarely_drawn": False},
+                              {"design": "largest", "variables": ["x", "p"], "narrowing": 0.45, "rarely_drawn": False}],
+                       "unread": [{"design": "bench", "variables": ["x"]}, {"design": "third", "variables": ["x"]}]}]
+    assert not_judged == [{"variable": "x", "reason": "no readable pair leaves it out"}]
+    (done,) = set_report.confirmations(claims, {}, 0.5)
+    assert done["unread"] == claims[0]["unread"] and done["unread"] is not claims[0]["unread"]
 
 
 def test_a_claim_is_confirmed_above_the_threshold_at_every_design_and_not_when_it_reaches_it_at_one():
@@ -312,6 +345,74 @@ def test_the_drawn_share_counts_designs_of_the_same_variables_and_recordings_in_
     assert set_report.DESIGN_SHARE_DRAWS == 100_000
     assert set_report.drawn_share(posterior, designs, seed=5) == hits / 100_000
     assert 0.0 < hits / 100_000 < 0.5, "four recordings with x alone are some of the designs drawn, not most"
+
+
+def test_the_designs_drawn_for_the_share_are_drawn_once_a_report(cfg, held, asked, monkeypatch):
+    """A report at two designs, each read with x and p and with x alone, draws the 100,000 designs of the posterior's
+    family once, in ten chunks, not once a subset; each subset read holds the share of its own design and variables
+    that ``drawn_share`` reads of it alone, measured over the family's designs."""
+    real, chunks = design_draws.draw_designs, []
+
+    def counted(*args, **kwargs):
+        chunks.append(args[1] if len(args) > 1 else kwargs)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(set_report.design_draws, "draw_designs", counted)
+    loaded = set_report.report_sets(cfg, held.two, designs=("spontaneous-pair", "bench"), store=held.store, **_SMALL)
+    assert chunks == [set_report.DESIGN_SHARE_CHUNK] * 10
+    monkeypatch.setattr(set_report.design_draws, "draw_designs", real)
+    for design in loaded.results["designs"]:
+        experiment = set_pass_rule.read_design(cfg, held.two, design["name"])
+        for variables in (("x", "p"), ("x",)):
+            read = _subset(design, variables)
+            designs = set_calibration.design_of(cfg, held.two, experiment, variables=variables)
+            assert read["drawn_share"] == set_report.drawn_share(held.two, designs, seed=5), (design["name"], variables)
+            assert read["drawn_share_of"] == "family"
+
+
+def test_the_line_of_a_subset_read_says_when_its_log_ratio_left_differences_out():
+    """The line said of a subset read gives its log ratio with its error; where some of its differences were not
+    finite and left out, it says how many of them, and that the mean, over the finite ones alone, overstates the
+    bound; where none was, it says nothing of them."""
+    read = {"variables": ["x", "p"], "observations": {"read": 5}, "drawn_share": 0.25, "rarely_drawn": False,
+            "log_ratio": {"mean": 1.5, "standard_error": 0.25, "observations": 3, "left_out": 2}}
+    said = set_report._said("bench", read)
+    assert "a log ratio of 1.5 +/- 0.25 nats" in said, said
+    assert "2 of its 5 differences not finite, left out: the mean, over the finite ones alone, overstates the bound" \
+        in said, said
+    read["log_ratio"] = {"mean": 1.5, "standard_error": 0.25, "observations": 5, "left_out": 0}
+    assert "not finite" not in set_report._said("bench", read)
+
+
+class _LosingFlow:
+    """A standard normal flow in each of the flow's coordinates, as ``_NormalFlow``, whose first draw of each batch
+    for every observation is not a number."""
+
+    def __init__(self, n: int):
+        self.normal = _NormalFlow(n)
+
+    def sample(self, shape, condition):
+        out = self.normal.sample(shape, condition)
+        out[0] = math.nan
+        return out
+
+    def loss(self, theta, condition):
+        return self.normal.loss(theta, condition)
+
+
+def test_the_flows_draws_that_are_not_finite_are_warned_of_at_each_subset_read(cfg, held, asked, caplog):
+    """With a flow some of whose draws are not finite, each subset read at the spontaneous pair is warned of, naming
+    the design and the variables read, with the count of draws lost the record holds."""
+    n = len(cfg.params_dict) + len(cfg.rescale_params)
+    posterior = replace(held.two, estimator=_LosingFlow(n))
+    caplog.set_level("WARNING", logger="core")
+    loaded = set_report.report_sets(cfg, posterior, designs=("spontaneous-pair",), store=held.store, **_SMALL)
+    warned = [record.getMessage() for record in caplog.records if record.levelname == "WARNING"]
+    for variables in (("x", "p"), ("x",)):
+        lost = _subset(loaded.results["designs"][0], variables)["non_finite_draws"]
+        assert lost["draws"] > 0, variables
+        assert any(f"{lost['draws']:,} of the flow's draws at the design 'spontaneous-pair', reading "
+                   f"{', '.join(variables)}," in one for one in warned), (variables, warned)
 
 
 class _NormalFlow:
@@ -432,9 +533,9 @@ def test_every_drawn_subset_is_read_and_one_never_drawn_is_listed_not_readable(c
     assert design["subsets"][2] == {"variables": ["p"], "readable": False}
     for one in design["subsets"][:2]:
         assert one["readable"] is True and one["observations"]["simulated"] == 3
-        assert set(one) == {"variables", "readable", "drawn_share", "rarely_drawn", "parameters", "directions",
-                            "log_ratio", "observations", "non_finite_draws"}
-        assert one["rarely_drawn"] == (one["drawn_share"] < set_report.RARELY)
+        assert set(one) == {"variables", "readable", "drawn_share", "drawn_share_of", "rarely_drawn", "parameters",
+                            "directions", "log_ratio", "observations", "non_finite_draws"}
+        assert one["rarely_drawn"] == (one["drawn_share"] < set_report.RARELY) and one["drawn_share_of"] == "family"
         assert len(one["directions"]) == len(cfg.params_dict) + len(cfg.rescale_params)
         assert one["log_ratio"]["observations"] + one["log_ratio"]["left_out"] == one["observations"]["read"]
     assert asked == [(held.two.id, (True, True), set_calibration.CHECK, 5),
@@ -474,18 +575,23 @@ def test_the_reports_coverage_and_narrowing_are_a_calibrations_at_the_same_seed(
 
 def test_a_confirming_posterior_of_another_prior_or_experiment_is_refused_under_confirm(cfg, held, asked,
                                                                                          monkeypatch):
-    """A confirming posterior trained from another prior; of an experiment with both variables taken out (its one
-    channel recorded otherwise); of one with none taken out; a second for the same variable; and one whose design of
-    a name holds other recordings than the posterior's: each refused under the confirming posterior's key, before
-    anything is simulated or written. A bench design's name is refused under the design."""
+    """A confirming posterior trained from another prior; of an experiment whose one channel is recorded otherwise
+    (named v), so that neither of the posterior's variables is in it; of one with both variables taken out, no channel
+    left; of one with none taken out; a second for the same variable; and one whose design of a name holds other
+    recordings than the posterior's: each refused under the confirming posterior's key, saying which rule refused it,
+    before anything is simulated or written. A bench design's name is refused under the design."""
     (channel,) = held.one.experiment.channels
-    both = replace(held.one, experiment=replace(held.one.experiment, channels=(replace(channel, name="v"),)))
+    otherwise = replace(held.one, experiment=replace(held.one.experiment, channels=(replace(channel, name="v"),)))
+    both = replace(held.one, experiment=replace(held.one.experiment, channels=()))
     before = len(held.store.list("diagnostic"))
-    for confirming in ((held.elsewhere,), (both,), (held.two,), (held.one, held.one)):
+    for confirming, words in (((held.elsewhere,), "was trained from the prior"), ((otherwise,), "taken out"),
+                              ((both,), "taken out"), ((held.two,), "taken out"),
+                              ((held.one, held.one), "are both trained without")):
         with pytest.raises(Refusal) as refused:
             set_report.report_sets(cfg, held.two, designs=("spontaneous-pair",), threshold=0.5, confirming=confirming,
                                    store=held.store, **_SMALL)
         assert refused.value.field == "confirm", (confirming, refused.value.field, str(refused.value))
+        assert words in str(refused.value), (words, str(refused.value))
     real = set_pass_rule.read_design
 
     def other_recordings(c, posterior, name):
@@ -506,9 +612,9 @@ def test_a_confirming_posterior_of_another_prior_or_experiment_is_refused_under_
 
 
 def test_a_threshold_outside_0_to_1_is_refused_under_threshold(cfg, held, asked):
-    """A threshold of 0, -0.1, 1.5, not a number, or a truth value is refused under the threshold, and so is a
-    confirming posterior named with no threshold, before anything is simulated; a threshold of 1 is taken."""
-    for bad in (0, 0.0, -0.1, 1.5, math.nan, True):
+    """A threshold of 0, -0.1, 1.5, either infinity, not a number, or a truth value is refused under the threshold, and
+    so is a confirming posterior named with no threshold, before anything is simulated; a threshold of 1 is taken."""
+    for bad in (0, 0.0, -0.1, 1.5, math.inf, -math.inf, math.nan, True):
         with pytest.raises(Refusal) as refused:
             set_report.report_sets(cfg, held.two, designs=("spontaneous-pair",), threshold=bad, store=held.store,
                                    **_SMALL)
@@ -523,17 +629,65 @@ def test_a_threshold_outside_0_to_1_is_refused_under_threshold(cfg, held, asked)
     assert loaded.results["threshold"] == 1.0
 
 
+def test_designs_that_are_a_text_none_a_name_twice_or_not_a_name_are_refused_under_design(cfg, held, asked):
+    """The designs given as a text, as no name, with a name twice, with a number or an empty text for a name, or with a
+    name holding a backslash (a bench experiment's) are each refused under the design, saying why, before anything is
+    simulated."""
+    before = len(held.store.list("diagnostic"))
+    for designs, words in (("spontaneous-pair", "got the text"), ((), "at least one experiment"),
+                           (("bench", "spontaneous-pair", "bench"), "'bench' more than once"),
+                           ((3,), "an experiment's name; got 3"), (("",), "an experiment's name; got ''"),
+                           (("bench\\bench_1",), "a bench experiment's")):
+        with pytest.raises(Refusal) as refused:
+            set_report.report_sets(cfg, held.two, designs=designs, store=held.store, **_SMALL)
+        assert refused.value.field == "design", (designs, refused.value.field)
+        assert words in str(refused.value), (designs, str(refused.value))
+    assert asked == [] and len(held.store.list("diagnostic")) == before
+
+
 def test_the_report_record_is_a_sets_diagnostic_naming_its_posterior_prior_and_each_confirming_posterior(cfg, held,
-                                                                                                        asked):
+                                                                                                        asked, caplog):
     """A report at the spontaneous pair with a threshold, confirmed by a posterior of x alone from the same prior: a
     diagnostic of the sets of recordings, variant "identifiability report", its results of the sets of recordings and
     so no earlier PRISM's record; its parents the posterior, its prior and the confirming posterior under
     "confirming_p", a key the store reads as a posterior's, so that the confirming posterior cannot be deleted while the
-    report stands. The confirming posterior is read at the design's file of its own variables, at the same seed and
-    sizes, and each claim's status is the confirmation's of the narrowing it read there."""
+    report stands. The threshold is set between the narrowings with x and p and with x alone of a parameter x and p
+    narrow further, read first with no threshold, so that a claim on p is made. The confirming posterior is read at the
+    design's file of its own variables, at the same seed and sizes, and each claim's status is the confirmation's of
+    the narrowing its own calibration reads there, each said in a line of its own. The principal directions are read
+    from the draws' covariance against the prior's covariance at the design, the report's own, in that order."""
     one = _one_variable(held.store, cfg, held.prior, name="one-confirming")
-    loaded = set_report.report_sets(cfg, held.two, designs=("spontaneous-pair",), threshold=0.9, confirming=(one,),
-                                    name="report", store=held.store, **_SMALL)
+    first = set_report.report_sets(cfg, held.two, designs=("spontaneous-pair",), store=held.store, **_SMALL)
+    (design,) = first.results["designs"]
+    alone = {entry["name"]: entry["narrowing"] for entry in _subset(design, ("x",))["parameters"]}
+    gaps = sorted((entry["narrowing"], alone[entry["name"]], entry["name"])
+                  for entry in _subset(design, ("x", "p"))["parameters"]
+                  if entry["narrowing"] is not None and alone[entry["name"]] is not None
+                  and entry["narrowing"] < min(alone[entry["name"]], 1.0))
+    assert gaps, "x and p narrow some parameter further than x alone, below 1"
+    low, high, claimed = gaps[0]
+    threshold = (low + min(high, 1.0)) / 2
+    seen = []
+    real = identifiability.generalised_directions
+
+    def directions(posterior_cov, prior_cov, names):
+        seen.append((posterior_cov, prior_cov))
+        return real(posterior_cov, prior_cov, names)
+
+    caplog.set_level("INFO", logger="core")
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(set_report.identifiability, "generalised_directions", directions)
+        loaded = set_report.report_sets(cfg, held.two, designs=("spontaneous-pair",), threshold=threshold,
+                                        confirming=(one,), name="report", store=held.store, **_SMALL)
+    said = [record.getMessage() for record in caplog.records if record.name == set_report.__name__]
+    experiment = set_pass_rule.read_design(cfg, held.two, "spontaneous-pair")
+    prior_cov = set_report._prior_covariance(cfg, set_calibration.row_draws(cfg, held.two, held.prior),
+                                             set_calibration.design_of(cfg, held.two, experiment), seed=5)
+    assert len(seen) == 2
+    for posterior_cov, prior_given in seen:
+        assert np.array_equal(prior_given, prior_cov)
+        assert posterior_cov.shape == prior_cov.shape and np.allclose(posterior_cov, posterior_cov.T)
+        assert not np.allclose(posterior_cov, prior_cov)
     m = loaded.manifest.to_dict()
     assert m["body"]["diagnostic"] == "sets" and m["body"]["variant"] == set_report.VARIANT == "identifiability report"
     assert loaded.results["mode"] == "sets" and loaded.results["what"] == "identifiability report"
@@ -551,12 +705,22 @@ def test_the_report_record_is_a_sets_diagnostic_naming_its_posterior_prior_and_e
     calibration = set_calibration.calibrate_sets(cfg, one, single, store=held.store, **_SMALL)
     assert [entry["narrowing"] for entry in at["parameters"]] == [entry["narrowing"]
                                                                   for entry in calibration.results["parameters"]]
-    narrowed = {entry["name"]: entry["narrowing"] for entry in at["parameters"]}
-    for claim in loaded.results["claims"]:
+    narrowed = {entry["name"]: entry["narrowing"] for entry in calibration.results["parameters"]}
+    claims = loaded.results["claims"]
+    assert claimed in {claim["parameter"] for claim in claims}, (claimed, claims)
+    unconfirmed = [{**claim, "status": "unconfirmed"} for claim in claims]
+    assert claims == set_report.confirmations(unconfirmed, {"p": {"spontaneous-pair": narrowed}}, threshold)
+    for claim in claims:
         assert claim["variable"] == "p"
-        assert claim["status"] == ("not confirmed" if narrowed[claim["parameter"]] <= 0.9 else "confirmed"), claim
+        assert claim["status"] == ("not confirmed" if narrowed[claim["parameter"]] <= threshold else "confirmed")
+        line = (f"the claim that p is needed for {claim['parameter']} (only pairs holding it reach {threshold:g}): "
+                f"{claim['status']}")
+        if claim["status"] == "not confirmed":
+            line += " (a posterior trained without p reaches it at 'spontaneous-pair')"
+        line = "[identifiability] " + line
+        assert any(one == line + "." or one.startswith(line + "; ") for one in said), (line, said)
     settings = loaded.manifest.config
-    assert (settings["threshold"], settings["confirming"], settings["designs"]) == (0.9, [one.id],
+    assert (settings["threshold"], settings["confirming"], settings["designs"]) == (threshold, [one.id],
                                                                                     ["spontaneous-pair"])
     with pytest.raises(StoreError):
         held.store.delete("posterior", one.id)
@@ -610,9 +774,11 @@ def test_a_narrowed_posteriors_prior_density_is_its_regions_less_the_logs_of_its
 def test_a_narrowed_posterior_is_read_at_its_rounds_design_with_the_whole_set_alone(cfg, held, asked):
     """A narrowed posterior of x and p is read at its round's design alone, named "round", with x and p, at the
     calibration's own name and seed; x alone and p alone, which its round never drew, are listed not readable and
-    nothing is simulated for them; its round drew that design every time, and its record holds the consent it was read
-    under. Before anything is simulated: designs named for it are refused under the design; a confirming posterior
-    named for it, and a narrowed confirming posterior named for an amortized one, under the confirming posterior."""
+    nothing is simulated for them; its round drew that design every time, its share of designs drawn 1 and said to be
+    the round's, not measured, and its record holds the consent it was read under; with no pair leaving a variable
+    out, it makes no claim, every variable listed as not judged. Before anything is simulated: designs named for it
+    are refused under the design; a confirming posterior named for it, saying it makes no claim to confirm, and a
+    narrowed confirming posterior named for an amortized one, under the confirming posterior."""
     narrowed = _narrowed(cfg, held.two, held.prior)
     with pytest.raises(Refusal) as refused:
         set_report.report_sets(cfg, narrowed, designs=("spontaneous-pair",), store=held.store, **_SMALL)
@@ -621,6 +787,7 @@ def test_a_narrowed_posterior_is_read_at_its_rounds_design_with_the_whole_set_al
         set_report.report_sets(cfg, narrowed, threshold=0.5, confirming=(held.one,), store=held.store, **_SMALL)
     assert refused.value.field == "confirm", str(refused.value)
     assert str(refused.value).startswith("The posterior 'two' is narrowed"), str(refused.value)
+    assert "it makes no claim to confirm" in str(refused.value), str(refused.value)
     with pytest.raises(Refusal) as refused:
         set_report.report_sets(cfg, held.two, designs=("spontaneous-pair",), threshold=0.5,
                                confirming=(_narrowed(cfg, held.one, held.prior),), store=held.store, **_SMALL)
@@ -635,12 +802,14 @@ def test_a_narrowed_posterior_is_read_at_its_rounds_design_with_the_whole_set_al
     assert design["subsets"][1:] == [{"variables": ["x"], "readable": False}, {"variables": ["p"], "readable": False}]
     read = design["subsets"][0]
     assert read["readable"] is True and read["drawn_share"] == 1.0 and read["rarely_drawn"] is False
+    assert read["drawn_share_of"] == "round"
     assert read["observations"]["simulated"] == 3
     assert asked == [(held.two.id, (True, True), set_calibration.CHECK, 5)]
     assert loaded.results["accepted"] == ["truncated"]
     assert loaded.manifest.config["designs"] == ["round"]
     assert loaded.results["not_judged"] == [{"variable": "x", "reason": "no readable pair leaves it out"},
                                             {"variable": "p", "reason": "no readable pair leaves it out"}]
+    assert loaded.results["claims"] == []
 
 
 # ── on the card ──────────────────────────────────────────────────────────────────────────────────────────────────────

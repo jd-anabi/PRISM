@@ -1262,26 +1262,41 @@ The trained identifiability report of a set posterior (`core.SBI.set_report.repo
 design named, an experiment's own recordings, and with each subset of the posterior's variables,
 the whole set first and then fewer, each in the channels' order, the posterior is read as
 [sets sbc](#sets-sbc) reads it there: the same observations, truths and draws at the same seed and
-sizes, so that each parameter's narrowing and coverage are the calibration's own. A subset its
-training never drew is listed as not readable and nothing is simulated for it; a narrowed
-posterior's round drew the whole set alone, at its round's design. Beside the calibration's numbers
-each subset read gives its principal directions, the combinations of the parameters (products of
-their powers, a parameter read in its logarithm where its box's low end is above 0) whose spread
-the posterior narrows most against the prior's, from the covariance of each observation's draws
-against that of 65,536 truths drawn as the observations are (`PRIOR_COVARIANCE_DRAWS`); its log
-ratio, the mean over the observations of the posterior's log density at the truth less the prior's,
-with its standard error, which bounds from below the information the design gives, in nats, tightly
-only when the posterior is exact; and how often the training drew such a design, the share of
-100,000 designs of its family holding as many recordings and keeping the same variables, flagged
-rarely drawn below 1 % (`DESIGN_SHARE_DRAWS`, `RARELY`).
+sizes, so that each parameter's narrowing and coverage are the calibration's own, and the flow's
+draws that were not finite are warned of as the calibration warns of them. A subset its training
+never drew is listed as not readable and nothing is simulated for it; a narrowed posterior's round
+drew the whole set alone, at its round's design. Beside the calibration's numbers each subset read
+gives its principal directions, the combinations of the parameters (products of their powers, a
+parameter read in its logarithm where its box's low end is above 0) whose spread the posterior
+narrows most against the prior's, from the covariance of each observation's draws against that of
+65,536 truths drawn as the observations are (`PRIOR_COVARIANCE_DRAWS`); its log ratio, the mean over
+the observations of the posterior's log density at the truth less the prior's, with its standard
+error, which bounds from below the information the design gives, in nats, tightly only when the
+posterior is exact (a difference that is not finite is left out and counted, and the line the
+subset says then warns that the mean, over the finite ones alone, overstates the bound); and how
+often the training drew such a design, the share of 100,000 designs of its family, drawn once a
+report, holding as many recordings and keeping the same variables, flagged rarely drawn below 1 %
+(`DESIGN_SHARE_DRAWS`, `RARELY`). A narrowed posterior's round drew its one design every time: its
+share is 1, recorded as the round's (`drawn_share_of` `round`), not measured. The narrowing is read
+against the spread the flow's coordinates were scaled by at training, the prior's with no time scale
+drawn again, while the principal directions and the log ratio are read against the truths as a
+check draws them, a time scale that takes the design's longest recording past the fine-step guard
+drawn again: at a design whose guard cuts the time scales, the time scale's narrowing reads below 1
+with nothing learned, and its directions do not.
 
 With `--threshold`, a variable is claimed needed for a parameter when some design and subset
 holding it narrow the parameter to the threshold or below and none lacking it does, over every
-design read. A subset whose narrowing of a parameter is no number, every draw of its observations
-not finite, decides nothing of that parameter, and a variable no subset that reads a parameter
-leaves out cannot be judged, and is listed so. Each claim
+design read; the claim names those pairs, each saying whether its design was drawn rarely. A subset
+whose narrowing of a parameter is no number, every draw of its observations not finite, or none of
+whose observations was read, decides nothing of that parameter: a claim names the subsets lacking
+its variable that read nothing of its parameter, a parameter no subset lacking the variable reads is
+listed as not judged for it, and a variable no subset that reads a parameter leaves out cannot be
+judged, and is listed so. A narrowed posterior is read with its whole set alone, so that no subset
+leaves a variable out: it makes no claim, and every variable is listed as not judged. Each claim
 is unconfirmed until a `--confirm` posterior, trained without that variable, is read at every
-design: confirmed when it stays above the threshold at each, not confirmed when it reaches it at any.
+design: confirmed when it stays above the threshold at each, not confirmed when it reaches it at any,
+each said in a `[identifiability]` line, "the claim that p is needed for k (only pairs holding it
+reach X): ...", naming for one not confirmed the designs where the confirming posterior reaches it.
 
 - `--bounds PATH` — required; see [Configuration flags](#configuration-flags).
 - `--model NAME` — see [Configuration flags](#configuration-flags) (default the model folder the bounds file is in, upper-cased).
@@ -1290,12 +1305,12 @@ design: confirmed when it stays above the threshold at each, not confirmed when 
 - `--note TEXT` — see [Naming flags](#naming-flags).
 - `--posterior REF` — required: the set posterior to report on, by name or id, one `sets train` or `sets average` wrote over this bounds file.
 - `--design NAME` — a design to read the posterior at, by its name, read as [sets sbc](#sets-sbc) reads its design; give it once a design. A bench experiment is refused (default the pass rule's three designs, a narrowed posterior's round's alone).
-- `--threshold X` — the narrowing, the posterior's spread over the prior's, at which a variable is claimed needed for a parameter, above 0 and at most 1 (default none: no claim is made).
+- `--threshold X` — the narrowing, the posterior's spread over the prior's, at which a variable is claimed needed for a parameter, above 0 and at most 1; a narrowed posterior, read with its whole set alone, makes no claim (default none: no claim is made).
 - `--confirm REF` — a set posterior trained without one variable, by name or id: from the same prior, on the posterior's experiment with that variable taken out, the others recorded alike at the same frame interval, its family the same but for that variable's keep; give it once a variable, with `--threshold` (default none: every claim stays unconfirmed).
 - `--observations N` — the observations simulated at each design and subset (default 1000).
 - `--n-samples N` — the samples drawn from the posterior for each observation (default 1000).
 - `--seed N` — the seed the observations, their draws, the prior's truths and the designs drawn are drawn from, a calibration's at the same seed; without it the stage draws one and records it (default none: one is drawn and recorded).
-- `--accept-truncated` — see [Acceptance flags](#acceptance-flags); a narrowed posterior is read at its round's design alone, and no claim on it is confirmed.
+- `--accept-truncated` — see [Acceptance flags](#acceptance-flags); a narrowed posterior is read at its round's design alone, with its whole set of variables alone, so that it makes no claim (every variable is listed as not judged) and takes no `--confirm`; its share of designs drawn is 1, since its round drew that design every time.
 
 **Writes** a record of the kind `diagnostic`, its variant `identifiability report`, its parents the
 posterior, the prior it was trained from and each confirming posterior under `confirming_` and the
@@ -1303,10 +1318,12 @@ variable it was trained without (so none of them can be deleted under it), and p
 `[prism] diagnostic <name>__<id>  <path>`. Its results, in the manifest and in `results.json`, hold
 `mode` `sets` and `what` `identifiability report`; the seed, the observations, the samples and the
 threshold; the coordinates, the parameters read in logarithms and those read as they are; for each
-design its name, the hash of its file and each subset, read or not, with its share of designs drawn,
-each parameter's narrowing, coverage and verdict, its principal directions, its log ratio, its
-observations and its draws that were not finite; the claims, each with the designs and subsets that
-reach the threshold and its status, and the variables not judged; each confirming posterior's
+design its name, the hash of its file and each subset, read or not, with its share of designs drawn
+and what it is of (`drawn_share_of`: `family` or `round`), each parameter's narrowing, coverage and
+verdict, its principal directions, its log ratio, its observations and its draws that were not
+finite; the claims, each with the designs and subsets that reach the threshold (each with
+`rarely_drawn`), the subsets lacking its variable that read nothing of its parameter (`unread`) and
+its status, and what is not judged, a variable whole or a parameter for a variable; each confirming posterior's
 narrowing at each design; and the report's limits, word for word. The record's settings hold every
 setting it ran with.
 
@@ -1318,8 +1335,8 @@ there or that the experiment's reader refuses, and a design the posterior cannot
 [sets sbc](#sets-sbc) refuses one `(--design)`; a `--threshold` that is not above 0 and at most 1,
 and a `--confirm` without one `(--threshold)`; a confirming posterior from another prior, of an
 experiment that is not the posterior's with one variable taken out, a second for one variable, a
-narrowed one or one given for a narrowed posterior, and one that reads a design with other
-recordings than the posterior's `(--confirm)`; an `--observations` or `--n-samples` below 1, each
+narrowed one, one given for a narrowed posterior (which makes no claim to confirm), and one that
+reads a design with other recordings than the posterior's `(--confirm)`; an `--observations` or `--n-samples` below 1, each
 under its own flag; a device that is not the card, or no card available to the process
 `(--device)`; a `--seed` out of range `(--seed)`; and a taken name.
 

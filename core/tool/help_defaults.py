@@ -111,9 +111,6 @@ _PER_LEAF = {
     "sets smoke": {"--device": (VALUE, None), "--seed": (VALUE, None),
                    "--store-root": (BEHAVIOUR, "a fresh temporary directory, left on disk"),
                    "--prior": (BEHAVIOUR, "the model's own, built on its kernel over the same box")},
-    # the identifiability report: the points are the cells that hold the box and draws of the prior, the map's its
-    # posterior's own and the rough report's the box drawn uniformly unless a prior is named; the seed is drawn and
-    # recorded when not given
     # the trained report: the pass rule's designs unless some are named, no claim without a threshold, and the sizes and
     # seed a calibration's
     "identifiability report": {**_CONFIG, **_NAMES, **_none("--posterior"),
@@ -122,6 +119,9 @@ _PER_LEAF = {
                                "--threshold": (BEHAVIOUR, "none: no claim is made"),
                                "--confirm": (BEHAVIOUR, "none: every claim stays unconfirmed"),
                                **_value("--observations", "--n-samples"), "--seed": (VALUE, None)},
+    # the map and the rough report: the points are the cells that hold the box and draws of the prior, the map's its
+    # posterior's own and the rough report's the box drawn uniformly unless a prior is named; the seed is drawn and
+    # recorded when not given
     "identifiability map": {**_CONFIG, **_NAMES, **_none("--posterior", "--design"),
                             "--variables": (BEHAVIOUR, "every variable the posterior was trained on"),
                             "--cell": (BEHAVIOUR, _CELLS), **_value("--prior-draws", "--replicates", "--route"),

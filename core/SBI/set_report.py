@@ -7,9 +7,13 @@ a narrowed posterior's round's alone), and with each subset of the posterior's v
 fewer, each in the channels' order, the posterior is read as its calibration reads it there
 (core/SBI/set_calibration.py): the same check's name, seed and sizes, so the same observations, truths and draws, each
 parameter's narrowing (the mean spread of its draws over the prior's, in the flow's coordinates) and coverage the
-calibration's own. A subset its training never drew (``experiments.drawn_subsets``; a narrowed posterior's round drew
-the whole set alone) is listed as not readable and nothing is simulated for it. Beside the calibration's numbers, each
-subset read gives:
+calibration's own, and the flow's draws that are not finite warned of as the calibration warns of them. A subset its
+training never drew (``experiments.drawn_subsets``; a narrowed posterior's round drew the whole set alone) is listed as
+not readable and nothing is simulated for it. The narrowing is read against the spread the flow's coordinates were
+scaled by at training, the prior's with no time scale drawn again; the principal directions and the log ratio below
+are read against the truths as a check draws them, a time scale that takes the design's longest recording past the
+fine-step guard drawn again: at a design whose guard cuts the time scales, the time scale's narrowing reads below 1
+with nothing learned, and its directions do not. Beside the calibration's numbers, each subset read gives:
 
 * its principal directions (``identifiability.generalised_directions``): each observation's finite draws are read, as
   the ranking draws them, in the coordinates of the identifiability report (the flow's coordinates put back by the
@@ -20,10 +24,14 @@ subset read gives:
 * its log ratio (``log_ratio``): at each observation's truth, the posterior's log density there, in the latent
   coordinates, less the prior's (``prior_log_density``), their mean over the observations read and its standard
   error. Its mean bounds from below the information the design gives of the parameters, in nats: tightly only when
-  the posterior is exact, and in expectation over observations, not for each one;
+  the posterior is exact, and in expectation over observations, not for each one. A difference that is not finite
+  is left out and counted, and the mean, over the finite ones alone, then overstates the bound, as the line said of
+  the subset says;
 * how often its training drew such a design (``drawn_share``): the share of ``DESIGN_SHARE_DRAWS`` designs of the
-  posterior's family, drawn from a generator of the report's own, that hold as many recordings in all and keep the
-  same variables, and whether that is below ``RARELY``, where a design is read less reliably.
+  posterior's family, drawn once a report from a generator of the report's own, that hold as many recordings in all
+  and keep the same variables, and whether that is below ``RARELY``, where a design is read less reliably; recorded as
+  the family's (``drawn_share_of``). A narrowed posterior's round drew its one design every time: its share is 1,
+  recorded as the round's, not measured.
 
 THE PRIOR'S DENSITY (``prior_log_density``). The truths of a check are drawn as the set trainer draws its rows: from
 the latent prior, a narrowed posterior's inside its region, and a time scale that takes the design's longest
@@ -34,13 +42,16 @@ the latent prior's, less the log of the share of the prior the region keeps, les
 
 THE CLAIMS (``needed_claims``, ``confirmations``). Given a threshold t, a pair is a design and a subset read there. A
 variable Y is needed for a parameter q when some pair holding Y narrows q to t or below and no pair lacking Y does,
-over every design read: the claim names the pairs that reach t. A pair whose narrowing of q is not a number, as where
-every draw of its observations was not finite, reads nothing of q: lacking Y, it decides nothing for q, and with no
-pair lacking Y that reads q, no claim on q is made. A variable no readable pair leaves out, none lacking it reading any
-parameter, cannot be judged, and is listed so, never claimed. A claim is unconfirmed until a posterior trained without Y, from the same
-prior, on the same experiment with Y alone taken out, is read at every design: confirmed when it narrows q to above t
-at every design, not confirmed when it narrows it to t or below at any, and unconfirmed while a design it could not
-read leaves the question open.
+over every design read: the claim names the pairs that reach t, each saying whether its design was drawn rarely in
+training. A pair whose narrowing of q is not a number, as where every draw of its observations was not finite, or
+none of whose observations was read, reads nothing of q: lacking Y, it decides nothing for q, and the claim names it
+among the pairs lacking Y that read nothing of q; with no pair lacking Y that reads q, no claim on q is made, and q is
+listed as not judged for Y. A variable no readable pair leaves out, none lacking it reading any parameter, cannot be
+judged, and is listed so, never claimed. A narrowed posterior is read with its whole set alone, so that no pair leaves
+a variable out: it makes no claim, every variable listed as not judged, and no posterior confirms one. A claim is
+unconfirmed until a posterior trained without Y, from the same prior, on the same experiment with Y alone taken out,
+is read at every design: confirmed when it narrows q to above t at every design, not confirmed when it narrows it to t
+or below at any, and unconfirmed while a design it could not read leaves the question open.
 
 ``LIMITS`` are written into every record of the report, word for word.
 """
@@ -94,8 +105,13 @@ LIMITS = (
     "Every claim holds for the representation learned, at the points and lengths tested, against the designs tested.",
     "The log ratio bounds the design's expected information gain from below, tightly only when the posterior is "
     "exact, and holds in expectation, not for each observation.")
-#: Why a variable cannot be judged.
+#: Why a variable cannot be judged, and why a parameter cannot be judged for a variable.
 NOT_JUDGED = "no readable pair leaves it out"
+NOT_JUDGED_PARAMETER = "no readable pair that leaves the variable out reads a narrowing of it"
+#: What a subset's share of designs drawn is of: the posterior's family, measured, or a narrowed posterior's round,
+#: whose one design was drawn every time.
+SHARE_OF_FAMILY = "family"
+SHARE_OF_ROUND = "round"
 
 
 # ── how often a design was drawn ─────────────────────────────────────────────────────────────────────────────────────
@@ -113,20 +129,35 @@ def share_of(designs: Designs, *, recordings: int, kept: Sequence[bool]) -> floa
     return _hits(designs, recordings=recordings, kept=kept) / rows if rows else 0.0
 
 
+def _drawn(posterior, *, seed: int) -> tuple[torch.Tensor, torch.Tensor]:
+    """The recordings in all, (``DESIGN_SHARE_DRAWS``,) int64, and the variables kept, (``DESIGN_SHARE_DRAWS``,
+    variables) bool, of the designs ``drawn_share`` draws of the family of the set posterior ``posterior``, on its grid
+    of lengths, in chunks of ``DESIGN_SHARE_CHUNK``, from the generator of the check ``DESIGN_CHECK`` at ``seed``."""
+    generator = set_calibration.check_generator(DESIGN_CHECK, seed)
+    grid = tuple(int(frames) for frames in posterior.manifest.body["conditioning"]["length_grid"])
+    recordings, kept = [], []
+    for _chunk in range(DESIGN_SHARE_DRAWS // DESIGN_SHARE_CHUNK):
+        drawn = design_draws.draw_designs(posterior.family, DESIGN_SHARE_CHUNK, generator, grid)
+        recordings.append(drawn.present.to(torch.int64).sum(dim=1))
+        kept.append(drawn.kept.to(torch.bool))
+    return torch.cat(recordings), torch.cat(kept)
+
+
+def _share_among(drawn: tuple[torch.Tensor, torch.Tensor], designs: Designs) -> float:
+    """The share of the designs ``drawn`` (``_drawn``'s) that hold as many recordings in all as ``designs``' first
+    row and keep the same variables."""
+    recordings, kept = drawn
+    want = torch.tensor([bool(one) for one in designs.kept[0].tolist()], dtype=torch.bool)
+    hits = int(((recordings == int(designs.present[0].sum())) & (kept == want).all(dim=1)).sum())
+    return hits / int(recordings.shape[0])
+
+
 def drawn_share(posterior, designs: Designs, *, seed: int) -> float:
     """How often the training of the set posterior ``posterior`` drew a design like ``designs``' first row: the share
     of ``DESIGN_SHARE_DRAWS`` designs of its family, on its grid of lengths, drawn in chunks of ``DESIGN_SHARE_CHUNK``
     from the generator of the check ``DESIGN_CHECK`` at ``seed``, that hold as many recordings in all and keep the
-    same variables."""
-    generator = set_calibration.check_generator(DESIGN_CHECK, seed)
-    grid = tuple(int(frames) for frames in posterior.manifest.body["conditioning"]["length_grid"])
-    recordings = int(designs.present[0].sum())
-    kept = [bool(one) for one in designs.kept[0].tolist()]
-    hits = 0
-    for _chunk in range(DESIGN_SHARE_DRAWS // DESIGN_SHARE_CHUNK):
-        drawn = design_draws.draw_designs(posterior.family, DESIGN_SHARE_CHUNK, generator, grid)
-        hits += _hits(drawn, recordings=recordings, kept=kept)
-    return hits / DESIGN_SHARE_DRAWS
+    same variables. The report draws those designs once and reads every subset's share among them."""
+    return _share_among(_drawn(posterior, seed=seed), designs)
 
 
 # ── the log ratio ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -282,37 +313,46 @@ def _reached(value, threshold: float) -> bool:
     return _read(value) and value <= threshold
 
 
-def needed_claims(narrowing: dict, variables: Sequence[str], parameters: Sequence[str],
-                  threshold: float) -> tuple[list[dict], list[dict]]:
-    """The claims that a variable is needed for a parameter, and the variables that cannot be judged, from
-    ``narrowing``, ``{(design, subset): {parameter: narrowing} or None}``, None for a pair that cannot be read: for each
-    of ``variables`` in its order, then each of ``parameters`` in its order, a claim ``{"variable", "parameter",
-    "status": "unconfirmed", "by": [{"design", "variables", "narrowing"}, ...]}`` when some readable pair holding the
-    variable narrows the parameter to ``threshold`` or below (each such pair, in ``narrowing``'s order) and no readable
-    pair lacking it does; and ``{"variable", "reason"}`` for a variable no readable pair leaves out. A pair reads a
-    parameter when its narrowing of it is a finite number: one lacking the variable that reads no narrowing of the
-    parameter (None or not finite, as where every draw of its observations was not finite) decides nothing for it,
-    and with no pair lacking the variable that reads it, no claim on it is made; a variable no pair lacking it reads
-    any parameter of cannot be judged."""
-    readable = [(pair, values) for pair, values in narrowing.items() if values is not None]
+def needed_claims(narrowing: dict, variables: Sequence[str], parameters: Sequence[str], threshold: float, *,
+                  rarely=None) -> tuple[list[dict], list[dict]]:
+    """The claims that a variable is needed for a parameter, and what cannot be judged, from ``narrowing``,
+    ``{(design, subset): {parameter: narrowing} or None}``, each pair read, None for one none of whose observations
+    was read, and ``rarely``, the pairs whose design was drawn rarely in training (none for None): for each of
+    ``variables`` in its order, then each of ``parameters`` in its order, a claim ``{"variable", "parameter", "status":
+    "unconfirmed", "by": [{"design", "variables", "narrowing", "rarely_drawn"}, ...], "unread": [{"design",
+    "variables"}, ...]}`` when some pair holding the variable narrows the parameter to ``threshold`` or below (each
+    such pair, in ``narrowing``'s order) and no pair lacking it does, ``unread`` the pairs lacking it that read nothing
+    of the parameter; ``{"variable", "reason"}`` for a variable no readable pair leaves out; and ``{"variable",
+    "parameter", "reason"}`` for a parameter no pair lacking the variable reads, where those pairs read another. A pair
+    reads a parameter when its narrowing of it is a finite number: one lacking the variable that reads no narrowing of
+    the parameter (None or not finite, as where every draw of its observations was not finite) decides nothing for it,
+    and with no pair lacking the variable that reads it, no claim on it is made."""
+    rarely = set() if rarely is None else set(rarely)
     claims, not_judged = [], []
     for variable in variables:
-        holding = [(pair, values) for pair, values in readable if variable in pair[1]]
-        lacking = [(pair, values) for pair, values in readable if variable not in pair[1]]
-        judged = False
+        holding = [(pair, values) for pair, values in narrowing.items() if variable in pair[1] and values is not None]
+        lacking = [(pair, values or {}) for pair, values in narrowing.items() if variable not in pair[1]]
+        unjudged = []
         for parameter in parameters:
-            compared = [values.get(parameter) for _pair, values in lacking if _read(values.get(parameter))]
+            compared = [values[parameter] for _pair, values in lacking if _read(values.get(parameter))]
             if not compared:
+                unjudged.append(parameter)
                 continue
-            judged = True
             if any(value <= threshold for value in compared):
                 continue
-            by = [{"design": design, "variables": list(subset), "narrowing": values[parameter]}
+            by = [{"design": design, "variables": list(subset), "narrowing": values[parameter],
+                   "rarely_drawn": (design, subset) in rarely}
                   for (design, subset), values in holding if _reached(values.get(parameter), threshold)]
             if by:
-                claims.append({"variable": variable, "parameter": parameter, "status": "unconfirmed", "by": by})
-        if not judged:
+                unread = [{"design": design, "variables": list(subset)}
+                          for (design, subset), values in lacking if not _read(values.get(parameter))]
+                claims.append({"variable": variable, "parameter": parameter, "status": "unconfirmed", "by": by,
+                               "unread": unread})
+        if len(unjudged) == len(parameters):
             not_judged.append({"variable": variable, "reason": NOT_JUDGED})
+        else:
+            not_judged.extend({"variable": variable, "parameter": parameter, "reason": NOT_JUDGED_PARAMETER}
+                              for parameter in unjudged)
     return claims, not_judged
 
 
@@ -332,8 +372,28 @@ def confirmations(claims: Sequence[dict], confirming: dict, threshold: float) ->
             status = "confirmed"
         else:
             status = "unconfirmed"
-        out.append({**claim, "by": [dict(one) for one in claim.get("by", [])], "status": status})
+        out.append({**claim, "by": [dict(one) for one in claim.get("by", [])],
+                    **({"unread": [dict(one) for one in claim["unread"]]} if "unread" in claim else {}),
+                    "status": status})
     return out
+
+
+def _claim_said(claim: dict, threshold: float, confirming: dict) -> str:
+    """The line said of the claim ``claim`` at ``threshold``, its status read from ``confirming`` as
+    ``confirmations`` reads it: the designs where a posterior trained without the variable reaches the threshold
+    named when it is not confirmed; the pairs lacking the variable that read nothing of the parameter, and those
+    holding it whose design was drawn rarely, counted where there are any."""
+    variable, parameter, status = claim["variable"], claim["parameter"], claim["status"]
+    line = (f"[identifiability] the claim that {variable} is needed for {parameter} (only pairs holding it reach "
+            f"{threshold:g}): {status}")
+    if status == "not confirmed":
+        at = [repr(design) for design, values in (confirming.get(variable) or {}).items()
+              if values is not None and _reached(values.get(parameter), threshold)]
+        line += f" (a posterior trained without {variable} reaches it at {', '.join(at)})"
+    unread, rarely = len(claim.get("unread", [])), sum(1 for one in claim["by"] if one.get("rarely_drawn"))
+    notes = ([f"{unread} pair{'' if unread == 1 else 's'} lacking it read nothing of it"] if unread else []) + (
+        [f"{rarely} pair{'' if rarely == 1 else 's'} holding it drawn rarely in training"] if rarely else [])
+    return line + (f"; {'; '.join(notes)}." if notes else ".")
 
 
 # ── the checks before anything is spent ──────────────────────────────────────────────────────────────────────────────
@@ -428,9 +488,9 @@ def _confirming(cfg, posterior, confirming, chosen: list) -> list:
     one whose experiment is not the posterior's with exactly one variable taken out; a second for one variable; a
     design it cannot read, or reads with other recordings than the posterior's, in their conditions or lengths."""
     if confirming and set_inference.narrowed_region(posterior) is not None:
-        raise Refusal(f"The posterior '{posterior.name or posterior.id}' is narrowed: its narrowing is read against its "
-                      f"region's spread, which no posterior trained without a variable shares, so no claim on it can "
-                      f"be confirmed.", field="confirm")
+        raise Refusal(f"The posterior '{posterior.name or posterior.id}' is narrowed: it is read at its round's design "
+                      f"with the whole set of its variables alone, so that no pair leaves a variable out, and it makes "
+                      f"no claim to confirm.", field="confirm")
     prior = posterior.manifest.parents.get("prior")
     held, taken = [], {}
     for other in confirming:
@@ -502,8 +562,9 @@ def _simulated_read(cfg, posterior, prior, designs: Designs, *, count: int, n: i
 
 
 def _subset_read(cfg, posterior, prior, draws: RowDraws, designs: Designs, prior_cov: np.ndarray, *, subset,
-                 count: int, n: int, seed: int, card, names) -> dict:
-    """One subset's reading at a design (the module's account)."""
+                 count: int, n: int, seed: int, card, names, drawn) -> dict:
+    """One subset's reading at a design (the module's account), its share of designs drawn read among ``drawn``
+    (``_drawn``'s), the family's designs, or, for a narrowed posterior (``drawn`` None), its round's, 1."""
     simulated, representation, results, moments = _simulated_read(
         cfg, posterior, prior, designs, count=count, n=n, seed=seed, card=card, names=names,
         each_of=lambda rows: Moments(cfg, posterior, rows))
@@ -519,8 +580,10 @@ def _subset_read(cfg, posterior, prior, draws: RowDraws, designs: Designs, prior
     directions = []
     if covariance is not None and np.isfinite(covariance).all() and np.isfinite(prior_cov).all():
         directions = identifiability.generalised_directions(covariance, prior_cov, names)
-    share = 1.0 if set_inference.narrowed_region(posterior) is not None else drawn_share(posterior, designs, seed=seed)
-    return {"variables": list(subset), "readable": True, "drawn_share": share, "rarely_drawn": bool(share < RARELY),
+    share = 1.0 if drawn is None else _share_among(drawn, designs)
+    return {"variables": list(subset), "readable": True, "drawn_share": share,
+            "drawn_share_of": SHARE_OF_ROUND if drawn is None else SHARE_OF_FAMILY,
+            "rarely_drawn": bool(share < RARELY),
             "parameters": [{key: entry[key] for key in ("name", "narrowing", "coverage", "holds")}
                            for entry in results["parameters"]],
             "directions": directions,
@@ -529,13 +592,17 @@ def _subset_read(cfg, posterior, prior, draws: RowDraws, designs: Designs, prior
 
 
 def _said(name: str, read: dict) -> str:
-    """One line of a subset's reading at the design ``name``."""
+    """One line of a subset's reading at the design ``name``: where some of its log ratio's differences were not
+    finite and left out, how many, and that the mean, over the finite ones alone, overstates the bound."""
     ratio, mean = read["log_ratio"], read["log_ratio"]["mean"]
     shown = "none" if mean is None else (f"{mean:.3g}" + ("" if ratio["standard_error"] is None
                                                          else f" +/- {ratio['standard_error']:.2g}"))
+    left = int(ratio.get("left_out") or 0)
+    note = (f" ({left:,} of its {left + int(ratio['observations']):,} differences not finite, left out: the mean, "
+            f"over the finite ones alone, overstates the bound)" if left else "")
     return (f"[identifiability] the design '{name}', reading {', '.join(read['variables'])}: "
-            f"{read['observations']['read']:,} observations read, a log ratio of {shown} nats, drawn in training "
-            f"{read['drawn_share']:.2%} of the time" + (", rarely." if read["rarely_drawn"] else "."))
+            f"{read['observations']['read']:,} observations read, a log ratio of {shown} nats{note}, drawn in "
+            f"training {read['drawn_share']:.2%} of the time" + (", rarely." if read["rarely_drawn"] else "."))
 
 
 def _plain(value):
@@ -576,8 +643,8 @@ def report_sets(cfg, posterior, *, designs=None, threshold=None, confirming=(),
     n = require_at_least("n_samples", n_samples, 1)
     card = named_device(device)
     if card.type != "cuda":
-        raise Refusal(f"The identifiability report of a set posterior simulates its observations on the card alone; got "
-                      f"the device {device!r}.", field="device")
+        raise Refusal(f"The identifiability report of a set posterior simulates its observations on the card alone; "
+                      f"got the device {device!r}.", field="device")
     threshold = _threshold(threshold)
     confirming = tuple(confirming or ())
     if confirming and threshold is None:
@@ -611,7 +678,9 @@ def report_sets(cfg, posterior, *, designs=None, threshold=None, confirming=(),
              f"{', '.join(repr(one) for one, _e in chosen)}: {count:,} observations simulated at each design and "
              f"subset of its variables its training drew, {n:,} draws each, seed {seed}"
              + (" (drawn)." if drawn else "."))
-    read_designs, narrowing = [], {}
+    read_designs, narrowing, rarely = [], {}, set()
+    narrowed = set_inference.narrowed_region(posterior) is not None
+    drawn = None
     with set_calibration.drawn_inside(posterior):
         draws = set_calibration.row_draws(cfg, posterior, prior)
         for design_name, experiment, digest, rows in planned:
@@ -620,29 +689,39 @@ def report_sets(cfg, posterior, *, designs=None, threshold=None, confirming=(),
             for subset, designs_rows in rows:
                 if designs_rows is None:
                     subsets.append({"variables": list(subset), "readable": False})
-                    narrowing[(design_name, subset)] = None
                     continue
                 if prior_cov is None:
                     prior_cov = _prior_covariance(cfg, draws, designs_rows, seed=seed)
+                if drawn is None and not narrowed:
+                    drawn = _drawn(posterior, seed=seed)
                 read = _subset_read(cfg, posterior, prior, draws, designs_rows, prior_cov, subset=subset, count=count,
-                                    n=n, seed=seed, card=card, names=names)
+                                    n=n, seed=seed, card=card, names=names, drawn=drawn)
                 log.info(_said(design_name, read))
+                set_calibration.say_lost(read["non_finite_draws"],
+                                         f" at the design '{design_name}', reading {', '.join(subset)}")
                 subsets.append(read)
                 narrowing[(design_name, subset)] = (
                     None if not read["observations"]["read"]
                     else {entry["name"]: entry["narrowing"] for entry in read["parameters"]})
+                if read["rarely_drawn"]:
+                    rarely.add((design_name, subset))
             read_designs.append({"name": design_name, "sha256": digest, "subsets": subsets})
     variables = [channel.name for channel in posterior.experiment.channels]
-    claims, not_judged = ([], []) if threshold is None else needed_claims(narrowing, variables, names, threshold)
+    claims, not_judged = (([], []) if threshold is None
+                          else needed_claims(narrowing, variables, names, threshold, rarely=rarely))
     confirming_read, by_variable = [], {}
     for variable, other, at in confirmed:
-        log.info(f"[identifiability] confirming the claims on {variable} with the posterior '{other.name or other.id}', "
-                 f"trained without it.")
+        label_of = other.name or other.id
+        log.info(f"[identifiability] confirming the claims on {variable} with the posterior '{label_of}', trained "
+                 f"without it.")
         entries, held = [], {}
         for design_name, _experiment, designs_rows, digest in at:
             _simulated, _representation, results, _hook = _simulated_read(cfg, other, prior, designs_rows, count=count,
                                                                          n=n, seed=seed, card=card, names=names)
             del _simulated, _representation
+            set_calibration.say_lost(results["non_finite_draws"],
+                                     f" of the posterior '{label_of}', trained without {variable}, at the design "
+                                     f"'{design_name}'")
             parameters = [{"name": entry["name"], "narrowing": entry["narrowing"]} for entry in results["parameters"]]
             entries.append({"name": design_name, "sha256": digest, "parameters": parameters})
             held[design_name] = (None if not results["observations"]["read"]
@@ -652,10 +731,10 @@ def report_sets(cfg, posterior, *, designs=None, threshold=None, confirming=(),
     if threshold is not None:
         claims = confirmations(claims, by_variable, threshold)
         for claim in claims:
-            log.info(f"[identifiability] {claim['variable']} is needed for {claim['parameter']}, reaching a narrowing "
-                     f"of {threshold:g} with it alone: {claim['status']}.")
+            log.info(_claim_said(claim, threshold, by_variable))
         for entry in not_judged:
-            log.info(f"[identifiability] {entry['variable']} cannot be judged: {entry['reason']}.")
+            log.info(f"[identifiability] {entry['variable']} cannot be judged"
+                     + (f" for {entry['parameter']}" if "parameter" in entry else "") + f": {entry['reason']}.")
     flags = identifiability.logged(cfg)
     results = {"mode": "sets", "what": VARIANT, "seed": seed, "observations": count, "n_samples": n,
                "threshold": threshold,

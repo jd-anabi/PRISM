@@ -2119,8 +2119,9 @@ def _leg_rough_sets(case, monkeypatch, tmp_path):
 def _leg_report_sets(case, monkeypatch, tmp_path):
     """The trained identifiability report of a set posterior's leg. It hands its working config to its reading of each
     design's file before anything else, so the seam is there; for "success" the checks of each design and subset, the
-    prior's loading, the card's presence and the reading of each subset stand in too, and the record is written to the
-    store's stand-in. Its own pre-spend refusal is a number of observations below 1."""
+    prior's loading, the card's presence, the designs drawn for the share and the reading of each subset stand in too,
+    and the record is written to the store's stand-in. Its own pre-spend refusal is a number of observations below
+    1."""
     import contextlib
 
     from core import experiments
@@ -2142,10 +2143,12 @@ def _leg_report_sets(case, monkeypatch, tmp_path):
     monkeypatch.setattr(set_report.set_calibration, "drawn_inside", lambda posterior: contextlib.nullcontext())
     monkeypatch.setattr(set_report.set_calibration, "row_draws", lambda *a, **k: "SAMPLER")
     monkeypatch.setattr(set_report, "_prior_covariance", lambda *a, **k: None)
+    monkeypatch.setattr(set_report, "_drawn", lambda *a, **k: "DRAWN")
     monkeypatch.setattr(set_report, "_subset_read", lambda *a, subset, **k: {
-        "variables": list(subset), "readable": True, "drawn_share": 1.0, "rarely_drawn": False, "parameters": [],
-        "directions": [], "log_ratio": {"mean": None, "standard_error": None, "observations": 0, "left_out": 0},
-        "observations": {"read": 0}, "non_finite_draws": {}})
+        "variables": list(subset), "readable": True, "drawn_share": 1.0, "drawn_share_of": "family",
+        "rarely_drawn": False, "parameters": [], "directions": [],
+        "log_ratio": {"mean": None, "standard_error": None, "observations": 0, "left_out": 0},
+        "observations": {"read": 0}, "non_finite_draws": {"draws": 0, "observations": 0, "unranked": 0}})
     experiment = experiments.default_experiment(cfg.model, "x")
     posterior = SimpleNamespace(id="posterior", name="", experiment=experiment, family=experiment.family, region=None,
                                 manifest=SimpleNamespace(parents={"prior": "prior"}, body={}))
