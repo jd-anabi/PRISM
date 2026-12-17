@@ -7,15 +7,19 @@ cut to its first two recordings, both spontaneous, at 500 frames of 1 ms, eight 
     * on the processor, through the processor's copy of the fused simulator's kernel standing in for the set simulation
       call (which runs on the card alone): one parameter set simulated twice under one common draw is the same bits in
       every field of every group, each call handed a starts' generator made anew at the common draw's word;
+    * a call's rows are one parameter set, each its parameters where the simulator reads them: rows at two parameter
+      sets are refused before anything is simulated, since the set simulation call orders a call's recordings by their
+      stride and would move replicates between places;
     * replicates differ, and a step of 1e-5 in any parameter's coordinate, which leaves every recording's stride as it
-      was, moves each replicate's statistics far less than one replicate differs from the next (the move is linear in
-      the step, about 230 times the step for k, lam and the time scale and up to 800 for f_max against replicates some
-      6 apart, so a step of 1e-3 would move some 4 % of that);
+      was, moves each replicate's statistics, but far less than one replicate differs from the next (the move is linear
+      in the step, about 230 times the step for k, lam and the time scale and up to 800 for f_max against replicates
+      some 6 apart, so a step of 1e-3 would move some 4 % of that); the temperature alone moves nothing, since it
+      enters only the scale of a drive at the force's entry point and these recordings are spontaneous;
     * the statistics reader lays out each slot in the design's order, its numbers, then its offsets and its log scales,
       and reads a row only when every one of its recordings is finite;
     * the representation reader is the posterior's encoder's output through the calibration's reading, to the bit, a
-      tiny posterior of two variables with its networks fresh, and reads a row while one of its recordings is finite,
-      as the calibration reads an observation; a row none of whose recordings is finite is read by neither reader;
+      tiny posterior of two variables with its networks fresh; and neither reader reads a row one of whose recordings
+      is not finite, so that no replicate is read over fewer recordings at one end of a difference than at the other;
     * on the card, through the set simulation call itself: one parameter set simulated twice under one common draw is
       the same bits.
 
@@ -199,6 +203,32 @@ def _strides(cfg, physical: np.ndarray) -> torch.Tensor:
 
 
 # ── one point's replicates ───────────────────────────────────────────────────────────────────────────────────────────
+def test_a_call_whose_rows_are_not_one_parameter_set_is_refused_and_one_that_is_reaches_the_simulator_whole(cfg,
+                                                                                                         designs):
+    """Four rows, one of them a percent apart in one parameter: refused, saying why, before the simulator is called.
+    Four equal rows: one call, each row's non-dimensional parameters in the model's order and its dimensional ones in
+    the box's, each the cell's value in single precision, at the one design repeated, under the common keys."""
+    handed = []
+    stand_in = SimpleNamespace(simulate=lambda *given, **named: handed.append((given, named)) or "a batch")
+    common = _common()
+    replicates = local_map.Replicates(cfg, stand_in, designs, common=common)
+    cell = _cell(cfg)
+    apart = _replicated(cell, 4)
+    apart[2, 0] *= 1.01
+    with pytest.raises(ValueError, match="one parameter set"):
+        replicates.simulate(apart)
+    assert handed == []
+    assert replicates.simulate(_replicated(cell, 4)) == "a batch" and len(handed) == 1
+    (nd, rescale, repeated), named = handed[0]
+    names, model_names = _names(cfg), list(registry.get(_NAME).compiled.param_names)
+    want_nd = [float(np.float32(cell[names.index(name)])) for name in model_names]
+    want_rescale = [float(np.float32(cell[names.index(name)])) for name in cfg.rescale_params]
+    assert nd.dtype == torch.float32 and nd.tolist() == [want_nd] * 4
+    assert rescale.dtype == torch.float32 and rescale.tolist() == [want_rescale] * 4
+    assert repeated.frames.tolist() == [[_FRAMES, _FRAMES]] * 4 and repeated.kept.tolist() == [[True, True]] * 4
+    assert (named["key"], named["noise_key"]) == (common.key, common.noise_key)
+
+
 def test_one_parameter_set_simulated_twice_under_one_common_draw_is_the_same_bits(cfg, designs, processor_call):
     """The cell's values, repeated for eight replicates, simulated twice by one point's replicates under one common
     draw: every field of every group the same bits; each call handed a starts' generator made anew at the draw's word,
@@ -223,8 +253,9 @@ def test_one_parameter_set_simulated_twice_under_one_common_draw_is_the_same_bit
 def test_replicates_differ_and_a_small_step_moves_each_replicate_far_less_than_replicates_differ(cfg, designs,
                                                                                                   processor_call):
     """At the cell, replicates differ; and for each parameter, its coordinate stepped by 1e-5 (which leaves every
-    recording's stride as it was, asserted first), the median over the replicates of how far each moves is under 1 % of
-    the median of how far one replicate lies from the next, read by the statistics reader."""
+    recording's stride as it was, asserted first), the median over the replicates of how far each moves is above 0 and
+    under 1 % of the median of how far one replicate lies from the next, read by the statistics reader; the temperature
+    alone moves nothing, entering only the scale of a drive these spontaneous recordings do not have."""
     reader = local_map.StatisticsReader()
     replicates = local_map.Replicates(cfg, processor_call, designs, common=_common())
     flags = identifiability.logged(cfg)
@@ -243,6 +274,7 @@ def test_replicates_differ_and_a_small_step_moves_each_replicate_far_less_than_r
         assert usable.all(), name
         moved = float(np.median(np.linalg.norm(values - base, axis=1)))
         assert moved < 0.01 * apart, (name, moved, apart)
+        assert (moved == 0.0) if name == "T" else (moved > 0.0), (name, moved)
 
 
 # ── the readers ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -314,28 +346,27 @@ def _spoil(batch: SetBatch, row: int, slots) -> None:
 
 
 def test_a_row_with_a_recording_not_finite_is_not_usable_by_either_reader(tiny):
-    """A row none of whose recordings is finite is read by neither reader; the statistics reader reads a row only when
-    every one of its recordings is finite, so a row with one recording not finite among finite ones is not read by it
-    either."""
+    """A row none of whose recordings is finite, and a row with one recording not finite among finite ones, are read by
+    neither reader: a replicate read over fewer recordings at one end of a difference than at the other would be a
+    jump the caller cannot see. Every other row is read by both."""
     batch = _made_up(tiny, 11)
     _spoil(batch, 1, {0, 1, 2, 3})
     _spoil(batch, 2, {3})
     _values, by_statistics = local_map.StatisticsReader()(batch)
     _read, by_representation = local_map.RepresentationReader(tiny.posterior, batch_frames=2 ** 17)(batch)
-    assert not by_statistics[1] and not by_representation[1]
-    assert not by_statistics[2]
-    assert by_statistics.tolist() == [True, False, False] + [True] * (_REPLICATES - 3)
+    want = [True, False, False] + [True] * (_REPLICATES - 3)
+    assert by_statistics.tolist() == want and by_representation.tolist() == want
 
 
 def test_the_representation_reader_is_the_encoders_output_for_each_replicate(tiny):
     """The representation reader's values are the posterior's encoder's output through the calibration's reading of the
-    same batch, to the bit, read in batches of the frames given (three rows a batch here), as float64 on the processor;
-    each row usable while one of its recordings is finite, as the calibration reads an observation."""
+    same batch, to the bit, read in batches of the frames given (three rows a batch here; numpy's whole number taken
+    for it), as float64 on the processor; each row usable only when every one of its recordings is finite."""
     batch = _made_up(tiny, 12)
     _spoil(batch, 2, {0})
     _spoil(batch, 5, {0, 1, 2, 3})
     frames = int(tiny.designs.frames[0].sum()) * 3
-    values, usable = local_map.RepresentationReader(tiny.posterior, batch_frames=frames)(batch)
+    values, usable = local_map.RepresentationReader(tiny.posterior, batch_frames=np.int64(frames))(batch)
     rows = set_training.Rows(theta=torch.zeros((_REPLICATES, 0)), nd=torch.zeros((_REPLICATES, 0)),
                              rescale=torch.zeros((_REPLICATES, 0)), designs=tiny.designs)
     readable = set_calibration.readable_rows(batch)
@@ -345,8 +376,8 @@ def test_the_representation_reader_is_the_encoders_output_for_each_replicate(tin
     want, _readings = set_calibration.read_observations(tiny.posterior, simulated, batch_frames=frames)
     assert values.dtype == np.float64 and values.shape == tuple(want.shape)
     assert np.array_equal(values, want.detach().to("cpu", torch.float64).numpy())
-    assert usable.dtype == np.bool_ and usable.tolist() == readable.tolist()
-    assert usable.tolist() == [True, True, True, True, True, False, True, True]
+    assert usable.dtype == np.bool_ and readable.tolist() == [True] * 5 + [False] + [True] * 2
+    assert usable.tolist() == [True, True, False, True, True, False, True, True]
 
 
 # ── on the card ──────────────────────────────────────────────────────────────────────────────────────────────────────

@@ -24,19 +24,27 @@ replicates' spread adds to ``|D_j|^2`` in expectation; the signal ``|D_j|^2 - nu
 
 THE CLOUD (``cloud_reading``). Each replicate read at many offsets about the point, each set of offsets under the same
 random numbers: a line fitted through them with an intercept for each replicate (the values and the offsets centred
-over the sets within each replicate), whitened as above, by least squares over every set and replicate; its Fisher
-matrix ``J^T J - tr(E) (X^T X)^-1``, ``E`` the residuals' covariance and ``X`` the centred offsets, the second term
-taking off what the residuals' noise adds to ``J^T J`` in expectation.
+over the sets within each replicate), whitened as above, by least squares over every set and replicate. Under common
+numbers a replicate's residuals are not independent of one another: each replicate reads the line with a slope of its
+own, its noise held fixed while the parameters move, so its residuals are tied through that slope. The slopes'
+covariance is therefore taken clustered by replicate: for each whitened number w,
+``V_w = (X^T X)^-1 [sum_r X_r^T e_rw e_rw^T X_r] (X^T X)^-1 R / (R - 1)``, ``X`` the centred offsets, ``X_r``
+replicate r's and ``e_rw`` its residuals; and the Fisher matrix is ``J^T J - sum_w V_w``, the second term taking off
+what the slopes' spread adds to ``J^T J`` in expectation, on the diagonal and off it, whether the residuals are
+independent or tied within each replicate. The residuals' total variance about the line, ``tr(E)``, is reported beside
+it.
 
 THE READING (``eigenvalues``, ``directions``, ``angles``). A Fisher matrix's eigenvalues, ascending; its weakest
-directions, each eigenvector read as powers of the parameters (each component over its parameter's spread, so that the
-direction reads as a product of the parameters each raised to its power), scaled so that the largest in size is +1;
-and the principal angles between two spans of directions, in degrees, which say whether a weak direction turns from
-one point to another.
+directions, each eigenvector's components over their parameters' spreads, scaled so that the largest in size is +1:
+for a parameter read in its log such a component is a power, so that across those parameters the direction reads as a
+product of the parameters each raised to its power; for one read as it is (``s`` and ``delta_E`` on the typed 3D
+model's tier-1 box) it is a linear coefficient of the parameter itself; and the principal angles between two spans of
+directions, in degrees, which say whether a weak direction turns from one point to another.
 """
 from __future__ import annotations
 
 import math
+import numbers
 from dataclasses import dataclass
 
 import numpy as np
@@ -66,9 +74,12 @@ def _mask(values: np.ndarray, flags) -> np.ndarray:
 
 def coordinates(physical: np.ndarray, logged) -> np.ndarray:
     """The coordinates of ``physical`` (the box's parameters on the last axis, in its order, physical), float64: the
-    log of each parameter ``logged`` marks, every other as it is."""
+    log of each parameter ``logged`` marks, every other as it is. A ValueError for a value that is not finite and for
+    a parameter read in its log at or below 0."""
     values = np.asarray(physical, dtype=np.float64)
     flags = _mask(values, logged)
+    if not np.isfinite(values).all():
+        raise ValueError("Every parameter's value is a finite number.")
     below = np.flatnonzero(flags & np.any(values.reshape(-1, values.shape[-1]) <= 0.0, axis=0))
     if below.size:
         raise ValueError(f"A parameter read in its log is a number above 0; the parameter at place "
@@ -180,6 +191,16 @@ class DifferenceReading:
     replicates: int
 
 
+def _real(value) -> bool:
+    """Whether ``value`` is a real number, Python's or numpy's, and not a truth value."""
+    return isinstance(value, numbers.Real) and not isinstance(value, (bool, np.bool_))
+
+
+def _whole(value) -> bool:
+    """Whether ``value`` is a whole number, Python's or numpy's, and not a truth value."""
+    return isinstance(value, numbers.Integral) and not isinstance(value, (bool, np.bool_))
+
+
 def _readings(values, whitened: Whitening, what: str) -> np.ndarray:
     values = np.asarray(values, dtype=np.float64)
     if values.ndim != 3 or values.shape[1] < 2 or values.shape[2] != whitened.width:
@@ -200,7 +221,7 @@ def difference_reading(plus: np.ndarray, minus: np.ndarray, step: float, white: 
     minus = _readings(minus, white, "readings at -h")
     if plus.shape != minus.shape:
         raise ValueError(f"The readings at +h and at -h are of one shape; got {plus.shape} and {minus.shape}.")
-    if isinstance(step, bool) or not (isinstance(step, (int, float)) and math.isfinite(step) and step > 0):
+    if not (_real(step) and math.isfinite(step) and step > 0):
         raise ValueError(f"The step is a finite number above 0; got {step!r}.")
     step = float(step)
     parameters, replicates = plus.shape[0], plus.shape[1]
@@ -220,8 +241,9 @@ def difference_reading(plus: np.ndarray, minus: np.ndarray, step: float, white: 
 @dataclass(frozen=True, eq=False)
 class CloudReading:
     """The derivatives at a point by a cloud (``cloud_reading``), for P parameters: ``jacobian`` (kept, P), the whitened
-    line's slope; ``fisher`` (P, P), ``J^T J - tr(E) (X^T X)^-1``; ``residual``, ``tr(E)``, the whitened residuals'
-    total variance about the line; ``replicates``, R; and ``sets``, K, the sets of offsets each replicate was read at."""
+    line's slope; ``fisher`` (P, P), ``J^T J`` less the slopes' covariance clustered by replicate; ``residual``,
+    ``tr(E)``, the whitened residuals' total variance about the line; ``replicates``, R; and ``sets``, K, the sets of
+    offsets each replicate was read at."""
     jacobian: np.ndarray
     fisher: np.ndarray
     residual: float
@@ -232,9 +254,11 @@ class CloudReading:
 def cloud_reading(values: np.ndarray, offsets: np.ndarray, white: Whitening) -> CloudReading:
     """The derivatives at a point by a cloud (the module's account): ``values`` (K, R, numbers), replicate r read at
     the offset ``offsets[k, r]`` (K, R, P) from the point in the coordinates, every set k under the same random
-    numbers, whitened by ``white``; the line fitted with an intercept for each replicate. The residuals' covariance is
-    taken over ``K R - R - P`` degrees of freedom, the R intercepts and the P slopes fitted. A ValueError for values and
-    offsets of other shapes, numbers that are not finite, and sets too few to leave a degree of freedom."""
+    numbers, whitened by ``white``; the line fitted with an intercept for each replicate, its Fisher matrix corrected by
+    the slopes' covariance clustered by replicate. The residuals' total variance is taken over ``K R - R - P`` degrees
+    of freedom, the R intercepts and the P slopes fitted. A ValueError for values and offsets of other shapes, numbers
+    that are not finite, sets too few to leave a degree of freedom, and offsets that do not span every parameter (one
+    left unmoved, or two moved together), before anything is fitted."""
     values = _readings(values, white, "values of the cloud")
     offsets = np.asarray(offsets, dtype=np.float64)
     if offsets.ndim != 3 or offsets.shape[:2] != values.shape[:2] or not np.isfinite(offsets).all():
@@ -246,12 +270,22 @@ def cloud_reading(values: np.ndarray, offsets: np.ndarray, white: Whitening) -> 
         raise ValueError(f"{sets} sets of {replicates} replicates leave no degree of freedom for the residuals of a "
                          f"line in {parameters} parameters with an intercept for each replicate.")
     whitened = white.apply(values)
+    centred = offsets - offsets.mean(axis=0, keepdims=True)
+    x = centred.reshape(sets * replicates, parameters)
+    if np.linalg.matrix_rank(x) < parameters:
+        raise ValueError(f"The offsets of the cloud do not span its {parameters} parameters: one is left unmoved, or "
+                         f"two are moved together, and no line gives a slope for each.")
     y = (whitened - whitened.mean(axis=0, keepdims=True)).reshape(sets * replicates, -1)
-    x = (offsets - offsets.mean(axis=0, keepdims=True)).reshape(sets * replicates, parameters)
     slopes, *_ = np.linalg.lstsq(x, y, rcond=None)     # (P, kept): the jacobian's transpose
     residuals = y - x @ slopes
     residual = float(np.sum(residuals ** 2)) / freedom
-    fisher = slopes @ slopes.T - residual * np.linalg.inv(x.T @ x)
+    # The slopes' covariance clustered by replicate, summed over the whitened numbers: each replicate's scores
+    # X_r^T e_r, (P, kept), their outer products summed over the replicates and the numbers.
+    inverse = np.linalg.inv(x.T @ x)
+    scores = np.einsum("krp,krw->rpw", centred, residuals.reshape(sets, replicates, -1))
+    middle = np.einsum("rpw,rqw->pq", scores, scores)
+    spread = inverse @ middle @ inverse * (replicates / (replicates - 1))
+    fisher = slopes @ slopes.T - (spread + spread.T) / 2.0
     fisher = (fisher + fisher.T) / 2.0
     return CloudReading(jacobian=slopes.T.copy(), fisher=fisher, residual=residual, replicates=int(replicates),
                         sets=int(sets))
@@ -273,9 +307,11 @@ def eigenvalues(fisher) -> list[float]:
 def directions(fisher, names, spread, *, count: int = WEAKEST) -> list[dict]:
     """The ``count`` weakest directions of the Fisher matrix ``fisher`` (the box's parameters ``names``, in its
     coordinates divided by each one's ``spread``), weakest first, each ``{"eigenvalue": float, "loadings": [{"name":
-    str, "power": float}, ...]}``: its eigenvector ``e`` read as powers ``e_j / s_j``, scaled so that the largest in size
-    is +1, every parameter's, the largest in size first (ties in the box's order). A ValueError for names or spreads
-    that are not one a parameter, a spread that is not a finite number above 0, and a count below 1."""
+    str, "power": float}, ...]}``: its eigenvector ``e`` read as ``e_j / s_j``, scaled so that the largest in size is +1,
+    every parameter's, the largest in size first (ties in the box's order). For a parameter read in its log the number
+    is a power of the parameter; for one read as it is, a linear coefficient of it. A ValueError for names or spreads
+    that are not one a parameter, a spread that is not a finite number above 0, and a count that is not a whole number
+    of 1 or more (Python's or numpy's)."""
     matrix = _symmetric(fisher)
     names = [str(name) for name in names]
     spread = np.asarray(spread, dtype=np.float64)
@@ -285,11 +321,11 @@ def directions(fisher, names, spread, *, count: int = WEAKEST) -> list[dict]:
                          f"{spread.shape}.")
     if not (np.isfinite(spread).all() and (spread > 0.0).all()):
         raise ValueError(f"Each spread is a finite number above 0; got {spread.tolist()}.")
-    if isinstance(count, bool) or not isinstance(count, int) or count < 1:
+    if not _whole(count) or count < 1:
         raise ValueError(f"The directions read are a whole number, 1 or more; got {count!r}.")
     values, vectors = scipy.linalg.eigh(matrix)
     out = []
-    for k in range(min(count, size)):
+    for k in range(min(int(count), size)):
         powers = vectors[:, k] / spread
         largest = int(np.argmax(np.abs(powers)))
         powers = powers / powers[largest]

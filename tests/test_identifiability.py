@@ -12,9 +12,13 @@ WHAT THESE LOCK DOWN.
       its Fisher matrix exactly, with no noise; with independent replicates the noise is their differences' spread
       over the replicates, and it corrects the Fisher matrix, each against the test's own reference.
     * A cloud of offsets fitted with an intercept for each replicate recovers a linear reader's whitened Jacobian with
-      no residual.
-    * The weakest direction is the smallest eigenvalue's, read as powers of the parameters, the largest +1; angles
-      between spans are 0 for one span and 90 degrees for orthogonal ones.
+      no residual; its Fisher matrix, corrected by the slopes' covariance clustered by replicate, is unbiased under
+      common numbers, whether the replicates' residuals are independent or each replicate keeps a slope of its own, a
+      parameter the reader does not see read at 0 and no pair of parameters read as tied; and offsets that do not span
+      every parameter are refused.
+    * The weakest direction is the smallest eigenvalue's, each component over its parameter's spread (a power where
+      the coordinate is a log), the largest +1; angles between spans are 0 for one span and 90 degrees for orthogonal
+      ones; a step and a count given as numpy's numbers are taken.
 
 Nothing here simulates, touches the card or writes a file.
 """
@@ -62,11 +66,16 @@ def test_log_coordinates_are_taken_above_0_and_a_box_reaching_0_stays_linear():
 
 def test_a_parameter_read_in_its_log_is_refused_at_or_below_0():
     """A parameter read in its log has no coordinate at 0 or below: refused, naming it by its place; one read as it is
-    takes any finite value."""
+    takes any finite value; and a value that is not finite is refused wherever it stands, NaN among them, which no
+    comparison with 0 catches."""
     for value in (0.0, -0.5):
         with pytest.raises(ValueError, match="above 0"):
             identifiability.coordinates(np.array([[1.0, value]]), (True, True))
     assert identifiability.coordinates(np.array([[1.0, -0.5]]), (True, False)).tolist() == [[0.0, -0.5]]
+    for value in (math.nan, math.inf, -math.inf):
+        for flags in ((True, True), (True, False)):
+            with pytest.raises(ValueError, match="finite"):
+                identifiability.coordinates(np.array([[1.0, value]]), flags)
 
 
 def test_the_covariance_is_shrunk_towards_its_diagonal_only_where_replicates_are_not_more_than_numbers():
@@ -171,6 +180,74 @@ def test_the_cloud_with_an_intercept_for_each_replicate_recovers_a_linear_jacobi
     assert np.allclose(got.jacobian, jacobian, rtol=0, atol=1e-10)
     assert got.residual == pytest.approx(0.0, abs=1e-18)
     assert np.allclose(got.fisher, jacobian.T @ jacobian, rtol=0, atol=1e-8)
+
+
+def _plain(width: int) -> "identifiability.Whitening":
+    """A whitening that keeps every number as it is."""
+    return identifiability.Whitening(columns=np.arange(width), matrix=np.eye(width), shrinkage=0.0, dropped=0)
+
+
+def test_the_clouds_fisher_matrix_is_unbiased_under_common_numbers_in_both_models_of_its_residuals():
+    """Over 300 seeded clouds of 16 sets of 32 replicates, three parameters and four numbers, the first parameter one
+    the reader does not see: in a model of independent residuals and in one where each replicate keeps a slope of its
+    own (so that its residuals are tied through it, as common numbers tie them), the mean Fisher matrix is the true one
+    within four standard errors in every entry, the unseen parameter's at 0 and every pair's off the diagonal; and the
+    slopes' own product, uncorrected, reads the unseen parameter far above 0 in the second model, the bias the
+    correction takes off."""
+    rng = np.random.default_rng(11)
+    calls, replicates, parameters, width, trials = 16, 32, 3, 4, 300
+    a = 0.3 * rng.normal(size=(width, parameters))
+    a[:, 0] = 0.0
+    true = a.T @ a
+    for model in ("independent", "a slope of its own"):
+        fisher, product = [], []
+        for _ in range(trials):
+            intercepts = 3.0 * rng.normal(size=(replicates, width))
+            offsets = 0.05 * rng.normal(size=(calls, replicates, parameters))
+            values = intercepts[None] + offsets @ a.T
+            if model == "independent":
+                values = values + 0.05 * rng.normal(size=(calls, replicates, width))
+            else:
+                own = 0.5 * rng.normal(size=(replicates, width, parameters))
+                values = values + np.einsum("rwp,krp->krw", own, offsets)
+            got = identifiability.cloud_reading(values, offsets, _plain(width))
+            fisher.append(got.fisher)
+            product.append(got.jacobian.T @ got.jacobian)
+        fisher, product = np.array(fisher), np.array(product)
+        bias = fisher.mean(axis=0) - true
+        error = fisher.std(axis=0, ddof=1) / math.sqrt(trials)
+        assert abs(bias[0, 0]) < 4 * error[0, 0], (model, bias, error)
+        assert (np.abs(bias) < 4 * error).all(), (model, bias, error)
+        if model != "independent":
+            lifted = product[:, 0, 0].mean()
+            assert lifted > 10 * product[:, 0, 0].std(ddof=1) / math.sqrt(trials), lifted
+
+
+def test_a_cloud_whose_offsets_do_not_span_every_parameter_is_refused():
+    """Offsets that leave a parameter unmoved, or move two parameters together, give no slope for each: refused before
+    anything is fitted, as the module refuses its other degenerate inputs."""
+    rng = np.random.default_rng(13)
+    values = rng.normal(size=(8, 4, 3))
+    for how in ("still", "together"):
+        offsets = rng.normal(size=(8, 4, 3))
+        offsets[..., 2] = 0.0 if how == "still" else offsets[..., 1]
+        with pytest.raises(ValueError, match="span"):
+            identifiability.cloud_reading(values, offsets, _plain(3))
+
+
+def test_numpys_numbers_are_taken_for_the_step_and_the_count_and_a_truth_value_is_not():
+    """A step given as numpy's float32 and a count as its int64 are taken as Python's numbers are; True is refused for
+    either, numpy's or Python's."""
+    rng = np.random.default_rng(17)
+    plus, minus = rng.normal(size=(2, 8, 3)), rng.normal(size=(2, 8, 3))
+    got = identifiability.difference_reading(plus, minus, np.float32(0.03), _plain(3))
+    assert got.step == float(np.float32(0.03))
+    assert len(identifiability.directions(np.eye(3), ["a", "b", "c"], np.ones(3), count=np.int64(2))) == 2
+    for truth in (True, np.bool_(True)):
+        with pytest.raises(ValueError, match="step"):
+            identifiability.difference_reading(plus, minus, truth, _plain(3))
+        with pytest.raises(ValueError, match="whole number"):
+            identifiability.directions(np.eye(3), ["a", "b", "c"], np.ones(3), count=truth)
 
 
 def test_the_weakest_direction_is_the_smallest_eigenvalues_read_as_powers():
