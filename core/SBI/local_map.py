@@ -28,12 +28,13 @@ then its log scale for each variable, a slot the design leaves empty all zeros.
 
 THE POINTS (``Point``, ``points_of``, ``BoxDraws``). A map is read at a few points: with no cell named, every cell file
 of the model's folder of cells that holds every parameter of the box, in the files' order, a cell whose values another's
-repeat read once and named by both; then ``PRIOR_DRAWS`` draws of the prior, each numbered from 1. A point is kept when
-every step about it stays inside the box (each coordinate's step, a difference's or a cloud's farthest, inside its
-ends), and when every time scale it simulates keeps the design's longest recording inside the simulator's fine-step
-guard, as the set trainer holds its rows (``set_calibration.GuardAtTheClock``): a cell the box reads that is not is left
-out, saying why; a cell named that is not is refused under the cell, naming the cell and the parameter; and a draw
-that is not is drawn again from the same stream, counted, and refused under the draws after ``POINT_REDRAWS`` rounds.
+repeat read once and named by both (a file that does not parse is left out, warned of); then ``PRIOR_DRAWS`` draws of
+the prior, each numbered from 1. A point is kept when every step about it stays inside the box (each coordinate's
+farthest step by the route read: a difference's step, or a cloud's ``CLOUD_TRUNCATION`` spreads, inside its ends), and
+when every time scale it simulates keeps the design's longest recording inside the simulator's fine-step guard, as the
+set trainer holds its rows (``set_calibration.GuardAtTheClock``): a cell the box reads that is not is left out, saying
+why; a cell named that is not is refused under the cell, naming the cell and the parameter; and a draw that is not is
+drawn again from the same stream, counted, and refused under the draws after ``POINT_REDRAWS`` rounds.
 The draws are a set posterior's own prior's for the map, inside its region for a narrowed one
 (``set_calibration.row_draws``); for the rough report a prior's when one is given, else the box drawn uniformly as its
 bijection places it, log-uniform for the parameters in a log box and uniform for the rest (``BoxDraws``), a time scale
@@ -55,20 +56,28 @@ because a whitening made from the steps' own random numbers would share their no
 (a time scale, a scale, a temperature), its differences move along the very replicates the whitening was made from,
 the noise taken off its information is read as the inverse-Wishart factor times itself, and the rest is counted as
 information. From a call of its own the whitening is independent of the differences and of their spread, and the
-factor makes both unbiased (``identifiability``'s account). Each point's record says so. Differences are the
-default route of both: a cloud reads the same slopes, but the curvature of the reader's response, which every
-replicate of a call shares, falls into its residuals as a spread of their slopes squared, so that a cloud overstates
-what is learned of the parameters that are weakly learned.
+factor makes both unbiased (``identifiability``'s account). Each point's record says so. A point whose whitening
+cannot be made (some numbers combinations of others, where the covariance is taken as it is) or keeps no number (every
+one varying at most ``identifiability.FLOOR_VARIANCE`` over the replicates) is not read, as one whose replicates left
+too few: its record says why, and the points after it are read. Each reading is taken again over each half of the
+replicates read, under the point's one whitening: the principal angles between the two halves' weakest directions are
+the point's noise angles, how far those directions turn by the replicates' noise alone, which say whether an angle
+between two points is a turning or noise; each half holds half the replicates, so the noise angles read wider than the
+whole point's own noise. Differences are the default route of both: a cloud reads the same slopes, but the curvature
+of the reader's response, which every replicate of a call shares, falls into its residuals as a spread of their slopes
+squared, so that a cloud overstates what is learned of the parameters that are weakly learned.
 
 THE MAP AND THE ROUGH REPORT (``map_sets``, ``rough_sets``). Each is a record of kind diagnostic, of the sets of
 recordings, its variant "local map" or "rough report": each point's values, its replicates left out, the stride its
 call ran at and the parameters whose step changed it (by a cloud, the calls that ran at another), the call its
-whitening was made from (``WHITENING_CALL``), and each reading's width, the numbers dropped, the shrinkage and the
-whitening's factor, each parameter's noise, the Fisher matrix and
-its eigenvalues and weakest directions; the map of an average one reading a member and their mean beside them; and
-the principal angles between the weakest directions of each pair of points. A record's keys are written sorted, so the
-record names the box's parameters in its order beside every matrix in it. Both run on the card alone: the set
-simulation call has no processor's copy.
+whitening was made from (``WHITENING_CALL``), and each reading's width, the numbers dropped, the shrinkage, the
+whitening's factor and its relative error, each parameter's information (the Fisher matrix's diagonal entry) and its
+standard error (by differences; a cloud gives none), each parameter's noise taken off, the Fisher matrix and its
+eigenvalues, weakest directions and noise angles; the map of an average one reading a member and their mean beside
+them; and the principal angles between the weakest directions of each pair of points. The information is what moves
+the reader's mean alone, a lower bound on what it carries (``identifiability``'s account). A record's keys are written
+sorted, so the record names the box's parameters in its order beside every matrix in it. Both run on the card alone:
+the set simulation call has no processor's copy.
 
 Nothing here reads a configuration constant: the replicates, the points, the route, the step and the cloud's sizes are
 arguments of the two stages, the values below their defaults.
@@ -129,12 +138,17 @@ SPREAD_DRAWS: int = 65_536
 #: The variants of the two records.
 VARIANT_MAP: str = "local map"
 VARIANT_ROUGH: str = "rough report"
+#: What every reading of the map and of the rough report holds to, said at the end of each one's limit.
+READING_LIMIT: str = ("Each parameter's information is what moves the reader's mean alone, a lower bound on what "
+                      "the reader carries: a parameter that moves only the spread of its numbers reads 0. A direction "
+                      "among eigenvalues within noise of one another is not determined: an angle between two points "
+                      "no wider than their noise angles is noise, not a turning.")
 #: What each record holds to, in its own words.
 MAP_LIMIT: str = ("The map holds at its points alone, for the representation learned, at the design and variables "
-                  "read; a direction weak at every point tested may be strong elsewhere.")
+                  "read; a direction weak at every point tested may be strong elsewhere. " + READING_LIMIT)
 ROUGH_LIMIT: str = ("This report sees only what the generic set's and the between set's numbers, and each variable's "
                     "offset and scale, see of the recordings: a trained posterior's representation may see more or "
-                    "less, and nothing here gates a training.")
+                    "less, and nothing here gates a training. " + READING_LIMIT)
 #: What each point's record says of the call its whitening was made from (the module's account).
 WHITENING_CALL: str = "the point's own call, under random numbers of its own, apart from its steps'"
 #: The names the points, the spread and the replicates' numbers are drawn from at a seed (``set_calibration``'s
@@ -201,8 +215,8 @@ class Replicates:
         if not (values == values[0]).all():
             raise ValueError("A call's replicates are one parameter set, every row the same: the simulation orders a "
                              "call's recordings by the fine steps each row's time scale takes a frame before it orders "
-                             "them by row, and draws each recording's random numbers by its place, so rows at different "
-                             "parameter sets could trade their numbers between calls.")
+                             "them by row, and draws each recording's random numbers by its place, so rows at "
+                             "different parameter sets could trade their numbers between calls.")
         nd, rescale = set_training.to_typed(torch.from_numpy(values), self.nd_names, self.model_names)
         rows = int(values.shape[0])
         return self.simulator.simulate(nd, rescale, _repeated(self.designs, rows), key=self.common.key,
@@ -390,10 +404,13 @@ def _cell_values(cfg, path: Path) -> np.ndarray:
 
 
 def _holds_the_box(cfg, path: Path) -> bool:
-    """Whether the cell file ``path`` gives a value to every parameter of the box; False for one that does not parse."""
+    """Whether the cell file ``path`` gives a value to every parameter of the box; False for one that does not parse,
+    warned of, naming the file."""
     try:
         _inits, params, rescale, _forcing = file_manager.parse_values_file(str(path))
-    except Exception:                    # noqa: BLE001 -- a file of the folder the box cannot read is no cell of it
+    except Exception as error:           # noqa: BLE001 -- a file of the folder the box cannot read is no cell of it
+        log.warning(f"[identifiability] the cell file '{path.name}' is left out: it does not parse "
+                    f"({str(error).rstrip('.')}).")
         return False
     return set(_names(cfg)) <= set(params) | set(rescale)
 
@@ -510,11 +527,14 @@ def coordinate_spread(cfg, sampler, designs: Designs, *, seed: int) -> np.ndarra
 
 # ── the derivatives at a point ───────────────────────────────────────────────────────────────────────────────────────
 class NotRead(ValueError):
-    """A point whose replicates left too few for a reading: ``left_out`` of them were not usable."""
+    """A point no reading can be taken at: its replicates left too few, or a reader's whitening could not be made or
+    kept no number. ``left_out`` of the replicates were not usable; ``reader``, the place of the reader whose numbers
+    could not be whitened, None where the replicates left too few."""
 
-    def __init__(self, message: str, *, left_out: int):
+    def __init__(self, message: str, *, left_out: int, reader: "int | None" = None):
         super().__init__(message)
         self.left_out = int(left_out)
+        self.reader = reader
 
 
 @dataclass(frozen=True, eq=False)
@@ -522,14 +542,16 @@ class Derivatives:
     """What ``derivatives`` reads at a point: ``readings``, one a reader, each an ``identifiability.DifferenceReading``
     or ``CloudReading``; ``whitenings``, the whitening each was read under, made from the point's own call;
     ``left_out``, the replicates not read; ``stride``, the stride the point's own call ran at; ``strides``, each
-    call's, the point's first; and ``offsets``, a cloud's (calls, parameters) in the coordinates over the spread, None
-    by differences."""
+    call's, the point's first; ``offsets``, a cloud's (calls, parameters) in the coordinates over the spread, None by
+    differences; and ``halves``, one a reader, its reading taken again over each half of the replicates read under the
+    same whitening, a pair, None where fewer than four replicates were read."""
     readings: list
     whitenings: list
     left_out: int
     stride: int
     strides: list
     offsets: "np.ndarray | None"
+    halves: list
 
 
 def cloud_offsets(generator: torch.Generator, calls: int, parameters: int, spread: float) -> np.ndarray:
@@ -555,8 +577,10 @@ def derivatives(replicates_of: Callable[[Common], Replicates], readers: Sequence
     +``step`` and by -``step`` spreads (``spread``, one a parameter), or by "cloud" the point moved by each of
     ``cloud_calls`` offsets of ``cloud_spread`` spreads. Every reader of ``readers`` reads every call; a replicate any
     reader cannot use in any call, or whose numbers are not finite, is left out of every reading. Each reader's numbers
-    are whitened over the replicates read in the point's own call. ``stride_of`` gives the stride a parameter set's
-    call runs at. A ``NotRead`` when fewer than two replicates are left."""
+    are whitened over the replicates read in the point's own call, and each reading is taken again over each half of
+    those replicates, under the same whitening. ``stride_of`` gives the stride a parameter set's call runs at. A
+    ``NotRead`` when fewer than two replicates are left, and when a reader's whitening cannot be made (its covariance
+    not positive definite) or keeps no number, naming the reader's place."""
     common = common_numbers(generator)
     parameters = len(point.physical)
     spread = np.asarray(spread, dtype=np.float64)
@@ -592,19 +616,34 @@ def derivatives(replicates_of: Callable[[Common], Replicates], readers: Sequence
     if kept < 2:
         raise NotRead(f"{kept} of the {int(replicates):,} replicates could be read in every call by every reader, "
                       f"and a reading takes two at least.", left_out=left_out)
-    readings, whitenings = [], []
-    for held in values:
-        each = [one[usable] for one in held]
-        white = identifiability.whitening(each[0])
+    def reading(each: list, white, rows) -> object:
+        """The reading of the calls ``each`` over the replicates ``rows`` (a slice of those read), whitened by
+        ``white``."""
         if route == "cloud":
-            shared = np.broadcast_to(offsets[:, None, :], (int(cloud_calls), kept, parameters)).copy()
-            readings.append(identifiability.cloud_reading(np.stack(each[1:]), shared, white))
-        else:
-            readings.append(identifiability.difference_reading(np.stack(each[1::2]), np.stack(each[2::2]), step,
-                                                               white))
+            count = len(range(*rows.indices(kept)))
+            shared = np.broadcast_to(offsets[:, None, :], (int(cloud_calls), count, parameters)).copy()
+            return identifiability.cloud_reading(np.stack([one[rows] for one in each[1:]]), shared, white)
+        return identifiability.difference_reading(np.stack([one[rows] for one in each[1::2]]),
+                                                  np.stack([one[rows] for one in each[2::2]]), step, white)
+
+    half = kept // 2
+    readings, whitenings, halves = [], [], []
+    for index, held in enumerate(values):
+        each = [one[usable] for one in held]
+        try:
+            white = identifiability.whitening(each[0])
+        except ValueError as error:
+            raise NotRead(str(error), left_out=left_out, reader=index) from None
+        if white.columns.shape[0] == 0:
+            raise NotRead(f"Every one of the reader's {white.width:,} numbers varies by at most "
+                          f"{identifiability.FLOOR_VARIANCE:g} over the point's replicates, so that none is kept and "
+                          f"nothing is read.", left_out=left_out, reader=index)
+        readings.append(reading(each, white, slice(None)))
         whitenings.append(white)
+        halves.append(None if half < 2 else (reading(each, white, slice(0, half)),
+                                             reading(each, white, slice(half, 2 * half))))
     return Derivatives(readings=readings, whitenings=whitenings, left_out=left_out, stride=strides[0],
-                       strides=strides, offsets=offsets)
+                       strides=strides, offsets=offsets, halves=halves)
 
 
 # ── the map and the rough report ─────────────────────────────────────────────────────────────────────────────────────
@@ -643,52 +682,68 @@ def _settled(cfg, what: str, *, replicates, route, prior_draws, step, cloud_call
     return count, draws, card
 
 
+def _farthest(route: str, step: float, cloud_spread: float) -> float:
+    """The farthest a call of ``route`` goes from a point, in spreads of the prior: a difference's step, or a cloud's
+    offsets' ``CLOUD_TRUNCATION`` spreads."""
+    return float(step) if route == "differences" else CLOUD_TRUNCATION * float(cloud_spread)
+
+
 def _no_card(what: str) -> None:
     if not torch.cuda.is_available():
         raise Refusal(f"No card is available to this process, and the {what} simulates its replicates on the card.",
                       field="device")
 
 
-def _reading_record(reading, white, names: list[str], spread: np.ndarray) -> dict:
-    """One reading's part of a point's record: its whitening's width, the numbers it dropped, its shrinkage and its
-    factor; each parameter's noise (by a cloud, what the slopes' spread adds to ``J^T J``'s diagonal, and the
-    residuals' variance beside it); and its Fisher matrix, eigenvalues and weakest directions."""
+def _number(value: float) -> "float | None":
+    """``value`` as a record carries it: a float, None where it is not finite."""
+    return float(value) if math.isfinite(float(value)) else None
+
+
+def _reading_record(reading, white, halves, names: list[str], spread: np.ndarray) -> dict:
+    """One reading's part of a point's record: its whitening's width, the numbers it dropped, its shrinkage, its
+    factor and its relative error (None where none is bounded); each parameter's information, its Fisher matrix's
+    diagonal entry, and that entry's standard error (by differences; None by a cloud, and where the whitening's error
+    has no bound); each parameter's noise taken off (by a cloud, what the slopes' spread adds to ``J^T J``'s diagonal,
+    and the residuals' variance beside it); and its Fisher matrix, eigenvalues, weakest directions and noise angles,
+    between the weakest directions of the readings ``halves`` (None for none)."""
+    information = np.diag(reading.fisher)
     if isinstance(reading, identifiability.CloudReading):
         noise = np.diag(reading.jacobian.T @ reading.jacobian - reading.fisher)
+        error = [None] * len(names)
         extra = {"residual": float(reading.residual)}
     else:
         noise, extra = reading.noise, {}
+        error = [_number(value) for value in reading.error]
+    relative = white.relative_error
     return {"width": int(white.width), "columns_dropped": int(white.dropped), "shrinkage": float(white.shrinkage),
-            "whitening_factor": float(white.factor), "noise": {name: float(value) for name, value in zip(names, noise)},
-            **extra, **_matrix_record(reading.fisher, names, spread)}
+            "whitening_factor": float(white.factor),
+            "whitening_error": None if relative is None else _number(relative),
+            "information": {name: float(value) for name, value in zip(names, information)},
+            "error": dict(zip(names, error)),
+            "noise_taken_off": {name: float(value) for name, value in zip(names, noise)},
+            **extra, **_matrix_record(reading.fisher, names, spread,
+                                      None if halves is None else (halves[0].fisher, halves[1].fisher))}
 
 
-def _matrix_record(fisher: np.ndarray, names: list[str], spread: np.ndarray) -> dict:
+def _matrix_record(fisher: np.ndarray, names: list[str], spread: np.ndarray, halves) -> dict:
+    """A Fisher matrix's eigenvalues, weakest directions and itself, and its noise angles: between the weakest
+    directions of the pair of Fisher matrices ``halves``, each read over half the replicates (None for none)."""
     return {"eigenvalues": identifiability.eigenvalues(fisher),
-            "weakest": identifiability.directions(fisher, names, spread), "fisher": np.asarray(fisher).tolist()}
-
-
-def _weakest_span(fisher: np.ndarray) -> np.ndarray:
-    """The Fisher matrix's eigenvectors, the weakest first, as columns."""
-    matrix = np.asarray(fisher, dtype=np.float64)
-    return np.linalg.eigh((matrix + matrix.T) / 2.0)[1]
+            "weakest": identifiability.directions(fisher, names, spread), "fisher": np.asarray(fisher).tolist(),
+            "noise_angles": None if halves is None else identifiability.weakest_angles(*halves)}
 
 
 def _angles(read: list[tuple[str, np.ndarray]]) -> dict:
     """For each pair of points read, ``"a / b"``, the largest principal angle, in degrees, between the spans of their
     weakest one, two and three directions (as many as there are parameters, at most three)."""
-    spans = [(label, _weakest_span(fisher)) for label, fisher in read]
-    out = {}
-    for (a, first), (b, second) in itertools.combinations(spans, 2):
-        count = min(identifiability.WEAKEST, first.shape[1])
-        out[f"{a} / {b}"] = [float(np.max(identifiability.angles(first[:, :k], second[:, :k])))
-                             for k in range(1, count + 1)]
-    return out
+    return {f"{a} / {b}": identifiability.weakest_angles(first, second)
+            for (a, first), (b, second) in itertools.combinations(read, 2)}
 
 
 def _said(point: Point, record: dict, labels: list[str], names: list[str]) -> None:
     """The lines a point's reading says: its replicates read, the stride its call ran at and what changed it, and
-    for each reading each parameter's noise and its weakest direction."""
+    for each reading each parameter's information with its standard error, each parameter's noise taken off, and its
+    weakest direction with its noise angle."""
     if "unread" in record:
         log.warning(f"[identifiability] {point.label}: not read, {record['unread']}")
         return
@@ -702,11 +757,18 @@ def _said(point: Point, record: dict, labels: list[str], names: list[str]) -> No
              f"at a stride of {record['stride']} fine steps a frame{moved}.")
     readings = record.get("members") or [record]
     for label, reading in zip(labels, readings):
-        noise = ", ".join(f"{name} {reading['noise'][name]:.3g}" for name in names)
+        told = ", ".join(f"{name} {reading['information'][name]:.3g}"
+                         + ("" if reading["error"][name] is None else f" +/- {reading['error'][name]:.2g}")
+                         for name in names)
+        taken = ", ".join(f"{name} {reading['noise_taken_off'][name]:.3g}" for name in names)
         weakest = reading["weakest"][0]
         powers = ", ".join(f"{loading['name']} {loading['power']:+.2f}" for loading in weakest["loadings"][:4])
-        log.info(f"[identifiability]   {label}noise {noise}; the weakest direction, eigenvalue "
-                 f"{weakest['eigenvalue']:.3g}: {powers}.")
+        noise = ("" if reading["noise_angles"] is None
+                 else f" (the two halves' apart by {reading['noise_angles'][0]:.3g} degrees)")
+        log.info(f"[identifiability]   {label}information {told}.")
+        log.info(f"[identifiability]   {label}noise taken off {taken}.")
+        log.info(f"[identifiability]   {label}the weakest direction, eigenvalue {weakest['eigenvalue']:.3g}: "
+                 f"{powers}{noise}.")
 
 
 def _read(cfg, *, what: str, simulator, readers: list[tuple[str, object]], points: list[Point], designs: Designs,
@@ -738,8 +800,10 @@ def _read(cfg, *, what: str, simulator, readers: list[tuple[str, object]], point
                               replicates=replicates, step=step, cloud_calls=cloud_calls, cloud_spread=cloud_spread,
                               generator=generator, stride_of=stride_of)
         except NotRead as error:
+            whose = ("" if error.reader is None or not several
+                     else f"the member {readers[error.reader][0]}'s numbers: ")
             record.update({"replicates_left_out": error.left_out, "stride": stride_of(point.physical),
-                           "unread": str(error)})
+                           "unread": whose + str(error)})
             records.append(record)
             _said(point, record, [], names)
             continue
@@ -749,13 +813,16 @@ def _read(cfg, *, what: str, simulator, readers: list[tuple[str, object]], point
         else:
             record["stride_changed"] = [name for j, name in enumerate(names)
                                         if got.strides[1 + 2 * j] != got.stride or got.strides[2 + 2 * j] != got.stride]
-        entries = [_reading_record(reading, white, names, spread)
-                   for reading, white in zip(got.readings, got.whitenings)]
+        entries = [_reading_record(reading, white, halves, names, spread)
+                   for reading, white, halves in zip(got.readings, got.whitenings, got.halves)]
         if what == VARIANT_MAP:
             record["members"] = [{"member": key, **entry} for (key, _reader), entry in zip(readers, entries)]
             if several:
                 mean = np.stack([reading.fisher for reading in got.readings]).mean(axis=0)
-                record["mean"] = _matrix_record(mean, names, spread)
+                halves = (None if any(one is None for one in got.halves)
+                          else tuple(np.stack([one[side].fisher for one in got.halves]).mean(axis=0)
+                                     for side in (0, 1)))
+                record["mean"] = _matrix_record(mean, names, spread, halves)
                 fishers["mean"].append((point.label, mean))
         else:
             record.update(entries[0])
@@ -851,7 +918,7 @@ def map_sets(cfg, posterior, design, *, variables=None, cells=None, prior_draws:
         sampler = set_calibration.row_draws(cfg, posterior, prior)
         spread = coordinate_spread(cfg, sampler, designs, seed=seed)
         points = points_of(cfg, sampler, posterior.experiment, designs, cells=cells, prior_draws=draws, seed=seed,
-                           margin=max(float(step), CLOUD_TRUNCATION * float(cloud_spread)) * spread)
+                           margin=_farthest(route, step, cloud_spread) * spread)
     _started("local map", f"of the posterior '{label}' at the design '{design.name}'", points, replicates=count,
              route=route, seed=seed, drawn=drawn)
     simulator = SetSimulator(registry.get(cfg.model), posterior.experiment, rescale_idx=cfg.rescale_idx,
@@ -943,7 +1010,7 @@ def rough_sets(cfg, experiment, *, prior=None, variables=None, cells=None, prior
         sampler.theta_std = torch.ones(width, dtype=torch.float64)
     spread = coordinate_spread(cfg, sampler, designs, seed=seed)
     points = points_of(cfg, sampler, experiment, designs, cells=cells, prior_draws=draws, seed=seed,
-                       margin=max(float(step), CLOUD_TRUNCATION * float(cloud_spread)) * spread)
+                       margin=_farthest(route, step, cloud_spread) * spread)
     source = "the box drawn uniformly" if prior is None else f"the prior '{prior.name or prior.id}'"
     _started("rough report", f"of {source} at the experiment '{experiment.name}'", points, replicates=count,
              route=route, seed=seed, drawn=drawn)

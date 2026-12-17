@@ -10,18 +10,23 @@ WHAT THESE LOCK DOWN.
       against the test's own float64 reference, the result positive definite.
     * Where the sample covariance is taken as it is, the whitening scales the precision by the inverse-Wishart factor,
       so that the whitened squared length of a fixed vector is unbiased over Gaussian replicates of known covariance,
-      within a few standard errors of a seeded mean; where it is shrunk, no factor is applied.
+      within a few standard errors of a seeded mean, and records its own relative error, sqrt(2 / (R - W - 4)),
+      unbounded where R - W is 4 or less; where it is shrunk, no factor is applied and no error recorded.
     * Differences of a reader linear in the parameters, taken under common numbers, give its whitened Jacobian and
       its Fisher matrix exactly, with no noise; with independent replicates the noise is their differences' spread
       over the replicates, and it corrects the Fisher matrix, each against the test's own reference.
+    * Each diagonal entry's standard error is its formula's, against the test's own loops, and over seeded simulations
+      it covers the entry at two errors nine times in ten or more, neither too narrow nor too wide, for a parameter
+      learned, one learned weakly and one that moves only the replicates' spread; the noise taken off is not it.
     * A cloud of offsets fitted with an intercept for each replicate recovers a linear reader's whitened Jacobian with
       no residual; its Fisher matrix, corrected by the slopes' covariance clustered by replicate, is unbiased under
       common numbers, whether the replicates' residuals are independent or each replicate keeps a slope of its own, a
-      parameter the reader does not see read at 0 and no pair of parameters read as tied; and offsets that do not span
-      every parameter are refused.
+      parameter the reader does not see read at 0 and no pair of parameters read as tied, and is the clustered
+      correction to the bit, its R/(R - 1) among it; and offsets that do not span every parameter are refused.
     * The weakest direction is the smallest eigenvalue's, each component over its parameter's spread (a power where
-      the coordinate is a log), the largest +1; angles between spans are 0 for one span and 90 degrees for orthogonal
-      ones; a step and a count given as numpy's numbers are taken.
+      the coordinate is a log), the largest +1, off the axes as on them; angles between spans are 0 for one span and
+      90 degrees for orthogonal ones, and between two Fisher matrices' weakest one, two and three directions the
+      largest of them; a step and a count given as numpy's numbers are taken.
     * The principal directions of a posterior covariance against a prior's are the generalised eigenvectors, narrowest
       first, each narrowing the square root of its eigenvalue and its loadings the eigenvector's powers, the largest
       +1: the axes for a diagonal pair, and for a mixed pair a functional whose spread falls by its narrowing.
@@ -113,6 +118,7 @@ def test_the_whitening_drops_the_columns_that_do_not_vary_and_whitens_the_rest()
     white = identifiability.whitening(samples)
     assert white.columns.tolist() == [0, 1, 2, 4] and white.dropped == 1 and white.shrinkage == 0.0
     assert white.factor == 58 / 63
+    assert white.relative_error == math.sqrt(2 / (64 - 4 - 4))
     kept = samples[:, white.columns] @ white.matrix.T
     assert np.allclose(np.cov(kept, rowvar=False, ddof=1), white.factor * np.eye(4), rtol=0, atol=1e-12)
     assert np.allclose(np.tril(white.matrix), white.matrix, rtol=0, atol=0)
@@ -144,7 +150,104 @@ def test_the_whitened_squared_length_of_a_fixed_vector_is_unbiased_for_gaussian_
         assert white.shrinkage > 0.0 and white.factor == 1.0, few
 
 
-def test_differences_of_a_linear_reader_under_common_numbers_give_its_jacobian_and_fisher_exactly():
+def test_a_number_that_repeats_another_or_sums_others_is_refused_whatever_the_rounding():
+    """Eight replicates of three numbers and a fourth that repeats the first, or is the sum of the first two, taken as
+    they are: their covariance is not positive definite, refused at every one of 50 seeds, however the rounding of its
+    Cholesky factor falls (left to the factor alone, some of them pass with a pivot of rounding)."""
+    for seed in range(50):
+        rng = np.random.default_rng(seed)
+        three = rng.normal(size=(8, 3))
+        for fourth in (three[:, :1], three[:, :1] + three[:, 1:2]):
+            with pytest.raises(ValueError, match="not positive definite"):
+                identifiability.whitening(np.concatenate([three, fourth], axis=1))
+
+
+def test_the_whitenings_relative_error_is_recorded_where_its_covariance_is_taken_as_it_is():
+    """The relative error the whitening's own sampling leaves a whitened squared length, sqrt(2 / (R - W - 4)) for R
+    replicates of the W numbers kept, is recorded where the sample covariance is taken as it is; where the replicates
+    outnumber the numbers by three or four it has no bound (infinite); where the covariance is shrunk, or nothing is
+    kept, none is recorded."""
+    rng = np.random.default_rng(19)
+    for rows, want in ((40, math.sqrt(2 / (40 - 8 - 4))), (13, math.sqrt(2 / 1)), (12, math.inf), (11, math.inf)):
+        white = identifiability.whitening(rng.normal(size=(rows, 8)))
+        assert white.shrinkage == 0.0 and white.relative_error == want, rows
+    assert identifiability.whitening(rng.normal(size=(10, 8))).relative_error is None
+    assert identifiability.whitening(np.ones((12, 3))).relative_error is None
+
+
+def _reader_at(rng, a, b, sigma_root, replicates: int, h: float):
+    """Each parameter's replicates at +h and -h of a reader ``y_r(u) = A u + (1 + B u) eps_r``, ``eps_r`` of covariance
+    ``sigma_root sigma_root^T`` and common to every step, and a whitening from replicates of their own: (plus, minus,
+    white)."""
+    width, parameters = a.shape
+    eps = rng.normal(size=(replicates, width)) @ sigma_root.T
+    white = identifiability.whitening(rng.normal(size=(replicates, width)) @ sigma_root.T)
+    plus, minus = np.empty((parameters, replicates, width)), np.empty((parameters, replicates, width))
+    for j in range(parameters):
+        u = np.zeros(parameters)
+        u[j] = h
+        plus[j] = (a @ u)[None] + (1.0 + b @ u)[None] * eps
+        minus[j] = (a @ -u)[None] + (1.0 + b @ -u)[None] * eps
+    return plus, minus, white
+
+
+def test_each_diagonal_entrys_error_is_the_formulas_over_the_replicates_and_the_whitening():
+    """Each diagonal entry's standard error is the square root of the larger of ``4 D^T C D / R - 2 tr(C^2) / R^2`` and
+    ``2 tr(C^2) / R^2`` (``C`` the covariance of the parameter's whitened differences over the R replicates, ``D``
+    their mean), plus the whitening's relative error times the entry, squared, where the entry is above 0: each against
+    the test's own float64 loops; and where the whitening counts no error (as a shrunk one), the first term alone."""
+    rng = np.random.default_rng(23)
+    a, b = rng.normal(size=(5, 3)), np.array([[0.0, 1.0, 0.3]] * 5)
+    plus, minus, white = _reader_at(rng, a, b, np.eye(5), 24, 0.03)
+    got = identifiability.difference_reading(plus, minus, 0.03, white)
+    d = white.apply(plus - minus) / 0.06
+    for plain in (False, True):
+        reading = got if not plain else identifiability.difference_reading(
+            plus, minus, 0.03, identifiability.Whitening(columns=white.columns, matrix=white.matrix,
+                                                         shrinkage=0.0, dropped=0, factor=white.factor))
+        for j in range(3):
+            mean = d[j].mean(axis=0)
+            c = np.zeros((5, 5))
+            for r in range(24):
+                c += np.outer(d[j, r] - mean, d[j, r] - mean) / 23
+            squares = float(np.trace(c @ c)) / 24 ** 2
+            variance = max(4 * float(mean @ c @ mean) / 24 - 2 * squares, 2 * squares)
+            information = reading.fisher[j, j]
+            if not plain and information > 0:
+                variance += (white.relative_error * information) ** 2
+            assert reading.error[j] == pytest.approx(math.sqrt(variance), rel=1e-12), (plain, j)
+
+
+def test_each_diagonal_entrys_error_covers_it_for_a_learned_a_weakly_learned_and_a_noise_only_parameter():
+    """Over 300 seeded points of a reader of 16 numbers read over 256 replicates, ``y_r(u) = A u + (1 + B u) eps_r``,
+    the noise common to every step and the whitening from replicates of its own: a parameter the reader learns (its
+    information about 110), one it learns weakly (about 0.04, some three errors above 0) and one that moves only the
+    replicates' spread (0): each diagonal entry lies within two of its errors of its truth in 90 % of the points or
+    more, and its mean error is within a third of the entries' own spread, so that the error neither fails to cover
+    nor covers by being wide. The noise taken off is not that error: for the parameter that moves only the spread it
+    is more than twice the entries' spread (the square root of half the numbers kept, for a spread alike in each), and
+    for the one learned it is far below it."""
+    rng = np.random.default_rng(29)
+    width, replicates, trials, h = 16, 256, 300, 0.03
+    root = np.linalg.cholesky(np.eye(width) + 0.3 * np.ones((width, width)) / width)
+    a = np.zeros((width, 3))
+    a[:, 0] = 3.0 * rng.normal(size=width)
+    a[:, 2] = 0.05 * rng.normal(size=width)
+    b = np.zeros((width, 3))
+    b[:, 1], b[:, 2] = 2.0, 0.5
+    truth = np.diag(a.T @ np.linalg.solve(root @ root.T, a))
+    fisher, error, noise = np.empty((trials, 3)), np.empty((trials, 3)), np.empty((trials, 3))
+    for trial in range(trials):
+        plus, minus, white = _reader_at(rng, a, b, root, replicates, h)
+        got = identifiability.difference_reading(plus, minus, h, white)
+        fisher[trial], error[trial], noise[trial] = np.diag(got.fisher), got.error, got.noise
+    assert truth[0] > 50 and 0.02 < truth[2] < 0.1 and truth[1] == 0.0, truth
+    spread = fisher.std(axis=0, ddof=1)
+    for j, what in enumerate(("learned", "moves only the spread", "learned weakly")):
+        covered = float(np.mean(np.abs(fisher[:, j] - truth[j]) <= 2 * error[:, j]))
+        assert covered >= 0.90, (what, covered)
+        assert 0.75 < float(error[:, j].mean()) / spread[j] < 4 / 3, (what, error[:, j].mean(), spread[j])
+    assert noise[:, 1].mean() > 2 * spread[1] and noise[:, 0].mean() < 0.01 * spread[0], (noise.mean(axis=0), spread)
     """A reader linear in the parameters, ``y_r(u) = noise_r + A u``, with a column that never moves beside it: its
     differences at +h and -h under the same ``noise_r`` give the whitened Jacobian as their mean, no noise, and the
     Fisher matrix ``J.T @ J``."""
@@ -202,8 +305,8 @@ def test_the_noise_of_independent_replicates_is_their_differences_trace_over_r_a
 
 
 def test_the_cloud_with_an_intercept_for_each_replicate_recovers_a_linear_jacobian():
-    """Values ``c_r + A delta`` at offsets ``delta`` about a point, ``c_r`` each replicate's own: the line fitted with an
-    intercept for each replicate gives the whitened Jacobian, with no residual."""
+    """Values ``c_r + A delta`` at offsets ``delta`` about a point, ``c_r`` each replicate's own: the line fitted with
+    an intercept for each replicate gives the whitened Jacobian, with no residual."""
     rng = np.random.default_rng(5)
     calls, replicates, parameters, width = 32, 16, 3, 4
     a = rng.normal(size=(width, parameters))
@@ -260,6 +363,34 @@ def test_the_clouds_fisher_matrix_is_unbiased_under_common_numbers_in_both_model
             assert lifted > 10 * product[:, 0, 0].std(ddof=1) / math.sqrt(trials), lifted
 
 
+def test_the_clouds_correction_is_the_slopes_covariance_clustered_by_replicate_to_the_bit():
+    """Five replicates read at six sets of offsets in two parameters, two numbers each, the values no line: the Fisher
+    matrix is ``J^T J`` less, summed over the numbers,
+    ``(X^T X)^-1 [sum_r X_r^T e_rw e_rw^T X_r] (X^T X)^-1 R/(R - 1)``,
+    each replicate's offsets and residuals centred over its sets, by the test's own float64 loops, to 1e-12: a dropped
+    ``R/(R - 1)`` or a transposed inverse fails it."""
+    rng = np.random.default_rng(37)
+    sets, replicates, parameters, width = 6, 5, 2, 2
+    offsets = rng.normal(size=(sets, replicates, parameters))
+    values = rng.normal(size=(sets, replicates, width))
+    got = identifiability.cloud_reading(values, offsets, _plain(width))
+    x = offsets - offsets.mean(axis=0)
+    y = values - values.mean(axis=0)
+    flat_x, flat_y = x.reshape(-1, parameters), y.reshape(-1, width)
+    slopes = np.linalg.solve(flat_x.T @ flat_x, flat_x.T @ flat_y)
+    residuals = y - np.einsum("krp,pw->krw", x, slopes)
+    inverse = np.linalg.inv(flat_x.T @ flat_x)
+    taken = np.zeros((parameters, parameters))
+    for w in range(width):
+        middle = np.zeros((parameters, parameters))
+        for r in range(replicates):
+            score = x[:, r, :].T @ residuals[:, r, w]
+            middle += np.outer(score, score)
+        taken += inverse @ middle @ inverse * replicates / (replicates - 1)
+    assert np.allclose(got.jacobian, slopes.T, rtol=0, atol=1e-12)
+    assert np.allclose(got.fisher, slopes @ slopes.T - taken, rtol=0, atol=1e-12)
+
+
 def test_a_cloud_whose_offsets_do_not_span_every_parameter_is_refused():
     """Offsets that leave a parameter unmoved, or move two parameters together, give no slope for each: refused before
     anything is fitted, as the module refuses its other degenerate inputs."""
@@ -294,6 +425,39 @@ def test_the_weakest_direction_is_the_smallest_eigenvalues_read_as_powers():
     assert [d["eigenvalue"] for d in out] == [0.01, 1.0, 4.0]
     assert out[0]["loadings"][0] == {"name": "b", "power": 1.0}
     assert identifiability.eigenvalues(np.diag([4.0, 0.01, 1.0])) == [0.01, 1.0, 4.0]
+
+
+def test_a_weakest_direction_off_the_axes_is_its_eigenvector_over_the_spreads():
+    """The Fisher matrix ``[[2, 1], [1, 2]]``, whose weakest eigenvector, of eigenvalue 1, is along (1, -1): over the
+    spreads (1, 2) its components read (1, -1/2), the first the largest; over the spreads (2, 1), (1/2, -1), scaled by
+    the second, the largest, and listed first. Multiplying by the spreads, or leaving them out, gives other numbers in
+    one of the two at least."""
+    fisher = np.array([[2.0, 1.0], [1.0, 2.0]])
+    for spread, want in (((1.0, 2.0), [("a", 1.0), ("b", -0.5)]), ((2.0, 1.0), [("b", 1.0), ("a", -0.5)])):
+        (weakest,) = identifiability.directions(fisher, ["a", "b"], np.array(spread), count=1)
+        assert weakest["eigenvalue"] == pytest.approx(1.0, abs=1e-12)
+        got = [(one["name"], one["power"]) for one in weakest["loadings"]]
+        assert [name for name, _power in got] == [name for name, _power in want], spread
+        assert [power for _name, power in got] == pytest.approx([power for _name, power in want], abs=1e-12), spread
+
+
+def test_the_weakest_angles_are_between_the_spans_of_each_matrixs_weakest_directions():
+    """The largest principal angle between the spans of two Fisher matrices' weakest one, two and three eigenvectors:
+    0 for a matrix and itself; for diag(1, 2, 3, 4) against diag(2, 1, 3, 4), 90 degrees between their weakest
+    directions (the first axis against the second) and 0 between their weakest two and three, which span the same
+    axes; and for any pair the angles ``angles`` gives between the eigenvectors as numpy reads them."""
+    rng = np.random.default_rng(31)
+    a = rng.normal(size=(5, 5))
+    fisher = a @ a.T
+    assert identifiability.weakest_angles(fisher, fisher) == pytest.approx([0.0, 0.0, 0.0], abs=1e-6)
+    got = identifiability.weakest_angles(np.diag([1.0, 2.0, 3.0, 4.0]), np.diag([2.0, 1.0, 3.0, 4.0]))
+    assert got == pytest.approx([90.0, 0.0, 0.0], abs=1e-9)
+    other = rng.normal(size=(5, 5))
+    other = other @ other.T
+    one, two = np.linalg.eigh(fisher)[1], np.linalg.eigh(other)[1]
+    want = [float(np.max(identifiability.angles(one[:, :k], two[:, :k]))) for k in (1, 2, 3)]
+    assert identifiability.weakest_angles(fisher, other) == pytest.approx(want, abs=1e-12)
+    assert len(identifiability.weakest_angles(np.eye(2), np.eye(2))) == 2
 
 
 def test_the_generalised_directions_of_a_diagonal_pair_are_the_axes():

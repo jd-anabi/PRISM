@@ -51,7 +51,7 @@ import numpy as np
 import pytest
 import torch
 
-from core import cli, config, registry
+from core import cli, config, registry, rng
 from core.artifacts import ArtifactStore, earlier
 from core.experiments import read_experiment
 from core.Helpers import units
@@ -433,7 +433,8 @@ def test_the_default_points_are_the_cells_the_box_reads_counted_once_then_the_pr
     the files' order, a cell whose values another's repeat counted once with both names, then the prior's draws, each
     numbered from 1: on the tier-1 box (which reads the temperature) master_spont_tier1 alone, then eight draws; on the
     box that reads the force scale, one point whose cells are master_entrained, master_spont and master_weak, which
-    differ only in their drives, then eight draws. The same seed draws the same points; the box handed is not changed."""
+    differ only in their drives, then eight draws. The same seed draws the same points; the box handed is not
+    changed."""
     for bounds, cells in (("master_tier1.txt", ("master_spont_tier1",)),
                           ("master.txt", ("master_entrained", "master_spont", "master_weak"))):
         box = _box(bounds)
@@ -541,7 +542,8 @@ def test_a_replicate_not_usable_in_any_set_is_left_out_of_every_set_of_its_point
     of each replicate's own: replicate 5, not usable by the first reader at one end of one difference, and replicate 9,
     whose numbers the second reader gives as not finite at the point itself, are left out of every set's reading by
     both readers, by differences and by a cloud. Each reading is then the arithmetic's own over the ten replicates
-    kept, the whitening from the point's call; the calls are the point, under common numbers of its own, then each
+    kept, the whitening from the point's call, and taken again over the first five and the last five under that same
+    whitening, the point's two halves; the calls are the point, under common numbers of its own, then each
     parameter stepped by +h and -h in its coordinate over its spread (or the cloud's offsets), under the steps' common
     numbers, each one parameter set repeated for every replicate; from the one generator, the steps' numbers are drawn
     first, then the cloud's offsets, then the point's own numbers."""
@@ -611,13 +613,24 @@ def test_a_replicate_not_usable_in_any_set_is_left_out_of_every_set_of_its_point
                 shared = np.broadcast_to(offsets[:, None, :], (6, 10, parameters)).copy()
                 want = identifiability.cloud_reading(np.stack(each[1:]), shared, want_white)
             assert np.array_equal(reading.fisher, want.fisher), (route, k)
+            for side, rows in zip(got.halves[k], (slice(0, 5), slice(5, 10))):
+                if route == "differences":
+                    half = identifiability.difference_reading(np.stack([one[rows] for one in each[1::2]]),
+                                                              np.stack([one[rows] for one in each[2::2]]), h,
+                                                              want_white)
+                else:
+                    half = identifiability.cloud_reading(np.stack([one[rows] for one in each[1:]]), shared[:, rows],
+                                                         want_white)
+                assert np.array_equal(side.fisher, half.fisher), (route, k, rows)
 
 
 def test_the_whitening_comes_from_a_call_of_its_own_so_a_parameter_that_moves_only_the_noise_reads_none():
     """A stand-in reader of 40 numbers, linear in two parameters at the point 0, read over 64 replicates whose noise
     is drawn from the random numbers each call is made under: the first parameter scales the replicates' own noise and
-    moves nothing else, so the reader learns nothing of it and its Fisher information is 0; the second moves the mean
-    along a fixed direction ``v`` and nothing else, its information ``g^2 v^T Sigma^-1 v``. Over 60 seeded points, each
+    moves nothing else, so the reader's mean does not move with it and the information the map reads of it, the
+    information in that mean, is 0 (the reader's spread does tell of it: the map reads a lower bound); the second moves
+    the mean along a fixed direction ``v`` and nothing else, its information ``g^2 v^T Sigma^-1 v``. Over 60 seeded
+    points, each
     parameter's mean Fisher information lies within four standard errors of its truth. Were the whitening made from
     the steps' own random numbers, the first parameter's differences would move along the very replicates the whitening
     was made from, so that the noise taken off its information would be read as ``c`` times itself, ``c`` the
@@ -654,6 +667,42 @@ def test_the_whitening_comes_from_a_call_of_its_own_so_a_parameter_that_moves_on
     assert (np.abs(mean - truth) < 4 * error).all(), (mean, truth, error)
 
 
+def test_a_reader_whose_numbers_cannot_be_whitened_or_keep_none_leaves_its_point_unread():
+    """Twelve replicates read by two readers: where the second's fourth number repeats its first, so that its
+    covariance taken as it is is not positive definite, and where the first's numbers do not vary over the replicates,
+    so that none is kept, the point is not read, saying why and naming the reader's place, its replicates all usable;
+    no reading of numbers whitened by nothing is taken as one that learns nothing."""
+    point = local_map.Point(source="cell", cells=("c",), draw=None, physical=np.array([0.5, 2.0]), redrawn=0)
+    replicates = 12
+    rng = np.random.default_rng(41)
+
+    class _Simulated:
+        def __init__(self, common):
+            self.common = common
+
+        def simulate(self, physical):
+            return np.asarray(physical, dtype=np.float64)[0]
+
+    def fine(u):
+        return rng.normal(size=(replicates, 3)) + float(u.sum()), np.ones(replicates, dtype=bool)
+
+    def repeated(u):
+        values = rng.normal(size=(replicates, 3)) + float(u.sum())
+        return np.concatenate([values, values[:, :1]], axis=1), np.ones(replicates, dtype=bool)
+
+    def still(_u):
+        return np.full((replicates, 3), 2.5), np.ones(replicates, dtype=bool)
+
+    cases = (([fine, repeated], 1, "not positive definite"), ([still, fine], 0, "nothing is read"))
+    for readers, place, words in cases:
+        with pytest.raises(local_map.NotRead) as unread:
+            local_map.derivatives(_Simulated, readers, point, (False, False), np.ones(2), route="differences",
+                                  replicates=replicates, step=0.03, cloud_calls=3, cloud_spread=0.05,
+                                  generator=torch.Generator().manual_seed(1), stride_of=lambda physical: 1)
+        assert unread.value.reader == place and unread.value.left_out == 0, (place, unread.value)
+        assert words in str(unread.value), (place, str(unread.value))
+
+
 # ── the map and the rough report ─────────────────────────────────────────────────────────────────────────────────────
 def _on_the_processor(mp, cfg, made=None):
     """The set simulation call replaced, through ``mp``, by the processor's stand-in, made for the experiment and the
@@ -685,16 +734,16 @@ def _sha256(path) -> str:
 def records(cfg, tiny, bench):
     """On the processor's stand-in, eight replicates a call, from one seed: the map of the tiny posterior at its
     spontaneous design, at the cell the box reads and no draw of the prior (at the prior's draws this tiny posterior's
-    fresh encoder gives one representation to every replicate, so that every number is dropped and the map reads
-    nothing there); the rough report of the cut bench experiment at its cells, the box alone; and the rough report of
-    it drawn from the tiny prior at one draw. Each with the stand-in it ran."""
+    fresh encoder gives one representation to every replicate, so that every number is dropped and the point is not
+    read); the rough report of the cut bench experiment at its cells and one draw of the box, the box alone; and the
+    rough report of it drawn from the tiny prior at one draw. Each with the stand-in it ran."""
     made = []
     with pytest.MonkeyPatch.context() as mp:
         _on_the_processor(mp, cfg, made)
         design = _spontaneous(tiny)
         small = {"seed": _SEED, "replicates": _REPLICATES, "store": tiny.store}
         mapped = local_map.map_sets(cfg, tiny.posterior, design, prior_draws=0, name="map", **small)
-        rough = local_map.rough_sets(cfg, bench, prior_draws=0, name="rough", **small)
+        rough = local_map.rough_sets(cfg, bench, prior_draws=1, name="rough", **small)
         drawn = local_map.rough_sets(cfg, bench, prior=tiny.prior, cells=(), prior_draws=1, name="rough-p", **small)
     return SimpleNamespace(map=mapped, rough=rough, rough_with_prior=drawn, design=design, made=made)
 
@@ -702,7 +751,8 @@ def records(cfg, tiny, bench):
 def _changed(names, strides) -> list:
     """The parameters whose call at +h or at -h ran at another stride than the point's, ``strides`` a call each in
     the order of a reading by differences."""
-    return [name for j, name in enumerate(names) if strides[1 + 2 * j] != strides[0] or strides[2 + 2 * j] != strides[0]]
+    return [name for j, name in enumerate(names)
+            if strides[1 + 2 * j] != strides[0] or strides[2 + 2 * j] != strides[0]]
 
 
 def test_the_map_and_rough_records_are_sets_diagnostics_listed_with_their_variant_and_design(cfg, tiny, records,
@@ -714,8 +764,9 @@ def test_the_map_and_rough_records_are_sets_diagnostics_listed_with_their_varian
     sorted, so a mapping by name keeps no order). Each point holds its values, its source and cells, the replicates
     left out, the stride the point's call ran at and the parameters whose step changed it (the stand-in's own
     strides), the call its whitening was made from, and each reading its width, the numbers dropped, the shrinkage,
-    the whitening's factor, each parameter's noise, the Fisher matrix and its eigenvalues and weakest directions: for
-    the map, one entry a member, for the rough report at the point itself."""
+    the whitening's factor and its relative error (none, for a covariance shrunk), each parameter's information (the
+    Fisher matrix's diagonal) beside its standard error, its noise taken off, the Fisher matrix and its eigenvalues,
+    weakest directions and noise angles: for the map, one entry a member, for the rough report at the point itself."""
     loaded, rough, drawn = records.map, records.rough, records.rough_with_prior
     m = loaded.manifest.to_dict()
     assert m["body"]["diagnostic"] == "sets" and m["body"]["variant"] == "local map"
@@ -744,15 +795,20 @@ def test_the_map_and_rough_records_are_sets_diagnostics_listed_with_their_varian
     assert (point["stride"], point["stride_changed"]) == (strides[0], _changed(names, strides))
     (entry,) = point["members"]
     assert entry["member"] == tiny.posterior.id and entry["width"] == 32
-    for reading in (entry, rough.results["points"][0], drawn.results["points"][0]):
+    for reading in (entry, *rough.results["points"], drawn.results["points"][0]):
         fisher = np.array(reading["fisher"])
         assert fisher.shape == (len(names), len(names)) and np.array_equal(fisher, fisher.T)
         assert reading["eigenvalues"] == identifiability.eigenvalues(fisher) and len(reading["weakest"]) == 3
-        assert set(reading["noise"]) == set(names) and all(value >= 0.0 for value in reading["noise"].values())
+        assert reading["information"] == dict(zip(names, np.diag(fisher).tolist()))
+        assert set(reading["error"]) == set(names) and all(value >= 0.0 for value in reading["error"].values())
+        assert set(reading["noise_taken_off"]) == set(names)
+        assert all(value >= 0.0 for value in reading["noise_taken_off"].values())
         assert reading["shrinkage"] > 0.0 and reading["whitening_factor"] == 1.0, "eight replicates are shrunk"
+        assert reading["whitening_error"] is None, "a shrunk covariance's whitening counts no error"
+        assert len(reading["noise_angles"]) == 3 and all(0.0 <= angle <= 90.0 for angle in reading["noise_angles"])
         assert 0 <= reading["columns_dropped"] < reading["width"]
     assert results["angles"] == {}
-    (cell,) = rough.results["points"]
+    cell, _drawn = rough.results["points"]
     assert (cell["source"], cell["cells"], cell["draw"], cell["redrawn"]) == ("cell", ["master_spont_tier1"], None, 0)
     assert "members" not in cell and cell["values"] == dict(zip(names, _cell(cfg).tolist()))
     assert (cell["stride"], cell["stride_changed"]) == (records.made[1].strides[0],
@@ -768,17 +824,41 @@ def test_the_map_and_rough_records_are_sets_diagnostics_listed_with_their_varian
 
 def test_the_rough_report_says_it_sees_only_its_statistics(records):
     """The rough report's one limit is that it sees only its statistics, and the map's that it holds at its points
-    alone, each in its own words."""
+    alone, each in its own words; and each says that the information it reads is the reader's mean's alone, a lower
+    bound that reads 0 for a parameter moving only the spread, and that a direction among eigenvalues within noise of
+    one another is not determined, an angle no wider than the noise angles being noise."""
+    reading = ("Each parameter's information is what moves the reader's mean alone, a lower bound on what the reader "
+               "carries: a parameter that moves only the spread of its numbers reads 0. A direction among eigenvalues "
+               "within noise of one another is not determined: an angle between two points no wider than their noise "
+               "angles is noise, not a turning.")
     assert local_map.ROUGH_LIMIT == (
         "This report sees only what the generic set's and the between set's numbers, and each variable's offset and "
         "scale, see of the recordings: a trained posterior's representation may see more or less, and nothing here "
-        "gates a training.")
+        "gates a training. " + reading)
     assert local_map.MAP_LIMIT == (
         "The map holds at its points alone, for the representation learned, at the design and variables read; a "
-        "direction weak at every point tested may be strong elsewhere.")
+        "direction weak at every point tested may be strong elsewhere. " + reading)
     assert records.rough.results["limits"] == [local_map.ROUGH_LIMIT]
     assert records.rough_with_prior.results["limits"] == [local_map.ROUGH_LIMIT]
     assert records.map.results["limits"] == [local_map.MAP_LIMIT]
+
+
+def test_the_angles_between_two_points_are_read_from_their_fisher_matrices(records):
+    """The rough report of the cell and one draw of the box: its one pair of points, "master_spont_tier1 / draw 1",
+    holds the largest principal angles between the spans of their weakest one, two and three directions, each between
+    0 and 90 degrees and each the angle recomputed here from the two points' recorded Fisher matrices; each point holds
+    its noise angles, three, between 0 and 90 degrees."""
+    results = records.rough.results
+    first, second = results["points"]
+    assert (first["source"], second["source"], second["draw"]) == ("cell", "prior", 1)
+    assert list(results["angles"]) == ["master_spont_tier1 / draw 1"]
+    one = np.linalg.eigh(np.array(first["fisher"]))[1]
+    two = np.linalg.eigh(np.array(second["fisher"]))[1]
+    want = [float(np.max(identifiability.angles(one[:, :k], two[:, :k]))) for k in (1, 2, 3)]
+    got = results["angles"]["master_spont_tier1 / draw 1"]
+    assert got == pytest.approx(want, rel=0, abs=1e-9) and all(0.0 <= angle <= 90.0 for angle in got), (got, want)
+    for point in (first, second):
+        assert len(point["noise_angles"]) == 3 and all(0.0 <= angle <= 90.0 for angle in point["noise_angles"])
 
 
 @pytest.fixture(scope="module")
@@ -793,8 +873,9 @@ def averaged(cfg, tiny):
 def test_the_map_of_an_average_is_each_members_map_and_their_mean(cfg, tiny, averaged, monkeypatch, caplog):
     """The map of an average of two tiny members, on the processor, at the cell the box reads from one seed: one entry
     a member, in the average's order, each of the member's width of 32 and equal to the member's own map from the same
-    seed; the mean's Fisher matrix their mean, its eigenvalues its own; the angles kept for each member and for the
-    mean. The lines the stage says name each parameter's noise and the stride."""
+    seed; the mean's Fisher matrix their mean, its eigenvalues and its noise angles its own; the angles kept for each
+    member and for the mean. The lines the stage says name each parameter's information beside its standard error,
+    its noise taken off, the weakest direction beside its noise angle, and the stride."""
     _on_the_processor(monkeypatch, cfg)
     design = _spontaneous(tiny)
     small = {"prior_draws": 0, "seed": _SEED, "replicates": _REPLICATES, "store": tiny.store}
@@ -810,8 +891,10 @@ def test_the_map_of_an_average_is_each_members_map_and_their_mean(cfg, tiny, ave
     mean = np.array(point["mean"]["fisher"])
     assert np.array_equal(mean, fishers.mean(axis=0)) and not np.array_equal(fishers[0], fishers[1])
     assert point["mean"]["eigenvalues"] == identifiability.eigenvalues(mean) and len(point["mean"]["weakest"]) == 3
+    assert len(point["mean"]["noise_angles"]) == 3
     assert whole.results["angles"] == {tiny.posterior.id: {}, averaged.second.id: {}, "mean": {}}
-    assert "noise" in said and "stride" in said and "k " in said, said
+    for words in ("information k ", " +/- ", "noise taken off k ", "the two halves' apart by", "stride"):
+        assert words in said, (words, said)
 
 
 def test_the_map_and_rough_report_refuse_before_simulating(cfg, tiny, bench, monkeypatch):
@@ -852,6 +935,216 @@ def test_the_map_and_rough_report_refuse_before_simulating(cfg, tiny, bench, mon
         assert refused.value.field == "device", (stage.__name__, refused.value)
 
 
+def test_the_rough_report_by_a_cloud_records_its_calls_its_noise_and_no_error(cfg, tiny, bench, monkeypatch, caplog):
+    """The rough report of the cut bench experiment at its cell read by a cloud of one call more than the parameters,
+    on the processor's stand-in: its route and its cloud's calls and spread recorded, no step; its point's stride the
+    stand-in's first and the calls that ran at another stride counted, no parameter's step named; its reading's
+    information the Fisher matrix's diagonal, no standard error for any parameter, the noise taken off and the
+    residuals' variance finite and not below 0, its noise angles three; and the line it says counts the calls."""
+    made = []
+    _on_the_processor(monkeypatch, cfg, made)
+    caplog.set_level(logging.INFO, logger="core")
+    names = _names(cfg)
+    calls = len(names) + 1
+    rough = local_map.rough_sets(cfg, bench, prior_draws=0, route="cloud", cloud_calls=calls, seed=_SEED,
+                                 replicates=_REPLICATES, store=tiny.store, name="rough-cloud")
+    results = rough.results
+    assert results["route"] == "cloud" and "step" not in results
+    assert results["cloud"] == {"calls": calls, "spread": local_map.CLOUD_SPREAD}
+    (point,) = results["points"]
+    strides = made[0].strides
+    assert len(strides) == 1 + calls and point["stride"] == strides[0] and "stride_changed" not in point
+    assert point["calls_at_another_stride"] == sum(1 for one in strides[1:] if one != strides[0])
+    fisher = np.array(point["fisher"])
+    assert point["information"] == dict(zip(names, np.diag(fisher).tolist()))
+    assert point["error"] == dict.fromkeys(names)
+    assert all(math.isfinite(value) and value >= 0.0 for value in point["noise_taken_off"].values())
+    assert math.isfinite(point["residual"]) and point["residual"] >= 0.0
+    assert len(point["noise_angles"]) == 3
+    said = "\n".join(record.getMessage() for record in caplog.records if record.name == local_map.__name__)
+    assert "of the cloud's calls ran at another" in said, said
+
+
+class _Unsimulated:
+    """A set simulation call that simulates nothing: each call's batch is its count of rows alone, which the suite's
+    readers read as they are told."""
+
+    def __init__(self, *_given, **_named):
+        self.statistics = SimpleNamespace(drop=lambda: None)
+
+    def simulate(self, nd, rescale, designs, *, key, noise_key, rng):
+        return SimpleNamespace(rows=int(nd.shape[0]))
+
+
+class _Told:
+    """A reader whose numbers and usable rows at each call are ``tell(point, call, rows)``'s: ``point`` the place of
+    the point the call is of, ``call`` its place among the point's ``calls`` calls; ``made`` counts its calls."""
+
+    def __init__(self, tell, calls: int):
+        self.tell, self.calls, self.made = tell, calls, 0
+
+    def __call__(self, batch):
+        point, call = divmod(self.made, self.calls)
+        self.made += 1
+        return self.tell(point, call, batch.rows)
+
+
+def test_points_whose_numbers_cannot_be_whitened_or_whose_replicates_are_unusable_are_recorded_unread(
+        cfg, tiny, bench, monkeypatch, caplog):
+    """The rough report at the cell and two draws of the box, its simulation standing in and its reader told: the cell
+    read; at the first draw a number that repeats another, so that the covariance taken as it is is not positive
+    definite; at the second every replicate unusable. Each of the two is recorded not read, saying why, with its
+    replicates left out and its stride and no reading, warned of; the run goes on to the end and writes its record,
+    every point in it, no angle between points with one point read."""
+    names = _names(cfg)
+    calls = 1 + 2 * len(names)
+
+    def tell(point, call, rows):
+        values = np.random.default_rng(1000 * point + call).normal(size=(rows, 4))
+        if point == 1:
+            values[:, 3] = values[:, 0]
+        return values, np.full(rows, point != 2)
+
+    reader = _Told(tell, calls)
+    monkeypatch.setattr(local_map, "SetSimulator", _Unsimulated)
+    monkeypatch.setattr(local_map, "StatisticsReader", lambda: reader)
+    monkeypatch.setattr(local_map.torch.cuda, "is_available", lambda: True)
+    caplog.set_level(logging.WARNING, logger="core")
+    rough = local_map.rough_sets(cfg, bench, prior_draws=2, seed=_SEED, replicates=_REPLICATES, store=tiny.store,
+                                 name="rough-unread")
+    read, repeated, unusable = rough.results["points"]
+    assert reader.made == 3 * calls
+    assert "unread" not in read and read["replicates_left_out"] == 0 and len(read["fisher"]) == len(names)
+    assert "not positive definite" in repeated["unread"] and repeated["replicates_left_out"] == 0, repeated
+    assert "replicates" in unusable["unread"] and unusable["replicates_left_out"] == _REPLICATES, unusable
+    for point in (repeated, unusable):
+        assert not {"fisher", "information", "whitening_call", "stride_changed"} & set(point), point
+        assert point["stride"] >= 1
+    assert rough.results["angles"] == {}
+    warned = [record.getMessage() for record in caplog.records
+              if record.levelno == logging.WARNING and record.name == local_map.__name__]
+    assert any("draw 1: not read" in one and "not positive definite" in one for one in warned), warned
+    assert any("draw 2: not read" in one for one in warned), warned
+
+
+def test_the_map_of_an_average_names_the_member_whose_numbers_cannot_be_whitened(cfg, tiny, averaged, monkeypatch):
+    """The map of the average at the cell, its simulation standing in and each member's reader told, the second
+    member's fourth number repeating its first: the point is not read, its reason naming that member."""
+    names = _names(cfg)
+
+    def reader(member, *, batch_frames):
+        def tell(point, call, rows):
+            values = np.random.default_rng(call).normal(size=(rows, 4))
+            if member.id == averaged.second.id:
+                values[:, 3] = values[:, 0]
+            return values, np.ones(rows, dtype=bool)
+        return _Told(tell, 1 + 2 * len(names))
+
+    monkeypatch.setattr(local_map, "SetSimulator", _Unsimulated)
+    monkeypatch.setattr(local_map, "RepresentationReader", reader)
+    monkeypatch.setattr(local_map.torch.cuda, "is_available", lambda: True)
+    mapped = local_map.map_sets(cfg, averaged.average, _spontaneous(tiny), prior_draws=0, seed=_SEED,
+                                replicates=_REPLICATES, store=tiny.store)
+    (point,) = mapped.results["points"]
+    assert point["unread"].startswith(f"the member {averaged.second.id}'s numbers: "), point["unread"]
+    assert "not positive definite" in point["unread"] and "members" not in point
+
+
+def test_a_step_that_changes_the_stride_is_named_in_the_record(cfg, tiny, bench, monkeypatch, tmp_path):
+    """A cell, in a copy of the model's folder, whose time scale puts a frame's fine steps just past a whole number, so
+    that its step up takes them under it: the rough report there, its simulation standing in, records the stride its
+    call ran at, the whole number above, and names the time scale alone as the parameter whose step changed it."""
+    inputs_of_your_own(monkeypatch, tmp_path)
+    guard = set_calibration.GuardAtTheClock.for_experiment(cfg, None, bench, (), log_params=(), model_names=())
+    ratio = float(guard.dt_exp / guard.dt_nd_min)
+    whole = math.floor(ratio / 3.73)
+    t_scale = ratio / (whole + 1e-3)
+    assert whole >= 1 and 2.0 < t_scale < 20.0, (ratio, whole, t_scale)
+    folder = config.cells_folder(_NAME)
+    text = (folder / "master_spont_tier1.txt").read_text(encoding="utf-8")
+    assert "\nt_scale = 3.73\n" in text
+    (folder / "boundary.txt").write_text(text.replace("\nt_scale = 3.73\n", f"\nt_scale = {t_scale!r}\n"),
+                                         encoding="utf-8")
+    reader = _Told(lambda point, call, rows: (np.random.default_rng(call).normal(size=(rows, 4)), np.ones(rows, bool)),
+                   1 + 2 * len(_names(cfg)))
+    monkeypatch.setattr(local_map, "SetSimulator", _Unsimulated)
+    monkeypatch.setattr(local_map, "StatisticsReader", lambda: reader)
+    monkeypatch.setattr(local_map.torch.cuda, "is_available", lambda: True)
+    rough = local_map.rough_sets(cfg, bench, cells=("boundary",), prior_draws=0, seed=_SEED, replicates=_REPLICATES,
+                                 store=tiny.store, name="rough-boundary")
+    (point,) = rough.results["points"]
+    assert (point["stride"], point["stride_changed"]) == (whole + 1, ["t_scale"]), point
+
+
+def test_the_margin_from_the_boxs_edge_is_the_farthest_step_of_the_route_read(cfg, tiny, bench, monkeypatch):
+    """The margin the points are kept inside the box by, for the map and the rough report alike, each coordinate's
+    spread standing in at 2: by differences a step, 0.03 of a spread; by a cloud its offsets' three spreads of 0.05;
+    whatever the other route's setting."""
+    class _Stop(Exception):
+        pass
+
+    margins = []
+
+    def points_of(*_given, margin, **_named):
+        margins.append(np.asarray(margin, dtype=np.float64))
+        raise _Stop
+
+    monkeypatch.setattr(local_map, "points_of", points_of)
+    monkeypatch.setattr(local_map, "coordinate_spread", lambda *_given, **_named: np.full(len(_names(cfg)), 2.0))
+    monkeypatch.setattr(local_map.torch.cuda, "is_available", lambda: True)
+    design = _spontaneous(tiny)
+    farthest = {"differences": local_map.STEP, "cloud": local_map.CLOUD_TRUNCATION * local_map.CLOUD_SPREAD}
+    for route, want in farthest.items():
+        for stage in ("map", "rough"):
+            margins.clear()
+            with pytest.raises(_Stop):
+                if stage == "map":
+                    local_map.map_sets(cfg, tiny.posterior, design, route=route, seed=_SEED, store=tiny.store)
+                else:
+                    local_map.rough_sets(cfg, bench, route=route, seed=_SEED, store=tiny.store)
+            assert np.allclose(margins[0], 2.0 * want, rtol=1e-12, atol=0), (route, stage, margins[0])
+
+
+def test_a_cell_file_that_does_not_parse_is_left_out_and_warned_of(models, experiment, designs, monkeypatch,
+                                                                    tmp_path, caplog):
+    """A file of the model's folder of cells, in a copy of it, that is not text: left out of the points, warned of,
+    naming the file; the cell the box reads still read."""
+    inputs_of_your_own(monkeypatch, tmp_path)
+    box = _box("master_tier1.txt")
+    (config.cells_folder(_NAME) / "broken.txt").write_bytes(b"# Non-dimensional Parameters\nk = \xff\n")
+    caplog.set_level(logging.WARNING, logger="core")
+    points = local_map.points_of(box, local_map.BoxDraws(box, experiment), experiment, designs, cells=None,
+                                 prior_draws=0, seed=_SEED, margin=0.01)
+    assert [point.cells for point in points] == [("master_spont_tier1",)]
+    warned = [record.getMessage() for record in caplog.records if record.name == local_map.__name__]
+    assert any("'broken.txt'" in one and "does not parse" in one for one in warned), warned
+
+
+def test_the_box_is_drawn_log_uniform_in_its_log_box_and_uniform_elsewhere(cfg, experiment, designs, monkeypatch):
+    """Twenty thousand draws of the tier-1 box at the suite's design, none drawn again, as the set trainer's bijection
+    places them: with the typed 3D model's own boxes (none of them a log box) and with k, tau and the time scale put in
+    log boxes. Every parameter inside its box; each in a log box log-uniform, its log's mean within 1 % of the box's log
+    width of the box's log midpoint and its variance within 5 % of the width squared over 12; every other uniform,
+    alike in its own values."""
+    assert set_training.log_params_of(cfg) == []
+    boxes = [limits for _value, limits in list(cfg.params_dict.values()) + list(cfg.rescale_params.values())]
+    for logs in (set(), {"k", "tau", "t_scale"}):
+        monkeypatch.setattr(local_map.set_training, "log_params_of", lambda _cfg, logs=logs: sorted(logs))
+        sampler = local_map.BoxDraws(cfg, experiment)
+        with rng.seeded(7, torch.device("cpu")):
+            rows = sampler.chunk(None, rows=20_000, designs=designs)
+        assert sampler.redrawn == 0, logs
+        drawn = rows.theta.to(torch.float64).numpy()
+        for j, (name, (lo, hi)) in enumerate(zip(_names(cfg), boxes)):
+            lo, hi = float(lo), float(hi)
+            assert (drawn[:, j] >= lo * (1 - 1e-6)).all() and (drawn[:, j] <= hi * (1 + 1e-6)).all(), name
+            values, ends = ((np.log(drawn[:, j]), (math.log(lo), math.log(hi))) if name in logs
+                            else (drawn[:, j], (lo, hi)))
+            width = ends[1] - ends[0]
+            assert abs(values.mean() - (ends[0] + ends[1]) / 2) < 0.01 * width, (logs, name, values.mean(), ends)
+            assert abs(values.var() / (width ** 2 / 12) - 1) < 0.05, (logs, name, values.var(), width)
+
+
 # ── on the card ──────────────────────────────────────────────────────────────────────────────────────────────────────
 @pytest.mark.gpu
 def test_on_the_card_one_parameter_set_simulated_twice_under_one_common_draw_is_the_same_bits(cfg, experiment,
@@ -876,18 +1169,23 @@ def test_on_the_card_one_parameter_set_simulated_twice_under_one_common_draw_is_
 def test_a_tiny_map_and_rough_report_on_the_card(cfg, tiny, bench):
     """The map of the tiny posterior at its own design, both drives and spontaneous recordings, at the cell the box
     reads and one prior draw, and the rough report of the cut bench experiment at its cell, eight replicates a call
-    through the set simulation call itself on the card: each record written, each reading's Fisher matrix finite and
-    of the box's parameters, each parameter's noise beside it, the stride its point ran at recorded."""
+    through the set simulation call itself on the card: the draw not read, the tiny posterior's fresh encoder giving
+    every replicate there one representation, so that no number is kept, and no pair of points read; each record
+    written, each reading's Fisher matrix finite and
+    of the box's parameters, each parameter's information, standard error and noise taken off beside it, the stride its
+    point ran at recorded."""
     names = _names(cfg)
     mapped = local_map.map_sets(cfg, tiny.posterior, tiny.experiment, prior_draws=1, seed=_SEED,
                                 replicates=_REPLICATES, store=tiny.store, name="card-map")
     rough = local_map.rough_sets(cfg, bench, prior_draws=0, seed=_SEED, replicates=_REPLICATES, store=tiny.store,
                                  name="card-rough")
-    mapped_point, _drawn = mapped.results["points"]
+    mapped_point, drawn = mapped.results["points"]
     (rough_point,) = rough.results["points"]
-    assert set(mapped.results["angles"]) == {"master_spont_tier1 / draw 1"}
+    assert "nothing is read" in drawn.get("unread", ""), drawn.get("unread")
+    assert mapped.results["angles"] == {}, "a point not read makes no pair"
     for point, reading in ((mapped_point, mapped_point["members"][0]), (rough_point, rough_point)):
         fisher = np.array(reading["fisher"])
         assert fisher.shape == (len(names), len(names)) and np.isfinite(fisher).all()
-        assert set(reading["noise"]) == set(names) and point["stride"] >= 1
+        assert set(reading["information"]) == set(reading["error"]) == set(reading["noise_taken_off"]) == set(names)
+        assert point["stride"] >= 1
         assert point["replicates_left_out"] < _REPLICATES
