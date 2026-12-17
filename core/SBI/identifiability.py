@@ -11,9 +11,14 @@ coordinates by the prior's spread in each to put a step of 1 at one prior standa
 THE WHITENING (``shrunk_covariance``, ``whitening``). A reader's numbers at a point vary over replicate simulations; a
 number whose variance over them is at most ``FLOOR_VARIANCE`` tells nothing and is dropped, and the rest are whitened
 by the inverse of the Cholesky factor of their covariance, so that the replicates' noise has unit covariance and a
-squared length reads in units of it. Where the replicates do not outnumber the numbers kept, their sample covariance
-is singular, and it is shrunk towards its diagonal by Schäfer and Strimmer's analytic weight (their correlations
-towards the identity, the variances kept), clipped to [0, 1]; where they do, the sample covariance is taken as it is.
+squared length reads in units of it. The inverse of a sample covariance overstates the precision it estimates: over R
+replicates of W numbers its expectation is (R - 1) / (R - W - 2) times the true precision (the inverse Wishart's
+mean). So where the sample covariance is taken as it is, the precision is scaled by the factor (R - W - 2) / (R - 1),
+the whitening matrix by its square root, and the whitened squared length of a vector the replicates do not move is
+then unbiased. Where the replicates do not outnumber the numbers kept by three or more, that factor is not above 0
+(and where they do not outnumber them at all the sample covariance is singular): the covariance is shrunk towards its
+diagonal by Schäfer and Strimmer's analytic weight (its correlations towards the identity, the variances kept),
+clipped to [0, 1], and taken with no factor.
 
 THE DIFFERENCES (``difference_reading``). For each parameter j, each replicate's reading at the point stepped by +h
 and by -h in coordinate j, simulated under the same random numbers, so that a replicate's noise cancels in the
@@ -110,17 +115,24 @@ def _samples(samples, what: str = "samples") -> np.ndarray:
     return values
 
 
+def _taken_as_it_is(rows: int, columns: int) -> bool:
+    """Whether the sample covariance of ``rows`` replicates of ``columns`` numbers is taken as it is: where the
+    inverse-Wishart factor that unbiases its inverse, (rows - columns - 2) / (rows - 1), is above 0."""
+    return rows - columns - 2 > 0
+
+
 def shrunk_covariance(samples: np.ndarray) -> tuple[np.ndarray, float]:
     """The covariance of ``samples`` (replicates, numbers), float64, and the weight it was shrunk by: the sample
-    covariance, with one degree of freedom taken, and 0.0 when the replicates outnumber the numbers; else Schäfer and
-    Strimmer's shrinkage towards the diagonal, the correlations towards the identity and the variances kept, by their
-    analytic weight (the sum of the correlations' estimated variances over the sum of their squares, both off the
-    diagonal, each column standardised with one degree of freedom taken), clipped to [0, 1], and that weight. A
-    ValueError for fewer than two replicates or a number that is not finite."""
+    covariance, with one degree of freedom taken, and 0.0 where the replicates outnumber the numbers by three or more
+    (where the factor that unbiases its inverse is above 0, the module's account); else Schäfer and Strimmer's
+    shrinkage towards the diagonal, the correlations towards the identity and the variances kept, by their analytic
+    weight (the sum of the correlations' estimated variances over the sum of their squares, both off the diagonal,
+    each column standardised with one degree of freedom taken), clipped to [0, 1], and that weight. A ValueError for
+    fewer than two replicates or a number that is not finite."""
     values = _samples(samples)
     rows, columns = values.shape
     sample = np.atleast_2d(np.cov(values, rowvar=False, ddof=1))
-    if rows > columns:
+    if _taken_as_it_is(rows, columns):
         return sample, 0.0
     spread = np.sqrt(np.diag(sample))
     z = (values - values.mean(axis=0)) / np.where(spread > 0.0, spread, 1.0)
@@ -138,13 +150,17 @@ def shrunk_covariance(samples: np.ndarray) -> tuple[np.ndarray, float]:
 @dataclass(frozen=True, eq=False)
 class Whitening:
     """What whitens a reader's numbers at a point (``whitening``): ``columns``, the places of the numbers kept, int64,
-    ascending; ``matrix`` (kept, kept), lower triangular, the inverse of the Cholesky factor of their covariance;
-    ``shrinkage``, the weight that covariance was shrunk towards its diagonal by (0.0 for none); and ``dropped``, the
-    numbers dropped for varying at most ``FLOOR_VARIANCE`` over the replicates."""
+    ascending; ``matrix`` (kept, kept), lower triangular, the inverse of the Cholesky factor of their covariance times
+    the square root of ``factor``; ``shrinkage``, the weight that covariance was shrunk towards its diagonal by (0.0
+    for none); ``dropped``, the numbers dropped for varying at most ``FLOOR_VARIANCE`` over the replicates; and
+    ``factor``, the inverse-Wishart factor (R - W - 2) / (R - 1) the precision was scaled by where the sample
+    covariance of R replicates of the W numbers kept was taken as it is, 1.0 where it was shrunk or nothing was kept
+    (the module's account)."""
     columns: np.ndarray
     matrix: np.ndarray
     shrinkage: float
     dropped: int
+    factor: float = 1.0
 
     @property
     def width(self) -> int:
@@ -152,29 +168,32 @@ class Whitening:
         return int(self.columns.shape[0]) + int(self.dropped)
 
     def apply(self, values: np.ndarray) -> np.ndarray:
-        """``values`` (..., numbers), the numbers kept whitened: ``L^-1 v`` for each vector ``v`` on the last axis."""
+        """``values`` (..., numbers), the numbers kept whitened: ``matrix v`` for each vector ``v`` on the last axis,
+        ``L^-1 v`` scaled by the square root of ``factor``."""
         return np.asarray(values, dtype=np.float64)[..., self.columns] @ self.matrix.T
 
 
 def whitening(samples: np.ndarray) -> Whitening:
     """The whitening of a reader's numbers from ``samples`` (replicates, numbers), its replicates at a point: each number
     whose variance over them (one degree of freedom taken) is at most ``FLOOR_VARIANCE`` dropped; the rest whitened by
-    the inverse of the Cholesky factor of their ``shrunk_covariance``. A ValueError for fewer than two replicates, a
-    number that is not finite, and a covariance that is not positive definite."""
+    the inverse of the Cholesky factor of their ``shrunk_covariance``, scaled by the square root of the inverse-Wishart
+    factor where that covariance is the sample covariance as it is (the module's account). A ValueError for fewer than
+    two replicates, a number that is not finite, and a covariance that is not positive definite."""
     values = _samples(samples)
     columns = np.flatnonzero(values.var(axis=0, ddof=1) > FLOOR_VARIANCE).astype(np.int64)
     dropped = int(values.shape[1] - columns.shape[0])
     if columns.shape[0] == 0:
         return Whitening(columns=columns, matrix=np.zeros((0, 0)), shrinkage=0.0, dropped=dropped)
+    rows, kept = int(values.shape[0]), int(columns.shape[0])
     covariance, weight = shrunk_covariance(values[:, columns])
     try:
-        factor = np.linalg.cholesky(covariance)
+        cholesky = np.linalg.cholesky(covariance)
     except np.linalg.LinAlgError:
-        raise ValueError(f"The covariance of the {columns.shape[0]} numbers kept over {values.shape[0]} replicates is "
-                         f"not positive definite (shrunk by {weight:g}): some numbers are combinations of others.") \
-            from None
-    matrix = scipy.linalg.solve_triangular(factor, np.eye(columns.shape[0]), lower=True)
-    return Whitening(columns=columns, matrix=matrix, shrinkage=weight, dropped=dropped)
+        raise ValueError(f"The covariance of the {kept} numbers kept over {rows} replicates is not positive definite "
+                         f"(shrunk by {weight:g}): some numbers are combinations of others.") from None
+    factor = (rows - kept - 2) / (rows - 1) if _taken_as_it_is(rows, kept) else 1.0
+    matrix = scipy.linalg.solve_triangular(cholesky, np.eye(kept), lower=True) * math.sqrt(factor)
+    return Whitening(columns=columns, matrix=matrix, shrinkage=weight, dropped=dropped, factor=float(factor))
 
 
 # ── the differences ──────────────────────────────────────────────────────────────────────────────────────────────────

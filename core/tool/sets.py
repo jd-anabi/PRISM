@@ -194,7 +194,7 @@ SMOKE_SAMPLES = 200
 SMOKE_ROUND = {"pass_rows": 256, "validation_rows": 128, "max_passes": 2}
 
 
-def _value_flag(p, leaf, *flags, help, **kw):
+def value_flag(p, leaf, *flags, help, **kw):
     """One flag of the mode ``leaf`` ("sets train"), by its name and any other it answers to, its help ending with
     the default clause the help table gives it, so that the table, not this module, states every default."""
     action = p.add_argument(*flags, help=help, **kw)
@@ -205,7 +205,7 @@ def _value_flag(p, leaf, *flags, help, **kw):
 
 
 # ── what a flag gives ────────────────────────────────────────────────────────────────────────────────────────────────
-def _experiment_name(name: str, flag: str = "--experiment", example: str = "development") -> str:
+def experiment_name(name: str, flag: str = "--experiment", example: str = "development") -> str:
     """``flag``'s name of an experiment: its name, or the bench folder's name, a slash and its name, for one of the
     model's bench experiments (a backslash read as the slash), given back with the slash; a usage error for a name that
     is empty or holds any other folder."""
@@ -255,7 +255,7 @@ def _given_recordings(specs):
     return given
 
 
-def _config(args):
+def config_of(args):
     """The configuration the shared flags describe, a model of one's own with entry points among those it admits, and
     its banner: the model, the kind of observation, sets of recordings, the device, the bounds file and the parameters'
     order, which every command prints."""
@@ -267,8 +267,8 @@ def _config(args):
     return cfg
 
 
-def _experiment(cfg, name: str):
-    """The experiment ``name`` (``_experiment_name``'s) of the configuration's model: in its folder of experiments, or
+def experiment_of(cfg, name: str):
+    """The experiment ``name`` (``experiment_name``'s) of the configuration's model: in its folder of experiments, or
     in its folder of bench experiments for a name below it."""
     from core import config, experiments
     folder, _slash, stem = name.rpartition("/")
@@ -282,13 +282,13 @@ def _design(cfg, name: str):
     from core import experiments
     from core.refusals import Refusal
     try:
-        return _experiment(cfg, name)
+        return experiment_of(cfg, name)
     except experiments.ExperimentRefusal as error:
         raise Refusal(str(error), field="design") from None
 
 
-def _design_for(cfg, posterior, name: str):
-    """The design named ``name`` (``_experiment_name``'s) the posterior ``posterior`` is checked at, or a cell is
+def design_for(cfg, posterior, name: str):
+    """The design named ``name`` (``experiment_name``'s) the posterior ``posterior`` is checked at, or a cell is
     simulated at for it: for a name below the bench folder, the bench experiment of that name (``_design``); else read
     from the model's folder of experiments as the pass rule reads each of its designs (``set_pass_rule.read_design``),
     the file of that name when its channels are the posterior's, else the one twin named after it whose channels
@@ -310,7 +310,7 @@ def _budget_s(minutes) -> "float | None":
     return minutes * 60.0
 
 
-def _accepted(args) -> dict:
+def consents_of(args) -> dict:
     """``{"accept": the consents given}`` when ``--accept-truncated`` or ``--accept-other-observation`` is given,
     nothing otherwise, so that each consent stays the loader's and the stage's to ask for."""
     if getattr(args, "accept_truncated", False) or getattr(args, "accept_other_observation", False):
@@ -347,13 +347,13 @@ def _fit(args, store, stage, names) -> int:
     """A training on sets of recordings or its timing, ``stage`` the stage the flags reach, read when called, and
     ``names`` its knobs handed on as typed: the prior loaded, the experiment read and the seed drawn when not given. An
     average's trainings are reported before it."""
-    name = _experiment_name(args.experiment)
+    name = experiment_name(args.experiment)
     sets = _chosen_sets(args.sets)
     wall_s = _budget_s(args.budget_minutes)
     from core.SBI import set_records
-    cfg = _config(args)
+    cfg = config_of(args)
     prior = set_records.load_training_prior(store, cfg, args.prior)
-    experiment = _experiment(cfg, name)
+    experiment = experiment_of(cfg, name)
     seed = _seed(args, store)
     given = knobs(args, *names)
     if sets is not None:
@@ -388,9 +388,9 @@ def _timing(args, store) -> int:
 
 def _average(args, store) -> int:
     from core.SBI import set_average
-    cfg = _config(args)
+    cfg = config_of(args)
     average = set_average.average_sets(cfg, args.posteriors, name=args.name, note=args.note, store=store,
-                                       **_accepted(args))
+                                       **consents_of(args))
     report(average)
     return 0
 
@@ -425,7 +425,7 @@ def _cell_form(args) -> bool:
     return False
 
 
-def _variables(args) -> dict:
+def variables_of(args) -> dict:
     """``--variables`` as the inference and the checks at a design take it, ``{"variables": (name, ...)}`` in the order
     given, or nothing when it was not given, so that the stage reads every channel; a usage error for an empty name
     among them."""
@@ -439,32 +439,32 @@ def _variables(args) -> dict:
 
 
 def _infer(args, store) -> int:
-    variables = _variables(args)
+    variables = variables_of(args)
     if _cell_form(args):
         return _infer_cell(args, store, variables)
-    name = _experiment_name(args.experiment)
+    name = experiment_name(args.experiment)
     given = _given_recordings(args.recordings)
     from core.SBI import set_inference, set_records
-    cfg = _config(args)
-    posterior = set_records.load_set_posterior(store, cfg, args.posterior, **_accepted(args))
-    experiment = _experiment(cfg, name)
+    cfg = config_of(args)
+    posterior = set_records.load_set_posterior(store, cfg, args.posterior, **consents_of(args))
+    experiment = experiment_of(cfg, name)
     _refuse_a_condition_named_spontaneous(experiment)
     inference = set_inference.infer_sets(cfg, posterior, experiment, given, name=args.name, note=args.note,
                                          store=store, **knobs(args, "n_samples", "frame_interval", "observation_name"),
-                                         **variables, **_accepted(args))
+                                         **variables, **consents_of(args))
     return _inference_reported(store, inference)
 
 
 def _infer_cell(args, store, variables: dict) -> int:
-    name = _experiment_name(args.design, "--design", "bench")
+    name = experiment_name(args.design, "--design", "bench")
     from core.SBI import set_inference, set_records
-    cfg = _config(args)
-    posterior = set_records.load_set_posterior(store, cfg, args.posterior, **_accepted(args))
-    design = _design_for(cfg, posterior, name)
+    cfg = config_of(args)
+    posterior = set_records.load_set_posterior(store, cfg, args.posterior, **consents_of(args))
+    design = design_for(cfg, posterior, name)
     inference = set_inference.infer_cell_sets(cfg, posterior, design, args.cell, device=str(cfg.hw.device),
                                               name=args.name, note=args.note, store=store,
                                               **knobs(args, "seed", "n_samples", "observation_name"),
-                                              **variables, **_accepted(args))
+                                              **variables, **consents_of(args))
     return _inference_reported(store, inference)
 
 
@@ -478,12 +478,12 @@ def _inference_reported(store, inference) -> int:
 
 
 def _sbc(args, store) -> int:
-    name = _experiment_name(args.design, "--design", "spontaneous-pair")
-    variables = _variables(args)
+    name = experiment_name(args.design, "--design", "spontaneous-pair")
+    variables = variables_of(args)
     from core.SBI import set_calibration, set_records
-    cfg = _config(args)
-    posterior = set_records.load_set_posterior(store, cfg, args.posterior, **_accepted(args))
-    design = _design_for(cfg, posterior, name)
+    cfg = config_of(args)
+    posterior = set_records.load_set_posterior(store, cfg, args.posterior, **consents_of(args))
+    design = design_for(cfg, posterior, name)
     given = {**variables, **knobs(args, "observations", "n_samples", "seed")}
     if args.half_step:
         given["half_step"] = True
@@ -501,14 +501,14 @@ def _ppc(args, store) -> int:
     if not at_design and args.variables is not None:
         raise UsageError("--variables names the variables read at a design: give it with --design, not with "
                          "--observation, whose variables are its own.")
-    variables = _variables(args)
-    name = _experiment_name(args.design, "--design", "spontaneous-pair") if at_design else None
+    variables = variables_of(args)
+    name = experiment_name(args.design, "--design", "spontaneous-pair") if at_design else None
     from core.SBI import set_inference, set_predictive, set_records
-    cfg = _config(args)
-    posterior = set_records.load_set_posterior(store, cfg, args.posterior, **_accepted(args))
-    given = {**knobs(args, "draws", "seed"), **_accepted(args)}
+    cfg = config_of(args)
+    posterior = set_records.load_set_posterior(store, cfg, args.posterior, **consents_of(args))
+    given = {**knobs(args, "draws", "seed"), **consents_of(args)}
     if at_design:
-        given["design"] = _design_for(cfg, posterior, name)
+        given["design"] = design_for(cfg, posterior, name)
         given.update(variables)
         given.update(knobs(args, "observations"))
         if args.no_references:
@@ -523,8 +523,8 @@ def _ppc(args, store) -> int:
 
 def _pass_rule(args, store) -> int:
     from core.SBI import set_pass_rule, set_records
-    cfg = _config(args)
-    posterior = set_records.load_set_posterior(store, cfg, args.posterior, **_accepted(args))
+    cfg = config_of(args)
+    posterior = set_records.load_set_posterior(store, cfg, args.posterior, **consents_of(args))
     rule = set_pass_rule.pass_rule_sets(cfg, posterior, device=str(cfg.hw.device), name=args.name, note=args.note,
                                         store=store, **knobs(args, "design", "observations", "n_samples",
                                                              "predictive_observations", "seed"))
@@ -538,12 +538,12 @@ def _pass_rule(args, store) -> int:
 
 
 def _step(args, store) -> int:
-    name = _experiment_name(args.design, "--design", "spontaneous-pair")
-    variables = _variables(args)
+    name = experiment_name(args.design, "--design", "spontaneous-pair")
+    variables = variables_of(args)
     from core.SBI import set_checks, set_records
-    cfg = _config(args)
-    posterior = set_records.load_set_posterior(store, cfg, args.posterior, **_accepted(args))
-    design = _design_for(cfg, posterior, name)
+    cfg = config_of(args)
+    posterior = set_records.load_set_posterior(store, cfg, args.posterior, **consents_of(args))
+    design = design_for(cfg, posterior, name)
     check = set_checks.step_check_sets(cfg, posterior, design, device=str(cfg.hw.device), name=args.name,
                                        note=args.note, store=store, **variables, **knobs(args, "observations", "seed"))
     report(check)
@@ -552,8 +552,8 @@ def _step(args, store) -> int:
 
 def _input_use(args, store) -> int:
     from core.SBI import set_checks, set_records
-    cfg = _config(args)
-    posterior = set_records.load_set_posterior(store, cfg, args.posterior, **_accepted(args))
+    cfg = config_of(args)
+    posterior = set_records.load_set_posterior(store, cfg, args.posterior, **consents_of(args))
     check = set_checks.input_use_sets(cfg, posterior, device=str(cfg.hw.device), name=args.name, note=args.note,
                                       store=store, **knobs(args, "rows", "seed"))
     report(check)
@@ -563,8 +563,8 @@ def _input_use(args, store) -> int:
 def _round(args, store) -> int:
     wall_s = _budget_s(args.budget_minutes)
     from core.SBI import set_inference, set_records, set_rounds
-    cfg = _config(args)
-    parent = set_records.load_set_posterior(store, cfg, args.posterior, **_accepted(args))
+    cfg = config_of(args)
+    parent = set_records.load_set_posterior(store, cfg, args.posterior, **consents_of(args))
     prior = set_records.load_training_prior(store, cfg, args.prior)
     observation = set_inference.load_set_observation(store, cfg, args.observation)
     given = knobs(args, *_ROUND_KNOBS)
@@ -580,7 +580,7 @@ def _round(args, store) -> int:
 def _smoke(args, store) -> int:
     from core import config
     box = str(config.bounds_folder(SMOKE_MODEL) / SMOKE_BOUNDS)
-    cfg = _config(SimpleNamespace(model=SMOKE_MODEL, bounds=box, device=args.device))
+    cfg = config_of(SimpleNamespace(model=SMOKE_MODEL, bounds=box, device=args.device))
     made = "(build the model's own on its kernel)"
     print(f"[smoke] stages={','.join(SMOKE_STAGES)} seed={args.seed} prior={args.prior or made} store={store.root}",
           flush=True)
@@ -623,7 +623,7 @@ def smoke_sets(cfg, *, prior: "str | None" = None, seed: int = 0, device: str = 
                       field="device")
     rng.require_seed(seed)
     seeds = {stage: rng.require_seed(seed + number) for number, stage in enumerate(SMOKE_STAGES)}
-    family = _experiment(cfg, SMOKE_FAMILY)
+    family = experiment_of(cfg, SMOKE_FAMILY)
     pair, bench = _design(cfg, SMOKE_PAIR), _design(cfg, SMOKE_BENCH)
     _refuse_a_condition_named_spontaneous(bench)
     seconds, records = {}, []
@@ -728,7 +728,7 @@ _DESIGN_HELP = (f"the experiment whose recordings are the design, by its name: {
                 "records the posterior's channels, else the one twin named after it, NAME-*.json, that does")
 
 
-def _accept_flags(p, *, other_observation: bool) -> None:
+def accept_flags(p, *, other_observation: bool) -> None:
     """The consent to read a narrowed posterior and, for a mode that reads recorded recordings, the consent to read
     others than the observation its region was drawn around (the module's account)."""
     p.add_argument("--accept-truncated", action="store_true",
@@ -749,7 +749,7 @@ def _fit_flags(p, leaf: str, what: str) -> None:
     add_name_flags(p)
     p.add_argument("--prior", required=True, metavar="REF", help="the prior to train on: its name, or its id")
     p.add_argument("--experiment", required=True, metavar="NAME", help=_EXPERIMENT_HELP)
-    _value_flag(p, leaf, "--set", dest="sets", action="append", default=None, metavar="NAME[=PART,...]",
+    value_flag(p, leaf, "--set", dest="sets", action="append", default=None, metavar="NAME[=PART,...]",
                 help="a statistic set to read, alone for the whole set or followed by = and the numbers or groups "
                      "chosen from it, separated by commas; give it once a set. The between set reads pairs of "
                      "variables, so an experiment of one variable refuses it. The hand-made features depend on the "
@@ -758,19 +758,19 @@ def _fit_flags(p, leaf: str, what: str) -> None:
     p.add_argument("--no-learned", action="store_true",
                    help="read the statistic sets alone, and not the learned part, which reads each recording's "
                         "frames and spectrogram")
-    _value_flag(p, leaf, "--seed", type=int, default=None, metavar="N",
+    value_flag(p, leaf, "--seed", type=int, default=None, metavar="N",
                 help=f"the seed {what} draws its rows and its networks from")
-    _value_flag(p, leaf, "--budget-minutes", type=float, default=None, metavar="X",
+    value_flag(p, leaf, "--budget-minutes", type=float, default=None, metavar="X",
                 help=f"the wall-clock budget of {what}, in minutes")
-    _value_flag(p, leaf, "--pass-rows", type=int, default=None, metavar="N",
+    value_flag(p, leaf, "--pass-rows", type=int, default=None, metavar="N",
                 help="the rows of a training pass, drawn fresh for each")
-    _value_flag(p, leaf, "--validation-rows", type=int, default=None, metavar="N",
+    value_flag(p, leaf, "--validation-rows", type=int, default=None, metavar="N",
                 help="the rows of the validation, drawn once")
-    _value_flag(p, leaf, "--batch-frames", type=int, default=None, metavar="N",
+    value_flag(p, leaf, "--batch-frames", type=int, default=None, metavar="N",
                 help="the most frames a training batch holds")
-    _value_flag(p, leaf, "--call-frames", type=int, default=None, metavar="N",
+    value_flag(p, leaf, "--call-frames", type=int, default=None, metavar="N",
                 help="the most frames a simulation call holds")
-    _value_flag(p, leaf, "--max-passes", type=int, default=None, metavar="N",
+    value_flag(p, leaf, "--max-passes", type=int, default=None, metavar="N",
                 help="the most training passes")
 
 
@@ -778,14 +778,14 @@ def _register_train(modes) -> None:
     text = "train a set posterior on a prior over the recordings an experiment's family draws"
     train = modes.add_parser("train", help=text, description=text, allow_abbrev=False)
     _fit_flags(train, _TRAIN, "the training")
-    _value_flag(train, _TRAIN, "--trainings", type=int, default=None, metavar="N",
+    value_flag(train, _TRAIN, "--trainings", type=int, default=None, metavar="N",
                 help="the trainings trained in turn, each from its own seed, the seed given and those after it, then "
                      "averaged into one posterior written under the name, the trainings under the name with _1, _2 "
                      "and so on; one to eight")
-    _value_flag(train, _TRAIN, "--resume-fit", default=None, metavar="REF",
+    value_flag(train, _TRAIN, "--resume-fit", default=None, metavar="REF",
                 help="resume a kept set training, by its id, given the settings it was trained with; a training of "
                      "an average, resumed with its count of trainings or with none, goes on to the average")
-    _value_flag(train, _TRAIN, "--continue-after", default=None, metavar="REF",
+    value_flag(train, _TRAIN, "--continue-after", default=None, metavar="REF",
                 help="continue an average stopped between two of its trainings after the last finished, by its name "
                      "or its id, given the settings it was trained with: the rest are trained from the average's "
                      "seeds and under its names, then averaged")
@@ -801,7 +801,7 @@ def _register_average(modes) -> None:
     average.add_argument("--posterior", dest="posteriors", action="append", required=True, metavar="REF",
                          help="a set posterior to average, by its name or its id; give it once a member, two to eight "
                               "of them, the first's coordinates the average's")
-    _accept_flags(average, other_observation=False)
+    accept_flags(average, other_observation=False)
     average.set_defaults(handler=_average, interrupt_note=AVERAGE_INTERRUPT_NOTE)
 
 
@@ -817,15 +817,15 @@ def _register_smoke(modes) -> None:
     text = ("run sets of recordings end to end at small sizes on the card: a training on the model's own prior, its "
             "checks, an inference of recordings written as files, a narrowing round and an inference from it")
     smoke = modes.add_parser("smoke", help=text, description=text, allow_abbrev=False)
-    _value_flag(smoke, _SMOKE, "--device", choices=("auto", "cpu", "cuda"), default="auto",
+    value_flag(smoke, _SMOKE, "--device", choices=("auto", "cpu", "cuda"), default="auto",
                 help="auto picks the card when CUDA is present with compute capability 8.0 or above, and cuda "
                      "requires it; the card test runs on the card alone, so any other device is refused")
-    _value_flag(smoke, _SMOKE, "--seed", type=int, default=0, metavar="N",
+    value_flag(smoke, _SMOKE, "--seed", type=int, default=0, metavar="N",
                 help="the seed of the first stage, each stage after it drawing from the next")
-    _value_flag(smoke, _SMOKE, "--store-root", dest="store_root", default=None, metavar="PATH",
+    value_flag(smoke, _SMOKE, "--store-root", dest="store_root", default=None, metavar="PATH",
                 help="the artifact store the card test writes, the recordings it simulates in a folder of their own "
                      "inside it")
-    _value_flag(smoke, _SMOKE, "--prior", default=None, metavar="REF",
+    value_flag(smoke, _SMOKE, "--prior", default=None, metavar="REF",
                 help="a prior in that store to load instead of building one, by its name or its id: one made for the "
                      "model itself on its kernel")
     # The one mode of the family with a root of its own: a fresh temporary store unless one is named
@@ -851,9 +851,9 @@ def _register_infer(modes) -> None:
                             "condition it was recorded under (spontaneous for none, so no condition of the "
                             "experiment's may be named spontaneous), and @ and the seconds between its frames; give "
                             "it once a recording, with --experiment")
-    _value_flag(infer, _INFER, "--frame-interval", type=float, default=None, metavar="S",
+    value_flag(infer, _INFER, "--frame-interval", type=float, default=None, metavar="S",
                 help="the seconds between the frames of each recording that gives none after @")
-    _value_flag(infer, _INFER, "--variables", default=None, metavar="NAME[,NAME...]",
+    value_flag(infer, _INFER, "--variables", default=None, metavar="NAME[,NAME...]",
                 help="the variables each recording records, among those the posterior was trained on, "
                      "comma-separated, in any order (a file holds them in the experiment's order), a subset its "
                      "training drew; with --cell, those its recordings keep")
@@ -862,13 +862,13 @@ def _register_infer(modes) -> None:
     infer.add_argument("--design", default=None, metavar="NAME",
                        help="the experiment whose recordings the cell is simulated at, by its name, read as sets sbc "
                             "reads its design; with --cell")
-    _value_flag(infer, _INFER, "--seed", type=int, default=None, metavar="N",
+    value_flag(infer, _INFER, "--seed", type=int, default=None, metavar="N",
                 help="the seed the cell's simulation draws its keys and its starts from; with --cell")
-    _value_flag(infer, _INFER, "--n-samples", type=int, default=None, metavar="N",
+    value_flag(infer, _INFER, "--n-samples", type=int, default=None, metavar="N",
                 help="the samples drawn from the posterior")
-    _value_flag(infer, _INFER, "--observation-name", default=None, metavar="TEXT",
+    value_flag(infer, _INFER, "--observation-name", default=None, metavar="TEXT",
                 help="the name the observation of the recordings is written under; without it, it is unnamed")
-    _accept_flags(infer, other_observation=True)
+    accept_flags(infer, other_observation=True)
     infer.set_defaults(handler=_infer, interrupt_note=INFER_INTERRUPT_NOTE)
 
 
@@ -887,19 +887,19 @@ def _register_sbc(modes) -> None:
                      help="the set posterior to calibrate: its name, or its id")
     sbc.add_argument("--design", required=True, metavar="NAME",
                      help=_DESIGN_HELP)
-    _value_flag(sbc, _SBC, "--variables", default=None, metavar="NAME[,NAME...]",
+    value_flag(sbc, _SBC, "--variables", default=None, metavar="NAME[,NAME...]",
                 help=_VARIABLES_READ)
-    _value_flag(sbc, _SBC, "--observations", type=int, default=None, metavar="N",
+    value_flag(sbc, _SBC, "--observations", type=int, default=None, metavar="N",
                 help="the observations simulated at the design, their truths drawn from the posterior's prior")
-    _value_flag(sbc, _SBC, "--n-samples", type=int, default=None, metavar="N",
+    value_flag(sbc, _SBC, "--n-samples", type=int, default=None, metavar="N",
                 help="the samples drawn from the posterior for each observation")
-    _value_flag(sbc, _SBC, "--seed", type=int, default=None, metavar="N",
+    value_flag(sbc, _SBC, "--seed", type=int, default=None, metavar="N",
                 help="the seed the observations' truths, their simulation and the draws are drawn from")
     sbc.add_argument("--half-step", action="store_true",
                      help="calibrate at half the step: the truths drawn once inside the fine-step guard at half the "
                           "step, simulated at half the step and then at the step, the control, both read into the one "
                           "record, whose verdict is the reading at half the step's")
-    _accept_flags(sbc, other_observation=False)
+    accept_flags(sbc, other_observation=False)
     sbc.set_defaults(handler=_sbc, interrupt_note=SBC_INTERRUPT_NOTE)
 
 
@@ -917,18 +917,18 @@ def _register_ppc(modes) -> None:
                            "are simulated there")
     read.add_argument("--observation", default=None, metavar="REF",
                       help="one observation an inference from sets of recordings wrote: its name, or its id")
-    _value_flag(ppc, _PPC, "--variables", default=None, metavar="NAME[,NAME...]",
+    value_flag(ppc, _PPC, "--variables", default=None, metavar="NAME[,NAME...]",
                 help="with --design, " + _VARIABLES_READ + "; an observation's are its own")
-    _value_flag(ppc, _PPC, "--observations", type=int, default=None, metavar="N",
+    value_flag(ppc, _PPC, "--observations", type=int, default=None, metavar="N",
                 help="with --design, the observations simulated there, their truths drawn from the posterior's prior")
     ppc.add_argument("--no-references", action="store_true",
                      help="with --design, judge no reference: no white noise, no pure tone and no parameters outside "
                           "the box")
-    _value_flag(ppc, _PPC, "--draws", type=int, default=None, metavar="N",
+    value_flag(ppc, _PPC, "--draws", type=int, default=None, metavar="N",
                 help="the posterior's draws given each observation, each simulated at its design")
-    _value_flag(ppc, _PPC, "--seed", type=int, default=None, metavar="N",
+    value_flag(ppc, _PPC, "--seed", type=int, default=None, metavar="N",
                 help="the seed the observations, their draws and the references are drawn from")
-    _accept_flags(ppc, other_observation=True)
+    accept_flags(ppc, other_observation=True)
     ppc.set_defaults(handler=_ppc, interrupt_note=PPC_INTERRUPT_NOTE)
 
 
@@ -940,18 +940,18 @@ def _register_pass_rule(modes) -> None:
     add_name_flags(rule)
     rule.add_argument("--posterior", required=True, metavar="REF",
                       help="the set posterior to judge: its name, or its id")
-    _value_flag(rule, _PASS_RULE, "--design", default=None, metavar="NAME",
+    value_flag(rule, _PASS_RULE, "--design", default=None, metavar="NAME",
                 help="one of the rule's designs, spontaneous-pair, bench or largest, judged alone, the rule's verdict "
                      "left unstated")
-    _value_flag(rule, _PASS_RULE, "--observations", type=int, default=None, metavar="N",
+    value_flag(rule, _PASS_RULE, "--observations", type=int, default=None, metavar="N",
                 help="the observations each calibration simulates, their truths drawn from the posterior's prior")
-    _value_flag(rule, _PASS_RULE, "--n-samples", type=int, default=None, metavar="N",
+    value_flag(rule, _PASS_RULE, "--n-samples", type=int, default=None, metavar="N",
                 help="the samples each calibration draws from the posterior for each observation")
-    _value_flag(rule, _PASS_RULE, "--predictive-observations", type=int, default=None, metavar="N",
+    value_flag(rule, _PASS_RULE, "--predictive-observations", type=int, default=None, metavar="N",
                 help="the observations each predictive check simulates")
-    _value_flag(rule, _PASS_RULE, "--seed", type=int, default=None, metavar="N",
+    value_flag(rule, _PASS_RULE, "--seed", type=int, default=None, metavar="N",
                 help="the seed every check draws from")
-    _accept_flags(rule, other_observation=False)
+    accept_flags(rule, other_observation=False)
     rule.set_defaults(handler=_pass_rule, interrupt_note=PASS_RULE_INTERRUPT_NOTE)
 
 
@@ -965,14 +965,14 @@ def _register_step(modes) -> None:
                       help="the set posterior to check: its name, or its id")
     step.add_argument("--design", required=True, metavar="NAME",
                       help=_DESIGN_HELP)
-    _value_flag(step, _STEP, "--variables", default=None, metavar="NAME[,NAME...]",
+    value_flag(step, _STEP, "--variables", default=None, metavar="NAME[,NAME...]",
                 help=_VARIABLES_READ)
-    _value_flag(step, _STEP, "--observations", type=int, default=None, metavar="N",
+    value_flag(step, _STEP, "--observations", type=int, default=None, metavar="N",
                 help="the observations simulated at the design at both steps, their truths drawn from the "
                      "posterior's prior")
-    _value_flag(step, _STEP, "--seed", type=int, default=None, metavar="N",
+    value_flag(step, _STEP, "--seed", type=int, default=None, metavar="N",
                 help="the seed the observations, their simulation and the classifier are drawn from")
-    _accept_flags(step, other_observation=False)
+    accept_flags(step, other_observation=False)
     step.set_defaults(handler=_step, interrupt_note=STEP_INTERRUPT_NOTE)
 
 
@@ -984,12 +984,12 @@ def _register_input_use(modes) -> None:
     add_name_flags(input_use)
     input_use.add_argument("--posterior", required=True, metavar="REF",
                            help="the set posterior to check: its name, or its id")
-    _value_flag(input_use, _INPUT_USE, "--rows", type=int, default=None, metavar="N",
+    value_flag(input_use, _INPUT_USE, "--rows", type=int, default=None, metavar="N",
                 help="the held-out rows of the posterior's family read, and the rows more each part's mean is taken "
                      "over")
-    _value_flag(input_use, _INPUT_USE, "--seed", type=int, default=None, metavar="N",
+    value_flag(input_use, _INPUT_USE, "--seed", type=int, default=None, metavar="N",
                 help="the seed the rows and their simulation are drawn from")
-    _accept_flags(input_use, other_observation=False)
+    accept_flags(input_use, other_observation=False)
     input_use.set_defaults(handler=_input_use,
                            interrupt_note=INPUT_USE_INTERRUPT_NOTE)
 
@@ -1007,32 +1007,32 @@ def _register_round(modes) -> None:
     rounds.add_argument("--observation", required=True, metavar="REF",
                         help="the observation an inference from sets of recordings wrote, which the region is drawn "
                              "around and whose design every row is at: its name, or its id")
-    _value_flag(rounds, _ROUND, "--hpd-level", "--level", dest="hpd_level", type=float, default=None, metavar="X",
+    value_flag(rounds, _ROUND, "--hpd-level", "--level", dest="hpd_level", type=float, default=None, metavar="X",
                 help="the share of the parent's draws at the observation the region holds, a central interval, along "
                      "each direction narrowed: above 0 and below 1")
-    _value_flag(rounds, _ROUND, "--n-directions", "--directions", dest="n_directions", type=int, default=None,
+    value_flag(rounds, _ROUND, "--n-directions", "--directions", dest="n_directions", type=int, default=None,
                 metavar="K", help="the directions narrowed: the parent's best-constrained principal axes, from 1 to "
                                   "the box's parameters")
-    _value_flag(rounds, _ROUND, "--seed", type=int, default=None, metavar="N",
+    value_flag(rounds, _ROUND, "--seed", type=int, default=None, metavar="N",
                 help="the seed the round draws its rows and its networks from")
-    _value_flag(rounds, _ROUND, "--budget-minutes", type=float, default=None, metavar="X",
+    value_flag(rounds, _ROUND, "--budget-minutes", type=float, default=None, metavar="X",
                 help="the wall-clock budget of the round's training, in minutes")
-    _value_flag(rounds, _ROUND, "--pass-rows", type=int, default=None, metavar="N",
+    value_flag(rounds, _ROUND, "--pass-rows", type=int, default=None, metavar="N",
                 help="the rows of a training pass, drawn fresh for each inside the region")
-    _value_flag(rounds, _ROUND, "--validation-rows", type=int, default=None, metavar="N",
+    value_flag(rounds, _ROUND, "--validation-rows", type=int, default=None, metavar="N",
                 help="the rows of the validation, drawn once inside the region")
-    _value_flag(rounds, _ROUND, "--batch-frames", type=int, default=None, metavar="N",
+    value_flag(rounds, _ROUND, "--batch-frames", type=int, default=None, metavar="N",
                 help="the most frames a training batch holds")
-    _value_flag(rounds, _ROUND, "--max-passes", type=int, default=None, metavar="N",
+    value_flag(rounds, _ROUND, "--max-passes", type=int, default=None, metavar="N",
                 help="the most training passes")
-    _value_flag(rounds, _ROUND, "--resume-fit", default=None, metavar="REF",
+    value_flag(rounds, _ROUND, "--resume-fit", default=None, metavar="REF",
                 help="resume a kept narrowing round, by its id, given the settings it was trained with")
-    _value_flag(rounds, _ROUND, "--continue-after", default=None, metavar="REF",
+    value_flag(rounds, _ROUND, "--continue-after", default=None, metavar="REF",
                 help="continue a round of an average stopped between two of its trainings after the last finished, "
                      "by its name or its id, given the settings it was trained with: the rest are trained in the "
                      "region the finished ones were drawn in, from the round's seeds and under its names, then "
                      "averaged")
-    _accept_flags(rounds, other_observation=False)
+    accept_flags(rounds, other_observation=False)
     rounds.set_defaults(handler=_round, interrupt_note=ROUND_INTERRUPT_NOTE)
 
 

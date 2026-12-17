@@ -54,6 +54,9 @@ SETS_KEYS = ("pass_rows", "validation_rows", "batch_frames", "call_frames", "max
              "trainings", "continue_after", "recording", "recording_condition", "recordings", "recording_length",
              "recording_interval", "frame_interval", "design", "observations", "draws", "predictive_observations",
              "rows", "variables", "variables_drawn", "recording_columns")
+# The keys of the identifiability report, each named by a flag of the command line's identifiability family: the
+# replicates simulated at each point, the route its derivatives are read by, and the points drawn from the prior.
+IDENTIFIABILITY_KEYS = ("replicates", "route", "prior_draws")
 
 
 def _shape(exc, key):
@@ -103,8 +106,9 @@ def test_the_registry_holds_exactly_the_initial_keys_with_neutral_descriptions()
     number, so a message shows the default as the operator would type it. ``describe`` is the public
     reader and refuses an unknown key with a KeyError: a message can only be built for a field a
     front end can map."""
-    assert set(FIELDS) == set(BASE_KEYS) | set(SETS_KEYS)
-    assert len(FIELDS) == len(BASE_KEYS) + len(SETS_KEYS) == 59, "a key is listed twice above"
+    assert set(FIELDS) == set(BASE_KEYS) | set(SETS_KEYS) | set(IDENTIFIABILITY_KEYS)
+    assert len(FIELDS) == len(BASE_KEYS) + len(SETS_KEYS) + len(IDENTIFIABILITY_KEYS) == 62, \
+        "a key is listed twice above"
     control_words = re.compile(r"\b(tab|box|flag|button|click|tick|dialog)\b")
     for key, f in FIELDS.items():
         assert isinstance(f, Field) and f.key == key, key
@@ -503,10 +507,22 @@ def test_every_registry_default_is_the_trees_own_default():
                                                                                     FIELDS[key].default)
     assert str(_default(set_pass_rule.pass_rule_sets, "observations")) == FIELDS["observations"].default
     assert str(_default(set_pass_rule.pass_rule_sets, "n_samples")) == FIELDS["n_samples"].default
+    # the identifiability report's map and rough report simulate as many replicates a point, read their derivatives by
+    # the route, and draw as many points from the prior, as their signatures say, the local map's own constants
+    from core.SBI import local_map
+    owned_by_the_local_map = {"replicates": str(local_map.REPLICATES), "route": str(local_map.MAP_ROUTE),
+                              "prior_draws": str(local_map.PRIOR_DRAWS)}
+    for key, expected in owned_by_the_local_map.items():
+        assert FIELDS[key].default == expected, (key, expected, FIELDS[key].default)
+    for stage in (local_map.map_sets, local_map.rough_sets):
+        assert str(_default(stage, "replicates")) == FIELDS["replicates"].default == "1024"
+        assert str(_default(stage, "route")) == FIELDS["route"].default == "differences"
+        assert str(_default(stage, "prior_draws")) == FIELDS["prior_draws"].default == "8"
+        assert _default(stage, "seed") is None
 
     looked_at = (set(owned_by_config) | set(owned_by_a_signature) | set(owned_by_the_set_trainer)
                  | set(owned_by_the_calibration) | set(owned_by_the_averaged_training) | set(owned_by_the_pass_rule)
-                 | {"device", "n_samples"})
+                 | set(owned_by_the_local_map) | {"device", "n_samples"})
     rest = {k: f.default for k, f in FIELDS.items() if k not in looked_at}
     no_constant = {"seed": "none: one is drawn and recorded",
                    "draws": "a hundred times its tests, three a recording and variable read"}
@@ -1152,6 +1168,7 @@ def test_every_field_key_has_a_flag_and_every_key_literal_under_core_is_register
         "design": "--design",
         "observations": "--observations", "draws": "--draws", "trainings": "--trainings",
         "continue_after": "--continue-after", "predictive_observations": "--predictive-observations",
+        "replicates": "--replicates", "route": "--route", "prior_draws": "--prior-draws",
     }
     differ = {key: (tool_fields.FLAG.get(key), flags.get(key)) for key in sorted(tool_fields.FLAG.keys() | flags.keys())
               if tool_fields.FLAG.get(key) != flags.get(key)}

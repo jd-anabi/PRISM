@@ -148,6 +148,8 @@ CONTROL: dict[str, tuple[str | tuple[str, ...], str] | str | None] = {
     "design": ("infer", "Design to simulate it at"),
     # the variables the recordings record, which no step's form offers yet: the window infers on every variable
     "variables": None, "variables_drawn": None,
+    # the identifiability report's settings, which no step of the window holds yet
+    "replicates": None, "route": None, "prior_draws": None,
 }
 
 

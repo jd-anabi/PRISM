@@ -1,5 +1,6 @@
-"""The local map's blocks: one point's replicates simulated under common random numbers, and the two readers of a
-simulated batch whose motion the identifiability report reads (``identifiability``).
+"""The local map and the rough report: what a set posterior's representation (the map), or the statistic sets alone (the
+rough report), can learn of each parameter near a few points, read from how it moves as the parameters move against
+how much it varies between replicate simulations at each point (``identifiability``, the arithmetic).
 
 ONE POINT'S REPLICATES (``Common``, ``common_numbers``, ``Replicates``). A point's replicates are rows of one set
 simulation call at one design repeated, a row a replicate, every row one parameter set. Every call of a point and its
@@ -12,8 +13,9 @@ order. With every row at one parameter set every row has one stride, and replica
 every call. Rows at different parameter sets could have different strides, and one row whose stride changed would
 move every row on one side of it to another place, so that replicates would trade their numbers between calls
 unseen; such a call is refused. Even so, a time scale that changes the stride from one call to the next changes the
-fine steps a frame takes, so that the normals fall at other times of the recording. The keys and the word are drawn
-from a generator as a calibration draws its observations' (``common_numbers``): the keys first, then the word.
+fine steps a frame takes, so that the normals fall at other times of the recording: each point's record says the
+stride its own call ran at and which parameters' steps changed it. The keys and the word are drawn from a generator as
+a calibration draws its observations' (``common_numbers``): the keys first, then the word.
 
 THE READERS (``RepresentationReader``, ``StatisticsReader``). Each reads a batch into one row of numbers a replicate,
 float64 on the processor, and says which rows it can use: under both, a row usable only when every one of its
@@ -23,24 +25,79 @@ as a calibration reads its observations (``set_calibration.read_observations``).
 slot in the design's order: the recording's numbers (the chosen sets' columns), then its offset for each variable,
 then its log scale for each variable, a slot the design leaves empty all zeros.
 
-Nothing here writes a file or reads a configuration constant: the replicates' count, the step and the cloud's sizes a
-measurement uses are arguments of what calls these, the values below their defaults.
+THE POINTS (``Point``, ``points_of``, ``BoxDraws``). A map is read at a few points: with no cell named, every cell file
+of the model's folder of cells that holds every parameter of the box, in the files' order, a cell whose values another's
+repeat read once and named by both; then ``PRIOR_DRAWS`` draws of the prior, each numbered from 1. A point is kept when
+every step about it stays inside the box (each coordinate's step, a difference's or a cloud's farthest, inside its
+ends), and when every time scale it simulates keeps the design's longest recording inside the simulator's fine-step
+guard, as the set trainer holds its rows (``set_calibration.GuardAtTheClock``): a cell the box reads that is not is left
+out, saying why; a cell named that is not is refused under the cell, naming the cell and the parameter; and a draw
+that is not is drawn again from the same stream, counted, and refused under the draws after ``POINT_REDRAWS`` rounds.
+The draws are a set posterior's own prior's for the map, inside its region for a narrowed one
+(``set_calibration.row_draws``); for the rough report a prior's when one is given, else the box drawn uniformly as its
+bijection places it, log-uniform for the parameters in a log box and uniform for the rest (``BoxDraws``), a time scale
+past the guard at the design drawn again.
+
+THE COORDINATES. Each parameter is read in its log where the box's low end is above 0 and as it is where the box
+reaches 0 (``identifiability.logged``), over its spread: the standard deviation of its coordinate over
+``SPREAD_DRAWS`` draws of the points' own prior, so that a step of 1 is one prior standard deviation. The step of a
+difference (``STEP``) and the spread of a cloud's offsets (``CLOUD_SPREAD``) are in these units.
+
+THE DERIVATIVES AT A POINT (``derivatives``). The point's replicates are simulated at the point, then, by differences,
+at each parameter's coordinate stepped by +h and by -h, or, by a cloud, at ``CLOUD_CALLS`` offsets, each normal of
+spread ``CLOUD_SPREAD``, cut at ``CLOUD_TRUNCATION`` spreads (``cloud_offsets``), all under the point's common numbers,
+drawn first. Every reader reads every call; a replicate is read only where every reader can use it in every call, so
+that each reader's difference or line is taken over the same replicates, and one left out of any is left out of all.
+Each reader's numbers are whitened by their spread over the replicates at the point itself. Differences are the
+default route of both: a cloud reads the same slopes, but the curvature of the reader's response, which every
+replicate of a call shares, falls into its residuals as a spread of their slopes squared, so that a cloud overstates
+what is learned of the parameters that are weakly learned.
+
+THE MAP AND THE ROUGH REPORT (``map_sets``, ``rough_sets``). Each is a record of kind diagnostic, of the sets of
+recordings, its variant "local map" or "rough report": each point's values, its replicates left out, the stride its
+call ran at and the parameters whose step changed it (by a cloud, the calls that ran at another), and each reading's
+width, the numbers dropped, the shrinkage and the whitening's factor, each parameter's noise, the Fisher matrix and
+its eigenvalues and weakest directions; the map of an average one reading a member and their mean beside them; and
+the principal angles between the weakest directions of each pair of points. A record's keys are written sorted, so the
+record names the box's parameters in its order beside every matrix in it. Both run on the card alone: the set
+simulation call has no processor's copy.
+
+Nothing here reads a configuration constant: the replicates, the points, the route, the step and the cloud's sizes are
+arguments of the two stages, the values below their defaults.
 """
 from __future__ import annotations
 
+import itertools
+import json
+import logging
+import math
 import numbers
+import random
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
+from pathlib import Path
 
 import numpy as np
 import torch
 
-from core import registry
-from core.SBI import design_draws, set_calibration, set_training, training_rows
+from core import cli, config, experiments, registry, rng
+from core.artifacts import provenance
+from core.artifacts.store import check_if_name_taken, resolve_store
+from core.config import named_device
+from core.Helpers import file_manager
+from core.refusals import Refusal, default_clause, require_at_least
+from core.runs import public_entry
+from core.SBI import (clock, design_draws, identifiability, set_calibration, set_records, set_training,
+                      training_rows)
 from core.SBI.design_draws import Designs
-from core.SBI.set_simulation import SetBatch
+from core.SBI.set_simulation import SetBatch, SetSimulator
+
+log = logging.getLogger(__name__)
 
 #: The replicates read at a point, a row of one call each.
-REPLICATES: int = 256
+REPLICATES: int = 1024
+#: The fewest replicates a point is read with.
+FEWEST_REPLICATES: int = 8
 #: The step of a central difference, in the coordinates over the prior's spread.
 STEP: float = 0.03
 #: The calls of a cloud, each its replicates at offsets of their own about the point.
@@ -51,6 +108,30 @@ CLOUD_SPREAD: float = 0.05
 CLOUD_TRUNCATION: float = 3.0
 #: The two ways the derivatives are read: by central differences and by a cloud of offsets.
 ROUTES: tuple[str, ...] = ("differences", "cloud")
+#: The route the map and the rough report read by when none is given: differences, since a cloud overstates what is
+#: learned of the weakly learned parameters (the module's account).
+MAP_ROUTE: str = "differences"
+ROUGH_ROUTE: str = "differences"
+#: The points drawn from the prior beside the cells.
+PRIOR_DRAWS: int = 8
+#: The times a draw too near the box's edge or the guard is drawn again before the draws are refused.
+POINT_REDRAWS: int = 100
+#: The draws of the prior each coordinate's spread is read from.
+SPREAD_DRAWS: int = 65_536
+#: The variants of the two records.
+VARIANT_MAP: str = "local map"
+VARIANT_ROUGH: str = "rough report"
+#: What each record holds to, in its own words.
+MAP_LIMIT: str = ("The map holds at its points alone, for the representation learned, at the design and variables "
+                  "read; a direction weak at every point tested may be strong elsewhere.")
+ROUGH_LIMIT: str = ("This report sees only what the generic set's and the between set's numbers, and each variable's "
+                    "offset and scale, see of the recordings: a trained posterior's representation may see more or "
+                    "less, and nothing here gates a training.")
+#: The names the points, the spread and the replicates' numbers are drawn from at a seed (``set_calibration``'s
+#: generators).
+POINTS: str = "identifiability points"
+SPREAD: str = "identifiability spread"
+REPLICATE_NUMBERS: str = "identifiability replicates"
 
 
 # ── one point's replicates ───────────────────────────────────────────────────────────────────────────────────────────
@@ -186,3 +267,690 @@ class StatisticsReader:
             values[row, slot, width:width + variables] = _numbers(group.offset)
             values[row, slot, width + variables:] = _numbers(group.log_scale)
         return values.reshape(rows, slots * block), _every_recording_finite(batch)
+
+
+# ── the points ───────────────────────────────────────────────────────────────────────────────────────────────────────
+@dataclass(frozen=True, eq=False)
+class Point:
+    """A point a map is read at: its ``source``, "cell" or "prior"; the ``cells`` whose values it is, by their names,
+    none for a draw; the ``draw``, numbered from 1, None for a cell; ``physical``, the box's parameters in its order,
+    float64; and ``redrawn``, the draws made again before it was kept."""
+    source: str
+    cells: tuple[str, ...]
+    draw: int | None
+    physical: np.ndarray
+    redrawn: int
+
+    @property
+    def label(self) -> str:
+        """What the point is called in a record: its cells' names, or its draw's number."""
+        return ", ".join(self.cells) if self.cells else f"draw {self.draw}"
+
+
+def _names(cfg) -> list[str]:
+    return list(cfg.params_dict) + list(cfg.rescale_params)
+
+
+def _limits(cfg) -> tuple[np.ndarray, np.ndarray]:
+    """Each parameter's box, its low and its high end, physical, in the box's order."""
+    boxes = [limits for _value, limits in list(cfg.params_dict.values()) + list(cfg.rescale_params.values())]
+    return (np.array([float(lo) for lo, _hi in boxes], dtype=np.float64),
+            np.array([float(hi) for _lo, hi in boxes], dtype=np.float64))
+
+
+class BoxDraws:
+    """The box of ``cfg`` drawn uniformly as its bijection places it (the module's account): each parameter
+    log-uniform where ``set_training.log_params_of`` puts it in a log box, uniform where not, drawn from torch's
+    generator on the processor; a time scale that takes the design's longest recording past the fine-step guard, at the
+    clock the set simulation call reads for ``experiment``, drawn again, counted in ``redrawn``."""
+
+    def __init__(self, cfg, experiment):
+        self.names, self.all = list(cfg.params_dict), _names(cfg)
+        self.model_names = list(registry.get(cfg.model).compiled.param_names)
+        logs = set(set_training.log_params_of(cfg))
+        lo, hi = _limits(cfg)
+        self.logged = torch.tensor([name in logs for name in self.all], dtype=torch.bool)
+        self.low = torch.from_numpy(np.where(self.logged.numpy(), np.log(np.where(self.logged.numpy(), lo, 1.0)), lo))
+        self.high = torch.from_numpy(np.where(self.logged.numpy(), np.log(np.where(self.logged.numpy(), hi, 1.0)),
+                                              hi))
+        self.t_index = len(self.names) + int(cfg.rescale_idx["t_scale"])
+        self.guard = set_calibration.GuardAtTheClock.for_experiment(cfg, None, experiment, (), log_params=(),
+                                                                    model_names=())
+        self.redrawn = 0
+
+    def _placed(self, columns) -> torch.Tensor:
+        """A draw of each of ``columns``' parameters for each row of a uniform (rows, len(columns)) of torch's."""
+        u = torch.rand((int(columns[0]), len(columns[1])), dtype=torch.float64)
+        index = torch.as_tensor(columns[1], dtype=torch.int64)
+        coords = self.low[index] + u * (self.high[index] - self.low[index])
+        return torch.where(self.logged[index], torch.exp(coords), coords)
+
+    def chunk(self, generator: torch.Generator, rows: int = set_training.CHUNK_ROWS,
+              designs: "Designs | None" = None) -> set_training.Rows:
+        """``rows`` rows at ``designs`` (one design repeated for every row, or one a row; ``generator`` is read for
+        nothing, since no design is drawn): their parameters drawn, then each time scale past the guard drawn again
+        until none is, each counted. A refusal under the experiment when ``set_training.REDRAW_ROUNDS`` rounds leave
+        one past it; a ValueError for no designs."""
+        if designs is None:
+            raise ValueError("The box is drawn at a design given: it draws none.")
+        if int(designs.frames.shape[0]) == 1:
+            designs = _repeated(designs, rows)
+        physical = self._placed((rows, list(range(len(self.all)))))
+        longest = designs.frames.max(dim=1).values
+        past = self.guard.past_the_guard(physical[:, self.t_index], longest)
+        rounds = 0
+        while bool(past.any()):
+            rounds += 1
+            if rounds > set_training.REDRAW_ROUNDS:
+                raise Refusal(f"Time scales drawn {set_training.REDRAW_ROUNDS:,} times over from the box still take a "
+                              f"recording past the simulator's fine-step guard: the experiment's recordings are too "
+                              f"long for the box's time scales at this frame interval. Shorten its recordings, or "
+                              f"narrow the box's time scales.", field="experiment")
+            count = int(past.sum())
+            physical[past, self.t_index] = self._placed((count, [self.t_index]))[:, 0]
+            self.redrawn += count
+            past = self.guard.past_the_guard(physical[:, self.t_index], longest)
+        nd, rescale = set_training.to_typed(physical, self.names, self.model_names)
+        return set_training.Rows(theta=physical.to(torch.float32), nd=nd, rescale=rescale, designs=designs)
+
+
+def _cell_path(cfg, name) -> Path:
+    """The file of the cell ``name`` in the model's folder of cells, refused under the cell for a name that is not one
+    file's name there."""
+    folder = config.cells_folder(cfg.model)
+    text = str(name) if isinstance(name, str) else ""
+    if not text or text in (".", "..") or Path(text).name != text or "\\" in text:
+        raise Refusal(f"A cell is named by its file's name in the model's folder of cells, without .txt; got "
+                      f"{name!r}.", field="cell")
+    path = folder / f"{text}.txt"
+    if not path.is_file():
+        held = sorted(found.stem for found in folder.glob("*.txt")) if folder.is_dir() else []
+        raise Refusal(f"The model {cfg.model} has no cell named '{text}': its cells are "
+                      f"{', '.join(held) if held else 'none'}.", field="cell")
+    return path
+
+
+def _cell_values(cfg, path: Path) -> np.ndarray:
+    """The values of the cell file ``path``, the box's parameters in its order, read into a copy of ``cfg`` as a
+    cell is read (refused under the cell for one the box cannot take)."""
+    held = cfg.copy_for_run()
+    cli.load_and_validate_gt(held, str(path))
+    return np.array([held.params_dict[name][0] for name in held.params_dict]
+                    + [held.rescale_params[name][0] for name in held.rescale_params], dtype=np.float64)
+
+
+def _holds_the_box(cfg, path: Path) -> bool:
+    """Whether the cell file ``path`` gives a value to every parameter of the box; False for one that does not parse."""
+    try:
+        _inits, params, rescale, _forcing = file_manager.parse_values_file(str(path))
+    except Exception:                    # noqa: BLE001 -- a file of the folder the box cannot read is no cell of it
+        return False
+    return set(_names(cfg)) <= set(params) | set(rescale)
+
+
+def points_of(cfg, sampler, experiment, designs: Designs, *, cells, prior_draws: int, seed: int,
+              margin) -> list[Point]:
+    """The points the box of ``cfg`` is read at (the module's account): the cells ``cells`` names, each by its file's
+    name in the model's folder of cells, in the order given, or for None every cell there that holds every parameter of
+    the box, in the files' order; cells of the same values one point, named by each; then ``prior_draws`` draws of
+    ``sampler`` (``chunk(generator, rows=1, designs=designs)``), from torch's generators seeded from
+    ``set_calibration.check_seed`` at the points' name and ``seed`` on the configuration's device and from its
+    generator, which are left as they were. ``margin`` is the farthest a step goes from a point in each coordinate
+    (one number, or one a parameter): a point is kept when every coordinate stays inside the box that far either way
+    and every time scale that far either way keeps the design's longest recording (``designs``, one design) inside the
+    fine-step guard at ``experiment``'s clock. A cell named that is not kept is refused under the cell, naming it and
+    why; a cell of the folder that is not is left out, saying why; a draw that is not is drawn again, counted, and the
+    draws are refused under their count after ``POINT_REDRAWS`` draws again. No point at all is refused under the
+    cell."""
+    names = _names(cfg)
+    logged = identifiability.logged(cfg)
+    lo, hi = _limits(cfg)
+    flags = np.asarray(logged, dtype=bool)
+    lo_u = np.where(flags, np.log(np.where(flags, lo, 1.0)), lo)
+    hi_u = np.where(flags, np.log(np.where(flags, hi, 1.0)), hi)
+    wide = np.broadcast_to(np.asarray(margin, dtype=np.float64), (len(names),)).copy()
+    guard = set_calibration.GuardAtTheClock.for_experiment(cfg, None, experiment, (), log_params=(), model_names=())
+    longest = designs.frames.max(dim=1).values[:1]
+    t_index = len(cfg.params_dict) + int(cfg.rescale_idx["t_scale"])
+
+    def fault(physical: np.ndarray) -> "str | None":
+        if not np.isfinite(physical).all():
+            return "a value is not a finite number"
+        at = identifiability.coordinates(physical[None], logged)[0]
+        for j, name in enumerate(names):
+            if at[j] - wide[j] < lo_u[j]:
+                return (f"{name} = {physical[j]:g} lies within {wide[j]:.3g} of its box's low end, {lo[j]:g}, in its "
+                        f"coordinate")
+            if at[j] + wide[j] > hi_u[j]:
+                return (f"{name} = {physical[j]:g} lies within {wide[j]:.3g} of its box's high end, {hi[j]:g}, in its "
+                        f"coordinate")
+        moved = np.repeat(at[None], 3, axis=0)
+        moved[:, t_index] += np.array([-wide[t_index], 0.0, wide[t_index]])
+        t_scales = torch.from_numpy(identifiability.physical_from(moved, logged)[:, t_index])
+        if bool(guard.past_the_guard(t_scales, longest.expand(3)).any()):
+            return (f"its time scale, t_scale = {physical[t_index]:g}, or one a step from it, would take the design's "
+                    f"longest recording, of {int(longest[0]):,} frames, past the simulator's fine-step guard")
+        return None
+
+    found: dict[tuple, list[str]] = {}
+    if cells is None:
+        folder = config.cells_folder(cfg.model)
+        listed = sorted(folder.glob("*.txt"), key=lambda path: path.name) if folder.is_dir() else []
+        for path in listed:
+            if not _holds_the_box(cfg, path):
+                continue
+            try:
+                values = _cell_values(cfg, path)
+            except Refusal as error:
+                log.warning(f"[identifiability] the cell '{path.stem}' is left out: {str(error).rstrip('.')}.")
+                continue
+            why = fault(values)
+            if why is not None:
+                log.warning(f"[identifiability] the cell '{path.stem}' is left out: {why}, and the steps about a point "
+                            f"stay inside the box and the guard.")
+                continue
+            found.setdefault(tuple(values.tolist()), []).append(path.stem)
+    else:
+        for name in cells:
+            path = _cell_path(cfg, name)
+            try:
+                values = _cell_values(cfg, path)
+            except Refusal as error:
+                raise Refusal(f"The cell '{name}' cannot be read: {str(error).rstrip('.')}.", field="cell") from None
+            why = fault(values)
+            if why is not None:
+                raise Refusal(f"The cell '{name}' cannot be read where it stands: {why}, and the steps about a point "
+                              f"stay inside the box and the guard. Choose a cell further inside them.", field="cell")
+            held = found.setdefault(tuple(values.tolist()), [])
+            if name not in held:
+                held.append(name)
+    points = [Point(source="cell", cells=tuple(held), draw=None, physical=np.array(values, dtype=np.float64),
+                    redrawn=0) for values, held in found.items()]
+    generator = set_calibration.check_generator(POINTS, seed)
+    with rng.seeded(set_calibration.check_seed(POINTS, seed), torch.device(cfg.hw.device)):
+        for draw in range(1, int(prior_draws) + 1):
+            redrawn = 0
+            while True:
+                rows = sampler.chunk(generator, rows=1, designs=designs)
+                physical = set_calibration.physical_of(cfg, rows)[0].detach().to("cpu", torch.float64).numpy()
+                why = fault(physical)
+                if why is None:
+                    break
+                redrawn += 1
+                if redrawn > POINT_REDRAWS:
+                    raise Refusal(f"The prior's draw {draw} was drawn {POINT_REDRAWS:,} times again and is still too "
+                                  f"near the box's edge or the guard: {why}. Draw fewer points from the prior, or read "
+                                  f"the cells alone.", field="prior_draws")
+            points.append(Point(source="prior", cells=(), draw=draw, physical=physical, redrawn=redrawn))
+    if not points:
+        raise Refusal("No point to read: no cell of the model's folder that holds every parameter of the box lies "
+                      "inside it and the guard, none was named, and no draw of the prior was asked for.", field="cell")
+    return points
+
+
+def coordinate_spread(cfg, sampler, designs: Designs, *, seed: int) -> np.ndarray:
+    """Each coordinate's spread over ``SPREAD_DRAWS`` draws of ``sampler`` at ``designs``: the standard deviation of the
+    coordinates (``identifiability.coordinates``) of their values, one degree of freedom taken, (parameters,), drawn
+    from torch's generators seeded from ``set_calibration.check_seed`` at the spread's name and ``seed``."""
+    with rng.seeded(set_calibration.check_seed(SPREAD, seed), torch.device(cfg.hw.device)):
+        rows = sampler.chunk(set_calibration.check_generator(SPREAD, seed), rows=SPREAD_DRAWS, designs=designs)
+    values = set_calibration.physical_of(cfg, rows).detach().to("cpu", torch.float64).numpy()
+    return identifiability.coordinates(values, identifiability.logged(cfg)).std(axis=0, ddof=1)
+
+
+# ── the derivatives at a point ───────────────────────────────────────────────────────────────────────────────────────
+class NotRead(ValueError):
+    """A point whose replicates left too few for a reading: ``left_out`` of them were not usable."""
+
+    def __init__(self, message: str, *, left_out: int):
+        super().__init__(message)
+        self.left_out = int(left_out)
+
+
+@dataclass(frozen=True, eq=False)
+class Derivatives:
+    """What ``derivatives`` reads at a point: ``readings``, one a reader, each an ``identifiability.DifferenceReading``
+    or ``CloudReading``; ``whitenings``, the whitening each was read under; ``left_out``, the replicates not read;
+    ``stride``, the stride the point's own call ran at; ``strides``, each call's, the point's first; and ``offsets``,
+    a cloud's (calls, parameters) in the coordinates over the spread, None by differences."""
+    readings: list
+    whitenings: list
+    left_out: int
+    stride: int
+    strides: list
+    offsets: "np.ndarray | None"
+
+
+def cloud_offsets(generator: torch.Generator, calls: int, parameters: int, spread: float) -> np.ndarray:
+    """A cloud's offsets, (calls, parameters), in the coordinates over the spread: each normal of spread ``spread``,
+    drawn from ``generator``, one past ``CLOUD_TRUNCATION`` spreads drawn again."""
+    z = torch.randn((int(calls), int(parameters)), generator=generator, dtype=torch.float64)
+    while True:
+        past = z.abs() > CLOUD_TRUNCATION
+        many = int(past.sum())
+        if many == 0:
+            break
+        z[past] = torch.randn(many, generator=generator, dtype=torch.float64)
+    return (z * float(spread)).numpy()
+
+
+def derivatives(replicates_of: Callable[[Common], Replicates], readers: Sequence, point: Point, logged, spread, *,
+                route: str, replicates: int, step: float, cloud_calls: int, cloud_spread: float,
+                generator: torch.Generator, stride_of: Callable[[np.ndarray], int]) -> Derivatives:
+    """The derivatives at ``point`` (the module's account): its common numbers drawn from ``generator``, then, by a
+    cloud, its offsets (``cloud_offsets``); ``replicates`` replicates of each call simulated by ``replicates_of`` (made
+    at those numbers): the point, then by ``route`` "differences" each parameter's coordinate (``logged`` says which
+    are logs) stepped by +``step`` and by -``step`` spreads (``spread``, one a parameter), or by "cloud" the point moved
+    by each of ``cloud_calls`` offsets of ``cloud_spread`` spreads. Every reader of ``readers`` reads every call; a
+    replicate any reader cannot use in any call, or whose numbers are not finite, is left out of every reading. Each
+    reader's numbers are whitened over the replicates read at the point. ``stride_of`` gives the stride a parameter
+    set's call runs at. A ``NotRead`` when fewer than two replicates are left."""
+    common = common_numbers(generator)
+    parameters = len(point.physical)
+    spread = np.asarray(spread, dtype=np.float64)
+    offsets = cloud_offsets(generator, cloud_calls, parameters, cloud_spread) if route == "cloud" else None
+    simulated = replicates_of(common)
+    at = identifiability.coordinates(np.asarray(point.physical, dtype=np.float64)[None], logged)[0]
+    moved = []
+    if route == "cloud":
+        moved = [at + offsets[k] * spread for k in range(int(cloud_calls))]
+    else:
+        for j in range(parameters):
+            for sign in (1.0, -1.0):
+                u = at.copy()
+                u[j] += sign * step * spread[j]
+                moved.append(u)
+    sets = [np.asarray(point.physical, dtype=np.float64)] + [identifiability.physical_from(u[None], logged)[0]
+                                                              for u in moved]
+    values = [[] for _ in readers]
+    usable = np.ones(int(replicates), dtype=bool)
+    strides = []
+    for physical in sets:
+        batch = simulated.simulate(np.repeat(physical[None], int(replicates), axis=0))
+        strides.append(int(stride_of(physical)))
+        for held, read in zip(values, readers):
+            got, ok = read(batch)
+            got = np.asarray(got, dtype=np.float64)
+            usable &= np.asarray(ok, dtype=bool) & np.isfinite(got).all(axis=1)
+            held.append(got)
+        del batch
+    kept = int(usable.sum())
+    left_out = int(replicates) - kept
+    if kept < 2:
+        raise NotRead(f"{kept} of the {int(replicates):,} replicates could be read in every call by every reader, "
+                      f"and a reading takes two at least.", left_out=left_out)
+    readings, whitenings = [], []
+    for held in values:
+        each = [one[usable] for one in held]
+        white = identifiability.whitening(each[0])
+        if route == "cloud":
+            shared = np.broadcast_to(offsets[:, None, :], (int(cloud_calls), kept, parameters)).copy()
+            readings.append(identifiability.cloud_reading(np.stack(each[1:]), shared, white))
+        else:
+            readings.append(identifiability.difference_reading(np.stack(each[1::2]), np.stack(each[2::2]), step,
+                                                               white))
+        whitenings.append(white)
+    return Derivatives(readings=readings, whitenings=whitenings, left_out=left_out, stride=strides[0],
+                       strides=strides, offsets=offsets)
+
+
+# ── the map and the rough report ─────────────────────────────────────────────────────────────────────────────────────
+def _real(value) -> bool:
+    return isinstance(value, numbers.Real) and not isinstance(value, (bool, np.bool_))
+
+
+def _whole(value) -> bool:
+    return isinstance(value, numbers.Integral) and not isinstance(value, (bool, np.bool_))
+
+
+def _settled(cfg, what: str, *, replicates, route, prior_draws, step, cloud_calls, cloud_spread, device):
+    """The stage's numbers checked before anything is drawn: the replicates, 8 at least, under their key; the route,
+    one of ``ROUTES``, and its step, a cloud's spread and its calls (one more than the box's parameters at least, so
+    that its offsets span them), under the route; the prior's draws, 0 at least, under theirs; and the device, a
+    card, under the device. ``(replicates, prior draws, card)``."""
+    count = require_at_least("replicates", replicates, FEWEST_REPLICATES)
+    if route not in ROUTES:
+        raise Refusal(f"The route the derivatives are read by is one of {', '.join(ROUTES)}; got {route!r}"
+                      f"{default_clause('route')}.", field="route")
+    if not (_real(step) and math.isfinite(step) and step > 0):
+        raise Refusal(f"The step of a difference is a finite number above 0, in spreads of the prior; got {step!r}.",
+                      field="route")
+    if not (_real(cloud_spread) and math.isfinite(cloud_spread) and cloud_spread > 0):
+        raise Refusal(f"The spread of a cloud's offsets is a finite number above 0, in spreads of the prior; got "
+                      f"{cloud_spread!r}.", field="route")
+    fewest = len(_names(cfg)) + 1
+    if not _whole(cloud_calls) or cloud_calls < fewest:
+        raise Refusal(f"A cloud's calls are a whole number, {fewest} at least, one more than the box's parameters, so "
+                      f"that its offsets span them; got {cloud_calls!r}.", field="route")
+    draws = require_at_least("prior_draws", prior_draws, 0)
+    card = named_device(device)
+    if card.type != "cuda":
+        raise Refusal(f"The {what} simulates its replicates on the card alone; got the device {device!r}.",
+                      field="device")
+    return count, draws, card
+
+
+def _no_card(what: str) -> None:
+    if not torch.cuda.is_available():
+        raise Refusal(f"No card is available to this process, and the {what} simulates its replicates on the card.",
+                      field="device")
+
+
+def _reading_record(reading, white, names: list[str], spread: np.ndarray) -> dict:
+    """One reading's part of a point's record: its whitening's width, the numbers it dropped, its shrinkage and its
+    factor; each parameter's noise (by a cloud, what the slopes' spread adds to ``J^T J``'s diagonal, and the
+    residuals' variance beside it); and its Fisher matrix, eigenvalues and weakest directions."""
+    if isinstance(reading, identifiability.CloudReading):
+        noise = np.diag(reading.jacobian.T @ reading.jacobian - reading.fisher)
+        extra = {"residual": float(reading.residual)}
+    else:
+        noise, extra = reading.noise, {}
+    return {"width": int(white.width), "columns_dropped": int(white.dropped), "shrinkage": float(white.shrinkage),
+            "whitening_factor": float(white.factor), "noise": {name: float(value) for name, value in zip(names, noise)},
+            **extra, **_matrix_record(reading.fisher, names, spread)}
+
+
+def _matrix_record(fisher: np.ndarray, names: list[str], spread: np.ndarray) -> dict:
+    return {"eigenvalues": identifiability.eigenvalues(fisher),
+            "weakest": identifiability.directions(fisher, names, spread), "fisher": np.asarray(fisher).tolist()}
+
+
+def _weakest_span(fisher: np.ndarray) -> np.ndarray:
+    """The Fisher matrix's eigenvectors, the weakest first, as columns."""
+    matrix = np.asarray(fisher, dtype=np.float64)
+    return np.linalg.eigh((matrix + matrix.T) / 2.0)[1]
+
+
+def _angles(read: list[tuple[str, np.ndarray]]) -> dict:
+    """For each pair of points read, ``"a / b"``, the largest principal angle, in degrees, between the spans of their
+    weakest one, two and three directions (as many as there are parameters, at most three)."""
+    spans = [(label, _weakest_span(fisher)) for label, fisher in read]
+    out = {}
+    for (a, first), (b, second) in itertools.combinations(spans, 2):
+        count = min(identifiability.WEAKEST, first.shape[1])
+        out[f"{a} / {b}"] = [float(np.max(identifiability.angles(first[:, :k], second[:, :k])))
+                             for k in range(1, count + 1)]
+    return out
+
+
+def _said(point: Point, record: dict, labels: list[str], names: list[str]) -> None:
+    """The lines a point's reading says: its replicates read, the stride its call ran at and what changed it, and
+    for each reading each parameter's noise and its weakest direction."""
+    if "unread" in record:
+        log.warning(f"[identifiability] {point.label}: not read, {record['unread']}")
+        return
+    if "stride_changed" in record:
+        changed = record["stride_changed"]
+        moved = (f"; the step of {', '.join(changed)} ran at another stride" if changed
+                 else "; no parameter's step changed it")
+    else:
+        moved = f"; {record['calls_at_another_stride']} of the cloud's calls ran at another"
+    log.info(f"[identifiability] {point.label}: {record['replicates_left_out']:,} replicates left out; its call ran "
+             f"at a stride of {record['stride']} fine steps a frame{moved}.")
+    readings = record.get("members") or [record]
+    for label, reading in zip(labels, readings):
+        noise = ", ".join(f"{name} {reading['noise'][name]:.3g}" for name in names)
+        weakest = reading["weakest"][0]
+        powers = ", ".join(f"{loading['name']} {loading['power']:+.2f}" for loading in weakest["loadings"][:4])
+        log.info(f"[identifiability]   {label}noise {noise}; the weakest direction, eigenvalue "
+                 f"{weakest['eigenvalue']:.3g}: {powers}.")
+
+
+def _read(cfg, *, what: str, simulator, readers: list[tuple[str, object]], points: list[Point], designs: Designs,
+          experiment, spread: np.ndarray, seed: int, route: str, replicates: int, step: float, cloud_calls: int,
+          cloud_spread: float) -> tuple[list[dict], dict]:
+    """Each point's record, read by every reader of ``readers`` (each its member's id, or None, and the reader), and
+    the angles between the points' weakest directions: for one reader flat, for several one mapping a member and one
+    for their mean."""
+    names = _names(cfg)
+    logged = identifiability.logged(cfg)
+    guard = set_calibration.GuardAtTheClock.for_experiment(cfg, None, experiment, (), log_params=(), model_names=())
+    t_index = len(cfg.params_dict) + int(cfg.rescale_idx["t_scale"])
+
+    def stride_of(physical: np.ndarray) -> int:
+        t = torch.as_tensor(np.asarray(physical, dtype=np.float64)[None, t_index]).to(torch.float32).double()
+        return int(clock.strides_for((guard.dt_exp / t) / guard.dt_nd_min)[0])
+
+    generator = set_calibration.check_generator(REPLICATE_NUMBERS, seed)
+    several = len(readers) > 1
+    records, fishers = [], {key: [] for key, _reader in readers}
+    fishers["mean"] = []
+    for point in points:
+        record = {"source": point.source, "cells": list(point.cells), "draw": point.draw,
+                  "values": {name: float(value) for name, value in zip(names, point.physical)},
+                  "redrawn": int(point.redrawn)}
+        try:
+            got = derivatives(lambda common: Replicates(cfg, simulator, designs, common=common),
+                              [reader for _key, reader in readers], point, logged, spread, route=route,
+                              replicates=replicates, step=step, cloud_calls=cloud_calls, cloud_spread=cloud_spread,
+                              generator=generator, stride_of=stride_of)
+        except NotRead as error:
+            record.update({"replicates_left_out": error.left_out, "stride": stride_of(point.physical),
+                           "unread": str(error)})
+            records.append(record)
+            _said(point, record, [], names)
+            continue
+        record.update({"replicates_left_out": got.left_out, "stride": got.stride})
+        if route == "cloud":
+            record["calls_at_another_stride"] = sum(1 for one in got.strides[1:] if one != got.stride)
+        else:
+            record["stride_changed"] = [name for j, name in enumerate(names)
+                                        if got.strides[1 + 2 * j] != got.stride or got.strides[2 + 2 * j] != got.stride]
+        entries = [_reading_record(reading, white, names, spread)
+                   for reading, white in zip(got.readings, got.whitenings)]
+        if what == VARIANT_MAP:
+            record["members"] = [{"member": key, **entry} for (key, _reader), entry in zip(readers, entries)]
+            if several:
+                mean = np.stack([reading.fisher for reading in got.readings]).mean(axis=0)
+                record["mean"] = _matrix_record(mean, names, spread)
+                fishers["mean"].append((point.label, mean))
+        else:
+            record.update(entries[0])
+        for (key, _reader), reading in zip(readers, got.readings):
+            fishers[key].append((point.label, reading.fisher))
+        records.append(record)
+        _said(point, record, [f"{key}: " if several else "" for key, _reader in readers], names)
+    if several:
+        angles = {key: _angles(read) for key, read in fishers.items()}
+    else:
+        ((_key, _reader),) = readers
+        angles = _angles(fishers[_key])
+    return records, angles
+
+
+def _results(cfg, *, what: str, design: dict, subset, route: str, step: float, cloud_calls: int,
+             cloud_spread: float, replicates: int, seed: int, spread: np.ndarray, points: list, angles: dict,
+             limit: str) -> dict:
+    names = _names(cfg)
+    flags = identifiability.logged(cfg)
+    read_by = ({"step": float(step)} if route == "differences"
+               else {"cloud": {"calls": int(cloud_calls), "spread": float(cloud_spread)}})
+    return {"mode": "sets", "what": what, "design": design, "variables": list(subset), "parameters": names,
+            "route": route, **read_by, "replicates": int(replicates), "seed": int(seed),
+            "coordinates": {"logged": [name for name, flag in zip(names, flags) if flag],
+                            "linear": [name for name, flag in zip(names, flags) if not flag],
+                            "spread": {name: float(value) for name, value in zip(names, spread)}},
+            "points": points, "angles": angles, "limits": [limit]}
+
+
+def _written(store, cfg, *, variant: str, parents: dict, settings: dict, results: dict, name: str, note: str,
+             if_name_taken: str):
+    """The record of kind diagnostic of the sets of recordings, its variant ``variant``, read back."""
+    with store.create("diagnostic", cfg, name=name, note=note, if_name_taken=if_name_taken) as w:
+        file_manager.atomic_write_text(w.payload("results.json"), json.dumps(results, indent=2, allow_nan=False))
+        w.parents = dict(parents)
+        w.config.update(settings)
+        w.body = {"diagnostic": "sets", "variant": variant, "settings": settings, "results": results}
+    return store.load_diagnostic(w.id)
+
+
+def _started(what: str, of: str, points: list[Point], *, replicates: int, route: str, seed: int, drawn: bool) -> None:
+    cells = sum(1 for point in points if point.source == "cell")
+    log.info(f"[identifiability] the {what} {of}: {len(points)} point{'s' if len(points) != 1 else ''} ({cells} from "
+             f"cells, {len(points) - cells} drawn from the prior), {replicates:,} replicates each, read by {route}, "
+             f"seed {seed}" + (" (drawn)." if drawn else "."))
+
+
+@torch.no_grad()
+@public_entry
+def map_sets(cfg, posterior, design, *, variables=None, cells=None, prior_draws: int = PRIOR_DRAWS,
+             seed: "int | None" = None, replicates: int = REPLICATES, route: str = MAP_ROUTE, step: float = STEP,
+             cloud_calls: int = CLOUD_CALLS, cloud_spread: float = CLOUD_SPREAD, device="cuda", name: str = "",
+             note: str = "", store=None, if_name_taken: str = "refuse"):
+    """The local map of the set posterior ``posterior`` (a ``LoadedSetPosterior``) at the design the experiment
+    ``design`` gives (the module's account), each recording keeping the variables ``variables`` names (every variable
+    the posterior was trained on for None): at the cells ``cells`` names and ``prior_draws`` draws of its own prior
+    (inside its region for a narrowed one), ``replicates`` replicates a call simulated on the card ``device`` from the
+    seed ``seed`` (one drawn and recorded when None), read by ``route`` at ``step``, or by ``cloud_calls`` offsets of
+    ``cloud_spread``, by the representation of each member of an average (each with its own frames read at once), else
+    of the posterior. The record is written to ``store`` (the process's store when None) under ``name``, with
+    ``note``, and read back.
+
+    Refused before anything is simulated: replicates below 8; a route of neither kind, a step, a cloud's spread or a
+    cloud's calls it cannot read by, under the route; prior draws below 0; a device that is not a card; a seed out of
+    its range; a name that is taken; a design the posterior cannot be read at, and the variables as an inference
+    refuses them (``set_calibration.design_of``); a prior the posterior was trained from that cannot be read, under the
+    posterior; no card available; a cell that cannot be read or stands too near the box's edge or the guard, and no
+    point at all, under the cell; and draws of the prior that stay too near them, under the draws."""
+    store = resolve_store(store)
+    count, draws, card = _settled(cfg, "local map", replicates=replicates, route=route, prior_draws=prior_draws,
+                                  step=step, cloud_calls=cloud_calls, cloud_spread=cloud_spread, device=device)
+    drawn = seed is None
+    seed = rng.require_seed(random.randrange(2 ** 31) if drawn else seed)
+    store.assert_name_free("diagnostic", name)
+    check_if_name_taken(if_name_taken)
+    designs = set_calibration.design_of(cfg, posterior, design, variables=variables)
+    subset = experiments.subset_of(design, variables)
+    digest = set_calibration.design_digest(design)
+    label = posterior.name or posterior.id
+    reference = posterior.manifest.parents.get("prior")
+    try:
+        prior = set_records.load_training_prior(store, cfg, reference)
+    except Refusal as error:
+        raise Refusal(f"The posterior '{label}' was trained from the prior {reference!r}, which cannot be read: "
+                      f"{str(error).rstrip('.')}.", field="posterior") from None
+    _no_card("local map")
+    members = tuple(posterior.members) or (posterior,)
+    readers = [(member.id, RepresentationReader(member,
+                                                batch_frames=int(member.manifest.body["training"]["batch_frames"])))
+               for member in members]
+    with set_calibration.drawn_inside(posterior):
+        sampler = set_calibration.row_draws(cfg, posterior, prior)
+        spread = coordinate_spread(cfg, sampler, designs, seed=seed)
+        points = points_of(cfg, sampler, posterior.experiment, designs, cells=cells, prior_draws=draws, seed=seed,
+                           margin=max(float(step), CLOUD_TRUNCATION * float(cloud_spread)) * spread)
+    _started("local map", f"of the posterior '{label}' at the design '{design.name}'", points, replicates=count,
+             route=route, seed=seed, drawn=drawn)
+    simulator = SetSimulator(registry.get(cfg.model), posterior.experiment, rescale_idx=cfg.rescale_idx,
+                             tokens=cfg.units_dict, t_scale_hi=cfg.t_scale_bounds[1], chosen=posterior.sets,
+                             device=card)
+    try:
+        records, angles = _read(cfg, what=VARIANT_MAP, simulator=simulator, readers=readers, points=points,
+                                designs=designs, experiment=posterior.experiment, spread=spread, seed=seed,
+                                route=route, replicates=count, step=step, cloud_calls=cloud_calls,
+                                cloud_spread=cloud_spread)
+    finally:
+        simulator.statistics.drop()
+    results = _results(cfg, what=VARIANT_MAP, design={"name": design.name, "sha256": digest}, subset=subset,
+                       route=route, step=step, cloud_calls=cloud_calls, cloud_spread=cloud_spread, replicates=count,
+                       seed=seed, spread=spread, points=records, angles=angles, limit=MAP_LIMIT)
+    settings = {"posterior": posterior.id, "design": design.name, "variables": list(subset),
+                "cells": None if cells is None else [str(one) for one in cells], "prior_draws": draws, "seed": seed,
+                "replicates": count, "route": route, "step": float(step), "cloud_calls": int(cloud_calls),
+                "cloud_spread": float(cloud_spread), "device": str(card)}
+    return _written(store, cfg, variant=VARIANT_MAP, parents={"posterior": posterior.id, "prior": prior.id},
+                    settings=settings, results=results, name=name, note=note, if_name_taken=if_name_taken)
+
+
+@torch.no_grad()
+@public_entry
+def rough_sets(cfg, experiment, *, prior=None, variables=None, cells=None, prior_draws: int = PRIOR_DRAWS,
+               seed: "int | None" = None, replicates: int = REPLICATES, route: str = ROUGH_ROUTE, step: float = STEP,
+               cloud_calls: int = CLOUD_CALLS, cloud_spread: float = CLOUD_SPREAD, device="cuda", name: str = "",
+               note: str = "", store=None, if_name_taken: str = "refuse"):
+    """The rough report of the box of ``cfg`` at the experiment ``experiment``'s own recordings (the module's account),
+    each keeping the variables ``variables`` names (every variable it records for None), read by the generic set's
+    and, for several variables, the between set's numbers with each variable's offset and scale: at the cells
+    ``cells`` names and ``prior_draws`` draws of ``prior`` (a ``LoadedPrior`` of the box, as a training draws it), or
+    of the box drawn uniformly as its bijection places it when None; ``replicates`` replicates a call simulated on the
+    card ``device`` from the seed ``seed`` (one drawn and recorded when None), read by ``route`` at ``step``, or by
+    ``cloud_calls`` offsets of ``cloud_spread``. The record names the bounds file and the experiment, each with its
+    sha256, in its settings, since neither is a record; it is written to ``store`` (the process's store when None)
+    under ``name``, with ``note``, and read back.
+
+    Refused before anything is simulated: replicates below 8; a route of neither kind, a step, a cloud's spread or a
+    cloud's calls it cannot read by, under the route; prior draws below 0; a device that is not a card; a seed out of
+    its range; a name that is taken; a model that is not one of one's own, under the model; an experiment of another
+    model or of no recording, under the experiment; variables the experiment does not record, under the variables; a
+    prior over other parameters than the box's, under the prior; no card available; a cell that cannot be read or
+    stands too near the box's edge or the guard, and no point at all, under the cell; and draws that stay too near
+    them, under the draws."""
+    store = resolve_store(store)
+    count, draws, card = _settled(cfg, "rough report", replicates=replicates, route=route, prior_draws=prior_draws,
+                                  step=step, cloud_calls=cloud_calls, cloud_spread=cloud_spread, device=device)
+    drawn = seed is None
+    seed = rng.require_seed(random.randrange(2 ** 31) if drawn else seed)
+    store.assert_name_free("diagnostic", name)
+    check_if_name_taken(if_name_taken)
+    spec = registry.get(cfg.model)
+    if spec is None or not spec.is_user_model or spec.compiled is None:
+        raise Refusal(f"The rough report simulates a model of one's own, compiled from its model file; {cfg.model!r} "
+                      f"is not one.", field="model")
+    if str(experiment.model).lower() != str(cfg.model).lower():
+        raise Refusal(f"The experiment '{experiment.name}' is of the model {experiment.model}, and this box is of "
+                      f"{cfg.model}.", field="experiment")
+    try:
+        subset = experiments.subset_of(experiment, variables)
+    except ValueError as error:
+        raise Refusal(str(error), field="variables") from None
+    try:
+        designs = design_draws.designs_of(experiment, variables=subset)
+    except ValueError as error:
+        raise Refusal(f"The experiment '{experiment.name}' gives no design to read: {str(error).rstrip('.')}.",
+                      field="experiment") from None
+    digest = set_calibration.design_digest(experiment)
+    bounds = cfg.sources.get("bounds")
+    bounds_file = provenance.file_ref(bounds, relative_to=config.RESOURCES_ROOT) if bounds else None
+    model_names = list(spec.compiled.param_names)
+    if prior is not None:
+        gmm = prior.manifest.body.get("gmm") if isinstance(prior.manifest.body.get("gmm"), dict) else {}
+        if gmm.get("param_keys") is not None and list(gmm["param_keys"]) != list(cfg.params_dict):
+            raise Refusal(f"The prior '{prior.name or prior.id}' is over the parameters {list(gmm['param_keys'])}, and "
+                          f"this box infers {list(cfg.params_dict)}.", field="prior")
+    _no_card("rough report")
+    if prior is None:
+        sampler = BoxDraws(cfg, experiment)
+    else:
+        grid = design_draws.length_grid(experiment.family.length, experiment.frame_interval)
+        sampler = set_training.RowDraws.for_experiment(cfg, prior, experiment, grid,
+                                                       log_params=set_training.log_params_of(cfg),
+                                                       model_names=model_names)
+        width = len(cfg.params_dict) + len(cfg.rescale_params)
+        sampler.theta_mean = torch.zeros(width, dtype=torch.float64)
+        sampler.theta_std = torch.ones(width, dtype=torch.float64)
+    spread = coordinate_spread(cfg, sampler, designs, seed=seed)
+    points = points_of(cfg, sampler, experiment, designs, cells=cells, prior_draws=draws, seed=seed,
+                       margin=max(float(step), CLOUD_TRUNCATION * float(cloud_spread)) * spread)
+    source = "the box drawn uniformly" if prior is None else f"the prior '{prior.name or prior.id}'"
+    _started("rough report", f"of {source} at the experiment '{experiment.name}'", points, replicates=count,
+             route=route, seed=seed, drawn=drawn)
+    simulator = SetSimulator(spec, experiment, rescale_idx=cfg.rescale_idx, tokens=cfg.units_dict,
+                             t_scale_hi=cfg.t_scale_bounds[1],
+                             chosen=set_training.chosen_sets(None, variables=len(experiment.channels)), device=card)
+    try:
+        records, angles = _read(cfg, what=VARIANT_ROUGH, simulator=simulator, readers=[(None, StatisticsReader())],
+                                points=points, designs=designs, experiment=experiment, spread=spread, seed=seed,
+                                route=route, replicates=count, step=step, cloud_calls=cloud_calls,
+                                cloud_spread=cloud_spread)
+    finally:
+        simulator.statistics.drop()
+    named = {"name": experiment.name, "sha256": digest}
+    results = _results(cfg, what=VARIANT_ROUGH, design=named, subset=subset, route=route, step=step,
+                       cloud_calls=cloud_calls, cloud_spread=cloud_spread, replicates=count, seed=seed, spread=spread,
+                       points=records, angles=angles, limit=ROUGH_LIMIT)
+    settings = {"experiment": named, "bounds": bounds_file, "prior": None if prior is None else prior.id,
+                "variables": list(subset), "cells": None if cells is None else [str(one) for one in cells],
+                "prior_draws": draws, "seed": seed, "replicates": count, "route": route, "step": float(step),
+                "cloud_calls": int(cloud_calls), "cloud_spread": float(cloud_spread), "device": str(card)}
+    return _written(store, cfg, variant=VARIANT_ROUGH, parents={} if prior is None else {"prior": prior.id},
+                    settings=settings, results=results, name=name, note=note, if_name_taken=if_name_taken)

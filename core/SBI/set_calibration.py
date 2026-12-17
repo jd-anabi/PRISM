@@ -466,7 +466,7 @@ def simulated_observations(cfg, posterior, prior, designs: Designs, *, count: in
 
 
 # ── one observation of a given truth ─────────────────────────────────────────────────────────────────────────────────
-class _GuardAtTheClock(RowDraws):
+class GuardAtTheClock(RowDraws):
     """The set trainer's fine-step guard alone (``RowDraws.past_the_guard``), at the clock the trainer's draws read
     (``RowDraws.for_experiment``, which hands it the frame interval in the cell's time unit and the fine step the set
     simulation call reads for an experiment on a box). It draws no row, so it holds no prior and builds nothing else of
@@ -486,7 +486,7 @@ def truth_rows(cfg, posterior, designs: Designs, truth: torch.Tensor) -> Rows:
     nd, rescale = set_training.to_typed(physical, names, registry.get(cfg.model).compiled.param_names)
     column = int(cfg.rescale_idx["t_scale"])
     longest = designs.frames.max(dim=1).values
-    guard = _GuardAtTheClock.for_experiment(cfg, None, posterior.experiment, (), log_params=(), model_names=())
+    guard = GuardAtTheClock.for_experiment(cfg, None, posterior.experiment, (), log_params=(), model_names=())
     if bool(guard.past_the_guard(rescale[:, column], longest).any()):
         t_scale = float(physical[0, len(names) + column])
         raise Refusal(f"The cell's time scale, t_scale = {t_scale:g} {units.cell_unit('s', cfg.units_dict)}, would take "

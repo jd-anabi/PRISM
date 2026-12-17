@@ -29,7 +29,9 @@ flag's entry here ends with the same clause. The examples are run from the repos
   [sets pass-rule](#sets-pass-rule) reads its own. So
   `experiment`, the key of an experiment file's refusals and of what a model cannot take of one,
   maps to `--experiment` in the tool's table, and `design`, the key of a design's, to `--design`.
-  No other subcommand takes an experiment.
+  The [identifiability](#identifiability) family reads one the same way: `identifiability rough` its
+  experiment with `--experiment`, and `identifiability map` its design with `--design`. No other
+  subcommand takes an experiment.
 - **What goes where.** The tool's own framing lines (`[cfg]`, `[prism]`, `[smoke]`, and the `artifacts`
   family's listings and reports) are prints on stdout. They
   are not records, so no `log.txt` holds them. A stage's messages are records: information goes to
@@ -41,7 +43,8 @@ flag's entry here ends with the same clause. The examples are run from the repos
   Python's own form on stderr, and the run's `log.txt` keeps it too. Refusals and usage errors go to stderr
   ([Exit codes](#exit-codes)).
 - **The parameter order is printed on every run.** Every command that builds a configuration opens
-  with its `[cfg]` lines: the model and the device, the [sets](#sets) modes with `mode=SETS`, the
+  with its `[cfg]` lines: the model and the device, the [sets](#sets) and
+  [identifiability](#identifiability) modes with `mode=SETS`, the
   kind of observation they read, between them; the bounds file; then the ND order and the rescale
   order. The simulators bind parameter columns by
   position, so a bounds file whose order differs from the one a command assumes mis-binds values
@@ -59,8 +62,8 @@ flag's entry here ends with the same clause. The examples are run from the repos
   finite number of minutes above 0 itself, in the minutes typed. `sets smoke` is the other way
   round: its defaults are its own small sizes, which it always passes.
 - **Flags in full.** argparse accepts an unambiguous prefix of a long flag on `prior` and the
-  `artifacts` modes; the `sets` modes refuse abbreviations so that a flag typed from habit cannot
-  silently set a longer one. This page always writes flags in full.
+  `artifacts` modes; the `sets` and `identifiability` modes refuse abbreviations so that a flag typed
+  from habit cannot silently set a longer one. This page always writes flags in full.
 - **`--help` costs nothing.** It builds the parser only, which imports no torch, so it answers at
   once and needs no graphics card. A command imports its heavy modules after its flags parse.
 
@@ -71,9 +74,9 @@ briefly, with the default its own `--help` states; a fourth section says how a t
 
 ### Configuration flags
 
-Taken by `prior` and the `sets` modes (`core.tool.config_args.add_config_flags`), all but
-`sets smoke`, which takes `--device` alone: its model and bounds file are its own. `artifacts` takes
-none of them.
+Taken by `prior`, the `sets` modes and the `identifiability` modes
+(`core.tool.config_args.add_config_flags`), all but `sets smoke`, which takes `--device` alone: its
+model and bounds file are its own. `artifacts` takes none of them.
 
 - `--bounds PATH` — required. The bounds file declares which parameters are inferred, in what order
   and over what box. What a command loads
@@ -93,8 +96,8 @@ none of them.
 
 ### Naming flags
 
-Taken by every command that writes a record except `sets smoke`, which names nothing: `prior` and
-the other `sets` modes.
+Taken by every command that writes a record except `sets smoke`, which names nothing: `prior`, the
+other `sets` modes and the `identifiability` modes.
 
 - `--name NAME` — names the record the command writes; `''`, the default, leaves it unnamed. A taken
   name is refused when the stage starts, before anything is spent. `sets infer` names only its
@@ -132,9 +135,9 @@ narrowed parent around another observation is refused outright ([sets round](#se
 are recordings of another design than a narrowed set posterior's round, whatever is given.
 
 - `--accept-truncated` — load a non-amortized (narrowed) posterior. Taken by `sets infer`,
-  `sets sbc`, `sets ppc`, `sets pass-rule`, `sets step`, `sets input-use` and `sets round`, the
-  modes that load a set posterior, and by `sets average`, to average the narrowed trainings of one
-  narrowing round.
+  `sets sbc`, `sets ppc`, `sets pass-rule`, `sets step`, `sets input-use`, `sets round` and
+  `identifiability map`, the modes that load a set posterior, and by `sets average`, to average
+  the narrowed trainings of one narrowing round.
 - `--accept-other-observation` — `sets infer` and `sets ppc`: run a narrowed posterior on
   an observation other than its region's. A simulated inference always needs it for a narrowed
   posterior: re-simulating a cell draws new noise, so the observation can never be the region's own.
@@ -209,9 +212,9 @@ Two more are set rather than read as settings:
   exits 1 too.
 - **130, Ctrl-C.** `prism <subcommand>: interrupted: ` and advice for what was cut short: the
   `interrupt_note` each command's parser sets (`core.tool.prior`, `core.tool.browse`,
-  `core.tool.sets`). A command that set none would get the plain advice (`core.tool.INTERRUPT_NOTE`):
-  that the record being written is written only once it is whole, so nothing was kept; nothing resumes
-  it, and the same command starts it again.
+  `core.tool.sets`, `core.tool.identifiability`). A command that set none would get the plain
+  advice (`core.tool.INTERRUPT_NOTE`): that the record being written is written only once it is
+  whole, so nothing was kept; nothing resumes it, and the same command starts it again.
   - `prior`: a prior's record is written only once the prior is whole, so nothing was kept; nothing
     resumes a build, and the same command starts it again;
   - the `artifacts` modes: they keep no batches and nothing resumes them, and `artifacts list` shows
@@ -247,7 +250,9 @@ Two more are set rather than read as settings:
   - `sets smoke`: each stage's records are written as the stage ends, in the store its `[smoke]` line
     names; the stage stopped kept nothing of its own, but a training or a round stopped after a saved
     pass is kept, as a `[fit]` line says; nothing resumes the card test, and the same command runs it
-    again, in a fresh store unless `--store-root` names one.
+    again, in a fresh store unless `--store-root` names one;
+  - `identifiability map` and `identifiability rough`: each writes its record only once it is whole,
+    so nothing was kept, and the same command starts it again.
 
 ## prior
 
@@ -1217,6 +1222,138 @@ recordings', fails the run.
 
 **Exit codes** as in [Exit codes](#exit-codes).
 
+## identifiability
+
+How well a model's parameters can be told apart at a few points of its box (`core.SBI.local_map`),
+the identifiability report's local map and rough report. At each point, a cell or a draw of a prior,
+replicates are simulated from the same random numbers at the point and at a small step of each
+parameter on either side, and what reads them gives each parameter's Fisher information and the
+directions read least. `map` reads the representation a set posterior learned, at a design; `rough`
+reads the generic set's statistics, and for several variables the between set's, with each
+variable's offset and scale, at an experiment's own recordings and before any training. Each writes
+one record of the kind `diagnostic`, and the stage says, for every point, each parameter's noise
+beside its information and the parameters whose step changed the stride a recording was simulated
+at. Both run on the card alone.
+The two say `mode=SETS` on their `[cfg]` line, each mode is a parser of its own, and none takes an
+abbreviated flag. No step of the window runs them.
+
+The points are the cells of the model's folder named with `--cell`, each once, or without it every
+cell there that holds every parameter of the box (one that cannot be read is left out and warned of),
+then `--prior-draws` draws: of the map's posterior's own prior (inside its region for a narrowed
+posterior), or of the prior `rough --prior` names, or of the box drawn uniformly, each parameter on
+the scale its bijection places it on. Cells with the same values are read once. A draw that stands
+too near its box's edge, in the coordinates the derivatives are taken in, or whose time scale takes
+the design's longest recording past the simulator's fine-step guard is drawn again, and counted in
+its point's record. The derivatives are taken in each parameter's coordinate, its logarithm where its
+box's low end is above 0 and the parameter itself elsewhere, over the prior's spread of that
+coordinate, read from 65,536 draws (`core.SBI.local_map.SPREAD_DRAWS`). A difference steps 0.03 of
+that spread (`core.SBI.local_map.STEP`); a cloud's 32 calls stand at normal offsets of 0.05 of it,
+cut at three (`CLOUD_CALLS`, `CLOUD_SPREAD`, `CLOUD_TRUNCATION`).
+
+### identifiability map
+
+The local map of a set posterior at a design (`core.SBI.local_map.map_sets`): the recordings an
+experiment gives, each keeping the variables `--variables` names, read at each point by the
+representation of each member of an average, each with its own frames, and by the mean of their
+Fisher matrices, else by the posterior's own.
+
+- `--bounds PATH` — required; see [Configuration flags](#configuration-flags).
+- `--model NAME` — see [Configuration flags](#configuration-flags) (default the model folder the bounds file is in, upper-cased).
+- `--device auto|cpu|cuda` — see [Configuration flags](#configuration-flags); the replicates are simulated on the card, so `cpu` is refused (default auto).
+- `--name NAME` — see [Naming flags](#naming-flags).
+- `--note TEXT` — see [Naming flags](#naming-flags).
+- `--posterior REF` — required: the set posterior to map, by name or id, one `sets train` or `sets average` wrote over this bounds file.
+- `--design NAME` — required: the experiment whose recordings are the design, by its name, read as [sets sbc](#sets-sbc) reads its design.
+- `--variables NAME[,NAME...]` — the variables each recording at the design keeps, comma-separated, in any order, among those the posterior was trained on and a subset its training drew; the others are hidden, as a training hides a variable its design does not keep (default every variable the posterior was trained on).
+- `--cell NAME` — a cell to read at, by its name, the file `NAME.txt` in the model's `cells/` folder; give it once a cell (default every cell of the model's folder that holds every parameter of the box).
+- `--prior-draws N` — the points drawn from the posterior's prior beside the cells (default 8).
+- `--seed N` — the seed the prior's draws, the replicates' common random numbers and a cloud's offsets are drawn from; without it the stage draws one and records it (default none: one is drawn and recorded).
+- `--replicates N` — the replicates simulated at each point and at each of its steps, 8 at least (default 1024).
+- `--route differences|cloud` — the route the derivatives are read by: `differences`, a central difference at a step of each parameter on either side, or `cloud`, a straight line fitted to calls at small random offsets of every parameter at once. A cloud overstates the information of a parameter the representation reads weakly: the curvature of its response, common to a call's replicates, is counted as information, about the spread of the offsets squared (default differences).
+- `--accept-truncated` — see [Acceptance flags](#acceptance-flags); a narrowed posterior is mapped at points drawn inside its region.
+
+**Writes** a record of the kind `diagnostic`, its variant `local map`, its parents the posterior and
+the prior it was trained from, and prints `[prism] diagnostic <name>__<id>  <path>`. Its results, in
+the manifest and in `results.json`, hold `mode` `sets` and `what` `local map`; the design's name and
+the hash of its file; the variables read; the box's parameters in its order (`parameters`), since
+the record's keys are written sorted; the route, with its step or its cloud's calls and spread; the
+replicates and the seed; the coordinates, the parameters read in logarithms and those read as they
+are, and each coordinate's spread; and, for each point, where it came from (a cell, named, or a
+draw, numbered from 1), its values, the draws taken again on its way (`redrawn`), the replicates
+left out (one none of whose recordings is finite, or whose reading is not, is left out of every
+call), the stride its call ran at, in fine steps a frame, and the parameters whose step ran at
+another (`stride_changed`; for a cloud, the calls that did, `calls_at_another_stride`), and for each
+member, by its id, its whitening's width, the numbers it dropped, its shrinkage and its factor, each
+parameter's noise, the Fisher matrix, its eigenvalues and its weakest directions; for an average,
+their mean's matrix, eigenvalues and weakest directions. A point no reading can be taken at records
+why (`unread`). The angles between the points' weakest one, two and three directions are kept for
+each pair of points, for each member and for the mean of an average, and the record's limit says
+that the map holds at its points alone, for the representation learned at the design and variables
+read. The record's settings hold every setting it ran with.
+
+**Refuses**, before anything is simulated: a posterior that is not there, is not a set posterior or
+does not match `--bounds` `(--posterior)`; a narrowed posterior without `--accept-truncated`
+`(--accept-truncated)`; a design file that is not there or that the experiment's reader refuses, and
+a design the posterior cannot be read at, as [sets sbc](#sets-sbc) refuses one `(--design)`; a
+`--replicates` below 8 `(--replicates)`; a `--prior-draws` below 0 `(--prior-draws)`; a device that is
+not the card `(--device)`; a `--seed` out of range `(--seed)`; a taken name; variables as
+[sets sbc](#sets-sbc) refuses them `(--variables)`; a prior the posterior was trained from that
+cannot be read `(--posterior)`; no card available to the process `(--device)`; a cell that is not one
+of the model's, cannot be read under the box or stands too near its box's edge or the guard, naming
+the parameter, and no point at all `(--cell)`; and draws of the prior that stay too near them after
+a hundred draws again `(--prior-draws)`.
+
+**Usage errors**: a `--route` of neither kind, a `--design` with a folder in it, and a
+`--variables` with an empty name among its names.
+
+**Exit codes** as in [Exit codes](#exit-codes).
+
+### identifiability rough
+
+The rough report of an experiment (`core.SBI.local_map.rough_sets`): the box of a model of one's own
+at the experiment's own recordings, each keeping the variables `--variables` names, read at each
+point by the generic set's numbers and, for an experiment of several variables, the between set's,
+with each variable's offset and scale, before any training. It sees only what those numbers see of
+the recordings, and nothing here gates a training.
+
+- `--bounds PATH` — required; see [Configuration flags](#configuration-flags).
+- `--model NAME` — see [Configuration flags](#configuration-flags) (default the model folder the bounds file is in, upper-cased).
+- `--device auto|cpu|cuda` — see [Configuration flags](#configuration-flags); the replicates are simulated on the card, so `cpu` is refused (default auto).
+- `--name NAME` — see [Naming flags](#naming-flags).
+- `--note TEXT` — see [Naming flags](#naming-flags).
+- `--experiment NAME` — required: the experiment whose own recordings are simulated at each point, by its name, read as [sets train](#sets-train) reads its experiment.
+- `--prior REF` — the prior the points beside the cells are drawn from, by name or id, one [prior](#prior) built for the model on its own kernel over this bounds file (default none: the box drawn uniformly).
+- `--variables NAME[,NAME...]` — the variables each recording keeps, comma-separated, in any order, among those the experiment records (default every variable the experiment records).
+- `--cell NAME` — a cell to read at, by its name, the file `NAME.txt` in the model's `cells/` folder; give it once a cell (default every cell of the model's folder that holds every parameter of the box).
+- `--prior-draws N` — the points drawn from the prior, or from the box, beside the cells (default 8).
+- `--seed N` — the seed the draws, the replicates' common random numbers and a cloud's offsets are drawn from; without it the stage draws one and records it (default none: one is drawn and recorded).
+- `--replicates N` — the replicates simulated at each point and at each of its steps, 8 at least (default 1024).
+- `--route differences|cloud` — the route the derivatives are read by, as for [identifiability map](#identifiability-map); a cloud overstates the information of a parameter the statistics read weakly (default differences).
+
+**Writes** a record of the kind `diagnostic`, its variant `rough report`, its parent the prior when
+one is named and none otherwise, and prints `[prism] diagnostic <name>__<id>  <path>`. Its results
+are the map's, `what` `rough report`, the experiment in the design's place, and one reading at each
+point, flat in the point's record, with its whitening, noise, Fisher matrix, eigenvalues and weakest
+directions; the angles are kept for each pair of points. Its settings name the experiment and the
+bounds file, each with the hash of its file, since neither is a record, and the prior's id or none.
+
+**Refuses**, before anything is simulated: an experiment file that is not there or that the
+experiment's reader refuses, one of another model, and one that gives no design to read
+`(--experiment)`; a `--replicates` below 8 `(--replicates)`; a `--prior-draws` below 0
+`(--prior-draws)`; a device that is not the card `(--device)`; a `--seed` out of range `(--seed)`; a
+taken name; a model that is not one of one's own `(--model)`; a variable the experiment does not
+record, one named twice, and none `(--variables)`; a prior that cannot be read as a training's prior
+(`core.SBI.set_records.load_training_prior`), or one over other parameters than the box's `(--prior)`;
+no card available to the process
+`(--device)`; a cell that is not one of the model's, cannot be read under the box or stands too near
+its box's edge or the guard, naming the parameter, and no point at all `(--cell)`; and draws that
+stay too near them after a hundred draws again `(--prior-draws)`.
+
+**Usage errors**: a `--route` of neither kind, an `--experiment` with any folder in it but `bench/`,
+and a `--variables` with an empty name among its names.
+
+**Exit codes** as in [Exit codes](#exit-codes).
+
 ## artifacts
 
 Reads, annotates and tidies the store of records: the command-line twin of the window's Records
@@ -1390,23 +1527,16 @@ inference on a simulated cell, as the card's check after a change to code that m
 Repeated the rank-uniformity test (SBC) on one posterior of the earlier design, each repeat on a fresh
 calibration set, to measure its run-to-run spread. [sets sbc](#sets-sbc) calibrates a set posterior.
 
-### identifiability
+### The earlier design's identifiability checks
 
 Three checks of what a posterior of the earlier design measured, or whether the information was there at
-all. [sets input-use](#sets-input-use) reads how much a set posterior uses each part of its input.
-
-### identifiability rotation
-
-Decomposed a trained posterior's Fisher eigenbasis.
-
-### identifiability laplace
-
-The Laplace marginal spread of every parameter at a cell's ground truth and at draws from the
-training prior.
-
-### identifiability jacobian
-
-The degeneracy map at a cell's ground truth, with no posterior.
+all, the modes of an `identifiability` family of that design: `rotation` decomposed a trained
+posterior's Fisher eigenbasis; `laplace` read the Laplace marginal spread of every parameter at a
+cell's ground truth and at draws from the training prior; and `jacobian` drew the degeneracy map at a
+cell's ground truth, with no posterior. [sets input-use](#sets-input-use) reads how much a set
+posterior uses each part of its input, and the [identifiability](#identifiability) family of today
+reads how well a set posterior's representation, or statistics alone, tell each parameter at a few
+points of the box.
 
 ### ablation
 
@@ -1434,9 +1564,10 @@ How hard a lab could drive a cell.
 
 The tool replaced a folder of scripts, each of which read its settings from the environment, and an
 interactive prompt interface. `smoke_train.py` became `smoke`, `sbc_characterize.py` `sbc`,
-`posterior_identifiability.py`, `identifiability_offgt.py` and `degeneracy_map.py` the three
-`identifiability` modes, and `channel_ablation.py` `ablation`; `chi_f0_sweep.py`, `chi_mask_audit.py`
-and `build_master_cells.py`, which measured the chi band and drive, audited masked probes and chose
+`posterior_identifiability.py`, `identifiability_offgt.py` and `degeneracy_map.py` the three modes
+of the earlier design's `identifiability` family, and `channel_ablation.py` `ablation`;
+`chi_f0_sweep.py`, `chi_mask_audit.py` and `build_master_cells.py`, which measured the chi band and
+drive, audited masked probes and chose
 the master cells, were archived and rebuilt as the three `probes` modes. Those commands checked
 the earlier design, and they are gone with it ([Commands that are gone](#commands-that-are-gone)): of
 what they did, the `sets` family keeps the card test ([sets smoke](#sets-smoke)), a calibration

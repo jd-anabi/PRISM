@@ -5,9 +5,12 @@ matrix read as eigenvalues, directions and angles. Everything here is numpy in d
 WHAT THESE LOCK DOWN.
     * A parameter is read in its log where its box's low end is above 0 and as it is where the box reaches 0 (for the
       typed 3D model's tier-1 box, s and delta_E), and the physical values come back from the coordinates.
-    * The covariance of replicates is the sample covariance where they outnumber the numbers read, and Schafer and
-      Strimmer's shrinkage towards its diagonal where they do not, the weight their analytic one, checked against the
-      test's own float64 reference, the result positive definite.
+    * The covariance of replicates is the sample covariance where they outnumber the numbers read by three or more, and
+      Schafer and Strimmer's shrinkage towards its diagonal where they do not, the weight their analytic one, checked
+      against the test's own float64 reference, the result positive definite.
+    * Where the sample covariance is taken as it is, the whitening scales the precision by the inverse-Wishart factor,
+      so that the whitened squared length of a fixed vector is unbiased over Gaussian replicates of known covariance,
+      within a few standard errors of a seeded mean; where it is shrunk, no factor is applied.
     * Differences of a reader linear in the parameters, taken under common numbers, give its whitened Jacobian and
       its Fisher matrix exactly, with no noise; with independent replicates the noise is their differences' spread
       over the replicates, and it corrects the Fisher matrix, each against the test's own reference.
@@ -78,33 +81,64 @@ def test_a_parameter_read_in_its_log_is_refused_at_or_below_0():
                 identifiability.coordinates(np.array([[1.0, value]]), flags)
 
 
-def test_the_covariance_is_shrunk_towards_its_diagonal_only_where_replicates_are_not_more_than_numbers():
-    """Replicates that outnumber the numbers give their sample covariance and no shrinkage; replicates that do not are
-    shrunk towards the diagonal by the analytic weight, the variances kept and the covariances scaled, the result
-    positive definite."""
+def test_the_covariance_is_shrunk_towards_its_diagonal_only_where_replicates_do_not_outnumber_the_numbers_by_three():
+    """Replicates that outnumber the numbers by three or more give their sample covariance and no shrinkage, eleven
+    replicates of eight numbers among them; replicates that do not (sixteen of forty, and ten of eight, where the factor
+    that unbiases the inverse is not above 0) are shrunk towards the diagonal by the analytic weight, the variances
+    kept and the covariances scaled, the result positive definite."""
     rng = np.random.default_rng(1)
-    many = rng.normal(size=(64, 8))
-    cov, weight = identifiability.shrunk_covariance(many)
-    assert weight == 0.0 and np.array_equal(cov, np.cov(many, rowvar=False, ddof=1))
-    few = rng.normal(size=(16, 40))      # _schafer_strimmer: the test's own float64 reference of the analytic weight
-    cov, weight = identifiability.shrunk_covariance(few)
-    s = np.cov(few, rowvar=False, ddof=1)
-    assert 0.0 < weight <= 1.0 and weight == pytest.approx(_schafer_strimmer(few), abs=1e-12)
-    assert np.allclose(cov, weight * np.diag(np.diag(s)) + (1 - weight) * s, rtol=0, atol=1e-12)
-    assert np.linalg.eigvalsh(cov).min() > 0
+    for many in (rng.normal(size=(64, 8)), rng.normal(size=(11, 8))):
+        cov, weight = identifiability.shrunk_covariance(many)
+        assert weight == 0.0 and np.array_equal(cov, np.cov(many, rowvar=False, ddof=1)), many.shape
+    for few in (rng.normal(size=(16, 40)), rng.normal(size=(10, 8))):
+        # _schafer_strimmer: the test's own float64 reference of the analytic weight
+        cov, weight = identifiability.shrunk_covariance(few)
+        s = np.cov(few, rowvar=False, ddof=1)
+        assert 0.0 < weight <= 1.0 and weight == pytest.approx(_schafer_strimmer(few), abs=1e-12), few.shape
+        assert np.allclose(cov, weight * np.diag(np.diag(s)) + (1 - weight) * s, rtol=0, atol=1e-12), few.shape
+        assert np.linalg.eigvalsh(cov).min() > 0, few.shape
 
 
 def test_the_whitening_drops_the_columns_that_do_not_vary_and_whitens_the_rest():
     """A column whose variance over the replicates is at most the floor is dropped and counted; the rest are whitened
-    by the inverse of the Cholesky factor of their covariance, so that their covariance after it is the identity."""
+    by the inverse of the Cholesky factor of their covariance scaled by the square root of the inverse-Wishart factor,
+    (64 - 4 - 2) / (64 - 1) for 64 replicates of the four numbers kept, so that their covariance after it is that
+    factor times the identity."""
     rng = np.random.default_rng(3)
     samples = np.concatenate([rng.normal(size=(64, 3)) @ rng.normal(size=(3, 3)), np.full((64, 1), 2.5),
                               rng.normal(size=(64, 1))], axis=1)
     white = identifiability.whitening(samples)
     assert white.columns.tolist() == [0, 1, 2, 4] and white.dropped == 1 and white.shrinkage == 0.0
+    assert white.factor == 58 / 63
     kept = samples[:, white.columns] @ white.matrix.T
-    assert np.allclose(np.cov(kept, rowvar=False, ddof=1), np.eye(4), rtol=0, atol=1e-12)
+    assert np.allclose(np.cov(kept, rowvar=False, ddof=1), white.factor * np.eye(4), rtol=0, atol=1e-12)
     assert np.allclose(np.tril(white.matrix), white.matrix, rtol=0, atol=0)
+
+
+def test_the_whitened_squared_length_of_a_fixed_vector_is_unbiased_for_gaussian_replicates_of_known_covariance():
+    """Over 4,000 sets of 24 Gaussian replicates of eight numbers of one known covariance, the whitened squared length
+    of one fixed vector averages its true value, ``d^T Sigma^-1 d``, within four standard errors of the mean; without
+    the inverse-Wishart factor, (24 - 8 - 2) / (24 - 1), the mean would be 23/14 of it, more than ten standard errors
+    above. Where the replicates do not outnumber the numbers by three or more the covariance is shrunk and no factor is
+    applied."""
+    rng = np.random.default_rng(5)
+    width, replicates, trials = 8, 24, 4000
+    a = rng.normal(size=(width, width))
+    sigma = a @ a.T + 0.5 * np.eye(width)
+    cholesky = np.linalg.cholesky(sigma)
+    d = rng.normal(size=width)
+    truth = float(d @ np.linalg.solve(sigma, d))
+    lengths = np.empty(trials)
+    for trial in range(trials):
+        white = identifiability.whitening(rng.normal(size=(replicates, width)) @ cholesky.T)
+        assert white.shrinkage == 0.0 and white.factor == (replicates - width - 2) / (replicates - 1)
+        lengths[trial] = float(np.sum(white.apply(d) ** 2))
+    mean, error = float(lengths.mean()), float(lengths.std(ddof=1) / math.sqrt(trials))
+    assert abs(mean - truth) < 4 * error, (mean, truth, error)
+    assert mean / white.factor - truth > 10 * error, (mean / white.factor, truth, error)
+    for few in (width + 1, width + 2):
+        white = identifiability.whitening(rng.normal(size=(few, width)) @ cholesky.T)
+        assert white.shrinkage > 0.0 and white.factor == 1.0, few
 
 
 def test_differences_of_a_linear_reader_under_common_numbers_give_its_jacobian_and_fisher_exactly():

@@ -50,6 +50,8 @@ _NAMES = {"--name": (NONE, None), "--note": (NONE, None)}
 _RESUME_FIT = {"--resume-fit": (BEHAVIOUR, "a new training")}            # sets train only
 # the statistic sets a training reads when none is chosen (core.SBI.set_training.chosen_sets)
 _SETS = "the generic set, whole, and for an experiment of several variables the between set beside it"
+# the cells the identifiability report reads at when none is named (core.SBI.local_map.points_of)
+_CELLS = "every cell of the model's folder that holds every parameter of the box"
 
 _PER_LEAF = {
     "prior": {**_CONFIG, **_NAMES,
@@ -109,6 +111,18 @@ _PER_LEAF = {
     "sets smoke": {"--device": (VALUE, None), "--seed": (VALUE, None),
                    "--store-root": (BEHAVIOUR, "a fresh temporary directory, left on disk"),
                    "--prior": (BEHAVIOUR, "the model's own, built on its kernel over the same box")},
+    # the identifiability report: the points are the cells that hold the box and draws of the prior, the map's its
+    # posterior's own and the rough report's the box drawn uniformly unless a prior is named; the seed is drawn and
+    # recorded when not given
+    "identifiability map": {**_CONFIG, **_NAMES, **_none("--posterior", "--design"),
+                            "--variables": (BEHAVIOUR, "every variable the posterior was trained on"),
+                            "--cell": (BEHAVIOUR, _CELLS), **_value("--prior-draws", "--replicates", "--route"),
+                            "--seed": (VALUE, None)},
+    "identifiability rough": {**_CONFIG, **_NAMES, **_none("--experiment"),
+                              "--prior": (BEHAVIOUR, "none: the box drawn uniformly"),
+                              "--variables": (BEHAVIOUR, "every variable the experiment records"),
+                              "--cell": (BEHAVIOUR, _CELLS), **_value("--prior-draws", "--replicates", "--route"),
+                              "--seed": (VALUE, None)},
     # the artifacts family names its kind and artifact positionally; only two modes take a value flag
     "artifacts list": {},
     "artifacts show": {},

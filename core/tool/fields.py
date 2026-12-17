@@ -106,6 +106,10 @@ FLAG: dict[str, str | None] = {
     "predictive_observations": "--predictive-observations",
     # the use of each part of a set posterior's input: the held-out rows it reads
     "rows": "--rows",
+    # the identifiability report: the replicates at each point, the route of the derivatives, the prior's points
+    "replicates": "--replicates",
+    "route": "--route",
+    "prior_draws": "--prior-draws",
 }
 
 

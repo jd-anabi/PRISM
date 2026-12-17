@@ -1267,7 +1267,7 @@ def test_a_given_truth_is_simulated_from_the_checks_generator_inside_the_trainer
 
 
 def test_the_clock_guard_reads_only_the_frame_and_least_step(cfg, held, monkeypatch):
-    """The guard a given truth is held to (``_GuardAtTheClock``) is the set trainer's fine-step guard alone, at the
+    """The guard a given truth is held to (``GuardAtTheClock``) is the set trainer's fine-step guard alone, at the
     clock the trainer's draws read: it holds the frame interval and the least fine step, in the cell's time unit, that
     the set simulation call reads for the posterior's experiment, and nothing else of the trainer's draws, no prior and
     no family; and across the box's time scales, those that are no number above 0 among them, and recordings of one
@@ -1276,7 +1276,7 @@ def test_the_clock_guard_reads_only_the_frame_and_least_step(cfg, held, monkeypa
     which holds nothing else, would fail."""
     from core.Solvers import fused
     experiment = held.posterior.experiment
-    guard = set_calibration._GuardAtTheClock.for_experiment(cfg, None, experiment, (), log_params=(), model_names=())
+    guard = set_calibration.GuardAtTheClock.for_experiment(cfg, None, experiment, (), log_params=(), model_names=())
     dt_exp, dt_nd_min, _steady = set_training._clock_of(cfg, experiment)
     assert vars(guard) == {"dt_exp": float(dt_exp), "dt_nd_min": float(dt_nd_min)}
     monkeypatch.setattr(fused, "MAX_FINE_STEPS", 20 * 1999)

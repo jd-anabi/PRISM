@@ -852,7 +852,7 @@ def test_sets_smoke_keeps_its_own_sizes(monkeypatch):
         raise AssertionError("the card test trained through the averaged training")
 
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
-    monkeypatch.setattr(tool_sets, "_experiment", lambda cfg, name: SimpleNamespace(name=name, conditions=()))
+    monkeypatch.setattr(tool_sets, "experiment_of", lambda cfg, name: SimpleNamespace(name=name, conditions=()))
     monkeypatch.setattr(tool_sets, "_design", lambda cfg, name: SimpleNamespace(name=name, conditions=()))
     monkeypatch.setattr(set_records, "load_training_prior", lambda store, cfg, ref: "PRIOR")
     monkeypatch.setattr(set_training, "train_sets", trained)
@@ -862,6 +862,87 @@ def test_sets_smoke_keeps_its_own_sizes(monkeypatch):
     ((kwargs),) = handed
     assert {key: kwargs[key] for key in tool_sets.SMOKE_TRAINING} == tool_sets.SMOKE_TRAINING
     assert "wall_s" not in kwargs and "trainings" not in kwargs
+
+
+def _identifiability_argv(bounds, mode, *more):
+    first = (["--posterior", "sp", "--design", "spontaneous-pair"] if mode == "map"
+             else ["--experiment", "spontaneous-pair"])
+    return ["identifiability", mode, *_cfg(bounds), *first, *more]
+
+
+def test_identifiability_map_and_rough_hand_every_flag_to_their_stage(tool_env, monkeypatch, capsys):
+    """Every flag of ``identifiability map`` and ``identifiability rough`` is one keyword of its stage, given only
+    when the flag is, so that each default stays with the stage: each --cell one name of the cells, in the order
+    given; --variables the names read; --prior-draws, --seed, --replicates and --route as typed; the configuration's
+    device. The map loads its posterior by its reference, with the consent to read a narrowed one when it is given and
+    nothing otherwise, and reads its design by its name; the rough report reads its experiment by its name and loads
+    its prior, when one is named, as a training's prior, and hands none on otherwise. A route that is neither kind, a
+    consent the rough report does not take, a --design that cannot be one and a --variables with an empty name are
+    usage errors, and nothing is loaded."""
+    from core import experiments
+    from core.SBI import local_map, set_records
+    bounds, cell, root = tool_env
+    posterior, prior = _trained(), SimpleNamespace(id="pr", name="")
+    held = SimpleNamespace(name="spontaneous-pair", conditions=(), channels=_CHANNELS)
+    loads, priors, read = [], [], []
+    monkeypatch.setattr(set_records, "load_set_posterior",
+                        lambda store, cfg, ref, **given: loads.append((ref, given)) or posterior)
+    monkeypatch.setattr(set_records, "load_training_prior", lambda store, cfg, ref: priors.append(ref) or prior)
+    monkeypatch.setattr(experiments, "read_experiment", lambda path: read.append(Path(path)) or held)
+    mapped, rough = _Rec(_art(root, "diagnostic")), _Rec(_art(root, "diagnostic"))
+    monkeypatch.setattr(local_map, "map_sets", mapped)
+    monkeypatch.setattr(local_map, "rough_sets", rough)
+    every = ("--variables", "x", "--cell", "a", "--cell", "b", "--prior-draws", "3", "--seed", "5", "--replicates",
+             "64", "--route", "cloud", "--name", "m1", "--note", "n")
+    settings = {"variables", "cells", "prior_draws", "seed", "replicates", "route", "device", "name", "note", "store"}
+
+    assert main(_identifiability_argv(bounds, "map", *every, "--accept-truncated")) == 0
+    (cfg, got, design), kw = mapped.calls[0]
+    assert got is posterior and design is held
+    assert read == [config.experiments_folder(cfg.model) / "spontaneous-pair.json"]
+    ((ref, given),) = loads
+    assert ref == "sp" and set(given) == {"accept"} and given["accept"].truncated is True
+    assert set(kw) == settings
+    assert ((kw["variables"], kw["cells"], kw["prior_draws"], kw["seed"], kw["replicates"], kw["route"])
+            == (("x",), ("a", "b"), 3, 5, 64, "cloud"))
+    assert (kw["device"], kw["name"], kw["note"]) == ("cpu", "m1", "n")
+    mapped.calls.clear()
+    loads.clear()
+    assert main(_identifiability_argv(bounds, "map")) == 0
+    assert set(mapped.calls[0][1]) == {"device", "name", "note", "store"} and loads == [("sp", {})]
+
+    read.clear()
+    assert main(_identifiability_argv(bounds, "rough", "--prior", "pr", *every)) == 0
+    (cfg, experiment), kw = rough.calls[0]
+    assert experiment is held and priors == ["pr"]
+    assert read == [config.experiments_folder(cfg.model) / "spontaneous-pair.json"]
+    assert set(kw) == settings | {"prior"} and kw["prior"] is prior
+    assert ((kw["variables"], kw["cells"], kw["prior_draws"], kw["seed"], kw["replicates"], kw["route"])
+            == (("x",), ("a", "b"), 3, 5, 64, "cloud"))
+    rough.calls.clear()
+    priors.clear()
+    assert main(_identifiability_argv(bounds, "rough")) == 0
+    assert set(rough.calls[0][1]) == {"device", "name", "note", "store"} and priors == []
+
+    loads.clear()
+    read.clear()
+    mapped.calls.clear()
+    rough.calls.clear()
+    for argv in (_identifiability_argv(bounds, "map", "--route", "slope"),
+                 _identifiability_argv(bounds, "rough", "--accept-truncated"),
+                 _identifiability_argv(bounds, "map", "--variables", "x,,p"),
+                 ["identifiability", "map", *_cfg(bounds), "--posterior", "sp", "--design", "../spontaneous-pair"]):
+        capsys.readouterr()
+        assert main(argv) == 2, argv
+    assert (loads, read, mapped.calls, rough.calls) == ([], [], [], [])
+
+
+def test_the_identifiability_routes_are_the_stages_own():
+    """The routes ``--route`` offers are the stage's, in its order: the parser module names them itself, since it may
+    not import the stage, which imports torch."""
+    from core.SBI import local_map
+    from core.tool import identifiability
+    assert identifiability.ROUTES == local_map.ROUTES
 
 
 def _sets_sbc_argv(bounds, *more):
@@ -1726,13 +1807,14 @@ def test_usage_errors_exit_2(tool_env, capsys):
 
 def test_the_help_lists_no_command_the_program_no_longer_has(capsys):
     """PRISM infers a cell's parameters from sets of recordings and does nothing else: the tool's commands are the
-    prior, the sets family and the store's own, listed in that order, the prior first since every chain starts there.
-    The commands of the effective temperature -- its measurement, its sweep study and the comparisons of their records
-    -- are neither parsed nor listed, and the help names none of the three."""
+    prior, the sets family, the identifiability family, which reads what the sets of recordings can tell of each
+    parameter, and the store's own, listed in that order, the prior first since every chain starts there. The commands
+    of the effective temperature -- its measurement, its sweep study and the comparisons of their records -- are
+    neither parsed nor listed, and the help names none of the three."""
     import re
     parser = build_parser()
     commands, = [action.choices for action in parser._actions if isinstance(action, argparse._SubParsersAction)]
-    assert list(commands) == ["prior", "sets", "artifacts"], list(commands)
+    assert list(commands) == ["prior", "sets", "identifiability", "artifacts"], list(commands)
     capsys.readouterr()
     assert main(["--help"]) == 0
     said = capsys.readouterr().out
@@ -1742,8 +1824,7 @@ def test_the_help_lists_no_command_the_program_no_longer_has(capsys):
     capsys.readouterr()
 
 
-@pytest.mark.parametrize("command", ["train", "validate", "infer", "tsnpe", "smoke", "sbc", "identifiability",
-                                     "ablation", "probes"])
+@pytest.mark.parametrize("command", ["train", "validate", "infer", "tsnpe", "smoke", "sbc", "ablation", "probes"])
 def test_a_removed_command_is_refused_by_the_parser(command, capsys):
     """A command of today's design is no command of the tool's: the parser refuses it as it refuses any word it does
     not know, exit 2, naming the word as no choice of its, before anything is configured, loaded or written, whatever

@@ -1,0 +1,159 @@
+"""``python -m core identifiability <mode>``: how well the parameters of a model of one's own can be told apart at a few
+points of its box, by the representation a set posterior learned or by statistics alone (core/SBI/local_map.py).
+
+``map`` reads the local map of a set posterior at a design: at each point, a cell or a draw of the posterior's own
+prior, replicates are simulated there and at a small step of each parameter on either side, from common random
+numbers, and the representation each member of the posterior reads (an average's every member, and their mean) gives
+the Fisher information of each parameter and the directions the representation tells least. ``rough`` reads the rough
+report of an experiment, with no training: the same at the experiment's own recordings, read by the generic set's
+numbers and, for several variables, the between set's, at the cells and at draws of the box, drawn uniformly or from a
+prior named. Each writes one record, a diagnostic, and the lines each stage says name, for every point, each
+parameter's noise beside its information and the parameters whose step changed the stride a recording was simulated
+at. Each mode is a parser of its own, built with ``allow_abbrev=False``, so a flag that means nothing to a mode is an
+argparse error and a prefix of a longer option is no option.
+
+THE FLAGS. Every flag is one keyword of its stage, given only when the flag is, so that each default stays with the
+stage that owns it. Each ``--cell`` is one cell's name, in the order given; without one, the stage reads every cell of
+the model's folder that holds every parameter of the box. ``--variables`` is read as ``sets``' checks read it, the names
+comma-separated. ``--seed``, when not given, is not handed on: the stage draws one and records it. ``--route`` is the
+route the derivatives are read by: ``differences``, a central difference at a step of each parameter, or ``cloud``,
+a straight line fitted to calls at small random offsets of every parameter at once, which overstates the information
+of a parameter the representation reads weakly, since the curvature of its response, common to a call's replicates,
+is counted as information (the spread of the offsets squared). The map's ``--design`` names its design as ``sets sbc``
+names one, and its ``--accept-truncated`` consents to reading a narrowed posterior, at its own region's prior; the
+rough report's ``--experiment`` names its experiment as ``sets train`` names one, and its ``--prior`` is a prior
+``prior`` built for the model, loaded as a training loads it.
+
+Torch-free at import, like every parser module: the stage module is imported inside the handlers, so ``--help`` costs
+no torch import.
+"""
+from . import sets
+from .config_args import add_config_flags, add_name_flags, knobs, report
+
+#: The routes the derivatives are read by, as the stage names them (``local_map.ROUTES``, which a test holds this to):
+#: a central difference at a step of each parameter, or a straight line through a cloud of calls about the point.
+ROUTES = ("differences", "cloud")
+
+#: What Ctrl-C leaves behind: nothing, since each mode's record is written only once it is whole.
+MAP_INTERRUPT_NOTE = ("the local map of a set posterior writes its record only once it is whole, so nothing was kept; "
+                      "the same command starts it again.")
+ROUGH_INTERRUPT_NOTE = ("the rough report of an experiment writes its record only once it is whole, so nothing was "
+                        "kept; the same command starts it again.")
+
+_MAP = "identifiability map"
+_ROUGH = "identifiability rough"
+_KNOBS = ("prior_draws", "seed", "replicates", "route")
+
+#: How a flag names an experiment's file, in the model's folder of experiments or in its folder of bench experiments.
+_NAMED = "its file in the model's folder of experiments, without .json, or bench/ and its name for a bench experiment"
+
+
+# ── the handlers ─────────────────────────────────────────────────────────────────────────────────────────────────────
+def _cells(args) -> dict:
+    """``{"cells": (name, ...)}`` in the order given, or nothing when no ``--cell`` was, so that the stage reads every
+    cell of the model's folder that holds the box."""
+    return {} if args.cells is None else {"cells": tuple(args.cells)}
+
+
+def _map(args, store) -> int:
+    name = sets.experiment_name(args.design, "--design", "spontaneous-pair")
+    variables = sets.variables_of(args)
+    from core.SBI import local_map, set_records
+    cfg = sets.config_of(args)
+    posterior = set_records.load_set_posterior(store, cfg, args.posterior, **sets.consents_of(args))
+    design = sets.design_for(cfg, posterior, name)
+    mapped = local_map.map_sets(cfg, posterior, design, device=str(cfg.hw.device), name=args.name, note=args.note,
+                                store=store, **variables, **_cells(args), **knobs(args, *_KNOBS))
+    report(mapped)
+    return 0
+
+
+def _rough(args, store) -> int:
+    name = sets.experiment_name(args.experiment)
+    variables = sets.variables_of(args)
+    from core.SBI import local_map, set_records
+    cfg = sets.config_of(args)
+    prior = {} if args.prior is None else {"prior": set_records.load_training_prior(store, cfg, args.prior)}
+    experiment = sets.experiment_of(cfg, name)
+    rough = local_map.rough_sets(cfg, experiment, device=str(cfg.hw.device), name=args.name, note=args.note,
+                                 store=store, **prior, **variables, **_cells(args), **knobs(args, *_KNOBS))
+    report(rough)
+    return 0
+
+
+# ── the parsers ──────────────────────────────────────────────────────────────────────────────────────────────────────
+def _point_flags(p, leaf: str) -> None:
+    """The flags both modes share, after what each reads: the variables, the points, the replicates and the route,
+    each stating its default from the help table under ``leaf`` ("identifiability map")."""
+    sets.value_flag(p, leaf, "--cell", dest="cells", action="append", default=None, metavar="NAME",
+                    help="a cell to read at, by its name: its file in the model's folder of cells, without .txt; give "
+                         "it once a cell. A cell whose values stand too near its box's edge, in the coordinates the "
+                         "derivatives are taken in, is refused")
+    sets.value_flag(p, leaf, "--prior-draws", type=int, default=None, metavar="N",
+                    help="the points drawn from the prior beside the cells, each drawn again while it stands too near "
+                         "the box's edge or takes the design's longest recording past the simulator's fine-step guard")
+    sets.value_flag(p, leaf, "--seed", type=int, default=None, metavar="N",
+                    help="the seed the prior's draws, the replicates' common random numbers and the cloud's offsets "
+                         "are drawn from")
+    sets.value_flag(p, leaf, "--replicates", type=int, default=None, metavar="N",
+                    help="the replicates simulated at each point and at each of its steps, from the same random "
+                         "numbers; at least 8")
+    sets.value_flag(p, leaf, "--route", choices=ROUTES, default=None,
+                    help="the route the derivatives are read by: differences, a central difference at a step of each "
+                         "parameter on either side, or cloud, a straight line fitted to calls at small random offsets "
+                         "of every parameter at once, which overstates the information of a parameter read weakly, "
+                         "since the curvature of its response, common to a call's replicates, is counted as "
+                         "information")
+
+
+def _register_map(modes) -> None:
+    text = ("the local map of a set posterior at a design: at each point, how well the representation each member "
+            "reads tells each parameter, from replicates simulated there and at a step of each parameter")
+    mapped = modes.add_parser("map", help=text, description=text, allow_abbrev=False)
+    add_config_flags(mapped)
+    add_name_flags(mapped)
+    mapped.add_argument("--posterior", required=True, metavar="REF",
+                        help="the set posterior to map: its name, or its id")
+    mapped.add_argument("--design", required=True, metavar="NAME",
+                        help=f"the experiment whose recordings are the design, by its name: {_NAMED}; the file of "
+                             f"that name when it records the posterior's channels, else the one twin named after it, "
+                             f"NAME-*.json, that does")
+    sets.value_flag(mapped, _MAP, "--variables", default=None, metavar="NAME[,NAME...]",
+                    help="the variables each recording at the design keeps, among those the posterior was trained on, "
+                         "comma-separated, in any order, a subset its training drew; the others are hidden, as a "
+                         "training hides a variable its design does not keep")
+    _point_flags(mapped, _MAP)
+    sets.accept_flags(mapped, other_observation=False)
+    mapped.set_defaults(handler=_map, interrupt_note=MAP_INTERRUPT_NOTE)
+
+
+def _register_rough(modes) -> None:
+    text = ("the rough report of an experiment, before any training: at each point, how well the generic set's "
+            "statistics, and the between set's for several variables, tell each parameter")
+    rough = modes.add_parser("rough", help=text, description=text, allow_abbrev=False)
+    add_config_flags(rough)
+    add_name_flags(rough)
+    rough.add_argument("--experiment", required=True, metavar="NAME",
+                       help=f"the experiment whose own recordings are simulated at each point, by its name: {_NAMED}")
+    sets.value_flag(rough, _ROUGH, "--prior", default=None, metavar="REF",
+                    help="the prior the points beside the cells are drawn from, one prior built for the model on its "
+                         "own kernel: its name, or its id")
+    sets.value_flag(rough, _ROUGH, "--variables", default=None, metavar="NAME[,NAME...]",
+                    help="the variables each recording keeps, among those the experiment records, comma-separated, in "
+                         "any order")
+    _point_flags(rough, _ROUGH)
+    rough.set_defaults(handler=_rough, interrupt_note=ROUGH_INTERRUPT_NOTE)
+
+
+def register(sub) -> dict:
+    """``{"identifiability": parent}``: the family's parent parser, its modes under ``mode``."""
+    text = ("map how well a model's parameters can be told apart at a few points of its box, by a set posterior's "
+            "representation or by statistics alone")
+    p = sub.add_parser("identifiability", help=text, description=text, allow_abbrev=False)
+    modes = p.add_subparsers(dest="mode", required=True)
+    _register_map(modes)
+    _register_rough(modes)
+    # the metavar names the modes in a bare `identifiability` usage error, never the internal dest
+    modes.metavar = "{" + ",".join(modes.choices) + "}"
+    return {"identifiability": p}
+
