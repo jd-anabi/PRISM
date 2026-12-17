@@ -10,14 +10,19 @@ variables (x kept in every design, p in half of them) and one of the development
 prior, their networks fresh, the simulation standing in (each observation's truths the calibration's own draws and its
 recordings made up as the set simulation call reduces its own):
     * a variable is claimed needed for a parameter only when some pair of a design and a subset holding it reaches the
-      threshold and no readable pair lacking it does, over every design; a variable no readable pair leaves out cannot
-      be judged, and is listed so, never claimed;
+      threshold, at it or below, and no readable pair lacking it does, over every design: one lacking it that reaches
+      it leaves no claim; a pair lacking it whose narrowing of the parameter is not a finite number, as where every
+      draw of its observations was not finite, decides nothing of that parameter, and with no other lacking pair no
+      claim is made on it; a variable no readable pair leaves out cannot be judged, and is listed so, never claimed;
     * a claim is confirmed when the confirming posterior stays above the threshold at every design, not confirmed when
       it reaches it at any, and unconfirmed with no confirming posterior or where a design it could not read leaves
       the question open;
     * the log ratio is the mean of the finite differences with its standard error, those not finite left out and
       counted; the prior's density at a truth is the latent prior's less the log of the share of it inside the
-      fine-step guard at the design's longest recording, the set trainer's own share;
+      fine-step guard at the design's longest recording, the set trainer's own share; the posterior's, the flow's at
+      the truth less the log of the posterior's spread, so that the report's log ratio is, for a flow of known density
+      and a spread other than 1, the hand's: the flow's density less the prior's at the truth put back by the
+      posterior's mean and spread;
     * the share of designs drawn counts those of the same variables and the same number of recordings in all, over
       100,000 designs of the posterior's family from the report's own generator;
     * the principal directions are read from the posterior's draws' own covariance in log coordinates, against numpy's
@@ -30,7 +35,13 @@ recordings made up as the set simulation call reduces its own):
       taken out, a second for one variable, or one whose design of a name holds other recordings, is refused under its
       key, and a bench design under the design, each before anything is simulated;
     * the record is a diagnostic of the sets of recordings, naming its posterior, its prior and each confirming
-      posterior, which the store then keeps from being deleted under it, with the report's limits written into it.
+      posterior, which the store then keeps from being deleted under it, with the report's limits written into it;
+    * a narrowed posterior, its round trained at two spontaneous recordings of 1.5 s in a region of two directions, is
+      read at its round's design alone with the whole set alone, the other subsets listed not readable, drawn in
+      training every time, the consent it was read under recorded; the prior's density there the region's, minus
+      infinity outside it, less the log of the share of the prior the region keeps and of the share inside it within
+      the guard, the set trainer's own two shares; and designs named for it, a confirming posterior for it and a
+      narrowed confirming posterior each refused before anything is simulated.
 On the card: a tiny report of the posterior of two variables at the spontaneous pair, confirmed by the posterior of x
 alone.
 
@@ -51,7 +62,7 @@ from core.artifacts.store import StoreError, kind_of_parent_key
 from core.experiments import Recording, read_experiment
 from core.refusals import Refusal
 from core.SBI import (design_draws, identifiability, reparam, set_calibration, set_pass_rule, set_records, set_report,
-                      set_training)
+                      set_rounds, set_training)
 from core.SBI.design_draws import Designs
 from tests._fixtures import _prior_artifact, made_up_set_batch, two_variable_set_posterior
 
@@ -161,6 +172,24 @@ def _subset(design: dict, variables) -> dict:
     return next(one for one in design["subsets"] if one["variables"] == list(variables))
 
 
+def _narrowed(cfg, posterior, prior, frames: int = 1500):
+    """``posterior`` read as a narrowed one: its round trained at two spontaneous recordings of ``frames`` frames, in a
+    region of its own z-scoring along the first two parameters, each between its prior draws' 15th and 85th
+    percentiles, read under the consent to read a narrowed posterior."""
+    n = len(cfg.params_dict) + len(cfg.rescale_params)
+    draws = set_calibration.row_draws(cfg, posterior, prior)
+    with rng.seeded(4, _CPU):
+        latent = draws.latent.sample((20_000,)).double()
+    q = torch.quantile(((latent - posterior.theta_mean) / posterior.theta_std)[:, :2],
+                       torch.tensor([0.15, 0.85], dtype=torch.float64), dim=0)
+    region = set_rounds.SetRegion(axes=torch.eye(n, dtype=torch.float64), lo=q[0], hi=q[1],
+                                  theta_mean=posterior.theta_mean, theta_std=posterior.theta_std, level=0.999,
+                                  n_directions=2, parent=posterior.id, observation_digest="ab" * 8,
+                                  design=({"condition": None, "frames": frames},) * 2,
+                                  prior_fingerprint=prior.fingerprint)
+    return replace(posterior, region=region, accepted=["truncated"])
+
+
 # ── the claims ───────────────────────────────────────────────────────────────────────────────────────────────────────
 def test_y_is_needed_for_q_only_when_pairs_holding_y_alone_reach_the_threshold():
     pairs = {("bench", ("x", "p")): {"k": 0.3, "tau": 0.9}, ("bench", ("x",)): {"k": 0.6, "tau": 0.95},
@@ -171,6 +200,41 @@ def test_y_is_needed_for_q_only_when_pairs_holding_y_alone_reach_the_threshold()
                        "by": [{"design": "bench", "variables": ["x", "p"], "narrowing": 0.3},
                               {"design": "largest", "variables": ["x", "p"], "narrowing": 0.45}]}]
     assert not_judged == [{"variable": "x", "reason": "no readable pair leaves it out"}]
+
+
+def test_a_pair_lacking_y_that_reaches_the_threshold_leaves_no_claim_and_one_holding_y_at_it_makes_one():
+    """For k, the pair of x alone at the largest design reaches the threshold exactly, so no pair holding p alone does
+    and there is no claim on k; for tau, the pair of x and p at the bench design narrows it to the threshold exactly,
+    at it or below, and no pair of x alone does: p is needed for tau, by that pair alone."""
+    pairs = {("bench", ("x", "p")): {"k": 0.3, "tau": 0.5}, ("bench", ("x",)): {"k": 0.6, "tau": 0.95},
+             ("largest", ("x", "p")): {"k": 0.45, "tau": 0.8}, ("largest", ("x",)): {"k": 0.5, "tau": 0.7},
+             ("bench", ("p",)): None, ("largest", ("p",)): None}
+    claims, not_judged = set_report.needed_claims(pairs, ("x", "p"), ("k", "tau"), 0.5)
+    assert claims == [{"variable": "p", "parameter": "tau", "status": "unconfirmed",
+                       "by": [{"design": "bench", "variables": ["x", "p"], "narrowing": 0.5}]}]
+    assert not_judged == [{"variable": "x", "reason": "no readable pair leaves it out"}]
+
+
+@pytest.mark.parametrize("unread", [None, math.nan], ids=["none", "nan"])
+def test_a_lacking_pair_with_no_finite_narrowing_of_q_decides_nothing_for_q(unread):
+    """A pair whose observations were read but whose every draw was not finite gives no narrowing (None, NaN before
+    the record's plain numbers): lacking p, it decides nothing of a parameter it gives none of. With the pairs of x
+    alone giving no narrowing of k, p is not claimed for k, however far the pairs holding it narrow it, and is still
+    judged on tau, which they give; with them giving none of either parameter, p cannot be judged, as no readable pair
+    leaves it out, and nothing is claimed."""
+    pairs = {("bench", ("x", "p")): {"k": 0.3, "tau": 0.4}, ("bench", ("x",)): {"k": unread, "tau": 0.7},
+             ("largest", ("x", "p")): {"k": 0.4, "tau": 0.45}, ("largest", ("x",)): {"k": unread, "tau": 0.8},
+             ("bench", ("p",)): None, ("largest", ("p",)): None}
+    claims, not_judged = set_report.needed_claims(pairs, ("x", "p"), ("k", "tau"), 0.5)
+    assert claims == [{"variable": "p", "parameter": "tau", "status": "unconfirmed",
+                       "by": [{"design": "bench", "variables": ["x", "p"], "narrowing": 0.4},
+                              {"design": "largest", "variables": ["x", "p"], "narrowing": 0.45}]}]
+    assert not_judged == [{"variable": "x", "reason": "no readable pair leaves it out"}]
+    pairs[("bench", ("x",))] = pairs[("largest", ("x",))] = {"k": unread, "tau": unread}
+    claims, not_judged = set_report.needed_claims(pairs, ("x", "p"), ("k", "tau"), 0.5)
+    assert claims == []
+    assert not_judged == [{"variable": "x", "reason": "no readable pair leaves it out"},
+                          {"variable": "p", "reason": "no readable pair leaves it out"}]
 
 
 def test_a_claim_is_confirmed_above_the_threshold_at_every_design_and_not_when_it_reaches_it_at_one():
@@ -248,6 +312,68 @@ def test_the_drawn_share_counts_designs_of_the_same_variables_and_recordings_in_
     assert set_report.DESIGN_SHARE_DRAWS == 100_000
     assert set_report.drawn_share(posterior, designs, seed=5) == hits / 100_000
     assert 0.0 < hits / 100_000 < 0.5, "four recordings with x alone are some of the designs drawn, not most"
+
+
+class _NormalFlow:
+    """A flow of known density, a standard normal in each of the flow's coordinates whatever its condition, drawn from
+    torch's generators."""
+
+    def __init__(self, n: int):
+        self.n = n
+
+    def sample(self, shape, condition):
+        (take,) = shape
+        return torch.randn((take, int(condition.shape[0]), self.n))
+
+    def loss(self, theta, condition):
+        return 0.5 * (theta.to(torch.float64) ** 2).sum(dim=-1) + 0.5 * self.n * math.log(2 * math.pi)
+
+
+def test_the_posteriors_log_density_is_the_flows_less_the_log_of_its_spread(monkeypatch):
+    """The posterior's log density at a truth, in the latent coordinates: the flow's at the truth in its own
+    coordinates (minus its loss), less the log of the posterior's spread summed over the parameters, read a few rows at
+    a time: by hand for a standard normal flow and a spread of 2 and 3."""
+    monkeypatch.setattr(set_report, "DENSITY_ROWS", 2)
+    posterior = SimpleNamespace(estimator=_NormalFlow(2), theta_std=torch.tensor([2.0, 3.0], dtype=torch.float64))
+    theta = torch.tensor([[0.5, -1.0], [0.0, 0.0], [2.0, 1.0], [-0.25, 0.75], [1.5, -2.0]])
+    density = set_report._posterior_log_density(posterior, theta, torch.zeros((5, 3)))
+    want = [-0.5 * (a * a + b * b) - math.log(2 * math.pi) - math.log(6.0) for a, b in theta.tolist()]
+    assert density.dtype == torch.float64 and density.tolist() == pytest.approx(want, rel=0, abs=1e-12)
+
+
+def test_the_reports_log_ratio_is_the_flows_density_less_the_priors_at_each_truth(cfg, held, monkeypatch):
+    """With a flow of known density, a standard normal in its coordinates, and a posterior's mean and spread other than
+    0 and 1, the report's log ratio at the spontaneous pair, with x and p and with x alone, is the hand's: at each
+    observation's truth, the flow's log density at it less the log of the spread, less the prior's log density at the
+    truth put back by the posterior's mean and spread, over the observations read."""
+    n = len(cfg.params_dict) + len(cfg.rescale_params)
+    posterior = replace(held.two, estimator=_NormalFlow(n),
+                        theta_mean=torch.linspace(-0.3, 0.3, n, dtype=torch.float64),
+                        theta_std=torch.linspace(0.5, 2.0, n, dtype=torch.float64))
+    seen = []
+
+    def simulate(c, p, prior, designs, *, count, name, seed, device):
+        out = _simulated(c, p, prior, designs, count=count, name=name, seed=seed, device=device)
+        seen.append((designs, out))
+        return out
+
+    monkeypatch.setattr(set_calibration, "simulated_observations", simulate)
+    monkeypatch.setattr(set_calibration.torch.cuda, "is_available", lambda: True)
+    loaded = set_report.report_sets(cfg, posterior, designs=("spontaneous-pair",), store=held.store, **_SMALL)
+    draws = set_calibration.row_draws(cfg, posterior, held.prior)
+    reads = loaded.results["designs"][0]["subsets"][:2]
+    assert len(seen) == len(reads) == 2
+    for (designs, simulated), read in zip(seen, reads):
+        theta = simulated.rows.theta[simulated.readable].to(torch.float64)
+        flow = (-0.5 * (theta ** 2).sum(dim=1) - 0.5 * n * math.log(2 * math.pi)
+                - float(torch.log(posterior.theta_std).sum()))
+        latent = theta * posterior.theta_std + posterior.theta_mean
+        prior = set_report.prior_log_density(draws, designs, latent, device=_CPU)
+        want = set_report.log_ratio(flow.numpy(), prior.numpy())
+        assert want["observations"] == read["observations"]["read"] == 3 and want["left_out"] == 0
+        assert read["log_ratio"]["observations"] == 3 and read["log_ratio"]["left_out"] == 0
+        assert read["log_ratio"]["mean"] == pytest.approx(want["mean"], rel=1e-9, abs=1e-9), read["variables"]
+        assert read["log_ratio"]["standard_error"] == pytest.approx(want["standard_error"], rel=1e-9, abs=1e-9)
 
 
 # ── the directions ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -450,6 +576,71 @@ def test_the_reports_limits_are_written_into_it(cfg, held, asked):
         "exact, and holds in expectation, not for each observation.")
     loaded = set_report.report_sets(cfg, held.two, designs=("spontaneous-pair",), store=held.store, **_SMALL)
     assert loaded.results["limits"] == list(set_report.LIMITS)
+
+
+# ── a narrowed posterior ─────────────────────────────────────────────────────────────────────────────────────────────
+def test_a_narrowed_posteriors_prior_density_is_its_regions_less_the_logs_of_its_two_shares(cfg, held):
+    """At a narrowed posterior's round's design, the prior's log density at a truth is the latent prior's inside the
+    region and minus infinity outside, less the log of the share of the prior the region keeps and the log of the share
+    of the rows inside it whose time scale keeps the round's longest recording inside the fine-step guard: the set
+    trainer's own two shares (``RowDraws.region_shares``), measured on as many draws from a fixed seed. The guard
+    stands in, past it every time scale above the median, so that the second share is well under 1."""
+    narrowed = _narrowed(cfg, held.two, held.prior)
+    draws = set_calibration.row_draws(cfg, narrowed, held.prior)
+    assert draws.inside is not None
+    with rng.seeded(3, _CPU):
+        _nd, rescale = set_training.to_typed(draws.T(draws.latent.sample((4096,))), draws.names, draws.model_names)
+    cut = float(rescale[:, draws.t_column].double().median())
+    draws.past_the_guard = lambda t_scales, longest: t_scales.detach().to("cpu", torch.float32).double() > cut
+    designs = set_calibration.design_of(cfg, narrowed, set_pass_rule.round_design(narrowed))
+    assert designs.frames.tolist() == [[1500, 1500]]
+    kept, share = draws.region_shares(_CPU, set_report.PRIOR_COVARIANCE_DRAWS)
+    assert 0.2 < kept < 0.8 and 0.2 < share < 0.8, (kept, share)
+    with rng.seeded(4, _CPU):
+        latent = draws.latent.sample((64,))
+    inside = set_training.inside_region(narrowed.region, latent)
+    assert 0 < int(inside.sum()) < 64
+    density = set_report.prior_log_density(draws, designs, latent, device=_CPU)
+    assert density.dtype == torch.float64 and density.shape == (64,)
+    assert bool((density[~inside] == -math.inf).all())
+    expected = draws.inside.log_prob(latent).to(torch.float64) - math.log(kept) - math.log(share)
+    assert torch.allclose(density[inside], expected[inside], rtol=0, atol=1e-4), (density, expected)
+
+
+def test_a_narrowed_posterior_is_read_at_its_rounds_design_with_the_whole_set_alone(cfg, held, asked):
+    """A narrowed posterior of x and p is read at its round's design alone, named "round", with x and p, at the
+    calibration's own name and seed; x alone and p alone, which its round never drew, are listed not readable and
+    nothing is simulated for them; its round drew that design every time, and its record holds the consent it was read
+    under. Before anything is simulated: designs named for it are refused under the design; a confirming posterior
+    named for it, and a narrowed confirming posterior named for an amortized one, under the confirming posterior."""
+    narrowed = _narrowed(cfg, held.two, held.prior)
+    with pytest.raises(Refusal) as refused:
+        set_report.report_sets(cfg, narrowed, designs=("spontaneous-pair",), store=held.store, **_SMALL)
+    assert refused.value.field == "design" and "is narrowed" in str(refused.value), str(refused.value)
+    with pytest.raises(Refusal) as refused:
+        set_report.report_sets(cfg, narrowed, threshold=0.5, confirming=(held.one,), store=held.store, **_SMALL)
+    assert refused.value.field == "confirm", str(refused.value)
+    assert str(refused.value).startswith("The posterior 'two' is narrowed"), str(refused.value)
+    with pytest.raises(Refusal) as refused:
+        set_report.report_sets(cfg, held.two, designs=("spontaneous-pair",), threshold=0.5,
+                               confirming=(_narrowed(cfg, held.one, held.prior),), store=held.store, **_SMALL)
+    assert refused.value.field == "confirm", str(refused.value)
+    assert str(refused.value).startswith("The confirming posterior 'one' is narrowed"), str(refused.value)
+    assert asked == []
+    loaded = set_report.report_sets(cfg, narrowed, threshold=0.5, store=held.store, **_SMALL)
+    (design,) = loaded.results["designs"]
+    assert design["name"] == set_pass_rule.ROUND == "round"
+    assert design["sha256"] == set_calibration.design_digest(set_pass_rule.round_design(narrowed))
+    assert [one["variables"] for one in design["subsets"]] == [["x", "p"], ["x"], ["p"]]
+    assert design["subsets"][1:] == [{"variables": ["x"], "readable": False}, {"variables": ["p"], "readable": False}]
+    read = design["subsets"][0]
+    assert read["readable"] is True and read["drawn_share"] == 1.0 and read["rarely_drawn"] is False
+    assert read["observations"]["simulated"] == 3
+    assert asked == [(held.two.id, (True, True), set_calibration.CHECK, 5)]
+    assert loaded.results["accepted"] == ["truncated"]
+    assert loaded.manifest.config["designs"] == ["round"]
+    assert loaded.results["not_judged"] == [{"variable": "x", "reason": "no readable pair leaves it out"},
+                                            {"variable": "p", "reason": "no readable pair leaves it out"}]
 
 
 # ── on the card ──────────────────────────────────────────────────────────────────────────────────────────────────────

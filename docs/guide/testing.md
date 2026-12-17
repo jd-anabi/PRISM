@@ -820,17 +820,24 @@ and the session guards).
   the stride; and each refusal before anything is simulated, under its key. On the card, one
   parameter set simulated twice by the set simulation call itself under one common draw, the same
   bits; and a tiny map and rough report through the set simulation call, each reading finite.
-  `tests/test_set_report.py` (14 tests, 1 of them on the card): the trained identifiability report
+  `tests/test_set_report.py` (21 tests, 1 of them on the card): the trained identifiability report
   (`core.SBI.set_report`), for a set posterior of the typed 3D model's two-variable development
   family, x kept in every design and p in half, and one of x alone from the same prior, their
   networks fresh: on the processor, the simulation standing in, each observation's truths the
   calibration's own draws: a variable claimed needed for a parameter only where some pair of a design
-  and a subset holding it reaches the threshold and no readable pair lacking it does, and one that
-  every readable pair holds listed as not judged; a claim confirmed above the threshold at every
+  and a subset holding it reaches the threshold, at it or below, and no readable pair lacking it does,
+  one lacking it at the threshold leaving no claim, and one that every readable pair holds listed as
+  not judged; a pair lacking it whose narrowing of a parameter is None or not a number deciding
+  nothing of that parameter, no claim made on it with no other, and the variable listed as not judged
+  when no pair lacking it reads any parameter; a claim confirmed above the threshold at every
   design, not confirmed where it is reached at one, and unconfirmed with no confirming posterior or a
   design it could not read; the log ratio the mean of the finite differences with its standard
   error, those left out counted; the prior's density at a truth the latent prior's less the log of
-  the share inside the fine-step guard, the set trainer's own share; the drawn share counting designs
+  the share inside the fine-step guard, the set trainer's own share; the posterior's log density the
+  flow's at the truth less the log of the posterior's spread, by hand for a normal flow read two rows
+  at a time; and a report's log ratio, for that flow and a mean and spread other than 0 and 1, the
+  hand's at each truth, the prior's read at the truth put back by the mean and spread, to 1e-9; the
+  drawn share counting designs
   of the same variables and as many recordings, over 100,000 designs from the report's own
   generator, against a hand count; the posterior covariance in log coordinates the draws' own, mapped
   by hand, to 1e-9; every subset the training drew read, at the calibration's own name and seed, and
@@ -843,8 +850,14 @@ and the session guards).
   a confirming posterior with no threshold, a threshold of 1 taken; the record a diagnostic of the
   sets of recordings, listed with its variant and its design, its parents the posterior, its prior
   and the confirming posterior under `confirming_p`, which then cannot be deleted, the confirming
-  posterior's narrowing its own calibration's; and the report's limits written into it, word for
-  word. On the card, a tiny report of the two-variable posterior at the spontaneous pair, confirmed
+  posterior's narrowing its own calibration's; the report's limits written into it, word for word;
+  and a narrowed posterior, its round at two spontaneous recordings of 1.5 s in a region of two
+  directions: the prior's density there the region's, minus infinity outside it, less the logs of the
+  share of the prior the region keeps and of the share inside it within the guard, the set trainer's
+  own two shares, to 1e-4; read at its round's design alone, named round, with the whole set alone,
+  the other subsets listed not readable, drawn share 1, its consent in the record; and designs named
+  for it refused under the design, a confirming posterior for it and a narrowed confirming posterior
+  each under the confirming posterior, before anything is simulated. On the card, a tiny report of the two-variable posterior at the spontaneous pair, confirmed
   by the posterior of x alone, every number finite or none.
   None but `tests/test_set_training.py`, `tests/test_set_inference.py`,
   `tests/test_set_calibration.py`, `tests/test_set_predictive.py`, `tests/test_set_checks.py`,

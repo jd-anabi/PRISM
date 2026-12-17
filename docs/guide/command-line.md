@@ -1277,7 +1277,9 @@ rarely drawn below 1 % (`DESIGN_SHARE_DRAWS`, `RARELY`).
 
 With `--threshold`, a variable is claimed needed for a parameter when some design and subset
 holding it narrow the parameter to the threshold or below and none lacking it does, over every
-design read; a variable no readable subset leaves out cannot be judged, and is listed so. Each claim
+design read. A subset whose narrowing of a parameter is no number, every draw of its observations
+not finite, decides nothing of that parameter, and a variable no subset that reads a parameter
+leaves out cannot be judged, and is listed so. Each claim
 is unconfirmed until a `--confirm` posterior, trained without that variable, is read at every
 design: confirmed when it stays above the threshold at each, not confirmed when it reaches it at any.
 

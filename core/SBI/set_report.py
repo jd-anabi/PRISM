@@ -34,8 +34,10 @@ the latent prior's, less the log of the share of the prior the region keeps, les
 
 THE CLAIMS (``needed_claims``, ``confirmations``). Given a threshold t, a pair is a design and a subset read there. A
 variable Y is needed for a parameter q when some pair holding Y narrows q to t or below and no pair lacking Y does,
-over every design read: the claim names the pairs that reach t. A variable no readable pair leaves out cannot be
-judged, and is listed so, never claimed. A claim is unconfirmed until a posterior trained without Y, from the same
+over every design read: the claim names the pairs that reach t. A pair whose narrowing of q is not a number, as where
+every draw of its observations was not finite, reads nothing of q: lacking Y, it decides nothing for q, and with no
+pair lacking Y that reads q, no claim on q is made. A variable no readable pair leaves out, none lacking it reading any
+parameter, cannot be judged, and is listed so, never claimed. A claim is unconfirmed until a posterior trained without Y, from the same
 prior, on the same experiment with Y alone taken out, is read at every design: confirmed when it narrows q to above t
 at every design, not confirmed when it narrows it to t or below at any, and unconfirmed while a design it could not
 read leaves the question open.
@@ -272,8 +274,12 @@ def _prior_covariance(cfg, draws: RowDraws, designs: Designs, *, seed: int) -> n
 
 
 # ── the claims ───────────────────────────────────────────────────────────────────────────────────────────────────────
+def _read(value) -> bool:
+    return value is not None and math.isfinite(value)
+
+
 def _reached(value, threshold: float) -> bool:
-    return value is not None and math.isfinite(value) and value <= threshold
+    return _read(value) and value <= threshold
 
 
 def needed_claims(narrowing: dict, variables: Sequence[str], parameters: Sequence[str],
@@ -283,22 +289,30 @@ def needed_claims(narrowing: dict, variables: Sequence[str], parameters: Sequenc
     of ``variables`` in its order, then each of ``parameters`` in its order, a claim ``{"variable", "parameter",
     "status": "unconfirmed", "by": [{"design", "variables", "narrowing"}, ...]}`` when some readable pair holding the
     variable narrows the parameter to ``threshold`` or below (each such pair, in ``narrowing``'s order) and no readable
-    pair lacking it does; and ``{"variable", "reason"}`` for a variable no readable pair leaves out."""
+    pair lacking it does; and ``{"variable", "reason"}`` for a variable no readable pair leaves out. A pair reads a
+    parameter when its narrowing of it is a finite number: one lacking the variable that reads no narrowing of the
+    parameter (None or not finite, as where every draw of its observations was not finite) decides nothing for it,
+    and with no pair lacking the variable that reads it, no claim on it is made; a variable no pair lacking it reads
+    any parameter of cannot be judged."""
     readable = [(pair, values) for pair, values in narrowing.items() if values is not None]
     claims, not_judged = [], []
     for variable in variables:
         holding = [(pair, values) for pair, values in readable if variable in pair[1]]
         lacking = [(pair, values) for pair, values in readable if variable not in pair[1]]
-        if not lacking:
-            not_judged.append({"variable": variable, "reason": NOT_JUDGED})
-            continue
+        judged = False
         for parameter in parameters:
-            if any(_reached(values.get(parameter), threshold) for _pair, values in lacking):
+            compared = [values.get(parameter) for _pair, values in lacking if _read(values.get(parameter))]
+            if not compared:
+                continue
+            judged = True
+            if any(value <= threshold for value in compared):
                 continue
             by = [{"design": design, "variables": list(subset), "narrowing": values[parameter]}
                   for (design, subset), values in holding if _reached(values.get(parameter), threshold)]
             if by:
                 claims.append({"variable": variable, "parameter": parameter, "status": "unconfirmed", "by": by})
+        if not judged:
+            not_judged.append({"variable": variable, "reason": NOT_JUDGED})
     return claims, not_judged
 
 
