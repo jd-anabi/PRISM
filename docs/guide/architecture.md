@@ -303,7 +303,10 @@ when it holds nothing but a docstring.
   a slope of its own (`cloud_reading`); and the Fisher matrix read as its eigenvalues, its weakest
   directions (each component over its parameter's spread: a power of the parameter where its
   coordinate is a log, a linear coefficient of it for `s` and `delta_E`, read as they are), and the
-  angles between two spans of directions (`eigenvalues`, `directions`, `angles`). It simulates
+  angles between two spans of directions (`eigenvalues`, `directions`, `angles`); and a posterior's
+  covariance read against its prior's in the same coordinates, its principal directions the
+  generalised eigenvectors, narrowest first, each narrowing the square root of its eigenvalue, the
+  posterior's spread of that combination over the prior's (`generalised_directions`). It simulates
   nothing and imports no torch.
 - `local_map.py`: the blocks the identifiability report simulates with: one point's replicates, rows
   of one set simulation call at one design, every row one parameter set, every call of a point's
@@ -339,6 +342,30 @@ when it holds nothing but a docstring.
   between the points' weakest directions. The command line's
   [identifiability](command-line.md#identifiability) family reaches them; no step of the window
   does.
+- `set_report.py`: the trained identifiability report of a set posterior (`report_sets`), a
+  diagnostic of the sets of recordings of its variant `identifiability report`. At each design named
+  (the pass rule's three by default, read by `set_pass_rule.read_design`; a narrowed posterior's
+  round's alone) and each subset of the posterior's variables, the whole set first, the posterior is
+  read as its calibration reads it, through `set_calibration.simulated_observations`,
+  `read_observations` and `ranked_results` at the calibration's own check name, seed and sizes, so
+  that each parameter's narrowing and coverage are the calibration's to the bit; a subset its
+  training never drew (`experiments.drawn_subsets`; a narrowed posterior's round drew the whole set
+  alone) is listed not readable and nothing is simulated for it. The ranking shows every batch of
+  draws to a hook (`ranked`'s `each`), which gathers each observation's draws' mean and covariance in
+  the identifiability report's coordinates (`Moments`); their mean covariance against the covariance
+  of 65,536 truths drawn as the observations are gives the principal directions. The log ratio at
+  each truth is the flow's log density, put into the latent coordinates by the log of the posterior's
+  spread, less the prior's (`prior_log_density`: the latent prior's, a narrowed posterior's region's
+  less the log of the share it keeps, less the log of the share whose time scale keeps the design's
+  longest recording inside the fine-step guard, both measured from a fixed seed); how often the
+  training drew such a design is read from 100,000 designs of its family (`drawn_share`). Given a
+  threshold, the claims that a variable is needed for a parameter, and the variables that cannot be
+  judged, are pure functions of the narrowings (`needed_claims`, `confirmations`), each claim read
+  again with a posterior trained without that variable, from the same prior and on the posterior's
+  experiment with that variable alone taken out, checked before anything is simulated. The record
+  names each confirming posterior among its parents, and writes its limits word for word (`LIMITS`).
+  The command line's [identifiability report](command-line.md#identifiability-report) reaches it;
+  no step of the window does.
 - `hybrid.py`: what the set encoder keeps of the hybrid representation: the scaling's type
   (`Scaling`), the convolutions its learned branches are built of (`convolutions`), the flat input
   of a recording's reduced rows (`pack`), and the in-distribution check (`Spread`, `fit_spread`,
@@ -833,7 +860,10 @@ is how the store is built, in `core/artifacts/`.
   check it read at each design (`spontaneous-pair`, `bench`, `largest`, and a narrowed posterior's
   `round`; `core.SBI.set_pass_rule`'s `parent_key`), and, for a posterior of several variables, the
   same with the subset read after an at sign (`calibration_bench@x+p`), which `kind_of_parent_key`
-  reads as a calibration's key, so that no check is removed under the rule that read it.
+  reads as a calibration's key, so that no check is removed under the rule that read it; and a
+  posterior is named, by the trained identifiability report, as `confirming_` and the variable it was
+  trained without (`confirming_p`; the store's `CONFIRMING`), which `kind_of_parent_key` reads as a
+  posterior's key, so that no confirming posterior is removed under the report that read it.
 - **A folder an older build left is no kind.** A folder `fdt/` beside the kind directories, where an
   older PRISM kept its effective-temperature records, is neither a kind nor a legacy directory: no
   listing, load or sweep reads, names or removes it; nor is a folder `simulations/`, where an earlier
@@ -1260,9 +1290,12 @@ recordings `core/SBI/set_inference.py`, which reduces bench recordings as the se
 own and simulates nothing, the prior of a model of one's own screened on its own kernel
 `core/SBI/set_prior.py`, which runs the fused simulator with no drive, the identifiability
 report's local map `core/SBI/local_map.py`, which runs the set simulation call at one design and
-reads a set posterior as the calibration does, the fused simulator's two
+reads a set posterior as the calibration does, the trained identifiability report
+`core/SBI/set_report.py`, which reads a set posterior through the calibration, the fused
+simulator's two
 modules, and the command line's `sets` family `core/tool/sets.py`, its `identifiability` family
-`core/tool/identifiability.py`, which runs the local map and the rough report, and its `prior`
+`core/tool/identifiability.py`, which runs the trained report, the local map and the rough report,
+and its `prior`
 `core/tool/prior.py`, which builds the prior on the model's own kernel, with, through them, the
 tool's package `core/tool/__init__.py`, which registers them, and `core/__main__.py`, which takes
 the tool's entry from the package (a module taken

@@ -108,7 +108,7 @@ and the session guards).
     check's, its step check's and input use's, its pass rule's, its narrowing round's, the averaged
     set posterior's, the card test's of the whole route, the drill's of a training ended like a power
     cut, the prior's screened on the model's own kernel, and the identifiability report's local
-    map's: 9 in
+    map's and trained report's: 9 in
     `tests/test_statistic_sets.py`, 5 in `tests/test_between_set.py`, 5 in
     `tests/test_driven_numbers.py`, 10 in `tests/test_statistics_graphs.py`, 41 in
     `tests/test_set_simulation.py`,
@@ -117,9 +117,9 @@ and the session guards).
     `tests/test_set_predictive.py`, 2 in `tests/test_set_checks.py`, 3 in
     `tests/test_set_pass_rule.py`, 5 in `tests/test_set_rounds.py`, 3 in `tests/test_set_average.py`,
     1 in `tests/test_set_card.py`, 1 in `tests/test_set_fit_drill.py`, 2 in
-    `tests/test_set_prior.py` and 2 in `tests/test_local_map.py`
-    ([The representation's card tests](#the-representations-card-tests)); 177 in all, in twenty-two
-    suites ([The card tests in the fast gate](#the-card-tests-in-the-fast-gate));
+    `tests/test_set_prior.py`, 2 in `tests/test_local_map.py` and 1 in `tests/test_set_report.py`
+    ([The representation's card tests](#the-representations-card-tests)); 178 in all, in
+    twenty-three suites ([The card tests in the fast gate](#the-card-tests-in-the-fast-gate));
   - `display`: needs a real screen, and is skipped offscreen. In PowerShell,
     `$env:QT_QPA_PLATFORM = "windows"; python -m pytest -m display; Remove-Item Env:QT_QPA_PLATFORM`
     runs these on the real screen, since the root `conftest.py` only defaults the variable; they
@@ -217,7 +217,8 @@ and the session guards).
   unless a noise names its own variable, each channel's scale and offset from the box; and the
   check of the files that reach an experiment's drives (the recordings path, the keys, the set
   simulation call, the design draws, the set trainer, its records, the inference from sets of
-  recordings, the identifiability report's local map, the fused simulator and the command line's
+  recordings, the identifiability report's local map and trained report, the fused simulator and the
+  command line's
   `sets` and `identifiability` families, and no other), and the
   check that no module of the path that trains on simulated recordings, the memory planner among
   them, reads another module's private name. It writes
@@ -483,7 +484,7 @@ and the session guards).
   posterior a tiny training wrote read back there and drawn from for two recordings, every sample
   inside the box; a cell simulated at a design and read as files are; and a cell simulated at a
   design for a posterior of two variables, recorded and read for the position alone and for both.
-  `tests/test_set_calibration.py` (45 tests, 2 of them on the card): the calibration of a set
+  `tests/test_set_calibration.py` (46 tests, 2 of them on the card): the calibration of a set
   posterior at a design, which the command line's [sets sbc](command-line.md#sets-sbc) runs
   ([Calibration at a design, and the floor](science.md#calibration-at-a-design-and-the-floor)), for
   a set posterior of the typed 3D model's development family cut to recordings of 1 to 2 s, its
@@ -531,7 +532,10 @@ and the session guards).
   every recording keeping the subset and the hidden variable simulated and put to 0, its trace, its
   offset, its log scale and its numbers, the subset recorded in its channels' order, and a subset the
   training never drew, a variable it was not trained on and a name alone each refused under the
-  variables before anything is simulated. On the
+  variables before anything is simulated; and a hook handed to the ranking shown every batch of
+  draws, with the first observation of the batch and its finite mask, its draws summing to the
+  observations times the draws, the ranks, spreads and finite counts the same bits as without it,
+  some draws not finite. On the
   card, a tiny
   training's posterior calibrated at a design of a spontaneous recording and a tone, its observations
   simulated twice from one seed to the same bits, and calibrated there at half the step.
@@ -762,7 +766,7 @@ and the session guards).
   no fine step and one past the kernel's fine-step
   guard under its length, each before anything is screened; and the module of the prior of a model of
   one's own naming no simulator. On the card, a tiny prior built there read back by the loader.
-  `tests/test_identifiability.py` (13 tests): the identifiability report's arithmetic
+  `tests/test_identifiability.py` (14 tests): the identifiability report's arithmetic
   (`core.SBI.identifiability`), in double precision with no simulation: the typed 3D model's tier-1
   box read in the log of each parameter whose low end is above 0 and as it is for `s` and
   `delta_E`, which reach 0, the cell's values coming back from the coordinates, a parameter read
@@ -780,8 +784,11 @@ and the session guards).
   residuals are independent or each replicate keeps a slope of its own, a parameter the reader does
   not see read at 0 and no pair read as tied, and offsets that do not span every parameter refused;
   the weakest direction the smallest eigenvalue's, each component over its parameter's spread, the
-  largest +1; the angles between spans, 0 for one span and 90 degrees for orthogonal ones; and a
-  step and a count given as numpy's numbers taken, a truth value refused.
+  largest +1; the angles between spans, 0 for one span and 90 degrees for orthogonal ones; a
+  step and a count given as numpy's numbers taken, a truth value refused; and a posterior's
+  covariance against its prior's read as the generalised eigenvectors, narrowest first: the axes for
+  a diagonal pair, narrowed to 0.1, 0.5 and 1, and for a mixed pair two combinations whose spreads
+  fall by their narrowings, covariances of other shapes or numbers that are not finite refused.
   `tests/test_local_map.py` (17 tests, 2 of them on the card): the local map's blocks
   (`core.SBI.local_map`) for the typed 3D model at its spontaneous cell on its tier-1 box, eight
   replicates at the two-variable bench experiment's design cut to its two spontaneous recordings of
@@ -813,19 +820,46 @@ and the session guards).
   the stride; and each refusal before anything is simulated, under its key. On the card, one
   parameter set simulated twice by the set simulation call itself under one common draw, the same
   bits; and a tiny map and rough report through the set simulation call, each reading finite.
+  `tests/test_set_report.py` (14 tests, 1 of them on the card): the trained identifiability report
+  (`core.SBI.set_report`), for a set posterior of the typed 3D model's two-variable development
+  family, x kept in every design and p in half, and one of x alone from the same prior, their
+  networks fresh: on the processor, the simulation standing in, each observation's truths the
+  calibration's own draws: a variable claimed needed for a parameter only where some pair of a design
+  and a subset holding it reaches the threshold and no readable pair lacking it does, and one that
+  every readable pair holds listed as not judged; a claim confirmed above the threshold at every
+  design, not confirmed where it is reached at one, and unconfirmed with no confirming posterior or a
+  design it could not read; the log ratio the mean of the finite differences with its standard
+  error, those left out counted; the prior's density at a truth the latent prior's less the log of
+  the share inside the fine-step guard, the set trainer's own share; the drawn share counting designs
+  of the same variables and as many recordings, over 100,000 designs from the report's own
+  generator, against a hand count; the posterior covariance in log coordinates the draws' own, mapped
+  by hand, to 1e-9; every subset the training drew read, at the calibration's own name and seed, and
+  one never drawn listed not readable with nothing simulated for it; each parameter's narrowing,
+  coverage and verdict a calibration's of the same design and subset at the same seed, bit for bit;
+  a confirming posterior of another prior, of an experiment with both variables or none taken out, a
+  second for one variable, or one reading a design with other recordings, refused under the
+  confirming posterior, and a bench design under the design, before anything is simulated or written;
+  a threshold of 0, below 0, above 1, not a number or a truth value refused under the threshold, and
+  a confirming posterior with no threshold, a threshold of 1 taken; the record a diagnostic of the
+  sets of recordings, listed with its variant and its design, its parents the posterior, its prior
+  and the confirming posterior under `confirming_p`, which then cannot be deleted, the confirming
+  posterior's narrowing its own calibration's; and the report's limits written into it, word for
+  word. On the card, a tiny report of the two-variable posterior at the spontaneous pair, confirmed
+  by the posterior of x alone, every number finite or none.
   None but `tests/test_set_training.py`, `tests/test_set_inference.py`,
   `tests/test_set_calibration.py`, `tests/test_set_predictive.py`, `tests/test_set_checks.py`,
   `tests/test_set_pass_rule.py`, `tests/test_set_rounds.py`, `tests/test_set_average.py`,
-  `tests/test_set_card.py`, `tests/test_set_fit_drill.py`, `tests/test_set_prior.py` and
-  `tests/test_local_map.py` writes a file: each writes to the suites' temporary store, or
+  `tests/test_set_card.py`, `tests/test_set_fit_drill.py`, `tests/test_set_prior.py`,
+  `tests/test_local_map.py` and `tests/test_set_report.py` writes a file: each writes to the suites'
+  temporary store, or
   `tests/test_set_checks.py`, `tests/test_set_pass_rule.py`, `tests/test_set_average.py`,
-  `tests/test_set_card.py`, `tests/test_set_fit_drill.py`, `tests/test_set_prior.py` and `tests/test_local_map.py` to stores of their own in temporary folders (the drill's process into the drill's suite's), and the inference's, the predictive check's, the round's and the average's suites their
+  `tests/test_set_card.py`, `tests/test_set_fit_drill.py`, `tests/test_set_prior.py`, `tests/test_local_map.py` and `tests/test_set_report.py` to stores of their own in temporary folders (the drill's process into the drill's suite's), and the inference's, the predictive check's, the round's and the average's suites their
   recordings into a folder of the test's own too, the round's suite its kept rounds into a store there,
   and the card test its recordings inside its store;
   `tests/test_set_simulation.py`, `tests/test_set_training.py`,
   `tests/test_set_inference.py`, `tests/test_set_calibration.py`, `tests/test_set_predictive.py`,
   `tests/test_set_checks.py`, `tests/test_set_pass_rule.py`, `tests/test_set_rounds.py`,
-  `tests/test_set_average.py`, `tests/test_set_card.py`, `tests/test_set_fit_drill.py`, `tests/test_set_prior.py` and `tests/test_local_map.py` register the models of your own from their files and take out at their end
+  `tests/test_set_average.py`, `tests/test_set_card.py`, `tests/test_set_fit_drill.py`, `tests/test_set_prior.py`, `tests/test_local_map.py` and `tests/test_set_report.py` register the models of your own from their files and take out at their end
   those they registered.
 - **Counting.** `python -m pytest --collect-only -q` counts the tests. Count them; never trust a
   number written down.
@@ -1073,14 +1107,16 @@ round step's round, with each kept training's Resume and each average's Continue
 and the command line's card test of them, [sets smoke](command-line.md#sets-smoke)
 (`core/tool/sets.py`), runs them end to end. The identifiability report's local map,
 `core/SBI/local_map.py`, runs the set simulation call too and reads a set posterior as the
-calibration does, and the command line's `identifiability` family (`core/tool/identifiability.py`)
-runs the local map and the rough report. Their card tests are the 119 gpu-marked tests of their
-eighteen suites, the card test's own, the drill's and the local map's among them, which run inside
-every fast gate when a card is present. After touching one of the twenty-one, or
+calibration does; the trained identifiability report, `core/SBI/set_report.py`, reads a set
+posterior through the calibration; and the command line's `identifiability` family
+(`core/tool/identifiability.py`) runs the trained report, the local map and the rough report. Their
+card tests are the 120 gpu-marked tests of their nineteen suites, the card test's own, the drill's,
+the local map's and the trained report's among them, which run inside every fast gate when a card is
+present. After touching one of the twenty-two, or
 `core/tool/sets.py`, `core/tool/identifiability.py`, `core/Solvers/nvrtc.py`,
 `core/Solvers/fused.py` or `core/SBI/recordings.py`, which they run on the card, run them alone, a
 quick check of the change rather than a gate, from the repository root:
-`python -m pytest -m gpu tests/test_statistic_sets.py tests/test_driven_numbers.py tests/test_statistics_graphs.py tests/test_set_simulation.py tests/test_set_encoder.py tests/test_set_training.py tests/test_set_inference.py tests/test_set_calibration.py tests/test_set_predictive.py tests/test_set_checks.py tests/test_set_pass_rule.py tests/test_set_rounds.py tests/test_set_average.py tests/test_set_card.py tests/test_set_fit_drill.py tests/test_set_prior.py tests/test_between_set.py tests/test_local_map.py -q`.
+`python -m pytest -m gpu tests/test_statistic_sets.py tests/test_driven_numbers.py tests/test_statistics_graphs.py tests/test_set_simulation.py tests/test_set_encoder.py tests/test_set_training.py tests/test_set_inference.py tests/test_set_calibration.py tests/test_set_predictive.py tests/test_set_checks.py tests/test_set_pass_rule.py tests/test_set_rounds.py tests/test_set_average.py tests/test_set_card.py tests/test_set_fit_drill.py tests/test_set_prior.py tests/test_between_set.py tests/test_local_map.py tests/test_set_report.py -q`.
 
 - `tests/test_statistic_sets.py`, 9: on the card, the generic set's two kernels compiled and loaded,
   with no warning record (a source that stopped compiling would leave torch's operations computing
@@ -1297,6 +1333,13 @@ quick check of the change rather than a gate, from the repository root:
   cell, eight replicates a call through the set simulation call itself: each record written, each
   reading's Fisher matrix finite and of the box's parameters, each parameter's noise beside it, and
   the stride each point ran at recorded.
+- `tests/test_set_report.py`, 1: the trained identifiability report of a posterior of two variables,
+  read back on the card, at the spontaneous pair, eight observations of 50 draws each, with a
+  threshold and confirmed by a posterior of x alone from the same prior: x and p and x alone read and
+  p alone listed as not readable, every subset read holding its parameters, its principal
+  directions narrowest first, its log ratio over the observations read and its share of designs
+  drawn; the confirming posterior read at the design of its own variables; and the record naming all
+  three posteriors' parents, its numbers all finite or none.
 
 Run whole on 1 December 2026, each of the three files took under half a minute. Run alone on
 2 December 2026, at commit 84bb1a27, the 34 card tests there were then took 29 s; on 3 December, at
