@@ -295,18 +295,19 @@ when it holds nothing but a docstring.
   (`shrunk_covariance`), and otherwise scaled by the square root of (R − W − 2)/(R − 1), for R
   replicates and W numbers kept, so that the inverse of a sample covariance, which overstates the
   precision by the inverse of that factor for Gaussian replicates, is read without that bias
-  (`Whitening.factor`); the derivatives by central differences under common random numbers, with
-  the replicates' noise taken off the Fisher matrix (`difference_reading`), and by a cloud of
-  offsets fitted with an intercept for each replicate, its Fisher matrix corrected by the slopes'
-  covariance clustered by replicate, since under common random numbers each replicate keeps a
-  slope of its own (`cloud_reading`); and the Fisher matrix read as its eigenvalues, its weakest
+  (`Whitening.factor`), as long as the replicates the whitening is made from are not the ones whose
+  differences and spread it whitens; the derivatives by central differences under common random
+  numbers, with the replicates' noise taken off the Fisher matrix (`difference_reading`), and by a
+  cloud of offsets fitted with an intercept for each replicate, its Fisher matrix corrected by the
+  slopes' covariance clustered by replicate, since under common random numbers each replicate keeps
+  a slope of its own (`cloud_reading`); and the Fisher matrix read as its eigenvalues, its weakest
   directions (each component over its parameter's spread: a power of the parameter where its
   coordinate is a log, a linear coefficient of it for `s` and `delta_E`, read as they are), and the
   angles between two spans of directions (`eigenvalues`, `directions`, `angles`). It simulates
   nothing and imports no torch.
 - `local_map.py`: the blocks the identifiability report simulates with: one point's replicates, rows
-  of one set simulation call at one design, every row one parameter set, every call of a point and
-  its neighbours under the same keys and the same starts (`Common`, `common_numbers`,
+  of one set simulation call at one design, every row one parameter set, every call of a point's
+  neighbours under the same keys and the same starts (`Common`, `common_numbers`,
   `Replicates`); a call of rows at different parameter sets is refused, since the set simulation
   call orders a call's recordings by their stride before their row and would move replicates
   between places. And the two readers of a simulated batch, a set posterior's representation as
@@ -321,7 +322,13 @@ when it holds nothing but a docstring.
   (`coordinate_spread`); the derivatives at a point, every reader's from the same calls, by central
   differences or by a cloud of offsets, a replicate left out of every reading when any reader
   cannot use it, or reads a number of it that is not finite, in any call, with the stride each call
-  ran at (`derivatives`); differences are the default, since a cloud counts the curvature of the
+  ran at (`derivatives`). Each reader is whitened by the point's own call, made at the point under
+  common numbers of its own, drawn after the steps': whitened by the steps' own replicates, a
+  parameter that moves only the replicates' noise (a time scale, a scale, a temperature) would have
+  its differences move along the replicates the whitening was made from, the noise taken off its
+  information would read as the inverse-Wishart factor times itself, and the rest would count as
+  information. Each point's record says which call it was whitened by (`whitening_call`).
+  Differences are the default, since a cloud counts the curvature of the
   response, which a call's replicates share, as information and so overstates what is learned of a
   parameter learned weakly; and the two public stages, the
   local map of a set posterior at a design, read by each member's representation, and the rough

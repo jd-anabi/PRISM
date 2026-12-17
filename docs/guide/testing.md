@@ -782,7 +782,7 @@ and the session guards).
   the weakest direction the smallest eigenvalue's, each component over its parameter's spread, the
   largest +1; the angles between spans, 0 for one span and 90 degrees for orthogonal ones; and a
   step and a count given as numpy's numbers taken, a truth value refused.
-  `tests/test_local_map.py` (16 tests, 2 of them on the card): the local map's blocks
+  `tests/test_local_map.py` (17 tests, 2 of them on the card): the local map's blocks
   (`core.SBI.local_map`) for the typed 3D model at its spontaneous cell on its tier-1 box, eight
   replicates at the two-variable bench experiment's design cut to its two spontaneous recordings of
   500 frames: on the processor, through the processor's copy of the kernel standing in for the set
@@ -800,11 +800,15 @@ and the session guards).
   refused; a draw too near the edge drawn again from the same stream and counted, and draws that
   every one take the design past the fine-step guard refused under their count after a hundred
   draws again. The derivatives: a replicate a reader cannot read in any call left out of every call
-  of its point, by either route. On the processor's stand-in for the set simulation call, the map of
-  a tiny posterior and the rough report of the bench experiment cut to two spontaneous recordings of
-  1 s, with the box and with a prior's draw: each record a diagnostic of the sets of recordings,
-  listed with its variant and its design, holding the box's parameters in order, each point's
-  values, noise, Fisher matrix and strides, and the rough report's limit; the map of an average one
+  of its point, by either route, the point's own call under random numbers of its own; and, over 60
+  seeded points of a stand-in reader, a parameter that moves only the replicates' noise reading no
+  information and one that moves the mean its own, each within four standard errors, since the
+  whitening is made from the point's own call. On the processor's stand-in for the set simulation
+  call, the map of a tiny posterior and the rough report of the bench experiment cut to two
+  spontaneous recordings of 1 s, with the box and with a prior's draw: each record a diagnostic of
+  the sets of recordings, listed with its variant and its design, holding the box's parameters in
+  order, each point's values, noise, Fisher matrix, strides and the call its whitening was made
+  from, and the rough report's limit; the map of an average one
   entry a member, each the member's own map, and their mean, the stage's lines naming the noise and
   the stride; and each refusal before anything is simulated, under its key. On the card, one
   parameter set simulated twice by the set simulation call itself under one common draw, the same
