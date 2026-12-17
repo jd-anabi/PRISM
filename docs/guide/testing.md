@@ -762,11 +762,11 @@ and the session guards).
   no fine step and one past the kernel's fine-step
   guard under its length, each before anything is screened; and the module of the prior of a model of
   one's own naming no simulator. On the card, a tiny prior built there read back by the loader.
-  `tests/test_identifiability.py` (9 tests): the identifiability report's arithmetic
+  `tests/test_identifiability.py` (12 tests): the identifiability report's arithmetic
   (`core.SBI.identifiability`), in double precision with no simulation: the typed 3D model's tier-1
   box read in the log of each parameter whose low end is above 0 and as it is for `s` and
-  `delta_E`, which reach 0, the cell's values coming back from the coordinates, and a parameter read
-  in its log refused at or below 0; the covariance of
+  `delta_E`, which reach 0, the cell's values coming back from the coordinates, a parameter read
+  in its log refused at or below 0 and a value that is not finite refused; the covariance of
   replicates that outnumber the numbers their sample covariance, unshrunk, and of fewer replicates
   shrunk towards its diagonal by Schäfer and Strimmer's analytic weight, against the test's own
   float64 reference of the weight, positive definite; the whitening dropping a number that does not
@@ -774,20 +774,26 @@ and the session guards).
   parameters under common numbers giving its whitened Jacobian and Fisher matrix exactly, with no
   noise, and with independent replicates the noise and the corrected Fisher matrix against the
   test's own reference; a cloud fitted with an intercept for each replicate recovering a linear
-  reader's Jacobian with no residual; the weakest direction the smallest eigenvalue's, read as powers
-  of the parameters, the largest +1; and the angles between spans, 0 for one span and 90 degrees for
-  orthogonal ones.
-  `tests/test_local_map.py` (6 tests, 1 of them on the card): the local map's blocks
+  reader's Jacobian with no residual, its Fisher matrix unbiased over 300 seeded clouds whether the
+  residuals are independent or each replicate keeps a slope of its own, a parameter the reader does
+  not see read at 0 and no pair read as tied, and offsets that do not span every parameter refused;
+  the weakest direction the smallest eigenvalue's, each component over its parameter's spread, the
+  largest +1; the angles between spans, 0 for one span and 90 degrees for orthogonal ones; and a
+  step and a count given as numpy's numbers taken, a truth value refused.
+  `tests/test_local_map.py` (7 tests, 1 of them on the card): the local map's blocks
   (`core.SBI.local_map`) for the typed 3D model at its spontaneous cell on its tier-1 box, eight
   replicates at the two-variable bench experiment's design cut to its two spontaneous recordings of
   500 frames: on the processor, through the processor's copy of the kernel standing in for the set
   simulation call, one parameter set simulated twice under one common draw the same bits, each call's
-  starts drawn from a generator made anew at the draw's word; replicates differing, and a step of
-  1e-5 in any parameter's coordinate, which leaves every stride as it was, moving each replicate's
-  statistics under 1 % of how far one replicate lies from the next; the statistics reader's layout,
-  each slot's numbers, offsets and log scales in the design's order, and a row read by it only when
-  every recording is finite; and the representation reader equal to the bit to the calibration's
-  reading of a tiny posterior of two variables, a row read while it holds a finite recording. On the
+  starts drawn from a generator made anew at the draw's word; a call of rows at two parameter sets
+  refused before anything is simulated, and one of equal rows reaching the simulator with each
+  parameter where it reads it; replicates differing, and a step of 1e-5 in any parameter's
+  coordinate, which leaves every stride as it was, moving each replicate's statistics, but under
+  1 % of how far one replicate lies from the next, the temperature, which only scales a drive,
+  alone moving nothing; the statistics reader's layout, each slot's numbers, offsets and log scales
+  in the design's order; the representation reader equal to the bit to the calibration's reading of
+  a tiny posterior of two variables; and a row with a recording that is not finite read by neither
+  reader. On the
   card, one parameter set simulated twice by the set simulation call itself under one common draw,
   the same bits.
   None but `tests/test_set_training.py`, `tests/test_set_inference.py`,

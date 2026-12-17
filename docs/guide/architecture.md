@@ -294,18 +294,23 @@ when it holds nothing but a docstring.
   Schäfer and Strimmer's analytic weight where the replicates do not outnumber them
   (`shrunk_covariance`); the derivatives by central differences under common random numbers, with
   the replicates' noise taken off the Fisher matrix (`difference_reading`), and by a cloud of
-  offsets fitted with an intercept for each replicate (`cloud_reading`); and the Fisher matrix read
-  as its eigenvalues, its weakest directions as powers of the parameters, and the angles between
-  two spans of directions (`eigenvalues`, `directions`, `angles`). It simulates nothing and imports
-  no torch.
+  offsets fitted with an intercept for each replicate, its Fisher matrix corrected by the slopes'
+  covariance clustered by replicate, since under common random numbers each replicate keeps a
+  slope of its own (`cloud_reading`); and the Fisher matrix read as its eigenvalues, its weakest
+  directions (each component over its parameter's spread: a power of the parameter where its
+  coordinate is a log, a linear coefficient of it for `s` and `delta_E`, read as they are), and the
+  angles between two spans of directions (`eigenvalues`, `directions`, `angles`). It simulates
+  nothing and imports no torch.
 - `local_map.py`: the blocks the identifiability report simulates with: one point's replicates, rows
-  of one set simulation call at one design, every call of a point and its neighbours under the same
-  keys and the same starts (`Common`, `common_numbers`, `Replicates`); and the two readers of a
-  simulated batch, a set posterior's representation as the calibration reads it, a row usable
-  while it holds a finite recording (`RepresentationReader`), and the rough statistics laid out slot
-  by slot, each recording's numbers, offsets and log scales, a row usable only when every recording
-  is finite (`StatisticsReader`). A replicate keeps its normals at a neighbour whose time scale
-  leaves every recording's stride as it was.
+  of one set simulation call at one design, every row one parameter set, every call of a point and
+  its neighbours under the same keys and the same starts (`Common`, `common_numbers`,
+  `Replicates`); a call of rows at different parameter sets is refused, since the set simulation
+  call orders a call's recordings by their stride before their row and would move replicates
+  between places. And the two readers of a simulated batch, a set posterior's representation as
+  the calibration reads it (`RepresentationReader`), and the rough statistics laid out slot by
+  slot, each recording's numbers, offsets and log scales (`StatisticsReader`), each counting a row
+  usable only when every one of its recordings is finite. A replicate keeps its normals at a
+  neighbour whose time scale leaves every recording's stride as it was.
 - `hybrid.py`: what the set encoder keeps of the hybrid representation: the scaling's type
   (`Scaling`), the convolutions its learned branches are built of (`convolutions`), the flat input
   of a recording's reduced rows (`pack`), and the in-distribution check (`Spread`, `fit_spread`,
