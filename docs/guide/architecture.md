@@ -286,6 +286,26 @@ when it holds nothing but a docstring.
   its design and its seed in its source. The command line's
   [sets infer](command-line.md#sets-infer) reaches it, and so does the window's Inference step, in
   both its forms.
+- `identifiability.py`: the identifiability report's arithmetic, numpy in double precision on the
+  processor: each parameter's coordinate, its log where its box's low end is above 0 and itself
+  where the box reaches 0 (`logged`, `coordinates`, `physical_from`); a reader's whitening at a
+  point (`whitening`), the numbers that do not vary over its replicates dropped and the rest
+  whitened by the inverse Cholesky factor of their covariance, shrunk towards its diagonal by
+  Schäfer and Strimmer's analytic weight where the replicates do not outnumber them
+  (`shrunk_covariance`); the derivatives by central differences under common random numbers, with
+  the replicates' noise taken off the Fisher matrix (`difference_reading`), and by a cloud of
+  offsets fitted with an intercept for each replicate (`cloud_reading`); and the Fisher matrix read
+  as its eigenvalues, its weakest directions as powers of the parameters, and the angles between
+  two spans of directions (`eigenvalues`, `directions`, `angles`). It simulates nothing and imports
+  no torch.
+- `local_map.py`: the blocks the identifiability report simulates with: one point's replicates, rows
+  of one set simulation call at one design, every call of a point and its neighbours under the same
+  keys and the same starts (`Common`, `common_numbers`, `Replicates`); and the two readers of a
+  simulated batch, a set posterior's representation as the calibration reads it, a row usable
+  while it holds a finite recording (`RepresentationReader`), and the rough statistics laid out slot
+  by slot, each recording's numbers, offsets and log scales, a row usable only when every recording
+  is finite (`StatisticsReader`). A replicate keeps its normals at a neighbour whose time scale
+  leaves every recording's stride as it was.
 - `hybrid.py`: what the set encoder keeps of the hybrid representation: the scaling's type
   (`Scaling`), the convolutions its learned branches are built of (`convolutions`), the flat input
   of a recording's reduced rows (`pack`), and the in-distribution check (`Spread`, `fit_spread`,
@@ -1203,7 +1223,9 @@ which give a drawn design's components as a drive's and simulate nothing, the se
 `core/SBI/set_records.py`, which read the simulator's version, the inference from sets of
 recordings `core/SBI/set_inference.py`, which reduces bench recordings as the set call reduces its
 own and simulates nothing, the prior of a model of one's own screened on its own kernel
-`core/SBI/set_prior.py`, which runs the fused simulator with no drive, the fused simulator's two
+`core/SBI/set_prior.py`, which runs the fused simulator with no drive, the identifiability
+report's local map `core/SBI/local_map.py`, which runs the set simulation call at one design and
+reads a set posterior as the calibration does, the fused simulator's two
 modules, and the command line's `sets` family `core/tool/sets.py` and its `prior`
 `core/tool/prior.py`, which builds the prior on the model's own kernel, with, through them, the
 tool's package `core/tool/__init__.py`, which registers them, and `core/__main__.py`, which takes
@@ -1211,8 +1233,9 @@ the tool's entry from the package (a module taken
 from a package names that module alone, so the tool's other modules, which take their siblings from
 the package, are not counted through it); the set simulation call, the set trainer, which reads a
 family's settling as it does, and the inference, which reads each recording's drive at its own frame
-times, are the files that import `core.SBI.recordings`, and the set trainer, the calibration and the
-predictive check, which draw their keys from them, are the three files that import the keys; so no
+times, are the files that import `core.SBI.recordings`, and the set trainer, the calibration, the
+predictive check and the local map, which draw their keys from them, are the four files that import
+the keys; so no
 file under `core/` but these imports the fused simulator. Seven of the
 window's files enter the path of `core.drives`, each where a press runs: the card test of sets of
 recordings through `core/tool/sets.py` (the command line's own run of it, in a scratch store); the

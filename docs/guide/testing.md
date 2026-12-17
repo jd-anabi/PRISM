@@ -107,7 +107,8 @@ and the session guards).
     inference's from sets of recordings, the calibration's of a set posterior, its predictive
     check's, its step check's and input use's, its pass rule's, its narrowing round's, the averaged
     set posterior's, the card test's of the whole route, the drill's of a training ended like a power
-    cut, and the prior's screened on the model's own kernel: 9 in
+    cut, the prior's screened on the model's own kernel, and the identifiability report's local
+    map's: 9 in
     `tests/test_statistic_sets.py`, 5 in `tests/test_between_set.py`, 5 in
     `tests/test_driven_numbers.py`, 10 in `tests/test_statistics_graphs.py`, 41 in
     `tests/test_set_simulation.py`,
@@ -115,9 +116,9 @@ and the session guards).
     `tests/test_set_inference.py`, 2 in `tests/test_set_calibration.py`, 1 in
     `tests/test_set_predictive.py`, 2 in `tests/test_set_checks.py`, 3 in
     `tests/test_set_pass_rule.py`, 5 in `tests/test_set_rounds.py`, 3 in `tests/test_set_average.py`,
-    1 in `tests/test_set_card.py`, 1 in `tests/test_set_fit_drill.py` and 2 in
-    `tests/test_set_prior.py`
-    ([The representation's card tests](#the-representations-card-tests)); 175 in all, in twenty-one
+    1 in `tests/test_set_card.py`, 1 in `tests/test_set_fit_drill.py`, 2 in
+    `tests/test_set_prior.py` and 1 in `tests/test_local_map.py`
+    ([The representation's card tests](#the-representations-card-tests)); 176 in all, in twenty-two
     suites ([The card tests in the fast gate](#the-card-tests-in-the-fast-gate));
   - `display`: needs a real screen, and is skipped offscreen. In PowerShell,
     `$env:QT_QPA_PLATFORM = "windows"; python -m pytest -m display; Remove-Item Env:QT_QPA_PLATFORM`
@@ -216,7 +217,8 @@ and the session guards).
   unless a noise names its own variable, each channel's scale and offset from the box; and the
   check of the files that reach an experiment's drives (the recordings path, the keys, the set
   simulation call, the design draws, the set trainer, its records, the inference from sets of
-  recordings, the fused simulator and the command line's `sets` family, and no other), and the
+  recordings, the identifiability report's local map, the fused simulator and the command line's
+  `sets` family, and no other), and the
   check that no module of the path that trains on simulated recordings, the memory planner among
   them, reads another module's private name. It writes
   nothing but the two small test models' files, into a folder of its own, and it registers the
@@ -760,19 +762,47 @@ and the session guards).
   no fine step and one past the kernel's fine-step
   guard under its length, each before anything is screened; and the module of the prior of a model of
   one's own naming no simulator. On the card, a tiny prior built there read back by the loader.
+  `tests/test_identifiability.py` (9 tests): the identifiability report's arithmetic
+  (`core.SBI.identifiability`), in double precision with no simulation: the typed 3D model's tier-1
+  box read in the log of each parameter whose low end is above 0 and as it is for `s` and
+  `delta_E`, which reach 0, the cell's values coming back from the coordinates, and a parameter read
+  in its log refused at or below 0; the covariance of
+  replicates that outnumber the numbers their sample covariance, unshrunk, and of fewer replicates
+  shrunk towards its diagonal by Schäfer and Strimmer's analytic weight, against the test's own
+  float64 reference of the weight, positive definite; the whitening dropping a number that does not
+  vary and whitening the rest to the identity; central differences of a reader linear in the
+  parameters under common numbers giving its whitened Jacobian and Fisher matrix exactly, with no
+  noise, and with independent replicates the noise and the corrected Fisher matrix against the
+  test's own reference; a cloud fitted with an intercept for each replicate recovering a linear
+  reader's Jacobian with no residual; the weakest direction the smallest eigenvalue's, read as powers
+  of the parameters, the largest +1; and the angles between spans, 0 for one span and 90 degrees for
+  orthogonal ones.
+  `tests/test_local_map.py` (6 tests, 1 of them on the card): the local map's blocks
+  (`core.SBI.local_map`) for the typed 3D model at its spontaneous cell on its tier-1 box, eight
+  replicates at the two-variable bench experiment's design cut to its two spontaneous recordings of
+  500 frames: on the processor, through the processor's copy of the kernel standing in for the set
+  simulation call, one parameter set simulated twice under one common draw the same bits, each call's
+  starts drawn from a generator made anew at the draw's word; replicates differing, and a step of
+  1e-5 in any parameter's coordinate, which leaves every stride as it was, moving each replicate's
+  statistics under 1 % of how far one replicate lies from the next; the statistics reader's layout,
+  each slot's numbers, offsets and log scales in the design's order, and a row read by it only when
+  every recording is finite; and the representation reader equal to the bit to the calibration's
+  reading of a tiny posterior of two variables, a row read while it holds a finite recording. On the
+  card, one parameter set simulated twice by the set simulation call itself under one common draw,
+  the same bits.
   None but `tests/test_set_training.py`, `tests/test_set_inference.py`,
   `tests/test_set_calibration.py`, `tests/test_set_predictive.py`, `tests/test_set_checks.py`,
   `tests/test_set_pass_rule.py`, `tests/test_set_rounds.py`, `tests/test_set_average.py`,
-  `tests/test_set_card.py`, `tests/test_set_fit_drill.py` and `tests/test_set_prior.py` writes a
-  file: each writes to the suites' temporary store, or
+  `tests/test_set_card.py`, `tests/test_set_fit_drill.py`, `tests/test_set_prior.py` and
+  `tests/test_local_map.py` writes a file: each writes to the suites' temporary store, or
   `tests/test_set_checks.py`, `tests/test_set_pass_rule.py`, `tests/test_set_average.py`,
-  `tests/test_set_card.py`, `tests/test_set_fit_drill.py` and `tests/test_set_prior.py` to stores of their own in temporary folders (the drill's process into the drill's suite's), and the inference's, the predictive check's, the round's and the average's suites their
+  `tests/test_set_card.py`, `tests/test_set_fit_drill.py`, `tests/test_set_prior.py` and `tests/test_local_map.py` to stores of their own in temporary folders (the drill's process into the drill's suite's), and the inference's, the predictive check's, the round's and the average's suites their
   recordings into a folder of the test's own too, the round's suite its kept rounds into a store there,
   and the card test its recordings inside its store;
   `tests/test_set_simulation.py`, `tests/test_set_training.py`,
   `tests/test_set_inference.py`, `tests/test_set_calibration.py`, `tests/test_set_predictive.py`,
   `tests/test_set_checks.py`, `tests/test_set_pass_rule.py`, `tests/test_set_rounds.py`,
-  `tests/test_set_average.py`, `tests/test_set_card.py`, `tests/test_set_fit_drill.py` and `tests/test_set_prior.py` register the models of your own from their files and take out at their end
+  `tests/test_set_average.py`, `tests/test_set_card.py`, `tests/test_set_fit_drill.py`, `tests/test_set_prior.py` and `tests/test_local_map.py` register the models of your own from their files and take out at their end
   those they registered.
 - **Counting.** `python -m pytest --collect-only -q` counts the tests. Count them; never trust a
   number written down.
@@ -1018,13 +1048,15 @@ round step's round, with each kept training's Resume and each average's Continue
 [The set simulation call](architecture.md#the-set-simulation-call),
 [The set encoder](science.md#the-set-encoder), [The set trainer](architecture.md#the-set-trainer)),
 and the command line's card test of them, [sets smoke](command-line.md#sets-smoke)
-(`core/tool/sets.py`), runs them end to end. Their card tests are the 117 gpu-marked tests of their
-seventeen suites, the card test's own and the drill's among them, which run inside every fast gate
-when a card is present. After touching one of the twenty, or
+(`core/tool/sets.py`), runs them end to end. The identifiability report's local map,
+`core/SBI/local_map.py`, runs the set simulation call too and reads a set posterior as the
+calibration does. Their card tests are the 118 gpu-marked tests of their
+eighteen suites, the card test's own, the drill's and the local map's among them, which run inside
+every fast gate when a card is present. After touching one of the twenty-one, or
 `core/tool/sets.py`, `core/Solvers/nvrtc.py`, `core/Solvers/fused.py` or `core/SBI/recordings.py`,
 which they run on the card, run them alone, a quick check of the change rather than a gate, from the
 repository root:
-`python -m pytest -m gpu tests/test_statistic_sets.py tests/test_driven_numbers.py tests/test_statistics_graphs.py tests/test_set_simulation.py tests/test_set_encoder.py tests/test_set_training.py tests/test_set_inference.py tests/test_set_calibration.py tests/test_set_predictive.py tests/test_set_checks.py tests/test_set_pass_rule.py tests/test_set_rounds.py tests/test_set_average.py tests/test_set_card.py tests/test_set_fit_drill.py tests/test_set_prior.py tests/test_between_set.py -q`.
+`python -m pytest -m gpu tests/test_statistic_sets.py tests/test_driven_numbers.py tests/test_statistics_graphs.py tests/test_set_simulation.py tests/test_set_encoder.py tests/test_set_training.py tests/test_set_inference.py tests/test_set_calibration.py tests/test_set_predictive.py tests/test_set_checks.py tests/test_set_pass_rule.py tests/test_set_rounds.py tests/test_set_average.py tests/test_set_card.py tests/test_set_fit_drill.py tests/test_set_prior.py tests/test_between_set.py tests/test_local_map.py -q`.
 
 - `tests/test_statistic_sets.py`, 9: on the card, the generic set's two kernels compiled and loaded,
   with no warning record (a source that stopped compiling would leave torch's operations computing
@@ -1233,6 +1265,9 @@ repository root:
   plain stepping in double precision from the same start stays finite and diverges; and a tiny prior
   built on the card over the master box, read back by the set training's loader and marked as the
   kernel's screen.
+- `tests/test_local_map.py`, 1: one point's replicates, eight rows of the typed 3D model at its
+  spontaneous cell at two spontaneous recordings of 500 frames, simulated twice by the set
+  simulation call under one common draw, the same bits in every field of every group.
 
 Run whole on 1 December 2026, each of the three files took under half a minute. Run alone on
 2 December 2026, at commit 84bb1a27, the 34 card tests there were then took 29 s; on 3 December, at
@@ -1247,7 +1282,7 @@ card test of the whole route 24 s. On 7 December, the averaged set posterior's c
 and on 9 December, the pass rule's suite among them, the 113 took 9 min 9 s, the pass rule's card
 test 23 s and the input use of an average 32 s; on 11 December, at commit 008342f6, the 114 took
 9 min 49 s. On 14 December the drill's card test alone took 20 s, its two processes' trainings
-included.
+included; on 16 December, the local map's suite among them, the 118 took 13 min 13 s.
 
 **The statistic sets' speed.** Measured on 1 December 2026 on the card (an RTX 5070 Ti), at a batch
 of 1,024 float32 recordings of a noisy oscillation (a cosine at 0.02 cycles a frame whose phase
@@ -1329,7 +1364,8 @@ are in [The hybrid representation](architecture.md#the-hybrid-representation).
   two recordings with such a training's posterior; the card test of the whole route trains on the
   development family's own lengths, but on passes of 256 rows, three of them, and the drill on
   passes of 64; the checks', the pass rule's, the narrowing round's and the average's run on such
-  tiny trainings' posteriors; and only a training at full size, such as the
+  tiny trainings' posteriors; the local map's simulates one point's eight replicates at two
+  recordings of 500 frames; and only a training at full size, such as the
   comparison's ([The comparison with the hand-made features](science.md#the-comparison-with-the-hand-made-features))
   or the averaged trainings of the development experiment [The retrain runbook](retrain.md) names,
   runs them at real size ([The representation's card tests](#the-representations-card-tests)). No
