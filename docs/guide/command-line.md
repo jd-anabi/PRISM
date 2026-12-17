@@ -1226,14 +1226,16 @@ recordings', fails the run.
 
 How well a model's parameters can be told apart at a few points of its box (`core.SBI.local_map`),
 the identifiability report's local map and rough report. At each point, a cell or a draw of a prior,
-replicates are simulated from the same random numbers at the point and at a small step of each
-parameter on either side, and what reads them gives each parameter's Fisher information and the
-directions read least. `map` reads the representation a set posterior learned, at a design; `rough`
-reads the generic set's statistics, and for several variables the between set's, with each
-variable's offset and scale, at an experiment's own recordings and before any training. Each writes
-one record of the kind `diagnostic`, and the stage says, for every point, each parameter's noise
-beside its information and the parameters whose step changed the stride a recording was simulated
-at. Both run on the card alone.
+replicates are simulated from the same random numbers at a small step of each parameter on either
+side, and what reads them gives each parameter's Fisher information and the directions read least.
+What reads them is whitened by the replicates' spread in a call of its own at the point, from random
+numbers drawn apart from the steps': whitened by the steps' own replicates, a parameter that moves
+only the replicates' noise would read as information what is noise. `map` reads the representation
+a set posterior learned, at a design; `rough` reads the generic set's statistics, and for several
+variables the between set's, with each variable's offset and scale, at an experiment's own
+recordings and before any training. Each writes one record of the kind `diagnostic`, and the stage
+says, for every point, each parameter's noise beside its information and the parameters whose step
+changed the stride a recording was simulated at. Both run on the card alone.
 The two say `mode=SETS` on their `[cfg]` line, each mode is a parser of its own, and none takes an
 abbreviated flag. No step of the window runs them.
 
@@ -1282,9 +1284,10 @@ are, and each coordinate's spread; and, for each point, where it came from (a ce
 draw, numbered from 1), its values, the draws taken again on its way (`redrawn`), the replicates
 left out (one none of whose recordings is finite, or whose reading is not, is left out of every
 call), the stride its call ran at, in fine steps a frame, and the parameters whose step ran at
-another (`stride_changed`; for a cloud, the calls that did, `calls_at_another_stride`), and for each
-member, by its id, its whitening's width, the numbers it dropped, its shrinkage and its factor, each
-parameter's noise, the Fisher matrix, its eigenvalues and its weakest directions; for an average,
+another (`stride_changed`; for a cloud, the calls that did, `calls_at_another_stride`), the call its
+whitening was made from (`whitening_call`, the point's own), and for each member, by its id, its
+whitening's width, the numbers it dropped, its shrinkage and its factor, each parameter's noise,
+the Fisher matrix, its eigenvalues and its weakest directions; for an average,
 their mean's matrix, eigenvalues and weakest directions. A point no reading can be taken at records
 why (`unread`). The angles between the points' weakest one, two and three directions are kept for
 each pair of points, for each member and for the mean of an average, and the record's limit says

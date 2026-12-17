@@ -3,19 +3,20 @@ rough report), can learn of each parameter near a few points, read from how it m
 how much it varies between replicate simulations at each point (``identifiability``, the arithmetic).
 
 ONE POINT'S REPLICATES (``Common``, ``common_numbers``, ``Replicates``). A point's replicates are rows of one set
-simulation call at one design repeated, a row a replicate, every row one parameter set. Every call of a point and its
+simulation call at one design repeated, a row a replicate, every row one parameter set. Every call of a point's
 neighbours is made under the same random numbers: the same dynamics key and measurement-noise key, and the starts drawn
 from a generator made anew at the same word for each call, so that replicate r reads the same normals and the same
-start at the point and at a neighbour. That holds because the call's order of recordings is the same in both: the set
-simulation call orders a call's recordings by their length, then by their stride (the fine steps a frame of their
-row's time scale takes), then by row and slot, and draws each recording's normals and its start by its place in that
-order. With every row at one parameter set every row has one stride, and replicate r stands at the same place in
-every call. Rows at different parameter sets could have different strides, and one row whose stride changed would
-move every row on one side of it to another place, so that replicates would trade their numbers between calls
-unseen; such a call is refused. Even so, a time scale that changes the stride from one call to the next changes the
-fine steps a frame takes, so that the normals fall at other times of the recording: each point's record says the
-stride its own call ran at and which parameters' steps changed it. The keys and the word are drawn from a generator as
-a calibration draws its observations' (``common_numbers``): the keys first, then the word.
+start at every neighbour (the point's own call is made under numbers of its own, ``derivatives``). That holds because
+the calls' order of recordings is the same in each: the set simulation call orders a call's recordings by their
+length, then by their stride (the fine steps a frame of their row's time scale takes), then by row and slot, and draws
+each recording's normals and its start by its place in that order. With every row at one parameter set every row has
+one stride, and replicate r stands at the same place in every call. Rows at different parameter sets could have
+different strides, and one row whose stride changed would move every row on one side of it to another place, so that
+replicates would trade their numbers between calls unseen; such a call is refused. Even so, a time scale that changes
+the stride from one call to the next changes the fine steps a frame takes, so that the normals fall at other times of
+the recording: each point's record says the stride its own call ran at and which parameters' steps changed it. The
+keys and the word are drawn from a generator as a calibration draws its observations' (``common_numbers``): the keys
+first, then the word.
 
 THE READERS (``RepresentationReader``, ``StatisticsReader``). Each reads a batch into one row of numbers a replicate,
 float64 on the processor, and says which rows it can use: under both, a row usable only when every one of its
@@ -43,20 +44,27 @@ reaches 0 (``identifiability.logged``), over its spread: the standard deviation 
 ``SPREAD_DRAWS`` draws of the points' own prior, so that a step of 1 is one prior standard deviation. The step of a
 difference (``STEP``) and the spread of a cloud's offsets (``CLOUD_SPREAD``) are in these units.
 
-THE DERIVATIVES AT A POINT (``derivatives``). The point's replicates are simulated at the point, then, by differences,
-at each parameter's coordinate stepped by +h and by -h, or, by a cloud, at ``CLOUD_CALLS`` offsets, each normal of
-spread ``CLOUD_SPREAD``, cut at ``CLOUD_TRUNCATION`` spreads (``cloud_offsets``), all under the point's common numbers,
-drawn first. Every reader reads every call; a replicate is read only where every reader can use it in every call, so
-that each reader's difference or line is taken over the same replicates, and one left out of any is left out of all.
-Each reader's numbers are whitened by their spread over the replicates at the point itself. Differences are the
+THE DERIVATIVES AT A POINT (``derivatives``). The point's replicates are simulated, by differences, at each
+parameter's coordinate stepped by +h and by -h, or, by a cloud, at ``CLOUD_CALLS`` offsets, each normal of spread
+``CLOUD_SPREAD``, cut at ``CLOUD_TRUNCATION`` spreads (``cloud_offsets``), all under the point's common numbers, drawn
+first; and at the point itself, in a call of its own under common numbers of its own, drawn after them. Every reader
+reads every call; a replicate is read only where every reader can use it in every call, so that each reader's
+difference or line is taken over the same replicates, and one left out of any is left out of all. Each reader's
+numbers are whitened by their spread over the replicates of the point's own call. That call is apart from the steps
+because a whitening made from the steps' own random numbers would share their noise: where a parameter moves that noise
+(a time scale, a scale, a temperature), its differences move along the very replicates the whitening was made from,
+the noise taken off its information is read as the inverse-Wishart factor times itself, and the rest is counted as
+information. From a call of its own the whitening is independent of the differences and of their spread, and the
+factor makes both unbiased (``identifiability``'s account). Each point's record says so. Differences are the
 default route of both: a cloud reads the same slopes, but the curvature of the reader's response, which every
 replicate of a call shares, falls into its residuals as a spread of their slopes squared, so that a cloud overstates
 what is learned of the parameters that are weakly learned.
 
 THE MAP AND THE ROUGH REPORT (``map_sets``, ``rough_sets``). Each is a record of kind diagnostic, of the sets of
 recordings, its variant "local map" or "rough report": each point's values, its replicates left out, the stride its
-call ran at and the parameters whose step changed it (by a cloud, the calls that ran at another), and each reading's
-width, the numbers dropped, the shrinkage and the whitening's factor, each parameter's noise, the Fisher matrix and
+call ran at and the parameters whose step changed it (by a cloud, the calls that ran at another), the call its
+whitening was made from (``WHITENING_CALL``), and each reading's width, the numbers dropped, the shrinkage and the
+whitening's factor, each parameter's noise, the Fisher matrix and
 its eigenvalues and weakest directions; the map of an average one reading a member and their mean beside them; and
 the principal angles between the weakest directions of each pair of points. A record's keys are written sorted, so the
 record names the box's parameters in its order beside every matrix in it. Both run on the card alone: the set
@@ -127,6 +135,8 @@ MAP_LIMIT: str = ("The map holds at its points alone, for the representation lea
 ROUGH_LIMIT: str = ("This report sees only what the generic set's and the between set's numbers, and each variable's "
                     "offset and scale, see of the recordings: a trained posterior's representation may see more or "
                     "less, and nothing here gates a training.")
+#: What each point's record says of the call its whitening was made from (the module's account).
+WHITENING_CALL: str = "the point's own call, under random numbers of its own, apart from its steps'"
 #: The names the points, the spread and the replicates' numbers are drawn from at a seed (``set_calibration``'s
 #: generators).
 POINTS: str = "identifiability points"
@@ -510,9 +520,10 @@ class NotRead(ValueError):
 @dataclass(frozen=True, eq=False)
 class Derivatives:
     """What ``derivatives`` reads at a point: ``readings``, one a reader, each an ``identifiability.DifferenceReading``
-    or ``CloudReading``; ``whitenings``, the whitening each was read under; ``left_out``, the replicates not read;
-    ``stride``, the stride the point's own call ran at; ``strides``, each call's, the point's first; and ``offsets``,
-    a cloud's (calls, parameters) in the coordinates over the spread, None by differences."""
+    or ``CloudReading``; ``whitenings``, the whitening each was read under, made from the point's own call;
+    ``left_out``, the replicates not read; ``stride``, the stride the point's own call ran at; ``strides``, each
+    call's, the point's first; and ``offsets``, a cloud's (calls, parameters) in the coordinates over the spread, None
+    by differences."""
     readings: list
     whitenings: list
     left_out: int
@@ -537,19 +548,21 @@ def cloud_offsets(generator: torch.Generator, calls: int, parameters: int, sprea
 def derivatives(replicates_of: Callable[[Common], Replicates], readers: Sequence, point: Point, logged, spread, *,
                 route: str, replicates: int, step: float, cloud_calls: int, cloud_spread: float,
                 generator: torch.Generator, stride_of: Callable[[np.ndarray], int]) -> Derivatives:
-    """The derivatives at ``point`` (the module's account): its common numbers drawn from ``generator``, then, by a
-    cloud, its offsets (``cloud_offsets``); ``replicates`` replicates of each call simulated by ``replicates_of`` (made
-    at those numbers): the point, then by ``route`` "differences" each parameter's coordinate (``logged`` says which
-    are logs) stepped by +``step`` and by -``step`` spreads (``spread``, one a parameter), or by "cloud" the point moved
-    by each of ``cloud_calls`` offsets of ``cloud_spread`` spreads. Every reader of ``readers`` reads every call; a
-    replicate any reader cannot use in any call, or whose numbers are not finite, is left out of every reading. Each
-    reader's numbers are whitened over the replicates read at the point. ``stride_of`` gives the stride a parameter
-    set's call runs at. A ``NotRead`` when fewer than two replicates are left."""
+    """The derivatives at ``point`` (the module's account): the steps' common numbers drawn from ``generator``, then,
+    by a cloud, its offsets (``cloud_offsets``), then the point's own call's common numbers; ``replicates`` replicates
+    of each call simulated by ``replicates_of`` (made at the numbers of each): the point, under its own numbers, then,
+    under the steps', by ``route`` "differences" each parameter's coordinate (``logged`` says which are logs) stepped by
+    +``step`` and by -``step`` spreads (``spread``, one a parameter), or by "cloud" the point moved by each of
+    ``cloud_calls`` offsets of ``cloud_spread`` spreads. Every reader of ``readers`` reads every call; a replicate any
+    reader cannot use in any call, or whose numbers are not finite, is left out of every reading. Each reader's numbers
+    are whitened over the replicates read in the point's own call. ``stride_of`` gives the stride a parameter set's
+    call runs at. A ``NotRead`` when fewer than two replicates are left."""
     common = common_numbers(generator)
     parameters = len(point.physical)
     spread = np.asarray(spread, dtype=np.float64)
     offsets = cloud_offsets(generator, cloud_calls, parameters, cloud_spread) if route == "cloud" else None
-    simulated = replicates_of(common)
+    own = common_numbers(generator)
+    simulated, at_the_point = replicates_of(common), replicates_of(own)
     at = identifiability.coordinates(np.asarray(point.physical, dtype=np.float64)[None], logged)[0]
     moved = []
     if route == "cloud":
@@ -560,13 +573,13 @@ def derivatives(replicates_of: Callable[[Common], Replicates], readers: Sequence
                 u = at.copy()
                 u[j] += sign * step * spread[j]
                 moved.append(u)
-    sets = [np.asarray(point.physical, dtype=np.float64)] + [identifiability.physical_from(u[None], logged)[0]
-                                                              for u in moved]
+    calls = ([(at_the_point, np.asarray(point.physical, dtype=np.float64))]
+             + [(simulated, identifiability.physical_from(u[None], logged)[0]) for u in moved])
     values = [[] for _ in readers]
     usable = np.ones(int(replicates), dtype=bool)
     strides = []
-    for physical in sets:
-        batch = simulated.simulate(np.repeat(physical[None], int(replicates), axis=0))
+    for made, physical in calls:
+        batch = made.simulate(np.repeat(physical[None], int(replicates), axis=0))
         strides.append(int(stride_of(physical)))
         for held, read in zip(values, readers):
             got, ok = read(batch)
@@ -730,7 +743,7 @@ def _read(cfg, *, what: str, simulator, readers: list[tuple[str, object]], point
             records.append(record)
             _said(point, record, [], names)
             continue
-        record.update({"replicates_left_out": got.left_out, "stride": got.stride})
+        record.update({"replicates_left_out": got.left_out, "stride": got.stride, "whitening_call": WHITENING_CALL})
         if route == "cloud":
             record["calls_at_another_stride"] = sum(1 for one in got.strides[1:] if one != got.stride)
         else:

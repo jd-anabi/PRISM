@@ -25,7 +25,9 @@ cut to its first two recordings, both spontaneous, at 500 frames of 1 ms, eight 
       refused under the cell, naming it and the parameter; a draw too near the edge, or whose time scale takes the
       design's longest recording past the fine-step guard, drawn again and counted, and refused after a hundred;
     * the derivatives at a point: a replicate one reader cannot use at one call, or whose numbers are not finite, left
-      out of every set of its point for every reader, by differences and by a cloud;
+      out of every set of its point for every reader, by differences and by a cloud; the whitening made from the
+      point's own call, under random numbers apart from its steps', so that a parameter that moves only the replicates'
+      noise reads no information;
     * the map and the rough report: records of the sets' diagnostics, listed with their variant and their design, each
       point's readings with each parameter's noise and the stride its call ran at; the map of an average one entry a
       member, each the member's own map, and their mean; each one's limit in its own words; and every refusal before
@@ -539,9 +541,10 @@ def test_a_replicate_not_usable_in_any_set_is_left_out_of_every_set_of_its_point
     of each replicate's own: replicate 5, not usable by the first reader at one end of one difference, and replicate 9,
     whose numbers the second reader gives as not finite at the point itself, are left out of every set's reading by
     both readers, by differences and by a cloud. Each reading is then the arithmetic's own over the ten replicates
-    kept, the whitening from the point's call; the calls are the point, then each parameter stepped by +h and -h in its
-    coordinate over its spread (or the cloud's offsets, drawn after the common numbers from the same generator), each
-    one parameter set repeated for every replicate, under the common numbers drawn first."""
+    kept, the whitening from the point's call; the calls are the point, under common numbers of its own, then each
+    parameter stepped by +h and -h in its coordinate over its spread (or the cloud's offsets), under the steps' common
+    numbers, each one parameter set repeated for every replicate; from the one generator, the steps' numbers are drawn
+    first, then the cloud's offsets, then the point's own numbers."""
     rng = np.random.default_rng(7)
     parameters, width, replicates, h = 3, 4, 12, 0.03
     a = rng.normal(size=(width, parameters))
@@ -549,14 +552,16 @@ def test_a_replicate_not_usable_in_any_set_is_left_out_of_every_set_of_its_point
     point = local_map.Point(source="cell", cells=("c",), draw=None, physical=np.array([0.5, 2.0, 1.5]), redrawn=0)
     logged, spread = (False, True, True), np.array([0.2, 0.5, 1.0])
     for route in local_map.ROUTES:
-        calls, handed = [], []
+        calls, handed, under = [], [], []
 
         class _Simulated:
             def __init__(self, common):
                 handed.append(common)
+                self.common = common
 
             def simulate(self, physical):
                 calls.append(np.array(physical, dtype=np.float64))
+                under.append(self.common)
                 return len(calls) - 1
 
         def first(call):
@@ -574,9 +579,12 @@ def test_a_replicate_not_usable_in_any_set_is_left_out_of_every_set_of_its_point
                                     replicates=replicates, step=h, cloud_calls=6, cloud_spread=0.05,
                                     generator=torch.Generator().manual_seed(3), stride_of=lambda physical: 7)
         drawn = torch.Generator().manual_seed(3)
-        assert handed == [local_map.common_numbers(drawn)]
+        steps = local_map.common_numbers(drawn)
         offsets = local_map.cloud_offsets(drawn, 6, parameters, 0.05) if route == "cloud" else None
+        own = local_map.common_numbers(drawn)
+        assert handed == [steps, own] and own != steps, route
         assert len(calls) == (1 + 2 * parameters if route == "differences" else 1 + 6), route
+        assert under == [own] + [steps] * (len(calls) - 1), route
         assert all((call == call[0]).all() and call.shape == (replicates, parameters) for call in calls)
         assert got.left_out == 2 and got.stride == 7 and got.strides == [7] * len(calls), route
         keep = np.ones(replicates, dtype=bool)
@@ -603,6 +611,47 @@ def test_a_replicate_not_usable_in_any_set_is_left_out_of_every_set_of_its_point
                 shared = np.broadcast_to(offsets[:, None, :], (6, 10, parameters)).copy()
                 want = identifiability.cloud_reading(np.stack(each[1:]), shared, want_white)
             assert np.array_equal(reading.fisher, want.fisher), (route, k)
+
+
+def test_the_whitening_comes_from_a_call_of_its_own_so_a_parameter_that_moves_only_the_noise_reads_none():
+    """A stand-in reader of 40 numbers, linear in two parameters at the point 0, read over 64 replicates whose noise
+    is drawn from the random numbers each call is made under: the first parameter scales the replicates' own noise and
+    moves nothing else, so the reader learns nothing of it and its Fisher information is 0; the second moves the mean
+    along a fixed direction ``v`` and nothing else, its information ``g^2 v^T Sigma^-1 v``. Over 60 seeded points, each
+    parameter's mean Fisher information lies within four standard errors of its truth. Were the whitening made from
+    the steps' own random numbers, the first parameter's differences would move along the very replicates the whitening
+    was made from, so that the noise taken off its information would be read as ``c`` times itself, ``c`` the
+    inverse-Wishart factor (64 - 40 - 2) / 63, and its information would read ``(1 - c) 40 / 64``, about 0.41, more
+    than ten standard errors above 0 (0.416 at a standard error of 0.029, measured so): the whitening is made from a
+    call of its own, under random numbers drawn apart."""
+    width, replicates, trials, h = 40, 64, 60, 0.03
+    rng = np.random.default_rng(17)
+    a = 0.5 * rng.normal(size=(width, width)) / math.sqrt(width) + np.eye(width)
+    v = rng.normal(size=width)
+    gains = np.array([0.0, 0.5])
+    truth = np.array([0.0, gains[1] ** 2 * float(v @ np.linalg.solve(a @ a.T, v))])
+    point = local_map.Point(source="cell", cells=("c",), draw=None, physical=np.zeros(2), redrawn=0)
+
+    class _Simulated:
+        """The replicates' noise ``A eps_r``, ``eps_r`` drawn from the common numbers a call is made under."""
+
+        def __init__(self, common):
+            words = [common.word % 2 ** 32, common.key[0] % 2 ** 32, common.key[1] % 2 ** 32]
+            self.noise = np.random.default_rng(words).normal(size=(replicates, width)) @ a.T
+
+        def simulate(self, physical):
+            return self.noise, np.asarray(physical, dtype=np.float64)[0]
+
+    def read(call):
+        noise, u = call
+        return float(u @ gains) * v[None, :] + math.exp(u[0]) * noise, np.ones(replicates, dtype=bool)
+
+    fishers = np.array([np.diag(local_map.derivatives(
+        _Simulated, [read], point, (False, False), np.ones(2), route="differences", replicates=replicates, step=h,
+        cloud_calls=3, cloud_spread=0.05, generator=torch.Generator().manual_seed(1000 + trial),
+        stride_of=lambda physical: 1).readings[0].fisher) for trial in range(trials)])
+    mean, error = fishers.mean(axis=0), fishers.std(axis=0, ddof=1) / math.sqrt(trials)
+    assert (np.abs(mean - truth) < 4 * error).all(), (mean, truth, error)
 
 
 # ── the map and the rough report ─────────────────────────────────────────────────────────────────────────────────────
@@ -664,9 +713,9 @@ def test_the_map_and_rough_records_are_sets_diagnostics_listed_with_their_varian
     The record names the box's parameters in its order, the order of every matrix in it (a record's keys are written
     sorted, so a mapping by name keeps no order). Each point holds its values, its source and cells, the replicates
     left out, the stride the point's call ran at and the parameters whose step changed it (the stand-in's own
-    strides), and each reading its width, the numbers dropped, the shrinkage, the whitening's factor, each parameter's
-    noise, the Fisher matrix and its eigenvalues and weakest directions: for the map, one entry a member, for the rough
-    report at the point itself."""
+    strides), the call its whitening was made from, and each reading its width, the numbers dropped, the shrinkage,
+    the whitening's factor, each parameter's noise, the Fisher matrix and its eigenvalues and weakest directions: for
+    the map, one entry a member, for the rough report at the point itself."""
     loaded, rough, drawn = records.map, records.rough, records.rough_with_prior
     m = loaded.manifest.to_dict()
     assert m["body"]["diagnostic"] == "sets" and m["body"]["variant"] == "local map"
@@ -708,6 +757,8 @@ def test_the_map_and_rough_records_are_sets_diagnostics_listed_with_their_varian
     assert "members" not in cell and cell["values"] == dict(zip(names, _cell(cfg).tolist()))
     assert (cell["stride"], cell["stride_changed"]) == (records.made[1].strides[0],
                                                         _changed(names, records.made[1].strides))
+    for one in (point, cell, drawn.results["points"][0]):
+        assert one["whitening_call"] == local_map.WHITENING_CALL
     settings = rough.manifest.body["settings"]
     assert settings["experiment"] == {"name": bench.name, "sha256": set_calibration.design_digest(bench)}
     assert settings["prior"] is None and drawn.manifest.body["settings"]["prior"] == tiny.prior.id

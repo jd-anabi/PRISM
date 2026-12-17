@@ -2,9 +2,10 @@
 points of its box, by the representation a set posterior learned or by statistics alone (core/SBI/local_map.py).
 
 ``map`` reads the local map of a set posterior at a design: at each point, a cell or a draw of the posterior's own
-prior, replicates are simulated there and at a small step of each parameter on either side, from common random
-numbers, and the representation each member of the posterior reads (an average's every member, and their mean) gives
-the Fisher information of each parameter and the directions the representation tells least. ``rough`` reads the rough
+prior, replicates are simulated at a small step of each parameter on either side, from common random numbers, and
+at the point itself, from numbers of their own that the whitening is made from, and the representation each member
+of the posterior reads (an average's every member, and their mean) gives the Fisher information of each parameter and
+the directions the representation tells least. ``rough`` reads the rough
 report of an experiment, with no training: the same at the experiment's own recordings, read by the generic set's
 numbers and, for several variables, the between set's, at the cells and at draws of the box, drawn uniformly or from a
 prior named. Each writes one record, a diagnostic, and the lines each stage says name, for every point, each
@@ -96,8 +97,8 @@ def _point_flags(p, leaf: str) -> None:
                     help="the seed the prior's draws, the replicates' common random numbers and the cloud's offsets "
                          "are drawn from")
     sets.value_flag(p, leaf, "--replicates", type=int, default=None, metavar="N",
-                    help="the replicates simulated at each point and at each of its steps, from the same random "
-                         "numbers; at least 8")
+                    help="the replicates simulated at each point and at each of its steps, the steps from the same "
+                         "random numbers; at least 8")
     sets.value_flag(p, leaf, "--route", choices=ROUTES, default=None,
                     help="the route the derivatives are read by: differences, a central difference at a step of each "
                          "parameter on either side, or cloud, a straight line fitted to calls at small random offsets "

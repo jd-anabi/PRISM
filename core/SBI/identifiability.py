@@ -15,7 +15,11 @@ squared length reads in units of it. The inverse of a sample covariance overstat
 replicates of W numbers its expectation is (R - 1) / (R - W - 2) times the true precision (the inverse Wishart's
 mean). So where the sample covariance is taken as it is, the precision is scaled by the factor (R - W - 2) / (R - 1),
 the whitening matrix by its square root, and the whitened squared length of a vector the replicates do not move is
-then unbiased. Where the replicates do not outnumber the numbers kept by three or more, that factor is not above 0
+then unbiased. That holds for a vector, and for a spread of other replicates, independent of the replicates the
+whitening is made from: whitened by the very replicates whose spread it reads, a spread reads as the factor times
+itself. So a caller whitens from replicates of their own (``core.SBI.local_map`` from a call of its own at the point,
+under random numbers apart from its steps'). Where the replicates do not outnumber the numbers kept by three or more,
+that factor is not above 0
 (and where they do not outnumber them at all the sample covariance is singular): the covariance is shrunk towards its
 diagonal by Schäfer and Strimmer's analytic weight (its correlations towards the identity, the variances kept),
 clipped to [0, 1], and taken with no factor.
