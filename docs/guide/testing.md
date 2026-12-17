@@ -117,8 +117,8 @@ and the session guards).
     `tests/test_set_predictive.py`, 2 in `tests/test_set_checks.py`, 3 in
     `tests/test_set_pass_rule.py`, 5 in `tests/test_set_rounds.py`, 3 in `tests/test_set_average.py`,
     1 in `tests/test_set_card.py`, 1 in `tests/test_set_fit_drill.py`, 2 in
-    `tests/test_set_prior.py` and 1 in `tests/test_local_map.py`
-    ([The representation's card tests](#the-representations-card-tests)); 176 in all, in twenty-two
+    `tests/test_set_prior.py` and 2 in `tests/test_local_map.py`
+    ([The representation's card tests](#the-representations-card-tests)); 177 in all, in twenty-two
     suites ([The card tests in the fast gate](#the-card-tests-in-the-fast-gate));
   - `display`: needs a real screen, and is skipped offscreen. In PowerShell,
     `$env:QT_QPA_PLATFORM = "windows"; python -m pytest -m display; Remove-Item Env:QT_QPA_PLATFORM`
@@ -218,7 +218,7 @@ and the session guards).
   check of the files that reach an experiment's drives (the recordings path, the keys, the set
   simulation call, the design draws, the set trainer, its records, the inference from sets of
   recordings, the identifiability report's local map, the fused simulator and the command line's
-  `sets` family, and no other), and the
+  `sets` and `identifiability` families, and no other), and the
   check that no module of the path that trains on simulated recordings, the memory planner among
   them, reads another module's private name. It writes
   nothing but the two small test models' files, into a folder of its own, and it registers the
@@ -762,15 +762,17 @@ and the session guards).
   no fine step and one past the kernel's fine-step
   guard under its length, each before anything is screened; and the module of the prior of a model of
   one's own naming no simulator. On the card, a tiny prior built there read back by the loader.
-  `tests/test_identifiability.py` (12 tests): the identifiability report's arithmetic
+  `tests/test_identifiability.py` (13 tests): the identifiability report's arithmetic
   (`core.SBI.identifiability`), in double precision with no simulation: the typed 3D model's tier-1
   box read in the log of each parameter whose low end is above 0 and as it is for `s` and
   `delta_E`, which reach 0, the cell's values coming back from the coordinates, a parameter read
   in its log refused at or below 0 and a value that is not finite refused; the covariance of
-  replicates that outnumber the numbers their sample covariance, unshrunk, and of fewer replicates
-  shrunk towards its diagonal by Schäfer and Strimmer's analytic weight, against the test's own
-  float64 reference of the weight, positive definite; the whitening dropping a number that does not
-  vary and whitening the rest to the identity; central differences of a reader linear in the
+  replicates that outnumber the numbers by three their sample covariance, unshrunk, and of fewer
+  replicates shrunk towards its diagonal by Schäfer and Strimmer's analytic weight, against the
+  test's own float64 reference of the weight, positive definite; the whitening dropping a number
+  that does not vary and whitening the rest to the identity times its factor, (R − W − 2)/(R − 1);
+  the whitened squared length of a fixed vector unbiased, over seeded Gaussian replicates of a known
+  covariance, for the squared length its true precision gives; central differences of a reader linear in the
   parameters under common numbers giving its whitened Jacobian and Fisher matrix exactly, with no
   noise, and with independent replicates the noise and the corrected Fisher matrix against the
   test's own reference; a cloud fitted with an intercept for each replicate recovering a linear
@@ -780,7 +782,7 @@ and the session guards).
   the weakest direction the smallest eigenvalue's, each component over its parameter's spread, the
   largest +1; the angles between spans, 0 for one span and 90 degrees for orthogonal ones; and a
   step and a count given as numpy's numbers taken, a truth value refused.
-  `tests/test_local_map.py` (7 tests, 1 of them on the card): the local map's blocks
+  `tests/test_local_map.py` (16 tests, 2 of them on the card): the local map's blocks
   (`core.SBI.local_map`) for the typed 3D model at its spontaneous cell on its tier-1 box, eight
   replicates at the two-variable bench experiment's design cut to its two spontaneous recordings of
   500 frames: on the processor, through the processor's copy of the kernel standing in for the set
@@ -793,9 +795,20 @@ and the session guards).
   alone moving nothing; the statistics reader's layout, each slot's numbers, offsets and log scales
   in the design's order; the representation reader equal to the bit to the calibration's reading of
   a tiny posterior of two variables; and a row with a recording that is not finite read by neither
-  reader. On the
-  card, one parameter set simulated twice by the set simulation call itself under one common draw,
-  the same bits.
+  reader. The points: the cells the box reads, counted once, and then the prior's draws; a cell too
+  near its box's edge refused under the cell, naming the parameter, and a name that is no cell's
+  refused; a draw too near the edge drawn again from the same stream and counted, and draws that
+  every one take the design past the fine-step guard refused under their count after a hundred
+  draws again. The derivatives: a replicate a reader cannot read in any call left out of every call
+  of its point, by either route. On the processor's stand-in for the set simulation call, the map of
+  a tiny posterior and the rough report of the bench experiment cut to two spontaneous recordings of
+  1 s, with the box and with a prior's draw: each record a diagnostic of the sets of recordings,
+  listed with its variant and its design, holding the box's parameters in order, each point's
+  values, noise, Fisher matrix and strides, and the rough report's limit; the map of an average one
+  entry a member, each the member's own map, and their mean, the stage's lines naming the noise and
+  the stride; and each refusal before anything is simulated, under its key. On the card, one
+  parameter set simulated twice by the set simulation call itself under one common draw, the same
+  bits; and a tiny map and rough report through the set simulation call, each reading finite.
   None but `tests/test_set_training.py`, `tests/test_set_inference.py`,
   `tests/test_set_calibration.py`, `tests/test_set_predictive.py`, `tests/test_set_checks.py`,
   `tests/test_set_pass_rule.py`, `tests/test_set_rounds.py`, `tests/test_set_average.py`,
@@ -1056,12 +1069,13 @@ round step's round, with each kept training's Resume and each average's Continue
 and the command line's card test of them, [sets smoke](command-line.md#sets-smoke)
 (`core/tool/sets.py`), runs them end to end. The identifiability report's local map,
 `core/SBI/local_map.py`, runs the set simulation call too and reads a set posterior as the
-calibration does. Their card tests are the 118 gpu-marked tests of their
+calibration does, and the command line's `identifiability` family (`core/tool/identifiability.py`)
+runs the local map and the rough report. Their card tests are the 119 gpu-marked tests of their
 eighteen suites, the card test's own, the drill's and the local map's among them, which run inside
 every fast gate when a card is present. After touching one of the twenty-one, or
-`core/tool/sets.py`, `core/Solvers/nvrtc.py`, `core/Solvers/fused.py` or `core/SBI/recordings.py`,
-which they run on the card, run them alone, a quick check of the change rather than a gate, from the
-repository root:
+`core/tool/sets.py`, `core/tool/identifiability.py`, `core/Solvers/nvrtc.py`,
+`core/Solvers/fused.py` or `core/SBI/recordings.py`, which they run on the card, run them alone, a
+quick check of the change rather than a gate, from the repository root:
 `python -m pytest -m gpu tests/test_statistic_sets.py tests/test_driven_numbers.py tests/test_statistics_graphs.py tests/test_set_simulation.py tests/test_set_encoder.py tests/test_set_training.py tests/test_set_inference.py tests/test_set_calibration.py tests/test_set_predictive.py tests/test_set_checks.py tests/test_set_pass_rule.py tests/test_set_rounds.py tests/test_set_average.py tests/test_set_card.py tests/test_set_fit_drill.py tests/test_set_prior.py tests/test_between_set.py tests/test_local_map.py -q`.
 
 - `tests/test_statistic_sets.py`, 9: on the card, the generic set's two kernels compiled and loaded,
@@ -1271,9 +1285,14 @@ repository root:
   plain stepping in double precision from the same start stays finite and diverges; and a tiny prior
   built on the card over the master box, read back by the set training's loader and marked as the
   kernel's screen.
-- `tests/test_local_map.py`, 1: one point's replicates, eight rows of the typed 3D model at its
+- `tests/test_local_map.py`, 2: one point's replicates, eight rows of the typed 3D model at its
   spontaneous cell at two spontaneous recordings of 500 frames, simulated twice by the set
-  simulation call under one common draw, the same bits in every field of every group.
+  simulation call under one common draw, the same bits in every field of every group; and the map
+  of a tiny posterior of two variables at its own design, at the cell the box reads and one prior
+  draw, and the rough report of the bench experiment cut to two spontaneous recordings of 1 s at its
+  cell, eight replicates a call through the set simulation call itself: each record written, each
+  reading's Fisher matrix finite and of the box's parameters, each parameter's noise beside it, and
+  the stride each point ran at recorded.
 
 Run whole on 1 December 2026, each of the three files took under half a minute. Run alone on
 2 December 2026, at commit 84bb1a27, the 34 card tests there were then took 29 s; on 3 December, at

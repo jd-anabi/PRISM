@@ -342,7 +342,7 @@ named in the singular, and its directory in the plural.
 | `observation` | `observations/` | `sets infer` | step 5, Inference |
 | `calibration` | `calibrations/` | `sets sbc`, `sets ppc`, `sets pass-rule` | steps 4 and 5, Checks and Inference (the predictive check of an observation) |
 | `inference` | `inferences/` | `sets infer` | step 5, Inference |
-| `diagnostic` | `diagnostics/` | `sets pass-rule`, `sets step`, `sets input-use`, `sets timing` | step 4, Checks |
+| `diagnostic` | `diagnostics/` | `sets pass-rule`, `sets step`, `sets input-use`, `sets timing`, `identifiability map`, `identifiability rough` | step 4, Checks |
 | `fit` | `fits/` | `sets train`, `sets round` | steps 3 and 6, Training and Narrowing round |
 
 `sets smoke` writes every kind but `fit` into its own root, and leaves no kept training. A few things are saved outside the kinds, with no manifest:

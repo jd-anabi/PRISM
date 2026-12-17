@@ -251,8 +251,8 @@ frequency to read the bundle's linear response χ. Its probes were placed in a b
 locked in over at most 64 cycles and masked below two, and packed into twelve slots that a
 permutation-invariant encoder read. The last full chi retrain supplied six probes into those twelve
 slots, and after masking about four were live ([The August 2026 retrain](#the-august-2026-retrain)).
-Chi mode, its settings, its measurements and the commands that checked them (`probes`,
-`identifiability`) went with the earlier design
+Chi mode, its settings, its measurements and the commands that checked them (`probes`, and the
+earlier design's `identifiability` modes) went with the earlier design
 ([Commands that are gone](command-line.md#commands-that-are-gone)); git history keeps the measurements
 this page once gave. A set posterior reads driven recordings as its experiment describes them
 ([The experiment file](recordings.md#the-experiment-file)).

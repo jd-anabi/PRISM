@@ -291,8 +291,11 @@ when it holds nothing but a docstring.
   where the box reaches 0 (`logged`, `coordinates`, `physical_from`); a reader's whitening at a
   point (`whitening`), the numbers that do not vary over its replicates dropped and the rest
   whitened by the inverse Cholesky factor of their covariance, shrunk towards its diagonal by
-  Schäfer and Strimmer's analytic weight where the replicates do not outnumber them
-  (`shrunk_covariance`); the derivatives by central differences under common random numbers, with
+  Schäfer and Strimmer's analytic weight where the replicates do not outnumber them by three
+  (`shrunk_covariance`), and otherwise scaled by the square root of (R − W − 2)/(R − 1), for R
+  replicates and W numbers kept, so that the inverse of a sample covariance, which overstates the
+  precision by the inverse of that factor for Gaussian replicates, is read without that bias
+  (`Whitening.factor`); the derivatives by central differences under common random numbers, with
   the replicates' noise taken off the Fisher matrix (`difference_reading`), and by a cloud of
   offsets fitted with an intercept for each replicate, its Fisher matrix corrected by the slopes'
   covariance clustered by replicate, since under common random numbers each replicate keeps a
@@ -310,7 +313,25 @@ when it holds nothing but a docstring.
   the calibration reads it (`RepresentationReader`), and the rough statistics laid out slot by
   slot, each recording's numbers, offsets and log scales (`StatisticsReader`), each counting a row
   usable only when every one of its recordings is finite. A replicate keeps its normals at a
-  neighbour whose time scale leaves every recording's stride as it was.
+  neighbour whose time scale leaves every recording's stride as it was. Then the points: the cells
+  of the model's folder that hold the box, each read once, and draws of a prior, or of the box
+  drawn uniformly as its bijection places it (`BoxDraws`), each drawn again while it stands within
+  its steps of its box's edge, in its coordinate, or takes the design's longest recording past the
+  simulator's fine-step guard (`points_of`), and each coordinate's spread over 65,536 draws
+  (`coordinate_spread`); the derivatives at a point, every reader's from the same calls, by central
+  differences or by a cloud of offsets, a replicate left out of every reading when any reader
+  cannot use it, or reads a number of it that is not finite, in any call, with the stride each call
+  ran at (`derivatives`); differences are the default, since a cloud counts the curvature of the
+  response, which a call's replicates share, as information and so overstates what is learned of a
+  parameter learned weakly; and the two public stages, the
+  local map of a set posterior at a design, read by each member's representation, and the rough
+  report of an experiment, read by the statistics before any training (`map_sets`, `rough_sets`),
+  each written as a diagnostic of the sets of recordings, of its variant `local map` or
+  `rough report`, with each point's Fisher matrix, each parameter's noise beside it, its
+  eigenvalues and weakest directions, the parameters whose step changed a stride, and the angles
+  between the points' weakest directions. The command line's
+  [identifiability](command-line.md#identifiability) family reaches them; no step of the window
+  does.
 - `hybrid.py`: what the set encoder keeps of the hybrid representation: the scaling's type
   (`Scaling`), the convolutions its learned branches are built of (`convolutions`), the flat input
   of a recording's reduced rows (`pack`), and the in-distribution check (`Spread`, `fit_spread`,
@@ -884,7 +905,9 @@ is how the store is built, in `core/artifacts/`.
 This section is how `core/tool/` is put together.
 
 - **One module per family**, each with a `register` function that `core.tool.build_parser` calls:
-  `prior`, `sets` and `browse` (for `artifacts`). `config_args`, `fields`, `help_defaults` and `logging_console` are
+  `prior`, `sets`, `identifiability` and `browse` (for `artifacts`); `identifiability` builds its
+  modes with the `sets` family's helpers for the configuration, an experiment's name, the variables
+  and the consents. `config_args`, `fields`, `help_defaults` and `logging_console` are
   shared.
 - **Parsers are built torch-free.** Each handler imports its heavy modules inside its own body;
   `fields` imports nothing, and `help_defaults` only `core.refusals` and `fields`; `main` loads the
@@ -1231,7 +1254,8 @@ own and simulates nothing, the prior of a model of one's own screened on its own
 `core/SBI/set_prior.py`, which runs the fused simulator with no drive, the identifiability
 report's local map `core/SBI/local_map.py`, which runs the set simulation call at one design and
 reads a set posterior as the calibration does, the fused simulator's two
-modules, and the command line's `sets` family `core/tool/sets.py` and its `prior`
+modules, and the command line's `sets` family `core/tool/sets.py`, its `identifiability` family
+`core/tool/identifiability.py`, which runs the local map and the rough report, and its `prior`
 `core/tool/prior.py`, which builds the prior on the model's own kernel, with, through them, the
 tool's package `core/tool/__init__.py`, which registers them, and `core/__main__.py`, which takes
 the tool's entry from the package (a module taken

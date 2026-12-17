@@ -185,6 +185,8 @@ One row per subcommand, and per mode where a subcommand has modes; each name lin
 | [`sets input-use`](docs/guide/command-line.md#sets-input-use) | Reads how far a set posterior's loss rises when each part of its input is replaced by its mean | `diagnostic` |
 | [`sets round`](docs/guide/command-line.md#sets-round) | Narrows a set posterior at an observation an inference wrote and trains a posterior inside that region | `posterior` (its mode `sets`, not amortized); as it runs, a kept training (`fit`) |
 | [`sets smoke`](docs/guide/command-line.md#sets-smoke) | Runs sets of recordings end to end at small sizes on the card, as a test | every kind but `fit`, into a store of its own |
+| [`identifiability map`](docs/guide/command-line.md#identifiability-map) | Reads how well a set posterior's representation tells each parameter at a few points of its box, at a design | `diagnostic` (its variant `local map`) |
+| [`identifiability rough`](docs/guide/command-line.md#identifiability-rough) | Reads how well an experiment's statistics alone tell each parameter at a few points of the box, before any training | `diagnostic` (its variant `rough report`) |
 | [`artifacts list`](docs/guide/command-line.md#artifacts-list) | One line per record of a kind, or of all seven | nothing |
 | [`artifacts show`](docs/guide/command-line.md#artifacts-show) | One record's manifest and the log of the run that wrote it | nothing |
 | [`artifacts note`](docs/guide/command-line.md#artifacts-note) | Sets or clears one record's note | nothing new (the note in the manifest) |
@@ -196,7 +198,7 @@ Three groups of flags mean the same wherever they appear:
 
 - [Configuration](docs/guide/command-line.md#configuration-flags): `--bounds`, `--model`, `--device`. Every command that builds a configuration takes them.
 - [Naming](docs/guide/command-line.md#naming-flags): `--name`, `--note`. Every command that writes a record but `sets smoke`; a taken name is refused before anything is spent.
-- [Acceptance](docs/guide/command-line.md#acceptance-flags): `--accept-truncated` (on the `sets` modes that load a set posterior) and `--accept-other-observation` (on `sets infer` and `sets ppc`). The only ways past the two refusals on a narrowed posterior; each use is recorded in what the run writes.
+- [Acceptance](docs/guide/command-line.md#acceptance-flags): `--accept-truncated` (on the `sets` modes that load a set posterior, and on `identifiability map`) and `--accept-other-observation` (on `sets infer` and `sets ppc`). The only ways past the two refusals on a narrowed posterior; each use is recorded in what the run writes.
 
 Three environment variables, the ones `python -m core --help` names; the last is never a flag: it changes how a batch is planned in memory, and never the rows it produces ([details](docs/guide/command-line.md#environment-variables)):
 
