@@ -1,6 +1,6 @@
 # Architecture
 
-Checked against commit aa3547a7.
+Checked against commit e78036b4.
 
 This page is for whoever maintains the code: how `core/` is laid out, how a run flows through it,
 and why the load-bearing parts are built the way they are. Code is cited by module and function name.
@@ -298,14 +298,26 @@ when it holds nothing but a docstring.
   (`Whitening.factor`), as long as the replicates the whitening is made from are not the ones whose
   differences and spread it whitens, with its relative error, sqrt(2/(R − W − 4)), beside it
   (`Whitening.relative_error`; none for a covariance shrunk, whose reading is biased by a factor
-  no reading knows); a covariance with a number the others explain to a share of 1e-10 of its
-  variance is refused as not positive definite (`UNEXPLAINED_FLOOR`); the derivatives by central
-  differences under common random numbers, with the replicates' noise taken off the Fisher matrix and
-  each diagonal entry's standard error over the replicates and the whitening's own sampling
-  (`difference_reading`), and by a cloud of offsets fitted with an intercept for each replicate, its
+  no reading knows); a number the numbers kept before it explain to a share of 1e-10 of its variance
+  (`UNEXPLAINED_FLOOR`), one that repeats another or sums others, left out by a pivoted pass in the
+  numbers' order and counted apart from those dropped (`Whitening.repeated`), the factor and its
+  error those of the numbers kept; and, where the covariance is taken as it is and each half of the
+  replicates outnumbers the numbers kept by five or more, a whitening of each half, each scaled by
+  its own factor (`Whitening.halves`). Then the derivatives by central differences under common
+  random numbers (`difference_reading`), the Fisher matrix a normal reader's, its mean's part, the
+  mean differences' products with the replicates' noise taken off, and its scatter's part, half the
+  trace of the covariance's slopes read under the two halves' whitenings, each slope from one
+  replicate and the pair of slopes from two distinct replicates, so that neither a replicate's own
+  noise nor the whitening's own sampling is squared into it (with no halves, one whitening read
+  twice: taken as it is, its squared trace corrected by the inverse Wishart's second moments and the
+  scatter's error left unbounded; shrunk, read as it is, its error the replicates' alone); each
+  diagonal entry's standard error Hoeffding's unbiased variance of a mean over pairs of distinct
+  replicates, beside the whitenings' own sampling, the inverse Wishart's; and by a cloud of offsets
+  fitted with an intercept for each replicate, its
   Fisher matrix corrected by the slopes' covariance clustered by replicate, since under common random
-  numbers each replicate keeps a slope of its own (`cloud_reading`), with no error; and the Fisher
-  matrix, the information in the reader's mean alone and so a lower bound on what it carries, read as
+  numbers each replicate keeps a slope of its own (`cloud_reading`), with no error, and the mean's
+  part alone; and the Fisher matrix, a lower bound on what the reader carries where the higher
+  moments of its numbers move, read as
   its eigenvalues, its weakest directions (each component over its parameter's spread: a power of the
   parameter where its coordinate is a log, a linear coefficient of it for `s` and `delta_E`, read as
   they are), and the angles between two spans of directions and between two matrices' weakest one,
@@ -334,7 +346,7 @@ when it holds nothing but a docstring.
   out of every reading when any reader cannot use it, or reads a number of it that is not finite, in
   any call, with the stride each call ran at, and each reading taken again over the first and the
   last half of the replicates, under the same whitening, for its noise angles (`derivatives`; a
-  reader whose whitening cannot be made, or keeps no number, leaves its point unread, `NotRead`).
+  reader whose whitening keeps no number leaves its point unread, `NotRead`).
   Each reader is whitened by the point's own call, made at the point under
   common numbers of its own, drawn after the steps': whitened by the steps' own replicates, a
   parameter that moves only the replicates' noise (a time scale, a scale, a temperature) would have
@@ -347,8 +359,9 @@ when it holds nothing but a docstring.
   local map of a set posterior at a design, read by each member's representation, and the rough
   report of an experiment, read by the statistics before any training (`map_sets`, `rough_sets`),
   each written as a diagnostic of the sets of recordings, of its variant `local map` or
-  `rough report`, with each point's Fisher matrix, each parameter's information beside its
-  standard error and the noise taken off it, its eigenvalues, weakest directions and noise angles,
+  `rough report`, with each point's Fisher matrix and its parts from the mean and from the scatter,
+  each parameter's information beside its parts, its standard error and the noise taken off it, the
+  numbers left out for repeating others, its eigenvalues, weakest directions and noise angles,
   the parameters whose step changed a stride, and the angles between the points' weakest
   directions. The command line's
   [identifiability](command-line.md#identifiability) family reaches them; no step of the window

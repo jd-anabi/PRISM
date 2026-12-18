@@ -1,6 +1,6 @@
 # The command-line tool
 
-Checked against commit aa3547a7.
+Checked against commit e78036b4.
 
 `python -m core <subcommand> [<mode>] <flags>` is PRISM's command-line tool (`core.tool`). It takes
 flags only and never prompts, so a run can be written down and repeated. This page lists every
@@ -1241,10 +1241,18 @@ recordings and before any training. Each writes one record of the kind `diagnost
 says, for every point read, each parameter's information with its standard error (by differences;
 a cloud gives none), the noise taken off it, the weakest direction beside its noise angle, and the
 parameters whose step changed the stride a recording was simulated at. All three run on the card
-alone. The information read is what moves the reader's mean alone: a lower bound on what the
-reader carries, since a parameter that moves only the spread of its numbers reads 0. A point whose
-replicates are all left out, or whose reader's numbers cannot be whitened (their covariance not
-positive definite) or keep none, is recorded as not read, saying why, and the run goes on.
+alone. By differences, the information read is a normal reader's: what moves the mean of the
+reader's numbers and what moves their covariance (`F = J'S⁻¹J + ½ tr(S⁻¹ dS S⁻¹ dS)`), read with the
+covariance measured, so that a parameter that moves only the spread of the numbers is read too;
+what the numbers carry beyond their mean and covariance is not counted, so that it is a lower
+bound where their higher moments move. The scatter's part is read over pairs of distinct
+replicates, so that no replicate's own noise is counted as information, and under two whitenings
+made from the two halves of the whitening's call where each half outnumbers the numbers kept by
+five or more. A cloud reads what moves the mean alone, a lower bound that reads 0 for a parameter
+that moves only the spread, and its record says so. A number whose variance the numbers before it
+explain within rounding (one that repeats another, or sums others) is left out of the whitening and
+counted. A point whose replicates are all left out, or whose reader's numbers keep none, is
+recorded as not read, saying why, and the run goes on.
 The three say `mode=SETS` on their `[cfg]` line, each mode is a parser of its own, and none takes an
 abbreviated flag. No step of the window runs them.
 
@@ -1385,23 +1393,29 @@ left out (one any of whose recordings is not finite, or whose reading is not, is
 call), the stride its call ran at, in fine steps a frame, and the parameters whose step ran at
 another (`stride_changed`; for a cloud, the calls that did, `calls_at_another_stride`), the call its
 whitening was made from (`whitening_call`, the point's own), and for each member, by its id, its
-whitening's width, the numbers it dropped, its shrinkage, its factor and its relative error
+whitening's width, the numbers it dropped for not varying (`columns_dropped`) and those it left out
+for repeating others (`columns_repeated`), its shrinkage, its factor and its relative error
 (`whitening_error`, sqrt(2/(R − W − 4)) for R replicates and W numbers kept; none where the
 covariance was shrunk, whose reading is biased by a factor no reading knows), each parameter's
-information (`information`, the Fisher matrix's diagonal) and its standard error (`error`, over the
-replicates and the whitening's own sampling; none for a cloud), the noise taken off it
-(`noise_taken_off`), the Fisher matrix, its eigenvalues, its weakest directions and its noise
-angles (`noise_angles`, the largest angles between the weakest one, two and three directions of
-the point's two halves of replicates, read under the same whitening); for an average, their mean's
-matrix, eigenvalues, weakest directions and noise angles. A point no reading can be taken at records
-why (`unread`): every replicate left out, or a reader's numbers that cannot be whitened or keep
-none, naming the member for an average. The angles between the points' weakest one, two and three
-directions are kept for each pair of points read, for each member and for the mean of an average;
-an angle no wider than the two points' noise angles is noise, not a turning. The record's limit
-says that the map holds at its points alone, for the representation learned at the design and
-variables read, that the information is the reader's mean's alone, a lower bound, and that a
-direction among eigenvalues within noise of one another is not determined. The record's settings
-hold every setting it ran with.
+information (`information`, the Fisher matrix's diagonal), its parts from the mean
+(`information_mean`) and from the scatter (`information_scatter`; none for a cloud), and its
+standard error (`error`, over the replicates and the whitenings' own sampling; none for a cloud, and
+unbounded where the scatter is read with no halves to whiten it), the noise taken off it
+(`noise_taken_off`, the mean's and the scatter's), the Fisher matrix (`fisher`) and its two parts
+(`fisher_mean`, `fisher_scatter`; the second none for a cloud), its eigenvalues, its weakest
+directions and its noise angles (`noise_angles`, the largest angles between the weakest one, two and
+three directions of the point's two halves of replicates, read under the same whitening); for an
+average, their mean's parts, matrix, eigenvalues, weakest directions and noise angles. A point no
+reading can be taken at records why (`unread`): every replicate left out, or a reader's numbers that
+keep none, naming the member for an average. The angles between the points' weakest one, two and
+three directions are kept for each pair of points read, for each member and for the mean of an
+average; an angle no wider than the two points' noise angles is noise, not a turning. The record's
+limits say that the map holds at its points alone, for the representation learned at the design and
+variables read, that the information is a normal reader's, of the mean and the covariance of the
+reader's numbers, a lower bound where their higher moments move, and that a direction among
+eigenvalues within noise of one another is not determined; read by a cloud, a second line says that
+the information is the mean's alone. A record written before the scatter was read holds no parts
+and reads the mean's alone. The record's settings hold every setting it ran with.
 
 **Refuses**, before anything is simulated: a posterior that is not there, is not a set posterior or
 does not match `--bounds` `(--posterior)`; a narrowed posterior without `--accept-truncated`
@@ -1446,9 +1460,9 @@ the recordings, and nothing here gates a training.
 one is named and none otherwise, and prints `[prism] diagnostic <name>__<id>  <path>`. Its results
 are the map's, `what` `rough report`, the experiment in the design's place, and one reading at each
 point, flat in the point's record, with its whitening and its relative error, each parameter's
-information, standard error and noise taken off, its Fisher matrix, eigenvalues, weakest directions
-and noise angles; the angles are kept for each pair of points read, and its limit says what the
-map's says of a reading. Its settings name the experiment and the
+information and its two parts, standard error and noise taken off, its Fisher matrix and its two
+parts, eigenvalues, weakest directions and noise angles; the angles are kept for each pair of points
+read, and its limits say what the map's say of a reading. Its settings name the experiment and the
 bounds file, each with the hash of its file, since neither is a record, and the prior's id or none.
 
 **Refuses**, before anything is simulated: an experiment file that is not there or that the

@@ -1,6 +1,6 @@
 # Testing
 
-Checked against commit aa3547a7.
+Checked against commit e78036b4.
 
 This page is for whoever changes the code: the interpreter and the environment a check needs, the
 test gates and their markers, the card tests the fast gate runs, the command lines that run the
@@ -767,7 +767,7 @@ and the session guards).
   no fine step and one past the kernel's fine-step
   guard under its length, each before anything is screened; and the module of the prior of a model of
   one's own naming no simulator. On the card, a tiny prior built there read back by the loader.
-  `tests/test_identifiability.py` (21 tests): the identifiability report's arithmetic
+  `tests/test_identifiability.py` (24 tests): the identifiability report's arithmetic
   (`core.SBI.identifiability`), in double precision with no simulation: the typed 3D model's tier-1
   box read in the log of each parameter whose low end is above 0 and as it is for `s` and
   `delta_E`, which reach 0, the cell's values coming back from the coordinates, a parameter read
@@ -777,17 +777,28 @@ and the session guards).
   test's own float64 reference of the weight, positive definite; the whitening dropping a number
   that does not vary and whitening the rest to the identity times its factor, (R − W − 2)/(R − 1),
   with its relative error, sqrt(2/(R − W − 4)), recorded where the covariance is taken as it is (no
-  bound at four replicates over the numbers or fewer, none where it is shrunk), and a number that
-  repeats another or sums two others refused at every one of 50 seeds, whatever the rounding;
+  bound at four replicates over the numbers or fewer, none where it is shrunk), and a whitening of
+  each half of the replicates where each half outnumbers the numbers by five or more, none
+  otherwise or where shrunk; a number that repeats another or sums two others left out and counted
+  apart from those dropped at every one of 50 seeds, whatever the rounding, the three kept whitened
+  as they are alone, and a reader with such a number reading what it reads without it;
   the whitened squared length of a fixed vector unbiased, over seeded Gaussian replicates of a known
   covariance, for the squared length its true precision gives; central differences of a reader linear in the
-  parameters under common numbers giving its whitened Jacobian and Fisher matrix exactly, with no
-  noise, and with independent replicates the noise and the corrected Fisher matrix against the
-  test's own reference; each diagonal entry's standard error the formula's over the replicates and
-  the whitening, against the test's own loops, and, over 300 seeded points of 16 numbers and 256
-  replicates, covering the entry at two errors at least 90 times in 100, its mean within a quarter
-  of the entry's spread, for a parameter learned, one learned weakly and one that moves only the
-  spread; a cloud fitted with an intercept for each replicate recovering a linear
+  parameters under common numbers giving its whitened Jacobian and Fisher matrix exactly, all of it
+  the mean's, with no noise, and with independent replicates the noise and the mean's corrected
+  Fisher matrix against the test's own reference; each diagonal entry the mean over pairs of
+  distinct replicates of one kernel, the mean's and the scatter's, and its standard error
+  Hoeffding's unbiased variance of that mean, against the test's own loops over pairs, triples and
+  quadruples, under a plain whitening and one taken as it is with no halves (its scatter corrected
+  by the inverse Wishart's moments, its error unbounded), and with the halves the scatter's
+  whitening error the inverse Wishart's, against the test's own arithmetic; over 200 seeded points,
+  a scale of the noise reading 2W, its log variance W/2, a parameter of the mean its own and one of
+  both their sum, off the diagonal too, each within four standard errors; and, over 300 seeded
+  points of 16 numbers and 256 replicates, each entry's mean within four standard errors of its
+  truth and its error covering it at two errors at least 90 times in 100, its mean within a quarter
+  of the entry's spread, for parameters learned through the mean, a scale of the noise, its spread
+  along one direction, both, weakly both, and one that only turns the noise; a cloud fitted with an
+  intercept for each replicate recovering a linear
   reader's Jacobian with no residual, its Fisher matrix unbiased over 300 seeded clouds whether the
   residuals are independent or each replicate keeps a slope of its own, a parameter the reader does
   not see read at 0 and no pair read as tied, offsets that do not span every parameter refused, and
@@ -823,24 +834,29 @@ and the session guards).
   derivatives: a replicate a reader cannot read in any call left out of every call of its point, by
   either route, the point's own call under random numbers of its own, and each reading taken again
   over the first and the last half of the replicates, under the same whitening; a reader whose
-  numbers cannot be whitened, or keep none, leaving the point unread, naming the reader; and, over
-  60 seeded points of a stand-in reader, a parameter that moves only the replicates' noise reading
-  no information and one that moves the mean its own, each within four standard errors, since the
-  whitening is made from the point's own call. On the processor's stand-in for the set simulation
-  call, the map of a tiny posterior and the rough report of the bench experiment cut to two
-  spontaneous recordings of 1 s, at its cell and a draw of the box, and with a prior's draw: each
-  record a diagnostic of the sets of recordings, listed with its variant and its design, holding the
-  box's parameters in order, each point's values, information with its error, noise taken off,
-  Fisher matrix, noise angles, strides and the call its whitening was made from, the limits word
-  for word, and the angles between the cell and the draw recomputed from their Fisher matrices; the
-  rough report by a cloud, its calls, its residual and no error; a step that changes the stride
-  named in the record; points whose numbers cannot be whitened or whose replicates are all unusable
-  recorded unread while the run goes on, and an average's member named; the map of an average one
-  entry a member, each the member's own map, and their mean, the stage's lines naming each
-  information with its error, the noise taken off, the noise angle and the stride; and each refusal
+  numbers keep none leaving the point unread, naming the reader, and one with a number that repeats
+  another read as without it, that number counted; and, over 60 seeded points of a stand-in reader,
+  a parameter that moves only the replicates' noise reading 2W from the scatter and nothing from the
+  mean, and one that moves the mean its own and nothing from the scatter, each within four standard
+  errors, since the whitening is made from the point's own call. On the processor's stand-in for the
+  set simulation call, the map of a tiny posterior and the rough report of the bench experiment cut
+  to two spontaneous recordings of 1 s, at its cell and a draw of the box, and with a prior's draw:
+  each record a diagnostic of the sets of recordings, listed with its variant and its design,
+  holding the box's parameters in order, each point's values, information with its error and its
+  two parts, noise taken off, Fisher matrix and its two parts summing to it, the numbers left out,
+  noise angles, strides and the call its whitening was made from, the limits word for word, and the
+  angles between the cell and the draw recomputed from their Fisher matrices; the rough report by a
+  cloud, its calls, its residual, no error, the mean's part alone and the cloud's limit word for
+  word; a step that changes the stride named in the record; a point whose numbers repeat one
+  another read with the count said, and points whose numbers keep none or whose replicates are all
+  unusable recorded unread while the run goes on, and an average's member named; the map of an
+  average one entry a member, each the member's own map, and their mean, its parts the members'
+  means, the stage's lines naming the numbers read and left out, each information with its error
+  and its two parts, the noise taken off, the noise angle and the stride; and each refusal
   before anything is simulated, under its key. On the card, one parameter set simulated twice by the
   set simulation call itself under one common draw, the same bits; and a tiny map and rough report
-  through the set simulation call, each reading finite, the map's prior draw not read.
+  through the set simulation call, each reading finite, its two parts summing to it, the map's prior
+  draw not read.
   `tests/test_set_report.py` (26 tests, 1 of them on the card): the trained identifiability report
   (`core.SBI.set_report`), for a set posterior of the typed 3D model's two-variable development
   family, x kept in every design and p in half, and one of x alone from the same prior, their
@@ -1379,8 +1395,9 @@ quick check of the change rather than a gate, from the repository root:
   cell, eight replicates a call through the set simulation call itself: the map's prior draw not
   read, the tiny posterior's fresh encoder giving every replicate there one representation, and so
   no pair of points; each record written, each reading's Fisher matrix finite and of the box's
-  parameters, each parameter's information, standard error and noise taken off beside it, and the
-  stride each point ran at recorded.
+  parameters, its parts from the mean and from the scatter summing to it, each parameter's
+  information, standard error and noise taken off beside it, and the stride each point ran at
+  recorded.
 - `tests/test_set_report.py`, 1: the trained identifiability report of a posterior of two variables,
   read back on the card, at the spontaneous pair, eight observations of 50 draws each, with a
   threshold and confirmed by a posterior of x alone from the same prior: x and p and x alone read and

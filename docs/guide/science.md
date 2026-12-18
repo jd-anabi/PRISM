@@ -1,6 +1,6 @@
 # The science behind the settings
 
-Checked against commit 368b6782.
+Checked against commit e78036b4.
 
 ## Nondimensionalisation
 
@@ -634,8 +634,14 @@ the earlier design's posteriors and features, by commands and modules that went 
 For a set posterior, PRISM measures each parameter's narrowing at a design
 ([Calibration at a design, and the floor](#calibration-at-a-design-and-the-floor)) and how much the
 posterior leans on each part of its input
-([The use of each part of the input](#the-use-of-each-part-of-the-input)); it has no Fisher analysis
-and no map of the least-constrained directions.
+([The use of each part of the input](#the-use-of-each-part-of-the-input)); and its local map and
+rough report read each parameter's Fisher information, and the directions read least, at a few
+points of the box ([identifiability](command-line.md#identifiability)). That information is a normal
+reader's: what moves the mean of the numbers read (the representation a posterior learned, or the
+generic set's statistics) and what moves their covariance over replicates, read with that covariance
+measured. A parameter seen only through noise moves the numbers' spread, and is read through it even
+where it moves no mean; what moves only their higher moments is not counted, so that the figure is a
+lower bound there. Read by a cloud, the information is the mean's alone.
 
 **Three parameters are seen only through noise.** In the typed 3D hair-bundle model
 (`HAIRBUNDLEGATINGSPRING3D`), n, temp (the adaptation motors' temperature relative to the bath, 1 being thermal) and tau_c appear
