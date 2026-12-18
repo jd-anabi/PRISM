@@ -74,13 +74,15 @@ call ran at and the parameters whose step changed it (by a cloud, the calls that
 whitening was made from (``WHITENING_CALL``), and each reading's width, the numbers dropped and those left out for
 repeating others, the shrinkage, the whitening's factor and its relative error, each parameter's information (the
 Fisher matrix's diagonal entry) and its standard error (by differences; a cloud gives none), its parts from the mean
-and from the scatter, each parameter's noise taken off, the Fisher matrix, its two parts, and its eigenvalues, weakest
-directions and noise angles; the map of an average one reading a member and their mean beside them; and the principal
-angles between the weakest directions of each pair of points. By differences the information is a normal reader's,
-what moves the mean of the reader's numbers and what moves their covariance, the numbers' higher moments not counted;
-by a cloud it is the mean's alone, and the record's limits say so (``identifiability``'s account). A record's keys
-are written sorted, so the record names the box's parameters in its order beside every matrix in it. Both run on the
-card alone: the set simulation call has no processor's copy.
+and from the scatter, the freedoms of the halves' whitenings the scatter was read under, or why it was not read, each
+parameter's noise taken off, the Fisher matrix, its two parts, and its eigenvalues, weakest directions and noise
+angles; the map of an average one reading a member and their mean beside them (the members' means of the mean's part
+alone where any member's scatter is not read); and the principal angles between the weakest directions of each pair
+of points. By differences the information is a normal reader's, what moves the mean of the reader's numbers and what
+moves their covariance, the numbers' higher moments not counted; by a cloud, and under a whitening with no halves,
+it is the mean's alone, and the record's limits say so (``CLOUD_LIMIT``, ``NO_HALVES_LIMIT``; ``identifiability``'s
+account). A record's keys are written sorted, so the record names the box's parameters in its order beside every
+matrix in it. Both run on the card alone: the set simulation call has no processor's copy.
 
 Nothing here reads a configuration constant: the replicates, the points, the route, the step and the cloud's sizes are
 arguments of the two stages, the values below their defaults.
@@ -152,6 +154,16 @@ READING_LIMIT: str = ("Each parameter's information is a normal reader's, what m
 CLOUD_LIMIT: str = ("Read by a cloud, each parameter's information is what moves the reader's mean alone, a lower "
                     "bound on what the reader carries: a cloud reads no information from the reader's scatter, so that "
                     "a parameter that moves only the spread of its numbers reads 0.")
+#: What a record by differences holds to besides where a reading's whitening had no halves, its own line among its
+#: limits.
+NO_HALVES_LIMIT: str = ("Where a reading's whitening has no halves (each half of the point's replicates outnumbering "
+                        "the numbers kept by fewer than five, or its covariance shrunk), its information is what moves "
+                        "the reader's mean alone, with the mean's error, a lower bound on what the reader carries: the "
+                        "scatter is read under the whitenings of the two halves, made apart, and one whitening serving "
+                        "both would square its own noise into the reading with no honest error. Each such reading "
+                        "says why.")
+#: Why a reading by a cloud reads no scatter, as its record says it.
+CLOUD_UNREAD: str = "a cloud reads the information in the reader's mean alone"
 #: What each record holds to, in its own words.
 MAP_LIMIT: str = ("The map holds at its points alone, for the representation learned, at the design and variables "
                   "read; a direction weak at every point tested may be strong elsewhere. " + READING_LIMIT)
@@ -712,29 +724,32 @@ def _reading_record(reading, white, halves, names: list[str], spread: np.ndarray
     """One reading's part of a point's record: its whitening's width, the numbers it dropped and those it left out for
     repeating others, its shrinkage, its factor and its relative error (None where none is bounded); each parameter's
     information, its Fisher matrix's diagonal entry, that entry's standard error (by differences; None by a cloud, and
-    where it has no bound), and its parts from the mean and from the scatter (by a cloud the mean's alone, the
-    scatter's None); each parameter's noise taken off, the mean's and the scatter's together (by a cloud, what the
-    slopes' spread adds to ``J^T J``'s diagonal, and the residuals' variance beside it); and its Fisher matrix, its two
-    parts, its eigenvalues, weakest directions and noise angles, between the weakest directions of the readings
-    ``halves`` (None for none)."""
+    where it has no bound), and its parts from the mean and from the scatter (by a cloud, and under a whitening with no
+    halves, the mean's alone, the scatter's None and ``scatter_unread`` saying why); the freedoms of the halves' two
+    whitenings the scatter was read under (None for none); each parameter's noise taken off, the mean's and the
+    scatter's together (by a cloud, what the slopes' spread adds to ``J^T J``'s diagonal, and the residuals' variance
+    beside it); and its Fisher matrix, its two parts, its eigenvalues, weakest directions and noise angles, between the
+    weakest directions of the readings ``halves`` (None for none)."""
     information = np.diag(reading.fisher)
     if isinstance(reading, identifiability.CloudReading):
         noise = np.diag(reading.jacobian.T @ reading.jacobian - reading.fisher)
         error = [None] * len(names)
         extra = {"residual": float(reading.residual)}
-        mean_part, scatter_part = reading.fisher, None
+        mean_part, scatter_part, unread = reading.fisher, None, CLOUD_UNREAD
     else:
-        noise, extra = reading.noise + reading.scatter_noise, {}
+        noise = reading.noise if reading.scatter is None else reading.noise + reading.scatter_noise
+        extra = {}
         error = [_number(value) for value in reading.error]
-        mean_part, scatter_part = reading.fisher_mean, reading.scatter
+        mean_part, scatter_part, unread = reading.fisher_mean, reading.scatter, reading.scatter_unread
     relative = white.relative_error
     return {"width": int(white.width), "columns_dropped": int(white.dropped),
             "columns_repeated": int(white.repeated), "shrinkage": float(white.shrinkage),
             "whitening_factor": float(white.factor),
             "whitening_error": None if relative is None else _number(relative),
+            "halves_freedom": [int(half.freedom) for half in white.halves] if scatter_part is not None else None,
             "information": {name: float(value) for name, value in zip(names, information)},
             "error": dict(zip(names, error)),
-            **_parts(mean_part, scatter_part, names),
+            **_parts(mean_part, scatter_part, names), "scatter_unread": unread,
             "noise_taken_off": {name: float(value) for name, value in zip(names, noise)},
             **extra, **_matrix_record(reading.fisher, names, spread,
                                       None if halves is None else (halves[0].fisher, halves[1].fisher))}
@@ -796,7 +811,8 @@ def _said(point: Point, record: dict, labels: list[str], names: list[str]) -> No
                  f"{identifiability.FLOOR_VARIANCE:g} over the replicates, {repeated:,} for repeating others.")
         log.info(f"[identifiability]   {label}information {told}.")
         if reading["information_scatter"] is None:
-            log.info(f"[identifiability]   {label}from the mean alone, read by a cloud.")
+            log.info(f"[identifiability]   {label}from the mean alone, a lower bound, as the record's limits say; the "
+                     f"scatter is not read: {reading['scatter_unread']}.")
         else:
             parts = ", ".join(f"{name} {reading['information_mean'][name]:.3g} + "
                               f"{reading['information_scatter'][name]:.3g}" for name in names)
@@ -853,16 +869,24 @@ def _read(cfg, *, what: str, simulator, readers: list[tuple[str, object]], point
         if what == VARIANT_MAP:
             record["members"] = [{"member": key, **entry} for (key, _reader), entry in zip(readers, entries)]
             if several:
-                mean = np.stack([reading.fisher for reading in got.readings]).mean(axis=0)
+                unread = (CLOUD_UNREAD if route == "cloud"
+                          else next((f"for the member {key}, {entry['scatter_unread']}"
+                                     for (key, _reader), entry in zip(readers, entries)
+                                     if entry["scatter_unread"] is not None), None))
+
+                def part(one) -> np.ndarray:
+                    """The Fisher matrix a member's reading gives the mean: the mean's part alone wherever a member's
+                    scatter is not read, so that no mean adds one member's scatter to another's mean alone."""
+                    return one.fisher if unread is None or route == "cloud" else one.fisher_mean
+
+                mean = np.stack([part(reading) for reading in got.readings]).mean(axis=0)
                 halves = (None if any(one is None for one in got.halves)
-                          else tuple(np.stack([one[side].fisher for one in got.halves]).mean(axis=0)
+                          else tuple(np.stack([part(one[side]) for one in got.halves]).mean(axis=0)
                                      for side in (0, 1)))
-                if route == "cloud":
-                    parts = _parts(mean, None, names)
-                else:
-                    parts = _parts(np.stack([reading.fisher_mean for reading in got.readings]).mean(axis=0),
-                                   np.stack([reading.scatter for reading in got.readings]).mean(axis=0), names)
-                record["mean"] = {**parts, **_matrix_record(mean, names, spread, halves)}
+                parts = (_parts(mean, None, names) if unread is not None
+                         else _parts(np.stack([reading.fisher_mean for reading in got.readings]).mean(axis=0),
+                                     np.stack([reading.scatter for reading in got.readings]).mean(axis=0), names))
+                record["mean"] = {**parts, "scatter_unread": unread, **_matrix_record(mean, names, spread, halves)}
                 fishers["mean"].append((point.label, mean))
         else:
             record.update(entries[0])
@@ -890,7 +914,17 @@ def _results(cfg, *, what: str, design: dict, subset, route: str, step: float, c
             "coordinates": {"logged": [name for name, flag in zip(names, flags) if flag],
                             "linear": [name for name, flag in zip(names, flags) if not flag],
                             "spread": {name: float(value) for name, value in zip(names, spread)}},
-            "points": points, "angles": angles, "limits": [limit] + ([CLOUD_LIMIT] if route == "cloud" else [])}
+            "points": points, "angles": angles,
+            "limits": [limit] + ([CLOUD_LIMIT] if route == "cloud" else [])
+            + ([NO_HALVES_LIMIT] if route == "differences" and _unhalved(points) else [])}
+
+
+def _unhalved(points: list[dict]) -> bool:
+    """Whether a reading of any point read, a member's or a mean's, reads no scatter."""
+    return any(reading.get("scatter_unread") is not None
+               for point in points if "unread" not in point
+               for reading in (point["members"] + ([point["mean"]] if "mean" in point else [])
+                               if "members" in point else [point]))
 
 
 def _written(store, cfg, *, variant: str, parents: dict, settings: dict, results: dict, name: str, note: str,

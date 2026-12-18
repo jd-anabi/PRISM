@@ -673,7 +673,9 @@ def test_the_whitening_comes_from_a_call_of_its_own_and_a_parameter_that_moves_o
 def test_a_reader_whose_numbers_keep_none_leaves_its_point_unread_and_one_that_repeats_a_number_is_read_without_it():
     """Twelve replicates read by two readers: where the second's fourth number repeats its first, the point is read,
     that number left out of its whitening and counted, and the second's reading is that of its first three numbers
-    alone; where the first's numbers do not vary over the replicates, so that none is kept, the point is not read,
+    alone (the mean's part alone in both, twelve replicates leaving the whitening no halves, the same reason given in
+    both); where the
+    first's numbers do not vary over the replicates, so that none is kept, the point is not read,
     saying why and naming the reader's place, its replicates all usable; no reading of numbers whitened by nothing is
     taken as one that learns nothing."""
     point = local_map.Point(source="cell", cells=("c",), draw=None, physical=np.array([0.5, 2.0]), redrawn=0)
@@ -709,9 +711,10 @@ def test_a_reader_whose_numbers_keep_none_leaves_its_point_unread_and_one_that_r
     got, alone = at([fine, repeated], 41), at([fine, three], 41)
     assert (got.whitenings[1].repeated, got.whitenings[1].width) == (1, 4) and got.left_out == 0
     assert got.whitenings[1].columns.tolist() == [0, 1, 2] and alone.whitenings[1].repeated == 0
-    for field in ("fisher", "fisher_mean", "scatter", "error"):
+    for field in ("fisher", "fisher_mean", "error"):
         assert np.allclose(getattr(got.readings[1], field), getattr(alone.readings[1], field), rtol=1e-9,
                            atol=1e-12), field
+    assert got.readings[1].scatter is None and got.readings[1].scatter_unread == alone.readings[1].scatter_unread
     with pytest.raises(local_map.NotRead) as unread:
         at([still, fine], 41)
     assert unread.value.reader == 0 and unread.value.left_out == 0, unread.value
@@ -780,9 +783,11 @@ def test_the_map_and_rough_records_are_sets_diagnostics_listed_with_their_varian
     left out, the stride the point's call ran at and the parameters whose step changed it (the stand-in's own
     strides), the call its whitening was made from, and each reading its width, the numbers dropped and those left out
     for repeating others, the shrinkage, the whitening's factor and its relative error (none, for a covariance shrunk),
-    each parameter's information (the Fisher matrix's diagonal) beside its standard error and its parts from the mean
-    and from the scatter, its noise taken off, the Fisher matrix, its two parts summing to it, and its eigenvalues,
-    weakest directions and noise angles: for the map, one entry a member, for the rough report at the point itself."""
+    each parameter's information (the Fisher matrix's diagonal) beside its standard error and its part from the mean,
+    its noise taken off, the Fisher matrix, and its eigenvalues, weakest directions and noise angles: for the map, one
+    entry a member, for the rough report at the point itself. Eight replicates shrink every covariance, so that no
+    reading has halves to read the scatter under: each is the mean's part alone, its scatter's part and the halves'
+    freedoms none, and it says why."""
     loaded, rough, drawn = records.map, records.rough, records.rough_with_prior
     m = loaded.manifest.to_dict()
     assert m["body"]["diagnostic"] == "sets" and m["body"]["variant"] == "local map"
@@ -824,10 +829,11 @@ def test_the_map_and_rough_records_are_sets_diagnostics_listed_with_their_varian
         assert len(reading["noise_angles"]) == 3 and all(0.0 <= angle <= 90.0 for angle in reading["noise_angles"])
         assert 0 <= reading["columns_dropped"] < reading["width"] and reading["columns_repeated"] >= 0
         assert reading["columns_dropped"] + reading["columns_repeated"] < reading["width"]
-        parts = np.array(reading["fisher_mean"]), np.array(reading["fisher_scatter"])
-        assert np.allclose(parts[0] + parts[1], fisher, rtol=0, atol=1e-9 * max(1.0, float(np.abs(fisher).max())))
-        assert reading["information_mean"] == dict(zip(names, np.diag(parts[0]).tolist()))
-        assert reading["information_scatter"] == dict(zip(names, np.diag(parts[1]).tolist()))
+        assert reading["fisher_mean"] == reading["fisher"] and reading["information_mean"] == reading["information"]
+        assert reading["fisher_scatter"] is None and reading["information_scatter"] is None
+        assert reading["halves_freedom"] is None
+        assert reading["scatter_unread"].startswith("the whitening's covariance was shrunk, its 8 replicates too few "
+                                                    "for its "), reading["scatter_unread"]
     assert results["angles"] == {}
     cell, _drawn = rough.results["points"]
     assert (cell["source"], cell["cells"], cell["draw"], cell["redrawn"]) == ("cell", ["master_spont_tier1"], None, 0)
@@ -848,7 +854,9 @@ def test_the_rough_report_says_it_sees_only_its_statistics(records):
     alone, each in its own words; and each says that the information it reads is a normal reader's, of the mean and
     the covariance of the reader's numbers, a lower bound where their higher moments move, and that a direction among
     eigenvalues within noise of one another is not determined, an angle no wider than the noise angles being noise.
-    A record read by a cloud carries a line of its own besides (its test is the cloud's)."""
+    A record with a reading whose whitening had no halves, as each of these at eight replicates, carries a line of its
+    own besides, that such a reading is the mean's alone, word for word; a record read by a cloud carries the cloud's
+    line instead (its test is the cloud's)."""
     reading = ("Each parameter's information is a normal reader's, what moves the mean of the reader's numbers and "
                "what moves their covariance, read with the covariance measured: what the numbers carry beyond those "
                "two is not counted, so that it is a lower bound on what the reader carries where their higher moments "
@@ -861,9 +869,15 @@ def test_the_rough_report_says_it_sees_only_its_statistics(records):
     assert local_map.MAP_LIMIT == (
         "The map holds at its points alone, for the representation learned, at the design and variables read; a "
         "direction weak at every point tested may be strong elsewhere. " + reading)
-    assert records.rough.results["limits"] == [local_map.ROUGH_LIMIT]
-    assert records.rough_with_prior.results["limits"] == [local_map.ROUGH_LIMIT]
-    assert records.map.results["limits"] == [local_map.MAP_LIMIT]
+    assert local_map.NO_HALVES_LIMIT == (
+        "Where a reading's whitening has no halves (each half of the point's replicates outnumbering the numbers kept "
+        "by fewer than five, or its covariance shrunk), its information is what moves the reader's mean alone, with "
+        "the mean's error, a lower bound on what the reader carries: the scatter is read under the whitenings of the "
+        "two halves, made apart, and one whitening serving both would square its own noise into the reading with no "
+        "honest error. Each such reading says why.")
+    assert records.rough.results["limits"] == [local_map.ROUGH_LIMIT, local_map.NO_HALVES_LIMIT]
+    assert records.rough_with_prior.results["limits"] == [local_map.ROUGH_LIMIT, local_map.NO_HALVES_LIMIT]
+    assert records.map.results["limits"] == [local_map.MAP_LIMIT, local_map.NO_HALVES_LIMIT]
 
 
 def test_the_angles_between_two_points_are_read_from_their_fisher_matrices(records):
@@ -897,9 +911,10 @@ def test_the_map_of_an_average_is_each_members_map_and_their_mean(cfg, tiny, ave
     """The map of an average of two tiny members, on the processor, at the cell the box reads from one seed: one entry
     a member, in the average's order, each of the member's width of 32 and equal to the member's own map from the same
     seed; the mean's Fisher matrix their mean, its eigenvalues and its noise angles its own; the angles kept for each
-    member and for the mean, and the mean's two parts the means of the members'. The lines the stage says name the
-    reader's numbers read and left out, each parameter's information beside its standard error and its parts from the
-    mean and from the scatter, its noise taken off, the weakest direction beside its noise angle, and the stride."""
+    member and for the mean. Eight replicates leave each member's whitening no halves: the mean is the members' mean
+    parts' mean, its scatter's part none and its reason the first member's. The lines the stage says name the reader's
+    numbers read and left out, each parameter's information beside its standard error, that it is the mean's alone and
+    why, its noise taken off, the weakest direction beside its noise angle, and the stride."""
     _on_the_processor(monkeypatch, cfg)
     design = _spontaneous(tiny)
     small = {"prior_draws": 0, "seed": _SEED, "replicates": _REPLICATES, "store": tiny.store}
@@ -916,13 +931,17 @@ def test_the_map_of_an_average_is_each_members_map_and_their_mean(cfg, tiny, ave
     assert np.array_equal(mean, fishers.mean(axis=0)) and not np.array_equal(fishers[0], fishers[1])
     assert point["mean"]["eigenvalues"] == identifiability.eigenvalues(mean) and len(point["mean"]["weakest"]) == 3
     assert len(point["mean"]["noise_angles"]) == 3
-    for part in ("fisher_mean", "fisher_scatter"):
-        members = np.stack([np.array(entry[part]) for entry in point["members"]])
-        assert np.allclose(np.array(point["mean"][part]), members.mean(axis=0), rtol=1e-12, atol=0), part
+    members = np.stack([np.array(entry["fisher_mean"]) for entry in point["members"]])
+    assert np.array_equal(np.array(point["mean"]["fisher_mean"]), members.mean(axis=0))
+    assert point["mean"]["fisher_scatter"] is None and point["mean"]["information_scatter"] is None
+    first = point["members"][0]["scatter_unread"]
+    assert point["mean"]["scatter_unread"] == f"for the member {tiny.posterior.id}, {first}" and "shrunk" in first
     assert whole.results["angles"] == {tiny.posterior.id: {}, averaged.second.id: {}, "mean": {}}
+    assert whole.results["limits"] == [local_map.MAP_LIMIT, local_map.NO_HALVES_LIMIT]
     for words in ("information k ", " +/- ", "noise taken off k ", "the two halves' apart by", "stride",
-                  "from the mean + from the scatter: k ", " of the reader's 32 numbers read; ",
-                  " for repeating others."):
+                  " of the reader's 32 numbers read; ", " for repeating others.",
+                  "from the mean alone, a lower bound, as the record's limits say; the scatter is not read: the "
+                  "whitening's covariance was shrunk, its 8 replicates too few for its "):
         assert words in said, (words, said)
 
 
@@ -970,8 +989,9 @@ def test_the_rough_report_by_a_cloud_records_its_calls_its_noise_and_no_error(cf
     stand-in's first and the calls that ran at another stride counted, no parameter's step named; its reading's
     information the Fisher matrix's diagonal, all of it the mean's and none the scatter's, no standard error for any
     parameter, the noise taken off and the residuals' variance finite and not below 0, its noise angles three; its
-    limits the rough report's and the cloud's own line, that a cloud reads the mean's information alone; and the lines
-    it says count the calls and say the information is the mean's alone."""
+    limits the rough report's and the cloud's own line, that a cloud reads the mean's information alone, and its
+    reading saying so, no halves' freedoms recorded; and the lines it says count the calls and say the information is
+    the mean's alone and why."""
     made = []
     _on_the_processor(monkeypatch, cfg, made)
     caplog.set_level(logging.INFO, logger="core")
@@ -991,6 +1011,7 @@ def test_the_rough_report_by_a_cloud_records_its_calls_its_noise_and_no_error(cf
     assert point["error"] == dict.fromkeys(names)
     assert point["information_mean"] == point["information"] and point["fisher_mean"] == point["fisher"]
     assert point["information_scatter"] is None and point["fisher_scatter"] is None
+    assert point["scatter_unread"] == local_map.CLOUD_UNREAD and point["halves_freedom"] is None
     assert all(math.isfinite(value) and value >= 0.0 for value in point["noise_taken_off"].values())
     assert math.isfinite(point["residual"]) and point["residual"] >= 0.0
     assert len(point["noise_angles"]) == 3
@@ -1000,7 +1021,9 @@ def test_the_rough_report_by_a_cloud_records_its_calls_its_noise_and_no_error(cf
         "the reader carries: a cloud reads no information from the reader's scatter, so that a parameter that moves "
         "only the spread of its numbers reads 0.")
     said = "\n".join(record.getMessage() for record in caplog.records if record.name == local_map.__name__)
-    assert "of the cloud's calls ran at another" in said and "from the mean alone, read by a cloud." in said, said
+    assert "of the cloud's calls ran at another" in said, said
+    assert ("from the mean alone, a lower bound, as the record's limits say; the scatter is not read: a cloud reads "
+            "the information in the reader's mean alone." in said), said
 
 
 class _Unsimulated:
@@ -1069,6 +1092,56 @@ def test_points_whose_numbers_keep_none_or_whose_replicates_are_unusable_are_rec
               if record.levelno == logging.WARNING and record.name == local_map.__name__]
     assert any("draw 1: not read" in one and "nothing is read" in one for one in warned), warned
     assert any("draw 2: not read" in one for one in warned), warned
+
+
+def test_a_reading_whose_whitening_has_halves_records_its_scatter_and_one_without_records_why(
+        cfg, tiny, bench, monkeypatch, caplog):
+    """The rough report at the cell and one draw of the box over 32 replicates, its simulation standing in and its
+    reader told: at the cell four numbers, each half of the point's replicates, sixteen, whitening them at a freedom of
+    11, and the reading records its scatter: the halves' freedoms, no reason, its two parts and their sum, and the line
+    it says names both parts; at the draw twelve numbers, a freedom of 3 in each half, and the reading records the
+    mean's part alone, the scatter's none and no halves' freedoms, its errors finite, and says why, in the record and
+    in its line. Each point's record is the reading taken here from the same numbers under the whitening of the
+    point's own call, and the record's limits carry the line for a reading with no halves."""
+    names = _names(cfg)
+    calls = 1 + 2 * len(names)
+    widths = (4, 12)
+
+    def told(point, call, rows):
+        return np.random.default_rng(100 * point + call).normal(size=(rows, widths[point]))
+
+    reader = _Told(lambda point, call, rows: (told(point, call, rows), np.ones(rows, dtype=bool)), calls)
+    monkeypatch.setattr(local_map, "SetSimulator", _Unsimulated)
+    monkeypatch.setattr(local_map, "StatisticsReader", lambda: reader)
+    monkeypatch.setattr(local_map.torch.cuda, "is_available", lambda: True)
+    caplog.set_level(logging.INFO, logger="core")
+    rough = local_map.rough_sets(cfg, bench, prior_draws=1, seed=_SEED, replicates=32, store=tiny.store,
+                                 name="rough-halves")
+    halved, unhalved = rough.results["points"]
+    assert reader.made == 2 * calls and (halved["source"], unhalved["draw"]) == ("cell", 1)
+    for place, point in enumerate((halved, unhalved)):
+        white = identifiability.whitening(told(place, 0, 32))
+        want = identifiability.difference_reading(np.stack([told(place, call, 32) for call in range(1, calls, 2)]),
+                                                  np.stack([told(place, call, 32) for call in range(2, calls, 2)]),
+                                                  local_map.STEP, white)
+        assert np.array_equal(np.array(point["fisher"]), want.fisher), place
+        assert np.array_equal(np.array(point["fisher_mean"]), want.fisher_mean), place
+        assert point["error"] == {name: float(value) for name, value in zip(names, want.error)}, place
+        assert all(math.isfinite(value) for value in point["error"].values()), place
+    assert halved["halves_freedom"] == [11, 11] and halved["scatter_unread"] is None
+    scatter = np.array(halved["fisher_scatter"])
+    assert np.array_equal(np.array(halved["fisher_mean"]) + scatter, np.array(halved["fisher"]))
+    assert halved["information_scatter"] == dict(zip(names, np.diag(scatter).tolist()))
+    assert unhalved["halves_freedom"] is None and unhalved["fisher_scatter"] is None
+    assert unhalved["information_scatter"] is None and unhalved["fisher_mean"] == unhalved["fisher"]
+    reason = ("the halves of the whitening's 32 replicates leave freedoms of 3 and 3 over the 12 numbers kept, and "
+              "the scatter's whitening takes 4 at least in each")
+    assert unhalved["scatter_unread"] == reason
+    assert rough.results["limits"] == [local_map.ROUGH_LIMIT, local_map.NO_HALVES_LIMIT]
+    said = "\n".join(record.getMessage() for record in caplog.records if record.name == local_map.__name__)
+    assert "from the mean + from the scatter: " in said, said
+    assert ("from the mean alone, a lower bound, as the record's limits say; the scatter is not read: " + reason
+            + ".") in said, said
 
 
 def test_the_map_of_an_average_names_the_member_whose_numbers_keep_none(cfg, tiny, averaged, monkeypatch):
@@ -1216,7 +1289,8 @@ def test_a_tiny_map_and_rough_report_on_the_card(cfg, tiny, bench):
     through the set simulation call itself on the card: the draw not read, the tiny posterior's fresh encoder giving
     every replicate there one representation, so that no number is kept, and no pair of points read; each record
     written, each reading's Fisher matrix finite and of the box's parameters, its parts from the mean and from the
-    scatter summing to it, each parameter's information, standard error and noise taken off beside it, the stride its
+    scatter summing to it, or the mean's part alone and why, each parameter's information, standard error and noise
+    taken off beside it, the stride its
     point ran at recorded."""
     names = _names(cfg)
     mapped = local_map.map_sets(cfg, tiny.posterior, tiny.experiment, prior_draws=1, seed=_SEED,
@@ -1230,8 +1304,11 @@ def test_a_tiny_map_and_rough_report_on_the_card(cfg, tiny, bench):
     for point, reading in ((mapped_point, mapped_point["members"][0]), (rough_point, rough_point)):
         fisher = np.array(reading["fisher"])
         assert fisher.shape == (len(names), len(names)) and np.isfinite(fisher).all()
-        parts = np.array(reading["fisher_mean"]) + np.array(reading["fisher_scatter"])
-        assert np.allclose(parts, fisher, rtol=0, atol=1e-9 * max(1.0, float(np.abs(fisher).max())))
+        if reading["fisher_scatter"] is None:
+            assert reading["fisher_mean"] == reading["fisher"] and reading["scatter_unread"], reading
+        else:
+            parts = np.array(reading["fisher_mean"]) + np.array(reading["fisher_scatter"])
+            assert np.allclose(parts, fisher, rtol=0, atol=1e-9 * max(1.0, float(np.abs(fisher).max())))
         assert set(reading["information"]) == set(reading["error"]) == set(reading["noise_taken_off"]) == set(names)
         assert point["stride"] >= 1
         assert point["replicates_left_out"] < _REPLICATES

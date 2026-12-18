@@ -49,12 +49,16 @@ means over the replicates, so that the mean of ``K_jr`` over the replicates is t
 the scatter's entry is ``trace(P_1 K_ir P_2 K_js) / 2`` averaged over the pairs of distinct replicates (r, s), so that
 no replicate's own noise is squared, its noise taken off, ``nu^s_j``, what the average over every pair, each replicate
 with itself among them, adds; and ``P_1`` and ``P_2`` are the precisions the halves' whitenings give, independent of
-one another and each unbiased, so that their product is unbiased over the whitenings' sampling too. Where there are no
-halves the one whitening serves both factors: taken as it is, of freedom m = R - 1 - W, ``trace(P K P K)`` overstates by
-the inverse Wishart's second moments, and ``((m - 2) trace(P K_ir P K_js) - trace(P K_ir) trace(P K_js)) / (m - 1)``
-is taken, which they leave unbiased; shrunk, the plain product, biased as the mean's part is. The average over pairs
-is unbiased but for the readings' centring over the replicates, which leaves a bias of the order of sqrt(W) / R of its
-error. The Fisher matrix is the sum of the two parts.
+one another and each unbiased, so that their product is unbiased over the whitenings' sampling too. The average over
+pairs is unbiased but for the readings' centring over the replicates, which leaves a bias of the order of sqrt(W) / R
+of its error. The Fisher matrix is the sum of the two parts. Where the whitening has no halves (each half of its
+replicates outnumbering the numbers kept by fewer than five, or its covariance shrunk), the scatter is not read
+(``scatter_unread`` says why): one whitening serving both factors squares its own sampling into ``trace(P K P K)``,
+by an amount that does not shrink with the reading (a term of the order of ``trace(G)^2``, ``G`` the whitened slope)
+and has no second moment at all where its freedom is 3 or less, and a shrunk precision biases it by more than a
+factor, unknown and possibly far above the truth; no reading of it then keeps an honest error. The reading is the
+mean's part alone, its Fisher matrix and its error the mean's, a lower bound on what the reader carries, as a cloud's
+is, and ``core.SBI.local_map`` says so among a record's limits.
 
 ``nu_j`` and ``nu^s_j`` are what is taken off, not the error of what is left: each diagonal entry's standard error is
 read apart, over the replicates and over the whitening's own sampling. Over the replicates: the entry is the average,
@@ -63,18 +67,19 @@ is estimated without bias from the kernel's entries (Hoeffding's, ``(4 (R - 2) z
 entry's variance and z1 the covariance of two entries that share one replicate, each from the means of the entries'
 products over distinct replicates), floored at its second term. Over the whitening: ``(e_w F^m+)^2`` for the mean's
 part, ``F^m+`` that part where it is above 0 (else 0) and ``e_w`` the whitening's relative error (exact for a linear
-form of the inverse Wishart); for the scatter's part where it is above 0 and the halves serve, the inverse Wishart's
-exact variance of ``trace(P_1 G P_2 G)``, ``G`` the whitened covariance's slope: written in ``trace(G^2)``, twice that
-part, and ``trace(G^4)``, read from four quarters of the replicates, its whitenings' bias taken off and held between
-``trace(G^2)^2 / W`` and ``trace(G^2)^2``; and the two parts' covariance over the whitenings, to first order. Where no
-halves serve and the covariance was taken as it is, the scatter part's whitening error has no bound (the error is
-infinite where that part is above 0); where the covariance was shrunk, no whitening error is counted (whose reading is
-biased by a factor unknown, above); with fewer than four replicates no error is read (infinite). Over seeded
-simulations of 16 to 446 numbers kept and 128 to 1,024 replicates, the whitening from as many replicates of its own
-and taken as it is, with halves, this error was 0.91 to 1.18 times ``F_jj``'s spread and covered it at two errors 90 to
-99 times in 100, for a parameter learned through the mean, one through an overall scale of the noise, one through its
-spread along one direction, ones learned through both, one learned weakly through both, and one that only turns the
-noise (its information 0).
+form of the inverse Wishart); for the scatter's part where it is above 0, the inverse Wishart's exact variance of
+``trace(P_1 G P_2 G)``, ``G`` the whitened covariance's slope: written in ``trace(G^2)``, twice that part, and
+``trace(G^4)``, read from four quarters of the replicates, its whitenings' bias taken off and held between
+``trace(G^2)^2 / W`` and ``trace(G^2)^2``; and the two parts' covariance over the whitenings, to first order. Where the
+covariance was shrunk, no whitening error is counted (whose reading is biased by a factor unknown, above); with fewer
+than four replicates no error is read (infinite). Over seeded simulations of 16 to 446 numbers kept and 128 to 1,024
+replicates, the whitening from as many replicates of its own and taken as it is, with halves, this error was 0.91 to
+1.18 times ``F_jj``'s spread and covered it at two errors 90 to 99 times in 100, for a parameter learned through the
+mean, one through an overall scale of the noise, one through its spread along one direction, ones learned through
+both, one learned weakly through both, and one that only turns the noise (its information 0). With no halves and the
+covariance taken as it is (8 numbers over 16 replicates and 32 over 48, 400 seeded points each), the mean's part read
+alone kept an error 0.90 to 1.27 times its spread, covering it at two errors 91 to 100 times in 100, for a parameter
+learned through the mean, one through a scale of the noise (its mean's part 0) and one through both.
 
 THE CLOUD (``cloud_reading``). Each replicate read at many offsets about the point, each set of offsets under the same
 random numbers: a line fitted through them with an intercept for each replicate (the values and the offsets centred
@@ -95,8 +100,8 @@ differences, ``J^T S^-1 J + tr(S^-1 dS_i S^-1 dS_j) / 2``, is the Fisher informa
 covariance is the one measured, its mean and its covariance both moving with the parameters: a parameter that moves
 the spread of its numbers and not their mean reads what that spread tells. It is still a normal reader's: what the
 reader's numbers carry beyond their mean and covariance (a skew, a tail that moves) is not counted, so that it is a
-lower bound on all the reader carries where those move, and by a cloud it is the mean's part alone, a lower bound
-again. A Fisher matrix's eigenvalues, ascending; its weakest
+lower bound on all the reader carries where those move; and by a cloud, or under a whitening with no halves, it is the
+mean's part alone, a lower bound again. A Fisher matrix's eigenvalues, ascending; its weakest
 directions, each eigenvector's components over their parameters' spreads, scaled so that the largest in size is +1:
 for a parameter read in its log such a component is a power, so that across those parameters the direction reads as a
 product of the parameters each raised to its power; for one read as it is (``s`` and ``delta_E`` on the typed 3D
@@ -238,9 +243,10 @@ class Whitening:
     covariance was taken as it is, ``sqrt(2 / (R - W - 4))``, infinite where R - W is 4 or less, None where it was
     shrunk or nothing was kept; ``repeated``, the numbers left out for repeating others, those kept before each
     explaining all but at most ``UNEXPLAINED_FLOOR`` of its variance; ``freedom``, R - 1 - W where the sample
-    covariance was taken as it is, else None; and ``halves``, the whitenings of the two halves of the replicates
+    covariance was taken as it is, else None; ``halves``, the whitenings of the two halves of the replicates
     (``Half``), each taken as it is, or empty where either half's replicates do not outnumber the numbers kept by five
-    or more, or its covariance is not positive definite (the module's account)."""
+    or more, or its covariance is not positive definite (the module's account); and ``rows``, the replicates it was
+    made from (0 for a whitening made by hand)."""
     columns: np.ndarray
     matrix: np.ndarray
     shrinkage: float
@@ -250,6 +256,7 @@ class Whitening:
     repeated: int = 0
     freedom: "int | None" = None
     halves: tuple = ()
+    rows: int = 0
 
     @property
     def width(self) -> int:
@@ -326,9 +333,9 @@ def whitening(samples: np.ndarray) -> Whitening:
     values = _samples(samples)
     varying = np.flatnonzero(values.var(axis=0, ddof=1) > FLOOR_VARIANCE).astype(np.int64)
     dropped = int(values.shape[1] - varying.shape[0])
-    if varying.shape[0] == 0:
-        return Whitening(columns=varying, matrix=np.zeros((0, 0)), shrinkage=0.0, dropped=dropped)
     rows = int(values.shape[0])
+    if varying.shape[0] == 0:
+        return Whitening(columns=varying, matrix=np.zeros((0, 0)), shrinkage=0.0, dropped=dropped, rows=rows)
     covariance, weight = shrunk_covariance(values[:, varying])
     cholesky, places = _pivoted(covariance)
     columns = varying[places]
@@ -340,7 +347,28 @@ def whitening(samples: np.ndarray) -> Whitening:
     return Whitening(columns=columns, matrix=matrix, shrinkage=weight, dropped=dropped, factor=float(factor),
                      relative_error=error, repeated=int(varying.shape[0] - kept),
                      freedom=rows - 1 - kept if taken else None,
-                     halves=_halves(values[:, columns]) if taken else ())
+                     halves=_halves(values[:, columns]) if taken else (), rows=rows)
+
+
+def scatter_unread(white: Whitening) -> "str | None":
+    """Why the information in the reader's scatter is not read under ``white``, in words that follow "the scatter is
+    not read: ", or None where it is: it is read under the two halves' whitenings alone (the module's account)."""
+    if white.halves:
+        return None
+    kept = int(white.columns.shape[0])
+    if kept == 0:
+        return "the whitening keeps no number"
+    if white.freedom is None and white.rows:
+        return (f"the whitening's covariance was shrunk, its {white.rows:,} replicates too few for its "
+                f"{kept + int(white.repeated):,} numbers, so that no half of them whitens the scatter")
+    if white.freedom is None:
+        return "the whitening has no halves of replicates of its own to whiten the scatter"
+    first = white.rows // 2
+    freedoms = (first - 1 - kept, white.rows - first - 1 - kept)
+    if min(freedoms) <= 3:
+        return (f"the halves of the whitening's {white.rows:,} replicates leave freedoms of {freedoms[0]:,} and "
+                f"{freedoms[1]:,} over the {kept:,} numbers kept, and the scatter's whitening takes 4 at least in each")
+    return "a half of the whitening's replicates gives a covariance that is not positive definite"
 
 
 # ── the differences ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -350,8 +378,10 @@ class DifferenceReading:
     coordinates; ``mean`` (P, kept), each parameter's whitened mean difference ``D_j``; ``noise`` (P,), ``nu_j``, the
     noise taken off ``|D_j|^2``; ``signal`` (P,), ``|D_j|^2 - nu_j``; ``fisher_mean`` (P, P), ``D D^T - B``, the
     information in the reader's mean; ``scatter`` (P, P), the information in its scatter, and ``scatter_noise`` (P,),
-    the noise taken off its diagonal; ``fisher`` (P, P), the two parts' sum; ``replicates``, R; and ``error`` (P,),
-    each diagonal entry of ``fisher``'s standard error, infinite where it has no bound (the module's account)."""
+    the noise taken off its diagonal, each None where the scatter is not read, and ``scatter_unread`` why
+    (``scatter_unread``; None where it is read); ``fisher`` (P, P), the two parts' sum, the mean's part alone where the
+    scatter is not read; ``replicates``, R; and ``error`` (P,), each diagonal entry of ``fisher``'s standard error,
+    infinite where it has no bound (the module's account)."""
     step: float
     mean: np.ndarray
     noise: np.ndarray
@@ -360,8 +390,9 @@ class DifferenceReading:
     replicates: int
     error: np.ndarray
     fisher_mean: np.ndarray
-    scatter: np.ndarray
-    scatter_noise: np.ndarray
+    scatter: "np.ndarray | None"
+    scatter_noise: "np.ndarray | None"
+    scatter_unread: "str | None" = None
 
 
 def _real(value) -> bool:
@@ -388,9 +419,9 @@ def _readings(values, whitened: Whitening, what: str) -> np.ndarray:
 def difference_reading(plus: np.ndarray, minus: np.ndarray, step: float, white: Whitening) -> DifferenceReading:
     """The derivatives at a point by central differences (the module's account): ``plus`` and ``minus`` (P, R, numbers),
     each parameter's R replicates read at the point stepped by +``step`` and by -``step`` in its coordinate, replicate
-    r under the same random numbers at both, whitened by ``white``; the information in the reader's mean and in its
-    scatter, and their sum. A ValueError for readings of other shapes, numbers that are not finite, and a step that is
-    not a finite number above 0."""
+    r under the same random numbers at both, whitened by ``white``; the information in the reader's mean and, where
+    ``white`` has its halves, in its scatter, and their sum. A ValueError for readings of other shapes, numbers that
+    are not finite, and a step that is not a finite number above 0."""
     plus = _readings(plus, white, "readings at +h")
     minus = _readings(minus, white, "readings at -h")
     if plus.shape != minus.shape:
@@ -408,13 +439,18 @@ def difference_reading(plus: np.ndarray, minus: np.ndarray, step: float, white: 
     noise = np.diag(crossed).copy()
     fisher_mean = mean @ mean.T - crossed
     fisher_mean = (fisher_mean + fisher_mean.T) / 2.0
-    sides = _sides(plus, minus, white)
-    alpha, beta = _weights(white)
-    scatter, scatter_noise = _scatter(sides, step, alpha, beta)
-    error = _errors(plus, minus, d, mean, sides, step, (alpha, beta), white, np.diag(fisher_mean), np.diag(scatter))
+    unread = scatter_unread(white)
+    if unread is None:
+        sides = _sides(plus, minus, white)
+        scatter, scatter_noise = _scatter(sides, step)
+        fisher = fisher_mean + scatter
+    else:
+        sides, scatter, scatter_noise, fisher = None, None, None, fisher_mean
+    error = _errors(plus, minus, d, mean, sides, step, white, np.diag(fisher_mean),
+                    None if scatter is None else np.diag(scatter))
     return DifferenceReading(step=step, mean=mean, noise=noise, signal=np.sum(mean ** 2, axis=1) - noise,
-                             fisher=fisher_mean + scatter, replicates=int(replicates), error=error,
-                             fisher_mean=fisher_mean, scatter=scatter, scatter_noise=scatter_noise)
+                             fisher=fisher, replicates=int(replicates), error=error, fisher_mean=fisher_mean,
+                             scatter=scatter, scatter_noise=scatter_noise, scatter_unread=unread)
 
 
 #: The entries of the scatter's whitened mean matrices held at once, in blocks of their rows.
@@ -423,28 +459,13 @@ _BLOCK: int = 1 << 24
 
 def _sides(plus: np.ndarray, minus: np.ndarray, white: Whitening) -> tuple:
     """The readings at +h and at -h about their means over the replicates, whitened for the scatter's first factor
-    and for its second: ``(a1, b1, a2, b2)``, each (P, R, kept), by the two halves' whitenings where ``white`` has
-    them, else each pair by ``white`` itself (the same arrays twice)."""
+    and for its second: ``(a1, b1, a2, b2)``, each (P, R, kept), by the two halves' whitenings of ``white``."""
     a = plus[..., white.columns]
     b = minus[..., white.columns]
     a = a - a.mean(axis=1, keepdims=True)
     b = b - b.mean(axis=1, keepdims=True)
-    if white.halves:
-        one, two = white.halves
-        return a @ one.matrix.T, b @ one.matrix.T, a @ two.matrix.T, b @ two.matrix.T
-    a, b = a @ white.matrix.T, b @ white.matrix.T
-    return a, b, a, b
-
-
-def _weights(white: Whitening) -> tuple[float, float]:
-    """The weights ``(alpha, beta)`` of the scatter's ``trace(P K P K)`` and ``trace(P K)^2`` (the module's account):
-    ``((m - 2) / (m - 1), 1 / (m - 1))`` where one whitening taken as it is, of freedom m, serves both factors, so
-    that their combination is unbiased over its sampling; ``(1, 0)`` where the two halves' serve, or the covariance
-    was shrunk."""
-    if white.halves or white.freedom is None:
-        return 1.0, 0.0
-    m = int(white.freedom)
-    return (m - 2) / (m - 1), 1.0 / (m - 1)
+    one, two = white.halves
+    return a @ one.matrix.T, b @ one.matrix.T, a @ two.matrix.T, b @ two.matrix.T
 
 
 def _dots(x: np.ndarray, y: np.ndarray) -> np.ndarray:
@@ -452,9 +473,9 @@ def _dots(x: np.ndarray, y: np.ndarray) -> np.ndarray:
     return np.swapaxes(x, 0, 1) @ np.transpose(y, (1, 2, 0))
 
 
-def _scatter(sides: tuple, step: float, alpha: float, beta: float) -> tuple[np.ndarray, np.ndarray]:
+def _scatter(sides: tuple, step: float) -> tuple[np.ndarray, np.ndarray]:
     """The information in the reader's scatter (P, P), and the noise taken off its diagonal (P,) (the module's
-    account), from ``sides`` (``_sides``) and the weights of ``_weights``."""
+    account), from ``sides`` (``_sides``)."""
     a1, b1, a2, b2 = sides
     parameters, replicates, kept = a1.shape
     c = replicates / ((replicates - 1) * 2.0 * step)
@@ -468,19 +489,13 @@ def _scatter(sides: tuple, step: float, alpha: float, beta: float) -> tuple[np.n
         between += flat @ flat.T
     # each replicate's own trace(P_1 K_jr P_2 K_kr), summed over the replicates
     first = (_dots(a1, a1), _dots(a1, b1), _dots(b1, b1))
-    second = first if a2 is a1 else (_dots(a2, a2), _dots(a2, b2), _dots(b2, b2))
+    second = (_dots(a2, a2), _dots(a2, b2), _dots(b2, b2))
     crossed = first[1] * second[1]
     own = c * c * np.sum(first[0] * second[0] - crossed - np.swapaxes(crossed, 1, 2) + first[2] * second[2], axis=0)
     pairs = replicates * (replicates - 1)
-    plugged = alpha * between
-    scatter = alpha * (replicates ** 2 * between - own) / pairs
-    if beta:
-        tau = c * (np.sum(a1 * a1, axis=2) - np.sum(b1 * b1, axis=2))      # (P, R): trace(P K_jr)
-        mean = tau.mean(axis=1)
-        plugged = plugged - beta * np.outer(mean, mean)
-        scatter = scatter - beta * (replicates ** 2 * np.outer(mean, mean) - tau @ tau.T) / pairs
+    scatter = (replicates ** 2 * between - own) / pairs
     scatter = (scatter + scatter.T) / 4.0
-    return scatter, np.diag(plugged) / 2.0 - np.diag(scatter)
+    return scatter, np.diag(between) / 2.0 - np.diag(scatter)
 
 
 def _spread_of(kernel: np.ndarray) -> float:
@@ -535,15 +550,13 @@ def _halves_spread(j: int, sides: tuple, c: float, kept: int, scatter: float, in
     return variance
 
 
-def _errors(plus: np.ndarray, minus: np.ndarray, d: np.ndarray, mean: np.ndarray, sides: tuple, step: float,
-            weights: tuple[float, float], white: Whitening, information: np.ndarray,
-            scattered: np.ndarray) -> np.ndarray:
+def _errors(plus: np.ndarray, minus: np.ndarray, d: np.ndarray, mean: np.ndarray, sides: "tuple | None",
+            step: float, white: Whitening, information: np.ndarray,
+            scattered: "np.ndarray | None") -> np.ndarray:
     """Each parameter's standard error of its Fisher matrix's diagonal entry, the sum of ``information`` (the mean's
-    part) and ``scattered`` (the scatter's) (the module's account): ``d`` (P, R, kept) the whitened differences and
-    ``mean`` their mean over the replicates, ``sides`` the scatter's whitened readings (``_sides``) and ``weights``
-    its ``(alpha, beta)``."""
-    a1, b1, a2, b2 = sides
-    alpha, beta = weights
+    part) and ``scattered`` (the scatter's; None where the scatter is not read, the entry the mean's part alone) (the
+    module's account): ``d`` (P, R, kept) the whitened differences and ``mean`` their mean over the replicates, and
+    ``sides`` the scatter's whitened readings (``_sides``; None where it is not read)."""
     parameters, replicates, kept = d.shape
     c = replicates / ((replicates - 1) * 2.0 * step)
     out = np.empty(parameters, dtype=np.float64)
@@ -551,27 +564,23 @@ def _errors(plus: np.ndarray, minus: np.ndarray, d: np.ndarray, mean: np.ndarray
         if replicates < 4:
             out[j] = math.inf
             continue
-        part, spread = float(information[j]), float(scattered[j])
-        first = (a1[j] @ a1[j].T, a1[j] @ b1[j].T, b1[j] @ b1[j].T)
-        second = first if a2 is a1 else (a2[j] @ a2[j].T, a2[j] @ b2[j].T, b2[j] @ b2[j].T)
-        crossed = first[1] * second[1]
-        kernel = d[j] @ d[j].T + (alpha * c * c / 2.0) * (first[0] * second[0] - crossed - crossed.T
-                                                         + first[2] * second[2])
-        if beta:
-            tau = c * (np.diag(first[0]) - np.diag(first[2]))
-            kernel -= (beta / 2.0) * np.outer(tau, tau)
+        part = float(information[j])
+        kernel = d[j] @ d[j].T
+        if sides is not None:
+            a1, b1, a2, b2 = sides
+            first = (a1[j] @ a1[j].T, a1[j] @ b1[j].T, b1[j] @ b1[j].T)
+            second = (a2[j] @ a2[j].T, a2[j] @ b2[j].T, b2[j] @ b2[j].T)
+            crossed = first[1] * second[1]
+            kernel = kernel + (c * c / 2.0) * (first[0] * second[0] - crossed - crossed.T + first[2] * second[2])
         variance = _spread_of(kernel)
         if white.relative_error is not None and part > 0.0:
             variance += (float(white.relative_error) * part) ** 2
-        if spread > 0.0:
-            if white.halves:
-                ca = plus[j][:, white.columns] - plus[j][:, white.columns].mean(axis=0)
-                cb = minus[j][:, white.columns] - minus[j][:, white.columns].mean(axis=0)
-                xa, xb = ca @ white.matrix.T, cb @ white.matrix.T
-                along = (c / replicates) * (xa.T @ (xa @ mean[j]) - xb.T @ (xb @ mean[j]))
-                variance += _halves_spread(j, sides, c, kept, spread, part, along, white)
-            elif white.freedom is not None:
-                variance = math.inf
+        if sides is not None and float(scattered[j]) > 0.0:
+            ca = plus[j][:, white.columns] - plus[j][:, white.columns].mean(axis=0)
+            cb = minus[j][:, white.columns] - minus[j][:, white.columns].mean(axis=0)
+            xa, xb = ca @ white.matrix.T, cb @ white.matrix.T
+            along = (c / replicates) * (xa.T @ (xa @ mean[j]) - xb.T @ (xb @ mean[j]))
+            variance += _halves_spread(j, sides, c, kept, float(scattered[j]), part, along, white)
         out[j] = math.sqrt(variance)
     return out
 

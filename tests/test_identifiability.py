@@ -29,6 +29,9 @@ WHAT THESE LOCK DOWN.
       ten or more, neither too narrow nor too wide, for parameters learned through the mean, through a scale of the
       noise, through its spread along one direction, through both, weakly through both, and one that only turns the
       noise.
+    * Under a whitening with no halves, taken as it is, shrunk or made by hand, the scatter is not read and says why:
+      the reading is the mean's part alone with its error, against the test's own loops, and over seeded simulations
+      that error is finite and covers the mean's part nine times in ten or more.
     * A cloud of offsets fitted with an intercept for each replicate recovers a linear reader's whitened Jacobian with
       no residual; its Fisher matrix, corrected by the slopes' covariance clustered by replicate, is unbiased under
       common numbers, whether the replicates' residuals are independent or each replicate keeps a slope of its own, a
@@ -247,13 +250,12 @@ def _reader_at(rng, a, b, sigma_root, replicates: int, h: float):
     return plus, minus, white
 
 
-def _kernel(plus: np.ndarray, minus: np.ndarray, h: float, white, first: np.ndarray, second: np.ndarray, *,
-            alpha: float = 1.0, beta: float = 0.0) -> np.ndarray:
+def _kernel(plus: np.ndarray, minus: np.ndarray, h: float, white, first: np.ndarray, second: np.ndarray) -> np.ndarray:
     """One parameter's kernel over pairs of its R replicates, by the test's own loops: ``plus`` and ``minus`` (R,
     numbers) its readings at +h and -h, ``d_r`` their difference over 2h whitened by ``white``, ``K_r`` the replicate's
     ``(a a^T - b b^T) / 2h`` times R / (R - 1), ``a`` and ``b`` the readings of the numbers kept about their means;
-    ``d_r . d_s + (alpha trace(P_1 K_r P_2 K_s) - beta trace(P_1 K_r) trace(P_1 K_s)) / 2``, ``P_1`` and ``P_2`` the
-    precisions of the whitening matrices ``first`` and ``second``."""
+    ``d_r . d_s + trace(P_1 K_r P_2 K_s) / 2``, ``P_1`` and ``P_2`` the precisions of the whitening matrices ``first``
+    and ``second`` (zero matrices for the mean's kernel alone)."""
     replicates = plus.shape[0]
     d = (plus - minus)[:, white.columns] @ white.matrix.T / (2 * h)
     a = plus[:, white.columns] - plus[:, white.columns].mean(axis=0)
@@ -264,8 +266,7 @@ def _kernel(plus: np.ndarray, minus: np.ndarray, h: float, white, first: np.ndar
     out = np.empty((replicates, replicates))
     for r in range(replicates):
         for s in range(replicates):
-            out[r, s] = float(d[r] @ d[s]) + (alpha * np.trace(p1 @ k[r] @ p2 @ k[s])
-                                              - beta * np.trace(p1 @ k[r]) * np.trace(p1 @ k[s])) / 2
+            out[r, s] = float(d[r] @ d[s]) + np.trace(p1 @ k[r] @ p2 @ k[s]) / 2
     return out
 
 
@@ -287,53 +288,80 @@ def _pairs(kernel: np.ndarray) -> tuple[float, float]:
     return mean, max((4 * (n - 2) * z1 + 2 * z2) / (n * (n - 1)), 2 * z2 / (n * (n - 1)), 0.0)
 
 
-def test_each_diagonal_entry_and_its_error_over_the_replicates_are_the_pairs_mean_of_one_kernel_and_its_variance():
-    """Nine replicates of a reader of four numbers in three parameters that move its mean and its scatter: under a
-    whitening that counts no error of its own, each diagonal entry is the mean over the pairs of distinct replicates
-    of the kernel ``d_r . d_s + trace(K_r K_s) / 2`` (``_kernel``), its parts the mean's and the scatter's, the
-    scatter's noise taken off what the mean over every pair, each replicate with itself among them, adds; and its
-    error the square root of Hoeffding's unbiased estimate of that mean's variance (``_pairs``), each by the test's own
-    loops. Under a whitening taken as it is from nine of its own, freedom 4 and no halves, the scatter's kernel is
-    ``(2 trace(P K_r P K_s) - trace(P K_r) trace(P K_s)) / 3``, and an entry's error is unbounded where its scatter part
-    is above 0, else the replicates' variance and the whitening's ``(e_w F^m+)^2``; with three replicates no error is
-    read."""
+def test_with_no_halves_the_mean_part_alone_is_read_with_its_error_whether_taken_as_it_is_shrunk_or_made_by_hand():
+    """Nine replicates of a reader of four numbers in three parameters that move its mean and its scatter, read under
+    three whitenings with no halves: taken as it is from nine replicates of its own (freedom 4, halves of four and
+    five, freedom -1 and 0), shrunk from five, and made by hand. Under each the scatter is not read (its part and its
+    noise None, the reason given in words), the Fisher matrix is the mean's part alone, each diagonal entry the mean
+    over the pairs of distinct replicates of ``d_r . d_s`` (``_kernel`` with no scatter), and its error the square root
+    of Hoeffding's unbiased estimate of that mean's variance (``_pairs``), each by the test's own loops, finite, with
+    the whitening's ``(e_w F^m+)^2`` beside it where it was taken as it is and nothing where it was shrunk or made by
+    hand; with three replicates no error is read."""
     rng = np.random.default_rng(23)
     a, b = rng.normal(size=(4, 3)), np.array([[0.0, 1.0, 0.3]] * 4)
-    plus, minus, white = _reader_at(rng, a, b, np.eye(4) + 0.2, 9, 0.03)
-    plain = _plain(4)
-    got = identifiability.difference_reading(plus, minus, 0.03, plain)
-    for j in range(3):
-        kernel = _kernel(plus[j], minus[j], 0.03, plain, np.eye(4), np.eye(4))
-        mean, variance = _pairs(kernel)
-        scatter = _pairs(kernel - _kernel(plus[j], minus[j], 0.03, plain, np.zeros((4, 4)), np.zeros((4, 4))))[0]
-        assert got.fisher[j, j] == pytest.approx(mean, rel=1e-10), j
-        assert got.scatter[j, j] == pytest.approx(scatter, rel=1e-10, abs=1e-12), j
-        assert got.fisher_mean[j, j] == pytest.approx(mean - scatter, rel=1e-10, abs=1e-12), j
-        assert got.error[j] == pytest.approx(math.sqrt(variance), rel=1e-9), j
-        every = (float(np.sum(kernel)) - float(np.sum(_kernel(plus[j], minus[j], 0.03, plain, np.zeros((4, 4)),
-                                                                np.zeros((4, 4)))))) / 81
-        assert got.scatter_noise[j] == pytest.approx(every - scatter, rel=1e-9, abs=1e-12), j
-    assert white.freedom == 4 and white.halves == () and white.relative_error == math.sqrt(2 / (9 - 4 - 4))
-    got = identifiability.difference_reading(plus, minus, 0.03, white)
-    for j in range(3):
-        whole = _kernel(plus[j], minus[j], 0.03, white, white.matrix, white.matrix, alpha=2 / 3, beta=1 / 3)
-        mean_only = _kernel(plus[j], minus[j], 0.03, white, np.zeros((4, 4)), np.zeros((4, 4)))
-        mean, variance = _pairs(whole)
-        assert got.fisher[j, j] == pytest.approx(mean, rel=1e-10), j
-        assert got.fisher_mean[j, j] == pytest.approx(_pairs(mean_only)[0], rel=1e-10, abs=1e-12), j
-        if got.scatter[j, j] > 0.0:
-            assert got.error[j] == math.inf, j
-        else:
-            part = max(float(got.fisher_mean[j, j]), 0.0)
-            assert got.error[j] == pytest.approx(math.sqrt(variance + (white.relative_error * part) ** 2), rel=1e-9)
-    few = identifiability.difference_reading(plus[:, :3], minus[:, :3], 0.03, plain)
+    plus, minus, taken = _reader_at(rng, a, b, np.eye(4) + 0.2, 9, 0.03)
+    shrunk = identifiability.whitening(rng.normal(size=(5, 4)) @ (np.eye(4) + 0.2).T)
+    assert taken.freedom == 4 and taken.halves == () and taken.relative_error == math.sqrt(2 / (9 - 4 - 4))
+    assert shrunk.shrinkage > 0.0 and shrunk.freedom is None and shrunk.relative_error is None
+    reasons = {"taken": "the halves of the whitening's 9 replicates leave freedoms of -1 and 0 over the 4 numbers "
+                        "kept, and the scatter's whitening takes 4 at least in each",
+               "shrunk": "the whitening's covariance was shrunk, its 5 replicates too few for its 4 numbers, so that "
+                         "no half of them whitens the scatter",
+               "plain": "the whitening has no halves of replicates of its own to whiten the scatter"}
+    for what, white in (("taken", taken), ("shrunk", shrunk), ("plain", _plain(4))):
+        got = identifiability.difference_reading(plus, minus, 0.03, white)
+        assert got.scatter is None and got.scatter_noise is None and got.scatter_unread == reasons[what], what
+        assert identifiability.scatter_unread(white) == reasons[what] and np.array_equal(got.fisher, got.fisher_mean)
+        for j in range(3):
+            mean, variance = _pairs(_kernel(plus[j], minus[j], 0.03, white, np.zeros((4, 4)), np.zeros((4, 4))))
+            assert got.fisher[j, j] == pytest.approx(mean, rel=1e-10, abs=1e-12), (what, j)
+            if white.relative_error is not None:
+                variance += (white.relative_error * max(float(got.fisher_mean[j, j]), 0.0)) ** 2
+            assert math.isfinite(got.error[j]) and got.error[j] == pytest.approx(math.sqrt(variance), rel=1e-9)
+    few = identifiability.difference_reading(plus[:, :3], minus[:, :3], 0.03, _plain(4))
     assert np.isinf(few.error).all() and np.isfinite(few.fisher).all()
+
+
+def test_with_no_halves_the_mean_part_read_alone_keeps_an_error_that_covers_it():
+    """Over 400 seeded points each of a reader of 8 numbers over 16 replicates and of 32 over 48, ``y_r(u) = A u + (1 +
+    s . u) eps_r``, the noise common to every step and the whitening from as many replicates of its own, taken as it
+    is with no halves: parameters learned through the mean, through a scale of the noise alone (its mean's part 0) and
+    through both. Every reading reads the mean's part alone, its scatter None and the reason given, and every error is
+    finite; each diagonal entry's mean lies within four standard errors of the mean's part's truth, within two of its
+    errors of it in 90 % of the points or more, and its mean error within a half of the entries' own spread and a
+    quarter under it (the whitening's error, large at so few replicates, read from an inverse chi-square's skew)."""
+    for width, replicates, seed in ((8, 16, 61), (32, 48, 67)):
+        rng = np.random.default_rng(seed)
+        h, trials = 0.03, 400
+        root = np.linalg.cholesky(np.eye(width) + 0.3 * np.ones((width, width)) / width)
+        a = np.zeros((width, 3))
+        a[:, 0], a[:, 2] = 3.0 * rng.normal(size=width), 0.5 * rng.normal(size=width)
+        scale = np.array([0.0, 2.0, 0.3])
+        truth = np.diag(a.T @ np.linalg.solve(root @ root.T, a))
+        fisher, error = np.empty((trials, 3)), np.empty((trials, 3))
+        for trial in range(trials):
+            eps = rng.normal(size=(replicates, width)) @ root.T
+            white = identifiability.whitening(rng.normal(size=(replicates, width)) @ root.T)
+            plus = np.stack([a @ (h * e) + (1.0 + scale @ (h * e)) * eps for e in np.eye(3)])
+            minus = np.stack([a @ (-h * e) + (1.0 - scale @ (h * e)) * eps for e in np.eye(3)])
+            got = identifiability.difference_reading(plus, minus, h, white)
+            assert got.scatter is None and "freedoms of" in got.scatter_unread, (width, got.scatter_unread)
+            assert np.array_equal(got.fisher, got.fisher_mean)
+            fisher[trial], error[trial] = np.diag(got.fisher), got.error
+        assert np.isfinite(error).all(), width
+        spread = fisher.std(axis=0, ddof=1)
+        for j, what in enumerate(("the mean", "a scale", "both")):
+            assert abs(fisher[:, j].mean() - truth[j]) < 4 * spread[j] / math.sqrt(trials), (width, what)
+            covered = float(np.mean(np.abs(fisher[:, j] - truth[j]) <= 2 * error[:, j]))
+            assert covered >= 0.90, (width, what, covered)
+            assert 0.75 < float(error[:, j].mean()) / spread[j] < 1.5, (width, what, error[:, j].mean(), spread[j])
 
 
 def test_with_the_halves_the_scatter_reads_both_and_its_whitening_error_is_the_inverse_wisharts():
     """Sixteen replicates of four numbers in three parameters, whitened from forty of their own, halves of twenty,
     freedom 15 each: each scatter entry is the pairs' mean of ``trace(P_1 K_r P_2 K_s) / 2``, ``P_1`` and ``P_2`` the
-    halves' precisions; each error's square the replicates' variance of the whole kernel (``_pairs``) plus the
+    halves' precisions, its noise taken off what the mean over every pair, each replicate with itself among them,
+    adds; each error's square the replicates' variance of the whole kernel (``_pairs``) plus the
     whitening's: the mean part's ``(e_w F^m+)^2``; where the scatter part is above 0, its own,
     ``((a1 + a2 + a1 a2 + 2 b1 b2) T_2^2 + (2 b1 + 2 b2 + 2 a1 b2 + 2 a2 b1 + 2 b1 b2) T_4) / 4``, ``a`` and ``b`` each
     half's inverse-Wishart moments, ``T_2`` twice the part and ``T_4`` read from the four quarters of the replicates,
@@ -358,11 +386,15 @@ def test_with_the_halves_the_scatter_reads_both_and_its_whitening_error_is_the_i
 
     (a1, b1), (a2, b2) = moments(15), moments(15)
     c = replicates / ((replicates - 1) * 2 * h)
+    assert got.scatter_unread is None and identifiability.scatter_unread(white) is None
     for j in range(3):
         kernel = _kernel(plus[j], minus[j], h, white, one.matrix, two.matrix)
         mean, variance = _pairs(kernel)
         fm, fs = float(got.fisher_mean[j, j]), float(got.scatter[j, j])
         assert got.fisher[j, j] == pytest.approx(mean, rel=1e-10) and fs == pytest.approx(mean - fm, rel=1e-9), j
+        mean_only = _kernel(plus[j], minus[j], h, white, np.zeros((width, width)), np.zeros((width, width)))
+        every = (float(np.sum(kernel)) - float(np.sum(mean_only))) / replicates ** 2
+        assert got.scatter_noise[j] == pytest.approx(every - fs, rel=1e-9, abs=1e-12), j
         extra = (white.relative_error * max(fm, 0.0)) ** 2
         if fs > 0.0:
             ca = plus[j] - plus[j].mean(axis=0)
