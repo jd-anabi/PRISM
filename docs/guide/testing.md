@@ -1,6 +1,6 @@
 # Testing
 
-Checked against commit e78036b4.
+Checked against commit f2d77a06.
 
 This page is for whoever changes the code: the interpreter and the environment a check needs, the
 test gates and their markers, the card tests the fast gate runs, the command lines that run the
@@ -767,7 +767,7 @@ and the session guards).
   no fine step and one past the kernel's fine-step
   guard under its length, each before anything is screened; and the module of the prior of a model of
   one's own naming no simulator. On the card, a tiny prior built there read back by the loader.
-  `tests/test_identifiability.py` (24 tests): the identifiability report's arithmetic
+  `tests/test_identifiability.py` (25 tests): the identifiability report's arithmetic
   (`core.SBI.identifiability`), in double precision with no simulation: the typed 3D model's tier-1
   box read in the log of each parameter whose low end is above 0 and as it is for `s` and
   `delta_E`, which reach 0, the cell's values coming back from the coordinates, a parameter read
@@ -786,12 +786,15 @@ and the session guards).
   covariance, for the squared length its true precision gives; central differences of a reader linear in the
   parameters under common numbers giving its whitened Jacobian and Fisher matrix exactly, all of it
   the mean's, with no noise, and with independent replicates the noise and the mean's corrected
-  Fisher matrix against the test's own reference; each diagonal entry the mean over pairs of
-  distinct replicates of one kernel, the mean's and the scatter's, and its standard error
-  Hoeffding's unbiased variance of that mean, against the test's own loops over pairs, triples and
-  quadruples, under a plain whitening and one taken as it is with no halves (its scatter corrected
-  by the inverse Wishart's moments, its error unbounded), and with the halves the scatter's
-  whitening error the inverse Wishart's, against the test's own arithmetic; over 200 seeded points,
+  Fisher matrix against the test's own reference; with the halves, each diagonal entry the mean
+  over pairs of distinct replicates of one kernel, the mean's and the scatter's, the scatter's noise
+  taken off what every pair adds, and its standard error Hoeffding's unbiased variance of that mean
+  beside the scatter's whitening error, the inverse Wishart's, against the test's own loops over
+  pairs, triples and quadruples and its own arithmetic; with no halves, under a whitening taken as
+  it is, one shrunk and one made by hand, the scatter not read, the reason given word for word, and
+  each entry the mean's part alone with its error, against the same loops, and over 400 seeded
+  points each of 8 numbers over 16 replicates and of 32 over 48 that error finite and covering the
+  mean's part at two errors at least 90 times in 100; over 200 seeded points,
   a scale of the noise reading 2W, its log variance W/2, a parameter of the mean its own and one of
   both their sum, off the diagonal too, each within four standard errors; and, over 300 seeded
   points of 16 numbers and 256 replicates, each entry's mean within four standard errors of its
@@ -811,7 +814,7 @@ and the session guards).
   covariance against its prior's read as the generalised eigenvectors, narrowest first: the axes for
   a diagonal pair, narrowed to 0.1, 0.5 and 1, and for a mixed pair two combinations whose spreads
   fall by their narrowings, covariances of other shapes or numbers that are not finite refused.
-  `tests/test_local_map.py` (26 tests, 2 of them on the card): the local map's blocks
+  `tests/test_local_map.py` (27 tests, 2 of them on the card): the local map's blocks
   (`core.SBI.local_map`) for the typed 3D model at its spontaneous cell on its tier-1 box, eight
   replicates at the two-variable bench experiment's design cut to its two spontaneous recordings of
   500 frames: on the processor, through the processor's copy of the kernel standing in for the set
@@ -842,21 +845,26 @@ and the session guards).
   set simulation call, the map of a tiny posterior and the rough report of the bench experiment cut
   to two spontaneous recordings of 1 s, at its cell and a draw of the box, and with a prior's draw:
   each record a diagnostic of the sets of recordings, listed with its variant and its design,
-  holding the box's parameters in order, each point's values, information with its error and its
-  two parts, noise taken off, Fisher matrix and its two parts summing to it, the numbers left out,
-  noise angles, strides and the call its whitening was made from, the limits word for word, and the
+  holding the box's parameters in order, each point's values, information with its error, noise
+  taken off, Fisher matrix, the numbers left out, noise angles, strides and the call its whitening
+  was made from, each reading the mean's part alone and saying why (eight replicates shrink every
+  covariance), the limits word for word, the line for a reading with no halves among them, and the
   angles between the cell and the draw recomputed from their Fisher matrices; the rough report by a
   cloud, its calls, its residual, no error, the mean's part alone and the cloud's limit word for
-  word; a step that changes the stride named in the record; a point whose numbers repeat one
+  word; with a reader told, 32 replicates, a point whose whitening has halves recording its
+  scatter, the halves' freedoms and its two parts summing to the matrix, and one whose halves fall
+  short recording the mean's part alone with finite errors and why, each the reading taken from the
+  same numbers; a step that changes the stride named in the record; a point whose numbers repeat one
   another read with the count said, and points whose numbers keep none or whose replicates are all
   unusable recorded unread while the run goes on, and an average's member named; the map of an
-  average one entry a member, each the member's own map, and their mean, its parts the members'
-  means, the stage's lines naming the numbers read and left out, each information with its error
-  and its two parts, the noise taken off, the noise angle and the stride; and each refusal
+  average one entry a member, each the member's own map, and their mean, the members' mean's parts
+  and the first member's reason, the stage's lines naming the numbers read and left out, each
+  information with its error, that it is the mean's alone and why, the noise taken off, the noise
+  angle and the stride; and each refusal
   before anything is simulated, under its key. On the card, one parameter set simulated twice by the
   set simulation call itself under one common draw, the same bits; and a tiny map and rough report
-  through the set simulation call, each reading finite, its two parts summing to it, the map's prior
-  draw not read.
+  through the set simulation call, each reading finite, its two parts summing to it or the mean's
+  part alone and why, the map's prior draw not read.
   `tests/test_set_report.py` (26 tests, 1 of them on the card): the trained identifiability report
   (`core.SBI.set_report`), for a set posterior of the typed 3D model's two-variable development
   family, x kept in every design and p in half, and one of x alone from the same prior, their
@@ -1395,8 +1403,9 @@ quick check of the change rather than a gate, from the repository root:
   cell, eight replicates a call through the set simulation call itself: the map's prior draw not
   read, the tiny posterior's fresh encoder giving every replicate there one representation, and so
   no pair of points; each record written, each reading's Fisher matrix finite and of the box's
-  parameters, its parts from the mean and from the scatter summing to it, each parameter's
-  information, standard error and noise taken off beside it, and the stride each point ran at
+  parameters, its parts from the mean and from the scatter summing to it or the mean's part alone
+  and why, each parameter's information, standard error and noise taken off beside it, and the
+  stride each point ran at
   recorded.
 - `tests/test_set_report.py`, 1: the trained identifiability report of a posterior of two variables,
   read back on the card, at the spontaneous pair, eight observations of 50 draws each, with a

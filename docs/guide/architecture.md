@@ -1,6 +1,6 @@
 # Architecture
 
-Checked against commit e78036b4.
+Checked against commit f2d77a06.
 
 This page is for whoever maintains the code: how `core/` is laid out, how a run flows through it,
 and why the load-bearing parts are built the way they are. Code is cited by module and function name.
@@ -308,9 +308,10 @@ when it holds nothing but a docstring.
   mean differences' products with the replicates' noise taken off, and its scatter's part, half the
   trace of the covariance's slopes read under the two halves' whitenings, each slope from one
   replicate and the pair of slopes from two distinct replicates, so that neither a replicate's own
-  noise nor the whitening's own sampling is squared into it (with no halves, one whitening read
-  twice: taken as it is, its squared trace corrected by the inverse Wishart's second moments and the
-  scatter's error left unbounded; shrunk, read as it is, its error the replicates' alone); each
+  noise nor the whitening's own sampling is squared into it (with no halves, taken as it is or
+  shrunk, the scatter is not read and the reading is the mean's part alone with the mean's error,
+  `scatter_unread` saying why, since one whitening read twice squares its own sampling into the
+  scatter with no honest error); each
   diagonal entry's standard error Hoeffding's unbiased variance of a mean over pairs of distinct
   replicates, beside the whitenings' own sampling, the inverse Wishart's; and by a cloud of offsets
   fitted with an intercept for each replicate, its
@@ -360,10 +361,12 @@ when it holds nothing but a docstring.
   report of an experiment, read by the statistics before any training (`map_sets`, `rough_sets`),
   each written as a diagnostic of the sets of recordings, of its variant `local map` or
   `rough report`, with each point's Fisher matrix and its parts from the mean and from the scatter,
-  each parameter's information beside its parts, its standard error and the noise taken off it, the
-  numbers left out for repeating others, its eigenvalues, weakest directions and noise angles,
-  the parameters whose step changed a stride, and the angles between the points' weakest
-  directions. The command line's
+  the halves' freedoms the scatter was read under or why it was not, each parameter's information
+  beside its parts, its standard error and the noise taken off it, the numbers left out for
+  repeating others, its eigenvalues, weakest directions and noise angles, the parameters whose step
+  changed a stride, and the angles between the points' weakest directions; a record with a reading
+  of the mean's part alone carries a limit saying so (`CLOUD_LIMIT` by a cloud, `NO_HALVES_LIMIT`
+  where a whitening had no halves). The command line's
   [identifiability](command-line.md#identifiability) family reaches them; no step of the window
   does.
 - `set_report.py`: the trained identifiability report of a set posterior (`report_sets`), a

@@ -1,6 +1,6 @@
 # The command-line tool
 
-Checked against commit e78036b4.
+Checked against commit f2d77a06.
 
 `python -m core <subcommand> [<mode>] <flags>` is PRISM's command-line tool (`core.tool`). It takes
 flags only and never prompts, so a run can be written down and repeated. This page lists every
@@ -1247,9 +1247,14 @@ covariance measured, so that a parameter that moves only the spread of the numbe
 what the numbers carry beyond their mean and covariance is not counted, so that it is a lower
 bound where their higher moments move. The scatter's part is read over pairs of distinct
 replicates, so that no replicate's own noise is counted as information, and under two whitenings
-made from the two halves of the whitening's call where each half outnumbers the numbers kept by
-five or more. A cloud reads what moves the mean alone, a lower bound that reads 0 for a parameter
-that moves only the spread, and its record says so. A number whose variance the numbers before it
+made from the two halves of the whitening's call, which serve where each half outnumbers the
+numbers kept by five or more (about `--replicates` above twice the numbers kept, and ten more).
+Where they do not (fewer replicates, or a covariance shrunk), the scatter is not read: one
+whitening serving both would square its own noise into the reading with no honest error, so the
+reading is what moves the mean alone, with the mean's error, a lower bound that reads 0 for a
+parameter that moves only the spread; the reading says why and the record's limits carry a line
+for it. A cloud likewise reads what moves the mean alone, and its record says so. A number whose
+variance the numbers before it
 explain within rounding (one that repeats another, or sums others) is left out of the whitening and
 counted. A point whose replicates are all left out, or whose reader's numbers keep none, is
 recorded as not read, saying why, and the run goes on.
@@ -1398,14 +1403,17 @@ for repeating others (`columns_repeated`), its shrinkage, its factor and its rel
 (`whitening_error`, sqrt(2/(R − W − 4)) for R replicates and W numbers kept; none where the
 covariance was shrunk, whose reading is biased by a factor no reading knows), each parameter's
 information (`information`, the Fisher matrix's diagonal), its parts from the mean
-(`information_mean`) and from the scatter (`information_scatter`; none for a cloud), and its
-standard error (`error`, over the replicates and the whitenings' own sampling; none for a cloud, and
-unbounded where the scatter is read with no halves to whiten it), the noise taken off it
-(`noise_taken_off`, the mean's and the scatter's), the Fisher matrix (`fisher`) and its two parts
-(`fisher_mean`, `fisher_scatter`; the second none for a cloud), its eigenvalues, its weakest
-directions and its noise angles (`noise_angles`, the largest angles between the weakest one, two and
-three directions of the point's two halves of replicates, read under the same whitening); for an
-average, their mean's parts, matrix, eigenvalues, weakest directions and noise angles. A point no
+(`information_mean`) and from the scatter (`information_scatter`; none for a cloud and where the
+whitening had no halves), and its standard error (`error`, over the replicates and the whitenings'
+own sampling; none for a cloud), the freedoms of the halves' two whitenings the scatter was read
+under (`halves_freedom`; none where it was not read) or why it was not read (`scatter_unread`;
+none where it was), the noise taken off it (`noise_taken_off`, the mean's and the scatter's), the
+Fisher matrix (`fisher`) and its two parts (`fisher_mean`, `fisher_scatter`; the second none where
+the scatter was not read), its eigenvalues, its weakest directions and its noise angles
+(`noise_angles`, the largest angles between the weakest one, two and three directions of the
+point's two halves of replicates, read under the same whitening); for an average, their mean's
+parts, matrix, eigenvalues, weakest directions and noise angles (the members' mean's parts alone,
+and why, where any member's scatter was not read). A point no
 reading can be taken at records why (`unread`): every replicate left out, or a reader's numbers that
 keep none, naming the member for an average. The angles between the points' weakest one, two and
 three directions are kept for each pair of points read, for each member and for the mean of an
@@ -1414,7 +1422,9 @@ limits say that the map holds at its points alone, for the representation learne
 variables read, that the information is a normal reader's, of the mean and the covariance of the
 reader's numbers, a lower bound where their higher moments move, and that a direction among
 eigenvalues within noise of one another is not determined; read by a cloud, a second line says that
-the information is the mean's alone. A record written before the scatter was read holds no parts
+the information is the mean's alone, and by differences, where a reading's whitening had no halves,
+a second line says that such a reading is the mean's alone, with the mean's error. A record written
+before the scatter was read holds no parts
 and reads the mean's alone. The record's settings hold every setting it ran with.
 
 **Refuses**, before anything is simulated: a posterior that is not there, is not a set posterior or
