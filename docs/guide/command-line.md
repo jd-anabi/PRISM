@@ -1,6 +1,6 @@
 # The command-line tool
 
-Checked against commit 368b6782.
+Checked against commit aa3547a7.
 
 `python -m core <subcommand> [<mode>] <flags>` is PRISM's command-line tool (`core.tool`). It takes
 flags only and never prompts, so a run can be written down and repeated. This page lists every
@@ -135,9 +135,9 @@ narrowed parent around another observation is refused outright ([sets round](#se
 are recordings of another design than a narrowed set posterior's round, whatever is given.
 
 - `--accept-truncated` — load a non-amortized (narrowed) posterior. Taken by `sets infer`,
-  `sets sbc`, `sets ppc`, `sets pass-rule`, `sets step`, `sets input-use`, `sets round` and
-  `identifiability map`, the modes that load a set posterior, and by `sets average`, to average
-  the narrowed trainings of one narrowing round.
+  `sets sbc`, `sets ppc`, `sets pass-rule`, `sets step`, `sets input-use`, `sets round`,
+  `identifiability report` and `identifiability map`, the modes that load a set posterior, and by
+  `sets average`, to average the narrowed trainings of one narrowing round.
 - `--accept-other-observation` — `sets infer` and `sets ppc`: run a narrowed posterior on
   an observation other than its region's. A simulated inference always needs it for a narrowed
   posterior: re-simulating a cell draws new noise, so the observation can never be the region's own.
@@ -1238,8 +1238,13 @@ only the replicates' noise would read as information what is noise. `map` reads 
 a set posterior learned, at a design; `rough` reads the generic set's statistics, and for several
 variables the between set's, with each variable's offset and scale, at an experiment's own
 recordings and before any training. Each writes one record of the kind `diagnostic`, and the stage
-says, for every point, each parameter's noise beside its information and the parameters whose step
-changed the stride a recording was simulated at. All three run on the card alone.
+says, for every point read, each parameter's information with its standard error (by differences;
+a cloud gives none), the noise taken off it, the weakest direction beside its noise angle, and the
+parameters whose step changed the stride a recording was simulated at. All three run on the card
+alone. The information read is what moves the reader's mean alone: a lower bound on what the
+reader carries, since a parameter that moves only the spread of its numbers reads 0. A point whose
+replicates are all left out, or whose reader's numbers cannot be whitened (their covariance not
+positive definite) or keep none, is recorded as not read, saying why, and the run goes on.
 The three say `mode=SETS` on their `[cfg]` line, each mode is a parser of its own, and none takes an
 abbreviated flag. No step of the window runs them.
 
@@ -1248,7 +1253,8 @@ cell there that holds every parameter of the box (one that cannot be read is lef
 then `--prior-draws` draws: of the map's posterior's own prior (inside its region for a narrowed
 posterior), or of the prior `rough --prior` names, or of the box drawn uniformly, each parameter on
 the scale its bijection places it on. Cells with the same values are read once. A draw that stands
-too near its box's edge, in the coordinates the derivatives are taken in, or whose time scale takes
+too near its box's edge, in the coordinates the derivatives are taken in (nearer than the route's
+farthest step: a difference's step, or a cloud's three spreads of its offsets), or whose time scale takes
 the design's longest recording past the simulator's fine-step guard is drawn again, and counted in
 its point's record. The derivatives are taken in each parameter's coordinate, its logarithm where its
 box's low end is above 0 and the parameter itself elsewhere, over the prior's spread of that
@@ -1375,17 +1381,27 @@ the record's keys are written sorted; the route, with its step or its cloud's ca
 replicates and the seed; the coordinates, the parameters read in logarithms and those read as they
 are, and each coordinate's spread; and, for each point, where it came from (a cell, named, or a
 draw, numbered from 1), its values, the draws taken again on its way (`redrawn`), the replicates
-left out (one none of whose recordings is finite, or whose reading is not, is left out of every
+left out (one any of whose recordings is not finite, or whose reading is not, is left out of every
 call), the stride its call ran at, in fine steps a frame, and the parameters whose step ran at
 another (`stride_changed`; for a cloud, the calls that did, `calls_at_another_stride`), the call its
 whitening was made from (`whitening_call`, the point's own), and for each member, by its id, its
-whitening's width, the numbers it dropped, its shrinkage and its factor, each parameter's noise,
-the Fisher matrix, its eigenvalues and its weakest directions; for an average,
-their mean's matrix, eigenvalues and weakest directions. A point no reading can be taken at records
-why (`unread`). The angles between the points' weakest one, two and three directions are kept for
-each pair of points, for each member and for the mean of an average, and the record's limit says
-that the map holds at its points alone, for the representation learned at the design and variables
-read. The record's settings hold every setting it ran with.
+whitening's width, the numbers it dropped, its shrinkage, its factor and its relative error
+(`whitening_error`, sqrt(2/(R − W − 4)) for R replicates and W numbers kept; none where the
+covariance was shrunk, whose reading is biased by a factor no reading knows), each parameter's
+information (`information`, the Fisher matrix's diagonal) and its standard error (`error`, over the
+replicates and the whitening's own sampling; none for a cloud), the noise taken off it
+(`noise_taken_off`), the Fisher matrix, its eigenvalues, its weakest directions and its noise
+angles (`noise_angles`, the largest angles between the weakest one, two and three directions of
+the point's two halves of replicates, read under the same whitening); for an average, their mean's
+matrix, eigenvalues, weakest directions and noise angles. A point no reading can be taken at records
+why (`unread`): every replicate left out, or a reader's numbers that cannot be whitened or keep
+none, naming the member for an average. The angles between the points' weakest one, two and three
+directions are kept for each pair of points read, for each member and for the mean of an average;
+an angle no wider than the two points' noise angles is noise, not a turning. The record's limit
+says that the map holds at its points alone, for the representation learned at the design and
+variables read, that the information is the reader's mean's alone, a lower bound, and that a
+direction among eigenvalues within noise of one another is not determined. The record's settings
+hold every setting it ran with.
 
 **Refuses**, before anything is simulated: a posterior that is not there, is not a set posterior or
 does not match `--bounds` `(--posterior)`; a narrowed posterior without `--accept-truncated`
@@ -1429,8 +1445,10 @@ the recordings, and nothing here gates a training.
 **Writes** a record of the kind `diagnostic`, its variant `rough report`, its parent the prior when
 one is named and none otherwise, and prints `[prism] diagnostic <name>__<id>  <path>`. Its results
 are the map's, `what` `rough report`, the experiment in the design's place, and one reading at each
-point, flat in the point's record, with its whitening, noise, Fisher matrix, eigenvalues and weakest
-directions; the angles are kept for each pair of points. Its settings name the experiment and the
+point, flat in the point's record, with its whitening and its relative error, each parameter's
+information, standard error and noise taken off, its Fisher matrix, eigenvalues, weakest directions
+and noise angles; the angles are kept for each pair of points read, and its limit says what the
+map's says of a reading. Its settings name the experiment and the
 bounds file, each with the hash of its file, since neither is a record, and the prior's id or none.
 
 **Refuses**, before anything is simulated: an experiment file that is not there or that the

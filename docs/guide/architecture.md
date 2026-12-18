@@ -1,6 +1,6 @@
 # Architecture
 
-Checked against commit 368b6782.
+Checked against commit aa3547a7.
 
 This page is for whoever maintains the code: how `core/` is laid out, how a run flows through it,
 and why the load-bearing parts are built the way they are. Code is cited by module and function name.
@@ -296,14 +296,20 @@ when it holds nothing but a docstring.
   replicates and W numbers kept, so that the inverse of a sample covariance, which overstates the
   precision by the inverse of that factor for Gaussian replicates, is read without that bias
   (`Whitening.factor`), as long as the replicates the whitening is made from are not the ones whose
-  differences and spread it whitens; the derivatives by central differences under common random
-  numbers, with the replicates' noise taken off the Fisher matrix (`difference_reading`), and by a
-  cloud of offsets fitted with an intercept for each replicate, its Fisher matrix corrected by the
-  slopes' covariance clustered by replicate, since under common random numbers each replicate keeps
-  a slope of its own (`cloud_reading`); and the Fisher matrix read as its eigenvalues, its weakest
-  directions (each component over its parameter's spread: a power of the parameter where its
-  coordinate is a log, a linear coefficient of it for `s` and `delta_E`, read as they are), and the
-  angles between two spans of directions (`eigenvalues`, `directions`, `angles`); and a posterior's
+  differences and spread it whitens, with its relative error, sqrt(2/(R − W − 4)), beside it
+  (`Whitening.relative_error`; none for a covariance shrunk, whose reading is biased by a factor
+  no reading knows); a covariance with a number the others explain to a share of 1e-10 of its
+  variance is refused as not positive definite (`UNEXPLAINED_FLOOR`); the derivatives by central
+  differences under common random numbers, with the replicates' noise taken off the Fisher matrix and
+  each diagonal entry's standard error over the replicates and the whitening's own sampling
+  (`difference_reading`), and by a cloud of offsets fitted with an intercept for each replicate, its
+  Fisher matrix corrected by the slopes' covariance clustered by replicate, since under common random
+  numbers each replicate keeps a slope of its own (`cloud_reading`), with no error; and the Fisher
+  matrix, the information in the reader's mean alone and so a lower bound on what it carries, read as
+  its eigenvalues, its weakest directions (each component over its parameter's spread: a power of the
+  parameter where its coordinate is a log, a linear coefficient of it for `s` and `delta_E`, read as
+  they are), and the angles between two spans of directions and between two matrices' weakest one,
+  two and three directions (`eigenvalues`, `directions`, `angles`, `weakest_angles`); and a posterior's
   covariance read against its prior's in the same coordinates, its principal directions the
   generalised eigenvectors, narrowest first, each narrowing the square root of its eigenvalue, the
   posterior's spread of that combination over the prior's (`generalised_directions`). It simulates
@@ -320,12 +326,16 @@ when it holds nothing but a docstring.
   neighbour whose time scale leaves every recording's stride as it was. Then the points: the cells
   of the model's folder that hold the box, each read once, and draws of a prior, or of the box
   drawn uniformly as its bijection places it (`BoxDraws`), each drawn again while it stands within
-  its steps of its box's edge, in its coordinate, or takes the design's longest recording past the
-  simulator's fine-step guard (`points_of`), and each coordinate's spread over 65,536 draws
-  (`coordinate_spread`); the derivatives at a point, every reader's from the same calls, by central
-  differences or by a cloud of offsets, a replicate left out of every reading when any reader
-  cannot use it, or reads a number of it that is not finite, in any call, with the stride each call
-  ran at (`derivatives`). Each reader is whitened by the point's own call, made at the point under
+  the route's farthest step of its box's edge, in its coordinate (a difference's step, or a cloud's
+  three spreads of its offsets), or takes the design's longest recording past the simulator's
+  fine-step guard (`points_of`; a cell file that does not parse is left out and warned of), and each
+  coordinate's spread over 65,536 draws (`coordinate_spread`); the derivatives at a point, every
+  reader's from the same calls, by central differences or by a cloud of offsets, a replicate left
+  out of every reading when any reader cannot use it, or reads a number of it that is not finite, in
+  any call, with the stride each call ran at, and each reading taken again over the first and the
+  last half of the replicates, under the same whitening, for its noise angles (`derivatives`; a
+  reader whose whitening cannot be made, or keeps no number, leaves its point unread, `NotRead`).
+  Each reader is whitened by the point's own call, made at the point under
   common numbers of its own, drawn after the steps': whitened by the steps' own replicates, a
   parameter that moves only the replicates' noise (a time scale, a scale, a temperature) would have
   its differences move along the replicates the whitening was made from, the noise taken off its
@@ -337,9 +347,10 @@ when it holds nothing but a docstring.
   local map of a set posterior at a design, read by each member's representation, and the rough
   report of an experiment, read by the statistics before any training (`map_sets`, `rough_sets`),
   each written as a diagnostic of the sets of recordings, of its variant `local map` or
-  `rough report`, with each point's Fisher matrix, each parameter's noise beside it, its
-  eigenvalues and weakest directions, the parameters whose step changed a stride, and the angles
-  between the points' weakest directions. The command line's
+  `rough report`, with each point's Fisher matrix, each parameter's information beside its
+  standard error and the noise taken off it, its eigenvalues, weakest directions and noise angles,
+  the parameters whose step changed a stride, and the angles between the points' weakest
+  directions. The command line's
   [identifiability](command-line.md#identifiability) family reaches them; no step of the window
   does.
 - `set_report.py`: the trained identifiability report of a set posterior (`report_sets`), a
@@ -358,9 +369,11 @@ when it holds nothing but a docstring.
   spread, less the prior's (`prior_log_density`: the latent prior's, a narrowed posterior's region's
   less the log of the share it keeps, less the log of the share whose time scale keeps the design's
   longest recording inside the fine-step guard, both measured from a fixed seed); how often the
-  training drew such a design is read from 100,000 designs of its family (`drawn_share`). Given a
-  threshold, the claims that a variable is needed for a parameter, and the variables that cannot be
-  judged, are pure functions of the narrowings (`needed_claims`, `confirmations`), each claim read
+  training drew such a design is read from 100,000 designs of its family, drawn once a report
+  (`drawn_share`; a narrowed posterior's share is its round's, 1). Given a threshold, the claims that
+  a variable is needed for a parameter, and the variables and parameters that cannot be judged, are
+  pure functions of the narrowings (`needed_claims`, `confirmations`; a narrowed posterior, read with
+  its whole set alone, makes none), each claim read
   again with a posterior trained without that variable, from the same prior and on the posterior's
   experiment with that variable alone taken out, checked before anything is simulated. The record
   names each confirming posterior among its parents, and writes its limits word for word (`LIMITS`).
@@ -466,6 +479,8 @@ when it holds nothing but a docstring.
   outcome into an exit code.
 - `prior.py`: `prior`, a typed model's prior built on its own kernel (`set_prior.build_set_prior`).
 - `sets.py`: the `sets` family: training and inferring on sets of recordings.
+- `identifiability.py`: the `identifiability` family: the trained report of a set posterior, the local
+  map and the rough report.
 - `browse.py`: the `artifacts` family: read, annotate and tidy the store.
 - `config_args.py`: the shared flag groups, the configuration builder (`make_cfg`), `knobs`, the
   figure sink and the success line.

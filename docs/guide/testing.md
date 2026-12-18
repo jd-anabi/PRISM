@@ -1,6 +1,6 @@
 # Testing
 
-Checked against commit ad64db3d.
+Checked against commit aa3547a7.
 
 This page is for whoever changes the code: the interpreter and the environment a check needs, the
 test gates and their markers, the card tests the fast gate runs, the command lines that run the
@@ -766,7 +766,7 @@ and the session guards).
   no fine step and one past the kernel's fine-step
   guard under its length, each before anything is screened; and the module of the prior of a model of
   one's own naming no simulator. On the card, a tiny prior built there read back by the loader.
-  `tests/test_identifiability.py` (14 tests): the identifiability report's arithmetic
+  `tests/test_identifiability.py` (20 tests): the identifiability report's arithmetic
   (`core.SBI.identifiability`), in double precision with no simulation: the typed 3D model's tier-1
   box read in the log of each parameter whose low end is above 0 and as it is for `s` and
   `delta_E`, which reach 0, the cell's values coming back from the coordinates, a parameter read
@@ -774,22 +774,32 @@ and the session guards).
   replicates that outnumber the numbers by three their sample covariance, unshrunk, and of fewer
   replicates shrunk towards its diagonal by Schäfer and Strimmer's analytic weight, against the
   test's own float64 reference of the weight, positive definite; the whitening dropping a number
-  that does not vary and whitening the rest to the identity times its factor, (R − W − 2)/(R − 1);
+  that does not vary and whitening the rest to the identity times its factor, (R − W − 2)/(R − 1),
+  with its relative error, sqrt(2/(R − W − 4)), recorded where the covariance is taken as it is (no
+  bound at four replicates over the numbers or fewer, none where it is shrunk), and a number that
+  repeats another or sums two others refused at every one of 50 seeds, whatever the rounding;
   the whitened squared length of a fixed vector unbiased, over seeded Gaussian replicates of a known
   covariance, for the squared length its true precision gives; central differences of a reader linear in the
   parameters under common numbers giving its whitened Jacobian and Fisher matrix exactly, with no
   noise, and with independent replicates the noise and the corrected Fisher matrix against the
-  test's own reference; a cloud fitted with an intercept for each replicate recovering a linear
+  test's own reference; each diagonal entry's standard error the formula's over the replicates and
+  the whitening, against the test's own loops, and, over 300 seeded points of 16 numbers and 256
+  replicates, covering the entry at two errors at least 90 times in 100, its mean within a quarter
+  of the entry's spread, for a parameter learned, one learned weakly and one that moves only the
+  spread; a cloud fitted with an intercept for each replicate recovering a linear
   reader's Jacobian with no residual, its Fisher matrix unbiased over 300 seeded clouds whether the
   residuals are independent or each replicate keeps a slope of its own, a parameter the reader does
-  not see read at 0 and no pair read as tied, and offsets that do not span every parameter refused;
-  the weakest direction the smallest eigenvalue's, each component over its parameter's spread, the
-  largest +1; the angles between spans, 0 for one span and 90 degrees for orthogonal ones; a
+  not see read at 0 and no pair read as tied, offsets that do not span every parameter refused, and
+  its correction, the slopes' covariance clustered by replicate times R/(R − 1), against the test's
+  own float64 loops to 1e-12; the weakest direction the smallest eigenvalue's, each component over
+  its parameter's spread, the largest +1, for a Fisher matrix off the axes too, its eigenvector over
+  the spreads; the angles between spans, 0 for one span and 90 degrees for orthogonal ones, and
+  between two matrices' weakest one, two and three directions; a
   step and a count given as numpy's numbers taken, a truth value refused; and a posterior's
   covariance against its prior's read as the generalised eigenvectors, narrowest first: the axes for
   a diagonal pair, narrowed to 0.1, 0.5 and 1, and for a mixed pair two combinations whose spreads
   fall by their narrowings, covariances of other shapes or numbers that are not finite refused.
-  `tests/test_local_map.py` (17 tests, 2 of them on the card): the local map's blocks
+  `tests/test_local_map.py` (26 tests, 2 of them on the card): the local map's blocks
   (`core.SBI.local_map`) for the typed 3D model at its spontaneous cell on its tier-1 box, eight
   replicates at the two-variable bench experiment's design cut to its two spontaneous recordings of
   500 frames: on the processor, through the processor's copy of the kernel standing in for the set
@@ -804,23 +814,33 @@ and the session guards).
   a tiny posterior of two variables; and a row with a recording that is not finite read by neither
   reader. The points: the cells the box reads, counted once, and then the prior's draws; a cell too
   near its box's edge refused under the cell, naming the parameter, and a name that is no cell's
-  refused; a draw too near the edge drawn again from the same stream and counted, and draws that
-  every one take the design past the fine-step guard refused under their count after a hundred
-  draws again. The derivatives: a replicate a reader cannot read in any call left out of every call
-  of its point, by either route, the point's own call under random numbers of its own; and, over 60
-  seeded points of a stand-in reader, a parameter that moves only the replicates' noise reading no
-  information and one that moves the mean its own, each within four standard errors, since the
+  refused; a cell file that does not parse left out and warned of; the margin from the box's edge
+  the route's farthest step, a difference's or a cloud's three spreads; a draw too near the edge
+  drawn again from the same stream and counted, and draws that every one take the design past the
+  fine-step guard refused under their count after a hundred draws again; and the box drawn, 20,000
+  rows, each parameter inside it, uniform, and log-uniform where it is put in a log box. The
+  derivatives: a replicate a reader cannot read in any call left out of every call of its point, by
+  either route, the point's own call under random numbers of its own, and each reading taken again
+  over the first and the last half of the replicates, under the same whitening; a reader whose
+  numbers cannot be whitened, or keep none, leaving the point unread, naming the reader; and, over
+  60 seeded points of a stand-in reader, a parameter that moves only the replicates' noise reading
+  no information and one that moves the mean its own, each within four standard errors, since the
   whitening is made from the point's own call. On the processor's stand-in for the set simulation
   call, the map of a tiny posterior and the rough report of the bench experiment cut to two
-  spontaneous recordings of 1 s, with the box and with a prior's draw: each record a diagnostic of
-  the sets of recordings, listed with its variant and its design, holding the box's parameters in
-  order, each point's values, noise, Fisher matrix, strides and the call its whitening was made
-  from, and the rough report's limit; the map of an average one
-  entry a member, each the member's own map, and their mean, the stage's lines naming the noise and
-  the stride; and each refusal before anything is simulated, under its key. On the card, one
-  parameter set simulated twice by the set simulation call itself under one common draw, the same
-  bits; and a tiny map and rough report through the set simulation call, each reading finite.
-  `tests/test_set_report.py` (21 tests, 1 of them on the card): the trained identifiability report
+  spontaneous recordings of 1 s, at its cell and a draw of the box, and with a prior's draw: each
+  record a diagnostic of the sets of recordings, listed with its variant and its design, holding the
+  box's parameters in order, each point's values, information with its error, noise taken off,
+  Fisher matrix, noise angles, strides and the call its whitening was made from, the limits word
+  for word, and the angles between the cell and the draw recomputed from their Fisher matrices; the
+  rough report by a cloud, its calls, its residual and no error; a step that changes the stride
+  named in the record; points whose numbers cannot be whitened or whose replicates are all unusable
+  recorded unread while the run goes on, and an average's member named; the map of an average one
+  entry a member, each the member's own map, and their mean, the stage's lines naming each
+  information with its error, the noise taken off, the noise angle and the stride; and each refusal
+  before anything is simulated, under its key. On the card, one parameter set simulated twice by the
+  set simulation call itself under one common draw, the same bits; and a tiny map and rough report
+  through the set simulation call, each reading finite, the map's prior draw not read.
+  `tests/test_set_report.py` (26 tests, 1 of them on the card): the trained identifiability report
   (`core.SBI.set_report`), for a set posterior of the typed 3D model's two-variable development
   family, x kept in every design and p in half, and one of x alone from the same prior, their
   networks fresh: on the processor, the simulation standing in, each observation's truths the
@@ -828,36 +848,45 @@ and the session guards).
   and a subset holding it reaches the threshold, at it or below, and no readable pair lacking it does,
   one lacking it at the threshold leaving no claim, and one that every readable pair holds listed as
   not judged; a pair lacking it whose narrowing of a parameter is None or not a number deciding
-  nothing of that parameter, no claim made on it with no other, and the variable listed as not judged
-  when no pair lacking it reads any parameter; a claim confirmed above the threshold at every
-  design, not confirmed where it is reached at one, and unconfirmed with no confirming posterior or a
-  design it could not read; the log ratio the mean of the finite differences with its standard
-  error, those left out counted; the prior's density at a truth the latent prior's less the log of
+  nothing of that parameter, no claim made on it with no other, the parameter listed as not judged
+  for the variable, and the variable listed as not judged when no pair lacking it reads any
+  parameter; a claim naming the pairs lacking its variable that read nothing of its parameter, and
+  each pair holding it saying whether its design was drawn rarely; a claim confirmed above the
+  threshold at every design, not confirmed where it is reached at one, and unconfirmed with no
+  confirming posterior or a design it could not read; the log ratio the mean of the finite
+  differences with its standard error, those left out counted, and the line said of a subset saying
+  how many were left out and that the mean then overstates the bound; the flow's draws that are not
+  finite warned of at each subset read; the prior's density at a truth the latent prior's less the log of
   the share inside the fine-step guard, the set trainer's own share; the posterior's log density the
   flow's at the truth less the log of the posterior's spread, by hand for a normal flow read two rows
   at a time; and a report's log ratio, for that flow and a mean and spread other than 0 and 1, the
   hand's at each truth, the prior's read at the truth put back by the mean and spread, to 1e-9; the
   drawn share counting designs
   of the same variables and as many recordings, over 100,000 designs from the report's own
-  generator, against a hand count; the posterior covariance in log coordinates the draws' own, mapped
-  by hand, to 1e-9; every subset the training drew read, at the calibration's own name and seed, and
+  generator, against a hand count, and drawn once a report; the posterior covariance in log
+  coordinates the draws' own, mapped by hand, to 1e-9, handed on before the prior's covariance at
+  the design; every subset the training drew read, at the calibration's own name and seed, and
   one never drawn listed not readable with nothing simulated for it; each parameter's narrowing,
   coverage and verdict a calibration's of the same design and subset at the same seed, bit for bit;
-  a confirming posterior of another prior, of an experiment with both variables or none taken out, a
-  second for one variable, or one reading a design with other recordings, refused under the
-  confirming posterior, and a bench design under the design, before anything is simulated or written;
-  a threshold of 0, below 0, above 1, not a number or a truth value refused under the threshold, and
-  a confirming posterior with no threshold, a threshold of 1 taken; the record a diagnostic of the
-  sets of recordings, listed with its variant and its design, its parents the posterior, its prior
-  and the confirming posterior under `confirming_p`, which then cannot be deleted, the confirming
-  posterior's narrowing its own calibration's; the report's limits written into it, word for word;
+  a confirming posterior of another prior, of an experiment whose one channel is recorded otherwise,
+  with both variables or none taken out, a second for one variable, or one reading a design with
+  other recordings, refused under the confirming posterior saying which rule refused it, and designs
+  given as a text, as no name, with a name twice, not a name or a bench design's under the design,
+  before anything is simulated or written; a threshold of 0, below 0, above 1, infinite, not a number
+  or a truth value refused under the threshold, and a confirming posterior with no threshold, a
+  threshold of 1 taken; the record a diagnostic of the sets of recordings, listed with its variant
+  and its design, its parents the posterior, its prior and the confirming posterior under
+  `confirming_p`, which then cannot be deleted, a claim made at a threshold set between two of a
+  parameter's narrowings, each claim's status the confirmation of the confirming posterior's own
+  calibration, said in a line of its own; the report's limits written into it, word for word;
   and a narrowed posterior, its round at two spontaneous recordings of 1.5 s in a region of two
   directions: the prior's density there the region's, minus infinity outside it, less the logs of the
   share of the prior the region keeps and of the share inside it within the guard, the set trainer's
   own two shares, to 1e-4; read at its round's design alone, named round, with the whole set alone,
-  the other subsets listed not readable, drawn share 1, its consent in the record; and designs named
-  for it refused under the design, a confirming posterior for it and a narrowed confirming posterior
-  each under the confirming posterior, before anything is simulated. On the card, a tiny report of the two-variable posterior at the spontaneous pair, confirmed
+  the other subsets listed not readable, drawn share 1, recorded as the round's, its consent in the
+  record, no claim made; and designs named for it refused under the design, a confirming posterior
+  for it (it makes no claim to confirm) and a narrowed confirming posterior each under the
+  confirming posterior, before anything is simulated. On the card, a tiny report of the two-variable posterior at the spontaneous pair, confirmed
   by the posterior of x alone, every number finite or none.
   None but `tests/test_set_training.py`, `tests/test_set_inference.py`,
   `tests/test_set_calibration.py`, `tests/test_set_predictive.py`, `tests/test_set_checks.py`,
@@ -987,13 +1016,16 @@ and the session guards).
     `core/SBI/set_average.py`, the inference from sets of recordings `core/SBI/set_inference.py`, the
     calibration `core/SBI/set_calibration.py`, the predictive check `core/SBI/set_predictive.py`, the
     pass rule `core/SBI/set_pass_rule.py`, the step check and the input use `core/SBI/set_checks.py`,
-    the narrowing round `core/SBI/set_rounds.py`, the fused simulator's two modules, and the
-    command line's `sets` family `core/tool/sets.py` with, through it, the tool's package
-    `core/tool/__init__.py` and its entry `core/__main__.py` (a module taken from a package names that
-    module alone, so the tool's other modules are not counted through the package); the set
-    simulation call, the set trainer and the inference are the files that import
-    `core.SBI.recordings`, and the set trainer, the calibration and the predictive check are the three
-    files that import the keys, so of the front ends the command line's
+    the narrowing round `core/SBI/set_rounds.py`, the prior built on a model's own kernel
+    `core/SBI/set_prior.py`, the identifiability report's local map `core/SBI/local_map.py` and its
+    trained report `core/SBI/set_report.py`, the fused simulator's two modules, and the command
+    line's `sets` family `core/tool/sets.py`, its `identifiability` family
+    `core/tool/identifiability.py` and its `prior` `core/tool/prior.py` with, through them, the
+    tool's package `core/tool/__init__.py` and its entry `core/__main__.py` (a module taken from a
+    package names that module alone, so the tool's other modules are not counted through the
+    package); the set simulation call, the set trainer and the inference are the files that import
+    `core.SBI.recordings`, and the set trainer, the calibration, the predictive check and the local map
+    are the four files that import the keys, so of the front ends the command line's
     `sets` family and the window's steps run the fused simulator, and seven of the window's files
     enter the path of `core.drives`, each where a press runs: the card test of sets of recordings
     through `core/SBI/set_records.py` and `core/tool/sets.py`; the Prior step through
@@ -1343,9 +1375,11 @@ quick check of the change rather than a gate, from the repository root:
   simulation call under one common draw, the same bits in every field of every group; and the map
   of a tiny posterior of two variables at its own design, at the cell the box reads and one prior
   draw, and the rough report of the bench experiment cut to two spontaneous recordings of 1 s at its
-  cell, eight replicates a call through the set simulation call itself: each record written, each
-  reading's Fisher matrix finite and of the box's parameters, each parameter's noise beside it, and
-  the stride each point ran at recorded.
+  cell, eight replicates a call through the set simulation call itself: the map's prior draw not
+  read, the tiny posterior's fresh encoder giving every replicate there one representation, and so
+  no pair of points; each record written, each reading's Fisher matrix finite and of the box's
+  parameters, each parameter's information, standard error and noise taken off beside it, and the
+  stride each point ran at recorded.
 - `tests/test_set_report.py`, 1: the trained identifiability report of a posterior of two variables,
   read back on the card, at the spontaneous pair, eight observations of 50 draws each, with a
   threshold and confirmed by a posterior of x alone from the same prior: x and p and x alone read and
@@ -1367,7 +1401,8 @@ card test of the whole route 24 s. On 7 December, the averaged set posterior's c
 and on 9 December, the pass rule's suite among them, the 113 took 9 min 9 s, the pass rule's card
 test 23 s and the input use of an average 32 s; on 11 December, at commit 008342f6, the 114 took
 9 min 49 s. On 14 December the drill's card test alone took 20 s, its two processes' trainings
-included; on 16 December, the local map's suite among them, the 118 took 13 min 13 s.
+included; on 16 December, the local map's suite among them, the 118 there were before the trained
+report's card test and the map's second took 13 min 13 s.
 
 **The statistic sets' speed.** Measured on 1 December 2026 on the card (an RTX 5070 Ti), at a batch
 of 1,024 float32 recordings of a noisy oscillation (a cosine at 0.02 cycles a frame whose phase
