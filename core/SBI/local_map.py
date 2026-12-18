@@ -158,10 +158,11 @@ CLOUD_LIMIT: str = ("Read by a cloud, each parameter's information is what moves
 #: limits.
 NO_HALVES_LIMIT: str = ("Where a reading's whitening has no halves (each half of the point's replicates outnumbering "
                         "the numbers kept by fewer than five, or its covariance shrunk), its information is what moves "
-                        "the reader's mean alone, with the mean's error, a lower bound on what the reader carries: the "
-                        "scatter is read under the whitenings of the two halves, made apart, and one whitening serving "
-                        "both would square its own noise into the reading with no honest error. Each such reading "
-                        "says why.")
+                        "the reader's mean alone, with the mean's error: a lower bound on what the reader carries "
+                        "where the covariance was taken as it is, and biased by a factor no reading knows where it was "
+                        "shrunk. The scatter is read under the whitenings of the two halves, made apart, and one "
+                        "whitening serving both would square its own noise into the reading with no honest error. Each "
+                        "such reading says why.")
 #: Why a reading by a cloud reads no scatter, as its record says it.
 CLOUD_UNREAD: str = "a cloud reads the information in the reader's mean alone"
 #: What each record holds to, in its own words.
@@ -811,7 +812,7 @@ def _said(point: Point, record: dict, labels: list[str], names: list[str]) -> No
                  f"{identifiability.FLOOR_VARIANCE:g} over the replicates, {repeated:,} for repeating others.")
         log.info(f"[identifiability]   {label}information {told}.")
         if reading["information_scatter"] is None:
-            log.info(f"[identifiability]   {label}from the mean alone, a lower bound, as the record's limits say; the "
+            log.info(f"[identifiability]   {label}from the mean alone, as the record's limits say; the "
                      f"scatter is not read: {reading['scatter_unread']}.")
         else:
             parts = ", ".join(f"{name} {reading['information_mean'][name]:.3g} + "

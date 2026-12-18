@@ -872,8 +872,9 @@ def test_the_rough_report_says_it_sees_only_its_statistics(records):
     assert local_map.NO_HALVES_LIMIT == (
         "Where a reading's whitening has no halves (each half of the point's replicates outnumbering the numbers kept "
         "by fewer than five, or its covariance shrunk), its information is what moves the reader's mean alone, with "
-        "the mean's error, a lower bound on what the reader carries: the scatter is read under the whitenings of the "
-        "two halves, made apart, and one whitening serving both would square its own noise into the reading with no "
+        "the mean's error: a lower bound on what the reader carries where the covariance was taken as it is, and "
+        "biased by a factor no reading knows where it was shrunk. The scatter is read under the whitenings of the two "
+        "halves, made apart, and one whitening serving both would square its own noise into the reading with no "
         "honest error. Each such reading says why.")
     assert records.rough.results["limits"] == [local_map.ROUGH_LIMIT, local_map.NO_HALVES_LIMIT]
     assert records.rough_with_prior.results["limits"] == [local_map.ROUGH_LIMIT, local_map.NO_HALVES_LIMIT]
@@ -940,7 +941,7 @@ def test_the_map_of_an_average_is_each_members_map_and_their_mean(cfg, tiny, ave
     assert whole.results["limits"] == [local_map.MAP_LIMIT, local_map.NO_HALVES_LIMIT]
     for words in ("information k ", " +/- ", "noise taken off k ", "the two halves' apart by", "stride",
                   " of the reader's 32 numbers read; ", " for repeating others.",
-                  "from the mean alone, a lower bound, as the record's limits say; the scatter is not read: the "
+                  "from the mean alone, as the record's limits say; the scatter is not read: the "
                   "whitening's covariance was shrunk, its 8 replicates too few for its "):
         assert words in said, (words, said)
 
@@ -1022,7 +1023,7 @@ def test_the_rough_report_by_a_cloud_records_its_calls_its_noise_and_no_error(cf
         "only the spread of its numbers reads 0.")
     said = "\n".join(record.getMessage() for record in caplog.records if record.name == local_map.__name__)
     assert "of the cloud's calls ran at another" in said, said
-    assert ("from the mean alone, a lower bound, as the record's limits say; the scatter is not read: a cloud reads "
+    assert ("from the mean alone, as the record's limits say; the scatter is not read: a cloud reads "
             "the information in the reader's mean alone." in said), said
 
 
@@ -1140,7 +1141,7 @@ def test_a_reading_whose_whitening_has_halves_records_its_scatter_and_one_withou
     assert rough.results["limits"] == [local_map.ROUGH_LIMIT, local_map.NO_HALVES_LIMIT]
     said = "\n".join(record.getMessage() for record in caplog.records if record.name == local_map.__name__)
     assert "from the mean + from the scatter: " in said, said
-    assert ("from the mean alone, a lower bound, as the record's limits say; the scatter is not read: " + reason
+    assert ("from the mean alone, as the record's limits say; the scatter is not read: " + reason
             + ".") in said, said
 
 

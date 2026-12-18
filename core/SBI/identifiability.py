@@ -57,8 +57,9 @@ replicates outnumbering the numbers kept by fewer than five, or its covariance s
 by an amount that does not shrink with the reading (a term of the order of ``trace(G)^2``, ``G`` the whitened slope)
 and has no second moment at all where its freedom is 3 or less, and a shrunk precision biases it by more than a
 factor, unknown and possibly far above the truth; no reading of it then keeps an honest error. The reading is the
-mean's part alone, its Fisher matrix and its error the mean's, a lower bound on what the reader carries, as a cloud's
-is, and ``core.SBI.local_map`` says so among a record's limits.
+mean's part alone, its Fisher matrix and its error the mean's, a lower bound on what the reader carries where the
+covariance was taken as it is, as a cloud's is (where it was shrunk, biased by a factor no reading knows, as the mean's
+part always is under a shrunk covariance, above), and ``core.SBI.local_map`` says so among a record's limits.
 
 ``nu_j`` and ``nu^s_j`` are what is taken off, not the error of what is left: each diagonal entry's standard error is
 read apart, over the replicates and over the whitening's own sampling. Over the replicates: the entry is the average,
@@ -101,7 +102,8 @@ covariance is the one measured, its mean and its covariance both moving with the
 the spread of its numbers and not their mean reads what that spread tells. It is still a normal reader's: what the
 reader's numbers carry beyond their mean and covariance (a skew, a tail that moves) is not counted, so that it is a
 lower bound on all the reader carries where those move; and by a cloud, or under a whitening with no halves, it is the
-mean's part alone, a lower bound again. A Fisher matrix's eigenvalues, ascending; its weakest
+mean's part alone, a lower bound again (but for a covariance shrunk, above). A Fisher matrix's eigenvalues,
+ascending; its weakest
 directions, each eigenvector's components over their parameters' spreads, scaled so that the largest in size is +1:
 for a parameter read in its log such a component is a power, so that across those parameters the direction reads as a
 product of the parameters each raised to its power; for one read as it is (``s`` and ``delta_E`` on the typed 3D
