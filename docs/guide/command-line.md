@@ -1,6 +1,6 @@
 # The command-line tool
 
-Checked against commit f2d77a06.
+Checked against commit 2d43e0b7.
 
 `python -m core <subcommand> [<mode>] <flags>` is PRISM's command-line tool (`core.tool`). It takes
 flags only and never prompts, so a run can be written down and repeated. This page lists every
@@ -1251,7 +1251,8 @@ made from the two halves of the whitening's call, which serve where each half ou
 numbers kept by five or more (about `--replicates` above twice the numbers kept, and ten more).
 Where they do not (fewer replicates, or a covariance shrunk), the scatter is not read: one
 whitening serving both would square its own noise into the reading with no honest error, so the
-reading is what moves the mean alone, with the mean's error, a lower bound that reads 0 for a
+reading is what moves the mean alone, with the mean's error (a lower bound where the covariance
+was taken as it is; a shrunk one biases it by a factor no reading knows), reading 0 for a
 parameter that moves only the spread; the reading says why and the record's limits carry a line
 for it. A cloud likewise reads what moves the mean alone, and its record says so. A number whose
 variance the numbers before it

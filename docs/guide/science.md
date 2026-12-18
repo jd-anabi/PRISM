@@ -1,6 +1,6 @@
 # The science behind the settings
 
-Checked against commit f2d77a06.
+Checked against commit 2d43e0b7.
 
 ## Nondimensionalisation
 
@@ -643,7 +643,8 @@ measured. A parameter seen only through noise moves the numbers' spread, and is 
 where it moves no mean; what moves only their higher moments is not counted, so that the figure is a
 lower bound there. The spread's part is read only where the replicates outnumber the numbers read
 by enough (each half of them by five) to whiten it twice, independently; with fewer, or read by a
-cloud, the information is the mean's alone, again a lower bound, and a parameter seen only through
+cloud, the information is the mean's alone, again a lower bound (but where so few replicates shrink
+the covariance, which biases it by a factor no reading knows), and a parameter seen only through
 noise reads 0 there, which the record says.
 
 **Three parameters are seen only through noise.** In the typed 3D hair-bundle model
