@@ -1297,6 +1297,77 @@ def test_a_plan_fills_the_experiment_and_the_statistic_sets_only_on_a_press(tmp_
     assert sets.groups.count() == listed + 1, "the plan's groups were listed twice"
 
 
+#: A plan of step 1 alone: the experiment of two variables, and the numbers between its variables beside the generic
+#: ones and today's features.
+OF_TWO = """# Model and options
+experiment = development-two
+sets = generic between features
+"""
+
+
+def test_a_plan_naming_the_between_set_ticks_it(tmp_path, monkeypatch, store):
+    """A plan of an experiment of two variables that names the between set fills the row with the numbers between
+    variables ticked, said to be from the plan. The same statistic sets with an experiment of one variable, or with none
+    named, which is then the usual one of one variable, are a problem of the plan under its statistic sets, in the
+    trainer's own words, and cannot be filled."""
+    from core.refusals import Refusal
+    from core.SBI import set_training
+    with pytest.raises(Refusal) as refused:
+        set_training.chosen_sets((("between", None),), variables=1)
+    words = refused.value.message
+    assert refused.value.field == "sets" and words.startswith("The between set reads a pair of variables")
+    window, screen, page, _folder, _clock = _the_window(tmp_path, monkeypatch, {
+        "of_two": OF_TWO, "of_one": OF_TWO.replace("development-two", "largest"),
+        "unnamed": "# Model and options\nsets = generic between\n",
+        "gone": OF_TWO.replace("development-two", "no_such_experiment")})
+    sets = page.sets_choice
+    _press_fill(page, monkeypatch, "of_two")
+    assert page.form.rows["experiment"].value() == "development-two" and sets.between_box.isChecked()
+    assert sets.sets() == (("generic", None), ("between", None), ("features", None))
+    assert _origins(screen)[("model", "sets")] == "from plan of_two"
+    for name in ("of_one", "unnamed"):
+        _choose(page, name)
+        shown = page._shown_plan
+        assert isinstance(shown, PlanRefusal), name
+        assert [(one.heading, one.key, one.message) for one in shown.problems] == [
+            ("Model and options", "sets", words)], name
+        assert not page.fill_button.isEnabled() and words in _said(page.plan_problems[0]), name
+    _choose(page, "gone")
+    assert [one.key for one in page._shown_plan.problems] == ["experiment"]
+
+
+def test_the_usual_statistic_sets_are_those_of_the_experiment_they_stand_beside(tmp_path, monkeypatch, store):
+    """The usual statistic sets follow the experiment, so whatever compares with them reads the experiment beside them
+    and not the one the form shows: what a fill would replace, the usual values beside what a plan holds, and what
+    "Before you start" says departs of the draft step 1 holds."""
+    from core.gui import plans as window_plans
+    window, screen, page, _folder, _clock = _the_window(tmp_path, monkeypatch, {
+        "of_two": "# Model and options\nexperiment = development-two\nsets = generic\n",
+        "two_usual": "# Model and options\nexperiment = development-two\n"})
+    sets, row = page.sets_choice, page.form.rows["experiment"]
+    sets.features_box.setChecked(True)
+    assert window_plans.would_replace(screen, {("Model and options", "experiment"): "development-two"}) == (
+        "Statistic sets: the generic numbers and the hand-made features becomes the generic numbers and the numbers "
+        "between variables",)
+    sets.features_box.setChecked(False)
+    _choose(page, "of_two")
+    held = {cells[1].text: (cells[2].text, cells[3].text) for cells in page._holds_rows(page._shown_plan)}
+    assert held["Statistic sets (sets)"] == ("the generic numbers",
+                                             "the generic numbers and the numbers between variables")
+    _press_fill(page, monkeypatch, "two_usual")
+    assert sets.sets() == (("generic", None), ("between", None))
+    page.foot.main_button.click()
+    _press_fill(page, monkeypatch, None)
+    assert (row.value(), sets.sets()) == ("development", (("generic", None),))
+    held = screen.session.draft
+    assert (held.experiment, held.sets) == ("development-two", (("generic", None), ("between", None)))
+    training = screen.posterior_panel
+    training.redraw()
+    said = _plan_fact(training)
+    assert said == ("Information. No plan. 1 setting differs from the usual: Experiment for training development-two "
+                    "(usual development)."), said
+
+
 #: A plan of the Checks step alone: the step check's observations and the rows the use of each part of the input reads.
 CHECKS_SIZES = """# Checks
 observations = 1000            # Observations at each step

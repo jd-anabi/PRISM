@@ -562,10 +562,12 @@ def test_the_card_test_runs_in_a_scratch_store_and_leaves_nothing(tmp_path, monk
 @contextlib.contextmanager
 def _checks_of_a_set_posterior(tmp_path, monkeypatch, *, narrowed=False, members=()):
     """The Checks step of the inference screen on its own store, the typed model's draft and configuration held, a
-    prior made for it and a set posterior trained from it held as a load holds one (narrowed in a round with
-    ``narrowed``; an average of ``members`` when they are named), then read: (screen, page, cfg, prior, posterior)."""
+    prior made for it and a set posterior trained from it for the development experiment held as a load holds one
+    (narrowed in a round with ``narrowed``; an average of ``members`` when they are named), then read: (screen, page,
+    cfg, prior, posterior)."""
     from core.artifacts import default_store
-    from tests._fixtures import averaged_record, set_posterior_record, training_of_the_typed_model
+    from tests._fixtures import (averaged_record, experiment_trained_for, set_posterior_record,
+                                 training_of_the_typed_model)
     with training_of_the_typed_model(tmp_path, monkeypatch) as (screen, _training, cfg, prior):
         store = default_store()
         if narrowed:
@@ -578,7 +580,23 @@ def _checks_of_a_set_posterior(tmp_path, monkeypatch, *, narrowed=False, members
         else:
             ident = set_posterior_record(store, cfg, prior=prior.id, name="dev_long", **shape).id
         posterior = SimpleNamespace(kind="posterior", id=ident, name="dev_avg" if members else "dev_long",
-                                    manifest=store.get("posterior", ident))
+                                    manifest=store.get("posterior", ident), experiment=experiment_trained_for())
+        screen.session.posterior = posterior
+        screen.refresh_gates()
+        page = screen.validate_panel
+        page.read_facts()
+        yield screen, page, cfg, prior, posterior
+
+
+@contextlib.contextmanager
+def _checks_of_two_variables(tmp_path, monkeypatch):
+    """The Checks step of the inference screen on its own store, as ``_checks_of_a_set_posterior`` hands it, with a
+    posterior of the development experiment of two variables, x and p, held: a real one, its networks fresh."""
+    from core.artifacts import default_store
+    from tests._fixtures import training_of_the_typed_model, two_variable_set_posterior
+    with training_of_the_typed_model(tmp_path, monkeypatch, experiment="development-two") as (
+            screen, _training, cfg, prior):
+        posterior, _experiment = two_variable_set_posterior(default_store(), cfg, prior)
         screen.session.posterior = posterior
         screen.refresh_gates()
         page = screen.validate_panel
@@ -676,6 +694,137 @@ def test_each_row_and_the_all_three_button_dispatch_their_stage(tmp_path, monkey
                               "pass_rule:round")] * 2
         assert calls[2] == ("step_check_sets", (cfg, posterior, round_design), {"observations": 2000, "device": "cuda"},
                             "step")
+
+
+def test_the_training_and_the_timing_hand_the_drafts_sets(tmp_path, monkeypatch):
+    """With the experiment of two variables chosen and applied on step 1, its statistic sets as they open, the averaged
+    training of step 3 and the timing of a short fit on the Checks step are both handed the generic and the between
+    set; with the experiment of one variable, the generic set alone."""
+    from core.SBI import set_average, set_training
+    from tests._dialogs import choose
+    from tests._fixtures import install_config, recording_dispatch, training_of_the_typed_model
+    from tests._window_helpers import _apply, _pick
+    both = (("generic", None), ("between", None))
+    with training_of_the_typed_model(tmp_path, monkeypatch) as (screen, training, cfg, prior):
+        seen = recording_dispatch(monkeypatch)
+        step_one = screen.config_panel
+        choose(monkeypatch, words="Apply and start a new session")
+        for name, sets in (("development-two", both), ("development", (("generic", None),))):
+            step_one.read_facts()
+            _pick(step_one.experiment_choice, name)
+            _apply(step_one)
+            install_config(screen, cfg)
+            screen.session.inf_prior = prior
+            screen.refresh_gates()
+            training.read_facts()
+            training.main_pressed()
+            screen.validate_panel.read_facts()
+            screen.validate_panel.informing["timing"].button.click()
+            trained, timed = seen
+            assert (trained[0], timed[0]) == (set_average.train_averaged_sets, set_training.time_sets)
+            for _fn, args, kwargs in (trained, timed):
+                assert args[0] is cfg and args[1] is prior and args[2].name == name
+                assert (kwargs["sets"], kwargs["learned"]) == (sets, True), name
+            seen.clear()
+
+
+def _read_designs_seen(monkeypatch) -> list:
+    """Every design read from now on as the checks read one, as the design asked for and the experiment read."""
+    from core.SBI import set_pass_rule
+    real, seen = set_pass_rule.read_design, []
+
+    def read(cfg, posterior, name):
+        experiment = real(cfg, posterior, name)
+        seen.append((name, experiment.name))
+        return experiment
+
+    monkeypatch.setattr(set_pass_rule, "read_design", read)
+    return seen
+
+
+@pytest.mark.parametrize("held, ending", [(_checks_of_a_set_posterior, ""), (_checks_of_two_variables, "-two")],
+                         ids=["one variable", "two variables"])
+def test_the_checks_read_a_two_variable_posteriors_twin(held, ending, tmp_path, monkeypatch):
+    """Each design the Checks step and the Inference step read for the posterior in use is read as the pass rule reads
+    it: for a posterior of two variables its twin of two, for one of one variable the design's own file. The designs'
+    sentences, the step check's design, the designs a simulated cell may be made at and the one it is made at."""
+    from core import config, experiments
+    from core.SBI import set_checks, set_inference
+    from tests._fixtures import TYPED_MODEL, recording_dispatch
+    folder = config.experiments_folder(TYPED_MODEL)
+    files = {name: experiments.read_experiment(folder / f"{name}{ending}.json")
+             for name in ("spontaneous-pair", "bench", "largest")}
+    every = [(name, f"{name}{ending}") for name in files]
+    with held(tmp_path, monkeypatch) as (screen, page, cfg, _prior, posterior):
+        read, seen = _read_designs_seen(monkeypatch), recording_dispatch(monkeypatch)
+        page.read_facts()
+        assert read == every
+        assert {name: page.blocks[f"pass_rule:{name}"].about.plain_text() for name in files} == {
+            name: one.about for name, one in files.items()}
+        read.clear()
+        page.informing["step"].button.click()
+        assert read == [("bench", f"bench{ending}")]
+        (fn, args, _kwargs), = seen
+        assert fn is set_checks.step_check_sets and args[0] is cfg and args[1] is posterior
+        assert args[2] == files["bench"]
+        seen.clear()
+        infer = screen.infer_panel
+        infer.modes.set_value("cell")
+        infer.cell_picker.restore_key("master_spont_tier1.txt")
+        infer.read_facts()
+        read.clear()
+        infer.read_facts()
+        assert read == every
+        assert infer.design_said.plain_text().startswith(files["bench"].about)
+        read.clear()
+        infer.main_pressed()
+        assert read == [("bench", f"bench{ending}")]
+        (fn, args, _kwargs), = seen
+        assert fn is set_inference.infer_cell_sets and args[0] is cfg and args[1] is posterior
+        assert args[2] == files["bench"]
+
+
+def test_a_design_with_no_twin_is_refused_under_the_design(tmp_path, monkeypatch):
+    """A posterior of two variables, and a model's folder of experiments that holds the bench design of one variable
+    alone: the step check pressed is refused under the design, in the words the pass rule refuses it in, with where to
+    correct it, and so is a simulated cell on the Inference step, under its design's row. Nothing starts, the page says
+    nothing of the designs it cannot read, and the file of one variable is never used."""
+    import shutil
+    from core import config
+    from core.refusals import Refusal
+    from core.SBI import set_pass_rule
+    from tests._dialogs import asked, forget_asked
+    from tests._fixtures import TYPED_MODEL, recording_dispatch
+    from tests._window_helpers import _line
+    with _checks_of_two_variables(tmp_path, monkeypatch) as (screen, page, cfg, _prior, posterior):
+        alone = tmp_path / TYPED_MODEL / "experiments"     # an experiment is read from its own model's folder alone
+        alone.mkdir(parents=True)
+        shutil.copyfile(config.experiments_folder(TYPED_MODEL) / "bench.json", alone / "bench.json")
+        monkeypatch.setattr(config, "experiments_folder", lambda _model: alone)
+        with pytest.raises(Refusal) as refused:
+            set_pass_rule.read_design(cfg, posterior, "bench")
+        words = refused.value.message
+        assert refused.value.field == "design" and "'bench.json'" in words and "(x, p)" in words
+        seen = recording_dispatch(monkeypatch)
+        page.read_facts()
+        assert [page.blocks[f"pass_rule:{name}"].about.plain_text() for name in ("spontaneous-pair", "bench", "largest")
+                ] == ["", "", ""]
+        forget_asked()
+        page.informing["step"].button.click()
+        told = asked()
+        assert (told.title, told.sentence) == ("Check your inputs", words)
+        fix = "Correct the design's file in the model's folder of experiments."
+        first = page.foot.facts.rows()[0]
+        assert first.kind == "err" and words in first.sentence.plain_text() and fix in first.sentence.plain_text()
+        infer = screen.infer_panel
+        infer.modes.set_value("cell")
+        infer.cell_picker.restore_key("master_spont_tier1.txt")
+        infer.read_facts()
+        assert any(words in row.sentence.plain_text() for row in infer.foot.facts.rows())
+        assert not infer.foot.main_button.isEnabled()
+        infer.main_pressed()
+        assert asked().sentence == words and _line(infer, "design") == ("err", words)
+        assert seen == []
 
 
 def test_a_press_with_no_set_posterior_runs_nothing_and_says_why(tmp_path, monkeypatch):
@@ -802,6 +951,86 @@ def test_the_result_page_reports_the_references_and_says_the_check_is_not_sharp(
         page.back.click()
         assert page.open_key is None and page.overview.isVisibleTo(page) and not page.design_page.isVisibleTo(page)
         assert not page.blocks["pass_rule:largest"].name_link.isVisibleTo(page)
+
+
+def _subset_entry(variables, *, passes, coverage, spread, flagged=0, judged=False, records=("", "")) -> dict:
+    """What a pass rule's record holds of a design with the subset ``variables``: its least coverage against its line
+    of 0.92, its floor, judged against 0.69 with ``judged``, and its predictive check, of 100 cells read."""
+    return {"name": "bench", "sha256": "0" * 64, "calibration": records[0], "predictive": records[1],
+            "coverage_holds": coverage >= 0.92,
+            "least_coverage": {"level": 0.95, "parameter": "k_gs", "coverage": coverage, "line": 0.92},
+            "floor": {"spread": spread, "temperature": 0.97, "judged": judged, "bar": 0.69,
+                      "holds": spread <= 0.69 if judged else None},
+            "flagged": flagged, "predictive_read": 100, "predictive_passes": flagged <= 4, "passes": passes,
+            "variables": list(variables)}
+
+
+def test_the_design_page_names_each_subsets_verdict(tmp_path, monkeypatch):
+    """A design's result page of a posterior of several variables says, in a line for each set of variables its
+    training drew, the variables by name, whether the design passes with them, the least coverage against its line and
+    the floor, and which of them decided the design: the first that fails. The page's other sections are read with that
+    one. The page of a design whose record holds no such sets, as every posterior's of one variable, says none of it."""
+    from core.artifacts import default_store
+    from tests._fixtures import build_set_calibration_record, build_set_predictive_record, write_diagnostic
+    with _checks_of_two_variables(tmp_path, monkeypatch) as (_screen, page, cfg, prior, posterior):
+        store = default_store()
+        of = {"posterior": posterior.id, "prior": prior.id}
+        records = {held: (build_set_calibration_record(store, cfg, passes=passes, **of),
+                          build_set_predictive_record(store, cfg, **of))
+                   for held, passes in (("both", True), ("alone", False))}
+        both = _subset_entry(("x", "p"), passes=True, coverage=0.953, spread=0.645, records=records["both"])
+        alone = _subset_entry(("x",), passes=False, coverage=0.81, spread=0.812, records=records["alone"])
+        entry = {**alone, "experiment": "bench-two", "subsets": [both, alone], "passes": False}
+        plain = {key: value for key, value in both.items() if key != "variables"}
+        write_diagnostic(store, cfg, diagnostic="sets", variant="pass rule",
+                         parents={"posterior": posterior.id, "prior": prior.id},
+                         results={"mode": "sets", "what": "set pass rule", "full_size": True, "seed": 1,
+                                  "designs": [entry, {**plain, "name": "largest"}], "passes": False})
+        page.read_facts()
+        page.blocks["pass_rule:bench"].name_link.click()
+        shown = page.design_page
+        said = shown.words()
+        assert said[0] == "The bench design: Failed"
+        assert said[2:4] == [
+            "x and p: Passed. The least coverage at 0.95 is 0.953, against its line of 0.920. Its floor is 0.645, "
+            "reported, not judged.",
+            "x alone: Failed, decided here. The least coverage at 0.95 is 0.810, against its line of 0.920. Its floor "
+            "is 0.812, reported, not judged."]
+        assert shown.subsets.isVisibleTo(shown) and [row.kind for row in shown.subsets.rows] == ["fine", "err"]
+        assert said[4] == "Calibration: Failed. The least coverage at 0.95 is 0.810, against its line of 0.920."
+        assert shown.calibration.table_words().rows[0][4] == "0.810 (0.920)", "not the deciding one's calibration"
+        page.back.click()
+        page.blocks["pass_rule:largest"].name_link.click()
+        assert shown.words()[0] == "The largest design: Passed" and not shown.subsets.isVisibleTo(shown)
+        assert shown.words()[2].startswith("Calibration: Passed.")
+        assert not any("x alone" in words or "x and p" in words for words in shown.words())
+
+
+def test_each_subsets_line_says_what_decided_it():
+    """A line for each subset of a design's entry: with every one passing, the whole set decides; a floor that is
+    judged is said against its bar; a subset its predictive check fails says how many cells it flagged; and a verdict
+    that is neither passed nor failed reads as a record that cannot be read. An entry with no subsets has no line."""
+    from core.gui.panels.inference import check_results
+    both = _subset_entry(("x", "p"), passes=True, coverage=0.953, spread=0.645, judged=True)
+    alone = _subset_entry(("x",), passes=True, coverage=0.94, spread=0.65, judged=True)
+    assert check_results.subset_lines({**both, "subsets": [both, alone], "passes": True}) == (
+        ("Passed", "x and p: Passed, decided here. The least coverage at 0.95 is 0.953, against its line of 0.920. Its "
+                   "floor is 0.645, where it must be at most 0.69."),
+        ("Passed", "x alone: Passed. The least coverage at 0.95 is 0.940, against its line of 0.920. Its floor is "
+                   "0.650, where it must be at most 0.69."))
+    flagged = {**alone, "flagged": 9, "predictive_passes": False, "passes": False}
+    lines = check_results.subset_lines({**flagged, "subsets": [both, flagged], "passes": False})
+    assert "decided here" not in lines[0][1] and lines[1] == (
+        "Failed", "x alone: Failed, decided here. The least coverage at 0.95 is 0.940, against its line of 0.920. Its "
+                  "floor is 0.650, where it must be at most 0.69. 9 of 100 simulated cells flagged (at most 4 pass).")
+    unread = {**alone, "passes": None, "floor": {}, "least_coverage": {}}
+    assert check_results.subset_lines({**both, "subsets": [both, unread], "passes": True})[1] == (
+        check_results.UNREAD, f"x alone: {check_results.UNREAD}. {check_readings.UNREADABLE_TEXT} Its narrowing could "
+                              "not be read.")
+    three = _subset_entry(("x", "p", "q"), passes=True, coverage=0.953, spread=0.645)
+    assert check_results.subset_lines({**three, "subsets": [three]})[0][1].startswith("x, p and q: Passed")
+    for held in (_subset_entry(("x",), passes=True, coverage=0.95, spread=0.6), {"subsets": None}, {"subsets": "x"}):
+        assert check_results.subset_lines(held) == ()
 
 
 def test_all_checks_hands_the_keyboard_back_to_the_designs_link(tmp_path, monkeypatch):

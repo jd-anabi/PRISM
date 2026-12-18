@@ -193,8 +193,11 @@ _NUMBER_WORDS = ("no", "one", "two", "three", "four", "five", "six", "seven", "e
 _KIND_WORDS = {"sin": ("tone", "tones"), "triangular": ("triangular wave", "triangular waves"),
                "step": ("step", "steps"), "exponential": ("exponential", "exponentials")}
 #: The part of each statistic set a sentence names, by the set's name, and the learned part.
-SET_WORDS = {"generic": "the generic numbers", "features": "the hand-made features"}
+SET_WORDS = {"generic": "the generic numbers", "between": "the numbers between variables",
+             "features": "the hand-made features"}
 LEARNED_WORDS = "the learned part"
+#: The variables an experiment records, after its family's line.
+RECORDS_TEXT = "It records {}."
 #: What the first step holds of an experiment, as "In use" says it.
 TRAINED_FOR_TEXT = "Trained for the experiment {}; each recording is read by {}."
 
@@ -255,6 +258,12 @@ def sets_words(sets, learned: bool) -> str:
     if learned:
         named.append(LEARNED_WORDS)
     return _joined(named) or "nothing"
+
+
+def variables_words(names) -> str:
+    """The variables of an experiment or of a design, by their names in its file, as a sentence lists them in the order
+    given: "x", "x and p"."""
+    return _joined(names)
 
 
 def _joined(words) -> str:

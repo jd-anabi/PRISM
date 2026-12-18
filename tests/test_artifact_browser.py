@@ -1525,6 +1525,22 @@ def test_calibrations_and_diagnostics_show_their_check_and_design(store):
     assert (cells["Check"], cells["Design"], cells["Result"]) == ("laplace", "", "")
 
 
+def test_records_name_the_identifiability_checks(store):
+    """Records' "Check" column names the identifiability report, the local map and the rough report in the window's
+    words; none states a result."""
+    from tests._fixtures import write_diagnostic
+    prior = _prior_artifact(store, _master_cfg(), name="tier1_prior").id
+    ids = {variant: write_diagnostic(store, _master_cfg(), diagnostic="sets", variant=variant, parents={"prior": prior},
+                                     results={"mode": "sets"})
+           for variant in ("identifiability report", "local map", "rough report")}
+    scr = artifact_screen(store)
+    _show_kind(scr, "diagnostic")
+    assert {variant: (_cells_of(scr.table, ident)["Check"], _cells_of(scr.table, ident)["Result"])
+            for variant, ident in ids.items()} == {
+        "identifiability report": ("Identifiability report", ""), "local map": ("Local map", ""),
+        "rough report": ("Rough report", "")}
+
+
 def test_records_of_the_earlier_design_stay_listed_and_readable(store):
     """Records of today's design stay listed beside the new design's, each kind's rows read with their detail pane:
     the posterior and the observation of today's design, its calibration and its diagnostic each selected show their

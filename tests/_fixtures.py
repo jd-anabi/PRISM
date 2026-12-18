@@ -1504,6 +1504,14 @@ TYPED_MODEL = "HAIRBUNDLEGATINGSPRING3D"
 USUAL_EXPERIMENT = "development"
 
 
+def experiment_trained_for(name: str = USUAL_EXPERIMENT):
+    """The typed model's experiment ``name``, read from its file: what a posterior trained for it on sets of recordings
+    holds as its ``experiment``. A stand-in for one holds it too, since the pages read the designs of its checks by the
+    variables it records."""
+    from core import config, experiments
+    return experiments.read_experiment(config.experiments_folder(TYPED_MODEL) / f"{name}.json")
+
+
 @contextmanager
 def models_of_your_own():
     """Every model of one's own registered from its file for the block, the typed model among them, as the window and

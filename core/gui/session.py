@@ -6,8 +6,17 @@ from typing import Any
 #: The statistic sets a draft reads unless it is told otherwise, beside the learned part: the generic set, whole. With
 #: the learned part, the hybrid.
 HYBRID = (("generic", None),)
+#: The experiment a model's list opens on when nothing is remembered, which a plan that names none is filled with.
+USUAL_EXPERIMENT = "development"
 #: Said, under the model, of a draft whose model the registry does not hold: no configuration can be made of it.
 UNKNOWN_MODEL_TEXT = "PRISM holds no model named {}, so no configuration can be made of it."
+
+
+def usual_sets(variables: int) -> tuple:
+    """The statistic sets step 1 opens at for an experiment that records ``variables`` variables, beside the learned
+    part: ``HYBRID`` for one, and for several the between set beside it, whole, the numbers read off each pair of them.
+    Those the trainer reads when it is named none."""
+    return HYBRID + ((("between", None),) if variables > 1 else ())
 
 
 @dataclass

@@ -4,9 +4,10 @@ result page, in the place of the page's checks, with "All checks" to go back.
 A design's block names the design, which opens its result page once a record decides it, says what it is (its
 experiment's own sentence), its state and when it was read, its three figures (the calibration's least coverage, the
 floor and the predictive check's flagged count, each against what it is held to) and its button. The result page says
-the design's state in its heading, then each of its checks in a section of its own: the calibration's coverage of each
-parameter at four levels against its line, the floor, and the predictive check with its references, reported and never
-judged, its warning that it is not sharp, and the figures it drew.
+the design's state in its heading, for a posterior of several variables a line for each set of them the design was
+decided for, then each of its checks in a section of its own: the calibration's coverage of each parameter at four
+levels against its line, the floor, and the predictive check with its references, reported and never judged, its warning
+that it is not sharp, and the figures it drew.
 
 Neither reads anything: the page hands each its row, its words and its records at the page's own readings. Each is
 made inside the page, out of sight until it is shown.
@@ -112,10 +113,35 @@ class DesignBlock(QWidget):
         return [part for part in (self.name_link, self.button) if part.isVisible()]
 
 
+class SubsetLines(QWidget):
+    """A line for each set of variables a design was decided for, ``rows``, each with the marker of its state; off the
+    page while there is none."""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.rows: list = []
+        self._box = QVBoxLayout(self)
+        self._box.setContentsMargins(0, 0, 0, 0)
+        self._box.setSpacing(design.scaled(design.GAP["field_message"]))
+        self.setVisible(False)
+
+    def set_lines(self, lines: Sequence) -> None:
+        """Show ``lines``, each a state and its sentence, in the place of those shown."""
+        for row in self.rows:
+            self._box.removeWidget(row)
+            row.hide()
+            row.deleteLater()
+        self.rows = [MessageRow(SECTION_MARKERS[state], sentence) for state, sentence in lines]
+        for row in self.rows:
+            self._box.addWidget(row)
+        self.setVisible(bool(self.rows))
+
+
 class DesignPage(QWidget):
     """The result page of a design, in the place of the Checks step's page: ``title``, ``lead``, ``again`` (its
-    button, "Run again at this design", carrying the design's key in ``pressed``), and a section for each of its
-    checks, ``calibration``, ``floor`` and ``predictive``, each a result region. ``key`` is the design shown."""
+    button, "Run again at this design", carrying the design's key in ``pressed``), ``subsets``, a line for each set of
+    variables the design was decided for, and a section for each of its checks, ``calibration``, ``floor`` and
+    ``predictive``, each a result region. ``key`` is the design shown."""
 
     pressed = Signal(str)
 
@@ -136,6 +162,8 @@ class DesignPage(QWidget):
         line.addWidget(self.again)
         line.addStretch(1)
         box.addLayout(line)
+        self.subsets = SubsetLines(self)
+        box.addWidget(self.subsets)
         self.calibration = ResultRegion(self)
         self.floor = ResultRegion(self)
         self.predictive = ResultRegion(self)
@@ -157,6 +185,7 @@ class DesignPage(QWidget):
                                     if part))
         record = row.record if row is not None else None
         entry = _entry_of(record, design_of(key))
+        self.subsets.set_lines(() if entry is None else check_results.subset_lines(entry))
         if entry is None:
             for region in (self.calibration, self.floor, self.predictive):
                 region.clear()
@@ -184,7 +213,7 @@ class DesignPage(QWidget):
 
     def words(self) -> list:
         """Every sentence the page says, in its order, its tables' cells among them: what a test reads of it."""
-        said = [self.title.text(), self.lead.plain_text()]
+        said = [self.title.text(), self.lead.plain_text(), *(row.sentence.plain_text() for row in self.subsets.rows)]
         for region in (self.calibration, self.floor, self.predictive):
             if region.verdict is not None:
                 said.append(region.verdict.sentence.plain_text())

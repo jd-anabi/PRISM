@@ -1052,16 +1052,19 @@ and the session guards).
     package); the set simulation call, the set trainer and the inference are the files that import
     `core.SBI.recordings`, and the set trainer, the calibration, the predictive check and the local map
     are the four files that import the keys, so of the front ends the command line's
-    `sets` family and the window's steps run the fused simulator, and seven of the window's files
-    enter the path of `core.drives`, each where a press runs: the card test of sets of recordings
-    through `core/SBI/set_records.py` and `core/tool/sets.py`; the Prior step through
-    `core/SBI/set_records.py`; the Inference step through `core/SBI/set_inference.py` and
-    `core/SBI/set_predictive.py`; the Training step through `core/SBI/set_average.py`,
+    `sets` family and the window's steps run the fused simulator, and eight of the window's files
+    enter the path of `core.drives`, each where a press runs, and two of the steps and the plans
+    where they read a file: the card test of sets of recordings through `core/SBI/set_records.py`
+    and `core/tool/sets.py`; the Prior step through `core/SBI/set_records.py`; the Inference step
+    through `core/SBI/set_inference.py`, `core/SBI/set_predictive.py` and, for the designs it reads,
+    `core/SBI/set_pass_rule.py`; the Training step through `core/SBI/set_average.py`,
     `core/SBI/set_records.py`, `core/SBI/set_rounds.py` and `core/SBI/set_inference.py`; the reading
     of what a reopened window offers through `core/SBI/set_average.py`; the Checks step through
-    `core/SBI/set_pass_rule.py`, `core/SBI/set_checks.py` and `core/SBI/set_training.py`; and the
-    Narrowing round step through `core/SBI/set_rounds.py`, `core/SBI/set_inference.py` and
-    `core/SBI/set_records.py` ([The fused simulator](architecture.md#the-fused-simulator));
+    `core/SBI/set_pass_rule.py`, which also reads its designs, `core/SBI/set_checks.py` and
+    `core/SBI/set_training.py`; the window's plans through `core/SBI/set_training.py`, for the words
+    that refuse a set of pairs for an experiment of one variable; and the Narrowing round step
+    through `core/SBI/set_rounds.py`, `core/SBI/set_inference.py` and `core/SBI/set_records.py`
+    ([The fused simulator](architecture.md#the-fused-simulator));
   - `tests/test_recordings.py::test_no_module_reads_another_modules_private_name`: no module of the
     path that trains a posterior on recordings simulated on the card (the list in that file, which
     such a module joins as it lands, the memory planner and the fused simulator's reference among

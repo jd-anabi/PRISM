@@ -9,13 +9,15 @@ differs from it reads "Changed, not applied" under its field, and in the rail.
 
 The models listed are those a training on sets of recordings trains (``set_models.trainable_models``), read when the
 page is built, at its readings and when a model of one's own is saved or deleted; a line under the list says when it
-holds one model alone. The experiment for training is one of
-the files at the top of the model's folder of experiments, read with the model and at the page's readings, opening on
-``development`` when nothing is remembered; the family it draws from is said under it in one line. What each recording
-is read by, the statistic sets and the learned part, opens at the hybrid (the generic numbers whole and the learned
-part) at every launch and is never remembered; a choice that reads nothing is refused under the learned part, as the
-trainer refuses it. The model and the experiment are put back as they were last applied, as choices; nothing else is
-read from the settings file, and nothing is written but by applying.
+holds one model alone. The experiment for training is one of the files at the top of the model's folder of experiments,
+read with the model and at the page's readings, opening on ``development`` when nothing is remembered; the family it
+draws from and the variables it records are said under it in one line. What each recording is read by, the statistic
+sets and the learned part, opens at the hybrid (the generic numbers whole and the learned part, with the numbers between
+variables for an experiment that records several) at every launch and is never remembered. Its usual value follows the
+experiment shown, and so does a choice that stands at it; one a person changed stays, but for the numbers between
+variables, which an experiment of one variable takes away, and the row says so. A choice that reads nothing is refused
+under the learned part, as the trainer refuses it. The model and the experiment are put back as they were last applied,
+as choices; nothing else is read from the settings file, and nothing is written but by applying.
 
 A chain of loads, as Home's "Continue with these" starts one, applies its model and its options asking nothing
 (``apply_quietly``), a model the list holds alone; one it does not hold applies nothing, and the chain says why
@@ -49,9 +51,10 @@ from ...file_chooser import choose_file
 from ...remembered import EXPERIMENT_KEY, LAST_USED_AT_KEY, LAST_USED_KEY, SETS_MODEL_KEY, experiment_names
 from ...reported import reported
 from ...run.controller import controller
-from ...session import HYBRID, ConfigDraft
-from ...step_facts import (NO_MODEL_BLOCKS, NOT_HELD, UNLISTED_MODEL_BLOCKS, Fact, SelectionRow, family_words,
-                           held_value, model_facts, model_in_use, sets_words, units_words)
+from ...session import HYBRID, USUAL_EXPERIMENT, ConfigDraft, usual_sets
+from ...step_facts import (NO_MODEL_BLOCKS, NOT_HELD, RECORDS_TEXT, UNLISTED_MODEL_BLOCKS, Fact, SelectionRow,
+                           family_words, held_value, model_facts, model_in_use, sets_words, units_words,
+                           variables_words)
 from ...widgets import labeled_inputs
 from ...widgets.artifact_picker import LIST_MOST
 from ...widgets.ask import ask, ask_text
@@ -105,24 +108,28 @@ NOT_LISTED_TEXT = "{} is not among the models listed: choose one of them."
 NOT_LISTED_WORDS = "the model {} is not among the models"
 FORCING_WORDS = "the model {} has external forcing, so parameter inference cannot use it"
 NO_PARAMETERS_WORDS = "the model {} has no free parameters to infer, so parameter inference cannot use it"
-#: The experiment for training: its family under it, or why it cannot be used. The line says of no family that it
-#: passed: the page holds no record of a check of it.
+#: The experiment for training: its family under it, then the variables it records (``RECORDS_TEXT``), or why it cannot
+#: be used. The line says of no family that it passed: the page holds no record of a check of it.
 FAMILY_TEXT = "Its family: {}."
 NO_EXPERIMENT_TEXT = "This model's folder of experiments holds no experiment file at its top."
 EXPERIMENT_TROUBLE_TEXT = "The experiment {} cannot be read: {}"
-#: The experiment a model's list opens on when nothing is remembered.
-USUAL_EXPERIMENT = "development"
 #: The statistic sets: each part's tick and the words beside it, the list of the generic numbers' groups, and the line
-#: under the row.
+#: under the row, which says the default: for an experiment of one variable, and for one of several.
 GENERIC_WORDS = "The generic numbers"
 GROUPS_WORDS = "groups"
 ALL_GROUPS = "all"
 GENERIC_TEXT = "{} numbers computed the same way for any model, in groups."
+BETWEEN_WORDS = "The numbers between variables"
+BETWEEN_TEXT = "{} numbers read off each pair of variables, for an experiment that records several."
 LEARNED_WORDS = "The learned part"
 LEARNED_TEXT = "Reads each recording's trace and spectrogram."
 FEATURES_WORDS = "The hand-made features"
 FEATURES_TEXT = "{} numbers."
 HYBRID_TEXT = "The default is the hybrid: the generic numbers and the learned part."
+HYBRID_OF_SEVERAL_TEXT = ("The default is the hybrid: the generic numbers, the numbers between variables and the "
+                          "learned part.")
+#: Under the row, of a choice that named the numbers between variables, for an experiment that has none.
+BETWEEN_LEFT_OUT_TEXT = "The numbers between variables are not read: this experiment records one variable."
 #: A choice that reads nothing, in the trainer's own words.
 NOTHING_TO_READ_TEXT = "A choice with nothing to read: neither the learned part nor any statistic set's numbers."
 #: The words for the learned part read or not, as a plan's sentence says them.
@@ -356,21 +363,26 @@ class _UnitsField:
 
 class _SetsChoice(QWidget):
     """What each recording is read by, one under another, each with its sentence under it: the generic numbers, whole or
-    by a group of theirs; the learned part; the hand-made features. ``sets`` and ``learned`` read it, ``set_sets``
-    sets it, ``text`` names it, and ``changed`` says each change; the list of groups can be chosen in only while the
-    generic numbers are ticked. A choice of groups the list does not hold, a plan's, stands as one more item while it is
-    chosen. One under another, it keeps the step inside the window's least width."""
+    by a group of theirs; the numbers between variables; the learned part; the hand-made features. ``sets`` and
+    ``learned`` read it, ``set_sets`` sets it, ``text`` names it, and ``changed`` says each change; the list of groups
+    can be chosen in only while the generic numbers are ticked, and the numbers between variables ticked only while the
+    experiment records several (``set_several``). A choice of groups the list does not hold, a plan's, stands as one
+    more item while it is chosen. One under another, it keeps the step inside the window's least width."""
 
     changed = Signal()
 
     def __init__(self) -> None:
         super().__init__()
         generic = statistic_sets.GENERIC
+        self._several = False                # whether the experiment records several variables: the box follows it, and
+                                             # reads as disabled on any form that is
         self.generic_box = QCheckBox(GENERIC_WORDS)
         self.groups = Choice(most=LIST_MOST)
         self.groups.addItem(ALL_GROUPS, None)
         for group in generic.groups:
             self.groups.addItem(group.replace("_", " "), (group,))
+        self.between_box = QCheckBox(BETWEEN_WORDS)
+        self.between_box.setEnabled(False)
         self.learned_box = QCheckBox(LEARNED_WORDS)
         self.features_box = QCheckBox(FEATURES_WORDS)
         column = QVBoxLayout(self)
@@ -387,6 +399,7 @@ class _SetsChoice(QWidget):
         line.addStretch(1)
         for box, beside, said in (
                 (self.generic_box, groups, GENERIC_TEXT.format(len(generic.names))),
+                (self.between_box, None, BETWEEN_TEXT.format(len(statistic_sets.SETS["between"].names))),
                 (self.learned_box, None, LEARNED_TEXT),
                 (self.features_box, None, FEATURES_TEXT.format(len(statistic_sets.FEATURES.names)))):
             column.addWidget(box)
@@ -397,7 +410,7 @@ class _SetsChoice(QWidget):
             if beside is not None:
                 column.addWidget(beside)
         self.set_sets(HYBRID, True)
-        for box in (self.generic_box, self.learned_box, self.features_box):
+        for box in (self.generic_box, self.between_box, self.learned_box, self.features_box):
             box.toggled.connect(self._heard)
         self.groups.currentIndexChanged.connect(self._heard)
 
@@ -407,12 +420,14 @@ class _SetsChoice(QWidget):
 
     def sets(self) -> tuple:
         """The statistic sets ticked, in the order the row lists them, the generic numbers first, each with the groups
-        chosen from it (None for the whole set): the one order the row holds, which a plan's sets in another order are
-        read in too."""
+        chosen from it (None for the whole set; the numbers between variables are read whole): the one order the row
+        holds, which a plan's sets in another order are read in too."""
         chosen = []
         if self.generic_box.isChecked():
             only = self.groups.currentData()
             chosen.append(("generic", tuple(only) if only else None))
+        if self.between_box.isChecked():
+            chosen.append(("between", None))
         if self.features_box.isChecked():
             chosen.append(("features", None))
         return tuple(chosen)
@@ -427,9 +442,10 @@ class _SetsChoice(QWidget):
     def set_sets(self, sets, learned: "bool | None" = None) -> None:
         """Tick the sets of ``sets`` (each a name and its groups or numbers, None for the whole set), and the learned
         part as ``learned`` says (None leaves it); a part of the generic numbers the list does not hold stands as one
-        more item, the last."""
+        more item, the last. The numbers between variables are ticked only for an experiment of several."""
         held = dict(sets or ())
         self.generic_box.setChecked("generic" in held)
+        self.between_box.setChecked(self._several and "between" in held)
         self.features_box.setChecked("features" in held)
         only = held.get("generic")
         only = tuple(only) if only else None
@@ -443,6 +459,14 @@ class _SetsChoice(QWidget):
         if learned is not None:
             self.learned_box.setChecked(bool(learned))
         self.groups.setEnabled(self.generic_box.isChecked())
+
+    def set_several(self, on: bool) -> None:
+        """Whether the experiment records several variables: the numbers between them can then be ticked; for one they
+        are unticked and greyed."""
+        self._several = bool(on)
+        self.between_box.setEnabled(self._several)
+        if not self._several:
+            self.between_box.setChecked(False)
 
     def _group_at(self, only) -> int:
         """Where the list of groups holds the choice ``only`` (None for every group), -1 where it holds none: compared
@@ -458,7 +482,7 @@ class _SetsChoice(QWidget):
 
     def stops(self) -> list:
         """The controls the Tab key stops at, in the order they are read."""
-        return [self.generic_box, self.groups, self.learned_box, self.features_box]
+        return [self.generic_box, self.groups, self.between_box, self.learned_box, self.features_box]
 
 
 #: How sure each origin a plan's code says of one part of the statistic sets is, as the row's one origin shows the two:
@@ -469,8 +493,8 @@ def _origin_rank(text: str) -> int:
 
 class _SetsField:
     """One part of the statistic sets as a plan holds it, over the row of the statistic sets: ``sets``, the sets as a
-    plan writes them (``core.plans.sets_text``), or ``learned``, whether the learned part is read. The row shows one
-    origin for the two, the surer of theirs."""
+    plan writes them (``core.plans.sets_text``), whose usual value follows the experiment, or ``learned``, whether the
+    learned part is read. The row shows one origin for the two, the surer of theirs."""
 
     def __init__(self, page, key: str) -> None:
         self.key, self._page = key, page
@@ -489,14 +513,20 @@ class _SetsField:
         return engine_plans.sets_text(widget.sets()) if self.key == "sets" else widget.learned()
 
     def set_value(self, value) -> None:
-        widget = self._page.sets_choice
         if self.key == "sets":
-            widget.set_sets(engine_plans.read_sets(str(value)) if isinstance(value, str) else tuple(value or ()))
+            self._page.put_sets(engine_plans.read_sets(str(value)) if isinstance(value, str) else tuple(value or ()))
         else:
-            widget.learned_box.setChecked(bool(value))
+            self._page.put_learned(bool(value))
 
     def usual(self):
-        return engine_plans.sets_text(HYBRID) if self.key == "sets" else True
+        return engine_plans.sets_text(self._page.usual_sets_of()) if self.key == "sets" else True
+
+    def usual_beside(self, held):
+        """The usual value beside the settings ``held`` of the step, by their names: the sets' is that of the experiment
+        held there, the usual one where none is."""
+        if self.key != "sets":
+            return self.usual()
+        return engine_plans.sets_text(self._page.usual_sets_of(held.get("experiment") or USUAL_EXPERIMENT))
 
     def label_text(self) -> str:
         return self._row.label_text()
@@ -543,6 +573,9 @@ class ConfigPanel(StepPage):
         self._trainable = set_models.trainable_models()
         self._experiments: dict = {}         # the experiments of the model shown, by name: (the experiment, or None,
                                              # and why it cannot be read)
+        self._variables = 1                  # how many variables the experiment shown last and read records, which the
+                                             # statistic sets' usual value follows
+        self._between_left_out = False       # whether the row says the numbers between variables were left out
         self._sets_origins = {"sets": "", "learned": ""}
         self.model_combo = _ModelChoice()
         self.model_combo.addItems(self._trainable)
@@ -561,8 +594,12 @@ class ConfigPanel(StepPage):
         form.add("experiment", self.experiment_choice, usual=USUAL_EXPERIMENT, help_text=HELP["experiment"])
         self.family_line = form.add_sentence("", under="experiment")
         self._build_the_plans_block()
-        form.add("sets", self.sets_choice, usual=(HYBRID, True), folded=True, help_text=HELP["sets"])
-        form.add_sentence(HYBRID_TEXT, under="sets")
+        form.add("sets", self.sets_choice, usual=(usual_sets(self._variables), True), folded=True,
+                 help_text=HELP["sets"])
+        self.between_line = form.add_sentence("", under="sets")
+        self.between_line.setVisible(False)
+        self.default_line = form.add_sentence(HYBRID_TEXT, under="sets")
+        self.sets_choice.changed.connect(self._sets_edited)
         units = form.add("units", self.units_choice, usual="file", folded=True, help_text=HELP["units"])
         self.units_line = form.add_sentence("", under="units")
         units.add_under(self.units_text)
@@ -722,7 +759,8 @@ class ConfigPanel(StepPage):
     # ── the experiments ──
     def _read_experiments(self, model) -> None:
         """The experiments at the top of the model's folder of experiments, each read whole, listed again: the one shown
-        stands while it is listed, else ``development``, else the first. The line of its family follows."""
+        stands while it is listed, else ``development``, else the first. The line of its family and the statistic sets
+        follow."""
         names = experiment_names(config.experiments_folder(model)) if model else ()
         read = {}
         for name in names:
@@ -748,6 +786,7 @@ class ConfigPanel(StepPage):
             if self._experiment_shown() != shown:
                 self.form.rows["experiment"].kept = False
         self._say_the_family()
+        self._follow_the_experiment()
 
     def _experiment_trouble(self) -> str:
         """Why the experiment shown cannot be used, "" when it can."""
@@ -758,13 +797,73 @@ class ConfigPanel(StepPage):
         return EXPERIMENT_TROUBLE_TEXT.format(name, trouble) if read is None else ""
 
     def _say_the_family(self) -> None:
-        """The line under the experiment: the family it draws from in one line; reads nothing."""
+        """The line under the experiment: the family it draws from, and the variables it records by their names in its
+        file; reads nothing."""
         read, _trouble = self._experiments.get(self._experiment_shown(), (None, ""))
-        self.family_line.set_text(FAMILY_TEXT.format(family_words(read.family, read.frame_interval))
-                                  if read is not None else "")
+        self.family_line.set_text("" if read is None else " ".join(
+            (FAMILY_TEXT.format(family_words(read.family, read.frame_interval)),
+             RECORDS_TEXT.format(variables_words(channel.name for channel in read.channels)))))
 
     def _experiment_chosen(self, _index: int = 0) -> None:
         self._say_the_family()
+        self._follow_the_experiment()
+
+    # ── the statistic sets an experiment is read by ──
+    def _variables_of(self, name) -> "int | None":
+        """How many variables the experiment ``name`` records, as it was last read; None for one not read."""
+        read, _trouble = self._experiments.get(name, (None, ""))
+        return None if read is None else len(read.channels)
+
+    def usual_sets_of(self, experiment: "str | None" = None) -> tuple:
+        """The usual statistic sets of ``experiment``, by its name; of the experiment the row follows for None, and for
+        one not read."""
+        return usual_sets(self._variables_of(experiment) or self._variables)
+
+    def _follow_the_experiment(self) -> None:
+        """The statistic sets as the experiment shown has them: the numbers between variables can be ticked for one of
+        several variables alone, and the row's usual value is that experiment's. Sets that stood at their usual value
+        stand at it still; a choice a person changed stays as it is, but for the numbers between variables, which an
+        experiment of one takes away, and the row says so. An experiment that cannot be read leaves the row as it
+        stands. The row's own signals are held: whoever changed the experiment, or read it again, draws the page."""
+        count = self._variables_of(self._experiment_shown())
+        if count is None or count == self._variables:
+            return
+        choice, was, named = self.sets_choice, usual_sets(self._variables), self.sets_choice.sets()
+        left_out = count == 1 and named != was and any(name == "between" for name, _only in named)
+        self._variables = count
+        choice.blockSignals(True)
+        try:
+            choice.set_several(count > 1)
+            choice.set_sets(usual_sets(count) if named == was else named)
+        finally:
+            choice.blockSignals(False)
+        self.form.rows["sets"].set_usual((usual_sets(count), True))
+        self.default_line.set_text(HYBRID_OF_SEVERAL_TEXT if count > 1 else HYBRID_TEXT)
+        self._say_left_out(left_out)
+
+    def _say_left_out(self, left_out: bool) -> None:
+        """Under the statistic sets, whether the numbers between variables a choice named were left out of it."""
+        self._between_left_out = left_out
+        self.between_line.set_text(BETWEEN_LEFT_OUT_TEXT if left_out else "")
+        self.between_line.setVisible(left_out)
+
+    def _sets_edited(self) -> None:
+        """An edit of the statistic sets: what was left out of an earlier choice is said no longer."""
+        self._say_left_out(False)
+
+    def put_sets(self, sets: tuple) -> None:
+        """Show the statistic sets ``sets``, as a plan or a chain of loads gives them, each a name and what is chosen of
+        it: the numbers between variables among them are left out for an experiment of one variable, and the row says
+        so."""
+        self.sets_choice.set_sets(sets)
+        self._say_left_out(self._variables == 1 and any(name == "between" for name, _only in sets))
+
+    def put_learned(self, on: bool) -> None:
+        """Show the learned part read or not, as a plan or a chain of loads gives it: what the row says of the sets it
+        was given beside it stands."""
+        left_out = self._between_left_out
+        self.sets_choice.learned_box.setChecked(on)
+        self._say_left_out(left_out)
 
     # ── the rules ──
     def problems(self) -> dict:
@@ -1060,7 +1159,7 @@ class ConfigPanel(StepPage):
         experiment = options.get("experiment")
         rows["experiment"].set_value(experiment if experiment else rows["experiment"].usual())
         sets = options.get("sets")
-        self._fields["sets"].set_value(HYBRID if sets is None else sets)
+        self._fields["sets"].set_value(self._fields["sets"].usual() if sets is None else sets)
         learned = options.get("learned")
         self._fields["learned"].set_value(True if learned is None else learned)
         units = options.get("units_override")
@@ -1347,10 +1446,11 @@ class ConfigPanel(StepPage):
         rows = []
         for (heading, name), value in plan.values.items():
             row = rows_of.get(heading, {}).get(name)
+            beside = {one: held for (at, one), held in plan.values.items() if at == heading}
             label = row.label_text() if row is not None else self._label_of(name)
             plan_words = plans.value_words(row, value) if row is not None else plans.value_words(None, value)
             usual = "" if row is None else (plans.NONE_WORDS if name in plans.LEFT_ALONE
-                                            else plans.value_words(row, row.usual()))
+                                            else plans.value_words(row, plans.usual_beside(row, beside)))
             rows.append([TextCell(heading, wrap=True), TextCell(f"{label} ({name})", wrap=True),
                          TextCell(plan_words, wrap=True), TextCell(usual, wrap=True)])
         return rows

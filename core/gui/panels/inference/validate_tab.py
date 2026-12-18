@@ -448,8 +448,8 @@ class ValidatePanel(StepPage):
 
     # ── the readings ──
     def read_disk(self) -> None:
-        """What the checks need, read by the screen; each design's sentence, from its experiment's file in the folder
-        of the model in use; then the blocks, the table and an open design's result page drawn from it."""
+        """What the checks need, read by the screen; each design's sentence, from the file it is read from for the
+        posterior in use; then the blocks, the table and an open design's result page drawn from it."""
         read = getattr(self._screen, "read_checks", None)
         if callable(read):
             read()
@@ -457,18 +457,24 @@ class ValidatePanel(StepPage):
         self._draw(read=True)
 
     def _read_abouts(self) -> dict:
-        """Each design's own sentence, from its experiment's file; none for a file the reader refuses (missing,
-        unreadable or not an experiment). Any other error is no such file's, and is raised."""
+        """Each design's own sentence, from its experiment's file: with a set posterior in use, the file its checks read
+        the design from (``set_pass_rule.read_design``: for a posterior of several variables the design's twin of
+        them), and with none the file named for the design. None for a design that is refused (its file missing,
+        unreadable or not an experiment, or no twin of the posterior's variables). Any other error is no such file's,
+        and is raised."""
         cfg = getattr(getattr(self._screen, "session", None), "cfg", None)
         model = getattr(cfg, "model", None)
         if not isinstance(model, str) or not model:
             return {}
         from core import experiments
-        found = {}
+        posterior, found = self._set_posterior(), {}
+        if posterior is not None:
+            from core.SBI import set_pass_rule       # here, not at the top: no window opens on the set path
         for name in DESIGNS:
             try:
-                found[name] = experiments.read_experiment(config.experiments_folder(model) / f"{name}.json").about
-            except experiments.ExperimentRefusal:   # a design whose file cannot be read says nothing of itself
+                found[name] = (experiments.read_experiment(config.experiments_folder(model) / f"{name}.json")
+                               if posterior is None else set_pass_rule.read_design(cfg, posterior, name)).about
+            except Refusal:                          # a design that cannot be read says nothing of itself
                 continue
         return found
 
@@ -497,15 +503,16 @@ class ValidatePanel(StepPage):
             self._refusal(refused)
 
     def _start_step(self) -> None:
-        """The step check of the posterior in use at the bench design, or a narrowed posterior's at its round's design,
-        at the form's observations."""
+        """The step check of the posterior in use at the bench design, read as the pass rule reads it for the posterior
+        and refused as it refuses it, or a narrowed posterior's at its round's design, at the form's observations."""
         posterior = self._set_posterior()
         if posterior is None:
             return
         arguments = check_forms.call_arguments(self.form, "step")
         from core.SBI import set_checks, set_pass_rule
         cfg = self.session.cfg
-        made_at = set_pass_rule.round_design(posterior) if self._narrowed() else _bench(cfg)
+        made_at = (set_pass_rule.round_design(posterior) if self._narrowed()
+                   else set_pass_rule.read_design(cfg, posterior, BENCH))
         self._remember(self.dispatch(set_checks.step_check_sets, cfg, posterior, made_at, device="cuda", **arguments),
                        posterior)
 
@@ -583,13 +590,3 @@ class ValidatePanel(StepPage):
         stages = {"step": set_checks.step_check_sets, "input_use": set_checks.input_use_sets,
                   "timing": set_training.time_sets, "card_test": check_scratch.set_card_check}
         return next((key for key, stage in stages.items() if fn is stage), None)
-
-
-def _bench(cfg):
-    """The bench design of the model in use, read from its folder of experiments; a file that cannot be read refused
-    under the design."""
-    from core import experiments
-    try:
-        return experiments.read_experiment(config.experiments_folder(cfg.model) / f"{BENCH}.json")
-    except experiments.ExperimentRefusal as error:
-        raise Refusal(str(error), field="design") from None

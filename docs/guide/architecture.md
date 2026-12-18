@@ -585,9 +585,12 @@ when it holds nothing but a docstring.
   its stage the session's configuration and dispatches it (`set_pass_rule.pass_rule_sets`,
   `set_checks.step_check_sets` and `input_use_sets`, `set_training.time_sets` at the Training
   step's settings, or `check_scratch.set_card_check`), importing the set path only as such a run
-  starts. A check's press of the posterior remembers it, for the Training step's list and Home's
-  "Continue with these".
-- `panels/inference/check_page.py`: a design's block and its result page: the calibration's coverage
+  starts, or to read each design as the checks of the posterior in use read it
+  (`set_pass_rule.read_design`: a posterior of several variables reads the design's twin of them). A
+  check's press of the posterior remembers it, for the Training step's list and Home's "Continue
+  with these".
+- `panels/inference/check_page.py`: a design's block and its result page: for a posterior of several
+  variables a line for each set of them the design was decided for, the calibration's coverage
   at four levels and the narrowing of each parameter, the floor, the predictive check with its
   references and its figures. Made inside the step's page, out of sight until opened, and reading
   nothing.
@@ -600,7 +603,8 @@ when it holds nothing but a docstring.
 - `panels/inference/infer_tab.py`: step 5, Inference, of a posterior trained on sets of recordings,
   in two modes: your recordings, the table of `widgets/recording_groups.py`, whose drives it writes as
   a bench experiment under the observation's name before it dispatches `set_inference.infer_sets`; or
-  a simulated cell at one of the pass rule's designs, by `infer_cell_sets`. Once the run has ended it
+  a simulated cell at one of the pass rule's designs, each read as the checks read it
+  (`set_pass_rule.read_design`), by `infer_cell_sets`. Once the run has ended it
   says the result: each parameter's range, each recording inside or outside what the training saw,
   the next steps, and beneath them the observation's predictive check
   (`set_predictive.predictive_check_sets`), which informs.
@@ -639,7 +643,8 @@ when it holds nothing but a docstring.
   and Home's next step, with the sentence that names what was in use last time.
 - `keys.py`: the window's places and keys as tables, with no widget: the parts in the rail's order,
   the six steps, and the keys that open each.
-- `session.py`: `SbiSession` and `ConfigDraft`, what the six inference steps share.
+- `session.py`: `SbiSession` and `ConfigDraft`, what the six inference steps share, and the statistic
+  sets step 1 opens at for an experiment of one variable or of several (`usual_sets`).
 - `step_facts.py`: what a step says before it starts, as values with no widget and no engine: a fact
   (a marker with its lead word and sentence, blocking or not), the order facts stand in, the reason
   beside the main button, where a field's value came from, how long something takes, and the words
@@ -662,8 +667,9 @@ when it holds nothing but a docstring.
 - `check_scratch.py`: the temporary store of the card test of sets of recordings, the check that
   keeps nothing but its result, made for the one run and removed however it ends, so that the
   process's store is never swapped and nothing the test makes reaches the records in use.
-- `plans.py`: plans in the window: a model's plans listed, one read with the two checks its reader
-  cannot make (the bounds file is in the model's folder, the units resolve), one saved, the forms of
+- `plans.py`: plans in the window: a model's plans listed, one read with the checks its reader
+  cannot make (the bounds file and the experiment are in the model's folders, the units resolve, the
+  statistic sets are known and can read the experiment's recordings), one saved, the forms of
   every step filled from one, and the origin of each field's value. The folder is handed in, so a
   test never lists or writes the real one.
 - `remembered.py`: where the rebuilt steps and Settings' This computer write what they remember (each write reaches
@@ -1046,19 +1052,23 @@ stage without freezing, shows its output and stops it.
   (`pending`). A refusal the engine gives at a press is shown on its row and blocks the start until the
   facts are next read, since what cures it may be on another page.
 - **The set path.** Each step reaches the engine of sets of recordings where its press runs, never
-  at its module's top, so that only a press reaches the drives of an experiment
+  at its module's top, so that the window opens without it
   (`tests/test_recordings.py::test_only_the_recordings_path_reaches_the_drives_of_an_experiment`
-  names the window's seven files that do, and where): the Prior step's build and
-  load call `set_prior.build_set_prior` and `set_records.load_training_prior`; the Training step
-  dispatches `set_average.train_averaged_sets`, or `set_average.average_sets` for **Average these**;
-  the Checks step `set_pass_rule.pass_rule_sets`, `set_checks.step_check_sets`,
-  `set_checks.input_use_sets`, `set_training.time_sets` and, for the card test,
-  `check_scratch.set_card_check`, which runs the command line's `sets smoke` in a scratch store; the
-  Inference step `set_inference.infer_sets`, `set_inference.infer_cell_sets` and, for the check of
-  its observation, `set_predictive.predictive_check_sets`; the Narrowing round step
-  `set_rounds.round_sets`. A Resume dispatches the same call with `resume_fit`, and a Continue with
-  `continue_after`, each with the settings the kept record holds. Step 1 imports `set_models`, which
-  imports no torch, and `statistic_sets`, and Home's launch (`remembered.py`) `set_models` alone.
+  names the window's eight files that reach the drives of an experiment through it, and where). Two
+  readings reach it too: the Checks and the Inference step's of the designs, with a set posterior in
+  use (`set_pass_rule.read_design`), and a plan's, when it names the numbers between variables for
+  an experiment of one, refused in the trainer's words (`set_training.chosen_sets`). The presses:
+  the Prior step's build and load call `set_prior.build_set_prior` and
+  `set_records.load_training_prior`; the Training step dispatches `set_average.train_averaged_sets`,
+  or `set_average.average_sets` for **Average these**; the Checks step
+  `set_pass_rule.pass_rule_sets`, `set_checks.step_check_sets`, `set_checks.input_use_sets`,
+  `set_training.time_sets` and, for the card test, `check_scratch.set_card_check`, which runs the
+  command line's `sets smoke` in a scratch store; the Inference step `set_inference.infer_sets`,
+  `set_inference.infer_cell_sets` and, for the check of its observation,
+  `set_predictive.predictive_check_sets`; the Narrowing round step `set_rounds.round_sets`. A Resume
+  dispatches the same call with `resume_fit`, and a Continue with `continue_after`, each with the
+  settings the kept record holds. Step 1 imports `set_models`, which imports no torch, and
+  `statistic_sets`, and Home's launch (`remembered.py`) `set_models` alone.
 - **Checks.** Step 4 reads what a set posterior's checks need once, at the page's reading, and
   works every block and row from it (`check_lineage`): a design's result page is made then, from the
   newest records at full size that count, and never while a run is live. Every check runs on the

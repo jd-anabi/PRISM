@@ -32,7 +32,8 @@ matplotlib.use("Agg")                                            # match the app
 from tqdm import tqdm                                             # noqa: E402
 
 from tests._fixtures import (TYPED_MODEL, build_inference, build_part, build_run_host,  # noqa: E402
-                             build_window, forced_cfg as _forced_cfg, install_config, prior_stub, qt_app,
+                             build_window, experiment_trained_for, forced_cfg as _forced_cfg,
+                             install_config, prior_stub, qt_app,
                              spont_cfg as _spont_cfg)
 import contextlib                                                  # noqa: E402
 import functools                                                   # noqa: E402
@@ -3009,6 +3010,7 @@ def _round_on_sets(tmp_path, monkeypatch, *, members: int = 0, narrowed: bool = 
             name = "dev_long"
             ident = set_posterior_record(store, cfg, prior=prior.id, name=name, **shape).id
         posterior = SimpleNamespace(kind="posterior", id=ident, name=name, manifest=store.get("posterior", ident),
+                                    experiment=experiment_trained_for(),
                                     members=tuple(SimpleNamespace(id=ref) for ref in refs), region=region)
         screen.session.posterior = posterior
         screen.refresh_gates()

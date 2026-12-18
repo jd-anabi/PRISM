@@ -236,13 +236,125 @@ def test_the_family_reads_in_one_line():
     assert family_words(acceptance.family, acceptance.frame_interval) == said.replace("1 to 10 s", "1 to 60 s")
     assert config_tab.FAMILY_TEXT == "Its family: {}."
     _screen, page = _first_step()
-    assert page.family_line.plain_text() == f"Its family: {said}."
+    assert page.family_line.plain_text() == f"Its family: {said}. It records x."
     _pick(page.experiment_choice, "acceptance")
-    assert page.family_line.plain_text() == f"Its family: {said.replace('1 to 10 s', '1 to 60 s')}."
+    assert page.family_line.plain_text() == f"Its family: {said.replace('1 to 10 s', '1 to 60 s')}. It records x."
     for name in ("bench", "largest", "spontaneous-pair", "development"):
         _pick(page.experiment_choice, name)
         assert page.family_line.plain_text().startswith("Its family: ") and "passed" not in (
             page.family_line.plain_text()), (name, page.family_line.plain_text())
+
+
+def test_the_experiment_line_names_its_variables():
+    """The line under the experiment names the variables it records, in the order its file lists them: one, two, and
+    three as a sentence lists them."""
+    from core.gui.step_facts import RECORDS_TEXT, variables_words
+    _screen, page = _first_step()
+    for name, said in (("development", "It records x."), ("development-two", "It records x and p."),
+                       ("bench-two", "It records x and p."), ("bench", "It records x.")):
+        _pick(page.experiment_choice, name)
+        line = page.family_line.plain_text()
+        assert line.startswith("Its family: ") and line.endswith(f" ms frames. {said}"), (name, line)
+    assert RECORDS_TEXT.format(variables_words(("x", "p", "q"))) == "It records x, p and q."
+
+
+def test_the_usual_sets_follow_the_experiment():
+    """The statistic sets a step opens at, by the count of variables its experiment records: the generic set alone for
+    one, the between set beside it for several; and each is what the trainer reads when it is named none, set by set and
+    number by number."""
+    from core.gui.session import usual_sets
+    from core.SBI import set_training
+    assert usual_sets(1) == HYBRID == (("generic", None),)
+    assert usual_sets(2) == usual_sets(3) == (("generic", None), ("between", None))
+    for count in (1, 2):
+        named, unnamed = (set_training.chosen_sets(sets, variables=count) for sets in (usual_sets(count), None))
+        assert [(one.set.name, one.names) for one in named] == [(one.set.name, one.names) for one in unnamed], count
+
+
+def test_a_two_variable_experiment_trains_on_the_between_set_by_default():
+    """Choosing an experiment of two variables ticks the numbers between variables, which an experiment of one greys
+    and holds unticked; either way the statistic sets stand at their usual value, the sentence of the default under them
+    names what it holds, and the draft applied holds them. A launch that puts the experiment of two variables back
+    opens at its own usual sets."""
+    from core.gui.panels.inference import config_tab
+    screen, page = _first_step()
+    sets, row = page.sets_choice, page.form.rows["sets"]
+    assert config_tab.BETWEEN_WORDS == "The numbers between variables" == sets.between_box.text()
+    assert (sets.between_box.isEnabled(), sets.between_box.isChecked(), sets.sets()) == (False, False, HYBRID)
+    assert page.default_line.plain_text() == "The default is the hybrid: the generic numbers and the learned part."
+    both = (("generic", None), ("between", None))
+    _pick(page.experiment_choice, "development-two")
+    assert (sets.between_box.isEnabled(), sets.between_box.isChecked(), sets.sets()) == (True, True, both)
+    assert row.at_usual() and row.usual() == (both, True) and _line(page, "sets") == ("", "")
+    assert row.words() == "the generic numbers, the numbers between variables and the learned part"
+    assert page.default_line.plain_text() == ("The default is the hybrid: the generic numbers, the numbers between "
+                                              "variables and the learned part.")
+    _apply(page)
+    assert (screen.session.draft.experiment, screen.session.draft.sets) == ("development-two", both)
+    assert page.plan_fields()["sets"].usual() == "generic between"
+    _screen, relaunched = _first_step()
+    assert relaunched.experiment_choice.currentData() == "development-two"
+    assert relaunched.sets_choice.sets() == both and relaunched.form.rows["sets"].at_usual()
+    _pick(page.experiment_choice, "development")
+    assert (sets.between_box.isEnabled(), sets.between_box.isChecked(), sets.sets()) == (False, False, HYBRID)
+    assert row.at_usual() and page.between_line.plain_text() == "", "the usual sets of one variable were explained"
+    _apply(page)
+    assert (screen.session.draft.experiment, screen.session.draft.sets) == ("development", HYBRID)
+
+
+def test_a_changed_choice_of_sets_is_kept_across_experiments_but_for_the_numbers_between_variables():
+    """A choice of statistic sets a person changed stands when the experiment changes; but one that names the numbers
+    between variables loses them for an experiment of one variable, and the row says so in a sentence, which stands
+    until the statistic sets are edited or an experiment of several variables is chosen. A choice without them is not
+    given them back by an experiment of two variables. An experiment that cannot be read leaves the row as it stands."""
+    _screen, page = _first_step()
+    sets, rows = page.sets_choice, page.form.rows
+    cleared = "The numbers between variables are not read: this experiment records one variable."
+    features = (("generic", None), ("features", None))
+    sets.features_box.setChecked(True)
+    _pick(page.experiment_choice, "development-two")
+    assert (sets.sets(), sets.between_box.isEnabled(), page.between_line.plain_text()) == (features, True, "")
+    sets.between_box.setChecked(True)
+    assert sets.sets() == (("generic", None), ("between", None), ("features", None))
+    _pick(page.experiment_choice, "bench-two")
+    assert sets.sets() == (("generic", None), ("between", None), ("features", None))
+    _pick(page.experiment_choice, "development")
+    assert (sets.sets(), sets.between_box.isEnabled(), page.between_line.plain_text()) == (features, False, cleared)
+    page.read_facts()
+    _pick(page.experiment_choice, "bench")
+    assert page.between_line.plain_text() == cleared, "another experiment of one variable took the sentence away"
+    sets.learned_box.setChecked(False)
+    assert page.between_line.plain_text() == ""
+    sets.learned_box.setChecked(True)
+    _pick(page.experiment_choice, "development-two")
+    sets.between_box.setChecked(True)
+    _pick(page.experiment_choice, "development")
+    assert page.between_line.plain_text() == cleared
+    _pick(page.experiment_choice, "development-two")
+    assert page.between_line.plain_text() == "" and sets.sets() == features
+    sets.features_box.setChecked(False)
+    assert sets.sets() == HYBRID and not rows["sets"].at_usual(), "two variables' usual sets hold the between set"
+    sets.between_box.setChecked(True)
+    page._experiments["development-two"] = (None, "a comma is missing")
+    page._experiment_chosen()
+    assert sets.sets() == (("generic", None), ("between", None)) and sets.between_box.isEnabled()
+
+
+def test_a_chain_of_loads_takes_the_numbers_between_variables_only_for_several():
+    """A step 1 applied by a chain of loads, which asks nothing: with no statistic sets named, the usual ones of its
+    experiment; with the numbers between variables named, they are read for an experiment of two variables, and for one
+    of one variable, as when a plan of two meets the experiment last used, they are left out and the row says so."""
+    both = (("generic", None), ("between", None))
+    for options, held, said in (
+            ({"experiment": "development-two"}, both, ""),
+            ({"experiment": "development-two", "sets": "generic between"}, both, ""),
+            ({"experiment": "development-two", "sets": "generic"}, HYBRID, ""),
+            ({"experiment": "development"}, HYBRID, ""),
+            ({"experiment": "development", "sets": "generic between"}, HYBRID,
+             "The numbers between variables are not read: this experiment records one variable.")):
+        screen, page = _first_step()
+        assert page.apply_quietly(TYPED_MODEL, options)
+        assert (screen.session.draft.sets, page.between_line.plain_text()) == (held, said), options
 
 
 def test_the_statistic_sets_open_at_the_hybrid_at_every_launch_and_are_never_remembered():
@@ -3773,9 +3885,11 @@ def _set_loaded(ident: str):
     """The set posterior ``ident`` of the store in use as its load hands it back, read from its record: one training's,
     and narrowed around the digest a set observation of the suites holds when its record holds a truncation."""
     from core.artifacts import default_store
+    from tests._fixtures import experiment_trained_for
     manifest = default_store().get("posterior", ident)
     narrowed = manifest.body.get("truncation") is not None
     return SimpleNamespace(kind="posterior", id=manifest.id, name=manifest.name, manifest=manifest, members=(),
+                           experiment=experiment_trained_for(),
                            region=SimpleNamespace(observation_digest="0123456789abcdef") if narrowed else None,
                            posterior=None)
 
@@ -4683,7 +4797,7 @@ def _sixth_step(tmp_path, monkeypatch, *, narrowed=False, members=0):
     from core import cli, config
     from core.artifacts import ArtifactStore, default_store, use_store
     from core.SBI import set_inference, set_rounds
-    from tests._fixtures import write_set_observation
+    from tests._fixtures import experiment_trained_for, write_set_observation
     from tests._runs import StandIn
     monkeypatch.setattr(cli, "detect_device", config.cpu_device)
     with use_store(ArtifactStore(tmp_path / "Artifacts")):
@@ -4692,7 +4806,7 @@ def _sixth_step(tmp_path, monkeypatch, *, narrowed=False, members=0):
         made = {name: write_set_observation(default_store(), cfg, name=name, digest=mark * 16)
                 for name, mark in (("cell_a", "a"), ("cell_b", "b"))}
         posterior = SimpleNamespace(
-            kind="posterior", id="20261003T031200", name="retrain_posterior",
+            kind="posterior", id="20261003T031200", name="retrain_posterior", experiment=experiment_trained_for(),
             members=tuple(f"2026100{at}T031200" for at in range(1, members + 1)),
             region=SimpleNamespace(observation_digest="a" * 16) if narrowed else None,
             manifest=SimpleNamespace(parents={"prior": prior.id, "observation": made["cell_a"] if narrowed else None},
@@ -4726,7 +4840,9 @@ def _round_ends(run, payload=None) -> None:
 def _round_posterior(ident="20261113T160000"):
     """What a round around cell_a returns, as a stand-in that says what the pages read of a posterior on sets of
     recordings from a narrowing round: one training of its own, narrowed around cell_a's digest."""
+    from tests._fixtures import experiment_trained_for
     return SimpleNamespace(kind="posterior", id=ident, name="retrain_round1", members=(),
+                           experiment=experiment_trained_for(),
                            region=SimpleNamespace(observation_digest="a" * 16),
                            manifest=SimpleNamespace(parents={}, body={"mode": "sets", "experiment": "development",
                                                                       "amortized": False},

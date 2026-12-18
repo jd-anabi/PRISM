@@ -28,7 +28,8 @@ matplotlib.use("Agg")                                            # match the app
 import torch                                                      # noqa: E402
 from tqdm import tqdm                                             # noqa: E402
 
-from tests._fixtures import build_inference, build_part, build_run_host, code_only, qt_app  # noqa: E402
+from tests._fixtures import (build_inference, build_part, build_run_host, code_only,  # noqa: E402
+                             experiment_trained_for, qt_app)
 import contextlib                                                  # noqa: E402
 import pytest                                                      # noqa: E402
 
@@ -446,6 +447,7 @@ def test_the_written_keys_are_exactly_the_remembered_table(tmp_path, monkeypatch
         assert (held.value("inference_sets/trainings"), held.value("inference_sets/wall_s")) == (
             "4", "21600.0"), "the training's numbers were not written as their text"
         trained.release(SimpleNamespace(kind="posterior", id="20261008T125000", name="retrain", region=None,
+                                        experiment=experiment_trained_for(),
                                         manifest=SimpleNamespace(body={"mode": "sets"}, parents={}, created=None)))
         turn_until(app, lambda: not controller().is_live(), 10.0)
         assert at_the_moment() == ["inference_sets/posterior", *typed]
@@ -453,6 +455,7 @@ def test_the_written_keys_are_exactly_the_remembered_table(tmp_path, monkeypatch
         from core import cli
         from core.SBI import set_inference
         screen.session.posterior = SimpleNamespace(kind="posterior", id="20261008T125000", name="retrain",
+                                                   experiment=experiment_trained_for(),
                                                    region=None, manifest=SimpleNamespace(body={"mode": "sets"},
                                                                                          parents={}, created=None))
         screen.refresh_gates()
@@ -541,6 +544,7 @@ def test_the_written_keys_are_exactly_the_remembered_table(tmp_path, monkeypatch
         assert [held.value(f"inference_sets/round/{key}") for key in ("observation", "wall_s")] == [
             observed, "7200.0"], "the round's choices were not written as they started"
         rounds.release(SimpleNamespace(kind="posterior", id="20261008T150000", name="retrain_round1", region=None,
+                                       experiment=experiment_trained_for(),
                                        manifest=SimpleNamespace(body={"mode": "sets"}, parents={}, created=None)))
         turn_until(app, lambda: not controller().is_live(), 10.0)
         assert at_the_moment() == ["inference_sets/posterior", *typed], (
@@ -866,8 +870,9 @@ def test_no_suite_builds_a_window_a_part_or_a_step_by_hand():
     no_window = {"Place", "Claim", "WorkerCancelled", "PrismStyle", "FocusRing",
                  "FocusFollower", "Appearance", "WorkerSignals", "Worker", "RunController", "LossCurve",
                  "FigureNotShown", "SessionWatch", "LoadChain",
-                 # a design's block on the Checks page and its result page, which the page builds inside itself
-                 "DesignBlock", "DesignPage"}
+                 # a design's block on the Checks page, its result page and the lines that page opens with, which the
+                 # page builds inside itself
+                 "DesignBlock", "DesignPage", "SubsetLines"}
     placed = built | by_hand_still | no_window
     gui = Path(__file__).resolve().parents[1] / "core" / "gui"
     folders = sorted(p.name for p in gui.iterdir() if p.is_dir() and p.name != "__pycache__")

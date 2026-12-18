@@ -58,7 +58,9 @@ NUMERIC_COLUMNS: frozenset = frozenset({"Progress", "Design", "Passes"})
 # The checks of a record on sets of recordings, and the designs they are read at, by the words the Checks step names
 # them with; a check or a design the window does not name is shown as its record names it.
 _CHECK_WORDS = {"calibration": "Calibration", "predictive": "Predictive check", "pass rule": "The pass rule",
-                "step": "Step check", "input use": "Use of each part of the input", "timing": "Timing of a short fit"}
+                "step": "Step check", "input use": "Use of each part of the input", "timing": "Timing of a short fit",
+                "identifiability report": "Identifiability report", "local map": "Local map",
+                "rough report": "Rough report"}
 _DESIGN_WORDS = {"spontaneous-pair": "Two spontaneous recordings", "bench": "The bench design",
                  "largest": "The largest design", "round": "At its round's design"}
 _RESULT_WORDS = {"passed": "Passed", "failed": "Failed"}

@@ -14,10 +14,12 @@ HELP = {
                   "tones — and its frame interval the time between two frames. A posterior reads only "
                   "recordings of a design its family holds.",
     "sets": "What each recording is read by. The generic numbers are computed the same way for any model, "
-            "whole or by group; the learned part reads each recording's trace and spectrogram; the hand-made "
-            "features are 30 summary statistics of a recording's trace, in groups A to F, and their 8 validity "
-            "flags. The hybrid, the generic numbers and the learned part, is the default and opens at every "
-            "launch. At least one must be read.",
+            "whole or by group; the numbers between variables say how each pair of variables moves together, "
+            "for an experiment that records several; the learned part reads each recording's trace and "
+            "spectrogram; the hand-made features are 30 summary statistics of a recording's trace, in groups A "
+            "to F, and their 8 validity flags. The hybrid, the generic numbers and the learned part, with the "
+            "numbers between variables for an experiment of several, is the default and opens at every launch. "
+            "At least one must be read.",
     "bounds": "Parameter-bounds file (Resources/Models/<model>/bounds) defining the inference box: which "
               "parameters are inferred and the prior range of each.",
     "cell": "A cell file (Resources/Models/<model>/cells) whose parameter values are the ground truth — the "

@@ -474,7 +474,7 @@ class InferPanel(StepPage):
                 self.bench_picker.repoint(bench, "")
             else:
                 self.bench_picker.refresh()
-            self._design_read = self._read_designs(model)
+            self._design_read = self._read_designs(cfg, model)
         path = self.cell_picker.selected_path()
         self._cell_problems, self._cell_values = [], ""
         if cfg is not None and path:
@@ -497,15 +497,19 @@ class InferPanel(StepPage):
             except Exception:                # noqa: BLE001 -- a record no longer in Records is said so
                 self._observation_label = NO_OBSERVATION_WORDS
 
-    @staticmethod
-    def _read_designs(model: str) -> dict:
-        """Each design's experiment, read from its file in the model's folder of experiments; for one that cannot be
-        read, the reader's sentence."""
-        found = {}
+    def _read_designs(self, cfg, model: str) -> dict:
+        """Each design's experiment: with a set posterior in use, as its checks read it on the configuration ``cfg``
+        (``set_pass_rule.read_design``: for a posterior of several variables the design's twin of them); with none, the
+        file named for the design in the model's folder of experiments. For one that cannot be read, the refusal's
+        sentence."""
+        posterior, found = self._set_posterior(), {}
+        if posterior is not None:
+            from core.SBI import set_pass_rule       # here, not at the top: no window opens on the set path
         for name in DESIGNS:
             try:
-                found[name] = experiments.read_experiment(config.experiments_folder(model) / f"{name}.json")
-            except experiments.ExperimentRefusal as refused:
+                found[name] = (experiments.read_experiment(config.experiments_folder(model) / f"{name}.json")
+                               if posterior is None else set_pass_rule.read_design(cfg, posterior, name))
+            except Refusal as refused:
                 found[name] = str(refused)
         return found
 
@@ -702,19 +706,17 @@ class InferPanel(StepPage):
         if not path:
             self._refusal(Refusal(CHOOSE_A_CELL_TEXT, field="cell"))
             return False
-        chosen = self.design_list.currentData()
-        model = self._model() or posterior.experiment.model
+        from core.SBI import set_inference, set_pass_rule
+        cfg = self._held()[0]
         try:
-            made_at = experiments.read_experiment(config.experiments_folder(model) / f"{chosen}.json")
-        except experiments.ExperimentRefusal as refused:
-            self._refusal(Refusal(str(refused), field="design"))
+            made_at = set_pass_rule.read_design(cfg, posterior, self.design_list.currentData())
+        except Refusal as refused:
+            self._refusal(refused)
             return False
         accept = self._consent(simulated=True)
         if accept is False:
             return False
-        from core.SBI import set_inference
-        return self.dispatch(set_inference.infer_cell_sets, self._held()[0], posterior, made_at, path,
-                             **self._common(accept))
+        return self.dispatch(set_inference.infer_cell_sets, cfg, posterior, made_at, path, **self._common(accept))
 
     def _marked_elsewhere(self, exc) -> bool:
         """A refusal that names a recording by its place, the engine's or the experiment reader's, is marked under that

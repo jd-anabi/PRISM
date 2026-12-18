@@ -139,11 +139,12 @@ selections (the model and the experiment for training, the bounds file, the pick
 the cell file with its model, the mode, the recordings' files and their drives' kinds and
 frequencies, the design, the training budget and the narrowing round's) and no science setting: every
 science setting opens at `core/config.py` on every launch (step 1's statistic sets at the generic
-numbers whole and the learned part), the recordings' amplitudes and frame intervals open blank at
-every launch, a plan fills a form only when asked and only its name and time are remembered, as a hint, a
-consent is answered by the session that runs. A setting persisted in future that defines the
-measurement needs a comparison with `core/config.py` before the first simulation, as the earlier
-design's chi band and drive had. Pinned by
+numbers whole and the learned part, with the numbers between variables for an experiment of
+several), the recordings' amplitudes and frame intervals open blank at every launch, a plan fills a
+form only when asked and only its name and time are remembered, as a hint, a consent is answered by
+the session that runs. A setting persisted in future that defines the measurement needs a comparison
+with `core/config.py` before the first simulation, as the earlier design's chi band and drive had.
+Pinned by
 `tests/test_settings_persistence.py::test_science_knobs_open_at_config_and_are_not_written`,
 `tests/test_settings_persistence.py::test_the_config_tab_science_knobs_open_at_config_and_are_not_written`,
 `tests/test_nav_and_gating.py::test_amplitudes_and_frame_intervals_open_blank_and_are_never_written`

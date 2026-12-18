@@ -7729,9 +7729,11 @@ def _records_of(store, held, *, sets=False):
     """The prior and the posterior of last time as their loads give them back: today's retrain_prior and zz_trained,
     or with ``sets`` typed_prior and zz_sets."""
     prior, posterior = (held.sets_prior, held.sets_posterior) if sets else (held.prior, held.posterior)
+    from tests._fixtures import experiment_trained_for
     return (SimpleNamespace(kind="prior", id=prior, name="typed_prior" if sets else "retrain_prior",
                             manifest=store.get("prior", prior)),
             SimpleNamespace(kind="posterior", id=posterior, name="zz_sets" if sets else "zz_trained",
+                            **({"experiment": experiment_trained_for()} if sets else {}),
                             manifest=store.get("posterior", posterior), posterior=SimpleNamespace(truncation=None)))
 
 
@@ -8158,7 +8160,7 @@ def test_continue_with_these_takes_the_prior_the_models_own_kernel_screened(stor
     model's screen made over its box for a training of the typed model, as the window built one before."""
     from core.gui import remembered
     from core.SBI import set_records
-    from tests._fixtures import _prior_artifact, set_posterior_record, typed_cfg
+    from tests._fixtures import _prior_artifact, experiment_trained_for, set_posterior_record, typed_cfg
     typed = typed_cfg()
     own = _prior_artifact(store, typed, name="own_prior").id            # marked as the kernel's screen marks it
     assert store.get("prior", own).body["stability"]["screen"] == "kernel"
@@ -8168,6 +8170,7 @@ def test_continue_with_these_takes_the_prior_the_models_own_kernel_screened(stor
     assert remembered.remembered_picks(store=store).prior == own
     posterior_load = StandIn(word="Posterior load")
     posterior_load.release(SimpleNamespace(kind="posterior", id=trained, name="zz_own",
+                                           experiment=experiment_trained_for(),
                                            manifest=store.get("posterior", trained),
                                            posterior=SimpleNamespace(truncation=None)))
     monkeypatch.setattr(set_records, "load_set_posterior", posterior_load)

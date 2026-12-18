@@ -1182,12 +1182,12 @@ def _the_round_in_use(page, *, parent: str = "p1", members: int = 3, digest=None
     ``digest`` when one is handed; read."""
     from types import SimpleNamespace
     from core.gui.session import SbiSession
-    from tests._fixtures import _master_cfg, prior_stub
+    from tests._fixtures import _master_cfg, experiment_trained_for, prior_stub
     screen = page.window().part("inference")
     body = {"mode": "sets", "experiment": "development", **({"amortized": False} if digest else {})}
     posterior = SimpleNamespace(kind="posterior", id="q1", name="retrain_posterior", manifest=SimpleNamespace(
         parents={"prior": parent}, body=body, config={}, created="2026-10-03T03:12:00+00:00"),
-        members=tuple(SimpleNamespace(id=f"m{at}") for at in range(members)),
+        members=tuple(SimpleNamespace(id=f"m{at}") for at in range(members)), experiment=experiment_trained_for(),
         region=SimpleNamespace(observation_digest=digest) if digest else None)
     screen.session = SbiSession(draft=screen.session.draft, cfg=_master_cfg(), inf_prior=prior_stub(), posterior=posterior)
     screen.refresh_gates()
@@ -3123,9 +3123,11 @@ def test_the_tab_key_walks_a_step_in_the_order_it_is_read(size, tmp_path):
 
 def _sets(page) -> list:
     """The controls of the first step's statistic sets, in their order: the generic numbers, the list of their groups,
-    the learned part, the hand-made features."""
+    the numbers between variables, which only an experiment of several can tick, the learned part, the hand-made
+    features."""
     sets = page.sets_choice
-    return [sets.generic_box, sets.groups, sets.learned_box, sets.features_box]
+    between = [sets.between_box] if sets.between_box.isEnabled() else []
+    return [sets.generic_box, sets.groups, *between, sets.learned_box, sets.features_box]
 
 
 def _applied(page) -> None:
@@ -3397,6 +3399,15 @@ WALKED = {
             lambda page: [*_sets(page), page.units_choice, page.units_text, page.choose_units_button],
             lambda page: [],
             lambda page, small: [*([page.foot.more] if small else [])]),
+        "an experiment of two variables": (
+            lambda page: page.experiment_choice.setCurrentIndex(page.experiment_choice.findData("development-two")),
+            lambda page: [page.help_button],
+            lambda page: [page.model_combo, page.experiment_choice, page.plan_choice, page.fill_button,
+                          page.save_button],
+            lambda page: [page.sets_choice.generic_box, page.sets_choice.groups, page.sets_choice.between_box,
+                          page.sets_choice.learned_box, page.sets_choice.features_box, page.units_choice,
+                          page.choose_units_button], lambda page: [],
+            lambda page, small: [*([page.foot.more] if small else []), page.foot.main_button]),
         "a plan shown, its folder there": (
             _a_plan_shown, lambda page: [page.help_button],
             lambda page: [page.model_combo, page.experiment_choice, page.plan_choice, page.holds_button,

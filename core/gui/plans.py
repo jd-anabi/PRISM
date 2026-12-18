@@ -13,7 +13,8 @@ they now differ from it. The source of what was filled, a plan's name, path and 
 by the inference screen, which outlives the session a step 1 applied replaces.
 
 A page hands the plan code its rows through ``plan_fields``, each with ``value``, ``set_value``, ``usual``,
-``set_origin``, ``label_text`` and ``kept``, and says through ``plan_read`` what its run reads: the values of its own
+``set_origin``, ``label_text`` and ``kept``, and ``usual_beside`` where its usual value follows another setting of the
+page (``usual_beside`` here asks either), and says through ``plan_read`` what its run reads: the values of its own
 form, or, for a step the page's run follows, what that step holds. What "Before you start" says of the plan is worked
 out from plain values (``departures_from``), the pages read into them once. Nothing here reads the disk but
 ``list_plans``, ``read_checked``, ``save_plan``, ``taken`` and ``file_sha``, and ``plan_path``, ``bounds_key``,
@@ -43,6 +44,7 @@ from core.refusals import Refusal
 
 from . import texts
 from .run.controller import controller
+from .session import USUAL_EXPERIMENT
 from .step_facts import Fact, origin_words
 from .widgets.form import TickedField
 
@@ -219,8 +221,9 @@ def _in_another_case(name: str, folder) -> "str | None":
 def window_problems(values: dict, *, bounds_folder, experiments_folder=None) -> list:
     """The checks that take more than a plan's text, on its ``values``: its bounds file stands in ``bounds_folder``,
     the model's own; its experiment stands at the top of ``experiments_folder``, the model's own; its units resolve;
-    and each statistic set it names is a set the window knows, holding the groups and numbers named. Each problem in
-    the reader's form, in that order. With no ``experiments_folder``, an experiment is not looked for."""
+    each statistic set it names is a set the window knows, holding the groups and numbers named; and its experiment's
+    recordings can be read by them (``_pairs_trouble``). Each problem in the reader's form, in that order. With no
+    ``experiments_folder``, an experiment is not looked for."""
     from .remembered import experiment_names
     problems = []
     bounds = values.get(("Prior", "bounds"))
@@ -246,13 +249,42 @@ def window_problems(values: dict, *, bounds_folder, experiments_folder=None) -> 
     if sets is not None:
         from core.SBI import statistic_sets
         try:
-            for name, only in engine_plans.read_sets(sets):
+            named = engine_plans.read_sets(sets)
+            for name, only in named:
                 statistic_sets.choose(name, only)
         except (Refusal, ValueError) as error:
             said = getattr(error, "message", None) or str(error)
             problems.append(engine_plans.PlanProblem(None, "Model and options", "sets",
                                                      SETS_TEXT.format(said.rstrip("."))))
+        else:
+            said = "" if experiments_folder is None else _pairs_trouble(named, experiment or USUAL_EXPERIMENT,
+                                                                        experiments_folder)
+            if said:
+                problems.append(engine_plans.PlanProblem(None, "Model and options", "sets", said))
     return problems
+
+
+def _pairs_trouble(named: tuple, experiment: str, experiments_folder) -> str:
+    """Why the statistic sets ``named`` cannot read the recordings of ``experiment``, in the trainer's own words: a set
+    of pairs of variables for an experiment that records one. "" where they can, and for an experiment that is not there
+    or cannot be read, which is a problem of its own. The trainer is imported for its words alone, so never as the
+    window opens."""
+    from core import experiments
+    from core.SBI import statistic_sets
+    if not any(statistic_sets.SETS[name].pairs for name, _only in named):
+        return ""
+    try:
+        variables = len(experiments.read_experiment(Path(experiments_folder) / f"{experiment}.json").channels)
+    except Exception:                        # noqa: BLE001 -- a file that cannot be read is its own trouble
+        return ""
+    if variables > 1:
+        return ""
+    from core.SBI import set_training
+    try:
+        set_training.chosen_sets(named, variables=variables)
+    except Refusal as refused:
+        return refused.message
+    return ""
 
 
 def read_checked(path, *, bounds_folder, experiments_folder=None) -> engine_plans.Plan:
@@ -422,6 +454,14 @@ def origin(row, source: "PlanSource | None", *, kept: bool, heading: str) -> str
                         source=getattr(source, "kind", "plan"), name=getattr(source, "name", ""))
 
 
+def usual_beside(row, held: Mapping[str, object]):
+    """The usual value of ``row`` beside the values ``held`` of its page's settings, by their names: a row whose usual
+    value follows another setting of its page answers for the one held there, not for the one the form shows; any other
+    row, its usual value."""
+    ask = getattr(row, "usual_beside", None)
+    return ask(held) if callable(ask) else row.usual()
+
+
 # ── filling ──
 def fill_forms(screen, values: dict, source: PlanSource, keep_remembered: bool = False) -> bool:
     """Fill the forms of every step: every row each page hands through ``plan_fields`` takes the value ``values`` holds
@@ -458,18 +498,20 @@ def would_replace(screen, values: dict, *, steps=None, keep_remembered: bool = F
     for page in screen.step_pages():
         if steps is not None and page.step not in steps:
             continue
-        heading = HEADING_OF.get(page.step)
+        heading, filled = HEADING_OF.get(page.step), {}
         for name, row in page.plan_fields().items():
+            now = row.value()
+            if keep_remembered and getattr(row, "kept", False):
+                filled[name] = now
+                continue
             new = values.get((heading, name), _MISSING)
             if new is _MISSING:
                 if name in LEFT_ALONE:
                     continue
-                new = row.usual()
-            now = row.value()
+                new = usual_beside(row, filled)
+            filled[name] = new
             held = plan_value(source, heading, name) if source_kept else None
             if same(now, new) or same(now, row.usual()) or (held is not None and same(now, held)):
-                continue
-            if keep_remembered and getattr(row, "kept", False):
                 continue
             said = typed_words(row) if now is None else ""
             changed.append(f"{row.label_text()}: {said or value_words(row, now)} becomes {value_words(row, new)}")
@@ -521,14 +563,15 @@ def _read_for(screen, headings: Sequence[str]) -> tuple[dict, dict, dict, dict]:
         if page is None:
             continue
         fields, own = page.plan_fields(), heading == headings[-1]
-        for name, value in page.plan_read(applied=not own).items():
+        held = page.plan_read(applied=not own)
+        for name, value in held.items():
             row = fields.get(name)
             if row is None or (own and _in_error(row)):
                 continue
             pair = (heading, name)
             read[pair], labels[pair], words[pair] = value, row.label_text(), functools.partial(value_words, row)
             if name not in LEFT_ALONE:
-                usual[pair] = row.usual()
+                usual[pair] = usual_beside(row, held)
     return read, usual, labels, words
 
 

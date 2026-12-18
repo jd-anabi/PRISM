@@ -4,6 +4,10 @@ calibration's coverage of each parameter at its four levels, each against its li
 judged at two spontaneous recordings and reported at every other design; the predictive check's flagged count, its
 references reported and never judged, and the figures it drew of two of its cells.
 
+A design of a posterior of several variables is decided for each set of them its training drew, and a line for each says
+how it went and which of them decided the design: the first that fails, or every variable when none does. The sections
+are that one's.
+
 The words are made from the records' manifests alone, which the page's reading holds: nothing here reads the disk but
 the figures' files, which the page shows once a reading has found them.
 """
@@ -12,7 +16,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from ... import check_readings
-from ...step_facts import TableWords
+from ...step_facts import TableWords, variables_words
 
 #: The section of each of the design's checks, by its title, with the state it reads.
 CALIBRATION_TITLE = "Calibration"
@@ -39,6 +43,13 @@ FLOOR_JUDGED_TEXT = "It is judged here, where it must be at most {:g}."
 FLOOR_REPORTED_TEXT = "It is judged at two spontaneous recordings; here it is reported, not judged."
 FLOOR_ROUND_TEXT = "A narrowed posterior's floor is reported, not judged."
 FLOOR_NONE_TEXT = "Its narrowing could not be read."
+#: A line for each set of variables a design was decided for: the variables by name, the state, whether the design's
+#: own state and the sections under the lines are this one's, its least coverage (``LEAST_TEXT``) and its floor.
+ALONE_TEXT = "{} alone"
+SUBSET_TEXT = "{}: {}."
+SUBSET_DECIDED_TEXT = "{}: {}, decided here."
+SUBSET_FLOOR_TEXT = "Its floor is {:.3f}, reported, not judged."
+SUBSET_FLOOR_JUDGED_TEXT = "Its floor is {:.3f}, where it must be at most {:g}."
 #: The predictive check's sentence, its references' table and the words of each reference.
 FLAGGED_TEXT = "{:,} of {:,} simulated cells flagged (at most {:,} pass)."
 NO_PREDICTIVE_TEXT = "Its predictive check's record is not among the records read."
@@ -79,14 +90,52 @@ def _said(state: str, said: str) -> str:
     return " ".join(part for part in (check_readings.UNREADABLE_TEXT if state == UNREAD else "", said) if part)
 
 
+def _least_said(entry: Mapping) -> str:
+    """The least coverage the rule's entry holds, against its line; "" for none it can be read from."""
+    least = entry.get("least_coverage") if isinstance(entry.get("least_coverage"), Mapping) else {}
+    level, coverage, line = (_real(least.get(name)) for name in ("level", "coverage", "line"))
+    return LEAST_TEXT.format(level, coverage, line) if None not in (level, coverage, line) else ""
+
+
+def _flagged_said(entry: Mapping) -> str:
+    """How many simulated cells the rule's entry says were flagged of those read, against the most that pass; "" for
+    none it can be read from."""
+    flagged, read = _whole(entry.get("flagged")), _whole(entry.get("predictive_read"))
+    return (FLAGGED_TEXT.format(flagged, read, check_readings.flagged_at_most(read)) if None not in (flagged, read)
+            else "")
+
+
+def subset_lines(entry: Mapping) -> tuple[tuple[str, str], ...]:
+    """A line for each set of variables the design of ``entry`` was decided for, as its state and its sentence, in the
+    record's order: the variables by name ("x alone", "x and p"), the state, whether it decided the design, its least
+    coverage against its line and its floor, and, where its predictive check did not pass, how many cells that flagged.
+    None for a design decided once, as every posterior's of one variable is."""
+    held = entry.get("subsets")
+    subsets = [one for one in held if isinstance(one, Mapping)] if isinstance(held, list) else []
+    deciding = next((one for one in subsets if one.get("variables") == entry.get("variables")), None)
+    lines = []
+    for one in subsets:
+        names = one.get("variables") if isinstance(one.get("variables"), list) else []
+        variables = ALONE_TEXT.format(names[0]) if len(names) == 1 else variables_words(names)
+        state = _state(one.get("passes"))
+        floor = one.get("floor") if isinstance(one.get("floor"), Mapping) else {}
+        spread, bar = _real(floor.get("spread")), _real(floor.get("bar"))
+        read = (FLOOR_NONE_TEXT if spread is None else
+                SUBSET_FLOOR_JUDGED_TEXT.format(spread, bar) if floor.get("judged") is True and bar is not None else
+                SUBSET_FLOOR_TEXT.format(spread))
+        flagged = _flagged_said(one) if one.get("predictive_passes") is False else ""
+        opening = (SUBSET_DECIDED_TEXT if one is deciding else SUBSET_TEXT).format(variables, state)
+        lines.append((state, " ".join(part for part in (opening, _said(state, _least_said(one)), read, flagged)
+                                      if part)))
+    return tuple(lines)
+
+
 def calibration_section(entry: Mapping, manifest: "Mapping | None") -> tuple[str, str, "TableWords | None"]:
     """The calibration's section: its state (the rule's entry's word on its coverage), its sentence, and the coverage of
     each parameter at each level against its line, with its narrowing, from the calibration's record (``manifest``,
     None when it was not read)."""
     state = _state(entry.get("coverage_holds"))
-    least = entry.get("least_coverage") if isinstance(entry.get("least_coverage"), Mapping) else {}
-    level, coverage, line = (_real(least.get(name)) for name in ("level", "coverage", "line"))
-    said = _said(state, LEAST_TEXT.format(level, coverage, line) if None not in (level, coverage, line) else "")
+    said = _said(state, _least_said(entry))
     parameters = _results(manifest).get("parameters")
     if not isinstance(parameters, list) or not parameters:
         return state, " ".join(part for part in (said, NO_CALIBRATION_TEXT) if part), None
@@ -134,9 +183,7 @@ def predictive_section(entry: Mapping, manifest: "Mapping | None") -> tuple[str,
     of those it read against the most that pass, and its references, each flagged of those read, reported and never
     judged (None for a record that holds none)."""
     state = _state(entry.get("predictive_passes"))
-    flagged, read = _whole(entry.get("flagged")), _whole(entry.get("predictive_read"))
-    said = _said(state, FLAGGED_TEXT.format(flagged, read, check_readings.flagged_at_most(read))
-                 if None not in (flagged, read) else "")
+    said = _said(state, _flagged_said(entry))
     if manifest is None:
         return state, " ".join(part for part in (said, NO_PREDICTIVE_TEXT) if part), None
     references = _results(manifest).get("references")
