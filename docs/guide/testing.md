@@ -766,7 +766,7 @@ and the session guards).
   no fine step and one past the kernel's fine-step
   guard under its length, each before anything is screened; and the module of the prior of a model of
   one's own naming no simulator. On the card, a tiny prior built there read back by the loader.
-  `tests/test_identifiability.py` (20 tests): the identifiability report's arithmetic
+  `tests/test_identifiability.py` (21 tests): the identifiability report's arithmetic
   (`core.SBI.identifiability`), in double precision with no simulation: the typed 3D model's tier-1
   box read in the log of each parameter whose low end is above 0 and as it is for `s` and
   `delta_E`, which reach 0, the cell's values coming back from the coordinates, a parameter read

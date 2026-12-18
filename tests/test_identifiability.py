@@ -248,6 +248,9 @@ def test_each_diagonal_entrys_error_covers_it_for_a_learned_a_weakly_learned_and
         assert covered >= 0.90, (what, covered)
         assert 0.75 < float(error[:, j].mean()) / spread[j] < 4 / 3, (what, error[:, j].mean(), spread[j])
     assert noise[:, 1].mean() > 2 * spread[1] and noise[:, 0].mean() < 0.01 * spread[0], (noise.mean(axis=0), spread)
+
+
+def test_differences_of_a_linear_reader_under_common_numbers_give_its_jacobian_and_fisher_exactly():
     """A reader linear in the parameters, ``y_r(u) = noise_r + A u``, with a column that never moves beside it: its
     differences at +h and -h under the same ``noise_r`` give the whitened Jacobian as their mean, no noise, and the
     Fisher matrix ``J.T @ J``."""
