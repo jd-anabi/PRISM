@@ -815,7 +815,7 @@ and the session guards).
   covariance against its prior's read as the generalised eigenvectors, narrowest first: the axes for
   a diagonal pair, narrowed to 0.1, 0.5 and 1, and for a mixed pair two combinations whose spreads
   fall by their narrowings, covariances of other shapes or numbers that are not finite refused.
-  `tests/test_local_map.py` (27 tests, 2 of them on the card): the local map's blocks
+  `tests/test_local_map.py` (28 tests, 2 of them on the card): the local map's blocks
   (`core.SBI.local_map`) for the typed 3D model at its spontaneous cell on its tier-1 box, eight
   replicates at the two-variable bench experiment's design cut to its two spontaneous recordings of
   500 frames: on the processor, through the processor's copy of the kernel standing in for the set
@@ -852,7 +852,9 @@ and the session guards).
   covariance), the limits word for word, the line for a reading with no halves among them, and the
   angles between the cell and the draw recomputed from their Fisher matrices; the rough report by a
   cloud, its calls, its residual, no error, the mean's part alone and the cloud's limit word for
-  word; with a reader told, 32 replicates, a point whose whitening has halves recording its
+  word; a parameter's error with no bound recorded as none and said as unbounded, beside a reading
+  whose covariance was shrunk saying it is the mean's alone; with a reader told, 32 replicates, a
+  point whose whitening has halves recording its
   scatter, the halves' freedoms and its two parts summing to the matrix, and one whose halves fall
   short recording the mean's part alone with finite errors and why, each the reading taken from the
   same numbers; a step that changes the stride named in the record; a point whose numbers repeat one

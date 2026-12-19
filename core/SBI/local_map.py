@@ -782,9 +782,9 @@ def _angles(read: list[tuple[str, np.ndarray]]) -> dict:
 
 def _said(point: Point, record: dict, labels: list[str], names: list[str]) -> None:
     """The lines a point's reading says: its replicates read, the stride its call ran at and what changed it, and
-    for each reading the reader's numbers read and left out, each parameter's information with its standard error and
-    its parts from the mean and from the scatter, each parameter's noise taken off, and its weakest direction with its
-    noise angle."""
+    for each reading the reader's numbers read and left out, each parameter's information with its standard error, or
+    that it is unbounded (a cloud gives none, and none is said), and its parts from the mean and from the scatter, each
+    parameter's noise taken off, and its weakest direction with its noise angle."""
     if "unread" in record:
         log.warning(f"[identifiability] {point.label}: not read, {record['unread']}")
         return
@@ -796,10 +796,11 @@ def _said(point: Point, record: dict, labels: list[str], names: list[str]) -> No
         moved = f"; {record['calls_at_another_stride']} of the cloud's calls ran at another"
     log.info(f"[identifiability] {point.label}: {record['replicates_left_out']:,} replicates left out; its call ran "
              f"at a stride of {record['stride']} fine steps a frame{moved}.")
+    unbounded = " +/- unbounded" if "stride_changed" in record else ""
     readings = record.get("members") or [record]
     for label, reading in zip(labels, readings):
         told = ", ".join(f"{name} {reading['information'][name]:.3g}"
-                         + ("" if reading["error"][name] is None else f" +/- {reading['error'][name]:.2g}")
+                         + (unbounded if reading["error"][name] is None else f" +/- {reading['error'][name]:.2g}")
                          for name in names)
         taken = ", ".join(f"{name} {reading['noise_taken_off'][name]:.3g}" for name in names)
         weakest = reading["weakest"][0]

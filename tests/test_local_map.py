@@ -1025,6 +1025,8 @@ def test_the_rough_report_by_a_cloud_records_its_calls_its_noise_and_no_error(cf
     assert "of the cloud's calls ran at another" in said, said
     assert ("from the mean alone, as the record's limits say; the scatter is not read: a cloud reads "
             "the information in the reader's mean alone." in said), said
+    (information,) = [line for line in said.splitlines() if "  information k " in line]
+    assert "+/-" not in information and "unbounded" not in information, information
 
 
 class _Unsimulated:
@@ -1143,6 +1145,43 @@ def test_a_reading_whose_whitening_has_halves_records_its_scatter_and_one_withou
     assert "from the mean + from the scatter: " in said, said
     assert ("from the mean alone, as the record's limits say; the scatter is not read: " + reason
             + ".") in said, said
+
+
+def test_an_unbounded_error_prints_unbounded(cfg, tiny, bench, monkeypatch, caplog):
+    """The rough report at the cell over eight replicates, its simulation standing in, its reader told and the engine's
+    own reading handed on with no bound for the first parameter's error: the record holds none for it, and the line
+    says its information "+/- unbounded" beside the others' errors as numbers. The eight replicates are too few for the
+    twelve numbers, so the covariance is shrunk, and the lines say the reading is the mean's alone and why."""
+    names = _names(cfg)
+    calls = 1 + 2 * len(names)
+    reader = _Told(lambda point, call, rows: (np.random.default_rng(call).normal(size=(rows, 12)),
+                                              np.ones(rows, dtype=bool)), calls)
+    read = identifiability.difference_reading
+
+    def unbounded(*given, **named):
+        reading = read(*given, **named)
+        error = np.array(reading.error, dtype=np.float64)
+        error[0] = np.inf
+        return replace(reading, error=error)
+
+    monkeypatch.setattr(local_map, "SetSimulator", _Unsimulated)
+    monkeypatch.setattr(local_map, "StatisticsReader", lambda: reader)
+    monkeypatch.setattr(local_map.torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(identifiability, "difference_reading", unbounded)
+    caplog.set_level(logging.INFO, logger="core")
+    rough = local_map.rough_sets(cfg, bench, prior_draws=0, seed=_SEED, replicates=_REPLICATES, store=tiny.store,
+                                 name="rough-unbounded")
+    (point,) = rough.results["points"]
+    assert point["error"][names[0]] is None and point["error"][names[1]] is not None
+    said = [record.getMessage() for record in caplog.records if record.name == local_map.__name__]
+    (line,) = [one for one in said if f"  information {names[0]} " in one]
+    first, second = line.partition("  information ")[2].split(", ")[:2]
+    assert first == f"{names[0]} {point['information'][names[0]]:.3g} +/- unbounded", line
+    assert second == (f"{names[1]} {point['information'][names[1]]:.3g} "
+                      f"+/- {point['error'][names[1]]:.2g}"), line
+    assert line.count("unbounded") == 1, line
+    assert any("from the mean alone, as the record's limits say; the scatter is not read: the whitening's covariance "
+               "was shrunk, its 8 replicates too few for its " in one for one in said), said
 
 
 def test_the_map_of_an_average_names_the_member_whose_numbers_keep_none(cfg, tiny, averaged, monkeypatch):
