@@ -459,6 +459,17 @@ class InferPanel(StepPage):
             return str(refused)
         return ""
 
+    def _read_as(self) -> tuple:
+        """The variables a file's columns are read as now, in the columns' order: those ticked, or the posterior's own
+        for one of a single variable; none with no posterior in use, and while those ticked cannot be used, when no
+        file is read."""
+        posterior = self._set_posterior()
+        try:
+            recorded = self._recorded(posterior)
+        except Refusal:
+            return ()
+        return variables_of(posterior) if recorded is None else recorded
+
     def _say_the_variables(self) -> str:
         """Under the row of variables: what each file holds for those ticked, or what is read of a simulated cell, and
         why they cannot be used, which is answered too ("" for nothing). A refusal a press left under a recording's row
@@ -545,6 +556,7 @@ class InferPanel(StepPage):
         troubles, writes = [], ""
         self.groups.clear_readings()
         refused = self._say_the_variables()
+        self.groups.say_what_is_read(self._read_as())
         if refused and self.form.rows["variables"].refused() != refused:     # a press's own refusal is said already
             troubles.append((refused, VARIABLES_BLOCKS))
         if self.mode() == "recordings":

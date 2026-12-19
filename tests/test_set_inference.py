@@ -1101,6 +1101,27 @@ def test_a_csvs_last_columns_are_its_variables(cfg, two, tmp_path):
     assert torch.equal(alone.trace, torch.from_numpy(np.ascontiguousarray(held[:, -1])))
 
 
+def test_the_columns_a_csv_holds_are_handed_on_beside_its_frames(tmp_path):
+    """One reading of a recording's file gives its frames, as ``recording_frames`` counts them, and, for a .csv, how
+    many columns it holds, of which the last were read: the same count for however many variables it is read. A .npy,
+    which holds a column a variable and no other, gives none. What the count alone refuses is refused alike."""
+    one, pair, table, single = (tmp_path / name for name in ("one.npy", "pair.npy", "table.csv", "single.csv"))
+    np.save(one, np.arange(7.0))
+    np.save(pair, np.arange(14.0).reshape(7, 2))
+    np.savetxt(table, np.arange(15.0).reshape(5, 3), delimiter=",")
+    np.savetxt(single, np.arange(5.0), delimiter=",")
+    for path, count, read in ((one, 1, (7, None)), (pair, 2, (7, None)), (single, 1, (5, 1)), (table, 1, (5, 3)),
+                              (table, 2, (5, 3)), (str(table), 3, (5, 3))):
+        assert set_inference.recording_read(path, count) == read, (path, count)
+        assert set_inference.recording_frames(path, count) == read[0], (path, count)
+    for path, count in ((single, 2), (pair, 1), (tmp_path / "gone.csv", 1)):
+        with pytest.raises(Refusal) as read:
+            set_inference.recording_read(path, count)
+        with pytest.raises(Refusal) as counted:
+            set_inference.recording_frames(path, count)
+        assert (read.value.field, read.value.message) == (counted.value.field, counted.value.message), path
+
+
 def test_recording_frames_reads_as_an_inference_reads(cfg, held, two, tmp_path):
     """The frames of one recording's file, counted for an observation of as many variables as it is read for, by the
     reading an inference makes: a .npy of one dimension holds one variable, one of two a column a variable, and a .csv

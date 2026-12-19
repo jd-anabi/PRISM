@@ -833,6 +833,11 @@ COLUMN_TEXT = "Each file holds one column, {}. In a .csv it is the last column."
 CELL_READS_TEXT = "Of the simulated cell, the inference reads {}."
 NO_VARIABLE_TEXT = "Tick at least one variable."
 VARIABLES_BLOCKS = "the variables recorded cannot be used"
+#: Under the row of a .csv of more than one column, whose last are read whatever stands before them: which of them are
+#: read as which variable (``columns_words``).
+LAST_COLUMN_TEXT = "Holds {} columns: the last is read as {}."
+EVERY_COLUMN_TEXT = "Holds {} columns: they are read as {}, in that order."
+LAST_COLUMNS_TEXT = "Holds {} columns: the last {} are read as {}, in that order."
 #: What the run writes of the drives, said before it starts.
 BENCH_SAVED_TEXT = ("The drives are saved as an experiment named after the observation, {}, in the model's folder of "
                     "bench experiments, when the inference starts.")
@@ -889,6 +894,19 @@ def check_observation_fact(results) -> "Fact | None":
     if isinstance(flagged, bool) or not isinstance(flagged, int):
         return None
     return Fact("info", CHECK_FLAGGED_TEXT if flagged else CHECK_NOT_FLAGGED_TEXT)
+
+
+def columns_words(columns: "int | None", names: Sequence[str]) -> str:
+    """What the columns of a recording's .csv of ``columns`` columns are read as, for the variables ``names`` in the
+    order of its columns: its last ones, as many as they. "" for one of a single column, for a file that counts none
+    (None), and with no variable to read."""
+    if columns is None or columns < 2 or not names:
+        return ""
+    if len(names) == 1:
+        return LAST_COLUMN_TEXT.format(columns, names[0])
+    if columns == len(names):
+        return EVERY_COLUMN_TEXT.format(columns, variables_words(names))
+    return LAST_COLUMNS_TEXT.format(columns, len(names), variables_words(names))
 
 
 def set_inference_facts(*, uses: str = "", earlier: bool = False, narrowed_words: str = "", troubles: Sequence = (),

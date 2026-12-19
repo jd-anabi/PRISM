@@ -618,6 +618,21 @@ def test_a_posterior_of_several_variables_blocks_the_round_before_anything_else(
                                                              "needs an observation"]
 
 
+def test_what_is_said_of_a_csvs_columns_names_the_variables_read_from_the_last_of_them():
+    """What a .csv of several columns is read as: its count of columns, and which of them, always the last, are read as
+    the variables recorded, by their names in the order of the columns. Nothing for one of one column, for a file whose
+    columns were not counted, and with no variable to read."""
+    from core.gui.step_facts import columns_words
+    for columns, names, said in (
+            (2, ("x",), "Holds 2 columns: the last is read as x."),
+            (3, ("x",), "Holds 3 columns: the last is read as x."),
+            (2, ("x", "p"), "Holds 2 columns: they are read as x and p, in that order."),
+            (3, ("x", "p"), "Holds 3 columns: the last 2 are read as x and p, in that order."),
+            (5, ("x", "p", "q"), "Holds 5 columns: the last 3 are read as x, p and q, in that order."),
+            (1, ("x",), ""), (None, ("x",), ""), (None, ("x", "p"), ""), (3, (), "")):
+        assert columns_words(columns, names) == said, (columns, names)
+
+
 def test_a_prior_that_is_not_the_posteriors_own_blocks():
     """The prior in use must be the one the posterior was trained with: "Fine." when it is; when it is not, an "Error."
     naming both and the one to load, which a load in step 2 lifts."""

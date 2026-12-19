@@ -22,7 +22,8 @@ frames or more, of 513 or more when the posterior reads the learned part, and as
 two ends widened by the same ``INTERVAL_TOLERANCE``, under the length. ``check_described`` makes the same checks, in the
 same order and under the same keys, of recordings described rather than recorded, a design's own
 (core/SBI/set_calibration.py), their files left out. ``recording_frames`` counts the frames of one file by the same
-reading (``_trace_of``), for a front end that lists the files before any inference is made of them.
+reading (``_trace_of``), and ``recording_read`` the columns of a ``.csv`` beside them, for a front end that lists the
+files before any inference is made of them.
 
 THE REDUCTION (``observed_batch``). An observation's recordings are reduced together, as a group of their own, and
 nothing else is reduced beside them: one design of one row, a slot a recording in the order given
@@ -396,11 +397,13 @@ def _columns_said(label: str, columns: int, count: int, names: Sequence[str]) ->
                    f"variable, in the experiment's order (a .csv its last columns).", field="recording_columns")
 
 
-def _frames_of(path: Path, label: str, count: int, names: Sequence[str]) -> np.ndarray:
+def _frames_of(path: Path, label: str, count: int, names: Sequence[str]) -> "tuple[np.ndarray, int | None]":
     """The frames the file ``path`` holds for ``count`` variables: for one variable a ``.npy`` of one dimension (its
     lengths of 1 squeezed out) or a ``.csv``'s last column, (frames,); for several a ``.npy`` of two, (frames,
-    variables), or a ``.csv``'s last columns, as many as the variables. A ValueError for a file that cannot be read as
-    a trace; the refusal under the columns for one of another count of columns (``_columns_said``)."""
+    variables), or a ``.csv``'s last columns, as many as the variables. Beside them the columns a ``.csv`` holds, the
+    ones before the last passed over included; None for a ``.npy``, which holds the variables' and no other. A
+    ValueError for a file that cannot be read as a trace; the refusal under the columns for one of another count of
+    columns (``_columns_said``)."""
     suffix = path.suffix.lower()
     if suffix == ".npy":
         held = np.load(str(path))
@@ -412,37 +415,49 @@ def _frames_of(path: Path, label: str, count: int, names: Sequence[str]) -> np.n
                              f"Expected an array of frames by variables in {path}, got shape {held.shape}")
         if columns != count:
             raise _columns_said(label, columns, count, names)
-        return held
+        return held, None
     if suffix == ".csv":
         held = np.loadtxt(str(path), delimiter=",", ndmin=2)
-        if int(held.shape[1]) < count:
-            raise _columns_said(label, int(held.shape[1]), count, names)
-        return held[:, -1] if count == 1 else held[:, -count:]
+        columns = int(held.shape[1])
+        if columns < count:
+            raise _columns_said(label, columns, count, names)
+        return (held[:, -1] if count == 1 else held[:, -count:]), columns
     raise ValueError(f"Unsupported file extension '{suffix}'. Use .npy or .csv.")
 
 
-def _trace_of(path: Path, label: str, count: int, names: Sequence[str] = ()) -> torch.Tensor:
+def _trace_of(path: Path, label: str, count: int, names: Sequence[str] = ()) -> "tuple[torch.Tensor, int | None]":
     """The trace the file ``path`` holds for ``count`` variables, float64 on the processor, (frames,) for one variable
-    and (frames, variables) for several (``_frames_of``): the one reading of a recording's file. Refused, under the
-    recording, for a file that is not there or cannot be read as a trace, and under the columns for one of another
-    count of columns, ``label`` naming it and ``names`` the variables, when they are given."""
+    and (frames, variables) for several, and the columns a ``.csv`` holds, None for a ``.npy`` (``_frames_of``): the one
+    reading of a recording's file. Refused, under the recording, for a file that is not there or cannot be read as a
+    trace, and under the columns for one of another count of columns, ``label`` naming it and ``names`` the variables,
+    when they are given."""
     if not path.is_file():
         raise Refusal(f"{label} was not found: no file is there.", field="recording")
     what = "one trace" if count == 1 else f"a trace of {count} columns"
     try:
-        trace = torch.tensor(_frames_of(path, label, count, names), dtype=torch.float64)
+        frames, columns = _frames_of(path, label, count, names)
+        trace = torch.tensor(frames, dtype=torch.float64)
     except Refusal:
         raise
     except Exception as error:               # noqa: BLE001 -- what a file that is no trace raises is said in its words
         raise Refusal(f"{label} could not be read as {what}: {str(error).rstrip('.')}.", field="recording") from None
-    return trace.reshape(-1) if count == 1 else trace
+    return (trace.reshape(-1) if count == 1 else trace), columns
+
+
+def recording_read(path, variables: int) -> "tuple[int, int | None]":
+    """What one reading of the recording's file ``path`` gives, read as an inference reads it for an observation of
+    ``variables`` variables (``_trace_of``): its frames and, for a ``.csv``, the columns it holds, of which the last
+    were read, as many as the variables; None for a ``.npy``, which holds no column but the variables'. Refused in the
+    same words, the file named as given and the variables by their count. It counts alone: whether every frame is a
+    finite number is the inference's to check."""
+    trace, columns = _trace_of(Path(path), f"'{path}'", int(variables))
+    return int(trace.shape[0]), columns
 
 
 def recording_frames(path, variables: int) -> int:
-    """The frames of the recording's file ``path``, read as an inference reads it for an observation of ``variables``
-    variables (``_trace_of``); refused in the same words, the file named as given and the variables by their count. It
-    counts alone: whether every frame is a finite number is the inference's to check."""
-    return int(_trace_of(Path(path), f"'{path}'", int(variables)).shape[0])
+    """The frames of the recording's file ``path``, counted as ``recording_read`` reads it, and refused as it
+    refuses."""
+    return recording_read(path, variables)[0]
 
 
 def _read_one(label: str, given: GivenRecording, subset: Sequence[str]) -> tuple[torch.Tensor, dict]:
@@ -450,7 +465,7 @@ def _read_one(label: str, given: GivenRecording, subset: Sequence[str]) -> tuple
     not there, that cannot be read as a trace, or of a count of columns that is not its variables') and its file's
     reference; refused, under the recording, for one that holds a frame that is not a finite number."""
     path = Path(given.path)
-    trace = _trace_of(path, label, len(subset), subset)
+    trace, _columns = _trace_of(path, label, len(subset), subset)
     finite = torch.isfinite(trace)
     if not bool(finite.all()):
         first = int(torch.nonzero(~finite)[0, 0])

@@ -12,9 +12,10 @@ from (``experiments.BenchRecording``). The frames are read on a thread of their 
 a time a file (``FileFrames``): a file read before is not read again while its modification time and its size stand as
 they did when its reading began and it is asked for the same count of variables, so that the reading made after every
 edit reads only a file that is new or has changed, and a change of the count reads every file again; while a file is
-being read, ``value`` says so (``FramesPending``) unless it is asked to wait. ``entries`` says what the table holds as
-typed, for a page to judge and remember. Amplitudes and frame intervals are never handed out to be remembered
-(``remembered``): they open blank at every launch.
+being read, ``value`` says so (``FramesPending``) unless it is asked to wait. The same reading counts the columns of a
+.csv, whose last are read whatever stands before them: ``say_what_is_read`` says under a file's row which of them are
+read as which variable. ``entries`` says what the table holds as typed, for a page to judge and remember. Amplitudes
+and frame intervals are never handed out to be remembered (``remembered``): they open blank at every launch.
 """
 import math
 import os
@@ -29,7 +30,7 @@ from core import experiments
 from core.refusals import Refusal
 
 from .. import design, style
-from ..step_facts import RemoveQuestion
+from ..step_facts import LEADS, RemoveQuestion, columns_words
 from .ask import ask
 from .form import RowTable, dress
 from .labeled_inputs import FloatField, PathField
@@ -83,12 +84,12 @@ def drive_words(tones, place: int) -> str:
     return f"The tones at {' and '.join(said)} Hz"
 
 
-def frames_of(path: str, variables: int = 1) -> int:
-    """The frames of the recording at ``path``, read as an inference reads it for ``variables`` variables
-    (``set_inference.recording_frames``, which refuses a file that is not there, that cannot be read as a trace or that
-    holds another count of columns)."""
+def read_of(path: str, variables: int = 1) -> "tuple[int, int | None]":
+    """The frames of the recording at ``path`` and, for a .csv, the columns it holds, read as an inference reads it for
+    ``variables`` variables (``set_inference.recording_read``, which refuses a file that is not there, that cannot be
+    read as a trace or that holds another count of columns)."""
     from core.SBI import set_inference       # here, not at the top: no window opens on the set path
-    return set_inference.recording_frames(path, variables)
+    return set_inference.recording_read(path, variables)
 
 
 class FramesPending(Exception):
@@ -97,22 +98,22 @@ class FramesPending(Exception):
 
 
 def _given(answer) -> int:
-    """What a reading of a file gave: its frames, or what refused them raised again (a refusal as a new one, in its own
-    words and under its own field)."""
+    """The frames a reading of a file gave (``read_of``), or what refused them raised again (a refusal as a new one, in
+    its own words and under its own field)."""
     if isinstance(answer, Refusal):
         raise Refusal(answer.message, field=answer.field)
     if isinstance(answer, BaseException):
         raise answer
-    return answer
+    return answer[0]
 
 
 class FileFrames:
-    """The frames of each file (``frames_of``), read on a thread of their own, never the window's, one reading at a
-    time a file, and held by the file's path at the modification time and the size it had as its reading began and the
-    count of variables it was read for, with its frames or what refused them: a file is read again only once one of the
-    three has changed since, so that a file written while it was read is read again, and what was read for one count is
-    never the answer for another. The reading touches nothing of the toolkit: a page that wants the frames looks for
-    them on its own timer."""
+    """The frames of each file, and the columns of a .csv (``read_of``), read on a thread of their own, never the
+    window's, one reading at a time a file, and held by the file's path at the modification time and the size it had as
+    its reading began and the count of variables it was read for, with what it gave or what refused it: a file is read
+    again only once one of the three has changed since, so that a file written while it was read is read again, and what
+    was read for one count is never the answer for another. The reading touches nothing of the toolkit: a page that
+    wants the frames looks for them on its own timer."""
 
     #: How many times a caller that waits has a file read again that changed while it was read, before it takes the
     #: last reading as it came.
@@ -120,7 +121,7 @@ class FileFrames:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._held: dict = {}                # by the path: (the stamp its reading began at, its frames or what refused)
+        self._held: dict = {}                # by the path: (the stamp its reading began at, what it gave or refused it)
         self._reading: dict = {}             # by the path: the thread reading it
 
     def of(self, path: str, variables: int = 1, *, wait: bool = False) -> int:
@@ -135,7 +136,7 @@ class FileFrames:
             except (OSError, ValueError):
                 with self._lock:
                     self._held.pop(path, None)
-                return frames_of(path, variables)
+                return _given(read_of(path, variables))
             stamp = (stat.st_mtime_ns, stat.st_size, variables)
             with self._lock:
                 held = self._held.get(path)
@@ -155,12 +156,22 @@ class FileFrames:
             raise FramesPending(path)
         return _given(held[1])
 
+    def columns(self, path: str, variables: int) -> "int | None":
+        """The columns the .csv at ``path`` holds, as the reading held of it for ``variables`` variables, the one its
+        frames come from, counted them. None for a .npy, for a file that was refused, with no reading of it held for as
+        many variables, and while it is being read, when what is held of it is out of date. Reads nothing."""
+        with self._lock:
+            held = None if path in self._reading else self._held.get(path)
+        if held is None or held[0][-1] != variables or isinstance(held[1], BaseException):
+            return None
+        return held[1][1]
+
     def _read(self, path: str, stamp: tuple) -> None:
-        """The file at ``path`` read on this thread for the count of variables ``stamp`` ends with: its frames, or what
-        refused them, held at ``stamp``."""
+        """The file at ``path`` read on this thread for the count of variables ``stamp`` ends with: what it gave, or
+        what refused it, held at ``stamp``."""
         try:
             try:
-                answer = frames_of(path, stamp[-1])
+                answer = read_of(path, stamp[-1])
             except Exception as error:       # noqa: BLE001 -- held, and raised to whoever asks for the frames
                 answer = error
             with self._lock:
@@ -188,8 +199,9 @@ class FileFrames:
 
 
 class FileRow(QWidget):
-    """One recording: its number, its file and its frame interval in milliseconds. ``made`` is the order it was made
-    in, which numbers it."""
+    """One recording: its number, its file and its frame interval in milliseconds, and under them what its file's
+    columns are read as, for a file that says it (``say_read``), a line of the row's own beside the one a refusal stands
+    on. ``made`` is the order it was made in, which numbers it."""
 
     changed = Signal()
 
@@ -204,14 +216,21 @@ class FileRow(QWidget):
         self.interval = FloatField(None)
         dress(self.interval)
         self.interval.setAccessibleName(INTERVAL_WORDS)
-        line = QHBoxLayout(self)
+        column = QVBoxLayout(self)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(design.scaled(design.GAP["field_message"]))
+        line = QHBoxLayout()
         line.setContentsMargins(0, 0, 0, 0)
         line.setSpacing(design.scaled(design.SIZE["row_gap"]))
+        column.addLayout(line)
         line.addWidget(self.number, 0, Qt.AlignTop)
         line.addWidget(self.path, 1)
         line.addWidget(QLabel(INTERVAL_WORDS))
         line.addWidget(self.interval)
         line.addWidget(QLabel(MS))
+        self._read = MessageRow("info", "")
+        self._read.setVisible(False)
+        column.addWidget(self._read)
         self.path.edit.textChanged.connect(self.changed)
         self.interval.textChanged.connect(self.changed)
 
@@ -223,6 +242,12 @@ class FileRow(QWidget):
         path, interval = value if isinstance(value, (tuple, list)) and len(value) == 2 else (None, None)
         self.path.set_value(path)
         self.interval.setText("" if interval is None else f"{interval:g}")
+
+    def say_read(self, sentence: str) -> None:
+        """``sentence`` under the row, as information: what its file's columns are read as; "" says nothing."""
+        if sentence:
+            self._read.set_sentence(sentence, lead=LEADS["info"])
+        self._read.setVisible(bool(sentence))
 
     def typed(self) -> bool:
         return bool(self.path.edit.text().strip() or self.interval.text().strip())
@@ -606,6 +631,15 @@ class RecordingGroups(QWidget):
         """What the line under the file row ``number`` says: its marker and its sentence."""
         row = self.row_of(number)
         return ("", "") if row is None else self._group_of(row).table.reading_of(row)
+
+    def say_what_is_read(self, names) -> None:
+        """Under each file row, what its file's columns are read as, for the variables ``names`` in the order of the
+        columns (``columns_words``), beside a refusal that stands there and never in its place; nothing under a file not
+        read for as many variables yet, or with none to read. Reads nothing: the columns are those the reading of the
+        frames counted."""
+        names = tuple(names)
+        for row, _group in self.rows():
+            row.say_read(columns_words(self._frames.columns(row.path.edit.text().strip(), len(names)), names))
 
     def clear_readings(self) -> None:
         """Every line said nothing again, but a refusal's, which stands until its row is edited."""
