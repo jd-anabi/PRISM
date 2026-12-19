@@ -701,23 +701,32 @@ to 14.3 at the bench design and from 13.5 to 14.6 at the largest.
 That comparison is within one posterior, between its two ways of reading. **Against a posterior that
 gave its whole training time to the position, the log ratio shows no gain.** Trained on `x` alone
 for the same hour, that posterior reads `x` alone at about 15.8, 16.2 and 16.5 nats at the three
-designs: 1.65, 1.83 and 1.92 nats above the two-variable posterior read with both variables. What
-differs is the training. The two-variable one shares its hour between the sets of variables, half
-its rows holding the position alone, and made 26 passes in it against 48 or 49, so that its own
+designs: 1.65, 1.83 and 1.92 nats above the two-variable posterior read with both variables. That
+lead is between two averages of three trainings; the three on the position alone differ among
+themselves by 1.2, 1.5 and 1.6 nats at the same designs, not far under it. What differs between the
+two posteriors is the training. The two-variable one shares its hour between the sets of variables,
+half its rows holding the position alone, and made 26 passes in it against 48 or 49, so that its own
 reading of the position alone is about 3 nats behind. With the passes made equal at 26, which takes
 the position alone about 33 minutes a training, the two-variable posterior read with both is the one
 ahead, by about 0.7 to 0.8 nats. The log ratio is only a lower bound, and a difference between two
 posteriors tells how far each was trained as well as what each variable holds. So these trainings
-show that within an hour the open probability did not repay the passes it took. They do not show
-what it adds when both trainings are long enough to settle: that is for the full-size run to say,
-where the hours are shared between the sets of variables again.
+show that within an hour, by the log ratio, which is over all the parameters together, the open
+probability did not repay the passes it took. They do not show what it adds when both trainings are
+long enough to settle: that is for the full-size run to say, where the hours are shared between the
+sets of variables again.
 
-Parameter by parameter, against the same second training (the table's last column), the gain over
-the three designs and every reading made of them is 0.012 to 0.035 for n and 0.016 to 0.025 for
-tau_c, while temp comes out less narrow, by 0.013 to 0.039, and k by 0.012 to 0.032. Read with the
-position alone, the two-variable average also missed the pass rule's floor at the spontaneous pair
-by a little, 0.699 against 0.69, and so did not pass the rule, though it held everything else the
-rule asks ([The pass rule](#the-pass-rule)).
+Parameter by parameter, most come out ahead all the same. Against that same posterior (the table's
+last column), at all three designs and in every reading made of them, the two-variable one read with
+both narrows seven of the thirteen further: beta by 0.047 to 0.077, s by 0.036 to 0.061, f_max by
+0.021 to 0.046, tau by 0.017 to 0.039, tau_c by 0.016 to 0.025, x_scale by 0.015 to 0.027 and n by
+0.012 to 0.035. Three come out less narrow: temp by 0.013 to 0.039, k by 0.012 to 0.032, and T,
+which neither posterior narrows, by 0.006 to 0.013. lam, delta_E and t_scale go one way in some
+readings and the other in others. The log ratio also counts how the parameters vary together, which
+no one parameter's narrowing shows, so the two need not agree.
+
+Read with the position alone, the two-variable average also missed the pass rule's floor at the
+spontaneous pair by a little, 0.699 against 0.69, and so did not pass the rule, though it held
+everything else the rule asks ([The pass rule](#the-pass-rule)).
 
 **What the open probability is needed for.** A claim is made at a threshold: a variable is needed
 for a parameter when the posterior narrows it to the threshold or below with the variable, at some
@@ -751,16 +760,18 @@ claim is a way of reading them at one level.
 **The weakest directions are not one combination.** The maps of the two-variable posterior were read
 at the bench design at nine points: a cell file and eight draws of the prior. At each, with either
 set of variables, two to eight of the thirteen directions carry no more information than noise
-makes. (An eigenvalue below 0 can only be noise; counted here are those no larger in size than the
-lowest.) The parameters that are weak change with the point as well. Each parameter's information,
-read with the others known, is under 1, less than the prior tells, for T at all nine points, for
-tau, tau_c and delta_E at five or six, and for temp at two or three. At two of the draws temp and T
-are the weak ones; at four others T, tau, tau_c and delta_E are, and temp is read well.
+makes, as the average reads them; its single trainings give two to nine. (An eigenvalue below 0 can
+only be noise; counted here are those no larger in size than the lowest.) The parameters that are
+weak change with the point as well. Each parameter's information, read with the others known, is
+under 1, less than the prior tells, for T at all nine points, for tau, tau_c and delta_E at five or
+six, and for temp at two or three. At two of the draws temp and T are the weak ones; at four others
+T, tau, tau_c and delta_E are, and temp is read well.
 
 The weakest direction turns from one point to the next, for two reasons that must be told apart:
 
-- Noise. The two halves of one point's simulations put it 55 to 60 degrees apart at the median, so
-  at many points it is only loosely read, and a turn between two such points shows nothing.
+- Noise. The two halves of one point's simulations put it 55 to 60 degrees apart at the median of
+  the single trainings' readings (46 and 54 in the average's), so at many points it is only loosely
+  read, and a turn between two such points shows nothing.
 - The points themselves. Between two points it turns by 80 to 85 degrees at the median, where 90 is
   the most two directions can be apart, and in about half the pairs (137 of 288, over both sets of
   variables, the three trainings and their average) by over 10 degrees more than the noise angle of
