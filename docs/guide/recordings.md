@@ -1,6 +1,6 @@
 # Bringing recordings
 
-Checked against commit fb4c661c.
+Checked against commit 98f5e582.
 
 This page is for a lab member who brings a preparation and its recordings to PRISM. It covers the
 files that describe a cell, which bounds file a cell is checked against, what a bench recording must
@@ -281,7 +281,9 @@ What a bench recording must be:
 
 - **File types.** A recording is a `.npy` file holding one 1-D array, or a `.csv` file of
   comma-separated numbers whose last column is the trace. Earlier columns, such as a time column, are
-  ignored, and a header row of column names cannot be read (an inference reads each file with
+  ignored, and a header row of column names is read past only when it begins with `#`: one that does
+  not is refused, and the refusal says so. A `.csv` with no line of numbers in it is refused as empty
+  (an inference reads each file with
   `core.SBI.set_inference.checked`; the window's table of recordings counts each file's frames, and a
   `.csv`'s columns, by the same reading, with `core.SBI.set_inference.recording_read`, and says under
   the file which of several columns are read as which variable).
@@ -293,13 +295,15 @@ What a bench recording must be:
   every channel of the experiment unless some are named (`sets infer --variables x`, say), each a
   variable the posterior was trained on, and the set of them one its training drew, so one that
   leaves out a variable the family keeps in every design is refused, naming it (`variables` and
-  `variables_drawn`). A variable not recorded is hidden as the training hid it. A file of another count
-  of columns than the variables, a 1-D `.npy` given for two say, is refused under the recording's
-  columns, naming the recording, its count of columns and the variables (`recording_columns`). A
-  recording of one variable is read as it always was. The observation's record holds the
-  experiment's `channels`, as records, and the `variables` its recordings record; one written before
-  an observation held several variables, its one channel under `channel`, is read as recording that
-  channel.
+  `variables_drawn`). A variable not recorded is hidden as the training hid it. A file of another
+  count of columns than the variables, a 1-D `.npy` given for two say, is refused under the
+  recording's columns, naming the recording, its count of columns and the variables
+  (`recording_columns`). A recording of one variable is read as it always was. The observation's
+  record holds the experiment's `channels`, as records, and the `variables` its recordings record,
+  and for each `.csv` the number of `columns` it held, of which the last were read; one written
+  before an observation held several variables, its one channel under `channel`, is read as
+  recording that channel, and one written before the columns were recorded reads the same without
+  them.
 - **Choosing the variables in the window.** With a posterior of several variables in use, step 5,
   Inference, has a row "Variables recorded" under "Run on", each ticked until you untick it, and one
   choice stands for every file of the table. Under it stands what a file must hold: "Each file holds a
@@ -313,11 +317,16 @@ What a bench recording must be:
   "Holds 3 columns: the last 2 are read as x and p, in that order." Two files it saves you from:
   - times and `x`, with both variables ticked: "Holds 2 columns: they are read as x and p, in that
     order." The times would be read as `x`, and `x` as `p`.
-  - `x` and `p`, with `p` unticked: "Holds 2 columns: the last is read as x." The open probability
-    would be read as the position.
+  - `x` and `p`, with `p` unticked: "Holds 2 columns: the last is read as x. The file may hold p
+    there: to read x alone, give one whose last column is x." The open probability would be read as
+    the position.
 
-  A `.csv` of a single column has no such line, and neither has a `.npy`, whose columns must be the
-  variables and no others.
+  The second is marked Attention, as it is of any `.csv` that holds a column for each of the
+  posterior's variables while fewer are ticked; a file of times and `x` is warned of alike, since
+  nothing in a file says which two columns it holds. It stops nothing. A `.csv` of a single column
+  has no such line, and neither has a `.npy`, whose columns must be the variables and no others. The
+  run's own text says it again of each `.csv`, from the window and from the command line ("the last
+  of its 3 columns read as x"), and so it is said of a file rewritten since the line was read.
 - **A narrowing round is for a posterior of one variable only**, whatever an observation's recordings
   hold. One trained on several is refused under the posterior, and the window says so on step 6 before
   the press: "A narrowing round works for a posterior of one variable only."
@@ -735,15 +744,18 @@ and made of 1 or 2 components, and 1 to 32 recordings in all, each 1 to 60 s lon
 and they always keep the one channel.
 
 **Several variables.** Each channel is one variable, recorded in the same frames as the others. A
-second channel beside `x` makes an experiment of two, as `development-two.json` is
-([The shipped experiments](#the-shipped-experiments)): `p`, the open probability. The family's `keep`
-gives each variable its chance of being recorded, and each design a training draws keeps or hides each
-variable for all its recordings together. At least one variable is at 1, so that no design records
-nothing. With `"keep": {"x": 1.0, "p": 0.5}` half the designs record both and half record `x` alone,
-and `p` alone is never drawn; so the posterior reads recordings of both variables or of `x` alone, and
-refuses recordings of `p` alone. A variable that some of your recordings will lack needs a chance below
-1, and one that all of them hold is best kept at 1, since each set of variables takes its share of the
-training ([Several variables](science.md#several-variables)).
+second channel beside `x` makes an experiment of two, as `development-two.json` is ([The shipped
+experiments](#the-shipped-experiments)): `p`, the open probability. The family's `keep` gives each
+variable its chance of being recorded, and each design a training draws keeps or hides each variable
+for all its recordings together. At least one variable is at 1, so that no design records nothing.
+With `"keep": {"x": 1.0, "p": 0.5}` half the designs record both and half record `x` alone, and `p`
+alone is never drawn; so the posterior reads recordings of both variables or of `x` alone, and
+refuses recordings of `p` alone. A variable that some of your recordings will lack needs a chance
+below 1, and one that all of them hold is best kept at 1, since each set of variables takes its
+share of the training ([Several variables](science.md#several-variables)). But a variable kept at 1
+can never be judged needed or not: nothing is read without it. To ask [whether it was worth
+recording](window.md#was-a-variable-worth-recording), keep it below 1 though every recording holds
+it.
 
 The files then hold a column a variable, in the order of the experiment's channels, and step 5 of the
 window asks which variables they record

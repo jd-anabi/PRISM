@@ -1,6 +1,6 @@
 # Testing
 
-Checked against commit fb4c661c.
+Checked against commit 98f5e582.
 
 This page is for whoever changes the code: the interpreter and the environment a check needs, the
 test gates and their markers, the card tests the fast gate runs, the command lines that run the
@@ -152,18 +152,21 @@ and the session guards).
   the summary the chain and Home read, the card test in a scratch store; and the page: each design's
   block and its result page, the table of the checks that inform, what each press dispatches and
   remembers, the two sizes, how the page is made, and what it never says.
-  `tests/test_report_page.py` (54 tests): the identifiability report's page and step 1's rough
+  `tests/test_report_page.py` (61 tests): the identifiability report's page and step 1's rough
   report: what the view says of a record's results, with what a record could not read never a number,
   and what makes a figure read otherwise than it looks said beside it (a claim its confirming posterior
   refutes, a log ratio that left observations out, a coverage below its line, a time scale drawn
   again, a reading that is biased or a lower bound, what an information is measured against, the
-  record's limits); what each page offers, refuses under its own rows and hands its stage; which record
+  record's limits); that the report's row counts its claims by how they stand; what each page offers,
+  refuses under its own rows and hands its stage, each design offered by a name the posterior that
+  confirms reads too, and a posterior to confirm asked for only where one can answer; which record
   is the current one, what is said of one whose files have changed, and of a point whose cell's file
   has; what is put back when the posterior, the experiment or a file changes, and said, and that a
   thing left unticked stays so when it goes and returns; that with a run live, when nothing is read,
   the page opened offers what the last reading found with every choice as it stood, and a record
   whose files no reading has looked at since it was made says so and is not said to be of changed
-  files; and that nothing of either page is remembered. Every step that runs
+  files; that a posterior brought into use then is never shown as the last one; and that nothing of
+  either page is remembered. Every step that runs
   something on sets of recordings is pinned with the engine standing in: the call each press
   dispatches, with the settings it was handed, and what the step does with the record it returns. The shared stand-ins and builders are
   `tests/_fixtures.py` (`build_window`, `build_part`, `build_inference`, `build_run_host`),
@@ -441,7 +444,7 @@ and the session guards).
   inside and minus infinity outside, its draws holding no history, a region that keeps none of the
   prior refused, and every row, at the round's fixed design, inside the region, a row past the guard
   drawn again whole and counted.
-  `tests/test_set_inference.py` (79 tests, 3 of them on the card): the inference from sets of
+  `tests/test_set_inference.py` (82 tests, 3 of them on the card): the inference from sets of
   recordings, which the command line's [sets infer](command-line.md#sets-infer) runs: bench recordings read with a set posterior of the typed 3D model's development family cut to
   recordings of 1 to 2 s, its networks fresh: on the processor, a tone read in cycles per unit of the
   cell's time; a recording's drive its condition's at its own frame times, a spontaneous one's 0;
@@ -470,7 +473,10 @@ and the session guards).
   and one written before an observation held several variables read as recording its one channel;
   the frames of one file counted, for as many variables as it is read for, by the reading an
   inference makes, what it refuses refused alike under the same key, and one reading giving the
-  frames and, for a `.csv`, its count of columns, a `.npy` giving none;
+  frames and, for a `.csv`, its count of columns, a `.npy` giving none; the run's line and the
+  observation's record saying of each `.csv` how many columns it held, of which the last were read, and
+  a record made before that reading the same; an empty `.csv` refused as empty, and one whose first
+  line is no numbers refused saying that a header line begins with `#`;
   the in-distribution warning naming the variable a number, offset or log scale past its range is of;
   each check of a recording (a missing file, a file of two columns, of
   numbers not finite or of text, a condition unknown or one whose settings lie outside the family,
@@ -620,7 +626,7 @@ and the session guards).
   step check of 8 observations at a design of a spontaneous recording and a tone, and an input use
   of 64 rows of each draw; and an input use of an average of it and a second training, 64 rows of each
   draw read by each member.
-  `tests/test_set_pass_rule.py` (16 tests, 3 of them on the card): the pass rule of a set posterior,
+  `tests/test_set_pass_rule.py` (17 tests, 3 of them on the card): the pass rule of a set posterior,
   which the command line's [sets pass-rule](command-line.md#sets-pass-rule) runs
   ([The pass rule](science.md#the-pass-rule)), for a set posterior of the typed 3D model's
   development family, its networks fresh: on the processor, the calibration and the predictive check
@@ -636,7 +642,7 @@ and the session guards).
   and every refusal before any check runs; each design read from the file named for it when its
   channels are the posterior's, whatever else is named after it, else from the one twin named after
   it whose channels are, a twin that cannot be read skipped with a warning, none or two twins refused
-  naming the files read; a
+  naming the files read and each twin that cannot be read, with what is wrong in it; a
   posterior of two variables read at each design with every subset its training drew, the whole set
   first, its checks' records named under keys the store will not delete them under and its lineage
   read; and the rule passing only when every design passes with every subset, a design read as the

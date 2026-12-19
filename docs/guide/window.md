@@ -1,6 +1,6 @@
 # The window
 
-Checked against commit fb4c661c.
+Checked against commit 98f5e582.
 
 This page describes the PySide6 window part by part: what each part is for, every setting of the six
 steps of parameter inference and what it really changes, what a run's page shows, what the window
@@ -162,6 +162,10 @@ the settings file.
   training saw ([What an inference warns of](recordings.md#what-an-inference-warns-of)); on a box
   that declares temperature in place of the force scale, temperature is marked an assumed input
   ([The tier-1 constraint and temperature](science.md#the-tier-1-constraint-and-temperature)).
+  With a posterior of several variables it says which the recordings record, beside the observation
+  it saved ("Saved as the inference walk_1 and the observation walk_two, which records x alone."),
+  and so does "In use"; and a number outside the training's range is named with its variable,
+  "offset of p", or with both for a number read off a pair, "coherence_01 of x and p".
 - **A narrowing round** shows its trainings as an averaged training does, and, for a round drawn
   around a simulated cell, says for every direction narrowed whether the cell's truth lies inside or
   outside the region.
@@ -202,15 +206,15 @@ the value. **Default** is the value a box opens at and a flag falls back to.
 | 3 | Saved posterior | `--posterior` on the `sets` commands | `set_records.load_set_posterior` | the posterior in use last | On the view "Use a saved posterior instead…", a saved posterior to load, its table's columns Name, Created, Kind (One training, Average of 3, Narrowed, Narrowed, average of 3), Experiment and Passed the pass rule. **Average saved trainings** averages 2 to 8 finished single trainings of one experiment into a new posterior, named in "Name of the average", with **Average these** (the command line's `sets average`). |
 | 4 | Observations at each step | `sets step --observations` | `step_check_sets(observations=)` | 2000 (at least 4) | The observations the step check reads at each step. |
 | 4 | Held-out rows | `sets input-use --rows` | `input_use_sets(rows=)` | 8192 (at least 2) | The held-out rows the use of each part of the input reads. |
-| 4 | Designs (the report's page) | `identifiability report --design`, repeated | `report_sets(designs=)` | the pass rule's three | The designs the report reads the posterior at. The model's other experiments that the posterior can be read at are listed too, unticked. A narrowed posterior has no such row: it is read at its round's design. |
+| 4 | Designs (the report's page) | `identifiability report --design`, repeated | `report_sets(designs=)` | the pass rule's three | The designs the report reads the posterior at. The model's other experiments that the posterior can be read at are listed too, unticked, each by a name that a posterior trained without one of the variables reads as well: `development`, say, which a posterior of x and p reads from `development-two.json` and one of x alone from `development.json`. A narrowed posterior has no such row: it is read at its round's design. |
 | 4 | Threshold (the report's page) | `identifiability report --threshold` | `report_sets(threshold=)` | blank: no claim is made | The narrowing at which a variable is claimed needed for a parameter, above 0 and below 1. |
-| 4 | Confirming (the report's page) | `identifiability report --confirm`, repeated | `report_sets(confirming=)` | None for each variable | For each variable, a posterior trained without it, which confirms its claims or goes against them. The row stands once a threshold is typed, for a posterior of several variables. |
+| 4 | Confirming (the report's page) | `identifiability report --confirm`, repeated | `report_sets(confirming=)` | None for each variable | For each variable the training left out of some designs, a posterior trained without it, which confirms its claims or goes against them. The row stands once a threshold is typed. A variable the training kept in every design has no list, since no report can judge whether it is needed; the line under "Threshold" names it. |
 | 4 | Points of the map, Draws from the prior (the report's page) | `identifiability map --cell`, `--prior-draws` | `map_sets(cells=, prior_draws=)` | every cell of the model that gives every parameter, and 8 draws | Where the map is read: each point is simulated many times. |
 | 4 | Map at (the report's page) | `identifiability map --design` | `map_sets(design)` | the bench design | The design whose recordings the map reads, with every variable the posterior was trained on; for a narrowed posterior, its round's design alone. |
 | 5 | Run on | `sets infer --recording` or `--cell` | `set_inference.infer_sets` or `infer_cell_sets` | Your recordings | "Your recordings" runs the posterior on the table of recordings grouped by drive; "A simulated cell" simulates a cell file of the model in use at a design, on the card, and runs on what it simulated. |
 | 5 | Variables recorded | `sets infer --variables` | `infer_sets(variables=)`, `infer_cell_sets(variables=)` | all of them | Which of the posterior's variables every recording holds, or which the inference reads of a simulated cell; the others are hidden, as the training hid them. A set the training never drew is refused. The row stands only for a posterior of several variables. |
 | 5 | Frame interval of every recording, in ms | `sets infer --frame-interval` (in s) | `GivenRecording(frame_interval=)` | blank at every launch | "Opens blank; fills every file's box below." A file's own box can then differ. Each must be the frame interval of the experiment the posterior was trained for. |
-| 5 | Recordings, grouped by drive | `sets infer --recording PATH=CONDITION@S`, repeated | `infer_sets(experiment, recordings)` | one blank spontaneous row | "Spontaneous recordings" first, then a group a drive, of one tone or two ("Tones at … and … Hz", with an amplitude for each), its frequency in Hz and its amplitude in N (blank at every launch); each file under its drive with its frame interval; **Add a file**, **Add a drive**. The files are "Numbered in the order they were made.", the place a refusal names a recording by. A `.csv` is read by its last columns, and the line under its row says which columns are read as which variable: read it before the press ([why](recordings.md#recording-files-and-drive-frequencies)). The drives are saved as a bench experiment named after the observation, `experiments/bench/<observation>.json` in the model's folder, when the inference starts ([The bench experiment](recordings.md#the-bench-experiment)). |
+| 5 | Recordings, grouped by drive | `sets infer --recording PATH=CONDITION@S`, repeated | `infer_sets(experiment, recordings)` | one blank spontaneous row | "Spontaneous recordings" first, then a group a drive, of one tone or two ("Tones at … and … Hz", with an amplitude for each), its frequency in Hz and its amplitude in N (blank at every launch); each file under its drive with its frame interval; **Add a file**, **Add a drive**. The files are "Numbered in the order they were made.", the place a refusal names a recording by. A `.csv` is read by its last columns, and the line under its row says which columns are read as which variable, marked Attention where the file may hold another variable there: read it before the press ([why](recordings.md#recording-files-and-drive-frequencies)). The drives are saved as a bench experiment named after the observation, `experiments/bench/<observation>.json` in the model's folder, when the inference starts ([The bench experiment](recordings.md#the-bench-experiment)). |
 | 5 | Fill the drives from a saved experiment | `sets infer --experiment bench/NAME` | `experiments.read_experiment` | none | **Fill the table** fills the drives, their kinds, frequencies and amplitudes, from a bench experiment saved before, a blank file row a recording. |
 | 5 | Cell file, with **Edit the values by hand** | `sets infer --cell` | `infer_cell_sets(cell=)` | none | "The model's own cells, from its cells folder." The link opens the file in the computer's editor, and the page reads its values again. |
 | 5 | Design to simulate it at | `sets infer --design` | `infer_cell_sets(design=)` | the bench design | One of the pass rule's three designs, read from the model's folder of experiments; for a posterior of several variables, the design of the same recordings that records them (`bench-two`). |
@@ -238,18 +242,19 @@ around this observation**.
 **The Checks step's list.** "The pass rule" decides, a row a design: "Two spontaneous recordings",
 "The bench design" and "The largest design" for an amortized posterior, "At its round's design" for
 a narrowed one, each with **Run at this design**; **Run the pass rule at all three designs** runs
-them one after another, "in about 50 minutes", and the head line says "The pass rule: passed at 3 of
-3 designs". "Informs, and a tool" lists the "Step check", the "Use of each part of the input", the
-"Timing of a short fit" and "The card test", each with **Run**: they inform, and decide nothing. The
-card test trains, checks and infers at a small size on the graphics card in a scratch store that
-goes with it, and keeps nothing but its result in the run's history. "What the data can tell" lists
-the two readings [below](#the-identifiability-report-the-map-and-the-rough-report). The pass rule of a
-posterior of several variables takes far longer than 50 minutes, since each design is checked with
-each set of them: about three and a half hours was measured for two. A check's result page offers
+them one after another, and the head line says "The pass rule: passed at 3 of 3 designs". "Before
+you start" says how long the three take: "in about 50 minutes" for a posterior of one variable, and
+"in about three and a half hours" for one of two, since each design is checked with each set of
+variables the training drew; for more than two no time was measured, and none is said. "Informs, and
+a tool" lists the "Step check", the "Use of each part of the input", the "Timing of a short fit" and
+"The card test", each with **Run**: they inform, and decide nothing. The card test trains, checks
+and infers at a small size on the graphics card in a scratch store that goes with it, and keeps
+nothing but its result in the run's history. "What the data can tell" lists the two readings
+[below](#the-identifiability-report-the-map-and-the-rough-report). A check's result page offers
 **All checks** and **Run again**. The pass rule's sizes are its checks' full sizes, which only
-decide at those sizes, and no box changes them; the calibration at half the step
-([The calibration at half the step](science.md#the-calibration-at-half-the-step)) is the command
-line's `sets sbc --half-step` alone.
+decide at those sizes, and no box changes them; the calibration at half the step ([The calibration
+at half the step](science.md#the-calibration-at-half-the-step)) is the command line's `sets sbc
+--half-step` alone.
 
 **The memory limit** is set in Settings, This computer: **No limit**, or **Limit each batch to** a
 number of GiB, remembered for this computer and applied as PRISM starts. It is the one setting the
@@ -277,22 +282,30 @@ and all three run on the graphics card alone. What each measures is in
 **Where they stand.** On Checks, "What the data can tell" holds two rows, "The identifiability
 report" and "The local map". Both have **Open its page**, and it is one page, in the list's place:
 **Run the report** stands under the report's rows and **Map at this design** under the map's, with
-the latest result of each below them, and **Back to the checks** returns. On step 1, **The rough
-report…** opens a page in the form's place, with **Run the rough report**, and **Back to the model
-and options** returns. The rough report reads the statistics of the experiment shown on the form,
-applied or not, and needs no prior and no posterior, so it can be read before anything is trained.
-It does need a bounds file, since its points stand inside the limits. Its draws are taken evenly
-between those limits, never from a prior, even with one in use. Choosing a bounds file there changes
+the latest result of each below them, and **Back to the checks** returns. The foot's main button
+stays the pass rule's while the page is open: **Run the pass rule at all three designs** starts that
+run, three and a half hours for a posterior of two variables, and not the report. On step 1, **The
+rough report…** opens a page in the form's place, with **Run the rough report**, and **Back to the
+model and options** returns. The rough report reads the statistics of the experiment shown on the
+form, applied or not, and needs no prior and no posterior, so it can be read before anything is
+trained. It does need a bounds file, since its points stand inside the limits. Its draws are taken
+between those limits at random, evenly, or evenly in the logarithm for a parameter the model reads
+so; they are never taken from a prior, whatever prior is in use. It reads the usual statistic sets
+of the variables ticked, whatever is ticked on step 1's form. Choosing a bounds file there changes
 nothing in step 2.
 
 Each page shows the latest record and the day it was made, of the posterior in use or, on step 1, of
 the experiment and the bounds file chosen; Records lists them all. One read at a design whose file
-has changed since is not shown, and the page says so. The report's page follows the posterior in
-use: when another comes into use, the designs, the confirming posteriors and the map's design chosen
-for the last one are put back as they open, and the page names those it put back. The threshold, the
-draws and the points ticked stay; the points are put back too where the model's cells are no longer
-those offered before. A press that finds such a change says so and starts nothing, so that you can
-look first.
+has changed since is not shown, and the page says so. One made while Checks was out of sight, or of
+a posterior brought into use while a run is live, is said to be there, its designs' files not
+compared yet, until the page next reads them. Nothing is read while a run is live: the page then
+offers what its last reading found, and for a posterior that came into use since it offers nothing
+and says "What this page offers is read once the run in hand is over." The report's page follows the
+posterior in use: when another comes into use, the designs, the confirming posteriors and the map's
+design chosen for the last one are put back as they open, and the page names those it put back. The
+threshold, the draws and the points ticked stay; the points are put back too where the model's cells
+are no longer those offered before. A press that finds such a change says so and starts nothing, so
+that you can look first.
 
 **Reading the report's table.** A row is a design and a set of variables ("x alone", "x and p"), and
 a column a parameter.
@@ -321,9 +334,11 @@ the report again to have it weighed.
 
 **Which variable is needed.** With a number in "Threshold", a second table says it for each variable
 and parameter. A variable is needed for a parameter that the posterior narrows to the threshold with
-it and never without it. "Confirming" then asks, for each variable, for a posterior trained without
-it, on the same experiment but for that variable and from the same prior. Each list holds every
-other posterior of the model trained on sets of recordings, whatever it was trained on. One that is
+it and never without it. "Confirming" then asks, for each variable the training left out of some
+designs, for a posterior trained without it: from the same prior, on the posterior's experiment with
+that variable taken out, the others recorded alike at the same frame interval (`development` for
+`development-two`). Each list holds every other posterior of the model trained on sets of
+recordings, whatever it was trained on. One that is
 narrowed, or was trained on any variables but the remaining ones, is refused under the row. One of
 another experiment or another prior is refused once the report is run, before anything is simulated.
 The last column says what the posterior chosen answers:
@@ -336,11 +351,18 @@ The last column says what the posterior chosen answers:
 | "not confirmed: a design could not be read" | The test was made and could not answer. |
 
 "cannot be judged: every set of variables read holds it" is said of a variable the training kept in
-every design: nothing was read without it. The same is so of a posterior of one variable. A narrowed
-posterior is read with every variable its recordings hold, so its report takes no threshold.
+every design: nothing was read without it. The line under "Threshold" says it before the press ("The
+training kept x in every design, so no report can judge whether it is needed."), and "Confirming" has
+no list for it. The same is so of a posterior of one variable. A narrowed posterior is read with
+every variable its recordings hold, so its report takes no threshold.
+
+The report's row on Checks counts the claims by how they stand: "At a threshold of 0.7 it makes 3
+claims that a parameter needs a variable: 1 confirmed, 1 not confirmed, 1 refuted, since a posterior
+trained without the variable reaches the threshold too."
 
 The threshold is a choice, not a finding: another one claims other parameters. Read the narrowings
 with and without the variable first. The window takes a threshold above 0 and below 1.
+[Was a variable worth recording?](#was-a-variable-worth-recording) takes the question step by step.
 
 **Reading the map and the rough report.** Both are read at points, the model's cells that give every
 parameter and then the draws, and each point has a table of its own.
@@ -357,6 +379,46 @@ parameter and then the draws, and each point has a table of its own.
   formula from it.
 - An average's map shows the average of its trainings' readings; **Show each training's reading**
   shows each, with its errors.
+
+### Was a variable worth recording?
+
+You recorded a second variable, the open probability `p` beside the position `x` say, and want to
+know what it told you that `x` alone would not have. You have a posterior trained on both, here on
+the shipped experiment `development-two`. The answer takes a second training.
+
+1. **Train a posterior without the variable.** It is trained on the same experiment with that
+   variable taken out: `development` is `development-two` without `p`; for an experiment of your own,
+   save a copy with the variable's channel and its entry in `keep` taken out and nothing else changed
+   ([The experiment file](recordings.md#the-experiment-file)). On Model and options choose it in
+   "Experiment for training" and press **Apply model and options**. On Prior, load the prior the
+   first posterior was trained from: a posterior from any other prior is refused as a confirming one.
+   On Training, give it as many trainings as the first had and the same time for each, and start it.
+2. **Put the first posterior back in use.** On Training, **Use a saved posterior instead…**, and load
+   it. Both should have passed the pass rule, since a posterior that is too sure of itself shows
+   parameters narrower than the recordings make them: run it for the second, on Checks, before you
+   load the first again.
+3. **Read the narrowings first.** On Checks, open the page of "The identifiability report", leave
+   "Threshold" blank and press **Run the report**. The pass rule's three designs are ticked;
+   `development` can be ticked too. At each design compare the row "x and p" with the row "x alone",
+   parameter by parameter: the gap between them is what `p` adds for this posterior.
+4. **Then make the claims.** Type a number in "Threshold", choose the posterior without `p` in the
+   list "p:" of "Confirming", and run the report again. "needed" with "confirmed" says that only with
+   `p` is the parameter narrowed to the threshold, by this posterior and by the one that never read
+   `p`. The table [above](#the-identifiability-report-the-map-and-the-rough-report) says what the
+   other answers mean. Of `x` nothing can be said here: `development-two` keeps it in every design.
+5. **Know how far to trust them.**
+   - A narrowing within about 0.02 of the threshold may fall on either side of it in another run,
+     with the variable or without. Such a claim is not settled: run the report again, and say how
+     far from the threshold it stands.
+   - Compare log ratios between the rows of one report, not between two posteriors: between two they
+     tell how far each was trained as well as what each variable holds. That is why both are given
+     the same time; even so, the one without the variable gets further in it (in an hour each, on
+     the shipped experiments, 48 or 49 passes against 26).
+   - The claims are of this threshold, these designs and these trainings. The narrowings are the
+     finding, and a claim is a way of reading them at one level.
+
+[Identifiability limits](science.md#identifiability-limits) gives the figures behind these cautions,
+and what was read of the open probability with the shipped experiments.
 
 ## Settings that are not speed dials
 

@@ -1,6 +1,6 @@
 # The science behind the settings
 
-Checked against commit fb4c661c.
+Checked against commit 98f5e582.
 
 ## Nondimensionalisation
 
@@ -2040,7 +2040,8 @@ A set posterior is judged by one rule (`core.SBI.set_pass_rule.pass_rule_sets`; 
   whose channels are; a twin that cannot be read is skipped, with a warning naming it. A posterior of
   x alone reads `bench.json`, as it always did, whatever else is saved beside it; one of x and p
   reads its twin, `bench-two.json`, the same recordings recording both. No such file, or two such
-  twins, is refused before any check runs, naming the files read: the twin is chosen by what it
+  twins, is refused before any check runs, naming the files read and each twin that cannot be read,
+  with what is wrong in it: the twin is chosen by what it
   records, never by a guess, and `sets sbc`, `sets ppc`, `sets step` and a cell's inference read a
   design they are given by its name the same way. A narrowed posterior is
   checked at its round's design alone, read from its region

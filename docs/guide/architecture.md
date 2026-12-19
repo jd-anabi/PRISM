@@ -1,6 +1,6 @@
 # Architecture
 
-Checked against commit fb4c661c.
+Checked against commit 98f5e582.
 
 This page is for whoever maintains the code: how `core/` is laid out, how a run flows through it,
 and why the load-bearing parts are built the way they are. Code is cited by module and function name.
@@ -605,7 +605,8 @@ when it holds nothing but a docstring.
   references and its figures. Made inside the step's page, out of sight until opened, and reading
   nothing.
 - `panels/inference/report_page.py`: the identifiability report's page (`ReportPage`): the report's
-  designs, threshold and confirming posteriors, the map's points, draws and design, and the latest
+  designs, its threshold and, for each variable the training left out of some designs, a posterior to
+  confirm; the map's points, draws and design; and the latest
   report and map of the posterior in use. It reads nothing and starts nothing: the step hands it what
   it offers (`Offered`), and a choice a change of the posterior puts back is said on it. The points'
   rows and their rules, which the rough report's page shares, are here.
@@ -616,13 +617,14 @@ when it holds nothing but a docstring.
   its folder, or from its run in the history: the verdict, the table and the figures, each captioned
   in the window's words.
 - `panels/inference/infer_tab.py`: step 5, Inference, of a posterior trained on sets of recordings,
-  in two modes: your recordings, the table of `widgets/recording_groups.py`, whose drives it writes as
-  a bench experiment under the observation's name before it dispatches `set_inference.infer_sets`; or
-  a simulated cell at one of the pass rule's designs, each read as the checks read it
-  (`set_pass_rule.read_design`), by `infer_cell_sets`. With a posterior of several variables it asks
-  which of them the recordings record, and hands those to either run. Once the run has ended it
-  says the result: each parameter's range, each recording inside or outside what the training saw,
-  the next steps, and beneath them the observation's predictive check
+  in two modes: your recordings, the table of `widgets/recording_groups.py`, whose drives it writes
+  as a bench experiment under the observation's name before it dispatches
+  `set_inference.infer_sets`; or a simulated cell at one of the pass rule's designs, each read as
+  the checks read it (`set_pass_rule.read_design`), by `infer_cell_sets`. With a posterior of
+  several variables it asks which of them the recordings record, and hands those to either run. Once
+  the run has ended it says the result: each parameter's range, each recording inside or outside
+  what the training saw, the variables the observation records where its experiment has several, the
+  next steps, and beneath them the observation's predictive check
   (`set_predictive.predictive_check_sets`), which informs.
 - `panels/inference/tsnpe_tab.py`: step 6, Narrowing round, which dispatches `set_rounds.round_sets`
   around an observation on sets of recordings, as many trainings as the posterior in use averages:
@@ -777,7 +779,8 @@ when it holds nothing but a docstring.
   recordings, then a group a drive of one tone or two, each file with its frame interval, numbered in
   the order made; what it holds as typed, what it is remembered by (never an amplitude or a frame
   interval), and the rows of the bench experiment it is written as, each file's frames counted as an
-  inference reads them for as many variables as the recordings record.
+  inference reads them for as many variables as the recordings record; and under a `.csv` of several
+  columns, which are read as which variable, as a warning where they may hold another.
 - `widgets/artifact_table.py`: Records' table and its one row formatter.
 - `widgets/log_pane.py`: a read-only pane of text lines: a run's full text on its page.
 - `widgets/figure_stack.py`: a page's figures, as tabs of pictures, each with "Pop out"; while a run's

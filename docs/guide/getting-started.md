@@ -1,6 +1,6 @@
 # Getting started
 
-Checked against commit fb4c661c.
+Checked against commit 98f5e582.
 
 This page takes you from a fresh installation to a first run in each front end, and shows where
 PRISM keeps what it reads and what it writes.
@@ -170,10 +170,14 @@ changed from the usual, kept from last time, "from plan NAME", or changed from t
 
 1. **Model and options.** Choose the model and the experiment its posterior is trained for, then
    press **Apply model and options**. The list holds the models a training on sets of recordings
-   trains. Under "Rarely changed" stand what each recording is read by (the statistic sets and the learned part, the two
-   together at every launch) and the units. Applying while records are in use asks first, because it
-   starts a new session. The **Plan** row fills every step's settings from a plan
-   file ([Run plans](recordings.md#run-plans)).
+   trains. Under "Rarely changed" stand what each recording is read by (the statistic sets and the
+   learned part, the two together at every launch, and the numbers between variables with them for
+   an experiment of several) and the units. Applying while records are in use asks first, because it
+   starts a new session. The **Plan** row fills every step's settings from a plan file ([Run
+   plans](recordings.md#run-plans)). **The rough report…** opens a page that says, before any
+   training, what the experiment's recordings would tell of each parameter ([The identifiability
+   report, the map and the rough
+   report](window.md#the-identifiability-report-the-map-and-the-rough-report)).
 2. **Prior.** Choose a bounds file, give the prior a Name, and press **Build a new prior**, which
    runs the stability sweep and fits the prior. **Use a saved prior instead…** switches the page to
    its list of saved priors, and **Load this prior** loads the one you chose. The list holds the
@@ -190,57 +194,72 @@ changed from the usual, kept from last time, "from plan NAME", or changed from t
    **Use a saved posterior instead…** switches the page to the saved posteriors of the model in use,
    each with its kind, its experiment and what the pass rule said of it, and **Load this posterior**
    loads one; **Average saved trainings** there averages two to eight finished trainings of the
-   experiment step 1 holds into a posterior of their own.
-4. **Checks.** The checks of a posterior trained on sets of recordings; one of the earlier design, or none,
-   leaves the page saying why and runs nothing. The pass rule decides: a headline over it says at how
-   many of its three designs it has passed ("The pass rule: passed at 2 of 3 designs"), and a block for
-   each design (two spontaneous recordings, the bench design, the largest design the training read)
-   says its state, what was read at its newest record at full size and **Run at this design**. A
-   narrowed posterior is decided at its round's design alone, in a block of its own. The foot's main
-   button runs the rule at all three designs (about 50 minutes), or at the round's design for a
-   narrowed posterior; each design writes its calibration's record, its predictive check's and the
-   rule's own. A block opens its design's result page (**All checks** goes back): the coverage at
-   four levels against its line, the narrowing of each parameter, the floor (judged, or reported), the
+   experiment step 1 holds into a posterior of their own. An experiment that records several
+   variables, as `development-two` does, gives a posterior that reads recordings of any set of them
+   its training drew ([The experiment file](recordings.md#the-experiment-file)).
+4. **Checks.** The checks of a posterior trained on sets of recordings; one of the earlier design,
+   or none, leaves the page saying why and runs nothing. The pass rule decides: a headline over it
+   says at how many of its three designs it has passed ("The pass rule: passed at 2 of 3 designs"),
+   and a block for each design (two spontaneous recordings, the bench design, the largest design the
+   training read) says its state, what was read at its newest record at full size and **Run at this
+   design**. A narrowed posterior is decided at its round's design alone, in a block of its own. The
+   foot's main button runs the rule at all three designs (about 50 minutes for a posterior of one
+   variable, about three and a half hours for one of two), or at the round's design for a narrowed
+   posterior; each design writes its calibration's record, its predictive check's and the rule's
+   own. A block opens its design's result page (**All checks** goes back): the coverage at four
+   levels against its line, the narrowing of each parameter, the floor (judged, or reported), the
    predictive check's flagged count with its references, reported and not judged, and its figures,
    and the plain sentence that this check is not sharp. Under the designs, a table of the checks
    that inform, and a tool: the step check (its **Observations at each step**), the use of each part
    of the input (its **Held-out rows**), the timing of a short fit, at the Training step's settings,
-   and the card test, each with **Run**. The two sizes are the page's only settings; the pass rule's
-   sizes are its own and cannot be set, since it decides a design only at them. A record counts only for the posterior it was made for, matched by id. The timing writes a
-   diagnostic record; the card test keeps nothing but its result, in the run's history.
+   and the card test, each with **Run**. The two sizes are the form's only settings; the pass rule's
+   sizes are its own and cannot be set, since it decides a design only at them. Last, "What the data
+   can tell" opens the page of the identifiability report and the local map, which say how much each
+   parameter is narrowed, and by which variable, and decide nothing ([how to read
+   them](window.md#the-identifiability-report-the-map-and-the-rough-report)). A record counts only
+   for the posterior it was made for, matched by id. The timing writes a diagnostic record; the card
+   test keeps nothing but its result, in the run's history.
 5. **Inference.** Choose what to run a posterior trained on sets of recordings on ("Run on"). "Your
-   recordings" is a table of recordings grouped by drive: "Spontaneous recordings" first, then a group
-   a drive (**Add a drive**), one tone or two, each its frequency in Hz and its amplitude in N, and
-   under each group its files (**Add a file**), each with its frame interval in ms. **Frame interval
-   of every recording** fills every file's box; a file's own box can differ. The files are numbered in
-   the order they were made. The amplitudes and the frame intervals open blank at every launch and
-   must be typed; **Fill the table** fills the drives from a bench experiment saved before
-   ([The bench experiment](recordings.md#the-bench-experiment)). "A simulated cell" takes a cell file
-   of the model (**Edit the values by hand** opens it in the computer's editor) and the **Design to
-   simulate it at**, one of the pass rule's three. Give the observation a name, which is required (the
-   drives are saved as a bench experiment under it when the inference starts), and the inference one
-   if you wish, then press **Run inference**. A posterior narrowed around one observation asks before
-   every inference, in both modes, whether to run on another observation. Once the run has ended the
-   step says its result: a table of each parameter's 5 %, median and 95 % values with its unit (and,
-   for a simulated cell, the value it was simulated with), each recording inside or outside what the
-   training saw (outside is a warning, never a stop), and the two records saved; beneath it, **Check
-   this observation against the posterior's draws** runs the predictive check of that observation,
-   which informs and decides nothing. From there **Narrow around this observation**, where a round can
-   be run around it from the posterior in use, opens step 6 with that observation chosen. When the run
-   returns its records, the names and the note it was handed are emptied and the result stays; **Run
-   another inference** clears the result, keeping the rest of the form.
+   recordings" is a table of recordings grouped by drive: "Spontaneous recordings" first, then a
+   group a drive (**Add a drive**), one tone or two, each its frequency in Hz and its amplitude in
+   N, and under each group its files (**Add a file**), each with its frame interval in ms. **Frame
+   interval of every recording** fills every file's box; a file's own box can differ. The files are
+   numbered in the order they were made. The amplitudes and the frame intervals open blank at every
+   launch and must be typed; **Fill the table** fills the drives from a bench experiment saved
+   before ([The bench experiment](recordings.md#the-bench-experiment)). With a posterior of several
+   variables, tick under "Variables recorded" those the recordings hold; a `.csv` is read by its
+   last columns, so read the line under its row, which says which column is read as which variable
+   ([Recording files and drive frequencies](recordings.md#recording-files-and-drive-frequencies)).
+   "A simulated cell" takes a cell file of the model (**Edit the values by hand** opens it in the
+   computer's editor) and the **Design to simulate it at**, one of the pass rule's three. Give the
+   observation a name, which is required (the drives are saved as a bench experiment under it when
+   the inference starts), and the inference one if you wish, then press **Run inference**. A
+   posterior narrowed around one observation asks before every inference, in both modes, whether to
+   run on another observation. Once the run has ended the step says its result: a table of each
+   parameter's 5 %, median and 95 % values with its unit (and, for a simulated cell, the value it
+   was simulated with), each recording inside or outside what the training saw (outside is a
+   warning, never a stop), and the two records saved, with the variables the observation records
+   where the posterior has several; beneath it, **Check this observation against the posterior's
+   draws** runs the predictive check of that observation, which informs and decides nothing. From
+   there **Narrow around this observation**, where a round can be run around it from the posterior
+   in use, opens step 6 with that observation chosen. When the run returns its records, the names
+   and the note it was handed are emptied and the result stays; **Run another inference** clears the
+   result, keeping the rest of the form.
 6. **Narrowing round**, when you want it: it trains a second posterior for one observation only, the
    prior cut down to the region the posterior in use finds believable there, with as many trainings
-   as that posterior averages (the step shows the count; it is never typed). Choose the observation
-   (the list holds the observations on sets of recordings of the model in use, and the one an inference has just made is
+   as that posterior averages (the step shows the count; it is never typed). It works for a
+   posterior of one variable only, and says so of any other ([The inference
+   settings](window.md#the-inference-settings)). Choose the observation (the list holds the
+   observations on sets of recordings of the model in use, and the one an inference has just made is
    chosen once its run has ended), the **Region level** (0.999 usual; below 0.99 the step warns that
-   narrowing removes part of the prior for good) and the **Directions narrowed** (at most the model's
-   parameters), the **Time for each training** and, folded under Rarely changed, the rows of a pass,
-   the validation rows, the most passes and the seed, as on the Training step; give the new posterior
-   a Name, and press **Start the narrowing round**. "Before you start" says how long its trainings may
-   take on the card, as the Training step's does. The posterior it makes comes into use at step 3 and
-   is valid only near that observation; the posterior it came from stays in Records. The result
-   offers **Check this posterior** and **Run inference on the same observation**.
+   narrowing removes part of the prior for good) and the **Directions narrowed** (at most the
+   model's parameters), the **Time for each training** and, folded under Rarely changed, the rows of
+   a pass, the validation rows, the most passes and the seed, as on the Training step; give the new
+   posterior a Name, and press **Start the narrowing round**. "Before you start" says how long its
+   trainings may take on the card, as the Training step's does. The posterior it makes comes into
+   use at step 3 and is valid only near that observation; the posterior it came from stays in
+   Records. The result offers **Check this posterior** and **Run inference on the same
+   observation**.
 
 The name is typed before the run and the record is written under it when the run completes; there is
 no Save afterwards on any step. The names of a prior, a posterior and a narrowing round's posterior

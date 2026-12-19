@@ -1,6 +1,6 @@
 # The command-line tool
 
-Checked against commit fb4c661c.
+Checked against commit 98f5e582.
 
 `python -m core <subcommand> [<mode>] <flags>` is PRISM's command-line tool (`core.tool`). It takes
 flags only and never prompts, so a run can be written down and repeated. This page lists every
@@ -555,8 +555,10 @@ which stands only for a posterior of several variables, is `--variables`.
 unnamed, `[prism] observation <name>__<id>  <path>`, then `[prism] inference <name>__<id>  <path>`. The
 observation's mode is `sets`, which `artifacts list observation` shows; it holds each recording's
 file and its hash, its condition with its components and their settings, its variables, its frame
-interval, its frames and its length, and the recordings themselves, beside the experiment's channels. `sets ppc --observation` takes
-it. The inference holds the samples
+interval, its frames and its length, for a `.csv` the number of columns it held, and the recordings
+themselves, beside the experiment's channels. The run says of each recording its frames and its
+length and, for a `.csv`, which of its columns were read as which variable.
+`sets ppc --observation` takes it. The inference holds the samples
 and `results`: each parameter's summary, logged as `[sets] posterior summary (5 % / median / 95 %):`
 and kept as `results.posterior_summary`, and each recording's reading against the recordings the
 posterior was trained on, kept as `results.recordings`. A recording that lies outside them is
@@ -590,8 +592,10 @@ number among the `--recording` flags, from 1, and its file, and ending `(--recor
 interval missing, not a number above 0, or more than 1 % from the experiment's; a condition the
 experiment does not hold, or one the family the posterior was trained on could not draw; a recording
 past the most recordings, spontaneous recordings, conditions or recordings a condition the family
-draws in a set, and fewer than its fewest, which names no recording; a file that is not there, that
-cannot be read as a trace, or that holds a frame that is not a finite number; a file of another count
+draws in a set, and fewer than its fewest, which names no recording; a file that is not there, a
+`.csv` that holds no line of numbers, a file that cannot be read as a trace, which says of a `.csv`
+whose first line is not numbers that a header line begins with `#`, or one that holds a frame that is
+not a finite number; a file of another count
 of columns than the variables recorded, naming both counts; and a recording of
 fewer than 4 frames, of fewer than 513 when the posterior reads the learned part, or longer or
 shorter than the family's recordings, each end widened by 1 %. Once the recordings are reduced,
@@ -871,7 +875,8 @@ each under its own flag; a device that is not the card `(--device)`; a `--seed` 
 `(--seed)`; a taken name; a `--design` that is none of the rule's, any `--design` for a narrowed
 posterior, a design with no file named for it or after it, the file named for it when the
 experiment's reader refuses it, no such file whose channels are the posterior's or two such twins,
-naming the files read, and a design the posterior cannot be checked at, as `sets sbc` refuses one
+naming the files read and each twin that cannot be read, with what is wrong in it, and a design the
+posterior cannot be checked at, as `sets sbc` refuses one
 `(--design)`; a model that is not one
 of one's own `(--model)`; a prior the posterior was trained from that cannot be read
 `(--posterior)`; and no card available to the process `(--device)`. As each check's truths are
@@ -1272,8 +1277,10 @@ trained on.
 The points are the cells of the model's folder named with `--cell`, each once, or without it every
 cell there that holds every parameter of the box (one that cannot be read is left out and warned of),
 then `--prior-draws` draws: of the map's posterior's own prior (inside its region for a narrowed
-posterior), or of the prior `rough --prior` names, or of the box drawn uniformly, each parameter on
-the scale its bijection places it on. Cells with the same values are read once. A draw that stands
+posterior), or of the prior `rough --prior` names, or of the box drawn uniformly, at random and not
+on a grid, each parameter on
+the scale its bijection places it on: evenly between its limits, or evenly in the logarithm for a
+parameter the model reads so. Cells with the same values are read once. A draw that stands
 too near its box's edge, in the coordinates the derivatives are taken in (nearer than the route's
 farthest step: a difference's step, or a cloud's three spreads of its offsets), or whose time scale takes
 the design's longest recording past the simulator's fine-step guard is drawn again, and counted in

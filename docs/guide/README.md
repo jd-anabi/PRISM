@@ -1,6 +1,6 @@
 # The PRISM guide
 
-Checked against commit fb4c661c.
+Checked against commit 98f5e582.
 
 This guide explains how to use PRISM, how to run it at full size, and how it is built. Each fact is
 written once, on the page it belongs to; the reading paths below take each kind of reader through the
@@ -78,6 +78,8 @@ You decide the science and run the full-size training.
    design, flag by flag.
 6. [sets smoke](command-line.md#sets-smoke): the short end-to-end run of sets of recordings on the
    graphics card.
+7. [Was a variable worth recording?](window.md#was-a-variable-worth-recording): the two trainings and
+   the report that say it, and how far to trust the answer.
 
 ### For a lab member bringing recordings
 
@@ -97,6 +99,9 @@ You have recordings of a hair bundle and want to know what they say about its pa
 5. [Calibration at a design, and the floor](science.md#calibration-at-a-design-and-the-floor) and
    [The pass rule](science.md#the-pass-rule): how a set posterior is calibrated at a design, and
    what a calibration result can tell you.
+6. [Was a variable worth recording?](window.md#was-a-variable-worth-recording): what a second
+   variable, such as the open probability, told you of each parameter that the first did not, step by
+   step, and how far to trust the answer.
 
 ### For a successor
 
@@ -123,6 +128,8 @@ You want to judge what a trained model can claim, and check it for yourself.
    [Identifiability limits](science.md#identifiability-limits) and
    [The August 2026 retrain](science.md#the-august-2026-retrain): what a calibration result does and
    does not show, which parameters the data cannot pin down, and what the last full retrain measured.
+   [Was a variable worth recording?](window.md#was-a-variable-worth-recording) is how a claim that a
+   parameter needs a variable is made and confirmed.
 2. [The artifact store](architecture.md#the-artifact-store): how each record carries its settings,
    its parents and its log, and what loading a record refuses.
 3. [Narrowing-round safety rules](rules-and-traps.md#narrowing-round-safety-rules-for-a-set-posterior): each rule a
