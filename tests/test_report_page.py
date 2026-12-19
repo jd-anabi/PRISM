@@ -6,15 +6,21 @@ THE VIEW
       rarely, and lists each row's directions weakest first; with no threshold nothing says a variable is needed;
     * a map's point is a block: its information with its error, "unbounded" where the engine gave none, its mean's
       part and its scatter's, "not read" with the reason, an average's own reading before its trainings', and nothing
-      of the angles between points.
+      of the angles between points;
+    * what a record does not say is not concluded from it: a claim its confirming posterior refutes says the figure that
+      does; a log ratio that left observations out, a coverage below its line or not read, a time scale drawn again, a
+      reading that is biased or a lower bound, and what an information is measured against, are each said, and a
+      record's limits stand word for word behind a link.
 
 THE PAGES
     * each opens in the place of its step's form and goes back, computing nothing and touching no card;
     * each hands its stage what it shows, and leaves out what the stage's own default says;
     * a rule of the page broken is refused under the page's own row, and nothing starts;
-    * a record of another posterior, or of a file edited since, is never shown as the current one, and the page says
-      there is one;
-    * a choice is put back only with a word on the page, and nothing but step 2's bounds file is remembered.
+    * a record of another posterior, or of a file edited since, a confirming posterior's designs among them, is never
+      shown as the current one, and the page says there is one; a point whose cell's file has moved on says so beside its
+      name; and a rough report drawn from a prior is not the page's own;
+    * a choice is put back only with a word on the page, a thing left unticked stays so when it goes and returns, and
+      nothing but step 2's bounds file is remembered.
 """
 import contextlib
 import json
@@ -35,9 +41,11 @@ _THREE = ("spontaneous-pair", "bench", "largest")
 
 
 # ── records, as the engine writes them ──
-def _subset(variables, narrowing: dict, *, rarely: bool = False, coverage: float = 0.953) -> dict:
+def _subset(variables, narrowing: dict, *, rarely: bool = False, coverage: float = 0.953, left_out: int = 0,
+            redrawn: int = 0) -> dict:
     """One set of variables read at a design, as a report's record holds it: each parameter of ``narrowing`` with its
-    narrowing and its coverage, a direction a parameter, narrowest first, and the log ratio."""
+    narrowing and its coverage, a direction a parameter, narrowest first, the log ratio, with the differences it left
+    out of the observations read, and the time scales drawn again."""
     names = list(narrowing)
     directions = [{"narrowing": 0.1 * at, "loadings": [{"name": name, "power": 1.0}]
                    + [{"name": other, "power": -0.4} for other in names if other != name]}
@@ -49,9 +57,19 @@ def _subset(variables, narrowing: dict, *, rarely: bool = False, coverage: float
                                          {"level": 0.95, "coverage": coverage, "line": 0.922, "holds": True}]}
                            for name, value in narrowing.items()],
             "directions": directions,
-            "log_ratio": {"mean": 14.33, "standard_error": 0.112, "observations": 996, "left_out": 0},
-            "observations": {"simulated": 1000, "read": 996, "left_out": 4, "time_scales_redrawn": 0},
+            "log_ratio": {"mean": 14.33, "standard_error": 0.112, "observations": 996 - left_out, "left_out": left_out},
+            "observations": {"simulated": 1000, "read": 996, "left_out": 4, "time_scales_redrawn": redrawn},
             "non_finite_draws": 0}
+
+
+def _nothing_ranked(entry: dict) -> dict:
+    """``entry`` as the engine writes a set of variables none of whose observations gave a draw to rank: no coverage, no
+    line and no narrowing, every level said not to hold, and no log ratio."""
+    return {**entry, "parameters": [{"name": one["name"], "narrowing": None, "holds": False,
+                                     "coverage": [{"level": level["level"], "coverage": None, "line": None,
+                                                   "holds": False} for level in one["coverage"]]}
+                                    for one in entry["parameters"]],
+            "log_ratio": {"mean": None, "standard_error": None, "observations": 0, "left_out": 996}}
 
 
 def _unread(variables) -> dict:
@@ -61,6 +79,7 @@ def _unread(variables) -> dict:
 def _report(designs: dict, *, digests=None, threshold=None, claims=(), not_judged=(), confirming=(),
             linear=("s",)) -> dict:
     """A report's results over ``designs``, each name its subsets, its digest ``digests``' own."""
+    from core.SBI import set_report
     names = [one["name"] for one in next(one for held in designs.values() for one in held
                                          if one["readable"])["parameters"]]
     return {"mode": "sets", "what": "identifiability report", "seed": 1, "observations": 1000, "n_samples": 1000,
@@ -69,12 +88,22 @@ def _report(designs: dict, *, digests=None, threshold=None, claims=(), not_judge
                             "linear": [name for name in names if name in linear]},
             "designs": [{"name": name, "sha256": (digests or {}).get(name, "0" * 64), "subsets": held}
                         for name, held in designs.items()],
-            "claims": list(claims), "not_judged": list(not_judged), "confirming": list(confirming), "limits": []}
+            "claims": list(claims), "not_judged": list(not_judged), "confirming": list(confirming),
+            "limits": list(set_report.LIMITS)}
 
 
 def _claim(variable, parameter, *, status="unconfirmed", narrowing=0.4, design="bench") -> dict:
     return {"variable": variable, "parameter": parameter, "status": status, "unread": [],
             "by": [{"design": design, "variables": ["x", "p"], "narrowing": narrowing, "rarely_drawn": False}]}
+
+
+def _confirmed(variable, narrowing: dict, *, posterior="20261218T000000", digests=None) -> dict:
+    """What a posterior trained without ``variable`` was read to, as a report's record holds it: at each design of
+    ``narrowing`` each parameter's, and the digest, ``digests``' own, of the design's file of the variables it reads."""
+    return {"variable": variable, "posterior": posterior,
+            "designs": [{"name": name, "sha256": (digests or {}).get(name, "0" * 64),
+                         "parameters": [{"name": one, "narrowing": value} for one, value in held.items()]}
+                        for name, held in narrowing.items()]}
 
 
 def _reading(names, *, error=None, scatter: bool = True, why=None) -> dict:
@@ -100,11 +129,15 @@ def _point(cells=(), draw=None, **held) -> dict:
 
 
 def _map(points, names, *, what="local map", route="differences", design="bench-two", digest="0" * 64) -> dict:
+    from core.SBI import local_map
+    read_by = {"step": 0.03} if route == "differences" else {"cloud": {"calls": 32, "spread": 0.05}}
+    limits = [local_map.MAP_LIMIT if what == "local map" else local_map.ROUGH_LIMIT]
     return {"mode": "sets", "what": what, "design": {"name": design, "sha256": digest}, "variables": ["x", "p"],
-            "parameters": list(names), "route": route, "replicates": 1024, "seed": 1,
+            "parameters": list(names), "route": route, **read_by, "replicates": 1024, "seed": 1,
             "coordinates": {"logged": [n for n in names if n != "s"], "linear": [n for n in names if n == "s"],
                             "spread": {n: 1.0 for n in names}},
-            "points": list(points), "angles": {"a / b": [81.5, 85.0, 89.0]}, "limits": []}
+            "points": list(points), "angles": {"a / b": [81.5, 85.0, 89.0]},
+            "limits": limits + ([local_map.CLOUD_LIMIT] if route == "cloud" else [local_map.NO_HALVES_LIMIT])}
 
 
 def _view():
@@ -125,6 +158,47 @@ def _box(cfg) -> list:
 def _write_report(store, cfg, posterior, prior, results, *, created=None) -> str:
     return write_diagnostic(store, cfg, diagnostic="sets", variant="identifiability report",
                             parents={"posterior": posterior.id, "prior": prior.id}, created=created, results=results)
+
+
+def _write_map(store, cfg, posterior, prior, results, *, created=None) -> str:
+    return write_diagnostic(store, cfg, diagnostic="sets", variant="local map",
+                            parents={"posterior": posterior.id, "prior": prior.id}, created=created, results=results)
+
+
+def _cell(cfg, folder, name: str) -> dict:
+    """The values of the cell ``name`` of ``folder`` as a point's record holds them, read as the engine reads a cell."""
+    from core.SBI import local_map
+    return {one: float(value) for one, value in zip(_box(cfg), local_map._cell_values(cfg, folder / f"{name}.txt"))}
+
+
+def _with_another(text: str, name: str, value: float) -> str:
+    """The text of a cell's file with the value of the parameter ``name``, ``value``, moved by a hundredth of it."""
+    lines = text.splitlines()
+    at, = [at for at, line in enumerate(lines) if line.replace(" ", "").startswith(f"{name}=")]
+    lines[at] = f"{name} = {value * 1.01!r}"
+    return "\n".join(lines) + "\n"
+
+
+def _folder_of(monkeypatch, tmp_path, kind: str):
+    """The model's folder of ``kind``, copied, the copy taken for it from here on."""
+    from core import config
+    folder = tmp_path / "copied" / TYPED_MODEL / kind
+    shutil.copytree(getattr(config, f"{kind}_folder")(TYPED_MODEL), folder)
+    monkeypatch.setattr(config, f"{kind}_folder", lambda _model: folder)
+    return folder
+
+
+def _counted(monkeypatch) -> list:
+    """The names of the cell files read from here on, one a reading."""
+    from core.Helpers import file_manager
+    real, read = file_manager.parse_values_file, []
+
+    def parse(path):
+        read.append(str(path).replace("\\", "/").rsplit("/", 1)[-1])
+        return real(path)
+
+    monkeypatch.setattr(file_manager, "parse_values_file", parse)
+    return read
 
 
 def _at(hour: int) -> datetime:
@@ -196,8 +270,8 @@ def test_the_view_says_each_row_its_directions_and_what_was_never_drawn():
     assert shown.columns == ("Direction", "Narrowing") and shown.headings == {0, 4}
     assert [row[1] for row in shown.rows] == ["", "0.400", "0.300", "0.200"] * 2
     assert (shown.rows[0][0], shown.rows[4][0]) == ("The bench design, x and p", "development-two, x and p")
-    assert shown.rows[2][0] == "exp(1 s) · k^-0.4 · tau^-0.4 · n^-0.4", shown.rows[2]
-    assert shown.rows[3][0] == "tau^1 · k^-0.4 · exp(-0.4 s) · n^-0.4", shown.rows[3]
+    assert shown.rows[2][0] == "exp(1 s) · k^−0.4 · tau^−0.4 · n^−0.4", shown.rows[2]
+    assert shown.rows[3][0] == "tau^1 · k^−0.4 · exp(−0.4 s) · n^−0.4", shown.rows[3]
     view.every_direction.click()
     assert len(view.directions.table_words().rows) == 10
     view.every_direction.click()
@@ -208,8 +282,8 @@ def test_a_direction_leads_with_the_parameters_that_carry_it():
     """A power says how strongly a parameter enters a direction, not how much of the direction is its own: one whose
     prior is narrow takes a large power and may be hardly any of it. Where the record holds each parameter's spread, as
     a map's does, a direction leads with the parameters that carry it, the first of them to the power 1, and leaves out
-    those that are under a tenth of its largest; a report's holds none, so its largest powers are said whatever they
-    are, and the table says what a large power means."""
+    those that are under a tenth of its largest; a report made before its records held any has its largest powers said
+    whatever they are, and the table says what a large power means."""
     loadings = [{"name": "T", "power": 1.0}, {"name": "tau", "power": -0.2}, {"name": "s", "power": 0.1},
                 {"name": "k", "power": 0.004}, {"name": "n", "power": 0.002}]
     names = ["k", "tau", "s", "T", "n"]
@@ -219,12 +293,12 @@ def test_a_direction_leads_with_the_parameters_that_carry_it():
     held["coordinates"]["spread"] = {"k": 1.0, "tau": 1.0, "s": 4.0, "T": 0.03, "n": 1.0}
     view = _view()
     view.show_map(held)
-    assert view.points[0].directions.table_words().rows[0][0] == "exp(1 s) · tau^-2 · …"
+    assert view.points[0].directions.table_words().rows[0][0] == "exp(1 s) · tau^−2 · …"
     subset = _subset(("x", "p"), {"k": 0.31, "tau": 0.52, "s": 0.9, "T": 1.0, "n": 0.5})
     subset["directions"] = [{"narrowing": 0.9, "loadings": loadings}]
     view.show_report(_report({"bench": [subset]}))
     table = view.directions.table_words()
-    assert table.rows[1][0] == "T^1 · tau^-0.2 · exp(0.1 s) · k^0.004 · …"
+    assert table.rows[1][0] == "T^1 · tau^−0.2 · exp(0.1 s) · k^0.004 · …"
     assert "narrow" in table.footnote and "power" in table.footnote
 
 
@@ -259,8 +333,8 @@ def test_the_view_marks_a_rarely_drawn_row():
 def test_a_claim_with_no_confirming_posterior_reads_not_confirmed():
     """With a threshold each variable and parameter reads needed, not needed or cannot be judged, with the narrowest the
     sets holding the variable reach beside the narrowest of those without it. A claim no posterior trained without the
-    variable was read for is not confirmed, and the table says why; one read for it reads as the record has it, and a
-    claim whose confirming posterior a design could not read is not confirmed for that."""
+    variable was read for is not confirmed, and the table says why; one read for it is confirmed where the record has it
+    so, and a claim whose confirming posterior a design could not read is not confirmed for that."""
     view = _view()
     both, alone = _subset(("x", "p"), {"k": 0.4, "tau": 0.9, "n": 0.3}), _subset(("x",), {"k": 0.8, "tau": 0.95,
                                                                                           "n": 0.5})
@@ -285,11 +359,10 @@ def test_a_claim_with_no_confirming_posterior_reads_not_confirmed():
     assert rows[("p", "n")][:3] == ("0.300", "0.500", "not needed")
     assert rows[("p", "tau")][2] == "not needed: no set of variables reaches the threshold"
     assert rows[("x", "every parameter")][2].startswith("cannot be judged")
-    confirming = [{"variable": "p", "posterior": "20261218T000000", "designs": []}]
-    for status, words in (("confirmed", "confirmed"), ("not confirmed", "not confirmed"),
-                          ("unconfirmed", "not confirmed: a design could not be read")):
+    for status, read, words in (("confirmed", 0.8, "confirmed"),
+                                ("unconfirmed", None, "not confirmed: a design could not be read")):
         view.show_report(_report(designs, threshold=0.7, claims=[{**claim, "status": status}], not_judged=not_judged,
-                                 confirming=confirming))
+                                 confirming=[_confirmed("p", {"bench": {"k": read, "tau": 0.9, "n": 0.5}})]))
         assert by_variable(view.claims.table_words())[("p", "k")][3] == words
 
 
@@ -369,6 +442,234 @@ def test_an_averages_map_shows_the_average_first_and_its_trainings_under_it():
     assert not [one for one in block.trainings if one.isVisibleTo(view)]
     view.clear()
     assert view.words() == [] and not view.points
+
+
+# ── what a record does not say is not concluded ──
+def test_a_claim_the_confirming_posterior_refutes_says_the_figure_that_does():
+    """A claim whose confirming posterior reaches the threshold without the variable says so with the least narrowing it
+    reads and the design it reads it at; the row of the list counts that parameter apart from those a variable is needed
+    for, and says why. A claim that posterior confirms, and one a design of it could not read, read as they did."""
+    from core.gui import check_readings
+    from core.gui.panels.inference import report_page
+    read = {"k": 0.4, "tau": 0.5, "n": 0.6}
+    designs = {name: [_subset(("x", "p"), read), _subset(("x",), dict.fromkeys(read, 0.8)), _unread(("p",))]
+               for name in _THREE}
+    without = {"spontaneous-pair": {"k": 0.679, "tau": 0.71, "n": None}, "bench": {"k": 0.674, "tau": 0.72, "n": 0.9},
+               "largest": {"k": 0.665, "tau": 0.73, "n": 0.9}}
+    claims = [_claim("p", "k", status="not confirmed"), _claim("p", "tau", status="confirmed"), _claim("p", "n")]
+    results = _report(designs, threshold=0.7, claims=claims, confirming=[_confirmed("p", without)],
+                      not_judged=[{"variable": "x", "reason": "no readable pair leaves it out"}])
+    view = _view()
+    view.show_report(results)
+    table = view.claims.table_words()
+    said = {row[0]: row[4] for row in table.rows}
+    assert said["k"] == "not confirmed: a posterior trained without it narrows it to 0.665 at The largest design"
+    assert said["tau"] == "confirmed" and said["n"] == "not confirmed: a design could not be read"
+    assert "confirms or refutes" in table.caption and "confirms or refutes" in report_page.CONFIRMING_HINT
+    manifest = {"kind": "diagnostic", "body": {"diagnostic": "sets", "variant": "identifiability report",
+                                               "results": results}}
+    words = check_readings.read_set("report", manifest).words
+    assert "needed for 2 parameters" in words and "For 1 parameter" in words and "not confirmed" in words, words
+    results["claims"] = claims[1:]
+    words = check_readings.read_set("report", manifest).words
+    assert "needed for 2 parameters" in words and "not confirmed" not in words, words
+
+
+def test_a_log_ratio_that_left_differences_out_is_said_to_be_too_high():
+    """A row whose log ratio left out observations whose difference was not finite says how many of how many, and that
+    its figure is then too high; "at the least" is said of the rows that left none out, and of none where every row
+    did. A row that left out every one has no figure, and says that."""
+    view, narrowing = _view(), {"k": 0.31, "tau": 0.52}
+    whole, short = _subset(("x", "p"), narrowing), _subset(("x",), narrowing, left_out=400)
+    view.show_report(_report({"bench": [whole, short]}))
+    said = [words for words in view.words() if "too high" in words]
+    assert len(said) == 1 and "400 of 996 at The bench design, x alone" in said[0], view.words()
+    assert "x and p" not in said[0]
+    assert "at the least in a row that left no observation out" in view.narrowing.table_words().footnote
+    view.show_report(_report({"bench": [short]}))
+    assert not [words for words in view.words() if "at the least" in words], view.words()
+    view.show_report(_report({"bench": [whole]}))
+    assert "at the least." in view.narrowing.table_words().footnote
+    assert not [words for words in view.words() if "too high" in words]
+    view.show_report(_report({"bench": [whole, _nothing_ranked(short)]}))
+    assert not [words for words in view.words() if "too high" in words]
+    assert any("No log ratio is read at The bench design, x alone" in words for words in view.words()), view.words()
+
+
+def test_a_coverage_not_read_is_never_too_sure_and_one_that_falls_short_is_named():
+    """A row none of whose observations could be ranked is not read: nothing says the posterior is too sure of itself
+    there, and a sentence says its coverage is not read. Where a parameter's coverage falls below its line the warning
+    names the parameter and each level it falls short at, though the table shows another level that holds."""
+    view, narrowing = _view(), {"k": 0.31, "tau": 0.52}
+    view.show_report(_report({"bench": [_subset(("x", "p"), narrowing),
+                                        _nothing_ranked(_subset(("x",), narrowing))]}))
+    table = view.narrowing.table_words()
+    assert table.rows[1] == ("The bench design, x alone", "not read", "not read", "not read", "not read")
+    assert not [words for words in view.words() if "below its line" in words], view.words()
+    assert any("Coverage is not read at The bench design, x alone" in words for words in view.words()), view.words()
+    short = _subset(("x", "p"), narrowing)
+    k, tau = short["parameters"]
+    for one in (k, tau):
+        one["holds"] = False
+        one["coverage"][0].update(coverage=0.41, holds=False)
+    view.show_report(_report({"bench": [short]}))
+    assert view.narrowing.table_words().rows[0][3] == "0.953 (0.922)", "the level shown holds"
+    said = [words for words in view.words() if "below its line" in words]
+    assert len(said) == 1 and "The bench design, x and p (k at 0.5; tau at 0.5)" in said[0], said
+    tau["coverage"][1].update(coverage=0.9, holds=False)
+    view.show_report(_report({"bench": [short]}))
+    assert any("(k at 0.5; tau at 0.5 and 0.95)" in words for words in view.words()), view.words()
+
+
+def test_the_limits_a_record_holds_are_shown_as_it_holds_them():
+    """The limits of a report, of a map and of a rough report stand behind a link of their own, word for word, a limit a
+    sentence, until they are asked for; a record that holds none has no link. The link is a stop of the Tab key."""
+    view = _view()
+    report = _report({"bench": [_subset(("x", "p"), {"k": 0.31, "tau": 0.52})]})
+    names = ["k", "tau"]
+    local = _map([_point(("one",), members=[{"member": "one", **_reading(names)}])], names)
+    rough = _map([_point(draw=1, **_reading(names))], names, what="rough report")
+    for which, shown, results, words in (("report_limits", view.show_report, report, "report"),
+                                         ("map_limits", view.show_map, local, "map"),
+                                         ("map_limits", view.show_map, rough, "rough report")):
+        shown(results)
+        limits = getattr(view, which)
+
+        def said() -> list:
+            return [one for one in view.words() if one in results["limits"]]
+
+        assert results["limits"] and limits.button.isVisibleTo(view) and limits.button in view.stops()
+        assert limits.button.text() == f"Show the limits of this {words}" and said() == []
+        limits.button.click()
+        assert said() == results["limits"] and limits.button.text() == f"Hide the limits of this {words}"
+        limits.button.click()
+        assert said() == []
+        limits.button.click()
+        shown({**results, "limits": []})
+        assert not limits.button.isVisibleTo(view) and limits.button not in view.stops() and said() == []
+
+
+def test_a_reading_that_is_biased_or_a_lower_bound_says_so():
+    """A reading whose covariance was shrunk says its figures are biased by an unknown factor, and never that it is a
+    lower bound; one of the mean's part alone whose covariance was not shrunk says it is a lower bound; one that read
+    its scatter says neither. An average says which of its trainings' covariances were shrunk, and each of those says it
+    of its own."""
+    names, why = ["k", "tau"], "the whitening's covariance was shrunk, its 8 replicates too few for its 12 numbers"
+    shrunk = {**_reading(names, scatter=False, why=why), "shrinkage": 0.34, "whitening_error": None}
+    short = _reading(names, scatter=False, why="the halves of the whitening's 64 replicates leave freedoms of 1 and 1")
+    view = _view()
+
+    def said(**point) -> tuple:
+        view.show_map(_map([_point(draw=1, **point)], names))
+        words = " ".join(view.points[0].words())
+        return "biased by an unknown factor" in words, "lower bound" in words
+
+    assert said(members=[{"member": "one", **shrunk}]) == (True, False)
+    assert said(members=[{"member": "one", **short}]) == (False, True)
+    assert said(members=[{"member": "one", **_reading(names)}]) == (False, False)
+    mean = {key: value for key, value in short.items() if key in (
+        "information_mean", "information_scatter", "fisher_mean", "fisher_scatter", "scatter_unread", "eigenvalues",
+        "weakest", "fisher", "noise_angles")}
+    members = [{"member": "a", **_reading(names)}, {"member": "b", **shrunk}, {"member": "c", **shrunk}]
+    assert said(members=members, mean=mean) == (True, False)
+    assert any("trainings 2 and 3" in words for words in view.points[0].words()), view.points[0].words()
+    view.points[0].more.click()
+    assert ["biased by an unknown factor" in " ".join(one.words()) for one in view.points[0].trainings] == [
+        False, True, True]
+    assert said(members=[{"member": "a", **short}, {"member": "b", **short}], mean=mean) == (False, True)
+
+
+def test_the_rough_report_is_measured_against_the_box_and_the_map_against_the_prior():
+    """A rough report's information is measured against the box drawn evenly between its limits, and it says so and
+    speaks of no prior's spread; a map's is measured against the prior, and says that."""
+    view, names = _view(), ["k", "tau"]
+    view.show_map(_map([_point(draw=1, **_reading(names))], names, what="rough report"))
+    said = " ".join(view.map_from.words())
+    assert "evenly between" in said and "its prior" not in said, said
+    view.show_map(_map([_point(draw=1, members=[{"member": "one", **_reading(names)}])], names))
+    said = " ".join(view.map_from.words())
+    assert "its prior" in said and "evenly" not in said, said
+
+
+def test_a_row_whose_time_scales_were_drawn_again_says_its_t_scale_reads_low():
+    """Where a row's observations had time scales drawn again past the simulator's limit, the view says how many and
+    that t_scale reads low there for that reason; a row of none is not named, and with none nothing is said. A narrowed
+    posterior's record counts the rows drawn again, which are said the same."""
+    view, narrowing = _view(), {"k": 0.31, "t_scale": 0.52}
+    view.show_report(_report({"bench": [_subset(("x", "p"), narrowing)],
+                              "largest": [_subset(("x", "p"), narrowing, redrawn=61)]}))
+    said = [words for words in view.words() if "drawn again" in words]
+    assert len(said) == 1 and "61 at The largest design, x and p" in said[0] and "t_scale reads low" in said[0], said
+    assert "bench" not in said[0]
+    narrowed = _subset(("x", "p"), narrowing)
+    del narrowed["observations"]["time_scales_redrawn"]
+    narrowed["observations"]["rows_redrawn"] = 1234
+    view.show_report(_report({"round": [narrowed]}))
+    assert any("1,234 at" in words and "t_scale reads low" in words for words in view.words()), view.words()
+    view.show_report(_report({"bench": [_subset(("x", "p"), narrowing)]}))
+    assert not [words for words in view.words() if "drawn again" in words]
+
+
+def test_a_report_that_holds_the_spreads_ranks_its_directions_as_a_map_does():
+    """Where a report's record holds each parameter's prior spread, its directions lead with the parameters that carry
+    them, as a map's do, and the line that explains a large power is gone; a design whose truths were spread otherwise
+    is ranked by its own spreads."""
+    loadings = [{"name": "T", "power": 1.0}, {"name": "tau", "power": -0.2}, {"name": "s", "power": 0.1},
+                {"name": "k", "power": 0.004}, {"name": "n", "power": 0.002}]
+    subset = _subset(("x", "p"), {"k": 0.31, "tau": 0.52, "s": 0.9, "T": 1.0, "n": 0.5})
+    subset["directions"] = [{"narrowing": 0.9, "loadings": loadings}]
+    results = _report({"bench": [subset], "largest": [subset]})
+    results["coordinates"]["spread"] = {"k": 1.0, "tau": 1.0, "s": 4.0, "T": 0.03, "n": 1.0}
+    view = _view()
+    view.show_report(results)
+    table = view.directions.table_words()
+    assert [table.rows[at][0] for at in (1, 3)] == ["exp(1 s) · tau^−2 · …"] * 2 and table.footnote == ""
+    results["designs"][1]["spread"] = {**results["coordinates"]["spread"], "tau": 4.0}
+    view.show_report(results)
+    table = view.directions.table_words()
+    assert [table.rows[at][0] for at in (1, 3)] == ["exp(1 s) · tau^−2 · …", "tau^1 · exp(−0.5 s) · …"]
+
+
+def test_a_map_says_how_often_it_simulated_each_point():
+    """The count a map's record holds is of one call: each point is simulated that often, and as often again at each of
+    the steps about it, two a parameter, or at each of a cloud's offsets."""
+    view, names = _view(), ["k", "tau", "s"]
+    view.show_map(_map([_point(draw=1, members=[{"member": "one", **_reading(names)}])], names))
+    lead = view.map_from.words()[0]
+    assert "1,024 times" in lead and "as many times again at each of the 6 steps" in lead, lead
+    cloud = _reading(names, error=dict.fromkeys(names), scatter=False, why="a cloud reads the mean alone")
+    view.show_map(_map([_point(draw=1, members=[{"member": "one", **cloud}])], names, route="cloud"))
+    lead = view.map_from.words()[0]
+    assert "1,024 times" in lead and "as many times again at each of the 32 offsets" in lead, lead
+
+
+def test_a_parameter_nothing_read_with_the_variable_cannot_be_judged():
+    """A parameter that every set holding the variable left unread, with no set without it at the threshold, cannot be
+    judged, and is not said not to need the variable; one a set without it brings to the threshold does not need it,
+    whatever the others read."""
+    view = _view()
+    both, alone = _subset(("x", "p"), {"k": None, "tau": None, "n": 0.9}), _subset(("x",), {"k": 0.8, "tau": 0.6,
+                                                                                          "n": 0.9})
+    view.show_report(_report({"bench": [both, alone]}, threshold=0.7,
+                             not_judged=[{"variable": "x", "reason": "no readable pair leaves it out"}]))
+    said = {row[0]: row[3] for row in view.claims.table_words().rows}
+    assert said["k"] == "cannot be judged: nothing read with it reads this parameter"
+    assert said["tau"] == "not needed"
+    assert said["n"] == "not needed: no set of variables reaches the threshold"
+
+
+def test_a_power_is_a_plain_number_with_a_minus_sign():
+    """A power of 100 or more is written out, never with a power of ten, and a power's minus is a minus sign, as every
+    other figure's is."""
+    view, names = _view(), ["T", "k", "tau", "s"]
+    read = _reading(names)
+    read["weakest"] = [{"eigenvalue": 0.25, "loadings": [{"name": "T", "power": -113.0}, {"name": "k", "power": 1720.0},
+                                                         {"name": "tau", "power": -0.42}, {"name": "s", "power": -170.0}]}]
+    held = _map([_point(draw=1, members=[{"member": "one", **read}])], names)
+    del held["coordinates"]["spread"]
+    view.show_map(held)
+    (block,) = view.points
+    assert block.directions.table_words().rows[0][0] == "T^−110 · k^1,700 · tau^−0.42 · exp(−170 s)"
 
 
 # ── the report's page ──
@@ -560,7 +861,7 @@ def test_the_cells_offered_are_those_the_engine_reads(tmp_path, monkeypatch):
     """The page offers the cells the engine's own rule takes for the box, over a folder that holds one of every kind: a
     cell of every parameter, one that leaves a parameter out, and one that does not parse."""
     from core import config
-    from core.gui.panels.inference.report_page import cells_holding
+    from core.gui.panels.inference.report_page import cells_holding, cells_read
     from core.SBI import local_map
     cfg = typed_cfg("master_tier1.txt")
     folder = tmp_path / "cells"
@@ -572,7 +873,7 @@ def test_the_cells_offered_are_those_the_engine_reads(tmp_path, monkeypatch):
     (folder / "broken.txt").write_text("# Parameters\nk = = 3\n", encoding="utf-8")
     monkeypatch.setattr(config, "cells_folder", lambda _model: folder)
     engine = tuple(path.stem for path in sorted(folder.glob("*.txt")) if local_map._holds_the_box(cfg, path))
-    offered = cells_holding(cfg)
+    offered = cells_holding(cfg, cells_read(cfg))
     assert offered == engine and "master_spont_tier1" in offered and not {"no_tau_c", "broken"} & set(offered)
 
 
@@ -617,6 +918,171 @@ def test_a_record_of_another_posterior_or_of_a_design_edited_since_is_never_the_
         page.read_facts()
         assert view.narrowing.table_words().rows[0][1] == "0.290"
         assert not any("changed since" in words for words in view.words())
+
+
+def test_a_report_confirmed_at_a_design_edited_since_is_never_the_current_one(tmp_path, monkeypatch):
+    """A report is current only while the designs its confirming posteriors read are unchanged too. The posterior of x
+    alone reads the bench design from another file than the report does: once that file is edited, or gone, the report is
+    shown no longer, on its page or in the list, and both say why; and with the file as it was it is shown again. A
+    confirming posterior's design that names no digest is never current."""
+    from core.artifacts import default_store
+    from core.gui import check_lineage
+    with _checks_of_two_variables(tmp_path, monkeypatch) as (_screen, page, cfg, prior, posterior):
+        folder, store, names = _folder_of(monkeypatch, tmp_path, "experiments"), default_store(), _box(cfg)
+        one = one_variable_set_posterior(store, cfg, prior, name="one")
+        own, without = _digests(cfg, posterior), _digests(cfg, one)
+        assert not set(own.values()) & set(without.values())
+        read = {name: dict.fromkeys(names, 0.8) for name in _THREE}
+        designs = {name: [_subset(("x", "p"), dict.fromkeys(names, 0.31)), _subset(("x",), dict.fromkeys(names, 0.8))]
+                   for name in _THREE}
+        results = _report(designs, digests=own, threshold=0.7, claims=[_claim("p", names[0], status="confirmed")],
+                          confirming=[_confirmed("p", read, posterior=one.id, digests=without)])
+        _write_report(store, cfg, posterior, prior, results, created=_at(8))
+        page.read_facts()
+        row = page.telling["report"]
+        assert row.state.text().startswith("Done"), row.reading.plain_text()
+        page.open_check("report")
+        view = page.report_page.view
+        assert view.narrowing.isVisibleTo(view)
+        bench, text = folder / "bench.json", (folder / "bench.json").read_text(encoding="utf-8")
+        edited = json.loads(text)
+        edited["recordings"] = edited["recordings"][:-1]
+        for now in (json.dumps(edited), None):
+            if now is None:
+                bench.unlink()
+            else:
+                bench.write_text(now, encoding="utf-8")
+            page.read_facts()
+            assert not view.narrowing.isVisibleTo(view) and view.claims.table_words() is None
+            assert any("18 Dec 2026" in words and "changed since" in words for words in view.words()), view.words()
+            assert row.state.text() == "Not run yet" and "changed since" in row.reading.plain_text()
+            bench.write_text(text, encoding="utf-8")
+            page.read_facts()
+            assert view.narrowing.isVisibleTo(view) and row.state.text().startswith("Done")
+        page.back.click()
+        bench.write_text(json.dumps(edited), encoding="utf-8")
+        page.read_facts()
+        assert row.state.text() == "Not run yet", "judged with the page closed too"
+        results["confirming"][0]["designs"][0]["sha256"] = None
+        manifest = {"kind": "diagnostic", "id": "20261218T080000", "created": _at(8).isoformat(),
+                    "parents": {"posterior": posterior.id}, "config": {"model": TYPED_MODEL},
+                    "body": {"diagnostic": "sets", "variant": "identifiability report", "results": results}}
+        told = check_lineage.told_of_posterior("report", check_lineage.SetHeld(prior=prior.id, posterior=posterior.id),
+                                               [check_lineage.RecordRead("x", manifest)], own)
+        assert told.current is None and told.stale is not None
+
+
+def test_a_point_whose_cell_has_changed_since_or_is_gone_says_so_beside_its_label(tmp_path, monkeypatch):
+    """A point read at a cell keeps the values it was read at. Once the cell's file holds another value, or is gone, the
+    point says so beside its label, each cell of it its own; an edit that moves no value says nothing, and the point is
+    shown as it was read. Each cell's file is read once a reading of the page."""
+    from core.artifacts import default_store
+    with _checks_of_two_variables(tmp_path, monkeypatch) as (_screen, page, cfg, prior, posterior):
+        folder, names = _folder_of(monkeypatch, tmp_path, "cells"), _box(cfg)
+        shutil.copyfile(folder / "master_weak.txt", folder / "the_same.txt")
+        values = _cell(cfg, folder, "master_weak")
+        read = {"members": [{"member": posterior.id, **_reading(names)}]}
+        results = _map([_point(("master_weak", "the_same"), values=values, **read),
+                        _point(draw=1, values=values, **read),
+                        _point(("master_spont",), values={**values, names[0]: 2 * values[names[0]]},
+                               unread="no number varied, so nothing is read")],
+                       names, digest=_digests(cfg, posterior)["bench"])
+        results["design"]["name"] = "bench"
+        _write_map(default_store(), cfg, posterior, prior, results)
+        page.read_facts()
+        page.open_check("local_map")
+        view = page.report_page.view
+
+        def labels() -> list:
+            return [one.region.verdict.sentence.plain_text() for one in view.points]
+
+        since, gone = "(its cell file has changed since)", "(its cell file is gone)"
+        assert labels() == ["master_weak, the_same", "Draw 1",
+                            f"master_spont {since}: not read. No number varied, so nothing is read."]
+        cell = folder / "master_weak.txt"
+        text = cell.read_text(encoding="utf-8")
+        cell.write_text(text + "\n# a remark\n", encoding="utf-8")
+        page.read_facts()
+        assert labels()[0] == "master_weak, the_same"
+        cell.write_text(_with_another(text, names[0], values[names[0]]), encoding="utf-8")
+        page.read_facts()
+        assert labels()[:2] == [f"master_weak {since}, the_same", "Draw 1"]
+        assert view.points[0].region.verdict.kind == "warn" and view.points[1].region.verdict.kind == "done"
+        assert view.points[0].region.table_words() is not None
+        (folder / "the_same.txt").unlink()
+        cell.write_text("# Parameters\nk = = 3\n", encoding="utf-8")
+        counted = _counted(monkeypatch)
+        page.read_facts()
+        assert labels()[0] == f"master_weak {since}, the_same {gone}"
+        assert sorted(counted) == sorted(path.name for path in folder.glob("*.txt")), counted
+
+
+def test_a_point_unticked_stays_unticked_when_its_cell_goes_and_returns(tmp_path, monkeypatch):
+    """On the report's page a cell a person unticked stays unticked when its file goes and returns, and while it is gone
+    the map is handed the others by name, a cell that comes meanwhile left for the person. A list with nothing in it is
+    not every cell: the map is handed none, and the cells that come while nothing was unticked are ticked."""
+    with _checks_of_two_variables(tmp_path, monkeypatch) as (_screen, page, _cfg, _prior, _posterior):
+        folder = _folder_of(monkeypatch, tmp_path, "cells")
+        page.read_facts()
+        page.open_check("local_map")
+        seen, held = recording_dispatch(monkeypatch), page.report_page
+        cells = held.map_form.rows["cell"].widget
+        every = tuple(cells.boxes)
+        assert len(every) >= 3 and cells.value_or_none() == every
+        away = folder / f"{every[0]}.txt"
+        text = away.read_text(encoding="utf-8")
+        cells.boxes[every[0]].setChecked(False)
+        away.unlink()
+        page.read_facts()
+        assert cells.value_or_none() == tuple(cells.boxes) == every[1:]
+        held.map_button.click()
+        assert _the_calls(seen)[0][2] == {"prior_draws": 8, "cells": every[1:], "device": "cuda"}
+        (folder / "a_new_one.txt").write_text(text, encoding="utf-8")
+        away.write_text(text, encoding="utf-8")
+        page.read_facts()
+        assert cells.value_or_none() == every[1:] and {every[0], "a_new_one"} <= set(cells.boxes)
+        cells.boxes[every[0]].setChecked(True)
+        cells.boxes["a_new_one"].setChecked(True)
+        texts = {path: path.read_text(encoding="utf-8") for path in folder.glob("*.txt")}
+        for path in texts:
+            path.unlink()
+        page.read_facts()
+        assert not cells.boxes and not cells.every_ticked()
+        held.map_button.click()
+        assert _the_calls(seen)[1][2] == {"prior_draws": 8, "cells": (), "device": "cuda"}
+        for path, words in texts.items():
+            path.write_text(words, encoding="utf-8")
+        page.read_facts()
+        assert cells.value_or_none() == tuple(cells.boxes) and len(cells.boxes) == len(every) + 1
+
+
+def test_a_thing_unticked_is_remembered_past_the_list_it_stood_in():
+    """What was unticked stays so through any list it is not in, for the variables, the designs and the points alike, and
+    nothing is then every one; ticked again it is forgotten; and a list offered afresh, as for another posterior or
+    another experiment, remembers nothing of it. An empty list is not every one, though nothing was unticked."""
+    from core.gui.widgets.tick_list import TickList
+    qt_app()
+    ticks = build_part(TickList)
+
+    def offer(*names, **named) -> tuple:
+        return ticks.offer([(name, name) for name in names], **named)
+
+    offer("x", "p")
+    assert ticks.every_ticked()
+    ticks.boxes["p"].setChecked(False)
+    assert offer("x") == () and ticks.value_or_none() == ("x",) and not ticks.every_ticked()
+    offer("x", "p")
+    assert ticks.value_or_none() == ("x",)
+    ticks.boxes["p"].setChecked(True)
+    assert offer("x") == ("p",) and ticks.every_ticked()
+    offer("x", "p")
+    assert ticks.value_or_none() == ("x", "p")
+    ticks.boxes["p"].setChecked(False)
+    offer("x")
+    offer("x", "p", again=True)
+    assert ticks.value_or_none() == ("x", "p") and ticks.every_ticked()
+    offer()
+    assert not ticks.every_ticked() and ticks.none_unticked()
 
 
 def test_a_record_that_names_no_digest_is_never_the_current_one():
@@ -754,7 +1220,7 @@ def test_the_keyboard_goes_to_the_pages_way_back_and_returns_to_its_row(tmp_path
 
 
 # ── step 1's rough report ──
-def _tiny_rough(monkeypatch, store, cfg, experiment, *, prior_draws: int = 1, created=None, **named):
+def _tiny_rough(monkeypatch, store, cfg, experiment, *, prior_draws: int = 1, cells=(), created=None, **named):
     """A rough report written by the engine itself, its simulation standing in: the record as the engine lays it out."""
     from core.SBI import local_map
     from tests._fixtures import _store_dated
@@ -767,7 +1233,7 @@ def _tiny_rough(monkeypatch, store, cfg, experiment, *, prior_draws: int = 1, cr
         patched.setattr(local_map, "StatisticsReader", lambda: reader)
         patched.setattr(local_map.torch.cuda, "is_available", lambda: True)
         with _store_dated(store, created):
-            return local_map.rough_sets(cfg, experiment, prior_draws=prior_draws, cells=(), seed=3, replicates=64,
+            return local_map.rough_sets(cfg, experiment, prior_draws=prior_draws, cells=cells, seed=3, replicates=64,
                                         store=store, **named)
 
 
@@ -853,6 +1319,112 @@ def test_the_rough_page_shows_the_latest_record_of_its_experiment_and_bounds_fil
         page.read_facts()
         said = " ".join(view.words())
         assert view.points == [] and "18 Dec 2026" in said and "changed since" in said, said
+
+
+def test_the_rough_page_takes_no_record_made_with_a_prior_for_its_own(tmp_path, monkeypatch):
+    """The page says its draws are even between the limits, so a rough report whose points were drawn from a prior, whose
+    spread is then its measure, is not its current one: alone it is not shown, nor said to be of files that have
+    changed; made after one drawn from the box, that one is shown. What is shown is measured against the box."""
+    from core import config
+    from core.artifacts import default_store
+    from core.experiments import read_experiment
+    with _step_1(tmp_path, monkeypatch) as (screen, page, _cfg, prior):
+        cfg = screen.session.draft.make_config(str(config.bounds_folder(TYPED_MODEL) / "master_tier1.txt"),
+                                               hw=config.cpu_device())
+        experiment = read_experiment(config.experiments_folder(TYPED_MODEL) / "development-two.json")
+        store = default_store()
+        drawn = _tiny_rough(monkeypatch, store, cfg, experiment, prior=prior, created=_at(9))
+        assert drawn.manifest.body["settings"]["prior"] == prior.id
+        page.rough_button.click()
+        view = page.rough_page.view
+        assert view.points == [] and view.words() == [], view.words()
+        own = _tiny_rough(monkeypatch, store, cfg, experiment, prior_draws=2, created=_at(8))
+        assert own.manifest.body["settings"]["prior"] is None
+        page.read_facts()
+        said = " ".join(view.words())
+        assert len(view.points) == 2 and "changed since" not in said
+        assert "evenly between" in said and "its prior" not in said
+
+
+def test_a_point_of_the_rough_report_whose_cell_has_changed_says_so(tmp_path, monkeypatch):
+    """A rough report's point read at a cell, as the engine writes it, says beside its label once the cell's file holds
+    other values than it was read at, and once the file is gone; each cell's file is read once a reading."""
+    from core import config
+    from core.artifacts import default_store
+    from core.experiments import read_experiment
+    with _step_1(tmp_path, monkeypatch) as (screen, page, _cfg, _prior):
+        folder = _folder_of(monkeypatch, tmp_path, "cells")
+        cfg = screen.session.draft.make_config(str(config.bounds_folder(TYPED_MODEL) / "master_tier1.txt"),
+                                               hw=config.cpu_device())
+        experiment = read_experiment(config.experiments_folder(TYPED_MODEL) / "development-two.json")
+        _tiny_rough(monkeypatch, default_store(), cfg, experiment, cells=("master_spont_tier1",))
+        page.rough_button.click()
+        view = page.rough_page.view
+
+        def label() -> str:
+            return view.points[0].region.verdict.sentence.plain_text()
+
+        assert label() == "master_spont_tier1" and len(view.points) == 2
+        cell = folder / "master_spont_tier1.txt"
+        name, value = next(iter(_cell(cfg, folder, "master_spont_tier1").items()))
+        cell.write_text(_with_another(cell.read_text(encoding="utf-8"), name, value), encoding="utf-8")
+        counted = _counted(monkeypatch)
+        page.read_facts()
+        assert label() == "master_spont_tier1 (its cell file has changed since)"
+        assert sorted(counted) == sorted(path.name for path in folder.glob("*.txt")), counted
+        cell.unlink()
+        page.read_facts()
+        assert label() == "master_spont_tier1 (its cell file is gone)"
+
+
+def test_a_point_unticked_on_the_rough_page_stays_so_through_another_box(tmp_path, monkeypatch):
+    """A cell a person unticked that another bounds file does not take is unticked still when the first is chosen again,
+    and meanwhile the stage is handed the points shown, by name; for another experiment what was left so is forgotten."""
+    with _step_1(tmp_path, monkeypatch) as (_screen, page, _cfg, _prior):
+        seen = recording_dispatch(monkeypatch)
+        page.rough_button.click()
+        held = page.rough_page
+        chosen, cells = held.form.rows["bounds"].widget, held.form.rows["cell"].widget
+
+        def choose(name: str) -> None:
+            chosen.setCurrentIndex(chosen.findData(name))
+            page.read_facts()
+
+        choose("master_spont.txt")
+        assert "master_spont_tier1" in cells.boxes and cells.every_ticked()
+        cells.boxes["master_spont_tier1"].setChecked(False)
+        choose("master.txt")
+        assert cells.boxes and "master_spont_tier1" not in cells.boxes
+        shown = cells.value_or_none()
+        choose("master_spont.txt")
+        assert not cells.boxes["master_spont_tier1"].isChecked()
+        choose("master.txt")
+        assert cells.value_or_none() == shown
+        page.experiment_choice.setCurrentIndex(page.experiment_choice.findData("bench-two"))
+        page.read_facts()
+        assert held.title.text() == "The rough report of 'bench-two'" and cells.every_ticked()
+        choose("master_spont.txt")
+        assert cells.boxes["master_spont_tier1"].isChecked()
+        assert seen == []
+
+
+def test_a_rough_report_is_handed_the_points_shown_while_one_is_unticked_out_of_sight(tmp_path, monkeypatch):
+    """With a cell unticked that the box chosen now does not take, the stage is handed the cells shown, by name, and so
+    reads none the person did not see ticked."""
+    from core import cli, config
+    with _step_1(tmp_path, monkeypatch) as (_screen, page, _cfg, _prior):
+        seen = recording_dispatch(monkeypatch)
+        monkeypatch.setattr(cli, "detect_device", config.cpu_device)
+        page.rough_button.click()
+        held = page.rough_page
+        chosen, cells = held.form.rows["bounds"].widget, held.form.rows["cell"].widget
+        for name in ("master_spont.txt", "master.txt"):
+            chosen.setCurrentIndex(chosen.findData(name))
+            page.read_facts()
+            if "master_spont_tier1" in cells.boxes:
+                cells.boxes["master_spont_tier1"].setChecked(False)
+        held.run_button.click()
+        assert _the_calls(seen)[0][2]["cells"] == cells.value_or_none() == tuple(cells.boxes)
 
 
 def test_the_rough_page_refuses_under_its_own_rows_and_says_a_box_it_cannot_read(tmp_path, monkeypatch):

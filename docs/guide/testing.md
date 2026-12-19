@@ -152,11 +152,16 @@ and the session guards).
   the summary the chain and Home read, the card test in a scratch store; and the page: each design's
   block and its result page, the table of the checks that inform, what each press dispatches and
   remembers, the two sizes, how the page is made, and what it never says.
-  `tests/test_report_page.py` (31 tests): the identifiability report's page and step 1's rough
-  report: what the view says of a record's results, with what a record could not read never a number;
-  what each page offers, refuses under its own rows and hands its stage; which record is the current
-  one, and what is said of one whose files have changed; what is put back when the posterior, the
-  experiment or a file changes, and said; and that nothing of either page is remembered. Every step that runs
+  `tests/test_report_page.py` (50 tests): the identifiability report's page and step 1's rough
+  report: what the view says of a record's results, with what a record could not read never a number,
+  and what makes a figure read otherwise than it looks said beside it (a claim its confirming posterior
+  refutes, a log ratio that left observations out, a coverage below its line, a time scale drawn
+  again, a reading that is biased or a lower bound, what an information is measured against, the
+  record's limits); what each page offers, refuses under its own rows and hands its stage; which record
+  is the current one, what is said of one whose files have changed, and of a point whose cell's file
+  has; what is put back when the posterior, the experiment or a file changes, and said, and that a
+  thing left unticked stays so when it goes and returns; and that nothing of either page is
+  remembered. Every step that runs
   something on sets of recordings is pinned with the engine standing in: the call each press
   dispatches, with the settings it was handed, and what the step does with the record it returns. The shared stand-ins and builders are
   `tests/_fixtures.py` (`build_window`, `build_part`, `build_inference`, `build_run_host`),
@@ -873,7 +878,7 @@ and the session guards).
   set simulation call itself under one common draw, the same bits; and a tiny map and rough report
   through the set simulation call, each reading finite, its two parts summing to it or the mean's
   part alone and why, the map's prior draw not read.
-  `tests/test_set_report.py` (26 tests, 1 of them on the card): the trained identifiability report
+  `tests/test_set_report.py` (28 tests, 1 of them on the card): the trained identifiability report
   (`core.SBI.set_report`), for a set posterior of the typed 3D model's two-variable development
   family, x kept in every design and p in half, and one of x alone from the same prior, their
   networks fresh: on the processor, the simulation standing in, each observation's truths the
@@ -898,7 +903,9 @@ and the session guards).
   of the same variables and as many recordings, over 100,000 designs from the report's own
   generator, against a hand count, and drawn once a report; the posterior covariance in log
   coordinates the draws' own, mapped by hand, to 1e-9, handed on before the prior's covariance at
-  the design; every subset the training drew read, at the calibration's own name and seed, and
+  the design; each parameter's spread under that covariance in the record, a design whose truths are
+  spread otherwise holding its own, and every other number of a report to the bit what it was before
+  its record held any; every subset the training drew read, at the calibration's own name and seed, and
   one never drawn listed not readable with nothing simulated for it; each parameter's narrowing,
   coverage and verdict a calibration's of the same design and subset at the same seed, bit for bit;
   a confirming posterior of another prior, of an experiment whose one channel is recorded otherwise,

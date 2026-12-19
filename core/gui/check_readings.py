@@ -280,6 +280,8 @@ def _timing_reading(results: Mapping) -> Reading:
 REPORT_ONE_TEXT = "Read at {}."
 REPORT_SEVERAL_TEXT = "Read at {:,} designs."
 REPORT_CLAIMS_TEXT = "At a threshold of {:g} a variable is needed for {}."
+REPORT_REFUTED_TEXT = ("For {} the claim is not confirmed: a posterior trained without the variable reaches the threshold "
+                       "too.")
 #: How many parameters a report's claims are of.
 NO_PARAMETER_WORDS, ONE_PARAMETER_WORDS, PARAMETERS_WORDS = "no parameter", "1 parameter", "{:,} parameters"
 #: A map's or a rough report's design and points, and what the rows of the report and of the map say before a record.
@@ -295,17 +297,22 @@ def design_words(name) -> str:
     return set_entry(DESIGN_KEY.format(name)).name if name in (*DESIGNS, ROUND) else name
 
 
+def _parameters_words(count: int) -> str:
+    return (NO_PARAMETER_WORDS if count == 0 else ONE_PARAMETER_WORDS if count == 1 else PARAMETERS_WORDS.format(count))
+
+
 def _report_reading(results: Mapping) -> Reading:
     """The identifiability report: "Done", with the designs it read, and with a threshold how many parameters it claims
-    a variable is needed for."""
+    a variable is needed for, and how many have no claim but those a confirming posterior speaks against."""
     names = [one["name"] for one in results["designs"]]
     said = REPORT_ONE_TEXT.format(f"'{design_words(names[0])}'") if len(names) == 1 else (
         REPORT_SEVERAL_TEXT.format(len(names)))
     if results.get("threshold") is not None:
-        count = len({claim["parameter"] for claim in results["claims"]})
-        of = (NO_PARAMETER_WORDS if count == 0 else ONE_PARAMETER_WORDS if count == 1
-              else PARAMETERS_WORDS.format(count))
-        said = f"{said} {REPORT_CLAIMS_TEXT.format(_real(results['threshold']), of)}"
+        needed = {claim["parameter"] for claim in results["claims"] if claim["status"] != "not confirmed"}
+        refuted = {claim["parameter"] for claim in results["claims"]} - needed
+        said = f"{said} {REPORT_CLAIMS_TEXT.format(_real(results['threshold']), _parameters_words(len(needed)))}"
+        if refuted:
+            said = f"{said} {REPORT_REFUTED_TEXT.format(_parameters_words(len(refuted)))}"
     return Reading("Done", said)
 
 

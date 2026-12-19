@@ -77,7 +77,7 @@ from ...widgets.rule_table import Column, RuleTable, TextCell
 from .check_forms import check_spec
 from .help_text import HELP
 from .prior_tab import bounds_folder_of, configuration_on
-from .report_page import cells_holding, digest_of
+from .report_page import cells_holding, cells_read, digest_of
 from .rough_page import RoughOffered, RoughPage
 from .step_page import StepPage, opening_model
 
@@ -1119,14 +1119,16 @@ class ConfigPanel(StepPage):
                          if settings.get_str(remembered_file, SETS_MODEL_KEY, "") == model else "")
         path, experiment = page.bounds_path(), self._experiments[draft.experiment][0]
         made, trouble = (None, "") if path is None else configuration_on(draft, bounds_path=path, hw=config.cpu_device())
+        cells = {} if made is None else cells_read(made)
         moved = page.offer(RoughOffered(draft.experiment, tuple(channel.name for channel in experiment.channels),
-                                        None if made is None else cells_holding(made), trouble))
-        self._show_latest_rough(made, experiment, path)
+                                        None if made is None else cells_holding(made, cells), trouble))
+        self._show_latest_rough(made, experiment, path, cells)
         return moved
 
-    def _show_latest_rough(self, made, experiment, path) -> None:
+    def _show_latest_rough(self, made, experiment, path, cells) -> None:
         """On the page, the newest rough report of ``experiment`` on the bounds file at ``path`` whose files are as they
-        were read, with the word of a newer one whose files have changed; nothing with no configuration ``made``."""
+        were read, with the word of a newer one whose files have changed, and beside a point that the file of its cell
+        has, ``cells`` what each holds now; nothing with no configuration ``made``."""
         view = self.rough_page.view
         if made is None:
             view.clear()
@@ -1140,10 +1142,11 @@ class ConfigPanel(StepPage):
         stale = "" if told.stale is None else check_lineage.changed_since_text(told.stale, ROUGH_CHANGED_TEXT)
         made_from = "" if current is None else ROUGH_FROM_TEXT.format(
             experiment.name, _may_wrap(Path(path).name), check_lineage.made_on(current))
-        shown = (None if current is None else current.folder, made_from, stale)
+        moved = check_lineage.cells_since(current, cells)
+        shown = (None if current is None else current.folder, made_from, stale, moved)
         if shown != self._rough_shown:
             view.show_map(None if current is None else current.manifest["body"]["results"], made_from=made_from,
-                          stale=stale)
+                          stale=stale, moved=moved)
             self._rough_shown = shown
 
     def _rough_bounds_changed(self) -> None:

@@ -360,7 +360,8 @@ def _tool_row(one, histories: Sequence[Mapping]) -> CheckRow:
 # ── what the data can tell ──
 # A record of the identifiability report or of the local map is current for the posterior it was made of, by its id, and
 # only while every design it was read at is, in the model's folder, what it was as it was read: told by the digests the
-# page works out from the files as it reads them. One of a design edited since is said, and never shown as current.
+# page works out from the files as it reads them. A posterior that confirms a report's claims reads the designs from files
+# of its own variables, which count the same. One of a design edited since is said, and never shown as current.
 
 #: What a row and a page say of a record read at a design whose file has changed since, with its day.
 CHANGED_SINCE_TEXT = ("The one of {} was read at a design whose file has changed since, or can no longer be read, so it "
@@ -375,12 +376,27 @@ class ToldRecords:
     stale: RecordRead | None
 
 
-def _designs_read(record: RecordRead) -> dict:
-    """The sha256 of each design ``record`` was read at, by its name: a report's each, a map's one."""
+def _results(record: RecordRead) -> Mapping:
     results = _body(record).get("results")
-    results = results if isinstance(results, Mapping) else {}
-    held = [*(results.get("designs") or ()), results.get("design")]
-    return {one.get("name"): one.get("sha256") for one in held if isinstance(one, Mapping)}
+    return results if isinstance(results, Mapping) else {}
+
+
+def _designs_read(record: RecordRead) -> dict:
+    """The sha256 of each design ``record`` was read at: by its name, a report's each, a map's one; and by its name and
+    the variables read, ``(name, variables)``, each that a posterior confirming a report's claims was read at, which
+    reads every variable of the report but the one it was trained without. None of one that does not say them."""
+    results = _results(record)
+    try:
+        if "design" in results:
+            return {results["design"]["name"]: results["design"]["sha256"]}
+        found = {one["name"]: one["sha256"] for one in results["designs"]}
+        every = results["designs"][0]["subsets"][0]["variables"]         # the whole set, which is read first
+        for confirming in results["confirming"]:
+            variables = tuple(name for name in every if name != confirming["variable"])
+            found.update({(one["name"], variables): one["sha256"] for one in confirming["designs"]})
+        return found
+    except (KeyError, TypeError, IndexError):
+        return {}
 
 
 def told_records(key: str, records: Sequence[RecordRead], counts, current) -> ToldRecords:
@@ -398,19 +414,21 @@ def told_records(key: str, records: Sequence[RecordRead], counts, current) -> To
 
 
 def designs_told(held: SetHeld, records: Sequence[RecordRead]) -> tuple:
-    """The names of the designs the reports and the maps of the posterior in use were read at, whose files decide
-    whether each is current."""
+    """The designs the reports and the maps of the posterior in use were read at, whose files decide whether each is
+    current: each by its name, then each a confirming posterior was read at, by its name and the variables read."""
     if held.posterior is None:
         return ()
-    own = [record for key in ("report", "local_map") for record in _of_check(set_entry(key), records)
-           if _parent(record, "posterior") == held.posterior]
-    return tuple(sorted({name for record in own for name in _designs_read(record) if isinstance(name, str)}))
+    own = {design for key in ("report", "local_map") for record in _of_check(set_entry(key), records)
+           if _parent(record, "posterior") == held.posterior for design in _designs_read(record)}
+    return (*sorted(one for one in own if isinstance(one, str)),
+            *sorted(one for one in own if isinstance(one, tuple) and isinstance(one[0], str)))
 
 
 def told_of_posterior(key: str, held: SetHeld, records: Sequence[RecordRead], digests: Mapping) -> ToldRecords:
     """The records of the report or of the map (``key``) of the posterior in use. ``digests`` holds the sha256 of each
-    design of the model's folder as its file is now, by its name; a narrowed posterior is read at its round's design,
-    which no file holds, so its records are current by the posterior alone."""
+    design of the model's folder as its file is now, by its name, and of each read by a confirming posterior, by its
+    name and the variables read (``designs_told``'s); a narrowed posterior is read at its round's design, which no file
+    holds, so its records are current by the posterior alone."""
     def current(record) -> bool:
         read = _designs_read(record)
         return held.narrowed or (bool(read) and all(sha is not None and digests.get(name) == sha
@@ -425,12 +443,16 @@ def told_rough(records: Sequence[RecordRead], *, model: str, experiment: tuple, 
                units: tuple | None) -> ToldRecords:
     """The records of the rough report of ``model`` at an ``experiment`` on a ``bounds`` file, each by its name (the file
     by its path) and the sha256 of what it holds now: the current one was read from both as they are, in the same
-    ``units``."""
+    ``units``. One whose points were drawn from a prior is measured against that prior and not against the box, and
+    counts for nothing here."""
     path = str(bounds[0]).replace("\\", "/")
 
-    def named(record) -> tuple:
+    def settings_of(record) -> Mapping:
         settings = _body(record).get("settings")
-        settings = settings if isinstance(settings, Mapping) else {}
+        return settings if isinstance(settings, Mapping) else {}
+
+    def named(record) -> tuple:
+        settings = settings_of(record)
         read = [settings.get(key) if isinstance(settings.get(key), Mapping) else {} for key in ("experiment", "bounds")]
         return *read, record.manifest.get("config") if isinstance(record.manifest.get("config"), Mapping) else {}
 
@@ -438,7 +460,7 @@ def told_rough(records: Sequence[RecordRead], *, model: str, experiment: tuple, 
         of, file, config = named(record)
         written = str(file.get("path") or "").replace("\\", "/")
         return (of.get("name") == experiment[0] and config.get("model") == model and bool(written)
-                and PurePosixPath(written).name == PurePosixPath(path).name)
+                and PurePosixPath(written).name == PurePosixPath(path).name and settings_of(record).get("prior") is None)
 
     def current(record) -> bool:
         of, file, config = named(record)
@@ -464,6 +486,28 @@ def told_row(key: str, held: SetHeld, records: Sequence[RecordRead], digests: Ma
     when = _local(told.current)
     reading = check_readings.read_set(key, told.current.manifest)
     return CheckRow(key, reading.state, _line(reading.state, when, reading.words), when, told.current, (), "")
+
+
+#: What has become of a cell's file since a point was read at it: other values in it, or no file.
+CELL_CHANGED, CELL_GONE = "changed", "gone"
+
+
+def cells_since(record: "RecordRead | None", cells: Mapping) -> dict:
+    """The cells the points of ``record``, a map or a rough report, were read at whose files no longer hold the values
+    each point holds, ``CELL_CHANGED`` or ``CELL_GONE`` by the cell's name; ``cells`` is what each cell file of the
+    model holds now, its values by their parameters (None for one that cannot be read), by its name. None of a record
+    whose points cannot be read, which shows none."""
+    found: dict = {}
+    try:
+        for point in () if record is None else _results(record)["points"]:
+            for name in point["cells"]:
+                if name not in cells:
+                    found[name] = CELL_GONE
+                elif any((cells[name] or {}).get(one) != value for one, value in point["values"].items()):
+                    found[name] = CELL_CHANGED
+    except (KeyError, TypeError, AttributeError):
+        return {}
+    return found
 
 
 def changed_since_text(record: RecordRead, words: str = CHANGED_SINCE_TEXT) -> str:

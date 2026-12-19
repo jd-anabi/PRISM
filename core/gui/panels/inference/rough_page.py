@@ -140,10 +140,12 @@ class RoughPage(QWidget):
         self._offering = True
         try:
             again = last is None or last.experiment != offered.experiment
-            altered = last is not None and again and not self.variables.every_ticked()
-            every = again or self.variables.every_ticked()
+            altered = last is not None and again and not self.variables.none_unticked()
+            every = again or self.variables.none_unticked()
             gone = self.variables.offer([(name, name) for name in offered.variables], fresh=None if every else (),
                                         again=every)
+            if again:                            # the points shown stand as they are, whatever the experiment
+                self.form.rows["cell"].widget.forget()
             self.form.rows["variables"].set_usual(offered.variables)
             if offered.cells is not None:
                 gone += offer_points(self.form, offered.cells, again=False)

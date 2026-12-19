@@ -380,7 +380,9 @@ when it holds nothing but a docstring.
   alone) is listed not readable and nothing is simulated for it. The ranking shows every batch of
   draws to a hook (`ranked`'s `each`), which gathers each observation's draws' mean and covariance in
   the identifiability report's coordinates (`Moments`); their mean covariance against the covariance
-  of 65,536 truths drawn as the observations are gives the principal directions. The log ratio at
+  of 65,536 truths drawn as the observations are gives the principal directions, and that covariance
+  each parameter's spread, recorded beside which are read in their logs, as a map's record holds it
+  (a design whose truths are spread otherwise holds its own). The log ratio at
   each truth is the flow's log density, put into the latent coordinates by the log of the posterior's
   spread, less the prior's (`prior_log_density`: the latent prior's, a narrowed posterior's region's
   less the log of the share it keeps, less the log of the share whose time scale keeps the design's
@@ -668,7 +670,9 @@ when it holds nothing but a docstring.
   name and sentence, its group and role, the words of its buttons and the kind of record it writes. It and the next two import no toolkit, no torch and no engine setting.
 - `check_lineage.py`: which records count for what is in use (matched by id, never by name; the
   newest that counts decides; of the identifiability report, the local map and the rough report, the
-  newest whose experiments, and bounds file, hold what they held when it was made), the state each
+  newest whose experiments, a report's confirming posteriors' among them, and bounds file, hold what
+  they held when it was made, and no rough report whose points were drawn from a prior), the cells
+  whose files no longer hold what a map's points were read at (`cells_since`), the state each
   check's row of a set posterior reads and the headline over its designs; with the one reading of the
   disk the screen makes.
 - `check_readings.py`: how a check's record is read, by rules that live here, each number a named
@@ -762,10 +766,12 @@ when it holds nothing but a docstring.
 - `widgets/artifact_picker.py`: the input-file picker (`ArtifactPicker`) and its store twin
   (`StorePicker`).
 - `widgets/tick_list.py`: a list of tick boxes as one field of a form (`TickList`): what it offers is
-  listed again without losing what a person ticked, and it says which ticked ones are gone.
+  listed again without losing what a person ticked, what was left unticked is kept past the list it
+  stood in, and it says which ticked ones are gone.
 - `widgets/identifiability_view.py`: a record of the identifiability report, the local map or the
   rough report as tables and sentences (`IdentifiabilityView`), read from its results alone; what a
-  record could not read is said, never shown as a number.
+  record could not read is said, never shown as a number, what makes a figure read otherwise than it
+  looks is said beside it, and the limits the record holds stand behind a link.
 - `widgets/recording_groups.py`: step 5's table of recordings grouped by drive: the spontaneous
   recordings, then a group a drive of one tone or two, each file with its frame interval, numbered in
   the order made; what it holds as typed, what it is remembered by (never an amplitude or a frame

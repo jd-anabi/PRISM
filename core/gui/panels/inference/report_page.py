@@ -52,8 +52,8 @@ DESIGNS_LABEL, POINTS_LABEL, MAP_AT_LABEL = "Designs", "Points of the map", "Map
 THRESHOLD_HINT = "Blank makes no claim of which variable is needed. A claim is made of a parameter narrowed to it or below."
 ONE_VARIABLE_HINT = ("The posterior reads one variable, so nothing can be read without it: at a threshold its need cannot "
                      "be judged.")
-CONFIRMING_HINT = ("A posterior trained without a variable, on the same experiment and from the same prior, confirms that "
-                   "the variable is needed.")
+CONFIRMING_HINT = ("A posterior trained without a variable, on the same experiment and from the same prior, confirms or "
+                   "refutes that the variable is needed.")
 POINTS_HINT = "The model's cells that give every parameter, then the draws."
 NO_CELL_HINT = "No cell of the model gives every parameter, so the map reads the draws alone."
 NONE_WORDS = "None"
@@ -74,19 +74,25 @@ NOW_TEXT = "The posterior in use is now '{}'. Look at what its page offers, then
 
 
 # ── what is read of the disk, for the page that asks ──
-def cells_holding(cfg) -> tuple:
-    """The cells of the model of ``cfg`` a map can be read at, by their files' names: those that give every parameter of
-    its box, as the engine takes them with none named. A file that does not parse is no cell."""
-    folder, found = config.cells_folder(cfg.model), []
-    names = {*cfg.params_dict, *cfg.rescale_params}
+def cells_read(cfg) -> dict:
+    """What each cell file of the model of ``cfg`` holds now, each read once: by the file's name, its values by their
+    parameters, or None for one that does not parse."""
+    folder, found = config.cells_folder(cfg.model), {}
     for path in sorted(folder.glob("*.txt"), key=lambda path: path.name) if folder.is_dir() else ():
         try:
             _inits, params, rescale, _forcing = file_manager.parse_values_file(str(path))
         except Exception:                        # noqa: BLE001 -- a file of the folder that does not parse is no cell
-            continue
-        if names <= {*params, *rescale}:
-            found.append(path.stem)
-    return tuple(found)
+            found[path.stem] = None
+        else:
+            found[path.stem] = {**params, **rescale}
+    return found
+
+
+def cells_holding(cfg, read: Mapping) -> tuple:
+    """The cells among those ``read`` (``cells_read``) a map can be read at, by their names: those that give every
+    parameter of the box of ``cfg``, as the engine takes them with none named. A file that does not parse is no cell."""
+    names = {*cfg.params_dict, *cfg.rescale_params}
+    return tuple(name for name, values in read.items() if values is not None and names <= set(values))
 
 
 def digest_of(experiment) -> "str | None":
@@ -109,10 +115,11 @@ def add_points(form: Form, *, label: str, draws_label: "str | None" = None) -> S
 
 
 def offer_points(form: Form, cells, *, again: bool) -> tuple:
-    """Offer ``cells`` in the row of points: while every one is ticked, or with ``again``, every one is; else those ticked
-    stay so and a new one is left for the person. Returns those a person chose among the others that are gone."""
+    """Offer ``cells`` in the row of points: while a person left none unticked, among those offered before or now, or
+    with ``again``, every one is ticked; else those ticked stay so and a new one is left for the person. Returns those a
+    person chose among the others that are gone."""
     ticks = form.rows["cell"].widget
-    every = again or ticks.every_ticked()
+    every = again or ticks.none_unticked()
     gone = ticks.offer([(name, name) for name in cells], fresh=None if every else (), again=every)
     form.rows["cell"].set_usual(tuple(cells))
     return gone
@@ -132,8 +139,8 @@ def points_problems(form: Form) -> dict:
 
 
 def points_arguments(form: Form) -> dict:
-    """What the points' rows hand a stage: the draws, and the cells by name once one is unticked; with every one ticked
-    the stage takes every cell itself."""
+    """What the points' rows hand a stage: the draws, and the cells by name once one was unticked or where there is none;
+    with every one ticked the stage takes every cell itself."""
     given = {"prior_draws": int(form.rows["prior_draws"].value())}
     if not form.rows["cell"].widget.every_ticked():
         given["cells"] = form.rows["cell"].value()

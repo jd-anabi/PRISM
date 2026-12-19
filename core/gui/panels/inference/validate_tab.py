@@ -47,7 +47,7 @@ from ...widgets.marker import Marker
 from ...widgets.page import Sentence
 from . import check_forms
 from .check_page import DesignBlock, DesignPage
-from .report_page import NOW_TEXT, Confirming, Offered, ReportPage, cells_holding, digest_of
+from .report_page import NOW_TEXT, Confirming, Offered, ReportPage, cells_holding, cells_read, digest_of
 from .step_page import StepPage
 
 TITLE = "Checks"
@@ -199,10 +199,12 @@ class ValidatePanel(StepPage):
         self._abouts: dict = {}
         self._three: dict = {}               # each design of the rule as last read: (its experiment, why it is not read)
         self._told_for: "str | None" = None  # the posterior what follows was read for, by its id
-        self._digests: dict = {}             # what each design's file held then, by the design's names
+        self._digests: dict = {}             # what each design's file held then, by the design's names, and of those
+                                             # a confirming posterior read, by the name and the variables read
         self._offered_for: "str | None" = None  # the one the report's page was last read for, while it is open:
         self._others: tuple = ()             # the model's other experiments it can be read at
         self._confirming: tuple = ()         # and the posteriors that could confirm its claims
+        self._cells: dict = {}               # what each of the model's cell files held then
         self._moved = False                  # whether the last reading moved a choice on the report's page
         self._shown: dict = {}               # what the report's page shows of each of its records
         self._asked: "str | None" = None     # the button of the report's page pressed last, for a refusal of its run
@@ -565,11 +567,13 @@ class ValidatePanel(StepPage):
         """What the file of each design the posterior in use is told of holds now, by the design's name and by its
         experiment's: the rule's three; then those its reports and maps were read at, or, for the report's page while it
         is open, every other experiment of the model's folder its checks would read under that experiment's own name,
-        and the posteriors that could confirm a claim. An experiment that records other variables, or cannot be read,
-        is none of them. A narrowed posterior is read at its round's design, which no file holds."""
+        and the posteriors that could confirm a claim. An experiment that records other variables, or cannot be read, is
+        none of them. A narrowed posterior is read at its round's design, which no file holds. The designs that confirmed
+        a report's claims are read for the variables the confirming posterior reads, by the name and those; and what
+        each cell file of the model holds is read once, for the points the page offers and those a map was read at."""
         posterior, model = self._set_posterior(), self._model_held()
         opened = self.open_key in self.telling
-        self._told_for, self._digests = None, {}
+        self._told_for, self._digests, self._cells = None, {}, {}
         if opened:
             self._offered_for, self._others, self._confirming = None, (), ()
         if posterior is None or not model:
@@ -577,17 +581,19 @@ class ValidatePanel(StepPage):
         self._told_for = posterior.id
         if opened:
             self._offered_for = posterior.id
+        kept, held = getattr(self._screen, "checks_held", None), getattr(self._screen, "set_in_use", lambda: None)()
+        told = check_lineage.designs_told(held, kept.records) if kept is not None and held is not None else ()
+        if opened or told:                       # what a map shown, now or with a run live, was read at
+            self._cells = cells_read(self._screen.session.cfg)
         if self._narrowed():
             return
         from core.SBI import set_pass_rule
         for name, (read, _why) in self._three.items():
             if read is not None:
                 self._digests[name] = self._digests[read.name] = digest_of(read)
-        kept, held = getattr(self._screen, "checks_held", None), getattr(self._screen, "set_in_use", lambda: None)()
         others = []
         for name in (remembered.experiment_names(config.experiments_folder(model)) if opened
-                     else check_lineage.designs_told(held, kept.records) if kept is not None and held is not None
-                     else ()):
+                     else [one for one in told if isinstance(one, str)]):
             if name in self._digests or name in self._three:
                 continue
             try:
@@ -597,6 +603,15 @@ class ValidatePanel(StepPage):
             if read.name == name:                    # else it is a twin, listed under its own name
                 others.append(name)
                 self._digests[name] = digest_of(read)
+        for name, variables in (one for one in told if isinstance(one, tuple)):
+            channels = tuple(one for one in posterior.experiment.channels if one.name in variables)
+            reads_these = SimpleNamespace(id=posterior.id, name=posterior.name,
+                                          experiment=SimpleNamespace(channels=channels))
+            try:
+                read = set_pass_rule.read_design(self._screen.session.cfg, reads_these, name)
+            except Refusal:
+                continue
+            self._digests[name, variables] = digest_of(read)
         if opened:
             self._others = tuple(others)
             self._confirming = self._read_confirming(posterior, model) if len(variables_of(posterior)) > 1 else ()
@@ -635,7 +650,7 @@ class ValidatePanel(StepPage):
             narrowed=narrowed, designs=tuple((name, check_readings.design_words(name)) for name in designs),
             usual=designs if narrowed else DESIGNS,
             troubles={} if narrowed else {name: why for name, (_read, why) in self._three.items() if why},
-            cells=cells_holding(self._screen.session.cfg), confirming=self._confirming))
+            cells=cells_holding(self._screen.session.cfg, self._cells), confirming=self._confirming))
 
     def _told_row(self, key: str):
         """The row of the report or of the map, from the last reading; None for a posterior not read for yet."""
@@ -646,8 +661,9 @@ class ValidatePanel(StepPage):
 
     def _show_told(self) -> None:
         """The report's page, while it is open: the newest report and map of the posterior in use whose designs' files
-        are as they were read, each with what it was made from, and the word of a newer one whose files have changed.
-        Nothing of a posterior not read for yet; and what stands already is not drawn again."""
+        are as they were read, each with what it was made from, and the word of a newer one whose files have changed;
+        and, beside a map's point, that the file of its cell has changed since. Nothing of a posterior not read for
+        yet; and what stands already is not drawn again."""
         if self.open_key not in self.telling:
             return
         posterior, view = self._set_posterior(), self.report_page.view
@@ -662,9 +678,11 @@ class ValidatePanel(StepPage):
             told = check_lineage.told_of_posterior(key, held, kept.records, self._digests)
             current, stale = told.current, ("" if told.stale is None else check_lineage.changed_since_text(told.stale))
             made_from = "" if current is None else words.format(label, variables, check_lineage.made_on(current))
-            shown = (None if current is None else current.folder, made_from, stale)
+            moved = {} if key == "report" else {"moved": check_lineage.cells_since(current, self._cells)}
+            shown = (None if current is None else current.folder, made_from, stale, moved)
             if self._shown.get(key) != shown:
-                show(None if current is None else current.manifest["body"]["results"], made_from=made_from, stale=stale)
+                show(None if current is None else current.manifest["body"]["results"], made_from=made_from, stale=stale,
+                     **moved)
                 self._shown[key] = shown
 
     def _told_pressed(self, key: str) -> None:
