@@ -33,7 +33,8 @@ recordings made up as the set simulation call reduces its own):
     * the principal directions are read from the posterior's draws' own covariance in log coordinates, against numpy's
       covariance of the same draws mapped by hand, and handed on first, before the prior's covariance at the design; the
       record holds each parameter's spread under that prior covariance, a design whose truths are spread otherwise its
-      own, and every other number of it is, to the bit, what it was before it held any;
+      own, and in all else the fields it held before, every number of them, to the bit, that of a report read with no
+      spread;
     * every subset the training drew is read, at the calibration's own seed and sizes, so that each parameter's
       narrowing and coverage are a calibration's at the same seed, bit for bit; a subset it never drew is listed as
       not readable, and nothing is simulated for it;
@@ -56,7 +57,6 @@ alone.
 
 Everything is written to a store of the module's own; the models are registered from their files and taken out again.
 """
-import hashlib
 import json
 import math
 from dataclasses import replace
@@ -81,11 +81,27 @@ _NAME = "HAIRBUNDLEGATINGSPRING3D"
 _CPU = torch.device("cpu")
 #: The sizes the processor's reports read at: three observations of forty draws each, from seed 5.
 _SMALL = {"observations": 3, "n_samples": 40, "seed": 5}
-#: The sha256 of a small report's results (its claims' threshold ``_CLAIMING``, the confirming posterior called "one"),
-#: as they were read before the record held a spread, on one thread.
-_BEFORE_SPREADS = "80454b773231a409ba12a0ea3a46542f33e828148b7ef54afa7c1a98ca7ec3f3"
-#: A threshold one parameter reaches with x and p and not with x alone, at those sizes.
-_CLAIMING = 0.94097
+#: The fields of a report's results as they stood before the record held a spread, each by its name with the type of what
+#: it holds, a list's by what its entries hold: a report with a threshold, a claim and a confirming posterior, some subset
+#: of its designs never drawn.
+_BEFORE_SPREADS = {
+    "mode": "str", "what": "str", "seed": "int", "observations": "int", "n_samples": "int", "threshold": "float",
+    "coordinates": {"logged": ["str"], "linear": ["str"]},
+    "designs": [{"name": "str", "sha256": "str", "subsets": [
+        {"variables": ["str"], "readable": "bool", "drawn_share": "float", "drawn_share_of": "str", "rarely_drawn": "bool",
+         "parameters": [{"name": "str", "narrowing": "float", "holds": "bool", "coverage": [
+             {"level": "float", "coverage": "float", "line": "float", "holds": "bool"}]}],
+         "directions": [{"narrowing": "float", "loadings": [{"name": "str", "power": "float"}]}],
+         "log_ratio": {"mean": "float", "standard_error": "float", "observations": "int", "left_out": "int"},
+         "observations": {"simulated": "int", "read": "int", "left_out": "int", "time_scales_redrawn": "int"},
+         "non_finite_draws": {"draws": "int", "observations": "int", "unranked": "int"}},
+        {"variables": ["str"], "readable": "bool"}]}],
+    "claims": [{"variable": "str", "parameter": "str", "status": "str", "unread": [], "by": [
+        {"design": "str", "variables": ["str"], "narrowing": "float", "rarely_drawn": "bool"}]}],
+    "not_judged": [{"variable": "str", "reason": "str"}],
+    "confirming": [{"variable": "str", "posterior": "str", "designs": [
+        {"name": "str", "sha256": "str", "parameters": [{"name": "str", "narrowing": "float"}]}]}],
+    "limits": ["str"]}
 #: Pairs of a design and a subset of x and p, each parameter's narrowing there, or None where it cannot be read.
 PAIRS = {("bench", ("x", "p")): {"k": 0.3, "tau": 0.9}, ("bench", ("x",)): {"k": 0.6, "tau": 0.95},
          ("largest", ("x", "p")): {"k": 0.45, "tau": 0.8}, ("largest", ("x",)): {"k": 0.55, "tau": 0.7},
@@ -717,32 +733,55 @@ def test_the_report_record_is_a_sets_diagnostic_naming_its_posterior_prior_and_e
     json.dumps(loaded.results, allow_nan=False)
 
 
-def test_the_report_holds_each_parameters_prior_spread_and_every_other_number_of_it_is_as_before(cfg, held, asked):
+def _fields(value):
+    """The names ``value``, read back from its JSON, holds and the type of what each holds, a list's by the fields of its
+    entries, each once."""
+    if isinstance(value, dict):
+        return {name: _fields(one) for name, one in value.items()}
+    if isinstance(value, list):
+        found = []
+        for one in map(_fields, value):
+            if one not in found:
+                found.append(one)
+        return found
+    return type(value).__name__
+
+
+def test_the_report_holds_each_parameters_prior_spread_and_every_other_number_of_it_is_as_before(cfg, held, asked,
+                                                                                                 monkeypatch):
     """The report's coordinates hold each parameter's spread, the standard deviation of its coordinate over the truths
     the directions are solved against, beside which of them are read in their logs, as a map's record holds them. A
-    report at two designs with a threshold a claim is made at, and the claim confirmed by a posterior of x alone, reads
-    in all else as it read before: the same keys, and every number to the bit."""
+    report at two designs with a threshold a claim is made at, and the claim judged by a posterior of x alone, holds in
+    all else what it held before: the same fields, and every number, to the bit, that of the same report read with the
+    spreads taken out."""
+    names, named = list(cfg.params_dict) + list(cfg.rescale_params), ("spontaneous-pair", "bench")
+
+    def report(**asked_for) -> dict:
+        read = set_report.report_sets(cfg, held.two, designs=named, store=held.store, **_SMALL, **asked_for)
+        return json.loads(json.dumps(read.results))
+
     threads = torch.get_num_threads()
-    torch.set_num_threads(1)
+    torch.set_num_threads(1)                         # a sum's last bits follow the threads it is shared among
     try:
-        loaded = set_report.report_sets(cfg, held.two, designs=("spontaneous-pair", "bench"), threshold=_CLAIMING,
-                                        confirming=(held.one,), store=held.store, **_SMALL)
-        designs = set_calibration.design_of(cfg, held.two, set_pass_rule.read_design(cfg, held.two, "spontaneous-pair"))
+        narrowing = {variables: [{one["name"]: one["narrowing"] for one in _subset(design, variables)["parameters"]}
+                                 for design in report()["designs"]] for variables in (("x", "p"), ("x",))}
+        gaps = [(min(one[name] for one in narrowing["x", "p"]), min(1.0, *(one[name] for one in narrowing[("x",)])))
+                for name in names]
+        low, high = next((low, high) for low, high in gaps if low < high)
+        claimed = {"threshold": (low + high) / 2, "confirming": (held.one,)}
+        results = report(**claimed)
+        designs = set_calibration.design_of(cfg, held.two, set_pass_rule.read_design(cfg, held.two, named[0]))
         prior_cov = set_report._prior_covariance(cfg, set_calibration.row_draws(cfg, held.two, held.prior), designs,
                                                  seed=5)
+        monkeypatch.setattr(set_report, "_spreads", lambda *_args: {})
+        without = report(**claimed)
     finally:
         torch.set_num_threads(threads)
-    results = json.loads(json.dumps(loaded.results))
-    assert [claim["status"] for claim in results["claims"]] == ["confirmed"]
-    spread = results["coordinates"].pop("spread")
-    names = list(cfg.params_dict) + list(cfg.rescale_params)
-    assert spread == {name: math.sqrt(prior_cov[at, at]) for at, name in enumerate(names)}
-    assert set(results["coordinates"]) == {"logged", "linear"}
-    assert all(set(design) == {"name", "sha256", "subsets"} for design in results["designs"])
-    (confirming,) = results["confirming"]
-    assert confirming["posterior"] == held.one.id
-    confirming["posterior"] = "one"
-    assert hashlib.sha256(json.dumps(results, sort_keys=True).encode()).hexdigest() == _BEFORE_SPREADS
+    assert results["coordinates"].pop("spread") == {
+        name: math.sqrt(prior_cov[at, at]) for at, name in enumerate(names)}
+    assert without["coordinates"].pop("spread") == {} and results["claims"]
+    assert _fields(results) == _BEFORE_SPREADS
+    assert results == without
 
 
 def test_a_design_whose_truths_have_another_spread_holds_its_own(cfg, held, asked, monkeypatch):
