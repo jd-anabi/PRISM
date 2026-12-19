@@ -152,8 +152,9 @@ def read_design(cfg, posterior, name: str) -> experiments.Experiment:
     ``name-*.json``, whose channels are, a twin that cannot be read skipped with a warning record naming it. The
     command line's checks at a design read theirs so too (core/tool/sets.py). Refused under the design: the file named
     for it when it cannot be read, or when it is not there and no twin is (the reader's own refusal, naming it); and no
-    file of either name whose channels are the posterior's, or two twins whose channels are, naming the files read and
-    the posterior's variables."""
+    file of either name whose channels are the posterior's, or two twins whose channels are, naming the files read, the
+    posterior's variables, and each twin that cannot be read with what is wrong in it, since the one the posterior needs
+    may be among them."""
     folder = config.experiments_folder(cfg.model)
     named = folder / f"{name}.json"
     twins = sorted(path for path in folder.glob(f"{name}-*.json") if path.is_file())
@@ -167,13 +168,15 @@ def read_design(cfg, posterior, name: str) -> experiments.Experiment:
         if set_inference.recorded_alike(experiment.channels, trained):
             return experiment
         read.append(named)
-    matching = []
+    matching, unread = [], []
     for path in twins:
         try:
             experiment = experiments.read_experiment(path)
         except experiments.ExperimentRefusal as error:
             log.warning(f"[sets] the experiment '{path.name}', named after the design '{name}', cannot be read, so it "
                         f"is not read as a twin of the design: {error}")
+            why = " ".join(problem.message for problem in error.problems)
+            unread.append(f"'{path.name}', named after it, cannot be read: {why.rstrip('.')}")
             continue
         read.append(path)
         if set_inference.recorded_alike(experiment.channels, trained):
@@ -182,13 +185,12 @@ def read_design(cfg, posterior, name: str) -> experiments.Experiment:
         return matching[0][1]
     label = posterior.name or posterior.id
     held = ", ".join(channel.name for channel in trained)
-    if not read:
-        found_here = ", ".join(f"'{path.name}'" for path in twins) + ", named after it, cannot be read"
-    else:
-        files = ", ".join(f"'{path.name}'" for path in read)
-        found_here = (f"of the files read ({files}), "
-                      + ("none is" if not matching else f"{len(matching)} twins are: "
-                         + ", ".join(f"'{path.name}'" for path, _experiment in matching)))
+    files = ", ".join(f"'{path.name}'" for path in read)
+    found = ([] if not read else
+             [f"of the files read ({files}), "
+              + ("none is" if not matching else f"{len(matching)} twins are: "
+                 + ", ".join(f"'{path.name}'" for path, _experiment in matching))])
+    found_here = "; ".join(found + unread)
     raise Refusal(f"The design '{name}' is read from the file named for it, or else from the one twin named after it, "
                   f"whose observed variables are those the posterior '{label}' was trained on ({held}), each its name, "
                   f"its expression, its scale and its offset, in their order: {found_here}.", field="design")

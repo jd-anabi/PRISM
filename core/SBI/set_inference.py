@@ -21,9 +21,10 @@ last column, for one variable; a ``.npy`` of two, frames by variables, or a ``.c
 frames or more, of 513 or more when the posterior reads the learned part, and as long as the family's recordings, its
 two ends widened by the same ``INTERVAL_TOLERANCE``, under the length. ``check_described`` makes the same checks, in the
 same order and under the same keys, of recordings described rather than recorded, a design's own
-(core/SBI/set_calibration.py), their files left out. ``recording_frames`` counts the frames of one file by the same
-reading (``_trace_of``), and ``recording_read`` the columns of a ``.csv`` beside them, for a front end that lists the
-files before any inference is made of them.
+(core/SBI/set_calibration.py), their files left out. ``recording_read`` counts the frames of one file, and the columns
+of a ``.csv`` beside them, by the same reading (``_trace_of``), for a front end that lists the files before any
+inference is made of them. The run's line of a ``.csv`` says how many columns it holds and which were read as which
+variable, since the last are read whatever the others hold.
 
 THE REDUCTION (``observed_batch``). An observation's recordings are reduced together, as a group of their own, and
 nothing else is reduced beside them: one design of one row, a slot a recording in the order given
@@ -69,8 +70,10 @@ channels (``channels``, each a record), the variables its recordings record (``v
 channels' order) and the representation's width; ``x_obs_digest`` (``recordings_digest``) over the recordings in their
 order; ``n_obs`` the number of recordings; and ``source`` each recording's file (resolved) and its hash, its condition
 (None for a spontaneous recording; else its name, and its components with their settings), its variables, its frame
-interval, its frames and its length; the recordings themselves, float64, in ``recordings.pt``, each (frames,) for one
-variable and (frames, variables) for several, as their files hold them. The inference (kind ``inference``),
+interval, its frames and its length, and for a ``.csv`` the columns it held (``columns``), of which the last were read,
+a key a record made before they were recorded does not hold; the recordings themselves, float64, in ``recordings.pt``,
+each (frames,) for one variable and (frames, variables) for several, as their files hold them. The inference (kind
+``inference``),
 its parents the posterior and the observation: the samples, in ``samples.pt``, and ``results``, each parameter's 5 %, 50
 % and 95 % quantiles, the number of samples, each recording's in-distribution reading (its distance and excursion with
 their thresholds, each number past the range the training read with its set, its value and the range, and for a
@@ -188,7 +191,8 @@ class Observed:
     an observation of one variable and (frames, variables) for one of several, its variables in the experiment's order;
     ``condition``, the experiment's condition it was recorded under (an ``experiments.Condition``), None for a
     spontaneous recording; ``frames`` and ``length``, its frames and its length in seconds at its own frame interval;
-    and ``file``, its file resolved and its hash (``provenance.file_ref``)."""
+    ``file``, its file resolved and its hash (``provenance.file_ref``); and ``columns``, the columns its ``.csv`` holds,
+    of which the last were read, None for any other."""
     given: GivenRecording
     label: str
     trace: torch.Tensor
@@ -196,6 +200,7 @@ class Observed:
     frames: int
     length: float
     file: dict
+    columns: "int | None" = None
 
 
 # ── the checks ───────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -397,13 +402,48 @@ def _columns_said(label: str, columns: int, count: int, names: Sequence[str]) ->
                    f"variable, in the experiment's order (a .csv its last columns).", field="recording_columns")
 
 
+def _first_line(path: Path) -> "str | None":
+    """The first line of the ``.csv`` ``path`` that holds more than spaces and a remark, which ``#`` begins, the remark
+    left out; None for a file that holds no such line."""
+    with open(path, "rb") as file:
+        for line in file:
+            held = line.decode("utf-8-sig", errors="replace").split("#", 1)[0].strip()
+            if held:
+                return held
+    return None
+
+
+def _is_numbers(line: str) -> bool:
+    """Whether every column of ``line``, a comma between two, is a number."""
+    try:
+        return bool([float(part) for part in line.split(",")])
+    except ValueError:
+        return False
+
+
+def _columns_of_a_csv(path: Path, label: str) -> np.ndarray:
+    """The columns the ``.csv`` ``path`` holds, (frames, columns). Refused, under the recording, for one that holds no
+    line of numbers; a ValueError for one that cannot be read, which says that ``#`` begins a header line where its
+    first line is no numbers."""
+    first = _first_line(path)
+    if first is None:
+        raise Refusal(f"{label} is empty: it holds no line of numbers.", field="recording")
+    try:
+        return np.loadtxt(str(path), delimiter=",", ndmin=2)
+    except ValueError as error:
+        if _is_numbers(first):
+            raise
+        raise ValueError(f"{str(error).rstrip('.')}. Its first line is not numbers: a header line begins with "
+                         f"#") from None
+
+
 def _frames_of(path: Path, label: str, count: int, names: Sequence[str]) -> "tuple[np.ndarray, int | None]":
     """The frames the file ``path`` holds for ``count`` variables: for one variable a ``.npy`` of one dimension (its
     lengths of 1 squeezed out) or a ``.csv``'s last column, (frames,); for several a ``.npy`` of two, (frames,
     variables), or a ``.csv``'s last columns, as many as the variables. Beside them the columns a ``.csv`` holds, the
     ones before the last passed over included; None for a ``.npy``, which holds the variables' and no other. A
-    ValueError for a file that cannot be read as a trace; the refusal under the columns for one of another count of
-    columns (``_columns_said``)."""
+    ValueError for a file that cannot be read as a trace; the refusal under the recording for an empty ``.csv``
+    (``_columns_of_a_csv``), and under the columns for a file of another count of columns (``_columns_said``)."""
     suffix = path.suffix.lower()
     if suffix == ".npy":
         held = np.load(str(path))
@@ -417,7 +457,7 @@ def _frames_of(path: Path, label: str, count: int, names: Sequence[str]) -> "tup
             raise _columns_said(label, columns, count, names)
         return held, None
     if suffix == ".csv":
-        held = np.loadtxt(str(path), delimiter=",", ndmin=2)
+        held = _columns_of_a_csv(path, label)
         columns = int(held.shape[1])
         if columns < count:
             raise _columns_said(label, columns, count, names)
@@ -454,24 +494,19 @@ def recording_read(path, variables: int) -> "tuple[int, int | None]":
     return int(trace.shape[0]), columns
 
 
-def recording_frames(path, variables: int) -> int:
-    """The frames of the recording's file ``path``, counted as ``recording_read`` reads it, and refused as it
-    refuses."""
-    return recording_read(path, variables)[0]
-
-
-def _read_one(label: str, given: GivenRecording, subset: Sequence[str]) -> tuple[torch.Tensor, dict]:
+def _read_one(label: str, given: GivenRecording, subset: Sequence[str]) -> "tuple[torch.Tensor, dict, int | None]":
     """The frames of the recording ``given`` of the variables ``subset`` (``_trace_of``, which refuses a file that is
-    not there, that cannot be read as a trace, or of a count of columns that is not its variables') and its file's
-    reference; refused, under the recording, for one that holds a frame that is not a finite number."""
+    not there, that cannot be read as a trace, or of a count of columns that is not its variables'), its file's
+    reference, and the columns a ``.csv`` holds (None for a ``.npy``); refused, under the recording, for one that holds
+    a frame that is not a finite number."""
     path = Path(given.path)
-    trace, _columns = _trace_of(path, label, len(subset), subset)
+    trace, columns = _trace_of(path, label, len(subset), subset)
     finite = torch.isfinite(trace)
     if not bool(finite.all()):
         first = int(torch.nonzero(~finite)[0, 0])
         raise Refusal(f"{label} holds frames that are not finite numbers, the first at frame {first:,} of "
                       f"{int(trace.shape[0]):,}.", field="recording")
-    return trace, provenance.file_ref(path)
+    return trace, provenance.file_ref(path), columns
 
 
 def _refuse_a_length(label: str, frames: int, interval: float, posterior) -> float:
@@ -563,12 +598,12 @@ def checked(cfg, posterior, experiment, given: Sequence[GivenRecording], *,
     conditions = _refuse_the_conditions(labels, given, posterior, experiment)
     observed = []
     for label, one in zip(labels, given):
-        trace, file = _read_one(label, one, subset)
+        trace, file, columns = _read_one(label, one, subset)
         frames = int(trace.shape[0])
         length = _refuse_a_length(label, frames, one.frame_interval, posterior)
         observed.append(Observed(given=one, label=label, trace=trace,
                                  condition=None if one.condition is None else conditions[one.condition],
-                                 frames=frames, length=length, file=file))
+                                 frames=frames, length=length, file=file, columns=columns))
     return observed
 
 
@@ -940,7 +975,8 @@ def write_set_observation(store, cfg, experiment, observed: Sequence[Observed], 
               "recordings": [{"path": reference["path"], "sha256": reference["sha256"],
                               "condition": condition_record(one.condition), "variables": list(subset),
                               "frame_interval": float(one.given.frame_interval), "frames": one.frames,
-                              "length": one.length} for one, reference in zip(observed, references)]}
+                              "length": one.length, **({} if one.columns is None else {"columns": int(one.columns)})}
+                             for one, reference in zip(observed, references)]}
     if truth is not None:
         values = [float(value) for value in truth.detach().to("cpu", torch.float64).reshape(-1).tolist()]
         names = list(cfg.params_dict)
@@ -1192,17 +1228,32 @@ def infer_sets(cfg, posterior, experiment, recordings: Sequence[GivenRecording],
     log.info(f"[sets] {len(observed)} recording{'' if len(observed) == 1 else 's'} read with the posterior "
              f"'{_posterior_label(posterior)}'" + (f", of {', '.join(subset)}" if len(experiment.channels) > 1 else "")
              + f", {n:,} samples to draw.")
-    _say_recordings(observed)
+    _say_recordings(observed, subset)
     drawn = _drawn(cfg, posterior, experiment, observed, n, variables=subset)
     return _inference_written(store, cfg, posterior, experiment, observed, drawn, n, accepted, name=name, note=note,
                               observation_name=observation_name, if_name_taken=if_name_taken, variables=subset)
 
 
-def _say_recordings(observed: Sequence[Observed]) -> None:
+def _columns_read(columns: "int | None", variables: Sequence[str]) -> str:
+    """Which of the ``columns`` a ``.csv`` holds were read as which of ``variables``, as the end of a recording's line;
+    nothing for a file that is no ``.csv`` (None)."""
+    if columns is None:
+        return ""
+    count = len(variables)
+    if count == 1:
+        read = "its one column" if columns == 1 else f"the last of its {columns} columns"
+        return f", {read} read as {variables[0]}"
+    read = f"its {columns} columns" if columns == count else f"the last {count} of its {columns} columns"
+    return f", {read} read as {', '.join(variables[:-1])} and {variables[-1]}, in that order"
+
+
+def _say_recordings(observed: Sequence[Observed], variables: Sequence[str]) -> None:
+    """A line of the log for each recording, read of the variables ``variables``: what it was recorded under, its frames
+    and its length and, for a ``.csv``, the columns read."""
     for one in observed:
         under = "spontaneous" if one.condition is None else f"under the condition {one.condition.name!r}"
         log.info(f"[sets] {one.label}: {under}, {one.frames:,} frames of {float(one.given.frame_interval):g} s "
-                 f"({one.length:.6g} s).")
+                 f"({one.length:.6g} s){_columns_read(one.columns, variables)}.")
 
 
 def _cell_truth(cfg, cell) -> tuple:
@@ -1297,7 +1348,7 @@ def infer_cell_sets(cfg, posterior, design, cell, *, variables=None, seed: "int 
     del simulated
     accepted = narrowed_reading(posterior, slots_of(observed), [one.label for one in observed],
                                 recordings_digest([one.trace for one in observed]), accept, design_field="design")
-    _say_recordings(observed)
+    _say_recordings(observed, subset)
     try:
         drawn = _drawn(cfg, posterior, design, observed, n, truth=truth, variables=subset)
     except Refusal as error:

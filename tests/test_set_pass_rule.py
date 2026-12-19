@@ -578,6 +578,44 @@ def test_a_design_with_no_twin_or_two_is_refused_naming_the_files(cfg, held, two
     assert checks.calls == [] and (len(held.store.list("calibration")), len(held.store.list("diagnostic"))) == before
 
 
+def test_a_design_whose_only_twin_cannot_be_read_is_refused_naming_it_with_why(cfg, held, two, monkeypatch, tmp_path):
+    """A posterior of x and p whose one twin of a design is there and cannot be read, a comma lost from it, is told of
+    that twin and of what is wrong in it, beside the files that were read and are not of its variables, and not only that
+    of the files read none is: with the file named for the design there, and without it. Two that cannot be read are each
+    named. With a twin that can be read among them nothing is refused."""
+    folder = config.experiments_folder(_NAME)
+    shipped = {name: (folder / f"{name}.json").read_text(encoding="utf-8") for name in ("bench", "bench-two")}
+    monkeypatch.setattr(set_pass_rule.config, "experiments_folder", lambda model: tmp_path)
+    broken = shipped["bench-two"].replace(",", "", 1)
+
+    def refused_with(**files) -> str:
+        for one in tmp_path.iterdir():
+            one.unlink()
+        for name, text in files.items():
+            (tmp_path / f"{name}.json").write_text(text, encoding="utf-8")
+        with pytest.raises(Refusal) as refused:
+            set_pass_rule.read_design(cfg, two.posterior, "bench")
+        assert refused.value.field == "design"
+        return str(refused.value)
+
+    def why(name: str) -> str:
+        with pytest.raises(experiments.ExperimentRefusal) as unread:
+            read_experiment(tmp_path / f"{name}.json")
+        (problem,) = unread.value.problems
+        return problem.message
+
+    said = refused_with(**{"bench": shipped["bench"], "bench-two": broken})
+    assert "of the files read ('bench.json'), none is" in said, said
+    assert "'bench-two.json', named after it, cannot be read" in said and why("bench-two").rstrip(".") in said, said
+    said = refused_with(**{"bench-two": broken})
+    assert "of the files read" not in said, said
+    assert "'bench-two.json', named after it, cannot be read" in said and why("bench-two").rstrip(".") in said, said
+    said = refused_with(**{"bench": shipped["bench"], "bench-two": broken, "bench-again": "{ not an experiment"})
+    assert all(f"'{name}.json', named after it, cannot be read" in said for name in ("bench-again", "bench-two")), said
+    (tmp_path / "bench-third.json").write_text(shipped["bench-two"], encoding="utf-8")
+    assert set_pass_rule.read_design(cfg, two.posterior, "bench").name == "bench-third"
+
+
 def test_the_file_named_for_a_design_is_read_first_and_a_twin_that_cannot_be_read_is_skipped(cfg, held, two,
                                                                                             monkeypatch, tmp_path,
                                                                                             caplog):

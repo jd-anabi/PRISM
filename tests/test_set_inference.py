@@ -46,7 +46,10 @@ recordings of 1 to 2 s, its networks fresh:
     * a posterior of two variables, x kept in every design and p in half, reads recordings of x alone with p hidden
       (its trace, its offset, its log scale and its numbers 0, its presence flag 0) and x's numbers its own; a file of
       several variables is a .npy of (frames, variables) or a .csv's last columns, in the experiment's order, and one
-      of another count of columns is refused naming the recording and both counts; a subset the training never drew
+      of another count of columns is refused naming the recording and both counts; the run's line of each .csv, and the
+      observation's record, say how many columns it holds and which were read, and a record made before reads the same;
+      an empty .csv is said to be empty, and one whose first line is no numbers that a header line begins with #; a
+      subset the training never drew
       is refused naming the variable it leaves out that was kept in every design, and a variable the posterior was not
       trained on naming it; the observation's record holds the experiment's channels and the variables it records, and
       a record written before, of one channel, loads as recording it; a number past the range is named with its
@@ -1102,9 +1105,9 @@ def test_a_csvs_last_columns_are_its_variables(cfg, two, tmp_path):
 
 
 def test_the_columns_a_csv_holds_are_handed_on_beside_its_frames(tmp_path):
-    """One reading of a recording's file gives its frames, as ``recording_frames`` counts them, and, for a .csv, how
-    many columns it holds, of which the last were read: the same count for however many variables it is read. A .npy,
-    which holds a column a variable and no other, gives none. What the count alone refuses is refused alike."""
+    """One reading of a recording's file gives its frames and, for a .csv, how many columns it holds, of which the last
+    were read: the same count for however many variables it is read. A .npy, which holds a column a variable and no
+    other, gives none."""
     one, pair, table, single = (tmp_path / name for name in ("one.npy", "pair.npy", "table.csv", "single.csv"))
     np.save(one, np.arange(7.0))
     np.save(pair, np.arange(14.0).reshape(7, 2))
@@ -1113,16 +1116,9 @@ def test_the_columns_a_csv_holds_are_handed_on_beside_its_frames(tmp_path):
     for path, count, read in ((one, 1, (7, None)), (pair, 2, (7, None)), (single, 1, (5, 1)), (table, 1, (5, 3)),
                               (table, 2, (5, 3)), (str(table), 3, (5, 3))):
         assert set_inference.recording_read(path, count) == read, (path, count)
-        assert set_inference.recording_frames(path, count) == read[0], (path, count)
-    for path, count in ((single, 2), (pair, 1), (tmp_path / "gone.csv", 1)):
-        with pytest.raises(Refusal) as read:
-            set_inference.recording_read(path, count)
-        with pytest.raises(Refusal) as counted:
-            set_inference.recording_frames(path, count)
-        assert (read.value.field, read.value.message) == (counted.value.field, counted.value.message), path
 
 
-def test_recording_frames_reads_as_an_inference_reads(cfg, held, two, tmp_path):
+def test_a_recordings_file_is_counted_as_an_inference_reads_it(cfg, held, two, tmp_path):
     """The frames of one recording's file, counted for an observation of as many variables as it is read for, by the
     reading an inference makes: a .npy of one dimension holds one variable, one of two a column a variable, and a .csv
     the variables in its last columns, so that one file of three columns is read for one variable, for two and for
@@ -1130,7 +1126,9 @@ def test_recording_frames_reads_as_an_inference_reads(cfg, held, two, tmp_path):
     the count of the variables, and a file that is not there, or that cannot be read as a trace, under the recording.
     What it counts is what an inference holds of the file, and what it refuses an inference refuses under the same
     key."""
-    frames = set_inference.recording_frames
+    def frames(path, variables: int) -> int:
+        return set_inference.recording_read(path, variables)[0]
+
     one, pair, table = tmp_path / "one.npy", tmp_path / "pair.npy", tmp_path / "table.csv"
     np.save(one, np.arange(7.0))
     np.save(pair, np.arange(14.0).reshape(7, 2))
@@ -1173,6 +1171,96 @@ def test_recording_frames_reads_as_an_inference_reads(cfg, held, two, tmp_path):
         with pytest.raises(Refusal) as read:
             set_inference.checked(cfg, two.posterior, two.experiment, [GivenRecording(str(path), None, _INTERVAL)])
         assert counted.value.field == read.value.field, (path.name, str(read.value))
+
+
+def test_the_run_and_the_record_say_which_columns_of_a_csv_were_read(cfg, held, two, store, tmp_path, caplog):
+    """A .csv is read by its last columns whatever stands before them, so the run says of each how many columns it holds
+    and which were read as which variable, and the observation's record holds the count: for a posterior of one variable
+    as for one of several, and from the command line, which runs the same stage. A .npy, which holds the variables'
+    columns and no other, is said and recorded as before."""
+    table, quiet = _both(tmp_path, "table", 1500, seed=61, csv=True), _recording(tmp_path, "quiet", 1500, seed=62)
+    single, pair = tmp_path / "single.csv", tmp_path / "pair.csv"
+    np.savetxt(single, np.load(quiet), delimiter=",")
+    np.savetxt(pair, np.loadtxt(table, delimiter=",")[:, 1:], delimiter=",")
+    caplog.set_level(logging.INFO, logger="core")
+    plain = "spontaneous, 1,500 frames of 0.001 s (1.5 s)"
+    for loaded, variables, files in (
+            (held, None, {table: (3, ", the last of its 3 columns read as x"), single: (1, ", its one column read as x"),
+                          quiet: (None, "")}),
+            (two, ["x"], {table: (3, ", the last of its 3 columns read as x"), quiet: (None, "")}),
+            (two, None, {table: (3, ", the last 2 of its 3 columns read as x and p, in that order"),
+                         pair: (2, ", its 2 columns read as x and p, in that order"),
+                         _both(tmp_path, "both", 1500, seed=63): (None, "")})):
+        caplog.clear()
+        given = [GivenRecording(str(path), None, _INTERVAL) for path in files]
+        inference = set_inference.infer_sets(cfg, loaded.posterior, loaded.experiment, given, variables=variables,
+                                             n_samples=4, store=store)
+        lines = [record.getMessage() for record in caplog.records if record.getMessage().startswith("[sets] Recording ")]
+        assert lines == [f"[sets] Recording {number} ('{path}'): {plain}{read}."
+                         for number, (path, (_columns, read)) in enumerate(files.items(), start=1)]
+        body = store.get("observation", inference.manifest.parents["observation"]).body
+        for entry, (columns, _read) in zip(body["source"]["recordings"], files.values()):
+            assert entry.get("columns", None) == columns and ("columns" in entry) is (columns is not None), entry
+
+
+def test_an_observation_recorded_before_its_columns_were_reads_the_same(cfg, two, store, tmp_path):
+    """A record made before a .csv's columns were recorded holds no count of them: it loads, its recordings, its digest
+    and its variables as they are of the same observation that holds one, and it is checked against the posterior the
+    same."""
+    path = _both(tmp_path, "table", 1500, seed=64, csv=True)
+    inference = set_inference.infer_sets(cfg, two.posterior, two.experiment,
+                                         [GivenRecording(str(path), None, _INTERVAL)], n_samples=4, store=store)
+    kept = store.get("observation", inference.manifest.parents["observation"])
+    (entry,) = kept.body["source"]["recordings"]
+    assert entry["columns"] == 3
+    whole = (store.path("observation", kept.id) / set_inference.RECORDINGS_FILE).read_bytes()
+    with store.create("observation", cfg) as w:
+        w.payload(set_inference.RECORDINGS_FILE).write_bytes(whole)
+        w.body = {**kept.body, "source": {**kept.body["source"], "recordings": [_without(entry, "columns")]}}
+    now, before = (set_inference.load_set_observation(store, cfg, ref) for ref in (kept.id, w.id))
+    assert (before.digest, before.variables, before.channels) == (now.digest, now.variables, now.channels)
+    (one,), (other,) = now.recordings, before.recordings
+    assert torch.equal(one.trace, other.trace)
+    assert all(getattr(one, name) == getattr(other, name)
+               for name in ("condition", "frame_interval", "frames", "length", "path", "sha256"))
+    _experiment, (read,) = set_inference.recorded(cfg, two.posterior, before)
+    assert torch.equal(read.trace, one.trace)
+
+
+def test_a_csvs_own_fault_is_said_as_what_it_is(cfg, held, two, tmp_path):
+    """A .csv with no line of numbers, nothing in it at all, blank lines or remarks alone, is refused under the
+    recording as empty, for one variable and for two, and not for its length or for a count of columns. One whose first
+    line is words says what could not be read and that a header line begins with #; begun so, the same file is read. One
+    whose fault stands further down is said as it was, with no word of a header."""
+    rows = "\n".join(f"{at * 1e-3:g},{3 + at % 7 * 0.1:g},{0.5 + at % 5 * 0.01:g}" for at in range(1500))
+    files = {"nothing": "", "blank": "\n  \n", "remarks": "# t,x,p\n", "header": f"time,x,p\n{rows}\n",
+             "remark": f"# time,x,p\n{rows}\n", "late": f"{rows}\nend,of,file\n", "spaced": f"\n{rows}\n"}
+    paths = {name: tmp_path / f"{name}.csv" for name in files}
+    for name, text in files.items():
+        paths[name].write_text(text, encoding="utf-8")
+    header = "a header line begins with #"
+    for count in (1, 2):
+        for name in ("nothing", "blank", "remarks"):
+            with pytest.raises(Refusal) as refused:
+                set_inference.recording_read(paths[name], count)
+            assert (refused.value.field, str(refused.value)) == (
+                "recording", f"'{paths[name]}' is empty: it holds no line of numbers."), (name, count)
+        with pytest.raises(Refusal) as refused:
+            set_inference.recording_read(paths["header"], count)
+        said = str(refused.value)
+        assert refused.value.field == "recording" and "'time'" in said and header in said, said
+        with pytest.raises(Refusal) as refused:
+            set_inference.recording_read(paths["late"], count)
+        assert refused.value.field == "recording" and "'end'" in str(refused.value), str(refused.value)
+        assert header not in str(refused.value), str(refused.value)
+        assert set_inference.recording_read(paths["remark"], count) == (1500, 3)
+        assert set_inference.recording_read(paths["spaced"], count) == (1500, 3)
+    for loaded in (held, two):
+        with pytest.raises(Refusal) as refused:
+            set_inference.checked(cfg, loaded.posterior, loaded.experiment,
+                                  [GivenRecording(str(paths["nothing"]), None, _INTERVAL)])
+        assert refused.value.field == "recording" and "Recording 1 ('" in str(refused.value)
+        assert "is empty" in str(refused.value), str(refused.value)
 
 
 def _columns_refused(cfg, posterior, experiment, store, monkeypatch, path: Path, variables=None) -> str:
