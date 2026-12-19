@@ -14,10 +14,11 @@ read with the model and at the page's readings, opening on ``development`` when 
 draws from and the variables it records are said under it in one line. What each recording is read by, the statistic
 sets and the learned part, opens at the hybrid (the generic numbers whole and the learned part, with the numbers between
 variables for an experiment that records several) at every launch and is never remembered. Its usual value follows the
-experiment shown, and so does a choice that stands at it; one a person changed stays, but for the numbers between
-variables, which an experiment of one variable takes away, and the row says so. A choice that reads nothing is refused
-under the learned part, as the trainer refuses it. The model and the experiment are put back as they were last applied,
-as choices; nothing else is read from the settings file, and nothing is written but by applying.
+experiment shown, and so do sets nobody chose; a choice, by an edit, a plan or a chain of loads, stands, but for the
+numbers between variables, which an experiment of one variable leaves out, the row saying so, until one of several
+brings them back. A choice that reads nothing is refused under the learned part, as the trainer refuses it. The model
+and the experiment are put back as they were last applied, as choices; nothing else is read from the settings file, and
+nothing is written but by applying.
 
 A chain of loads, as Home's "Continue with these" starts one, applies its model and its options asking nothing
 (``apply_quietly``), a model the list holds alone; one it does not hold applies nothing, and the chain says why
@@ -575,7 +576,12 @@ class ConfigPanel(StepPage):
                                              # and why it cannot be read)
         self._variables = 1                  # how many variables the experiment shown last and read records, which the
                                              # statistic sets' usual value follows
-        self._between_left_out = False       # whether the row says the numbers between variables were left out
+        self._sets_chosen = False            # whether the statistic sets were chosen, and so follow no experiment
+        self._sets_held = usual_sets(self._variables)        # the statistic sets as they were last put or edited, which
+                                             # an edit of the learned part alone leaves
+        self._between_left_out = False       # whether an experiment of one variable left the numbers between variables
+                                             # out of what was named: the row says so, until one of several brings
+                                             # them back
         self._sets_origins = {"sets": "", "learned": ""}
         self.model_combo = _ModelChoice()
         self.model_combo.addItems(self._trainable)
@@ -821,22 +827,26 @@ class ConfigPanel(StepPage):
 
     def _follow_the_experiment(self) -> None:
         """The statistic sets as the experiment shown has them: the numbers between variables can be ticked for one of
-        several variables alone, and the row's usual value is that experiment's. Sets that stood at their usual value
-        stand at it still; a choice a person changed stays as it is, but for the numbers between variables, which an
-        experiment of one takes away, and the row says so. An experiment that cannot be read leaves the row as it
-        stands. The row's own signals are held: whoever changed the experiment, or read it again, draws the page."""
+        several variables alone, and the row's usual value is that experiment's. Sets nobody chose stand at it; a choice
+        stands as it was made, though it be another experiment's usual, but for the numbers between variables, which an
+        experiment of one leaves out, the row saying so, and one of several brings back. An experiment that cannot be
+        read leaves the row as it stands. The row's own signals are held: whoever changed the experiment, or read it
+        again, draws the page."""
         count = self._variables_of(self._experiment_shown())
         if count is None or count == self._variables:
             return
-        choice, was, named = self.sets_choice, usual_sets(self._variables), self.sets_choice.sets()
-        left_out = count == 1 and named != was and any(name == "between" for name, _only in named)
+        choice, named = self.sets_choice, self.sets_choice.sets()
+        left_out = count == 1 and self._sets_chosen and any(name == "between" for name, _only in named)
+        if self._between_left_out:
+            named = (*named, ("between", None))
         self._variables = count
         choice.blockSignals(True)
         try:
             choice.set_several(count > 1)
-            choice.set_sets(usual_sets(count) if named == was else named)
+            choice.set_sets(named if self._sets_chosen else usual_sets(count))
         finally:
             choice.blockSignals(False)
+        self._sets_held = choice.sets()
         self.form.rows["sets"].set_usual((usual_sets(count), True))
         self.default_line.set_text(HYBRID_OF_SEVERAL_TEXT if count > 1 else HYBRID_TEXT)
         self._say_left_out(left_out)
@@ -847,15 +857,25 @@ class ConfigPanel(StepPage):
         self.between_line.set_text(BETWEEN_LEFT_OUT_TEXT if left_out else "")
         self.between_line.setVisible(left_out)
 
+    def _hold_the_choice(self) -> None:
+        """The statistic sets the row shows, as an edit, a plan or a chain of loads left them: a choice where they are
+        not the usual ones of the experiment shown, and else none, so that they follow the experiment."""
+        self._sets_held = self.sets_choice.sets()
+        self._sets_chosen = self._sets_held != usual_sets(self._variables)
+
     def _sets_edited(self) -> None:
-        """An edit of the statistic sets: what was left out of an earlier choice is said no longer."""
+        """An edit of the row: the statistic sets it changed are the choice from now on, and one of the learned part
+        alone chooses none. What was left out of an earlier choice is said no longer, and does not come back."""
+        if self.sets_choice.sets() != self._sets_held:
+            self._hold_the_choice()
         self._say_left_out(False)
 
     def put_sets(self, sets: tuple) -> None:
         """Show the statistic sets ``sets``, as a plan or a chain of loads gives them, each a name and what is chosen of
         it: the numbers between variables among them are left out for an experiment of one variable, and the row says
-        so."""
+        so. They are a choice where they are not the usual ones of the experiment shown."""
         self.sets_choice.set_sets(sets)
+        self._hold_the_choice()
         self._say_left_out(self._variables == 1 and any(name == "between" for name, _only in sets))
 
     def put_learned(self, on: bool) -> None:

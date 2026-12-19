@@ -1336,6 +1336,26 @@ def test_a_plan_naming_the_between_set_ticks_it(tmp_path, monkeypatch, store):
     assert [one.key for one in page._shown_plan.problems] == ["experiment"]
 
 
+def test_a_plans_statistic_sets_outlive_a_look_at_another_experiment(tmp_path, monkeypatch, store):
+    """A plan of two variables that names the generic numbers alone chooses them: after a look at an experiment of one
+    variable, whose usual sets they are, the experiment of two still reads them alone, from the plan. The forms
+    returned to their usual values choose nothing, so the sets follow the experiment again."""
+    window, screen, page, _folder, _clock = _the_window(tmp_path, monkeypatch, {
+        "generic_alone": "# Model and options\nexperiment = development-two\nsets = generic\n"})
+    sets, experiment = page.sets_choice, page.form.rows["experiment"]
+    alone, both = (("generic", None),), (("generic", None), ("between", None))
+    _press_fill(page, monkeypatch, "generic_alone")
+    assert (experiment.value(), sets.sets()) == ("development-two", alone)
+    for name in ("development", "development-two"):
+        experiment.set_value(name)
+        assert sets.sets() == alone, name
+    assert _origins(screen)[("model", "sets")] == "from plan generic_alone"
+    _press_fill(page, monkeypatch, None)
+    assert (experiment.value(), sets.sets()) == ("development", alone)
+    experiment.set_value("development-two")
+    assert sets.sets() == both
+
+
 def test_the_usual_statistic_sets_are_those_of_the_experiment_they_stand_beside(tmp_path, monkeypatch, store):
     """The usual statistic sets follow the experiment, so whatever compares with them reads the experiment beside them
     and not the one the form shows: what a fill would replace, the usual values beside what a plan holds, and what

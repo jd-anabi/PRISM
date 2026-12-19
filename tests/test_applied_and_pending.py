@@ -305,33 +305,35 @@ def test_a_two_variable_experiment_trains_on_the_between_set_by_default():
 def test_a_changed_choice_of_sets_is_kept_across_experiments_but_for_the_numbers_between_variables():
     """A choice of statistic sets a person changed stands when the experiment changes; but one that names the numbers
     between variables loses them for an experiment of one variable, and the row says so in a sentence, which stands
-    until the statistic sets are edited or an experiment of several variables is chosen. A choice without them is not
-    given them back by an experiment of two variables. An experiment that cannot be read leaves the row as it stands."""
+    until the statistic sets are edited or an experiment of several variables is chosen. That one brings them back,
+    unless the row was edited meanwhile. A choice without them is not given them by an experiment of two variables. An
+    experiment that cannot be read leaves the row as it stands."""
     _screen, page = _first_step()
     sets, rows = page.sets_choice, page.form.rows
     cleared = "The numbers between variables are not read: this experiment records one variable."
     features = (("generic", None), ("features", None))
+    every = (("generic", None), ("between", None), ("features", None))
     sets.features_box.setChecked(True)
     _pick(page.experiment_choice, "development-two")
     assert (sets.sets(), sets.between_box.isEnabled(), page.between_line.plain_text()) == (features, True, "")
     sets.between_box.setChecked(True)
-    assert sets.sets() == (("generic", None), ("between", None), ("features", None))
+    assert sets.sets() == every
     _pick(page.experiment_choice, "bench-two")
-    assert sets.sets() == (("generic", None), ("between", None), ("features", None))
+    assert sets.sets() == every
     _pick(page.experiment_choice, "development")
     assert (sets.sets(), sets.between_box.isEnabled(), page.between_line.plain_text()) == (features, False, cleared)
     page.read_facts()
     _pick(page.experiment_choice, "bench")
     assert page.between_line.plain_text() == cleared, "another experiment of one variable took the sentence away"
+    _pick(page.experiment_choice, "development-two")
+    assert (sets.sets(), page.between_line.plain_text()) == (every, ""), "what was left out did not come back"
+    _pick(page.experiment_choice, "development")
+    assert page.between_line.plain_text() == cleared
     sets.learned_box.setChecked(False)
     assert page.between_line.plain_text() == ""
     sets.learned_box.setChecked(True)
     _pick(page.experiment_choice, "development-two")
-    sets.between_box.setChecked(True)
-    _pick(page.experiment_choice, "development")
-    assert page.between_line.plain_text() == cleared
-    _pick(page.experiment_choice, "development-two")
-    assert page.between_line.plain_text() == "" and sets.sets() == features
+    assert sets.sets() == features, "a row edited meanwhile was given the numbers back"
     sets.features_box.setChecked(False)
     assert sets.sets() == HYBRID and not rows["sets"].at_usual(), "two variables' usual sets hold the between set"
     sets.between_box.setChecked(True)
@@ -340,21 +342,78 @@ def test_a_changed_choice_of_sets_is_kept_across_experiments_but_for_the_numbers
     assert sets.sets() == (("generic", None), ("between", None)) and sets.between_box.isEnabled()
 
 
+@pytest.mark.parametrize("on_two, shown, on_one, after", [
+    ((), (HYBRID, ""), (), "generic between"),
+    (("between",), (HYBRID, ""), (), "generic"),
+    (("features",), ("generic features", "left out"), (), "generic between features"),
+    (("features",), ("generic features", "left out"), ("group",), "generic=amplitude features"),
+    ((), (HYBRID, ""), ("features",), "generic features"),
+    (("between",), (HYBRID, ""), ("learned",), "generic"),
+    (("between",), (HYBRID, ""), ("features", "features"), "generic between"),
+], ids=["untouched", "the numbers between variables unticked", "the hand-made features ticked too",
+        "that choice, then an edit", "untouched, then an edit", "unticked, then the learned part alone",
+        "unticked, then put back to the usual by hand"])
+def test_a_choice_of_statistic_sets_outlives_a_look_at_an_experiment_of_one_variable(on_two, shown, on_one, after):
+    """From an experiment of two variables to one of one variable and back, what the row reads is what a person chose:
+    sets nobody touched follow each experiment's usual ones, a choice stands as it was made, though on the way it equals
+    what is usual there, and the numbers between variables an experiment of one left out come back. An edit made while
+    the experiment of one variable is shown is the choice from then on; one that leaves the sets at their usual value
+    makes them follow again, and one of the learned part alone chooses no sets. A second look changes nothing, and
+    Apply hands on what the row shows."""
+    from core import plans as engine_plans
+    screen, page = _first_step()
+    sets = page.sets_choice
+
+    def edit(what) -> None:
+        if what == "group":
+            sets.groups.setCurrentIndex(1)
+        else:
+            box = getattr(sets, f"{what}_box")
+            box.setChecked(not box.isChecked())
+
+    read, said = shown
+    read = engine_plans.read_sets(read) if isinstance(read, str) else read
+    after = engine_plans.read_sets(after.replace("amplitude", sets.groups.itemData(1)[0]))
+    _pick(page.experiment_choice, "development-two")
+    for what in on_two:
+        edit(what)
+    _pick(page.experiment_choice, "development")
+    assert (sets.sets(), bool(page.between_line.plain_text())) == (read, said == "left out")
+    for what in on_one:
+        edit(what)
+    _pick(page.experiment_choice, "development-two")
+    assert (sets.sets(), page.between_line.plain_text()) == (after, "")
+    _pick(page.experiment_choice, "bench")
+    _pick(page.experiment_choice, "bench-two")
+    assert sets.sets() == after, "a second look changed the choice"
+    sets.learned_box.setChecked(True)
+    _apply(page)
+    assert screen.session.draft.sets == after
+
+
 def test_a_chain_of_loads_takes_the_numbers_between_variables_only_for_several():
     """A step 1 applied by a chain of loads, which asks nothing: with no statistic sets named, the usual ones of its
     experiment; with the numbers between variables named, they are read for an experiment of two variables, and for one
-    of one variable, as when a plan of two meets the experiment last used, they are left out and the row says so."""
+    of one variable, as when a plan of two meets the experiment last used, they are left out and the row says so. After
+    a look at an experiment of one variable, an experiment of two reads the sets the chain named, the numbers left out
+    among them, and its own usual ones where the chain named none or those usual there."""
     both = (("generic", None), ("between", None))
-    for options, held, said in (
-            ({"experiment": "development-two"}, both, ""),
-            ({"experiment": "development-two", "sets": "generic between"}, both, ""),
-            ({"experiment": "development-two", "sets": "generic"}, HYBRID, ""),
-            ({"experiment": "development"}, HYBRID, ""),
-            ({"experiment": "development", "sets": "generic between"}, HYBRID,
-             "The numbers between variables are not read: this experiment records one variable.")):
+    left_out = "The numbers between variables are not read: this experiment records one variable."
+    for options, held, said, then in (
+            ({"experiment": "development-two"}, both, "", both),
+            ({"experiment": "development-two", "sets": "generic between"}, both, "", both),
+            ({"experiment": "development-two", "sets": "generic"}, HYBRID, "", HYBRID),
+            ({"experiment": "development"}, HYBRID, "", both),
+            ({"experiment": "development", "sets": "generic"}, HYBRID, "", both),
+            ({"experiment": "development", "sets": "generic between"}, HYBRID, left_out, both),
+            ({"experiment": "development", "sets": "generic between features"},
+             (("generic", None), ("features", None)), left_out, (*both, ("features", None)))):
         screen, page = _first_step()
         assert page.apply_quietly(TYPED_MODEL, options)
         assert (screen.session.draft.sets, page.between_line.plain_text()) == (held, said), options
+        _pick(page.experiment_choice, "development")
+        _pick(page.experiment_choice, "development-two")
+        assert (page.sets_choice.sets(), page.between_line.plain_text()) == (then, ""), options
 
 
 def test_the_statistic_sets_open_at_the_hybrid_at_every_launch_and_are_never_remembered():
