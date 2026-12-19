@@ -540,9 +540,10 @@ def test_a_design_with_no_twin_or_two_is_refused_naming_the_files(cfg, held, two
     """A folder of experiments holding no file for a design whose channels are the posterior's, or two twins that are,
     is refused under the design, naming each file read: a posterior of x and p where ``bench.json`` records x alone;
     one of x alone where ``bench-two.json`` records x and p; one of x and p where ``bench-two.json`` and
-    ``bench-copy.json`` both record them, naming both. A folder with no file named for the design at all is refused
-    under the design, naming it, and so is one whose file named for it cannot be read. Each before either check runs or
-    anything is written."""
+    ``bench-copy.json`` both record them, naming both. Those three open by naming the design, and say that the observed
+    variables are not the posterior's. A folder with no file named for the design at all is refused
+    under the design, naming it, and so is one whose file named for it cannot be read, each in the reader's own words.
+    Each before either check runs or anything is written."""
     folder = config.experiments_folder(_NAME)
     shipped = {name: (folder / f"{name}.json").read_text(encoding="utf-8") for name in ("bench", "bench-two")}
     monkeypatch.setattr(set_pass_rule.config, "experiments_folder", lambda model: tmp_path)
@@ -567,6 +568,10 @@ def test_a_design_with_no_twin_or_two_is_refused_naming_the_files(cfg, held, two
             set_pass_rule.read_design(cfg, posterior, "bench")
         said = str(refused.value)
         assert refused.value.field == "design" and all(name in said for name in named), (files.keys(), said)
+        mismatched = files.get("bench") == shipped["bench"] or "bench-two" in files
+        assert said.startswith("The design 'bench' is read from ") == mismatched, (files.keys(), said)
+        assert ("whose observed variables are those the posterior " in said) == mismatched, (files.keys(), said)
+        assert "channel" not in said, (files.keys(), said)
         with pytest.raises(Refusal) as refused:
             set_pass_rule.pass_rule_sets(cfg, posterior, design="bench", store=held.store, **_SMALL)
         assert refused.value.field == "design", (files.keys(), str(refused.value))

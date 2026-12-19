@@ -830,13 +830,24 @@ BENCH_SAVED_TEXT = ("The drives are saved as an experiment named after the obser
                     "bench experiments, when the inference starts.")
 BENCH_UNNAMED_TEXT = ("The drives are saved as an experiment named after the observation, in the model's folder of bench "
                       "experiments, when the inference starts.")
-#: What a simulated cell says: one not chosen, one that does not fit, the design that cannot be read, and what is run.
+#: What a simulated cell says: one not chosen, one that does not fit, the design that cannot be read
+#: (``design_unread_words``), and what is run.
 CHOOSE_A_CELL_TEXT = "Choose a cell file."
 CELL_BLANK_BLOCKS = "no cell file is chosen"
-DESIGN_UNREAD_TEXT = "The design '{}' cannot be read: {}"
+DESIGN_NAMED = "The design '{}'"
+DESIGN_UNREAD_TEXT = DESIGN_NAMED + " cannot be read: {}"
 DESIGN_UNREAD_BLOCKS = "the design cannot be read"
 CELL_FINE_TEXT = "{} is a cell of {}, the model in use."
 CELL_DESIGN_TEXT = "The cell is simulated at {}, {}; then the posterior draws {} values."
+
+
+def design_unread_words(name: str, refused: str) -> str:
+    """Why the design ``name`` cannot be used, from its refusal's words ``refused``: alone where they open by naming the
+    design, as the pass rule's do of one whose files are of other variables; else after the design that cannot be read,
+    as a file's own trouble, which names no design, is said."""
+    return refused if refused.startswith(DESIGN_NAMED.format(name)) else DESIGN_UNREAD_TEXT.format(name, refused)
+
+
 #: The result of an inference on sets of recordings: its table's columns and caption, each recording's reading against
 #: what the training saw, and what an outside reading means.
 SET_RESULT_COLUMNS = ("Parameter", "5 %", "Median", "95 %", "Unit")

@@ -784,11 +784,18 @@ def test_the_checks_read_a_two_variable_posteriors_twin(held, ending, tmp_path, 
         assert args[2] == files["bench"]
 
 
+def _said_of_the_design(page) -> list:
+    """What "Before you start" of ``page`` says is wrong with a design, each sentence whole."""
+    said = [row.sentence.plain_text() for row in page.foot.facts.rows() if row.kind == "err"]
+    return [words for words in said if "The design '" in words]
+
+
 def test_a_design_with_no_twin_is_refused_under_the_design(tmp_path, monkeypatch):
     """A posterior of two variables, and a model's folder of experiments that holds the bench design of one variable
     alone: the step check pressed is refused under the design, in the words the pass rule refuses it in, with where to
-    correct it, and so is a simulated cell on the Inference step, under its design's row. Nothing starts, the page says
-    nothing of the designs it cannot read, and the file of one variable is never used."""
+    correct it, and so is a simulated cell on the Inference step, under its design's row. The words name the design and
+    the variables, so both pages say them alone, and neither says that the file cannot be read. Nothing starts, the page
+    says nothing of the designs it cannot read, and the file of one variable is never used."""
     import shutil
     from core import config
     from core.refusals import Refusal
@@ -805,6 +812,7 @@ def test_a_design_with_no_twin_is_refused_under_the_design(tmp_path, monkeypatch
             set_pass_rule.read_design(cfg, posterior, "bench")
         words = refused.value.message
         assert refused.value.field == "design" and "'bench.json'" in words and "(x, p)" in words
+        assert words.startswith("The design 'bench' is read from ") and "channel" not in words
         seen = recording_dispatch(monkeypatch)
         page.read_facts()
         assert [page.blocks[f"pass_rule:{name}"].about.plain_text() for name in ("spontaneous-pair", "bench", "largest")
@@ -815,15 +823,44 @@ def test_a_design_with_no_twin_is_refused_under_the_design(tmp_path, monkeypatch
         assert (told.title, told.sentence) == ("Check your inputs", words)
         fix = "Correct the design's file in the model's folder of experiments."
         first = page.foot.facts.rows()[0]
-        assert first.kind == "err" and words in first.sentence.plain_text() and fix in first.sentence.plain_text()
+        assert (first.kind, first.sentence.plain_text()) == ("err", f"Error. {words} {fix}")
         infer = screen.infer_panel
         infer.modes.set_value("cell")
         infer.cell_picker.restore_key("master_spont_tier1.txt")
         infer.read_facts()
-        assert any(words in row.sentence.plain_text() for row in infer.foot.facts.rows())
+        assert _said_of_the_design(infer) == [f"Error. {words}"]
         assert not infer.foot.main_button.isEnabled()
         infer.main_pressed()
         assert asked().sentence == words and _line(infer, "design") == ("err", words)
+        assert seen == []
+
+
+def test_a_design_whose_file_cannot_be_read_is_said_so(tmp_path, monkeypatch):
+    """The bench design's file missing, or holding no experiment: the step check's press says the reader's own sentence,
+    and the Inference step says that the design cannot be read, and then that sentence, which names no design."""
+    from core import config, experiments
+    from tests._dialogs import asked, forget_asked
+    from tests._fixtures import TYPED_MODEL, recording_dispatch
+    with _checks_of_a_set_posterior(tmp_path, monkeypatch) as (screen, page, _cfg, _prior, _posterior):
+        folder = tmp_path / TYPED_MODEL / "experiments"
+        folder.mkdir(parents=True)
+        monkeypatch.setattr(config, "experiments_folder", lambda _model: folder)
+        seen = recording_dispatch(monkeypatch)
+        infer = screen.infer_panel
+        for text in (None, "{ not an experiment"):
+            if text is not None:
+                (folder / "bench.json").write_text(text, encoding="utf-8")
+            with pytest.raises(experiments.ExperimentRefusal) as refused:
+                experiments.read_experiment(folder / "bench.json")
+            words = str(refused.value)
+            page.read_facts()
+            forget_asked()
+            page.informing["step"].button.click()
+            assert asked().sentence == words
+            infer.modes.set_value("cell")
+            infer.cell_picker.restore_key("master_spont_tier1.txt")
+            infer.read_facts()
+            assert _said_of_the_design(infer) == [f"Error. The design 'bench' cannot be read: {words}"]
         assert seen == []
 
 

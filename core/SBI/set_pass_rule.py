@@ -190,8 +190,8 @@ def read_design(cfg, posterior, name: str) -> experiments.Experiment:
                       + ("none is" if not matching else f"{len(matching)} twins are: "
                          + ", ".join(f"'{path.name}'" for path, _experiment in matching)))
     raise Refusal(f"The design '{name}' is read from the file named for it, or else from the one twin named after it, "
-                  f"whose channels are those the posterior '{label}' was trained on ({held}), each its name, its "
-                  f"expression, its scale and its offset, in their order: {found_here}.", field="design")
+                  f"whose observed variables are those the posterior '{label}' was trained on ({held}), each its name, "
+                  f"its expression, its scale and its offset, in their order: {found_here}.", field="design")
 
 
 def _designs(cfg, posterior, design: "str | None") -> list:

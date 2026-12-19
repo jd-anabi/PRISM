@@ -49,8 +49,9 @@ from ...run.model import RunSpec
 from ...step_facts import (AMPLITUDE_BLANK_TEXT, AMPLITUDES_BLANK_TEXT, ANOTHER_WORDS, BENCH_SAVED_TEXT,
                            BENCH_UNNAMED_TEXT, CANCEL, CELL_BLANK_BLOCKS, CELL_BLOCKS, CELL_DESIGN_TEXT, CELL_FINE_TEXT,
                            CELL_PROBLEM_TEXT, CHECK_OBSERVATION_BENEATH, CHECK_OBSERVATION_NAME,
-                           CHECK_OBSERVATION_WORDS, CHOOSE_A_CELL_TEXT, check_observation_fact, DESIGN_UNREAD_BLOCKS, DESIGN_UNREAD_TEXT,
-                           EMPTY_DRIVE_TEXT, FILE_BLANK_TEXT, FREQUENCY_BLANK_TEXT, INTERVAL_BLANK_TEXT, NARROW_WORDS,
+                           CHECK_OBSERVATION_WORDS, CHOOSE_A_CELL_TEXT, check_observation_fact, DESIGN_UNREAD_BLOCKS,
+                           design_unread_words, EMPTY_DRIVE_TEXT, FILE_BLANK_TEXT, FREQUENCY_BLANK_TEXT,
+                           INTERVAL_BLANK_TEXT, NARROW_WORDS,
                            NO_OBSERVATION_WORDS, NO_RECORDING_TEXT, OBSERVATION_KEPT_TEXT, SAVED_AS_TEXT,
                            SET_INFER_USES_TEXT, TABLE_BLOCKS, TABLE_REFUSED_BLOCKS, UNNAMED_OBSERVATION_TEXT, Fact,
                            narrowed_question_words, observation_in_use, parameter_units, recording_kind,
@@ -412,7 +413,7 @@ class InferPanel(StepPage):
             chosen = self.design_list.currentData()
             read = self._design_read.get(chosen)
             if isinstance(read, str):
-                troubles.append((DESIGN_UNREAD_TEXT.format(chosen, read), DESIGN_UNREAD_BLOCKS))
+                troubles.append((design_unread_words(chosen, read), DESIGN_UNREAD_BLOCKS))
             elif read is not None:
                 lengths = [recording.length for recording in read.recordings]
                 count = len(lengths)
