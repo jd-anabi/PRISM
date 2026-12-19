@@ -281,16 +281,18 @@ the latest result of each below them, and **Back to the checks** returns. On ste
 report…** opens a page in the form's place, with **Run the rough report**, and **Back to the model
 and options** returns. The rough report reads the statistics of the experiment shown on the form,
 applied or not, and needs no prior and no posterior, so it can be read before anything is trained.
-It does need a bounds file, since its points stand inside the limits, and with no prior in use its
-draws are taken evenly between them. Choosing a bounds file there changes nothing in step 2.
+It does need a bounds file, since its points stand inside the limits. Its draws are taken evenly
+between those limits, never from a prior, even with one in use. Choosing a bounds file there changes
+nothing in step 2.
 
 Each page shows the latest record and the day it was made, of the posterior in use or, on step 1, of
 the experiment and the bounds file chosen; Records lists them all. One read at a design whose file
 has changed since is not shown, and the page says so. The report's page follows the posterior in
 use: when another comes into use, the designs, the confirming posteriors and the map's design chosen
-for the last one are put back as they open, and the page names those it put back; the threshold and
-the draws stay. A press that finds such a change says so and starts nothing, so that you can look
-first.
+for the last one are put back as they open, and the page names those it put back. The threshold, the
+draws and the points ticked stay; the points are put back too where the model's cells are no longer
+those offered before. A press that finds such a change says so and starts nothing, so that you can
+look first.
 
 **Reading the report's table.** A row is a design and a set of variables ("x alone", "x and p"), and
 a column a parameter.
@@ -307,19 +309,24 @@ a column a parameter.
 
 **Reading a direction.** Under the table stand the combinations of parameters each row tells apart,
 the weakest first, three of them until you press **Show every direction**. A direction is a product
-of powers, such as "n^1 · temp^−0.6", and its narrowing is read as a parameter's is. The power is
-not how much of the direction is that parameter's: a parameter whose prior is narrow takes a large
-power for the same share. The share is the power times the parameter's prior spread. The page weighs
-by that: the parameter with the largest share is named first, at power 1, at most four are named,
-and those with less than a tenth of the first one's share are left out, "· …" standing for them. A
-report made before its record held the spreads cannot be weighed so. It lists the largest powers,
-and a line under it says what a power does not tell. Run the report again to have it weighed.
+of powers, such as "n^1 · temp^−0.6", and its narrowing is read as a parameter's is. A parameter
+read on its own scale and not by its logarithm, as s and delta_E are in the typed model, stands as
+an exponent: "exp(0.3 s)". The power is not how much of the direction is that parameter's: a
+parameter whose prior is narrow takes a large power for the same share. The share is the power times
+the parameter's prior spread. The page weighs by that: the parameter with the largest share is named
+first, at power 1, at most four are named, and those with less than a tenth of the first one's share
+are left out, "· …" standing for them. A report made before its record held the spreads cannot be
+weighed so. It lists the largest powers, and a line under it says what a power does not tell. Run
+the report again to have it weighed.
 
 **Which variable is needed.** With a number in "Threshold", a second table says it for each variable
 and parameter. A variable is needed for a parameter that the posterior narrows to the threshold with
-it and never without it. "Confirming" then offers, for each variable, a posterior trained without
-it, on the same experiment and from the same prior. The last column says what that posterior
-answers:
+it and never without it. "Confirming" then asks, for each variable, for a posterior trained without
+it, on the same experiment but for that variable and from the same prior. Each list holds every
+other posterior of the model trained on sets of recordings, whatever it was trained on. One that is
+narrowed, or was trained on any variables but the remaining ones, is refused under the row. One of
+another experiment or another prior is refused once the report is run, before anything is simulated.
+The last column says what the posterior chosen answers:
 
 | "Confirmed" | what it says |
 |---|---|

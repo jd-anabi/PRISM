@@ -695,18 +695,29 @@ narrow least of all the parameters, with either set of variables.
 0.07 more and tau_c by about 0.035 more, at each of the three designs, and temp no more at all. Ten
 of the thirteen parameters narrow further (beta the most, by 0.10, then n and lam by 0.07, tau by
 0.06 and s by 0.055); temp, delta_E and T do not. The posterior's log ratio, which bounds from below
-what a design tells, gains about 1.1 nats at each design, from between 12.9 and 13.5 to between 14.1
-and 14.6.
+what a design tells, rises by 1.1 to 1.3 nats, from 12.9 to 14.1 at the spontaneous pair, from 13.2
+to 14.3 at the bench design and from 13.5 to 14.6 at the largest.
 
-Not all of that gain is the open probability's. The two-variable training gives half its rows to the
-position alone, and made 26 passes in its hour against 48 or 49, so that its reading of the position
-alone is about 3 nats behind that of a training given the whole hour to it. Against that second
-training (the table's last column) the gain over the three designs is 0.02 to 0.035 for n and 0.016
-to 0.025 for tau_c, and temp comes out less narrow, by 0.014 to 0.039. Read with the position alone,
-the two-variable average also missed the pass rule's floor at the spontaneous pair by a little,
-0.699 against 0.69, and so did not pass the rule, though it held everything else the rule asks ([The
-pass rule](#the-pass-rule)). Whether the gap closes with a longer training is for the full-size run
-to say.
+That comparison is within one posterior, between its two ways of reading. **Against a posterior that
+gave its whole training time to the position, the log ratio shows no gain.** Trained on `x` alone
+for the same hour, that posterior reads `x` alone at about 15.8, 16.2 and 16.5 nats at the three
+designs: 1.65, 1.83 and 1.92 nats above the two-variable posterior read with both variables. What
+differs is the training. The two-variable one shares its hour between the sets of variables, half
+its rows holding the position alone, and made 26 passes in it against 48 or 49, so that its own
+reading of the position alone is about 3 nats behind. With the passes made equal at 26, which takes
+the position alone about 33 minutes a training, the two-variable posterior read with both is the one
+ahead, by about 0.7 to 0.8 nats. The log ratio is only a lower bound, and a difference between two
+posteriors tells how far each was trained as well as what each variable holds. So these trainings
+show that within an hour the open probability did not repay the passes it took. They do not show
+what it adds when both trainings are long enough to settle: that is for the full-size run to say,
+where the hours are shared between the sets of variables again.
+
+Parameter by parameter, against the same second training (the table's last column), the gain over
+the three designs and every reading made of them is 0.012 to 0.035 for n and 0.016 to 0.025 for
+tau_c, while temp comes out less narrow, by 0.013 to 0.039, and k by 0.012 to 0.032. Read with the
+position alone, the two-variable average also missed the pass rule's floor at the spontaneous pair
+by a little, 0.699 against 0.69, and so did not pass the rule, though it held everything else the
+rule asks ([The pass rule](#the-pass-rule)).
 
 **What the open probability is needed for.** A claim is made at a threshold: a variable is needed
 for a parameter when the posterior narrows it to the threshold or below with the variable, at some
@@ -717,23 +728,50 @@ threshold of 0.70, because three parameters lie about it; another threshold clai
 | Parameter | On the average of three | On its three trainings, one by one |
 |---|---|---|
 | tau | Claimed and confirmed | Claimed and confirmed on two; on the third the position alone reaches 0.70 |
-| f_max | Claimed and confirmed, by 0.005 | Claimed on one and not confirmed; on two the position alone reaches 0.70 |
+| f_max | Claimed, and too close to call: the training on the position alone stands at 0.705 in one reading and at 0.692 in another | Claimed on one and not confirmed; on two the position alone reaches 0.70 |
 | beta | Claimed and not confirmed: the training on the position alone reaches 0.70 at all three designs | Claimed on one and not confirmed; on two the position alone reaches 0.70 |
 
-So tau's is the only claim that holds beyond the average, and with little room: the posteriors
-trained on the position alone narrowed tau to 0.714 on the average and to 0.701 on one of the two
-trainings. The gaps between the columns of a report are the finding, and a claim is a way of reading
-them at one level. The position itself cannot be judged, since that training never drew the open
-probability alone.
+So tau's is the only claim that holds on the average and on two of its three trainings, and with
+little room: the posteriors trained on the position alone narrowed tau to 0.714 on the average and
+to 0.701 on one of the two trainings. The position itself cannot be judged, since that training
+never drew the open probability alone.
 
-**The weakest directions are not settled.** The maps of the two-variable posterior were read at the
-bench design at nine points: a cell file and eight draws of the prior. At every point, with either
-set of variables, three to five of the thirteen directions carry no more information than noise
-makes. T is read weakly at every point, tau, tau_c and delta_E at five or six of the nine, and temp
-at four. But which combination is the weakest turns from one point to the next by as much as noise
-alone turns it (81 to 88 degrees at the median, where 90 is the most two directions can be apart).
-What the maps show is a weak space of a few directions, not one product of powers the data cannot
-see, and no formula is to be read from a weakest direction whose noise angle is large.
+**A claim near its threshold is not settled.** Reading the same posterior again, on another 1,000
+observations of the same design, moves a parameter's narrowing. Over the pairs of readings made here
+half moved by less than 0.005, about a fifth by more than 0.01, and the most, beta's, by 0.025.
+f_max's claim was confirmed by 0.005 in the report; a second reading of the same posterior put f_max
+at 0.692, below the threshold, where the claim is not confirmed. Neither reading is the right one: a
+narrowing within about 0.02 of the threshold may fall on either side of it, and that is so of the
+reading with the variable as much as of the one without. Run the report again before leaning on such
+a claim, since each run draws recordings of its own, and say how far from the threshold it stands.
+tau's claim on the average held when read again, at 0.726 without the open probability and 0.695
+with it, so it too stands close. The gaps between the columns of a report are the finding, and a
+claim is a way of reading them at one level.
+
+**The weakest directions are not one combination.** The maps of the two-variable posterior were read
+at the bench design at nine points: a cell file and eight draws of the prior. At each, with either
+set of variables, two to eight of the thirteen directions carry no more information than noise
+makes. (An eigenvalue below 0 can only be noise; counted here are those no larger in size than the
+lowest.) The parameters that are weak change with the point as well. Each parameter's information,
+read with the others known, is under 1, less than the prior tells, for T at all nine points, for
+tau, tau_c and delta_E at five or six, and for temp at two or three. At two of the draws temp and T
+are the weak ones; at four others T, tau, tau_c and delta_E are, and temp is read well.
+
+The weakest direction turns from one point to the next, for two reasons that must be told apart:
+
+- Noise. The two halves of one point's simulations put it 55 to 60 degrees apart at the median, so
+  at many points it is only loosely read, and a turn between two such points shows nothing.
+- The points themselves. Between two points it turns by 80 to 85 degrees at the median, where 90 is
+  the most two directions can be apart, and in about half the pairs (137 of 288, over both sets of
+  variables, the three trainings and their average) by over 10 degrees more than the noise angle of
+  either point. At the points the average reads best the halves put it 12 to 34 degrees apart, and
+  between those points it still turns by 55 to 89. Noise alone does not explain that.
+
+So the maps show a weak space, of a size and a make that change over the box, with T in it at every
+point read. They show no one product of powers that the data cannot see anywhere in the box. More
+simulations would read the directions better, but would not make the points read well already agree.
+Read no formula from a weakest direction whose noise angle is large, and take one whose noise angle
+is small as that point's alone.
 
 **The statistics hold more than the representation learned.** At the same points, for two
 spontaneous recordings and two driven ones, the rough report read far more information than the
@@ -741,7 +779,8 @@ trained representation's 32 numbers hold. At the cell, k reads 1.6 million from 
 18 thousand from the representation; for k, beta, f_max and s the statistics read more at each of
 the eight points both readings could be taken at, from about twice as much to more than five
 thousand times. That is room for a representation to learn more. It is not a forecast of how far a
-posterior would narrow: the information is local to a point, and a normal reader's.
+posterior would narrow: the information is local to a point, a normal reader's, and each parameter's
+is read with all the others known, which no posterior has.
 
 These maps and rough reports were read while both counted what moves the mean alone. Both now count
 what the numbers' scatter tells as well, so the figures above leave that out, and a parameter seen

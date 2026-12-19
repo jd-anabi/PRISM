@@ -306,9 +306,10 @@ What a bench recording must be:
   column for each, in this order: x, p. In a .csv they are the last columns." A set of variables the
   training never drew is refused there, before the press.
 - **Read the line under a `.csv`'s row before the press.** A `.csv` is read by its last columns,
-  whatever its other columns are, since a time column may stand first. So a file of the wrong columns
-  is read without a refusal as long as it has enough of them, and only a person can see that. Once
-  nothing in the table is blank, the window says under the file's row which columns it takes for what:
+  whatever its other columns are, since a time column may stand first. So a file of the wrong
+  columns is read without a refusal as long as it has enough of them, and only a person can see
+  that. Once nothing in the table is blank, and the file has been read without a refusal for as many
+  variables as are ticked, the window says under the file's row which columns it takes for what:
   "Holds 3 columns: the last 2 are read as x and p, in that order." Two files it saves you from:
   - times and `x`, with both variables ticked: "Holds 2 columns: they are read as x and p, in that
     order." The times would be read as `x`, and `x` as `p`.
