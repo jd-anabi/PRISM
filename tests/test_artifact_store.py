@@ -2119,10 +2119,12 @@ def _leg_rough_sets(case, monkeypatch, tmp_path):
 def _leg_report_sets(case, monkeypatch, tmp_path):
     """The trained identifiability report of a set posterior's leg. It hands its working config to its reading of each
     design's file before anything else, so the seam is there; for "success" the checks of each design and subset, the
-    prior's loading, the card's presence, the designs drawn for the share and the reading of each subset stand in too,
-    and the record is written to the store's stand-in. Its own pre-spend refusal is a number of observations below
-    1."""
+    prior's loading, the card's presence, the prior's covariance, the designs drawn for the share and the reading of
+    each subset stand in too, and the record is written to the store's stand-in. Its own pre-spend refusal is a number
+    of observations below 1."""
     import contextlib
+
+    import numpy as np
 
     from core import experiments
     from core.SBI import set_report
@@ -2142,7 +2144,8 @@ def _leg_report_sets(case, monkeypatch, tmp_path):
     monkeypatch.setattr(set_report.torch.cuda, "is_available", lambda: True)
     monkeypatch.setattr(set_report.set_calibration, "drawn_inside", lambda posterior: contextlib.nullcontext())
     monkeypatch.setattr(set_report.set_calibration, "row_draws", lambda *a, **k: "SAMPLER")
-    monkeypatch.setattr(set_report, "_prior_covariance", lambda *a, **k: None)
+    monkeypatch.setattr(set_report, "_prior_covariance",
+                        lambda *a, **k: np.eye(len(cfg.params_dict) + len(cfg.rescale_params)))
     monkeypatch.setattr(set_report, "_drawn", lambda *a, **k: "DRAWN")
     monkeypatch.setattr(set_report, "_subset_read", lambda *a, subset, **k: {
         "variables": list(subset), "readable": True, "drawn_share": 1.0, "drawn_share_of": "family",

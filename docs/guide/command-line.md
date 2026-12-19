@@ -1337,8 +1337,10 @@ posterior, the prior it was trained from and each confirming posterior under `co
 variable it was trained without (so none of them can be deleted under it), and prints
 `[prism] diagnostic <name>__<id>  <path>`. Its results, in the manifest and in `results.json`, hold
 `mode` `sets` and `what` `identifiability report`; the seed, the observations, the samples and the
-threshold; the coordinates, the parameters read in logarithms and those read as they are; for each
-design its name, the hash of its file and each subset, read or not, with its share of designs drawn
+threshold; the coordinates, the parameters read in logarithms and those read as they are, with each
+one's spread, the standard deviation of its coordinate over the 65,536 truths, so that a direction's
+power can be weighed by it; for each design its name, the hash of its file, its own spreads where
+its truths are spread otherwise than the first design's, and each subset, read or not, with its share of designs drawn
 and what it is of (`drawn_share_of`: `family` or `round`), each parameter's narrowing, coverage and
 verdict, its principal directions, its log ratio, its observations and its draws that were not
 finite; the claims, each with the designs and subsets that reach the threshold (each with

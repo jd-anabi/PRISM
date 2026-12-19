@@ -20,7 +20,10 @@ with nothing learned, and its directions do not. Beside the calibration's number
   posterior's mean and spread, through its box's bijection, each parameter in its log where its box's low end is above
   0), their covariance averaged over the observations read, against the covariance of ``PRIOR_COVARIANCE_DRAWS``
   truths drawn as the observations are, under a check of their own; each direction is a combination of the
-  coordinates, a product of powers of the parameters, whose spread the posterior narrows the most, then less;
+  coordinates, a product of powers of the parameters, whose spread the posterior narrows the most, then less. The
+  record's coordinates hold each one's ``spread``, its standard deviation over those truths at the first design read,
+  as a map's record holds its points' prior's (core/SBI/local_map.py), so that a power can be weighed by it; a design
+  whose truths are spread otherwise, its time scales drawn again past its own guard, holds its own beside its digest;
 * its log ratio (``log_ratio``): at each observation's truth, the posterior's log density there, in the latent
   coordinates, less the prior's (``prior_log_density``), their mean over the observations read and its standard
   error. Its mean bounds from below the information the design gives of the parameters, in nats: tightly only when
@@ -302,6 +305,12 @@ def _prior_covariance(cfg, draws: RowDraws, designs: Designs, *, seed: int) -> n
                                         device=cfg.hw.device)
     physical = set_calibration.physical_of(cfg, rows).to("cpu", torch.float64).numpy()
     return np.cov(identifiability.coordinates(physical, identifiability.logged(cfg)), rowvar=False, ddof=1)
+
+
+def _spreads(prior_cov: np.ndarray, names: Sequence[str]) -> dict:
+    """Each parameter's spread under the prior covariance ``prior_cov`` (``_prior_covariance``'s), the standard deviation
+    of its coordinate."""
+    return {name: math.sqrt(prior_cov[at, at]) for at, name in enumerate(names)}
 
 
 # ── the claims ───────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -678,7 +687,7 @@ def report_sets(cfg, posterior, *, designs=None, threshold=None, confirming=(),
              f"{', '.join(repr(one) for one, _e in chosen)}: {count:,} observations simulated at each design and "
              f"subset of its variables its training drew, {n:,} draws each, seed {seed}"
              + (" (drawn)." if drawn else "."))
-    read_designs, narrowing, rarely = [], {}, set()
+    read_designs, narrowing, rarely, spread = [], {}, set(), None
     narrowed = set_inference.narrowed_region(posterior) is not None
     drawn = None
     with set_calibration.drawn_inside(posterior):
@@ -705,7 +714,10 @@ def report_sets(cfg, posterior, *, designs=None, threshold=None, confirming=(),
                     else {entry["name"]: entry["narrowing"] for entry in read["parameters"]})
                 if read["rarely_drawn"]:
                     rarely.add((design_name, subset))
-            read_designs.append({"name": design_name, "sha256": digest, "subsets": subsets})
+            own = _spreads(prior_cov, names)         # every design reads the posterior's whole set at least
+            spread = own if spread is None else spread
+            read_designs.append({"name": design_name, "sha256": digest, "subsets": subsets,
+                                 **({} if own == spread else {"spread": own})})
     variables = [channel.name for channel in posterior.experiment.channels]
     claims, not_judged = (([], []) if threshold is None
                           else needed_claims(narrowing, variables, names, threshold, rarely=rarely))
@@ -739,7 +751,7 @@ def report_sets(cfg, posterior, *, designs=None, threshold=None, confirming=(),
     results = {"mode": "sets", "what": VARIANT, "seed": seed, "observations": count, "n_samples": n,
                "threshold": threshold,
                "coordinates": {"logged": [one for one, flag in zip(names, flags) if flag],
-                               "linear": [one for one, flag in zip(names, flags) if not flag]},
+                               "linear": [one for one, flag in zip(names, flags) if not flag], "spread": spread},
                "designs": read_designs, "claims": claims, "not_judged": not_judged, "confirming": confirming_read,
                "limits": list(LIMITS)}
     if set_inference.narrowed_region(posterior) is not None:
