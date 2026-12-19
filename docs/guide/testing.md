@@ -74,9 +74,10 @@ and the session guards).
   minutes. One process, because the session installs its temporary records root once: only a single
   process can catch code that swaps the default store and never puts it back, and a gate split
   across processes hides it. Its time of record is taken in one process on a quiet machine, nothing
-  else running: at commit 98bb2201, on 18 December 2026, in the uv environment, 3946 passed and 14
-  skipped (the display-marked tests) in 33 min 18 s, at midday, the card present, so the
-  gpu-marked tests ran on it; the target of 16 minutes is not met. At commit 86c365f0, on 17
+  else running: at commit ec0360f2, on 19 December 2026, in the uv environment, 4085 passed and 14
+  skipped (the display-marked tests) in 34 min 55 s, just after midnight, the card present, so the
+  gpu-marked tests ran on it; the target of 16 minutes is not met. At commit 98bb2201, on 18
+  December, at midday, 3946 had taken 33 min 18 s; at commit 86c365f0, on 17
   December, in the afternoon, 3941 had taken 32 min 34 s; at commit 5233ed17, on 16 December, in
   the morning, 3851 had taken 32 min 17 s; at commit 34d23b80, on 15 December, at
   night, 3799 had taken 28 min 25 s; at commit 008342f6, on 11 December, 4720 had
