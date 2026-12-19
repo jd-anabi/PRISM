@@ -1,6 +1,6 @@
 # The command-line tool
 
-Checked against commit 2d43e0b7.
+Checked against commit fb4c661c.
 
 `python -m core <subcommand> [<mode>] <flags>` is PRISM's command-line tool (`core.tool`). It takes
 flags only and never prompts, so a run can be written down and repeated. This page lists every
@@ -530,7 +530,8 @@ The window's Inference step is the same two forms: on "Your recordings" it write
 as the bench experiment `bench/<observation>` ([The bench experiment](recordings.md#the-bench-experiment))
 as the run starts and infers with it, as `--experiment bench/<observation>` with a `--recording` a
 file would, `--observation-name` its "Name of the observation", which it requires; on "A simulated
-cell" it is `--cell` and `--design`, the design one of the pass rule's three.
+cell" it is `--cell` and `--design`, the design one of the pass rule's three. Its "Variables recorded",
+which stands only for a posterior of several variables, is `--variables`.
 
 - `--bounds PATH` — required; see [Configuration flags](#configuration-flags).
 - `--model NAME` — see [Configuration flags](#configuration-flags) (default the model folder the bounds file is in, upper-cased).
@@ -1260,7 +1261,13 @@ explain within rounding (one that repeats another, or sums others) is left out o
 counted. A point whose replicates are all left out, or whose reader's numbers keep none, is
 recorded as not read, saying why, and the run goes on.
 The three say `mode=SETS` on their `[cfg]` line, each mode is a parser of its own, and none takes an
-abbreviated flag. No step of the window runs them.
+abbreviated flag. The window runs all three
+([The identifiability report, the map and the rough report](window.md#the-identifiability-report-the-map-and-the-rough-report)):
+the Checks step's page of the identifiability report runs `report` and `map`, and step 1's page of the
+rough report runs `rough`, with no prior, so that its draws are of the box. The window offers no
+number of observations or of samples, no seed, no number of replicates and no route, which stay at the
+defaults below, and no `--variables` for the map, which then reads every variable the posterior was
+trained on.
 
 The points are the cells of the model's folder named with `--cell`, each once, or without it every
 cell there that holds every parameter of the box (one that cannot be read is left out and warned of),

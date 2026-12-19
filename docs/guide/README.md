@@ -1,6 +1,6 @@
 # The PRISM guide
 
-Checked against commit 368b6782.
+Checked against commit fb4c661c.
 
 This guide explains how to use PRISM, how to run it at full size, and how it is built. Each fact is
 written once, on the page it belongs to; the reading paths below take each kind of reader through the
@@ -39,9 +39,11 @@ stages as the tool's `sets` family: the Prior step builds the prior as `prior` d
 own kernel, or loads one, the Training step
 trains and averages as `sets train` and `sets average` do, the Checks step runs the pass rule at each
 of its designs, the step check, the use of each part of the input, the timing of a short fit and the
-card test, as `sets pass-rule`, `sets step`, `sets input-use`, `sets timing` and `sets smoke` do, the
-Inference step infers as `sets infer` does, and the Narrowing round step narrows as `sets round`
-does. The earlier design (its training, calibration, inference and narrowing round, on the built-in
+card test, as `sets pass-rule`, `sets step`, `sets input-use`, `sets timing` and `sets smoke` do, and
+the identifiability report and the local map, as `identifiability report` and `identifiability map`
+do, the Inference step infers as `sets infer` does, and the Narrowing round step narrows as
+`sets round` does. Step 1, Model and options, runs the rough report, as `identifiability rough` does.
+The earlier design (its training, calibration, inference and narrowing round, on the built-in
 models, which went with it) and its checks were taken out of PRISM: the commands that ran them are
 gone ([Commands that are gone](command-line.md#commands-that-are-gone)), and the records they wrote
 stay in the store, which the Records screen and `artifacts` list and delete, though no loader reads

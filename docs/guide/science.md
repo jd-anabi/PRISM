@@ -1,6 +1,6 @@
 # The science behind the settings
 
-Checked against commit 2d43e0b7.
+Checked against commit fb4c661c.
 
 ## Nondimensionalisation
 
@@ -629,51 +629,139 @@ unknown about each.
 
 ## Identifiability limits
 
-The reasons below come from the model itself and hold for any design. The figures were measured on
-the earlier design's posteriors and features, by commands and modules that went with that design.
-For a set posterior, PRISM measures each parameter's narrowing at a design
-([Calibration at a design, and the floor](#calibration-at-a-design-and-the-floor)) and how much the
-posterior leans on each part of its input
-([The use of each part of the input](#the-use-of-each-part-of-the-input)); and its local map and
-rough report read each parameter's Fisher information, and the directions read least, at a few
-points of the box ([identifiability](command-line.md#identifiability)). That information is a normal
-reader's: what moves the mean of the numbers read (the representation a posterior learned, or the
-generic set's statistics) and what moves their covariance over replicates, read with that covariance
-measured. A parameter seen only through noise moves the numbers' spread, and is read through it even
-where it moves no mean; what moves only their higher moments is not counted, so that the figure is a
-lower bound there. The spread's part is read only where the replicates outnumber the numbers read
-by enough (each half of them by five) to whiten it twice, independently; with fewer, or read by a
-cloud, the information is the mean's alone, again a lower bound (but where so few replicates shrink
-the covariance, which biases it by a factor no reading knows), and a parameter seen only through
-noise reads 0 there, which the record says.
+How far recordings narrow a parameter depends on the model, on what is recorded, and on what the
+training made of it. The reasons below come from the model itself and hold for any design. The
+figures come from development-sized trainings of the typed 3D model, read in December 2026: one
+posterior trained on the position `x` and the open probability `p` together (the experiment
+`development-two`) and one trained on the position alone (`development`), each the average of three
+trainings of an hour on the card, over the tier-1 box. They show what the readings say and how large
+the effects are at that size. The readings of the full-size training are to replace every one of
+them.
+
+**Three readings PRISM makes.** The window's step 4, Checks, makes the first two and its step 1 the
+third ([The identifiability report, the map and the rough
+report](window.md#the-identifiability-report-the-map-and-the-rough-report)), and so does the command
+line ([identifiability](command-line.md#identifiability)).
+
+- **The trained report** reads a set posterior as its calibration does, at each design and with each
+  set of variables its training drew. It gives each parameter's narrowing, the posterior's spread as
+  a share of the prior's, and the combinations of parameters it narrows, the least narrowed first.
+  At a threshold it says which variable is needed for which parameter.
+- **The local map** reads what the representation a posterior learned can tell of each parameter
+  near a few points of the box, as a Fisher information.
+- **The rough report** reads the same from the statistics alone, before any training.
+
+The information of the last two is a normal reader's: what moves the mean of the numbers read, and
+what moves their covariance over replicates, read with that covariance measured. A parameter seen
+only through noise moves the numbers' spread, and is read through it even where it moves no mean.
+What moves only their higher moments is not counted, so that the figure is a lower bound there. The
+spread's part is read only where the replicates outnumber the numbers read by enough (each half of
+them by five or more) to whiten it twice, independently. With fewer, or read by a cloud, the
+information is the mean's alone, again a lower bound (but where so few replicates shrink the
+covariance, which biases it by a factor no reading knows), and a parameter that moves only the
+numbers' spread reads 0 there, which the record says.
 
 **Three parameters are seen only through noise.** In the typed 3D hair-bundle model
-(`HAIRBUNDLEGATINGSPRING3D`), n, temp (the adaptation motors' temperature relative to the bath, 1 being thermal) and tau_c appear
-in no drift term.
+(`HAIRBUNDLEGATINGSPRING3D`), n, temp (the adaptation motors' temperature relative to the bath, 1
+being thermal) and tau_c appear in no drift term.
 
 - n enters all three noise amplitudes: the bundle `x`'s √(2/(n·beta)), the motor `xa`'s
-  √(2·temp/(n·beta·lam)) and the channels' variable `c`'s √(2·tau_c·p·(1 − p)/n)/tau (`c` follows the
-  open probability `p` and is the calcium feedback on the motor's force).
+  √(2·temp/(n·beta·lam)) and the channels' variable `c`'s √(2·tau_c·p·(1 − p)/n)/tau (`c` follows
+  the open probability `p` and is the calcium feedback on the motor's force).
 - temp enters only the motor's, and tau_c only the channels' variable's.
-- Five of the experiments PRISM ships record one channel, the bundle's displacement `x`; the other
-  four record the open probability `p` beside it
-  ([The shipped experiments](recordings.md#the-shipped-experiments)). A set posterior is trained on
-  one channel or several, each a variable of its own ([Several variables](#several-variables), and
-  [The set encoder](#the-set-encoder)); an inference reads recordings of every variable the
-  posterior was trained on, or of a subset its training drew, a variable not recorded hidden as the
-  training hid it
-  ([Recording files and drive frequencies](recordings.md#recording-files-and-drive-frequencies)).
 
-So the data see these three only as latent noise propagating into the displacement. No retraining,
-feature repair or reparameterisation gives them a handle the displacement lacks. In the August 2026
-retrain they dominated the three least-constrained directions
-([The August 2026 retrain](#the-august-2026-retrain)). What could reach them is a different
-observation: replicate recordings for all three, and the thermal tail's level for n
-([Open questions](#open-questions)); or a second channel reading the motor or the channels' variable
-(or an expression of them, such as the open probability `p`), which an experiment file can describe
-and a set posterior does not yet read. On a tier-1 box a driven recording gives n a second route,
-through the derived force scale that divides the drive, which it shares with the bath temperature T
-as the product n · T ([The tier-1 constraint and temperature](#the-tier-1-constraint-and-temperature)).
+So recordings of the position see these three only as latent noise propagating into the
+displacement, and no retraining, feature repair or reparameterisation gives them a handle the
+displacement lacks. In the August 2026 retrain they dominated the three least-constrained directions
+([The August 2026 retrain](#the-august-2026-retrain)).
+
+**The position alone barely constrains them.** Each figure is the posterior's spread as a share of
+the prior's at the bench design, so that 1 tells nothing new. The first two columns are one
+posterior, the average trained on both variables, read with both and with the position alone.
+
+| Parameter | x and p | x alone | Trained on x alone |
+|---|---|---|---|
+| n | 0.748 | 0.812 | 0.770 |
+| temp | 0.904 | 0.901 | 0.890 |
+| tau_c | 0.914 | 0.947 | 0.930 |
+
+More recordings of the development experiment's family changed this little: from its two spontaneous
+recordings to its largest design, with the position alone, n went from 0.819 to 0.803, temp from
+0.919 to 0.903, and tau_c stayed at 0.944 (the first posterior's figures). They are not the only
+weak ones. The channels' gating energy delta_E (about 0.97) and the bath temperature T (about 1.02)
+narrow least of all the parameters, with either set of variables.
+
+**What the open probability adds.** Read with `p` beside `x`, the same posterior narrows n by about
+0.07 more and tau_c by about 0.035 more, at each of the three designs, and temp no more at all. Ten
+of the thirteen parameters narrow further (beta the most, by 0.10, then n and lam by 0.07, tau by
+0.06 and s by 0.055); temp, delta_E and T do not. The posterior's log ratio, which bounds from below
+what a design tells, gains about 1.1 nats at each design, from between 12.9 and 13.5 to between 14.1
+and 14.6.
+
+Not all of that gain is the open probability's. The two-variable training gives half its rows to the
+position alone, and made 26 passes in its hour against 48 or 49, so that its reading of the position
+alone is about 3 nats behind that of a training given the whole hour to it. Against that second
+training (the table's last column) the gain over the three designs is 0.02 to 0.035 for n and 0.016
+to 0.025 for tau_c, and temp comes out less narrow, by 0.014 to 0.039. Read with the position alone,
+the two-variable average also missed the pass rule's floor at the spontaneous pair by a little,
+0.699 against 0.69, and so did not pass the rule, though it held everything else the rule asks ([The
+pass rule](#the-pass-rule)). Whether the gap closes with a longer training is for the full-size run
+to say.
+
+**What the open probability is needed for.** A claim is made at a threshold: a variable is needed
+for a parameter when the posterior narrows it to the threshold or below with the variable, at some
+design, and never without it. A posterior trained without the variable then confirms the claim, when
+it stays above the threshold at every design, or goes against it. The development reading took a
+threshold of 0.70, because three parameters lie about it; another threshold claims other parameters.
+
+| Parameter | On the average of three | On its three trainings, one by one |
+|---|---|---|
+| tau | Claimed and confirmed | Claimed and confirmed on two; on the third the position alone reaches 0.70 |
+| f_max | Claimed and confirmed, by 0.005 | Claimed on one and not confirmed; on two the position alone reaches 0.70 |
+| beta | Claimed and not confirmed: the training on the position alone reaches 0.70 at all three designs | Claimed on one and not confirmed; on two the position alone reaches 0.70 |
+
+So tau's is the only claim that holds beyond the average, and with little room: the posteriors
+trained on the position alone narrowed tau to 0.714 on the average and to 0.701 on one of the two
+trainings. The gaps between the columns of a report are the finding, and a claim is a way of reading
+them at one level. The position itself cannot be judged, since that training never drew the open
+probability alone.
+
+**The weakest directions are not settled.** The maps of the two-variable posterior were read at the
+bench design at nine points: a cell file and eight draws of the prior. At every point, with either
+set of variables, three to five of the thirteen directions carry no more information than noise
+makes. T is read weakly at every point, tau, tau_c and delta_E at five or six of the nine, and temp
+at four. But which combination is the weakest turns from one point to the next by as much as noise
+alone turns it (81 to 88 degrees at the median, where 90 is the most two directions can be apart).
+What the maps show is a weak space of a few directions, not one product of powers the data cannot
+see, and no formula is to be read from a weakest direction whose noise angle is large.
+
+**The statistics hold more than the representation learned.** At the same points, for two
+spontaneous recordings and two driven ones, the rough report read far more information than the
+trained representation's 32 numbers hold. At the cell, k reads 1.6 million from the statistics and
+18 thousand from the representation; for k, beta, f_max and s the statistics read more at each of
+the eight points both readings could be taken at, from about twice as much to more than five
+thousand times. That is room for a representation to learn more. It is not a forecast of how far a
+posterior would narrow: the information is local to a point, and a normal reader's.
+
+These maps and rough reports were read while both counted what moves the mean alone. Both now count
+what the numbers' scatter tells as well, so the figures above leave that out, and a parameter seen
+through noise may be read less weakly than they show.
+
+**What could reach them.** More recordings of the kinds the development family draws did little.
+What is left is a different observation:
+
+- replicate recordings read for their own sake, for all three, and the thermal tail's level for n
+  ([Open questions](#open-questions));
+- another variable. An experiment file can describe any expression of the model's variables,
+  intermediates and parameters, and a posterior is trained on one variable or several ([Several
+  variables](#several-variables)); five of the experiments PRISM ships record `x` and the other four
+  record `p` beside it ([The shipped experiments](recordings.md#the-shipped-experiments)). The open
+  probability gave n and tau_c a little and temp nothing. temp enters only the motor's noise, and no
+  shipped experiment records the motor.
+
+On a tier-1 box, as here, a driven recording already gives n a second route, through the derived
+force scale that divides the drive, which it shares with the bath temperature T as the product n · T
+([The tier-1 constraint and temperature](#the-tier-1-constraint-and-temperature)).
 
 **The earlier design's Fisher analysis was measured on clean features.** Its rotation, its
 eigenvalues and its least-constrained directions came from a Jacobian of the features standardised
@@ -1948,8 +2036,9 @@ A set posterior is judged by one rule (`core.SBI.set_pass_rule.pass_rule_sets`; 
   pair, 69 to 82 s at the bench design and 2,727 to 2,823 s at the largest: about 50 minutes in all,
   nearly all of it the predictive check at the largest design. A posterior of two variables runs
   each design with both and again with the position alone, its predictive checks reading both
-  variables' tests and draws with both: about three times as long, an estimate from that work, so
-  about 2.3 hours at the largest design alone. The window's Checks step runs the three designs one
+  variables' tests and draws with both: on the average of three one-hour trainings of
+  `development-two`, about 6 minutes at the spontaneous pair, 4 at the bench design and 201 at the
+  largest, about three and a half hours in all. The window's Checks step runs the three designs one
   after another, or one design alone.
 - **What was measured.** In December 2026 single six-hour trainings of the development experiment
   missed the rule at two seeds of three; two averages of three such trainings, from six seeds,

@@ -1,6 +1,6 @@
 # Architecture
 
-Checked against commit f2d77a06.
+Checked against commit fb4c661c.
 
 This page is for whoever maintains the code: how `core/` is laid out, how a run flows through it,
 and why the load-bearing parts are built the way they are. Code is cited by module and function name.
@@ -1083,20 +1083,24 @@ stage without freezing, shows its output and stops it.
 - **The set path.** Each step reaches the engine of sets of recordings where its press runs, never
   at its module's top, so that the window opens without it
   (`tests/test_recordings.py::test_only_the_recordings_path_reaches_the_drives_of_an_experiment`
-  names the window's eight files that reach the drives of an experiment through it, and where). Two
+  names the window's ten files that reach the drives of an experiment through it, and where). Three
   readings reach it too: the Checks and the Inference step's of the designs, with a set posterior in
-  use (`set_pass_rule.read_design`), and a plan's, when it names the numbers between variables for
+  use (`set_pass_rule.read_design`); the table of recordings' of each file's frames and columns
+  (`set_inference.recording_read`); and a plan's, when it names the numbers between variables for
   an experiment of one, refused in the trainer's words (`set_training.chosen_sets`). The presses:
   the Prior step's build and load call `set_prior.build_set_prior` and
   `set_records.load_training_prior`; the Training step dispatches `set_average.train_averaged_sets`,
   or `set_average.average_sets` for **Average these**; the Checks step
   `set_pass_rule.pass_rule_sets`, `set_checks.step_check_sets`, `set_checks.input_use_sets`,
-  `set_training.time_sets` and, for the card test, `check_scratch.set_card_check`, which runs the
+  `set_training.time_sets`, on the identifiability report's page `set_report.report_sets`, after
+  `set_records.load_set_posterior` for each posterior that confirms a claim, and
+  `local_map.map_sets`, and, for the card test, `check_scratch.set_card_check`, which runs the
   command line's `sets smoke` in a scratch store; the Inference step `set_inference.infer_sets`,
   `set_inference.infer_cell_sets` and, for the check of its observation,
   `set_predictive.predictive_check_sets`; the Narrowing round step `set_rounds.round_sets`. A Resume
   dispatches the same call with `resume_fit`, and a Continue with `continue_after`, each with the
-  settings the kept record holds. Step 1 imports `set_models`, which imports no torch, and
+  settings the kept record holds. Step 1's press of the rough report dispatches
+  `local_map.rough_sets`. At its module's top step 1 imports `set_models`, which imports no torch, and
   `statistic_sets`, and Home's launch (`remembered.py`) `set_models` alone.
 - **Checks.** Step 4 reads what a set posterior's checks need once, at the page's reading, and
   works every block and row from it (`check_lineage`): a design's result page is made then, from the

@@ -1,6 +1,6 @@
 # Testing
 
-Checked against commit f2d77a06.
+Checked against commit fb4c661c.
 
 This page is for whoever changes the code: the interpreter and the environment a check needs, the
 test gates and their markers, the card tests the fast gate runs, the command lines that run the
@@ -441,7 +441,7 @@ and the session guards).
   inside and minus infinity outside, its draws holding no history, a region that keeps none of the
   prior refused, and every row, at the round's fixed design, inside the region, a row past the guard
   drawn again whole and counted.
-  `tests/test_set_inference.py` (77 tests, 3 of them on the card): the inference from sets of
+  `tests/test_set_inference.py` (79 tests, 3 of them on the card): the inference from sets of
   recordings, which the command line's [sets infer](command-line.md#sets-infer) runs: bench recordings read with a set posterior of the typed 3D model's development family cut to
   recordings of 1 to 2 s, its networks fresh: on the processor, a tone read in cycles per unit of the
   cell's time; a recording's drive its condition's at its own frame times, a spontaneous one's 0;
@@ -468,6 +468,9 @@ and the session guards).
   posterior was not trained on, one named twice, none and the names given as one text refused under
   the variables; the observation's record holding its channels and variables, read back with them,
   and one written before an observation held several variables read as recording its one channel;
+  the frames of one file counted, for as many variables as it is read for, by the reading an
+  inference makes, what it refuses refused alike under the same key, and one reading giving the
+  frames and, for a `.csv`, its count of columns, a `.npy` giving none;
   the in-distribution warning naming the variable a number, offset or log scale past its range is of;
   each check of a recording (a missing file, a file of two columns, of
   numbers not finite or of text, a condition unknown or one whose settings lie outside the family,

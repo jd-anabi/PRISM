@@ -1,6 +1,6 @@
 # Getting started
 
-Checked against commit 368b6782.
+Checked against commit fb4c661c.
 
 This page takes you from a fresh installation to a first run in each front end, and shows where
 PRISM keeps what it reads and what it writes.
@@ -426,7 +426,10 @@ was loaded under.
   Design as the experiment it was made for;
   a narrowed posterior's names the observation it was narrowed around too, an observation's its count
   of recordings, a check's the design it was read at ("Two spontaneous recordings", "The bench
-  design", "The largest design", "At its round's design"). `artifacts list` shows the same columns;
+  design", "The largest design", "At its round's design"). In the Check column "Identifiability
+  report", "Local map" and "Rough report" are the readings of what the data can tell
+  ([The identifiability report, the map and the rough report](window.md#the-identifiability-report-the-map-and-the-rough-report)),
+  which decide nothing and so have no Result. `artifacts list` shows the same columns;
 - select a record, and the detail pane shows its manifest and its run's log; **Save…** writes what is
   shown to a text file, and **Lineage report…** writes the record and its parents, back through the
   chain;

@@ -1,6 +1,6 @@
 # Bringing recordings
 
-Checked against commit 368b6782.
+Checked against commit fb4c661c.
 
 This page is for a lab member who brings a preparation and its recordings to PRISM. It covers the
 files that describe a cell, which bounds file a cell is checked against, what a bench recording must
@@ -238,8 +238,8 @@ wall_s = 21600                 # Time for each training
   `learned = off` reads nothing and is refused.
 - **Checked beyond the file.** The window also checks what the reader cannot: that the bounds file is
   in the folder of bounds files the model is configured from, with the same capitals, that the experiment is at the top of the
-  model's folder of experiments, that the statistic sets name what a set holds, and that the units
-  resolve.
+  model's folder of experiments, that the statistic sets name what a set holds and can be read for
+  that experiment (the numbers between variables need one of several), and that the units resolve.
 
 In the window, step 1's **Plan** row lists the model's plans, opens on "No plan" at every launch
 (the plan last used with the model, and when, is remembered only as a hint beside the list), shows a plan's description and what it
@@ -284,8 +284,7 @@ What a bench recording must be:
   ignored, and a header row of column names cannot be read (an inference reads each file with
   `core.SBI.set_inference.checked`; the window's table of recordings counts each file's frames, and a
   `.csv`'s columns, by the same reading, with `core.SBI.set_inference.recording_read`, and says under
-  the file which of several columns are read as which variable: "Holds 3 columns: the last is read as
-  x.").
+  the file which of several columns are read as which variable).
 - **Several variables, a column each.** A posterior trained on an experiment of several channels
   ([The experiment file](#the-experiment-file)) reads a recording of several variables as a file of
   a column a variable, in the experiment's order whatever order they were named in: a `.npy` of two
@@ -297,11 +296,30 @@ What a bench recording must be:
   `variables_drawn`). A variable not recorded is hidden as the training hid it. A file of another count
   of columns than the variables, a 1-D `.npy` given for two say, is refused under the recording's
   columns, naming the recording, its count of columns and the variables (`recording_columns`). A
-  recording of one variable is read as it always was; a narrowing round narrows a posterior of one
-  variable alone, and refuses one of several under the posterior. The observation's record holds the
+  recording of one variable is read as it always was. The observation's record holds the
   experiment's `channels`, as records, and the `variables` its recordings record; one written before
   an observation held several variables, its one channel under `channel`, is read as recording that
   channel.
+- **Choosing the variables in the window.** With a posterior of several variables in use, step 5,
+  Inference, has a row "Variables recorded" under "Run on", each ticked until you untick it, and one
+  choice stands for every file of the table. Under it stands what a file must hold: "Each file holds a
+  column for each, in this order: x, p. In a .csv they are the last columns." A set of variables the
+  training never drew is refused there, before the press.
+- **Read the line under a `.csv`'s row before the press.** A `.csv` is read by its last columns,
+  whatever its other columns are, since a time column may stand first. So a file of the wrong columns
+  is read without a refusal as long as it has enough of them, and only a person can see that. Once
+  nothing in the table is blank, the window says under the file's row which columns it takes for what:
+  "Holds 3 columns: the last 2 are read as x and p, in that order." Two files it saves you from:
+  - times and `x`, with both variables ticked: "Holds 2 columns: they are read as x and p, in that
+    order." The times would be read as `x`, and `x` as `p`.
+  - `x` and `p`, with `p` unticked: "Holds 2 columns: the last is read as x." The open probability
+    would be read as the position.
+
+  A `.csv` of a single column has no such line, and neither has a `.npy`, whose columns must be the
+  variables and no others.
+- **A narrowing round is for a posterior of one variable only**, whatever an observation's recordings
+  hold. One trained on several is refused under the posterior, and the window says so on step 6 before
+  the press: "A narrowing round works for a posterior of one variable only."
 - **Frame interval.** Nothing reads a rate from the file: each recording is read at the frame interval
   given beside it, which must be the one the posterior's experiment was trained at (the training read
   its recordings at that interval alone), and a row at another is refused
@@ -649,9 +667,10 @@ standard library alone. The command line's [sets](command-line.md#sets) family r
 experiment, named by its name with `--experiment`, to train a set posterior on its family or to
 infer from bench recordings made under its conditions. The window's step 1 lists the experiments at
 the top of the model's folder (a bench experiment, in the folder `bench/` inside it, is not listed),
-says the family of the one chosen in one line, and requires one; the Training step trains on its
-family, the Checks step reads the pass rule's three designs, Inference simulates a cell at one of
-them and writes a bench experiment from its table, and a run plan names one under its first heading
+says the family of the one chosen in one line, then the variables it records ("It records x and p."),
+and requires one; the Training step trains on its family, the Checks step reads the pass rule's three
+designs, Inference simulates a cell at one of them and writes a bench experiment from its table, and a
+run plan names one under its first heading
 (`experiment = development`). The test suites read the shipped experiments, simulate their recordings
 ([An experiment's recordings](architecture.md#an-experiments-recordings)) and draw designs from
 their families ([Drawing designs from a family](#drawing-designs-from-a-family)).
@@ -713,6 +732,21 @@ to 2π and an offset fixed at 0. Its designs
 hold up to 8 spontaneous recordings and up to 12 conditions, each condition recorded 1 to 6 times
 and made of 1 or 2 components, and 1 to 32 recordings in all, each 1 to 60 s long, on a log scale;
 and they always keep the one channel.
+
+**Several variables.** Each channel is one variable, recorded in the same frames as the others. A
+second channel beside `x` makes an experiment of two, as `development-two.json` is
+([The shipped experiments](#the-shipped-experiments)): `p`, the open probability. The family's `keep`
+gives each variable its chance of being recorded, and each design a training draws keeps or hides each
+variable for all its recordings together. At least one variable is at 1, so that no design records
+nothing. With `"keep": {"x": 1.0, "p": 0.5}` half the designs record both and half record `x` alone,
+and `p` alone is never drawn; so the posterior reads recordings of both variables or of `x` alone, and
+refuses recordings of `p` alone. A variable that some of your recordings will lack needs a chance below
+1, and one that all of them hold is best kept at 1, since each set of variables takes its share of the
+training ([Several variables](science.md#several-variables)).
+
+The files then hold a column a variable, in the order of the experiment's channels, and step 5 of the
+window asks which variables they record
+([Recording files and drive frequencies](#recording-files-and-drive-frequencies)).
 
 ### The parts and their units
 
@@ -932,7 +966,9 @@ the recording it names. **Run inference** writes the bench experiment under the 
 then infers with it; a bench experiment of another table already there under that name is refused
 under the observation's name. **Fill the table** fills the drives, their kinds, frequencies and
 amplitudes, from one saved before, a blank file row a recording, and the drive's phase when its tones
-share one; a saved file it cannot read is said under its list. The drive's phase at the first frame
+share one; a saved file it cannot read is said under its list. The bench experiment holds every channel
+of the training's experiment, whichever variables the step has ticked; the observation's record says
+which ones the files recorded. The drive's phase at the first frame
 is 0 rad unless changed under "Rarely changed" or filled so. A refusal said under a file's row names
 the row by its number, which follows the row when a row above it is taken away. The table, the frame
 intervals and the drives' amplitudes open blank at every launch; the files and the drives' kinds and
