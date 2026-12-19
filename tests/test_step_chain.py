@@ -453,12 +453,16 @@ def _record(name, *, truncation=None):
 _DRAFT = SimpleNamespace(model="NADROWSKI")
 _PRIOR, _POSTERIOR, _OBSERVATION = _record("retrain_prior"), _record("retrain"), _record("cell_7")
 _NARROWED = _record("retrain_round", truncation=object())
+_OF_TWO = _record("two_variables")
+for _held, _names in ((_POSTERIOR, ("x",)), (_OF_TWO, ("x", "p"))):    # trained on one variable, and on two
+    _held.experiment = SimpleNamespace(channels=tuple(SimpleNamespace(name=_name) for _name in _names))
 _EMPTY = {}
 _MODEL = {"draft": _DRAFT}
 _WITH_PRIOR = {"draft": _DRAFT, "inf_prior": _PRIOR}
 _TRAINED = {"draft": _DRAFT, "inf_prior": _PRIOR, "posterior": _POSTERIOR}
 _OBSERVED = {"draft": _DRAFT, "inf_prior": _PRIOR, "posterior": _POSTERIOR, "observation": _OBSERVATION}
 _ROUND = {"draft": _DRAFT, "inf_prior": _PRIOR, "posterior": _NARROWED, "observation": _OBSERVATION}
+_SEVERAL = {"draft": _DRAFT, "inf_prior": _PRIOR, "posterior": _OF_TWO, "observation": _OBSERVATION}
 
 # (session, the rule's options, step, (marker, word, detail, rail words, can start, done), the spoken sentence)
 _RULE_TABLE = {
@@ -585,6 +589,10 @@ _RULE_TABLE = {
         _OBSERVED, {}, "narrowing",
         ("later", "To come", "Needs an observation", "Needs an observation", False, False),
         "Step 6, Narrowing round. To come: needs an observation"),
+    "step 6, a posterior of several variables": (
+        _SEVERAL, {"observation_on_offer": True}, "narrowing",
+        ("later", "To come", "Needs a posterior of one variable", "Needs a posterior of one variable", False, False),
+        "Step 6, Narrowing round. To come: needs a posterior of one variable"),
     "step 6, open and never in hand": (
         _OBSERVED, {"observation_on_offer": True}, "narrowing",
         ("later", "To come", "", "To come", True, False), "Step 6, Narrowing round. To come"),
@@ -837,6 +845,10 @@ def test_home_picks_its_one_next_step_in_order():
          ("Next: nothing is waiting",
           "A narrowing round is optional: it trains a second posterior that is valid only near one observation.",
           "Open Narrowing round", "inference", "narrowing", None)),
+        (_SEVERAL, {"observation_on_offer": True}, None,
+         ("Next: nothing is waiting",
+          "A narrowing round is optional, and works for a posterior of one variable only; the one in use has several.",
+          "Open Records", "records", None, None)),
         (_ROUND, {"observation_on_offer": True}, None,
          ("Next: nothing is waiting", "A narrowing round was made: the posterior in use is the narrowed one.",
           "Open Records", "records", None, None)),

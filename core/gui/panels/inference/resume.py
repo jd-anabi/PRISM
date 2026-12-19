@@ -20,6 +20,7 @@ from ... import continuing
 from ...keys import place_words
 from ...run import history
 from ...run.retry import round_resume_seed
+from ...step_facts import variables_words
 
 #: What stops a Resume before anything is read: the prior it was trained with gone.
 PRIOR_GONE_TEXT = "The prior it was trained with is no longer in Records."
@@ -29,6 +30,9 @@ OBSERVATION_GONE_TEXT = "The observation it was trained around is no longer in R
 #: The same, for a record that names neither.
 NO_PARENT_TEXT = "Its record names no posterior it narrows."
 NO_OBSERVATION_TEXT = "Its record names no observation it was trained around."
+#: What stops a narrowing round's Resume or Continue for good: the posterior it narrows is of several variables.
+SEVERAL_VARIABLES_TEXT = ("The posterior it narrows was trained on the variables {}, and a narrowing round works for a "
+                          "posterior of one variable only.")
 #: What stops a Resume, or a Continue, of a training on sets of recordings before anything starts: what steps 1 and 2
 #: hold that is not what it was trained with.
 NO_EXPERIMENT_HELD_TEXT = "Apply its model, {}, with an experiment for training in step 1 first."
@@ -150,14 +154,27 @@ def round_records_gone(kept, present) -> tuple[str, ...]:
     return tuple(found)
 
 
+def of_several_variables(parents, present) -> tuple[str, ...]:
+    """That the posterior a narrowing round narrows, the one its record's ``parents`` name, was trained on several
+    variables, which no round narrows, as its sentence, by the experiment that posterior's own record holds; none for
+    one of a single variable, and for one ``present`` does not find, which is said gone."""
+    try:
+        held = present("posterior", (parents or {})["parent_posterior"])
+        names = [channel["name"] for channel in held.body["conditioning"]["experiment"]["channels"]]
+    except Exception:                        # noqa: BLE001 -- gone, or a record that names no variables
+        return ()
+    return (SEVERAL_VARIABLES_TEXT.format(variables_words(names)),) if len(names) > 1 else ()
+
+
 def records_gone(kept, present) -> tuple[str, ...]:
     """What of the records the Resume of ``kept`` loads is no longer in Records, each a sentence, as ``present``
     (``store.get``, or a reading of it) finds them: its prior; for a kept narrowing round, then the posterior it narrows
-    and its observation. The one rule its press refuses by and the reading of what is offered says before any press;
-    no file is read and no device is asked."""
+    and its observation, and that the posterior is of several variables, when it is there and is
+    (``of_several_variables``). The one rule its press refuses by and the reading of what is offered says before any
+    press; no file is read and no device is asked."""
     found = prior_gone(kept, present)
     if getattr(kept, "region", None) is not None:
-        found += round_records_gone(kept, present)
+        found += round_records_gone(kept, present) + of_several_variables(getattr(kept, "parents", None), present)
     return found
 
 
@@ -365,17 +382,17 @@ def round_records(store, cfg, posterior_ref: str, observation_ref: str, *, field
 
 
 def continue_an_average(page, ident: str, *, cfg, prior, round_with=None, otherwise=None) -> bool:
-    """"Continue" on an average begun and not finished, the same press on the Training step's list and on the
-    Narrowing round step's (``page``, which says on its rows): the record of its last finished training, ``ident``,
-    read again; the route its record names, each continued on its own step's page alone, so that its run stands there,
-    else where it is continued said on its row; what stops it (step 1's model or experiment, step 2's prior) said on
-    its row; then the route continued after it. A narrowing round of an average is the round, handed the posterior it
-    narrows and the observation its record names, each read in the run (``round_records``), with no seed, on the card:
-    ``round_with(parent, observation, call)``, the Narrowing round step's own dispatch of the round, ``call`` holding
-    the rest of the round's arguments; an averaged training is ``otherwise(manifest)``, which only the Training step
-    gives. The page's ``_last_resumed`` is the record's id before anything is dispatched, so a refusal of the call, or
-    of the reading of either record in the run, is said on its row; a record no longer there is said there at the
-    press. True when its run was started."""
+    """"Continue" on an average begun and not finished, the same press on the Training step's list and on the Narrowing
+    round step's (``page``, which says on its rows): the record of its last finished training, ``ident``, read again;
+    the route its record names, each continued on its own step's page alone, so that its run stands there, else where
+    it is continued said on its row; what stops it (step 1's model or experiment, step 2's prior, or, for a round, the
+    several variables of the posterior it narrows) said on its row; then the route continued after it. A narrowing
+    round of an average is the round, handed the posterior it narrows and the observation its record names, each read
+    in the run (``round_records``), with no seed, on the card: ``round_with(parent, observation, call)``, the Narrowing
+    round step's own dispatch of the round, ``call`` holding the rest of the round's arguments; an averaged training is
+    ``otherwise(manifest)``, which only the Training step gives. The page's ``_last_resumed`` is the record's id before
+    anything is dispatched, so a refusal of the call, or of the reading of either record in the run, is said on its
+    row; a record no longer there is said there at the press. True when its run was started."""
     from core.artifacts import default_store
     from core.SBI import set_average
     from ...run.controller import controller
@@ -392,6 +409,8 @@ def continue_an_average(page, ident: str, *, cfg, prior, round_with=None, otherw
         page.say_on_row(ident, CONTINUED_ON_TEXT.format(place_words("narrowing" if rounds else "training")))
         return False
     problems = continue_problems(manifest, draft=page._draft(), prior=prior, store=store)
+    if rounds:
+        problems += of_several_variables(manifest.parents, store.get)
     if problems:
         page.say_on_row(ident, " ".join(problems))
         return False

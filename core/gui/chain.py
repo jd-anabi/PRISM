@@ -80,6 +80,13 @@ def _narrowed(posterior) -> bool:
     return getattr(getattr(posterior, "posterior", None), "truncation", None) is not None
 
 
+def variables_of(posterior) -> tuple:
+    """The variables the posterior in use was trained on, by their names in its experiment's order: those of the
+    experiment it holds; none for none in use, or for one that holds no experiment."""
+    channels = getattr(getattr(posterior, "experiment", None), "channels", None)
+    return tuple(channel.name for channel in channels) if isinstance(channels, (list, tuple)) else ()
+
+
 def _trained(posterior, named: str) -> str:
     """What step 3 says it holds: the posterior by its name, then an average's count of trainings and whether it was
     narrowed, "tier1_avg, average of 3", "bench_narrowed, average of 3, narrowed"."""
@@ -167,7 +174,7 @@ def step_states(session, *, live: str | None = None, stopping: bool = False, pen
     prior = getattr(session, "inf_prior", None)
     posterior = getattr(session, "posterior", None)
     observation = getattr(session, "observation", None)
-    narrowed = _narrowed(posterior)
+    narrowed, several = _narrowed(posterior), len(variables_of(posterior)) > 1
     counted = checks is not None
 
     def named(record) -> str:
@@ -191,8 +198,9 @@ def step_states(session, *, live: str | None = None, stopping: bool = False, pen
         "checks": ((None if getattr(checks, "can_check", False) is True else "Needs a prior") if counted
                    else "Needs a prior" if prior is None else "Needs a posterior" if posterior is None else None),
         "infer": None if posterior is not None else "Needs a posterior",
-        "narrowing": ("Needs a posterior" if posterior is None else "Needs a prior" if prior is None
-                      else None if observation_on_offer else "Needs an observation"),
+        "narrowing": ("Needs a posterior" if posterior is None else "Needs a posterior of one variable" if several
+                      else "Needs a prior" if prior is None else None if observation_on_offer
+                      else "Needs an observation"),
     }
 
     states, waiting = [], {}
@@ -328,7 +336,7 @@ def next_step(session, states, *, run=None, picks=None, offers=(), checks=None) 
     a model in use last time, what was in use last time, which the button applies and loads, staying on Home. Then the step in
     hand among ``states``, which reads the steps in their order (no model, no prior, no posterior, a deciding check that
     applies still open, no observation); otherwise nothing is waiting, and the narrowing round is offered, or Records
-    once the posterior in use is a narrowed one."""
+    once the posterior in use is a narrowed one, or one of several variables, which no round narrows."""
     place = getattr(run, "place", None)
     if place is not None:
         part, page = place
@@ -365,6 +373,9 @@ def next_step(session, states, *, run=None, picks=None, offers=(), checks=None) 
     if _narrowed(getattr(session, "posterior", None)):
         return Next("Next: nothing is waiting", "A narrowing round was made: the posterior in use is the narrowed "
                     "one.", "Open Records", "records", None)
+    if len(variables_of(getattr(session, "posterior", None))) > 1:
+        return Next("Next: nothing is waiting", "A narrowing round is optional, and works for a posterior of one "
+                    "variable only; the one in use has several.", "Open Records", "records", None)
     return Next("Next: nothing is waiting", "A narrowing round is optional: it trains a second posterior that is "
                 "valid only near one observation.", "Open Narrowing round", "inference", "narrowing")
 

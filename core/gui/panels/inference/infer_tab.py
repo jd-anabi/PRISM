@@ -51,6 +51,7 @@ from core.Helpers import file_manager, labels
 from core.refusals import Refusal
 
 from ... import design, record_words, set_readings, settings, style
+from ...chain import variables_of
 from ...check_catalogue import DESIGN_KEY, DESIGNS, set_entry
 from ...remembered import (SETS_POSTERIOR_KEY, SET_CELL_KEY, SET_CELL_MODEL_KEY, SET_DESIGN_KEY, SET_INFER_MODE_KEY,
                            SET_RECORDINGS_KEY, SET_VARIABLES_KEY, put_many)
@@ -424,8 +425,7 @@ class InferPanel(StepPage):
         """The row of the variables recorded as the posterior in use stands: its experiment's variables, when it was
         trained on several; off the page with any other, or none, what was ticked kept for when they are offered
         again."""
-        experiment = getattr(self._set_posterior(), "experiment", None)
-        names = tuple(channel.name for channel in getattr(experiment, "channels", ()))
+        names = variables_of(self._set_posterior())
         row = self.form.rows["variables"]
         row.set_shown(len(names) > 1)
         if row.is_shown():
@@ -1028,7 +1028,8 @@ class InferPanel(StepPage):
     def _say_the_result(self, inference, *, asked: str) -> None:
         """The result of the run that has ended, read from its records: each parameter's range, each recording against
         what the training saw, what was saved, the predictive check of the observation beneath, and the next steps:
-        "Narrow around this observation" where the round can be run around it, and "Run another inference"."""
+        "Narrow around this observation" where the round can be run around it, which is never with a posterior of
+        several variables, and "Run another inference"."""
         results = getattr(inference, "results", None)
         results = results if isinstance(results, dict) else {}
         observation = getattr(getattr(self._screen, "session", None), "observation", None)
@@ -1048,7 +1049,8 @@ class InferPanel(StepPage):
         self._result_of = (posterior, observation) if observation is not None else None
         self.check_button.setVisible(self._result_of is not None)
         narrowed = self._narrowed_digest(posterior)
-        narrow = observation is not None and (narrowed is None or getattr(observation, "digest", None) == narrowed)
+        narrow = (observation is not None and len(variables_of(posterior)) < 2
+                  and (narrowed is None or getattr(observation, "digest", None) == narrowed))
         region.set_next_steps(((NextStep(NARROW_WORDS, "narrowing", {"observation": observation.id}),)
                                if narrow else ()) + (NextStep(ANOTHER_WORDS, self.step),))
 

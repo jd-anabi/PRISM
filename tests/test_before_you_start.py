@@ -483,7 +483,8 @@ YET = ("a setting cannot be used", "this model is not listed", "the limits typed
        "no saved posterior is chosen", "no posterior is saved yet",
        "the name cannot be used", "a name is needed", "the note cannot be used",
        "the units file chosen cannot be used", "needs a posterior",
-       "the posterior in use is not one of sets of recordings", "the prior in use is not the posterior's own",
+       "the posterior in use is not one of sets of recordings", "the posterior in use has several variables",
+       "the prior in use is not the posterior's own",
        "the cell does not fit", "no cell file is chosen", "the table of recordings is not complete",
        "a recording cannot be used", "the variables recorded cannot be used", "needs an observation",
        "the observation cannot be used", "needs an experiment")
@@ -602,6 +603,19 @@ def test_what_the_round_uses_is_named():
     assert [fact.blocks for fact in held if fact.blocks] == ["needs a posterior", "needs a prior",
                                                              "needs an observation"]
     assert reason_beside(held, live=False, nothing_to_apply=False) == "Cannot start yet: needs a posterior, and 2 more above."
+
+
+def test_a_posterior_of_several_variables_blocks_the_round_before_anything_else():
+    """A narrowing round works for a posterior of one variable only: one of several is said so first, naming it and its
+    variables, "Blocked." until another posterior is loaded or made, whatever else is missing."""
+    from core.gui.step_facts import ROUND_SEVERAL_TEXT, round_facts
+    said = ROUND_SEVERAL_TEXT.format("two", "x and p")
+    assert said == ("Posterior two was trained on the variables x and p. A narrowing round works for a posterior of "
+                    "one variable only.")
+    held = round_facts(**ROUND, several=said, needs=("observation",))
+    assert _said(held)[0] == ("lock", said) and ("info", ROUND["uses"]) in _said(held)
+    assert [fact.blocks for fact in held if fact.blocks] == ["the posterior in use has several variables",
+                                                             "needs an observation"]
 
 
 def test_a_prior_that_is_not_the_posteriors_own_blocks():

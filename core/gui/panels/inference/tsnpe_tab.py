@@ -36,6 +36,7 @@ from core.refusals import Refusal, require_at_least, require_between
 from core.SBI import truncate
 
 from ... import design, fonts, plans, record_words, set_readings, settings, style
+from ...chain import variables_of
 from ...continuing import KEPT_HEADS
 from ...memory_limit import limit_words, memory_limit_in_force
 from ...remembered import ROUND_OBSERVATION_KEY, ROUND_WALL_S_KEY, put_many
@@ -45,9 +46,10 @@ from ...run.model import RunSpec
 from ...run.view import WrappedWords
 from ...step_facts import (CANNOT_BE_USED_BLOCKS, CANNOT_BE_USED_TEXT, CARRIED_TEXT, CHANGED_TO_TEXT,
                            CHECK_THIS_WORDS, DIRECTIONS_TEXT, NO_OBSERVATION_WORDS, REGION_TEXT, REGION_WARN_BELOW,
-                           ROUND_CAME_FROM_TEXT, ROUND_IN_USE_TEXT, ROUND_RESUME_TEXT, ROUND_START_WORDS,
-                           ROUND_TRAININGS_TEXT, SAME_OBSERVATION_WORDS, Fact, narrows_around, pressed_reading,
-                           round_facts, round_uses, set_row_problem, set_total_words)
+                           ROUND_CAME_FROM_TEXT, ROUND_IN_USE_TEXT, ROUND_RESUME_TEXT, ROUND_SEVERAL_TEXT,
+                           ROUND_START_WORDS, ROUND_TRAININGS_TEXT, SAME_OBSERVATION_WORDS, Fact, narrows_around,
+                           pressed_reading, round_facts, round_uses, set_row_problem, set_total_words,
+                           variables_words)
 from ...widgets.artifact_picker import StorePicker
 from ...widgets.ask import ask
 from ...widgets.form import HoursAndMinutes, NameAndNote
@@ -592,6 +594,9 @@ class TSNPEPanel(StepPage):
             rows["observation"].set_line("info", CARRIED_TEXT.format(self._carried))
         else:
             rows["observation"].set_line("warn" if self._changed else "", self._changed)
+        names = variables_of(posterior)
+        several = ROUND_SEVERAL_TEXT.format(record_words.label_of(posterior), variables_words(names)) if (
+            len(names) > 1) else ""
         needs = [name for name, held in (("posterior", posterior), ("prior", prior), ("observation", key)) if not held]
         uses = prior_own = ""
         if posterior is not None and prior is not None and key:
@@ -607,8 +612,8 @@ class TSNPEPanel(StepPage):
         total = "" if found.keys() & {"wall_s"} else set_total_words(self._trainings(), rows["wall_s"].value())
         names = [fact for fact in (self._names.name_fact(), self._names.note_fact()) if fact]
         field_facts = [*observation_facts, *(Fact("err", line, SETTING_BLOCKS) for line, _said in found.values())]
-        return round_facts(needs=needs, uses=uses, prior_own=prior_own or None, total=total, tight=tight,
-                           memory=limit_words(memory_limit_in_force()), uncommitted=self._uncommitted,
+        return round_facts(several=several, needs=needs, uses=uses, prior_own=prior_own or None, total=total,
+                           tight=tight, memory=limit_words(memory_limit_in_force()), uncommitted=self._uncommitted,
                            others_pending=self._others_pending(), name_facts=names, field_facts=field_facts,
                            plan_lines=self.plan_lines())
 
@@ -702,10 +707,11 @@ class TSNPEPanel(StepPage):
         """Start the narrowing round on the configuration, the posterior and the prior in use, around the observation
         chosen, handed by its id and read by the set path's reader in the run, as it begins, never on the window's
         thread: a refusal of the reading is said as any refusal made before anything is spent is, a fault as the run's
-        fault."""
+        fault. Nothing starts while one of them is missing, or with a posterior of several variables, which no round
+        narrows: the facts say so beside the button."""
         cfg, prior, posterior = self._held()
         key = self.obs_picker.key()
-        if posterior is None or prior is None or not key:
+        if posterior is None or prior is None or not key or len(variables_of(posterior)) > 1:
             return
         try:
             knobs = self._read_knobs()

@@ -2938,6 +2938,20 @@ def test_the_result_reads_each_recording_inside_or_outside_and_never_stops(tmp_p
                                                                     "Run another inference"]
 
 
+def test_a_result_of_several_variables_offers_no_narrowing(tmp_path, monkeypatch):
+    """The result of an inference with a posterior of several variables offers no round around its observation, which no
+    narrowing round could make, and still offers another inference."""
+    from types import SimpleNamespace
+    with _inference_on_two_variables(tmp_path, monkeypatch) as (screen, page, _cfg, _posterior, _bench):
+        screen.session.observation = SimpleNamespace(
+            kind="observation", id="o1", name="obs_1", digest="ab" * 8, recordings=(),
+            manifest=SimpleNamespace(body={"mode": "sets"}, created=None, parents={}))
+        page._say_the_result(SimpleNamespace(kind="inference", id="i1", name="", results={},
+                                             manifest=SimpleNamespace(parents={"observation": "o1"}, created=None)),
+                             asked="")
+        assert [step.words for step in page.result.next_steps()] == ["Run another inference"]
+
+
 def test_the_observations_predictive_check_is_offered_and_read_as_informing(tmp_path, monkeypatch):
     """Beneath the result stands the predictive check of the observation: its press runs the set path's predictive
     check of the posterior in use against that observation, on the card, as a check that informs and decides nothing;
@@ -3476,16 +3490,22 @@ def test_the_round_shows_the_parents_trainings_and_dispatches_round_sets_with_ev
         assert type(handed["seed"]) is int and 0 <= handed["seed"] < 2 ** 31, handed
 
 
-def test_a_round_of_a_two_variable_posterior_reads_its_observations_variables(tmp_path, monkeypatch):
-    """Which variables a round's observation records is the observation's own, so the Narrowing round step holds no row
-    of them: with a posterior of x and p in use and an observation of x alone chosen, its press dispatches the set
-    path's round with that observation as it stands and nothing said of variables, and "Before you start" names the
-    variables the observation records, for one of x alone and for one of both; a posterior of one variable's round says
-    none, as before."""
-    from core.SBI import set_inference, set_rounds
+def test_a_posterior_of_several_variables_is_not_narrowed(tmp_path, monkeypatch):
+    """A narrowing round works for a posterior of one variable only. With a posterior of x and p in use the Narrowing
+    round step says so before any press, first among what stops it, naming the posterior and its variables: its button
+    is greyed with the reason beside it, a press dispatches nothing, a plan's fill of the form lifts nothing, and the
+    step's state asks for a posterior of one variable. The facts still name the observation chosen and the variables
+    its recordings record, for one of x alone and for one of both. A posterior of one variable put in use opens the
+    step again, and its press dispatches the round as it always was."""
+    from types import SimpleNamespace
+    from core.SBI import set_rounds
     from core.artifacts import default_store
-    from tests._fixtures import (recording_dispatch, training_of_the_typed_model, two_variable_set_posterior,
-                                 write_set_observation)
+    from core.gui import plans as window_plans
+    from tests._fixtures import (recording_dispatch, set_posterior_record, training_of_the_typed_model,
+                                 two_variable_set_posterior, write_set_observation)
+    said = ("Posterior two was trained on the variables x and p. A narrowing round works for a posterior of one "
+            "variable only.")
+    beside = "Cannot start yet: the posterior in use has several variables."
     with training_of_the_typed_model(tmp_path, monkeypatch, experiment="development-two") as (
             screen, _training, cfg, prior):
         store = default_store()
@@ -3499,22 +3519,88 @@ def test_a_round_of_a_two_variable_posterior_reads_its_observations_variables(tm
         page = screen.tsnpe_panel
         page.names.name.setText("round_1")
         assert "variables" not in page.form.rows
-        for ident, said in ((both, "observation x_and_p, your own recordings, 2 s, of the variables x and p."),
-                            (alone, "observation x_alone, your own recordings, 2 s, of the variable x.")):
+        seen = recording_dispatch(monkeypatch)
+        for ident, named in ((both, "observation x_and_p, your own recordings, 2 s, of the variables x and p."),
+                             (alone, "observation x_alone, your own recordings, 2 s, of the variable x.")):
             page.read_facts()                         # the saved observations listed, then the one chosen read
             page.obs_picker.restore_key(ident)
             page.read_facts()
-            (uses,) = [fact.sentence for fact in page.facts_from_form() if fact.sentence.startswith("Posterior two")]
-            assert uses.endswith(said), uses
-        assert page.foot.main_button.isEnabled(), page.foot.reason.text()
-        observation = object()
-        monkeypatch.setattr(set_inference, "load_set_observation", lambda _store, _cfg, _ref: observation)
-        seen = recording_dispatch(monkeypatch)
+            facts = page.facts_from_form()
+            (uses,) = [fact.sentence for fact in facts if fact.sentence.startswith("Posterior two and its prior")]
+            assert uses.endswith(named), uses
+            assert facts[0].sentence == said and [fact for fact in facts if fact.blocks] == [facts[0]], facts
+            assert not page.foot.main_button.isEnabled() and page.foot.reason.text() == beside
+            page._main_clicked()
+            page.main_pressed()
+            assert seen == [], "a round no posterior of several variables can have was dispatched"
+        values = {("Narrowing round", "hpd_level"): 0.995, ("Narrowing round", "max_passes"): 9}
+        assert window_plans.fill_forms(screen, values, window_plans.PlanSource(
+            "plan", "zz_round", tmp_path / "zz_round.txt", "", None, values))
+        assert page.form.rows["max_passes"].value() == 9
+        assert not page.foot.main_button.isEnabled() and page.foot.reason.text() == beside
         page.main_pressed()
-        ((fn, args, handed),) = _round_calls(seen)
-        assert fn is set_rounds.round_sets and args[:3] == (cfg, posterior, prior)
-        assert (args[3].kind, args[3].id) == ("observation", alone) and args[3].read() is observation
-        assert "variables" not in handed, handed
+        assert seen == []
+        state = screen.step_states()[5]
+        assert (state.detail, state.can_start) == ("Needs a posterior of one variable", False), state
+
+        ident = set_posterior_record(store, cfg, prior=prior.id, name="dev_long").id
+        single = SimpleNamespace(kind="posterior", id=ident, name="dev_long", manifest=store.get("posterior", ident),
+                                 experiment=experiment_trained_for(), members=(), region=None)
+        screen.session.posterior = single
+        screen.refresh_gates()
+        page.read_facts()
+        assert not any(fact.blocks for fact in page.facts_from_form()), page.facts_from_form()
+        assert page.foot.main_button.isEnabled() and screen.step_states()[5].can_start
+        page.main_pressed()
+        ((fn, args, _handed),) = _round_calls(seen)
+        assert fn is set_rounds.round_sets and args[:3] == (cfg, single, prior) and args[3].id == alone
+
+
+def test_a_kept_round_of_a_posterior_of_several_variables_offers_no_resume(tmp_path, monkeypatch):
+    """A kept narrowing round whose posterior was trained on several variables cannot be trained on: its row says why in
+    place of Resume and still deletes it, Home offers it nowhere, and a Resume asked for all the same starts nothing.
+    An average of such a round, begun and not finished, is refused on its row at its Continue. A kept round of a
+    posterior of one variable is offered with its Resume, as before."""
+    from core.artifacts import default_store
+    from core.gui import continuing
+    from tests._fixtures import (averaging_block, build_set_fit_record, recording_dispatch, set_posterior_record,
+                                 set_region_dict, training_of_the_typed_model, two_variable_set_posterior,
+                                 write_set_observation)
+    said = ("The posterior it narrows was trained on the variables x and p, and a narrowing round works for a "
+            "posterior of one variable only.")
+    with training_of_the_typed_model(tmp_path, monkeypatch, experiment="development-two") as (
+            screen, _training, cfg, prior):
+        store = default_store()
+        parents = {"parent_posterior": two_variable_set_posterior(store, cfg, prior)[0].id,
+                   "observation": write_set_observation(store, cfg, name="x_and_p", experiment="development-two",
+                                                        channels=("x", "p"))}
+        kept = build_set_fit_record(store, prior=prior.id, posterior_name="round_1", parents=parents,
+                                    region=set_region_dict(level=0.995, n_directions=3))
+        begun = set_posterior_record(
+            store, cfg, prior=prior.id, experiment="development-two", name="x_1", parents=parents,
+            over={("amortized",): False, ("truncation",): {"kind": "sets"},
+                  ("config", "averaging"): averaging_block(1, 3, "x"), ("config", "hpd_level"): 0.999,
+                  ("config", "n_directions"): 5}).id
+        single = set_posterior_record(store, cfg, prior=prior.id, name="dev_long", over={
+            ("conditioning", "experiment"): {"name": "development", "channels": [{"name": "x"}]}}).id
+        of_one = build_set_fit_record(store, prior=prior.id, posterior_name="round_2",
+                                      parents={**parents, "parent_posterior": single},
+                                      region=set_region_dict(level=0.995, n_directions=3))
+        page = screen.tsnpe_panel
+        page.read_facts()
+        seen = recording_dispatch(monkeypatch)
+        # by their kinds too: a kept training and a posterior made in one second have one id, each among its own kind
+        rows = {(offer.kind, offer.kept): (offer, parts) for offer, parts in page._kept_rows}
+        assert set(rows) == {("round", kept), ("average", begun), ("round", of_one)}, rows
+        offer, parts = rows["round", of_one]
+        assert offer.why_not == "" and parts["resume"].text() == "Resume" and not parts["resume"].isHidden()
+        offer, parts = rows["round", kept]
+        assert offer.why_not == said == parts["why"].text() and parts["resume"].isHidden()
+        assert not parts["delete"].isHidden()
+        assert continuing.for_home(one for one in screen.offers() if (one.kind, one.kept) == ("round", kept)) is None
+        assert screen.resume_round(kept) is False and page.said_on_row(kept) == said and seen == []
+        page._said_on_row.clear()
+        assert page.continue_pressed(begun) is False and page.said_on_row(begun) == said and seen == []
 
 
 def test_a_kept_round_reads_which_training_of_how_many_and_resumes_in_its_region(tmp_path, monkeypatch):
