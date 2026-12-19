@@ -637,8 +637,8 @@ def test_an_outside_reading_names_the_variable_its_number_is_of():
 
     assert said(variable="p") == "offset of p lies at 9, past the range the training read, 0.1 to 0.9."
     assert said(variable="x") == "offset of x lies at 9, past the range the training read, 0.1 to 0.9."
-    assert said(name="coherence_1", variable="x-p") == (
-        "coherence_1 of x and p lies at 9, past the range the training read, 0.1 to 0.9.")
+    assert said(name="coherence_01", variable="x-p") == (
+        "coherence_01 of x and p lies at 9, past the range the training read, 0.1 to 0.9.")
     assert said() == said(variable=None) == "offset lies at 9, past the range the training read, 0.1 to 0.9."
 
 

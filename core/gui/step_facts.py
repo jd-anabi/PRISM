@@ -952,7 +952,7 @@ def columns_fact(columns: "int | None", names: Sequence[str], every: Sequence[st
 
 def _past_number_words(past: dict) -> str:
     """A number past its range by its name and, for a posterior of several variables, the variable it is read from, its
-    record naming a pair's two with a dash between: "offset of p", "coherence_1 of x and p"."""
+    record naming a pair's two with a dash between: "offset of p", "coherence_01 of x and p"."""
     name, variable = past.get("name"), past.get("variable")
     return NUMBER_OF_TEXT.format(name, variables_words(variable.split("-"))) if isinstance(variable, str) and variable \
         else f"{name}"
