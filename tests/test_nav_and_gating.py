@@ -2967,6 +2967,31 @@ def test_a_result_of_several_variables_offers_no_narrowing(tmp_path, monkeypatch
         assert [step.words for step in page.result.next_steps()] == ["Run another inference"]
 
 
+def test_a_result_of_several_variables_says_which_its_recordings_record(tmp_path, monkeypatch):
+    """The same recordings read for x alone and then for x and p give two observations that only their variables tell
+    apart: the result says them beside the observation it saved, and so does what the step holds in use. An outside
+    reading names the variable its number is of, so that an offset of x is not read for one of p."""
+    from types import SimpleNamespace
+    with _inference_on_two_variables(tmp_path, monkeypatch) as (screen, page, _cfg, _posterior, _bench):
+        channels = [{"name": "x"}, {"name": "p"}]
+        for recorded, said, of in ((["x"], "x alone", "x"), (["x", "p"], "x and p", "x-p")):
+            screen.session.observation = SimpleNamespace(
+                kind="observation", id="o1", name="obs_1", digest="ab" * 8,
+                recordings=(SimpleNamespace(condition=None, length=2.0),),
+                manifest=SimpleNamespace(body={"mode": "sets", "conditioning": {"channels": channels,
+                                                                                "variables": recorded}},
+                                         created=None, parents={}))
+            past = {"name": "offset", "set": None, "value": 9.0, "lo": 0.1, "hi": 0.9, "variable": of}
+            page._say_the_result(SimpleNamespace(
+                kind="inference", id="i1", name="inf_1",
+                results={"recordings": [{"recording": 1, "outside": True, "past_range": [past]}]},
+                manifest=SimpleNamespace(parents={"observation": "o1"}, created=None)), asked="")
+            sentences = [fact.sentence for fact in page.result.sentences()]
+            assert sentences[-1] == f"Saved as the inference inf_1 and the observation obs_1, which records {said}."
+            assert f": offset of {of.replace('-', ' and ')} lies at 9, past" in sentences[0], sentences[0]
+            assert page.in_use_words() == ("obs_1", f"It records {said}. Saved as a record.")
+
+
 def test_the_observations_predictive_check_is_offered_and_read_as_informing(tmp_path, monkeypatch):
     """Beneath the result stands the predictive check of the observation: its press runs the set path's predictive
     check of the posterior in use against that observation, on the card, as a check that informs and decides nothing;
@@ -3065,6 +3090,13 @@ def _lines(page, number: int) -> list:
 def _read_as(sentence: str) -> tuple:
     """The line that says what a file's columns are read as, as ``_lines`` reads it."""
     return "info", f"Information. {sentence}"
+
+
+def _read_as_x_perhaps_p(columns: int) -> tuple:
+    """The line of a .csv of ``columns`` columns read for x alone with a posterior of x and p, as ``_lines`` reads it:
+    the file may hold p where x is read."""
+    return "warn", (f"Attention. Holds {columns} columns: the last is read as x. The file may hold p there: to read x "
+                    f"alone, give one whose last column is x.")
 
 
 def _a_csv(folder, name: str, *columns) -> str:
@@ -3167,7 +3199,7 @@ def test_a_file_of_two_columns_enters_the_table_for_two_variables(tmp_path, monk
     the tick put back lifts it at once, before any reading, whether the reading found it or a press was told it, for
     it was said of other variables. A .npy of three columns, and a file of one, are refused on their rows while both are
     ticked. Three columns of a .csv, times, x and p, are read either way, as its last columns: with p's tick off it is
-    the last, p's own, that is read as x, and the row says so."""
+    the last, p's own, that is read as x, and the row warns of it."""
     import numpy as np
     from core.gui.step_facts import TABLE_REFUSED_BLOCKS
     from core.refusals import Refusal
@@ -3216,20 +3248,21 @@ def test_a_file_of_two_columns_enters_the_table_for_two_variables(tmp_path, monk
         table = tmp_path / "table.csv"
         np.savetxt(table, timed, delimiter=",")
         page.groups.row_of(1).path.set_value(str(table))
-        for on, said in ((True, "Holds 3 columns: the last 2 are read as x and p, in that order."),
-                         (False, "Holds 3 columns: the last is read as x.")):
+        for on, said in ((True, _read_as("Holds 3 columns: the last 2 are read as x and p, in that order.")),
+                         (False, _read_as_x_perhaps_p(3))):
             _tick(page, "p", on)
             assert page.groups.reading(1) == ("", "") and page.foot.main_button.isEnabled(), page.foot.reason.text()
-            assert _lines(page, 1) == [_read_as(said)], _lines(page, 1)
+            assert _lines(page, 1) == [said], _lines(page, 1)
 
 
 def test_a_csv_says_under_its_row_what_its_columns_are_read_as(tmp_path, monkeypatch):
     """A .csv is read by its last columns, whatever stands before them, so nothing refuses one whose columns are others
     than the variables ticked: every .csv of more than one column says under its own row how many it holds and which are
-    read as which variable, as information that stops nothing. Of a file of the times and x, with x and p ticked as the
-    row opens, it says the two are read as x and p; and of one of x and p, or of the times, x and p, with p's tick off,
-    that the last, which is p's, is read as x. A .npy and a file of one column say nothing, nor does a file that is
-    refused, whose refusal stands alone, nor any while the variables ticked cannot be used."""
+    read as which variable, and stops nothing. Of a file of the times and x, with x and p ticked as the row opens, it
+    says the two are read as x and p, as information; and of one with a column for each, of x and p or of the times, x
+    and p, with p's tick off, that the last is read as x, as a warning that the file may hold p there: two columns may
+    be the times and x, or x and p, and nothing in the file tells which. A .npy and a file of one column say nothing,
+    nor does a file that is refused, whose refusal stands alone, nor any while the variables ticked cannot be used."""
     import numpy as np
     with _inference_on_two_variables(tmp_path, monkeypatch) as (_screen, page, _cfg, _posterior, _bench):
         _two_column_table(page, tmp_path)
@@ -3242,15 +3275,14 @@ def test_a_csv_says_under_its_row_what_its_columns_are_read_as(tmp_path, monkeyp
                 (True, {"both.npy": "", "times and x": "Holds 2 columns: they are read as x and p, in that order.",
                         "x and p": "Holds 2 columns: they are read as x and p, in that order.",
                         "times, x and p": "Holds 3 columns: the last 2 are read as x and p, in that order."}),
-                (False, {"x.npy": "", "x.csv": "", "times and x": "Holds 2 columns: the last is read as x.",
-                         "x and p": "Holds 2 columns: the last is read as x.",
-                         "times, x and p": "Holds 3 columns: the last is read as x."})):
+                (False, {"x.npy": "", "x.csv": "", "times and x": 2, "x and p": 2, "times, x and p": 3})):
             page.variables.boxes["p"].setChecked(ticked)
             for name, said in read.items():
                 page.groups.row_of(1).path.set_value(files[name])
                 page.read_facts()
                 _frames_come(page)
-                assert _lines(page, 1) == ([_read_as(said)] if said else []), (ticked, name, _lines(page, 1))
+                line = _read_as(said) if isinstance(said, str) else _read_as_x_perhaps_p(said)
+                assert _lines(page, 1) == ([line] if said else []), (ticked, name, _lines(page, 1))
                 assert page.foot.main_button.isEnabled() and page.groups.reading(1) == ("", ""), (ticked, name)
                 facts = page.facts_from_form()
                 assert not any(fact.blocks or "Holds" in fact.sentence for fact in facts), (ticked, name)
@@ -3262,7 +3294,7 @@ def test_a_csv_says_under_its_row_what_its_columns_are_read_as(tmp_path, monkeyp
         assert kind == "err" and "holds 1 column," in sentence, sentence
         page.groups.row_of(1).path.set_value(files["times, x and p"])
         _tick(page, "p", False)
-        assert _lines(page, 1) == [_read_as("Holds 3 columns: the last is read as x.")]
+        assert _lines(page, 1) == [_read_as_x_perhaps_p(3)]
         # from x alone to p alone, which the training never drew, before the file is read for both; then none at all
         page.variables.boxes["p"].setChecked(True)
         for off in ("x", "p"):
@@ -3316,17 +3348,18 @@ def test_a_posterior_of_one_variable_says_which_column_of_a_csv_it_reads(tmp_pat
 
 def test_what_a_csv_is_read_as_follows_the_ticks_and_the_posterior(tmp_path, monkeypatch):
     """What a file's columns are read as comes from the reading its frames come from, and is said of the variables
-    ticked and of the posterior in use as they stand: a tick put on or off, another posterior in use and none change
-    it. While a file is read nothing is said of it; and a reading begun for the variables ticked before, which ends
-    after the tick has changed, leaves no word under the row, then or at any drawing after it, until the file's reading
-    for the variables ticked now has come."""
+    ticked and of the posterior in use as they stand: a tick put on or off, another posterior in use and none change it,
+    and a posterior of x alone, which has no other variable the file may hold, is warned of nothing. While a file is
+    read nothing is said of it; and a reading begun for the variables ticked before, which ends after the tick has
+    changed, leaves no word under the row, then or at any drawing after it, until the file's reading for the variables
+    ticked now has come."""
     import os
     import threading
     import numpy as np
     from tests._runs import turn_until
     app = qt_app()
     both = _read_as("Holds 3 columns: the last 2 are read as x and p, in that order.")
-    alone = _read_as("Holds 3 columns: the last is read as x.")
+    alone, plain = _read_as_x_perhaps_p(3), _read_as("Holds 3 columns: the last is read as x.")
     with _inference_on_two_variables(tmp_path, monkeypatch) as (screen, page, _cfg, posterior, _bench):
         _two_column_table(page, tmp_path)
         times = np.arange(2000) * 1e-3
@@ -3339,7 +3372,7 @@ def test_what_a_csv_is_read_as_follows_the_ticks_and_the_posterior(tmp_path, mon
             _tick(page, "p", on)
             assert _lines(page, 1) == [said], (on, _lines(page, 1))
         single, others = _a_posterior_of_x_and_one_of_x_and_q(posterior)
-        for held, said in ((single, [alone]), (others, [_read_as("Holds 3 columns: the last 2 are read as x and q, in "
+        for held, said in ((single, [plain]), (others, [_read_as("Holds 3 columns: the last 2 are read as x and q, in "
                                                                 "that order.")]), (None, []), (posterior, [both])):
             screen.session.posterior = held
             screen.refresh_gates()

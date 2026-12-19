@@ -605,6 +605,43 @@ def test_what_the_round_uses_is_named():
     assert reason_beside(held, live=False, nothing_to_apply=False) == "Cannot start yet: needs a posterior, and 2 more above."
 
 
+def test_what_the_fifth_step_holds_says_the_variables_of_an_experiment_of_several():
+    """An observation of an experiment of several variables says those its recordings record; one of an experiment of one
+    variable says what it always did, and so does one made before an observation held several, whose record names its one
+    channel and no variables."""
+    from core.gui.step_facts import observation_in_use
+    several = {"channels": [{"name": "x"}, {"name": "p"}]}
+    source = {"kind": "experimental", "recordings": [{"length": 2.0}]}
+    for recorded, said in ((["x"], "It records x alone. Saved as a record."),
+                           (["x", "p"], "It records x and p. Saved as a record.")):
+        held = {"mode": "sets", "source": source, "conditioning": {**several, "variables": recorded}}
+        assert observation_in_use("obs_1", held) == ("obs_1", said)
+    for conditioning in ({"channels": [{"name": "x"}], "variables": ["x"]}, {"channel": {"name": "x"}}, several, None):
+        held = {"mode": "sets", "source": source, "conditioning": conditioning}
+        assert observation_in_use("obs_1", held) == ("obs_1", "Saved as a record."), conditioning
+    assert observation_in_use("obs_1", {"source": {"kind": "simulated", "T_obs_s": 2.0}}) == (
+        "obs_1", "A simulated cell, 2 s. Saved as a record.")
+    assert observation_in_use("obs_1", None) == ("obs_1", "Saved as a record.")
+
+
+def test_an_outside_reading_names_the_variable_its_number_is_of():
+    """A number past the range the training read is said with the variable it is of, and with both for a number of a
+    pair; one of a posterior of one variable, whose record names none, reads as it did."""
+    from core.gui.step_facts import recording_readings
+    def said(**held) -> str:
+        past = {"name": "offset", "set": None, "value": 9.0, "lo": 0.1, "hi": 0.9, **held}
+        warned, _means = recording_readings([{"recording": 1, "outside": True, "past_range": [past]}],
+                                            {1: "spontaneous, 2 s"})
+        assert warned.kind == "warn"
+        return warned.sentence.removeprefix("Recording 1 (spontaneous, 2 s): outside what the training saw: ")
+
+    assert said(variable="p") == "offset of p lies at 9, past the range the training read, 0.1 to 0.9."
+    assert said(variable="x") == "offset of x lies at 9, past the range the training read, 0.1 to 0.9."
+    assert said(name="coherence_1", variable="x-p") == (
+        "coherence_1 of x and p lies at 9, past the range the training read, 0.1 to 0.9.")
+    assert said() == said(variable=None) == "offset lies at 9, past the range the training read, 0.1 to 0.9."
+
+
 def test_a_posterior_of_several_variables_blocks_the_round_before_anything_else():
     """A narrowing round works for a posterior of one variable only: one of several is said so first, naming it and its
     variables, "Blocked." until another posterior is loaded or made, whatever else is missing."""
@@ -631,6 +668,31 @@ def test_what_is_said_of_a_csvs_columns_names_the_variables_read_from_the_last_o
             (5, ("x", "p", "q"), "Holds 5 columns: the last 3 are read as x, p and q, in that order."),
             (1, ("x",), ""), (None, ("x",), ""), (None, ("x", "p"), ""), (3, (), "")):
         assert columns_words(columns, names) == said, (columns, names)
+
+
+def test_a_csv_that_may_hold_a_variable_not_ticked_where_another_is_read_is_warned_of():
+    """A .csv with a column, or more, for each of the posterior's variables, read for fewer, may hold one left out where
+    one ticked is read: its line is then a warning that says which. Nothing is warned of where every variable is read,
+    where the file holds too few columns to hold them all, where those ticked are the last the file would hold, and for
+    a posterior of one variable, whose line is the information it was."""
+    from core.gui.step_facts import columns_fact, columns_words
+    every, three = ("x", "p"), ("x", "p", "q")
+    for columns, names, held, said in (
+            (2, ("x",), every, "Holds 2 columns: the last is read as x. The file may hold p there: to read x alone, give "
+                               "one whose last column is x."),
+            (3, ("x",), every, "Holds 3 columns: the last is read as x. The file may hold p there: to read x alone, give "
+                               "one whose last column is x."),
+            (3, ("x", "q"), three, "Holds 3 columns: the last 2 are read as x and q, in that order. The file may hold p "
+                                   "and q there: to read x and q alone, give one whose last columns are those."),
+            (4, ("x",), three, "Holds 4 columns: the last is read as x. The file may hold q there: to read x alone, give "
+                               "one whose last column is x.")):
+        fact = columns_fact(columns, names, held)
+        assert (fact.kind, fact.sentence, fact.blocks) == ("warn", said, ""), (columns, names)
+    for columns, names, held in ((2, every, every), (3, every, every), (2, ("p",), every), (2, ("x", "q"), three),
+                                 (3, ("p", "q"), three), (2, ("x",), ("x",)), (3, ("x",), ("x",))):
+        fact = columns_fact(columns, names, held)
+        assert (fact.kind, fact.sentence) == ("info", columns_words(columns, names)), (columns, names)
+    assert columns_fact(1, ("x",), every) is None and columns_fact(None, ("x",), every) is None
 
 
 def test_a_prior_that_is_not_the_posteriors_own_blocks():

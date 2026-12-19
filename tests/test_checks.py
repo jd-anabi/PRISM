@@ -356,10 +356,36 @@ def test_a_designs_figures_say_its_calibration_its_floor_and_its_predictive_chec
     assert check_readings.design_figures(reading.design, reading.least, reading.floor, reading.flagged,
                                          reading.read)[0] == ("Calibration", "least coverage at 0.95", "0.948",
                                                               "line 0.922")
-    assert [check_readings.all_three_text(passed) for passed in (0, 1, 2)] == [
+    assert [check_readings.all_three_text(passed, 1) for passed in (0, 1, 2)] == [
         "The three designs run one after another, in about 50 minutes.",
         "The three designs run one after another, in about 50 minutes; the one that passed is read again.",
         "The three designs run one after another, in about 50 minutes; the 2 that passed are read again."]
+
+
+def test_the_time_of_the_three_designs_is_that_of_the_posteriors_variables(tmp_path, monkeypatch):
+    """The pass rule reads each design with every set of variables the training drew, so it takes longer for a posterior
+    of several: "Before you start" says about three and a half hours with a posterior of two in use, and about 50
+    minutes with one of one, or with none. For more than two no time was measured, and none is said. The three sentences
+    each say it."""
+    def said(page) -> list:
+        page.read_facts()
+        facts = [row.sentence.plain_text() for row in page.foot.facts.rows()]
+        return [words.removeprefix("Information. ") for words in facts if "The three designs" in words]
+
+    (tmp_path / "one").mkdir()
+    (tmp_path / "two").mkdir()
+    with _checks_of_two_variables(tmp_path / "two", monkeypatch) as (screen, page, _cfg, _prior, _posterior):
+        assert said(page) == ["The three designs run one after another, in about three and a half hours."]
+        screen.session.posterior = None
+        screen.refresh_gates()
+        assert said(page) == ["The three designs run one after another, in about 50 minutes."]
+    with _checks_of_a_set_posterior(tmp_path / "one", monkeypatch) as (_screen, page, _cfg, _prior, _posterior):
+        assert said(page) == ["The three designs run one after another, in about 50 minutes."]
+    for variables, time in ((2, ", in about three and a half hours"), (3, ""), (4, "")):
+        assert [check_readings.all_three_text(passed, variables) for passed in (0, 1, 2)] == [
+            f"The three designs run one after another{time}.",
+            f"The three designs run one after another{time}; the one that passed is read again.",
+            f"The three designs run one after another{time}; the 2 that passed are read again."], variables
 
 
 def test_the_headline_counts_the_designs_passed(tmp_path):
@@ -1161,7 +1187,7 @@ def test_the_page_says_the_headline_the_blocks_and_the_informing_rows(tmp_path, 
             "timing": ("Not run yet", check_readings.TIMING_RUNS_TEXT, "later"),
             "card_test": ("A tool", check_readings.CARD_TOOL_TEXT, "none")}
         facts = [row.sentence.plain_text() for row in page.foot.facts.rows()]
-        assert any(check_readings.ALL_THREE_AGAIN_TEXT.format(2) in fact for fact in facts)
+        assert any(check_readings.all_three_text(2, 1) in fact for fact in facts)
         assert any(check_readings.ONE_AT_A_TIME_TEXT in fact for fact in facts)
         from PySide6.QtWidgets import QAbstractButton, QLabel
         shown = " ".join([label.text() for label in page.findChildren(QLabel)]

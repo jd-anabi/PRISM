@@ -86,12 +86,12 @@ FLOOR_DESIGN = "spontaneous-pair"
 ROUND_DESIGN = "round"
 
 #: What the one button that runs the pass rule at every design does, said beside it: the designs that passed are read
-#: again with the others.
-ALL_THREE_TEXT = "The three designs run one after another, in about 50 minutes."
-ALL_THREE_AGAIN_TEXT = ("The three designs run one after another, in about 50 minutes; the {} that passed are read "
-                        "again.")
-ALL_THREE_ONE_AGAIN_TEXT = ("The three designs run one after another, in about 50 minutes; the one that passed is "
-                            "read again.")
+#: again with the others. The time is that of a posterior of so many variables, each design read with every set of them
+#: the training drew; none is said for a count no time was measured of.
+ALL_THREE_TIMES = {1: ", in about 50 minutes", 2: ", in about three and a half hours"}
+ALL_THREE_TEXT = "The three designs run one after another{}."
+ALL_THREE_AGAIN_TEXT = "The three designs run one after another{}; the {} that passed are read again."
+ALL_THREE_ONE_AGAIN_TEXT = "The three designs run one after another{}; the one that passed is read again."
 #: What a stop of the pass rule keeps, as its stop's question, the close's question, the reason Windows is given at the
 #: end of a session and its run's end say it: each design's calibration and its predictive check write their records
 #: as each finishes, and the rule's own record, the one that decides, is written last; at every design, and at one.
@@ -220,11 +220,13 @@ def design_figures(design: str, least, floor, flagged, read) -> tuple[tuple[str,
     return calibration, held, predictive
 
 
-def all_three_text(passed: int) -> str:
-    """What is said beside the button that runs the pass rule at every design, when ``passed`` of them have passed."""
+def all_three_text(passed: int, variables: int) -> str:
+    """What is said beside the button that runs the pass rule at every design, when ``passed`` of them have passed, for a
+    posterior of ``variables`` variables; with none in use, 0, as for one."""
+    time = ALL_THREE_TIMES.get(max(variables, 1), "")
     if passed <= 0:
-        return ALL_THREE_TEXT
-    return ALL_THREE_ONE_AGAIN_TEXT if passed == 1 else ALL_THREE_AGAIN_TEXT.format(passed)
+        return ALL_THREE_TEXT.format(time)
+    return ALL_THREE_ONE_AGAIN_TEXT.format(time) if passed == 1 else ALL_THREE_AGAIN_TEXT.format(time, passed)
 
 
 def _step_reading(results: Mapping) -> Reading:
@@ -276,14 +278,19 @@ def _timing_reading(results: Mapping) -> Reading:
     return Reading("Done", TIMING_TEXT.format(round(seconds), duration_text(minutes * MINUTE_S)))
 
 
-#: What a record of the identifiability report says in its row: the designs it read, and what it claims at a threshold.
+#: What a record of the identifiability report says in its row: the designs it read, and at a threshold how many claims
+#: it makes and how each stands, or that none can be judged.
 REPORT_ONE_TEXT = "Read at {}."
 REPORT_SEVERAL_TEXT = "Read at {:,} designs."
-REPORT_CLAIMS_TEXT = "At a threshold of {:g} a variable is needed for {}."
-REPORT_REFUTED_TEXT = ("For {} the claim is not confirmed: a posterior trained without the variable reaches the threshold "
-                       "too.")
-#: How many parameters a report's claims are of.
-NO_PARAMETER_WORDS, ONE_PARAMETER_WORDS, PARAMETERS_WORDS = "no parameter", "1 parameter", "{:,} parameters"
+REPORT_CLAIMS_TEXT = "At a threshold of {:g} it makes {} that a parameter needs a variable: {}."
+REPORT_NO_CLAIM_TEXT = "At a threshold of {:g} it makes no claim that a parameter needs a variable."
+REPORT_UNJUDGED_TEXT = "At a threshold of {:g} nothing can be judged: every set of variables read holds every variable."
+ONE_CLAIM_WORDS, CLAIMS_WORDS = "1 claim", "{:,} claims"
+#: How many of a report's claims stand how: one that no other posterior was asked of, or whose confirming posterior could
+#: not be read, is not confirmed.
+CONFIRMED_CLAIMS_WORDS, UNCONFIRMED_CLAIMS_WORDS = "{:,} confirmed", "{:,} not confirmed"
+#: And how many the confirming posterior speaks against, with why.
+REFUTED_CLAIMS_WORDS = "{:,} refuted, since a posterior trained without the variable reaches the threshold too"
 #: A map's or a rough report's design and points, and what the rows of the report and of the map say before a record.
 POINTS_TEXT = "Read at {}: {:,} of {:,} points read."
 REPORT_RUNS_TEXT = "Reads how much the posterior narrows each parameter."
@@ -297,23 +304,32 @@ def design_words(name) -> str:
     return set_entry(DESIGN_KEY.format(name)).name if name in (*DESIGNS, ROUND) else name
 
 
-def _parameters_words(count: int) -> str:
-    return (NO_PARAMETER_WORDS if count == 0 else ONE_PARAMETER_WORDS if count == 1 else PARAMETERS_WORDS.format(count))
+def _claims_words(results: Mapping) -> str:
+    """What a report given a threshold claims: how many claims that a parameter needs a variable, and how many of them a
+    posterior trained without the variable confirmed, left unconfirmed or refuted, never that the variable is needed,
+    which one posterior alone does not settle; that it makes none; or that none can be judged, where every set of
+    variables read holds every variable."""
+    threshold, claims = _real(results["threshold"]), results["claims"]
+    if not claims:
+        read = {name for one in results["designs"] for subset in one["subsets"] for name in subset["variables"]}
+        unjudged = {entry["variable"] for entry in results.get("not_judged") or () if "parameter" not in entry}
+        return (REPORT_UNJUDGED_TEXT if read and read <= unjudged else REPORT_NO_CLAIM_TEXT).format(threshold)
+    confirmed = sum(claim["status"] == "confirmed" for claim in claims)
+    refuted = sum(claim["status"] == "not confirmed" for claim in claims)       # the record's word for a refuted one
+    stand = ", ".join(words.format(count) for words, count in (
+        (CONFIRMED_CLAIMS_WORDS, confirmed), (UNCONFIRMED_CLAIMS_WORDS, len(claims) - confirmed - refuted),
+        (REFUTED_CLAIMS_WORDS, refuted)) if count)
+    return REPORT_CLAIMS_TEXT.format(threshold, ONE_CLAIM_WORDS if len(claims) == 1 else CLAIMS_WORDS.format(len(claims)),
+                                     stand)
 
 
 def _report_reading(results: Mapping) -> Reading:
-    """The identifiability report: "Done", with the designs it read, and with a threshold how many parameters it claims
-    a variable is needed for, and how many have no claim but those a confirming posterior speaks against."""
+    """The identifiability report: "Done", with the designs it read, and with a threshold what it claims
+    (``_claims_words``)."""
     names = [one["name"] for one in results["designs"]]
     said = REPORT_ONE_TEXT.format(f"'{design_words(names[0])}'") if len(names) == 1 else (
         REPORT_SEVERAL_TEXT.format(len(names)))
-    if results.get("threshold") is not None:
-        needed = {claim["parameter"] for claim in results["claims"] if claim["status"] != "not confirmed"}
-        refuted = {claim["parameter"] for claim in results["claims"]} - needed
-        said = f"{said} {REPORT_CLAIMS_TEXT.format(_real(results['threshold']), _parameters_words(len(needed)))}"
-        if refuted:
-            said = f"{said} {REPORT_REFUTED_TEXT.format(_parameters_words(len(refuted)))}"
-    return Reading("Done", said)
+    return Reading("Done", said if results.get("threshold") is None else f"{said} {_claims_words(results)}")
 
 
 def _points_reading(results: Mapping) -> Reading:

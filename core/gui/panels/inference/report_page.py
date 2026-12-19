@@ -3,8 +3,10 @@ posterior in use narrows each parameter to, at each design and each set of varia
 once a threshold is given, and what a design's recordings tell of each parameter near a few points.
 
 It has two small forms, each with its own button: the report's designs, its threshold and the posteriors that confirm its
-claims; and the map's points, its draws from the prior and its design. Under them stands the latest report of the
-posterior and then the latest map. Each choice opens at its usual value at every launch and is remembered nowhere.
+claims; and the map's points, its draws from the prior and its design. A posterior to confirm is asked for only of a
+variable the training left out of some designs, against which alone a report can judge whether it is needed; of one kept
+in every design the page says that none can. Under the forms stands the latest report of the posterior and then the
+latest map. Each choice opens at its usual value at every launch and is remembered nowhere.
 
 A choice a person made is never put back without a word: when another posterior comes into use, what had been chosen for
 the last one is put back as it opens and the page names the rows; and a design, a point or a posterior that was ticked or
@@ -52,6 +54,12 @@ DESIGNS_LABEL, POINTS_LABEL, MAP_AT_LABEL = "Designs", "Points of the map", "Map
 THRESHOLD_HINT = "Blank makes no claim of which variable is needed. A claim is made of a parameter narrowed to it or below."
 ONE_VARIABLE_HINT = ("The posterior reads one variable, so nothing can be read without it: at a threshold its need cannot "
                      "be judged.")
+#: What follows the threshold's sentence of the variables the training kept in every design, and what stands in its place
+#: where it kept every one.
+KEPT_ONE_TEXT = " The training kept {} in every design, so no report can judge whether it is needed."
+KEPT_SEVERAL_TEXT = " The training kept {} in every design, so no report can judge whether they are needed."
+ALL_KEPT_HINT = ("The training kept {} in every design, so nothing can be read without them: at a threshold their need "
+                 "cannot be judged.")
 CONFIRMING_HINT = ("A posterior trained without a variable, on the same experiment and from the same prior, confirms or "
                    "refutes that the variable is needed.")
 POINTS_HINT = "The model's cells that give every parameter, then the draws."
@@ -100,7 +108,7 @@ def digest_of(experiment) -> "str | None":
     cannot be written so."""
     try:
         return hashlib.sha256(experiments.experiment_text(experiment).encode("utf-8")).hexdigest()
-    except Refusal:
+    except (Refusal, ValueError):                # a text UTF-8 cannot hold, half of a pair of codes in it, is the second
         return None
 
 
@@ -167,12 +175,14 @@ class Confirming:
 @dataclass(frozen=True)
 class Offered:
     """What the page stands on, as the Checks step read it: the ``posterior`` in use by its id, its ``label``, the
-    ``variables`` it reads and whether a round ``narrowed`` it; the ``designs`` it can be read at, each its name and its
-    words, those of ``usual`` ticked as the page opens, and why one of them cannot be read (``troubles``); the
-    ``cells`` a map is read at; and the posteriors that could confirm a claim."""
+    ``variables`` it reads, those of them its training ``left_out`` of some designs, and whether a round ``narrowed``
+    it; the ``designs`` it can be read at, each its name and its words, those of ``usual`` ticked as the page opens, and
+    why one of them cannot be read (``troubles``); the ``cells`` a map is read at; and the posteriors that could confirm
+    a claim."""
     posterior: str
     label: str
     variables: tuple
+    left_out: tuple = ()
     narrowed: bool = False
     designs: tuple = ()
     usual: tuple = ()
@@ -181,9 +191,21 @@ class Offered:
     confirming: tuple = ()
 
 
+def threshold_words(offered: Offered) -> str:
+    """What stands under the threshold of the report of ``offered``: what a claim is made of, and of which of its
+    variables none can be, since the training kept them in every design."""
+    if len(offered.variables) < 2:
+        return ONE_VARIABLE_HINT
+    if not offered.left_out:
+        return ALL_KEPT_HINT.format(variables_words(offered.variables))
+    kept = [name for name in offered.variables if name not in offered.left_out]
+    said = KEPT_ONE_TEXT if len(kept) == 1 else KEPT_SEVERAL_TEXT
+    return THRESHOLD_HINT + (said.format(variables_words(kept)) if kept else "")
+
+
 class _Confirming(QWidget):
-    """A list for each variable of the posterior in use, of the posteriors that could confirm it is needed. The value is
-    those picked, by their variables."""
+    """A list for each variable the training of the posterior in use left out of some designs, of the posteriors that
+    could confirm it is needed. The value is those picked, by their variables."""
 
     changed = Signal()
     joined = Signal()
@@ -359,7 +381,7 @@ class ReportPage(QWidget):
             self._offering = False
         self.title.setText(TITLE_OF.format(offered.label))
         self.lead.set_text(NARROWED_LEAD if offered.narrowed else LEAD)
-        self.threshold_hint.set_text(THRESHOLD_HINT if len(offered.variables) > 1 else ONE_VARIABLE_HINT)
+        self.threshold_hint.set_text(threshold_words(offered))
         self.points_said.set_text(POINTS_HINT if offered.cells else NO_CELL_HINT)
         self._show_rows()
         self._say()
@@ -377,7 +399,7 @@ class ReportPage(QWidget):
         the words of what was chosen and is there no longer."""
         gone = [*self.designs.offer(offered.designs, fresh=offered.usual, again=again)]
         self.report_form.rows["design"].set_usual(offered.usual)
-        gone += self.confirming.offer(offered.variables, offered.confirming, again=again)
+        gone += self.confirming.offer(offered.left_out, offered.confirming, again=again)
         gone += offer_points(self.map_form, offered.cells, again=other_cells)
         usual = MAP_AT if any(name == MAP_AT for name, _words in offered.designs) else (
             offered.designs[0][0] if offered.designs else None)
@@ -399,12 +421,12 @@ class ReportPage(QWidget):
 
     def _show_rows(self) -> None:
         """The rows the posterior in use has: a narrowed one's report has none, and the confirming posteriors stand once a
-        threshold is typed, for a posterior of several variables."""
+        threshold is typed, where the training left a variable out of some designs."""
         offered, rows = self._offered, self.report_form.rows
         whole = offered is not None and not offered.narrowed
         rows["design"].set_shown(whole)
         rows["threshold"].set_shown(whole)
-        rows["confirm"].set_shown(whole and len(offered.variables) > 1 and bool(rows["threshold"].widget.text().strip()))
+        rows["confirm"].set_shown(whole and bool(offered.left_out) and bool(rows["threshold"].widget.text().strip()))
         self.report_form.setVisible(whole)
 
     def say(self, sentence: str) -> None:

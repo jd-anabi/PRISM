@@ -757,13 +757,32 @@ RUN_ANYWAY = "Run inference anyway"
 OBSERVATION_HELD = {"simulated": "A simulated cell, {} s. Saved as a record.",
                     "experimental": "Your own recordings, {} s. Saved as a record."}
 OBSERVATION_SAVED_TEXT = "Saved as a record."
+#: What goes before it for an observation of an experiment of several variables: those its recordings record.
+OBSERVATION_RECORDS_TEXT = "It records {}. "
+ONE_OF_SEVERAL_WORDS = "{} alone"
 NO_OBSERVATION_TEXT = "Run an inference to make an observation."
+
+
+def _recorded_of_several(body) -> tuple:
+    """The variables the recordings of an observation record, from its record's body, where its experiment has several;
+    none for an experiment of one, and for a record that does not say, as one made before an observation could hold
+    several."""
+    conditioning = body.get("conditioning") if isinstance(body, dict) else None
+    conditioning = conditioning if isinstance(conditioning, dict) else {}
+    return tuple(conditioning.get("variables") or ()) if len(conditioning.get("channels") or ()) > 1 else ()
+
+
+def recorded_words(body) -> str:
+    """The variables the recordings of an observation record, as a sentence says them: "x alone", "x and p"; "" for an
+    experiment of one variable (``_recorded_of_several``)."""
+    names = _recorded_of_several(body)
+    return ONE_OF_SEVERAL_WORDS.format(names[0]) if len(names) == 1 else variables_words(names) if names else ""
 
 
 def observation_in_use(label: str, body) -> tuple[str, str]:
     """What the fifth step holds, as "In use" says it: the observation's label, and from its record where it came from
-    and its length; ``("", ...)`` with what the step waits for while it holds none. What its record does not hold is
-    left out."""
+    and its length, or the variables it records where its experiment has several; ``("", ...)`` with what the step waits
+    for while it holds none. What its record does not hold is left out."""
     if not label:
         return "", NO_OBSERVATION_TEXT
     source = body.get("source") if isinstance(body, dict) else None
@@ -774,16 +793,18 @@ def observation_in_use(label: str, body) -> tuple[str, str]:
     except (TypeError, ValueError):
         seconds = None
     if said is None or seconds is None or not math.isfinite(seconds):
-        return label, OBSERVATION_SAVED_TEXT
+        recorded = recorded_words(body)
+        return label, (OBSERVATION_RECORDS_TEXT.format(recorded) if recorded else "") + OBSERVATION_SAVED_TEXT
     return label, said.format(f"{seconds:g}")
 
 
 #: What Inference says after its run: the column of a simulated cell's true value and how an assumed input is marked;
-#: the records it saved; an observation saved without the name asked for; and an observation saved by a run whose
-#: inference was refused its name.
+#: the records it saved, and the variables the observation records where its experiment has several; an observation
+#: saved without the name asked for; and an observation saved by a run whose inference was refused its name.
 TRUE_VALUE = "True value"
 ASSUMED_TEXT = "{} (assumed input)"
 SAVED_AS_TEXT = "Saved as the inference {} and the observation {}."
+SAVED_AS_RECORDING_TEXT = "Saved as the inference {} and the observation {}, which records {}."
 UNNAMED_OBSERVATION_TEXT = "It was saved without its name: '{}' was taken while the run was going."
 OBSERVATION_KEPT_TEXT = "The observation was saved as {}; give the inference another name."
 NARROW_WORDS = "Narrow around this observation"
@@ -838,6 +859,10 @@ VARIABLES_BLOCKS = "the variables recorded cannot be used"
 LAST_COLUMN_TEXT = "Holds {} columns: the last is read as {}."
 EVERY_COLUMN_TEXT = "Holds {} columns: they are read as {}, in that order."
 LAST_COLUMNS_TEXT = "Holds {} columns: the last {} are read as {}, in that order."
+#: What follows it where the file holds a column for each of the posterior's variables and fewer are read: the variables
+#: that may stand where those read are taken from (``columns_fact``).
+MAY_HOLD_TEXT = " The file may hold {} there: to read {} alone, give one whose {}."
+LAST_IS_WORDS, LAST_ARE_WORDS = "last column is {}", "last columns are those"
 #: What the run writes of the drives, said before it starts.
 BENCH_SAVED_TEXT = ("The drives are saved as an experiment named after the observation, {}, in the model's folder of "
                     "bench experiments, when the inference starts.")
@@ -869,6 +894,8 @@ TRUTH_CAPTION = " True values from the cell file; this column is there only for 
 INSIDE_TEXT = "Recording {} ({}): inside what the training saw."
 OUTSIDE_TEXT = "Recording {} ({}): outside what the training saw: {}."
 PAST_RANGE_TEXT = "{} lies at {}, past the range the training read, {} to {}"
+#: A number of a recording of several variables, by the variable it is read from, or by both for a number of a pair.
+NUMBER_OF_TEXT = "{} of {}"
 FAR_TEXT = "its numbers lie far from those of the recordings the training read"
 OUTSIDE_MEANS_TEXT = ("Outside is a warning, never a stop: the training read no recording like this one, so read its "
                       "ranges with that in mind.")
@@ -907,6 +934,28 @@ def columns_words(columns: "int | None", names: Sequence[str]) -> str:
     if columns == len(names):
         return EVERY_COLUMN_TEXT.format(columns, variables_words(names))
     return LAST_COLUMNS_TEXT.format(columns, len(names), variables_words(names))
+
+
+def columns_fact(columns: "int | None", names: Sequence[str], every: Sequence[str]) -> "Fact | None":
+    """What the columns of a recording's .csv are read as (``columns_words``), as information; None where that says
+    nothing. A warning where the file holds a column, or more, for each of ``every``, the posterior's variables in their
+    order, and fewer are read: its last columns, taken for ``names``, may hold others, and nothing in the file tells."""
+    said = columns_words(columns, names)
+    if not said:
+        return None
+    last = tuple(every)[-len(names):]
+    if len(names) >= len(every) or columns < len(every) or tuple(names) == last:
+        return Fact("info", said)
+    own = LAST_IS_WORDS.format(names[0]) if len(names) == 1 else LAST_ARE_WORDS
+    return Fact("warn", said + MAY_HOLD_TEXT.format(variables_words(last), variables_words(names), own))
+
+
+def _past_number_words(past: dict) -> str:
+    """A number past its range by its name and, for a posterior of several variables, the variable it is read from, its
+    record naming a pair's two with a dash between: "offset of p", "coherence_1 of x and p"."""
+    name, variable = past.get("name"), past.get("variable")
+    return NUMBER_OF_TEXT.format(name, variables_words(variable.split("-"))) if isinstance(variable, str) and variable \
+        else f"{name}"
 
 
 def set_inference_facts(*, uses: str = "", earlier: bool = False, narrowed_words: str = "", troubles: Sequence = (),
@@ -968,8 +1017,8 @@ def recording_kind(recording) -> str:
 def recording_readings(readings, kinds) -> tuple[Fact, ...]:
     """Each recording read against what the training saw, from a set inference's ``recordings`` readings, by its number
     and its kind (``kinds``, by number, ``recording_kind``'s): inside as fine; outside as a warning, naming the first
-    number past the range the training read, or else that its numbers lie far from the training's; and, when any is
-    outside, that outside is a warning and never a stop."""
+    number past the range the training read, and for a posterior of several variables the one it is of, or else that its
+    numbers lie far from the training's; and, when any is outside, that outside is a warning and never a stop."""
     facts, outside = [], False
     for reading in readings or ():
         if not isinstance(reading, dict):
@@ -983,8 +1032,8 @@ def recording_readings(readings, kinds) -> tuple[Fact, ...]:
         past = [one for one in reading.get("past_range") or () if isinstance(one, dict)]
         if past:
             first = past[0]
-            why = PAST_RANGE_TEXT.format(first.get("name"), _estimate(first.get("value")), _estimate(first.get("lo")),
-                                         _estimate(first.get("hi")))
+            why = PAST_RANGE_TEXT.format(_past_number_words(first), _estimate(first.get("value")),
+                                         _estimate(first.get("lo")), _estimate(first.get("hi")))
         else:
             why = FAR_TEXT
         facts.append(Fact("warn", OUTSIDE_TEXT.format(number, kind, why)))
@@ -1059,10 +1108,8 @@ def round_uses(posterior: str, prior: str, observation: str, body) -> str:
             lengths.add(None)
     seconds = lengths.pop() if len(lengths) == 1 else None
     tail = said.format(f"{seconds:g}") if said and seconds is not None and math.isfinite(seconds) else ""
-    conditioning = body.get("conditioning") if isinstance(body, dict) else None
-    conditioning = conditioning if isinstance(conditioning, dict) else {}
-    variables = conditioning.get("variables") or ()
-    if variables and len(conditioning.get("channels") or ()) > 1:
+    variables = _recorded_of_several(body)
+    if variables:
         tail += (ROUND_VARIABLE_TEXT if len(variables) == 1 else ROUND_VARIABLES_TEXT).format(variables_words(variables))
     return ROUND_USES_TEXT.format(posterior, prior, observation, tail)
 

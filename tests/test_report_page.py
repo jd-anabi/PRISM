@@ -19,6 +19,10 @@ THE PAGES
     * a record of another posterior, or of a file edited since, a confirming posterior's designs among them, is never
       shown as the current one, and the page says there is one; a point whose cell's file has moved on says so beside its
       name; and a rough report drawn from a prior is not the page's own;
+    * a design is offered by the name every posterior of the model reads it by, and a posterior to confirm is asked for
+      only of a variable the training left out of some designs;
+    * a posterior brought into use while a run is live is never shown as the last one: neither the last one's name, nor
+      its rows, nor its designs' sentences;
     * a choice is put back only with a word on the page, a thing left unticked stays so when it goes and returns, and
       nothing but step 2's bounds file is remembered;
     * nothing read is not nothing there: opened while a run is live, the page offers what the last reading found, with
@@ -28,7 +32,8 @@ THE PAGES
 import contextlib
 import json
 import shutil
-from datetime import datetime, timezone
+from dataclasses import replace
+from datetime import datetime
 from types import SimpleNamespace
 
 import numpy as np
@@ -205,7 +210,8 @@ def _counted(monkeypatch) -> list:
 
 
 def _at(hour: int) -> datetime:
-    return datetime(2026, 12, 18, hour, 0, tzinfo=timezone.utc)
+    """The hour of 18 December 2026 where the computer is, the day the window says of a record made then."""
+    return datetime(2026, 12, 18, hour).astimezone()
 
 
 @contextlib.contextmanager
@@ -447,12 +453,34 @@ def test_an_averages_map_shows_the_average_first_and_its_trainings_under_it():
     assert view.words() == [] and not view.points
 
 
+def test_an_averages_point_not_read_names_a_training_by_its_number_and_never_by_its_record():
+    """The engine says which training of an average a point could not be read for by its record's id. Where another
+    point of the map lists the trainings, the view gives the training's number among them; where none does, as with one
+    point and that one not read, it says that it is one of the average's trainings."""
+    names, first, second = ["k", "tau"], "20261216T214900", "20261217T010203-2"
+    why = f"the member {second}'s numbers: no number varied, so nothing is read"
+    read = _reading(names)
+    mean = {key: value for key, value in read.items() if key in (
+        "information_mean", "information_scatter", "fisher_mean", "fisher_scatter", "scatter_unread", "eigenvalues",
+        "weakest", "fisher", "noise_angles")}
+    whole = _point(draw=2, members=[{"member": first, **read}, {"member": second, **read}], mean=mean)
+    view = _view()
+    for points, said in (
+            ([_point(draw=1, unread=why), whole],
+             "Draw 1: not read. Training 2's numbers: no number varied, so nothing is read."),
+            ([_point(draw=1, unread=why)],
+             "Draw 1: not read. The numbers of one of its trainings: no number varied, so nothing is read.")):
+        view.show_map(_map(points, names))
+        assert view.points[0].words() == [said]
+        assert second not in " ".join(view.words())
+
+
 # ── what a record does not say is not concluded ──
 def test_a_claim_the_confirming_posterior_refutes_says_the_figure_that_does():
     """A claim whose confirming posterior reaches the threshold without the variable says so with the least narrowing it
     reads and the design it reads it at, and beside it that the variable is needed for this posterior alone; the row of
-    the list counts that parameter apart from those a variable is needed for, and says why. A claim that posterior
-    confirms, and one a design of it could not read, read as they did."""
+    the list counts that claim apart from the others, and says why. A claim that posterior confirms, and one a design of
+    it could not read, read as they did."""
     from core.gui import check_readings
     from core.gui.panels.inference import report_page
     read = {"k": 0.4, "tau": 0.5, "n": 0.6}
@@ -480,10 +508,41 @@ def test_a_claim_the_confirming_posterior_refutes_says_the_figure_that_does():
     manifest = {"kind": "diagnostic", "body": {"diagnostic": "sets", "variant": "identifiability report",
                                                "results": results}}
     words = check_readings.read_set("report", manifest).words
-    assert "needed for 2 parameters" in words and "For 1 parameter" in words and "not confirmed" in words, words
+    assert words == ("Read at 3 designs. At a threshold of 0.7 it makes 3 claims that a parameter needs a variable: "
+                     "1 confirmed, 1 not confirmed, 1 refuted, since a posterior trained without the variable reaches "
+                     "the threshold too."), words
     results["claims"] = claims[1:]
     words = check_readings.read_set("report", manifest).words
-    assert "needed for 2 parameters" in words and "not confirmed" not in words, words
+    assert words.endswith("it makes 2 claims that a parameter needs a variable: 1 confirmed, 1 not confirmed."), words
+
+
+def test_the_row_never_says_a_variable_is_needed_where_nobody_confirmed_it_or_none_can_be_judged():
+    """The row of the list reads the claims as the engine makes them. With no posterior to confirm them they are claims,
+    not confirmed, and no word says that a variable is needed; where every set of variables read holds every variable, as
+    for a posterior of one variable or of two kept in every design, nothing can be judged, and the row says so and not
+    that nothing is needed; and where a variable could be judged and no claim is made, it says that."""
+    from core.gui import check_readings
+    from core.SBI import set_report
+
+    def said(narrowing: dict, variables) -> str:
+        names = ("k", "tau")
+        claims, not_judged = set_report.needed_claims(narrowing, variables, names, 0.7)
+        held = _report({"bench": [_subset(subset, values) for (_design, subset), values in narrowing.items()]},
+                       threshold=0.7, claims=claims, not_judged=not_judged)
+        manifest = {"kind": "diagnostic", "body": {"diagnostic": "sets", "variant": "identifiability report",
+                                                   "results": held}}
+        return check_readings.read_set("report", manifest).words.removeprefix("Read at 'The bench design'. ")
+
+    both, alone = ("bench", ("x", "p")), ("bench", ("x",))
+    low, high = {"k": 0.4, "tau": 0.5}, {"k": 0.9, "tau": 0.9}
+    assert said({both: low, alone: high}, ("x", "p")) == (
+        "At a threshold of 0.7 it makes 2 claims that a parameter needs a variable: 2 not confirmed.")
+    assert said({both: {"k": 0.4, "tau": 0.9}, alone: high}, ("x", "p")) == (
+        "At a threshold of 0.7 it makes 1 claim that a parameter needs a variable: 1 not confirmed.")
+    unjudged = "At a threshold of 0.7 nothing can be judged: every set of variables read holds every variable."
+    assert said({alone: low}, ("x",)) == unjudged and said({both: low}, ("x", "p")) == unjudged
+    assert said({both: high, alone: high}, ("x", "p")) == (
+        "At a threshold of 0.7 it makes no claim that a parameter needs a variable.")
 
 
 def test_a_log_ratio_that_left_differences_out_is_said_to_be_too_high():
@@ -591,15 +650,28 @@ def test_a_reading_that_is_biased_or_a_lower_bound_says_so():
 
 
 def test_the_rough_report_is_measured_against_the_box_and_the_map_against_the_prior():
-    """A rough report's information is measured against the box drawn evenly between its limits, and it says so and
-    speaks of no prior's spread; a map's is measured against the prior, and says that."""
+    """A rough report's information is measured against the box drawn between its limits, evenly or evenly in the
+    logarithm as the model reads each parameter, and it says so and speaks of no prior's spread; a map's is measured
+    against the prior, and says that."""
     view, names = _view(), ["k", "tau"]
     view.show_map(_map([_point(draw=1, **_reading(names))], names, what="rough report"))
     said = " ".join(view.map_from.words())
-    assert "evenly between" in said and "its prior" not in said, said
+    assert "evenly, or evenly in the logarithm" in said and "its prior" not in said, said
     view.show_map(_map([_point(draw=1, members=[{"member": "one", **_reading(names)}])], names))
     said = " ".join(view.map_from.words())
     assert "its prior" in said and "evenly" not in said, said
+
+
+def test_a_rough_report_says_how_its_draws_lie_in_the_box():
+    """The draws of a rough report lie between the limits of the bounds file, evenly, and evenly in the logarithm for a
+    parameter the model reads so, which the page says where they are asked for, as the view says of what it shows; and no
+    prior is read, whatever prior is in use."""
+    from core.gui.panels.inference import rough_page
+    from core.gui.widgets import identifiability_view
+    for words in (rough_page.BOX_HINT, identifiability_view.ROUGH_CAPTION):
+        assert "evenly, or evenly in the logarithm for a parameter the model reads so" in words, words
+    assert rough_page.BOX_HINT.startswith("No prior is read, whatever prior is in use: ")
+    assert "before step 2" not in rough_page.BOX_HINT
 
 
 def test_a_row_whose_time_scales_were_drawn_again_says_its_t_scale_reads_low():
@@ -688,8 +760,8 @@ def test_the_report_page_opens_from_the_checks_and_back(tmp_path, monkeypatch):
     """The third table of the Checks step lists the report and the map, not the rough report; a row's button opens the
     report's page in the place of the list and of the form, its way back the list again. Opening it starts nothing and
     asks nothing of the card. The page names the posterior and stands at its usual choices: the three designs ticked,
-    another experiment of the posterior's variables not, every cell of the model that holds the box ticked, eight draws,
-    the bench design for the map, and a threshold that is blank."""
+    another experiment of the model not, by the name each posterior of the model reads it by, every cell of the model
+    that holds the box ticked, eight draws, the bench design for the map, and a threshold that is blank."""
     import torch
     with _checks_of_two_variables(tmp_path, monkeypatch) as (screen, page, cfg, _prior, posterior):
         seen = recording_dispatch(monkeypatch)
@@ -708,9 +780,9 @@ def test_the_report_page_opens_from_the_checks_and_back(tmp_path, monkeypatch):
         held = page.report_page
         assert held.title.text() == "The identifiability report of 'two'"
         designs = held.report_form.rows["design"].widget
-        assert list(designs.boxes) == [*_THREE, "development-two"]
+        assert list(designs.boxes) == [*_THREE, "development"]
         assert [box.text() for box in designs.boxes.values()] == [
-            "Two spontaneous recordings", "The bench design", "The largest design", "development-two"]
+            "Two spontaneous recordings", "The bench design", "The largest design", "development"]
         assert designs.value_or_none() == _THREE
         cells = held.map_form.rows["cell"].widget
         assert "master_spont" in cells.boxes and cells.value_or_none() == tuple(cells.boxes)
@@ -720,6 +792,37 @@ def test_the_report_page_opens_from_the_checks_and_back(tmp_path, monkeypatch):
         assert seen == []
         with pytest.raises(KeyError):
             page.open_check("rough")
+
+
+def test_every_design_the_page_offers_is_read_by_the_posterior_that_confirms(tmp_path, monkeypatch):
+    """A claim is confirmed at the designs of the report, each read by the posterior trained without the variable from a
+    file of its own variables, so a design is offered by a name both posteriors read: every one offered for the posterior
+    of x and p is read by the posterior of x alone, the development experiment among them, which each reads from a file
+    of its own. An experiment whose file has no other of a shorter name is offered by its own, and one whose twin is a
+    design's of the pass rule is not offered beside that design."""
+    from core.artifacts import default_store
+    from core.refusals import Refusal
+    from core.SBI import set_pass_rule
+    with _checks_of_two_variables(tmp_path, monkeypatch) as (_screen, page, cfg, prior, posterior):
+        folder = _folder_of(monkeypatch, tmp_path, "experiments")
+        one = one_variable_set_posterior(default_store(), cfg, prior, name="one")
+        page.read_facts()
+        page.open_check("report")
+        held = page.report_page
+        offered = tuple(held.designs.boxes)
+        assert len(offered) > len(_THREE), "only the rule's three are offered: nothing is tested"
+        read = {}
+        for name in offered:
+            try:
+                read[name] = [set_pass_rule.read_design(cfg, each, name).name for each in (posterior, one)]
+            except Refusal as refused:
+                read[name] = refused.message
+        assert read == {**{name: [f"{name}-two", name] for name in (*_THREE, "development")}}, read
+        assert [held.map_at.itemData(at) for at in range(held.map_at.count())] == list(offered)
+        shutil.copyfile(folder / "development-two.json", folder / "another-two.json")
+        shutil.copyfile(folder / "development.json", folder / "spontaneous.json")     # its twin is the pair's, offered
+        page.read_facts()
+        assert tuple(held.designs.boxes) == (*_THREE, "another-two", "development")
 
 
 def test_the_report_runs_with_the_pages_settings(tmp_path, monkeypatch):
@@ -744,7 +847,7 @@ def test_the_report_runs_with_the_pages_settings(tmp_path, monkeypatch):
         assert st.settings().value(remembered.SETS_POSTERIOR_KEY) == posterior.id
         held.report_form.rows["threshold"].widget.setText("0.7")
         confirm = held.report_form.rows["confirm"]
-        assert confirm.is_shown() and list(confirm.widget.lists) == ["x", "p"]
+        assert confirm.is_shown() and list(confirm.widget.lists) == ["p"], "x is in every design its training drew"
         picker = confirm.widget.lists["p"]
         assert [picker.itemText(at) for at in range(picker.count())] == ["None", "one"]
         picker.setCurrentIndex(picker.findData(one.id))
@@ -756,10 +859,46 @@ def test_the_report_runs_with_the_pages_settings(tmp_path, monkeypatch):
         held.report_form.rows["threshold"].widget.setText("")
         assert not confirm.is_shown()
         held.report_form.rows["design"].widget.boxes["bench"].setChecked(False)
-        held.report_form.rows["design"].widget.boxes["development-two"].setChecked(True)
+        held.report_form.rows["design"].widget.boxes["development"].setChecked(True)
         held.run_button.click()
-        assert _the_calls(seen)[2][2] == {"designs": ("spontaneous-pair", "largest", "development-two"),
+        assert _the_calls(seen)[2][2] == {"designs": ("spontaneous-pair", "largest", "development"),
                                           "device": "cuda"}
+
+
+def test_a_posterior_to_confirm_is_asked_for_only_where_one_could_answer(tmp_path, monkeypatch):
+    """A report judges whether a variable is needed only against the sets of variables that leave it out, so a posterior
+    to confirm is asked for only of a variable its training left out of some designs. Of x, kept in every design, the
+    page says so with the threshold, typed or not, and offers no list; with both variables kept in every design there is
+    no list at all, a threshold typed or not, and the words beside the threshold say that nothing can be judged. For a
+    posterior of one variable nothing changes."""
+    from core.gui.panels.inference.report_page import ONE_VARIABLE_HINT
+    with _checks_of_two_variables(tmp_path, monkeypatch) as (screen, page, _cfg, _prior, posterior):
+        assert dict(posterior.family.keep) == {"x": 1.0, "p": 0.5}
+        page.open_check("report")
+        held = page.report_page
+        confirm, threshold = held.report_form.rows["confirm"], held.report_form.rows["threshold"].widget
+        kept = "The training kept x in every design, so no report can judge whether it is needed."
+        assert held.threshold_hint.plain_text().startswith("Blank makes no claim")
+        assert held.threshold_hint.plain_text().endswith(kept)
+        threshold.setText("0.7")
+        assert confirm.is_shown() and list(confirm.widget.lists) == ["p"]
+        family = replace(posterior.family, keep={"x": 1.0, "p": 1.0})
+        screen.session.posterior = replace(posterior, family=family,
+                                           experiment=replace(posterior.experiment, family=family))
+        screen.refresh_gates()
+        page.read_facts()
+        assert held.report_form.rows["threshold"].value() == 0.7
+        assert not confirm.is_shown() and not confirm.widget.lists
+        assert held.threshold_hint.plain_text() == (
+            "The training kept x and p in every design, so nothing can be read without them: at a threshold their need "
+            "cannot be judged.")
+    (tmp_path / "one").mkdir()
+    with _checks_of_a_set_posterior(tmp_path / "one", monkeypatch) as (_screen, page, _cfg, _prior, _posterior):
+        page.open_check("report")
+        held = page.report_page
+        held.report_form.rows["threshold"].widget.setText("0.7")
+        assert held.threshold_hint.plain_text() == ONE_VARIABLE_HINT
+        assert not held.report_form.rows["confirm"].is_shown()
 
 
 @pytest.mark.parametrize("threshold, said", [("0", "must be between 0 and 1 (exclusive); got 0"),
@@ -785,14 +924,12 @@ def test_a_threshold_that_is_no_share_is_refused_under_its_row(threshold, said, 
 
 def test_what_the_pages_presses_cannot_read_is_refused_under_the_pages_own_rows(tmp_path, monkeypatch):
     """No design ticked is refused under the designs; no cell ticked with no draw, under the points; draws that are
-    blank, under the draws; a confirming posterior picked for a variable it was trained on, or trained on the same
-    variables, under the confirming posterior, saying which to pick. Each stands under the page's own row, none asks for
-    a correction of a file, and nothing starts. No cell ticked with draws left is a run at the draws alone."""
+    blank, under the draws; a confirming posterior trained on the same variables, under the confirming posterior, saying
+    which to pick. Each stands under the page's own row, none asks for a correction of a file, and nothing starts. No
+    cell ticked with draws left is a run at the draws alone."""
     from core.artifacts import default_store
     with _checks_of_two_variables(tmp_path, monkeypatch) as (_screen, page, cfg, prior, _posterior):
-        store = default_store()
-        one = one_variable_set_posterior(store, cfg, prior, name="one")
-        same, _experiment = two_variable_set_posterior(store, cfg, prior, name="same", seed=9)
+        same, _experiment = two_variable_set_posterior(default_store(), cfg, prior, name="same", seed=9)
         page.read_facts()
         page.open_check("report")
         seen, held = recording_dispatch(monkeypatch), page.report_page
@@ -806,17 +943,13 @@ def test_what_the_pages_presses_cannot_read_is_refused_under_the_pages_own_rows(
         assert refused(report["design"]) == ("err", "Tick at least one design.")
         report["design"].widget.boxes["bench"].setChecked(True)
         report["threshold"].widget.setText("0.7")
-        for variable, picked, words in (("x", one, "'one' was trained on x, so it cannot confirm that x is needed"),
-                                        ("p", same, "'same' was trained on x and p, so it cannot confirm that p is "
-                                                    "needed")):
-            lists = report["confirm"].widget.lists
-            for picker in lists.values():
-                picker.setCurrentIndex(0)
-            lists[variable].setCurrentIndex(lists[variable].findData(picked.id))
-            forget_asked()
-            held.run_button.click()
-            assert asked().sentence.startswith(words), asked().sentence
-            assert refused(report["confirm"]) == ("err", asked().sentence)
+        picker = report["confirm"].widget.lists["p"]
+        picker.setCurrentIndex(picker.findData(same.id))
+        forget_asked()
+        held.run_button.click()
+        assert asked().sentence == ("'same' was trained on x and p, so it cannot confirm that p is needed: pick one "
+                                    "trained on x.")
+        assert refused(report["confirm"]) == ("err", asked().sentence)
         for box in mapped["cell"].widget.boxes.values():
             box.setChecked(False)
         mapped["prior_draws"].widget.setText("0")
@@ -850,7 +983,7 @@ def test_the_map_runs_at_the_chosen_design_through_read_design(tmp_path, monkeyp
         assert _the_calls(seen)[0][2:] == ({"prior_draws": 8, "device": "cuda"}, "local_map")
         cells = held.map_form.rows["cell"].widget
         cells.boxes["master_weak"].setChecked(False)
-        held.map_form.rows["design"].set_value("development-two")
+        held.map_form.rows["design"].set_value("development")
         held.map_button.click()
         assert seen[1][1][2].name == "development-two"
         left = tuple(name for name in cells.boxes if name != "master_weak")
@@ -866,6 +999,25 @@ def test_the_map_runs_at_the_chosen_design_through_read_design(tmp_path, monkeyp
         assert asked().sentence.startswith("The design 'bench' is read from ")
         assert "file in the model's folder of experiments" in asked().beneath
         assert (row.line.kind, row.line.words) == ("err", asked().sentence) and len(seen) == 2
+
+
+def test_an_experiment_whose_text_cannot_be_written_as_utf_8_stops_no_reading(tmp_path, monkeypatch):
+    """A file of the model's folder that reads as an experiment and whose text cannot be written back as UTF-8, half of
+    a pair of codes in its words, names no digest, as one that cannot be written at all; the step reads on beside it and
+    offers what it offered."""
+    from core import experiments
+    from core.gui.panels.inference.report_page import digest_of
+    with _checks_of_two_variables(tmp_path, monkeypatch) as (_screen, page, _cfg, _prior, _posterior):
+        folder = _folder_of(monkeypatch, tmp_path, "experiments")
+        held = json.loads((folder / "development-two.json").read_text(encoding="utf-8"))
+        held["about"] = "half a pair: \ud800"
+        (folder / "odd-two.json").write_text(json.dumps(held), encoding="utf-8")
+        odd = experiments.read_experiment(folder / "odd-two.json")
+        assert odd.about.endswith("\ud800")
+        page.read_facts()
+        page.open_check("report")
+        assert set(_THREE) < set(page.report_page.designs.boxes)
+        assert digest_of(odd) is None
 
 
 def test_the_cells_offered_are_those_the_engine_reads(tmp_path, monkeypatch):
@@ -1287,7 +1439,7 @@ def test_the_page_opened_while_a_run_is_live_keeps_every_choice_and_says_no_file
         every = tuple(cells.boxes)
         cells.boxes[every[0]].setChecked(False)
         designs.boxes["largest"].setChecked(False)
-        designs.boxes["development-two"].setChecked(True)
+        designs.boxes["development"].setChecked(True)
         held.report_form.rows["threshold"].widget.setText("0.6")
         picks = confirming.lists["p"]
         picks.setCurrentIndex(picks.findData(one.id))
@@ -1296,7 +1448,7 @@ def test_the_page_opened_while_a_run_is_live_keeps_every_choice_and_says_no_file
             return cells.value_or_none(), designs.value_or_none(), confirming.value_or_none()
 
         stood = chosen()
-        assert len(every) >= 3 and stood == (every[1:], ("spontaneous-pair", "bench", "development-two"), {"p": one.id})
+        assert len(every) >= 3 and stood == (every[1:], ("spontaneous-pair", "bench", "development"), {"p": one.id})
         page.back.click()
         page.read_facts()
         with _a_training(screen):
@@ -1313,9 +1465,64 @@ def test_the_page_opened_while_a_run_is_live_keeps_every_choice_and_says_no_file
         with _a_training(screen):
             page.open_check("report")
             said = held.notice.sentence.plain_text()
-            assert held.notice.isVisible() and f"'{every[1]}'" in said and "'development-two'" in said, said
+            assert held.notice.isVisible() and f"'{every[1]}'" in said and "'development'" in said, said
             assert not any(f"'{name}'" in said for name in (*every[2:], "bench", "one")), said
             assert chosen() == (every[2:], ("spontaneous-pair", "bench"), {"p": one.id})
+
+
+def test_a_posterior_brought_into_use_while_a_run_is_live_is_never_shown_as_the_last_one(tmp_path, monkeypatch):
+    """The report's page left open at the posterior of x and p, another step opened, the posterior of x alone brought into
+    use and a run started: nothing is read of it until the run is over. Its report, which stands in the last reading of
+    the records, is said to be there, its files not compared yet, never "Not run yet". The page names no posterior,
+    offers nothing of the last one's, shows no record and says that it waits; and no design says the last posterior's
+    sentence, in the list or on a design's page. Once the run is over all of it is the posterior in use's, and the page
+    says what it put back."""
+    from core import config
+    from core.artifacts import default_store
+    from core.experiments import read_experiment
+    from core.gui.panels.inference.report_page import WAITS_LEAD
+    from core.gui.run.controller import controller
+    with _checks_of_two_variables(tmp_path, monkeypatch) as (screen, page, cfg, prior, posterior), _in_sight(screen):
+        store, names = default_store(), _box(cfg)
+        one = one_variable_set_posterior(store, cfg, prior, name="one")
+        for each, value in ((posterior, 0.31), (one, 0.77)):
+            variables = tuple(channel.name for channel in each.experiment.channels)
+            _write_report(store, cfg, each, prior, _report(
+                {"bench": [_subset(variables, dict.fromkeys(names, value))]}, digests=_digests(cfg, each)), created=_at(8))
+        page.read_facts()
+        page.open_check("report")
+        held, row = page.report_page, page.telling["report"]
+        folder = config.experiments_folder(TYPED_MODEL)
+        abouts = {name: {ending: read_experiment(folder / f"{name}{ending}.json").about for ending in ("", "-two")}
+                  for name in _THREE}
+
+        def said_of_designs() -> dict:
+            return {name: page.blocks[f"pass_rule:{name}"].about.plain_text() for name in _THREE}
+
+        assert said_of_designs() == {name: held_by["-two"] for name, held_by in abouts.items()}
+        held.designs.boxes["largest"].setChecked(False)
+        screen.show_step("training")
+        screen.session.posterior = one
+        screen.refresh_gates()
+        with _a_training(screen):
+            screen.show_step("checks")
+            assert controller().is_live() and held.isVisible()
+            assert held.title.text() == "The identifiability report", held.title.text()
+            assert held.lead.plain_text() == WAITS_LEAD and held.view.words() == []
+            assert not held.report_form.isVisible() and not held.map_form.isVisible()
+            assert not held.run_button.isVisible() and not held.map_button.isVisible()
+            assert row.state.text().startswith("Done") and _WAITS in row.reading.plain_text(), row.reading.plain_text()
+            page.back.click()
+            assert said_of_designs() == dict.fromkeys(_THREE, "")
+            page.open_check("pass_rule:bench")
+            assert abouts["bench"]["-two"] not in page.design_page.lead.plain_text()
+            page.open_check("report")
+            assert held.lead.plain_text() == WAITS_LEAD and held.title.text() == "The identifiability report"
+        assert held.title.text() == "The identifiability report of 'one'" and held.report_form.isVisible()
+        assert held.notice.isVisible() and "'one'" in held.notice.sentence.plain_text()
+        assert held.view.narrowing.table_words().rows[0][1] == "0.770"
+        assert row.state.text().startswith("Done") and _WAITS not in row.reading.plain_text()
+        assert said_of_designs() == {name: held_by[""] for name, held_by in abouts.items()}
 
 
 def test_a_confirmed_report_that_ended_out_of_sight_is_not_said_to_be_of_changed_files(tmp_path, monkeypatch):
@@ -1469,13 +1676,15 @@ def _tiny_rough(monkeypatch, store, cfg, experiment, *, prior_draws: int = 1, ce
 
 def test_the_rough_report_runs_from_step_1_on_the_box(tmp_path, monkeypatch):
     """"The rough report…", under step 1's experiment, opens the page in the place of the form, at the bounds file step 2
-    remembers, both variables ticked, every cell that holds the box and eight draws; it says that no prior is in use and
-    the draws are of the box. Opening it starts nothing and asks nothing of the card. "Run the rough report" hands the
+    remembers, both variables ticked, every cell that holds the box and eight draws; it says that no prior is read,
+    though one is in use, how the draws lie in the box, and that the usual statistic sets are read whatever the form has
+    ticked. Opening it starts nothing and asks nothing of the card. "Run the rough report" hands the
     stage the experiment shown on step 1 and a configuration of the bounds file chosen, made as the Prior step makes it,
     with no prior; a variable or a cell unticked leaves those ticked named. Nothing of step 2 or of the session
     changes."""
     from core import cli, config
     from core.gui import remembered, settings as st
+    from core.gui.widgets.page import Sentence
     from core.SBI import local_map
     with _step_1(tmp_path, monkeypatch) as (screen, page, cfg, _prior):
         seen = recording_dispatch(monkeypatch)
@@ -1490,7 +1699,12 @@ def test_the_rough_report_runs_from_step_1_on_the_box(tmp_path, monkeypatch):
         assert rows["variables"].is_shown() and rows["variables"].value() == ("x", "p")
         assert rows["cell"].value() == tuple(rows["cell"].widget.boxes) and "master_spont_tier1" in rows["cell"].value()
         assert rows["prior_draws"].value() == 8 and rows["prior_draws"].label_text() == "Draws from the box"
-        assert "no prior" in " ".join(one.plain_text() for one in rows["prior_draws"].under).lower()
+        assert screen.session.inf_prior is not None
+        assert " ".join(one.plain_text() for one in rows["prior_draws"].under) == (
+            "No prior is read, whatever prior is in use: these are drawn between the limits of the bounds file, evenly, "
+            "or evenly in the logarithm for a parameter the model reads so.")
+        assert any("reads the usual statistic sets, whatever is ticked on the form" in one.plain_text()
+                   for one in held.findChildren(Sentence))
         assert seen == []
         monkeypatch.setattr(cli, "detect_device", config.cpu_device)
         held.run_button.click()
@@ -1552,9 +1766,9 @@ def test_the_rough_page_shows_the_latest_record_of_its_experiment_and_bounds_fil
 
 
 def test_the_rough_page_takes_no_record_made_with_a_prior_for_its_own(tmp_path, monkeypatch):
-    """The page says its draws are even between the limits, so a rough report whose points were drawn from a prior, whose
-    spread is then its measure, is not its current one: alone it is not shown, nor said to be of files that have
-    changed; made after one drawn from the box, that one is shown. What is shown is measured against the box."""
+    """The page says its draws are of the box between the limits, so a rough report whose points were drawn from a
+    prior, whose spread is then its measure, is not its current one: alone it is not shown, nor said to be of files that
+    have changed; made after one drawn from the box, that one is shown. What is shown is measured against the box."""
     from core import config
     from core.artifacts import default_store
     from core.experiments import read_experiment
@@ -1573,7 +1787,7 @@ def test_the_rough_page_takes_no_record_made_with_a_prior_for_its_own(tmp_path, 
         page.read_facts()
         said = " ".join(view.words())
         assert len(view.points) == 2 and "changed since" not in said
-        assert "evenly between" in said and "its prior" not in said
+        assert "evenly, or evenly in the logarithm" in said and "its prior" not in said
 
 
 def test_a_point_of_the_rough_report_whose_cell_has_changed_says_so(tmp_path, monkeypatch):

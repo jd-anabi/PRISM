@@ -2,9 +2,11 @@
 shown would tell of each parameter near a few points of a box of limits, read from their numbers alone.
 
 It asks for the bounds file whose box the points stand in, the variables to read among those the experiment records,
-the points and the draws. No prior is in use before step 2, so the draws are of the box, each parameter evenly between
-its limits, and the page says so. The bounds file opens on the one step 2 remembers for the model, and a choice here
-moves nothing there; every other row opens at its usual value at every launch, and nothing is remembered.
+the points and the draws. It reads no prior, whatever prior is in use, so the draws are of the box, each parameter
+between its limits, evenly, or evenly in the logarithm for a parameter the model reads so, and the page says so; and it
+reads the usual statistic sets, whatever is ticked on step 1's form, which the page says too. The bounds file opens on
+the one step 2 remembers for the model, and a choice here moves nothing there; every other row opens at its usual value
+at every launch, and nothing is remembered.
 
 The page reads nothing and starts nothing: step 1 hands it what it offers (``RoughOffered``) at its readings, and hears
 the press. A choice a person made is not put back, nor left out for good, without a word on the page: for another
@@ -29,11 +31,13 @@ from .report_page import (GONE_TEXT, NO_CELL_HINT, POINTS_HINT, add_points, mark
 
 TITLE_OF = "The rough report of '{}'"
 LEAD = ("Before any training: what the recordings of this experiment would tell of each parameter near a few points, read "
-        "from their numbers alone. A trained posterior's own report stands in step 4, Checks.")
+        "from their numbers alone. It reads the usual statistic sets, whatever is ticked on the form. A trained "
+        "posterior's own report stands in step 4, Checks.")
 VARIABLES_LABEL, POINTS_LABEL, DRAWS_LABEL = "Variables", "Points to read", "Draws from the box"
 CHOOSE_BOUNDS = "Choose a bounds file"
 NO_FILE_TEXT = "There is no bounds file in this model's folder: write one for step 2, Prior, first."
-BOX_HINT = "No prior is in use before step 2, so these are drawn evenly between the limits of the bounds file."
+BOX_HINT = ("No prior is read, whatever prior is in use: these are drawn between the limits of the bounds file, evenly, or "
+            "evenly in the logarithm for a parameter the model reads so.")
 NO_BOX_HINT = "The model's cells are listed once a bounds file that can be read is chosen."
 #: What a press is refused with that no stage says.
 NO_BOUNDS_TEXT = "No bounds file is chosen, and the points stand inside its limits."

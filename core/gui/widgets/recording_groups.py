@@ -14,8 +14,9 @@ they did when its reading began and it is asked for the same count of variables,
 edit reads only a file that is new or has changed, and a change of the count reads every file again; while a file is
 being read, ``value`` says so (``FramesPending``) unless it is asked to wait. The same reading counts the columns of a
 .csv, whose last are read whatever stands before them: ``say_what_is_read`` says under a file's row which of them are
-read as which variable. ``entries`` says what the table holds as typed, for a page to judge and remember. Amplitudes
-and frame intervals are never handed out to be remembered (``remembered``): they open blank at every launch.
+read as which variable, as a warning where they may hold another. ``entries`` says what the table holds as typed, for a
+page to judge and remember. Amplitudes and frame intervals are never handed out to be remembered (``remembered``): they
+open blank at every launch.
 """
 import math
 import os
@@ -30,7 +31,7 @@ from core import experiments
 from core.refusals import Refusal
 
 from .. import design, style
-from ..step_facts import LEADS, RemoveQuestion, columns_words
+from ..step_facts import LEADS, Fact, RemoveQuestion, columns_fact
 from .ask import ask
 from .form import RowTable, dress
 from .labeled_inputs import FloatField, PathField
@@ -243,11 +244,13 @@ class FileRow(QWidget):
         self.path.set_value(path)
         self.interval.setText("" if interval is None else f"{interval:g}")
 
-    def say_read(self, sentence: str) -> None:
-        """``sentence`` under the row, as information: what its file's columns are read as; "" says nothing."""
-        if sentence:
-            self._read.set_sentence(sentence, lead=LEADS["info"])
-        self._read.setVisible(bool(sentence))
+    def say_read(self, fact: "Fact | None") -> None:
+        """``fact`` under the row, as information or as a warning: what its file's columns are read as; None says
+        nothing."""
+        if fact is not None:
+            self._read.set_kind(fact.kind)
+            self._read.set_sentence(fact.sentence, lead=LEADS[fact.kind])
+        self._read.setVisible(fact is not None)
 
     def typed(self) -> bool:
         return bool(self.path.edit.text().strip() or self.interval.text().strip())
@@ -632,14 +635,14 @@ class RecordingGroups(QWidget):
         row = self.row_of(number)
         return ("", "") if row is None else self._group_of(row).table.reading_of(row)
 
-    def say_what_is_read(self, names) -> None:
+    def say_what_is_read(self, names, every) -> None:
         """Under each file row, what its file's columns are read as, for the variables ``names`` in the order of the
-        columns (``columns_words``), beside a refusal that stands there and never in its place; nothing under a file not
-        read for as many variables yet, or with none to read. Reads nothing: the columns are those the reading of the
-        frames counted."""
-        names = tuple(names)
+        columns, a warning where they may hold another of ``every``, the posterior's own (``columns_fact``), beside a
+        refusal that stands there and never in its place; nothing under a file not read for as many variables yet, or
+        with none to read. Reads nothing: the columns are those the reading of the frames counted."""
+        names, every = tuple(names), tuple(every)
         for row, _group in self.rows():
-            row.say_read(columns_words(self._frames.columns(row.path.edit.text().strip(), len(names)), names))
+            row.say_read(columns_fact(self._frames.columns(row.path.edit.text().strip(), len(names)), names, every))
 
     def clear_readings(self) -> None:
         """Every line said nothing again, but a refusal's, which stands until its row is edited."""

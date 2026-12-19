@@ -13,8 +13,8 @@ the recordings' mean and from their scatter; the directions the recordings tell 
 reading, with whether its figures are biased or a lower bound. What a record could not read is said so with the record's
 reason, and never shown as a number; a point read by an average shows the average first and each of its trainings under
 it. The angles a record holds between its points are not shown: they compare the points' weakest directions whether or
-not each was read with its scatter. A rough report read without a prior is measured against the box of limits drawn
-evenly, and its page shows no other.
+not each was read with its scatter. A rough report read without a prior is measured against the box of limits, drawn
+between them evenly, or evenly in the logarithm for a parameter the model reads so, and its page shows no other.
 
 The limits a record holds stand behind a link, word for word.
 
@@ -23,6 +23,7 @@ made from, of one made since from files that have changed, which is said and nev
 longer hold what a map's points were read at. A record whose figures cannot be read says so. It stands inside a page,
 which orders its keys again when ``joined`` says a stop came or went.
 """
+import re
 from collections.abc import Mapping, Sequence
 from decimal import Decimal
 
@@ -123,9 +124,10 @@ OFFSETS_WORDS = "{:,} offsets about it"
 MAP_CAPTION = ("An information of 1 tells as much of a parameter as its prior does; one of 100 would narrow it, the others "
                "known, to a tenth of its prior's spread. One below 0, or no larger than its error, cannot be told "
                "from none.")
-ROUGH_CAPTION = ("No prior is in it: an information of 1 tells as much of a parameter as its limits do, drawn evenly between "
-                 "them; one of 100 would narrow it, the others known, to a tenth of that spread. One below 0, or no larger "
-                 "than its error, cannot be told from none.")
+ROUGH_CAPTION = ("No prior is in it: an information of 1 tells as much of a parameter as its limits do, drawn between them "
+                 "evenly, or evenly in the logarithm for a parameter the model reads so; one of 100 would narrow it, the "
+                 "others known, to a tenth of that spread. One below 0, or no larger than its error, cannot be told "
+                 "from none.")
 DRAW_TEXT = "Draw {}"
 #: A cell's name where its file has moved on from the point read at it.
 CELL_SINCE_TEXTS = {CELL_CHANGED: "{} (its cell file has changed since)", CELL_GONE: "{} (its cell file is gone)"}
@@ -152,6 +154,10 @@ AVERAGE_TEXT = "The average of {} trainings; each training's own reading holds i
 TRAINING_TEXT = "Training {}"
 #: How the engine's reason names one training of an average, and how the window does.
 MEMBER_TEXT, MEMBER_WORDS = "the member {}", "training {}"
+#: How the record of a point an average could not read opens its reason, and how the page says it of a training no other
+#: point of the record numbers.
+_MEMBERS_NUMBERS = re.compile(MEMBER_TEXT.format(r"(\S+)") + r"'s numbers")
+A_TRAININGS_NUMBERS_WORDS = "the numbers of one of its trainings"
 EACH_TRAINING_WORDS = "Show each training's reading"
 AVERAGE_ALONE_WORDS = "Show the average alone"
 
@@ -204,6 +210,20 @@ def _sentence_of(reason: str) -> str:
     """A record's reason as a sentence of its own."""
     reason = str(reason).strip().rstrip(".")
     return f"{reason[:1].upper()}{reason[1:]}."
+
+
+def _unread_words(point: Mapping, results: Mapping) -> str:
+    """Why ``point`` of the map ``results`` was not read, as a sentence of its own: the training of an average whose
+    numbers could not be by its number among those another point of the map lists, or as one of them where none lists
+    any, and never by its record's id."""
+    listed = next((one["members"] for one in results["points"] if one.get("members")), ())
+    numbers = {str(one["member"]): at for at, one in enumerate(listed, start=1)}
+
+    def said(found) -> str:
+        at = numbers.get(found[1])
+        return A_TRAININGS_NUMBERS_WORDS if at is None else f"{MEMBER_WORDS.format(at)}'s numbers"
+
+    return _sentence_of(_MEMBERS_NUMBERS.sub(said, str(point["unread"])))
 
 
 def subset_words(names: Sequence[str], several: bool) -> str:
@@ -618,7 +638,7 @@ class PointBlock(QWidget):
         self._open = False
         name, marker = point_words(point, moved), "warn" if any(one in moved for one in point["cells"]) else "done"
         if "unread" in point:
-            self.region.set_verdict("warn", NOT_READ_TEXT.format(name, _sentence_of(point["unread"])))
+            self.region.set_verdict("warn", NOT_READ_TEXT.format(name, _unread_words(point, results)))
             return
         left_out = replicates_words(point["replicates_left_out"])
         members, mean = point.get("members"), point.get("mean")

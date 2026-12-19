@@ -64,10 +64,10 @@ from ...step_facts import (AMPLITUDE_BLANK_TEXT, AMPLITUDES_BLANK_TEXT, ANOTHER_
                            design_unread_words, EMPTY_DRIVE_TEXT, FILE_BLANK_TEXT, FREQUENCY_BLANK_TEXT,
                            INTERVAL_BLANK_TEXT, NARROW_WORDS,
                            NO_OBSERVATION_WORDS, NO_RECORDING_TEXT, NO_VARIABLE_TEXT, OBSERVATION_KEPT_TEXT,
-                           SAVED_AS_TEXT, SET_INFER_USES_TEXT, TABLE_BLOCKS, TABLE_REFUSED_BLOCKS,
+                           SAVED_AS_RECORDING_TEXT, SAVED_AS_TEXT, SET_INFER_USES_TEXT, TABLE_BLOCKS, TABLE_REFUSED_BLOCKS,
                            UNNAMED_OBSERVATION_TEXT, VARIABLES_BLOCKS, Fact,
                            narrowed_question_words, observation_in_use, parameter_units, recording_kind,
-                           recording_readings, set_inference_facts, set_result_table, variables_words)
+                           recorded_words, recording_readings, set_inference_facts, set_result_table, variables_words)
 from ...widgets.artifact_picker import ArtifactPicker
 from ...widgets.ask import ask
 from ...widgets.form import NameAndNote, OtherName, name_trouble
@@ -527,7 +527,7 @@ class InferPanel(StepPage):
         troubles, writes = [], ""
         self.groups.clear_readings()
         refused = self._say_the_variables()
-        self.groups.say_what_is_read(self._read_as())
+        self.groups.say_what_is_read(self._read_as(), variables_of(sets))
         if refused and self.form.rows["variables"].refused() != refused:     # a press's own refusal is said already
             troubles.append((refused, VARIABLES_BLOCKS))
         if self.mode() == "recordings":
@@ -1010,7 +1010,8 @@ class InferPanel(StepPage):
 
     def _say_the_result(self, inference, *, asked: str) -> None:
         """The result of the run that has ended, read from its records: each parameter's range, each recording against
-        what the training saw, what was saved, the predictive check of the observation beneath, and the next steps:
+        what the training saw, what was saved and, for an experiment of several variables, which of them the observation
+        records, the predictive check of the observation beneath, and the next steps:
         "Narrow around this observation" where the round can be run around it, which is never with a posterior of
         several variables, and "Run another inference"."""
         results = getattr(inference, "results", None)
@@ -1020,10 +1021,12 @@ class InferPanel(StepPage):
                  for number, recording in enumerate(getattr(observation, "recordings", ()) or (), start=1)}
         region = self.result
         region.set_table(set_result_table(results.get("posterior_summary"), units=self._units()))
+        saved = (record_words.label_of(inference),
+                 record_words.label_of(observation) if observation is not None else NO_OBSERVATION_WORDS)
+        recorded = recorded_words(getattr(getattr(observation, "manifest", None), "body", None))
         facts = [*recording_readings(results.get("recordings"), kinds),
-                 Fact("info", SAVED_AS_TEXT.format(record_words.label_of(inference),
-                                                   record_words.label_of(observation) if observation is not None
-                                                   else NO_OBSERVATION_WORDS))]
+                 Fact("info", SAVED_AS_RECORDING_TEXT.format(*saved, recorded) if recorded
+                      else SAVED_AS_TEXT.format(*saved))]
         saved_as = getattr(observation, "name", "") or ""
         if asked and saved_as != asked:
             facts.append(Fact("warn", UNNAMED_OBSERVATION_TEXT.format(asked)))
