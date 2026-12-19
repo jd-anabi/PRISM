@@ -152,7 +152,7 @@ and the session guards).
   the summary the chain and Home read, the card test in a scratch store; and the page: each design's
   block and its result page, the table of the checks that inform, what each press dispatches and
   remembers, the two sizes, how the page is made, and what it never says.
-  `tests/test_report_page.py` (50 tests): the identifiability report's page and step 1's rough
+  `tests/test_report_page.py` (54 tests): the identifiability report's page and step 1's rough
   report: what the view says of a record's results, with what a record could not read never a number,
   and what makes a figure read otherwise than it looks said beside it (a claim its confirming posterior
   refutes, a log ratio that left observations out, a coverage below its line, a time scale drawn
@@ -160,8 +160,10 @@ and the session guards).
   record's limits); what each page offers, refuses under its own rows and hands its stage; which record
   is the current one, what is said of one whose files have changed, and of a point whose cell's file
   has; what is put back when the posterior, the experiment or a file changes, and said, and that a
-  thing left unticked stays so when it goes and returns; and that nothing of either page is
-  remembered. Every step that runs
+  thing left unticked stays so when it goes and returns; that with a run live, when nothing is read,
+  the page opened offers what the last reading found with every choice as it stood, and a record
+  whose files no reading has looked at since it was made says so and is not said to be of changed
+  files; and that nothing of either page is remembered. Every step that runs
   something on sets of recordings is pinned with the engine standing in: the call each press
   dispatches, with the settings it was handed, and what the step does with the record it returns. The shared stand-ins and builders are
   `tests/_fixtures.py` (`build_window`, `build_part`, `build_inference`, `build_run_host`),
@@ -904,8 +906,8 @@ and the session guards).
   generator, against a hand count, and drawn once a report; the posterior covariance in log
   coordinates the draws' own, mapped by hand, to 1e-9, handed on before the prior's covariance at
   the design; each parameter's spread under that covariance in the record, a design whose truths are
-  spread otherwise holding its own, and every other number of a report to the bit what it was before
-  its record held any; every subset the training drew read, at the calibration's own name and seed, and
+  spread otherwise holding its own, and in all else the fields a report held before its record held any,
+  every number of them to the bit that of the same report read with no spread; every subset the training drew read, at the calibration's own name and seed, and
   one never drawn listed not readable with nothing simulated for it; each parameter's narrowing,
   coverage and verdict a calibration's of the same design and subset at the same seed, bit for bit;
   a confirming posterior of another prior, of an experiment whose one channel is recorded otherwise,

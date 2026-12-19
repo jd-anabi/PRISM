@@ -101,6 +101,9 @@ CLAIMS_CAPTION = ("Which variable each parameter needs, at a threshold of {:g}: 
                   "variable confirms or refutes it.")
 NEEDED_WORDS = "needed"
 NEEDED_RARELY_WORDS = "needed, at a design rarely drawn"
+#: The same of a claim the confirming posterior refutes, which the report's own posterior alone makes.
+NEEDED_HERE_WORDS = "needed, for this posterior alone"
+NEEDED_HERE_RARELY_WORDS = "needed, for this posterior alone, at a design rarely drawn"
 NOT_NEEDED_WORDS = "not needed"
 NOT_REACHED_WORDS = "not needed: no set of variables reaches the threshold"
 UNJUDGED_WORDS = "cannot be judged: every set of variables read holds it"
@@ -369,9 +372,11 @@ def claims_table(results: Mapping) -> "TableWords | None":
             held, without = least(name, variable, True), least(name, variable, False)
             claim, confirmed = claims.get((variable, name)), ""
             if claim is not None:
-                said = NEEDED_RARELY_WORDS if all(one["rarely_drawn"] for one in claim["by"]) else NEEDED_WORDS
+                rarely, refuted = all(one["rarely_drawn"] for one in claim["by"]), claim["status"] == "not confirmed"
+                said = ((NEEDED_HERE_RARELY_WORDS if rarely else NEEDED_HERE_WORDS) if refuted else
+                        NEEDED_RARELY_WORDS if rarely else NEEDED_WORDS)
                 confirmed = (CONFIRMED_WORDS if claim["status"] == "confirmed" else
-                             _refuted(variable, name, results) if claim["status"] == "not confirmed" else
+                             _refuted(variable, name, results) if refuted else
                              UNREAD_CONFIRMING_WORDS if variable in confirming else NONE_WITHOUT_WORDS)
             elif (variable, name) in unjudged:
                 said = UNJUDGED_PARAMETER_WORDS
@@ -652,8 +657,8 @@ class IdentifiabilityView(QWidget):
 
     The report: ``narrowing``, its table; ``directions``, its principal directions, with ``every_direction`` to show all
     of them or the weakest alone; ``claims``, with a threshold. The map: ``points``, a ``PointBlock`` each. Over each,
-    what its record was made from (``made_from``), and a warning of one made since from files that have changed
-    (``stale``), either said with no record as well; and the link of the limits its record holds (``report_limits``,
+    what its record was made from (``made_from``), and a warning (``stale``) of one made since from files that have
+    changed, or that its own files have not been compared yet, either said with no record as well; and the link of the limits its record holds (``report_limits``,
     ``map_limits``). ``joined`` says a stop of the Tab key came or went."""
 
     joined = Signal()
@@ -694,7 +699,7 @@ class IdentifiabilityView(QWidget):
     # ── the report ──
     def show_report(self, results: "Mapping | None", *, made_from: str = "", stale: str = "") -> None:
         """Show the report whose record's results are ``results``, ``made_from`` said over it, and ``stale``, a warning of
-        one made since; None shows no table, and what is said alone."""
+        one made since or of its own files; None shows no table, and what is said alone."""
         self._every, self._results = False, results
         table = rows = claims = None
         remarks: list = []

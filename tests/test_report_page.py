@@ -20,7 +20,10 @@ THE PAGES
       shown as the current one, and the page says there is one; a point whose cell's file has moved on says so beside its
       name; and a rough report drawn from a prior is not the page's own;
     * a choice is put back only with a word on the page, a thing left unticked stays so when it goes and returns, and
-      nothing but step 2's bounds file is remembered.
+      nothing but step 2's bounds file is remembered;
+    * nothing read is not nothing there: opened while a run is live, the page offers what the last reading found, with
+      every choice as it stood, and a record whose files no reading has looked at since it was made is shown with words
+      that say so, never as one of changed files.
 """
 import contextlib
 import json
@@ -447,8 +450,9 @@ def test_an_averages_map_shows_the_average_first_and_its_trainings_under_it():
 # ── what a record does not say is not concluded ──
 def test_a_claim_the_confirming_posterior_refutes_says_the_figure_that_does():
     """A claim whose confirming posterior reaches the threshold without the variable says so with the least narrowing it
-    reads and the design it reads it at; the row of the list counts that parameter apart from those a variable is needed
-    for, and says why. A claim that posterior confirms, and one a design of it could not read, read as they did."""
+    reads and the design it reads it at, and beside it that the variable is needed for this posterior alone; the row of
+    the list counts that parameter apart from those a variable is needed for, and says why. A claim that posterior
+    confirms, and one a design of it could not read, read as they did."""
     from core.gui import check_readings
     from core.gui.panels.inference import report_page
     read = {"k": 0.4, "tau": 0.5, "n": 0.6}
@@ -465,6 +469,13 @@ def test_a_claim_the_confirming_posterior_refutes_says_the_figure_that_does():
     said = {row[0]: row[4] for row in table.rows}
     assert said["k"] == "not confirmed: a posterior trained without it narrows it to 0.665 at The largest design"
     assert said["tau"] == "confirmed" and said["n"] == "not confirmed: a design could not be read"
+    needed = {row[0]: row[3] for row in table.rows}
+    assert (needed["k"], needed["tau"], needed["n"]) == ("needed, for this posterior alone", "needed", "needed")
+    claims[0]["by"][0]["rarely_drawn"] = claims[1]["by"][0]["rarely_drawn"] = True
+    view.show_report(results)
+    needed = {row[0]: row[3] for row in view.claims.table_words().rows}
+    assert needed["k"] == "needed, for this posterior alone, at a design rarely drawn"
+    assert needed["tau"] == "needed, at a design rarely drawn"
     assert "confirms or refutes" in table.caption and "confirms or refutes" in report_page.CONFIRMING_HINT
     manifest = {"kind": "diagnostic", "body": {"diagnostic": "sets", "variant": "identifiability report",
                                                "results": results}}
@@ -1217,6 +1228,225 @@ def test_the_keyboard_goes_to_the_pages_way_back_and_returns_to_its_row(tmp_path
                 assert page.telling["local_map"].button.hasFocus(), QApplication.focusWidget()
         finally:
             window.hide()
+
+
+# ── while a run is live, when nothing is read ──
+@contextlib.contextmanager
+def _in_sight(screen, step: str = "checks"):
+    """The window of ``screen`` shown where no screen shows it, at ``step``, so that a page in sight reads as it is shown
+    and as a run ends, and one out of sight does not."""
+    from tests._window_helpers import shown_off_screen
+    window = screen.window()
+    shown_off_screen(window, 1400, 900)
+    screen.show_step(step)
+    qt_app().processEvents()
+    try:
+        yield
+    finally:
+        window.hide()
+
+
+def _a_training(screen):
+    """A training live for the block, started through the Training step's own dispatch, its stage standing in."""
+    from tests._runs import StandIn, running, set_spec
+    return running(screen.posterior_panel, StandIn(), spec=set_spec())
+
+
+def _once_read(screen, *variants) -> None:
+    """The event loop turned until the run in hand is over and the screen has read the records it left, one of each of
+    ``variants``."""
+    from core.gui.run.controller import controller
+    from tests._runs import ended, turn_until
+    ended(qt_app(), controller())
+    turn_until(qt_app(), lambda: set(variants) <= {one.manifest["body"].get("variant")
+                                                   for one in screen.checks_held.records})
+
+
+#: What a record whose files no reading has looked at says of them, and what one of changed files does.
+_WAITS, _CHANGED = "not been compared", "changed since"
+
+
+def test_the_page_opened_while_a_run_is_live_keeps_every_choice_and_says_no_file_is_gone(tmp_path, monkeypatch):
+    """The page opened, choices made on it, left again and the step read with it closed; then a run, and the page opened
+    while it is live. Nothing is read then, and nothing read is not nothing there: the page offers the cells, the
+    designs and the posteriors that could confirm as the last reading found them, every choice stands, during the run
+    and after it, and no word says that one is gone. A cell's file and a design's that a reading found gone are said to
+    be gone, with a run live too, and nothing else is."""
+    from core.artifacts import default_store
+    from core.gui.panels.inference.report_page import POINTS_HINT
+    from core.gui.run.controller import controller
+    with _checks_of_two_variables(tmp_path, monkeypatch) as (screen, page, cfg, prior, _posterior), _in_sight(screen):
+        cells_folder = _folder_of(monkeypatch, tmp_path, "cells")
+        experiments_folder = _folder_of(monkeypatch, tmp_path, "experiments")
+        one = one_variable_set_posterior(default_store(), cfg, prior, name="one")
+        page.read_facts()
+        page.open_check("report")
+        held = page.report_page
+        designs, confirming = held.designs, held.confirming
+        cells = held.map_form.rows["cell"].widget
+        every = tuple(cells.boxes)
+        cells.boxes[every[0]].setChecked(False)
+        designs.boxes["largest"].setChecked(False)
+        designs.boxes["development-two"].setChecked(True)
+        held.report_form.rows["threshold"].widget.setText("0.6")
+        picks = confirming.lists["p"]
+        picks.setCurrentIndex(picks.findData(one.id))
+
+        def chosen() -> tuple:
+            return cells.value_or_none(), designs.value_or_none(), confirming.value_or_none()
+
+        stood = chosen()
+        assert len(every) >= 3 and stood == (every[1:], ("spontaneous-pair", "bench", "development-two"), {"p": one.id})
+        page.back.click()
+        page.read_facts()
+        with _a_training(screen):
+            page.open_check("report")
+            assert controller().is_live() and held.isVisible()
+            assert not held.notice.isVisible(), held.notice.sentence.plain_text()
+            assert chosen() == stood and tuple(cells.boxes) == every
+            assert held.points_said.plain_text() == POINTS_HINT
+            page.back.click()
+        assert chosen() == stood and not held.notice.isVisibleTo(held)
+        (cells_folder / f"{every[1]}.txt").unlink()
+        (experiments_folder / "development-two.json").unlink()
+        page.read_facts()
+        with _a_training(screen):
+            page.open_check("report")
+            said = held.notice.sentence.plain_text()
+            assert held.notice.isVisible() and f"'{every[1]}'" in said and "'development-two'" in said, said
+            assert not any(f"'{name}'" in said for name in (*every[2:], "bench", "one")), said
+            assert chosen() == (every[2:], ("spontaneous-pair", "bench"), {"p": one.id})
+
+
+def test_a_confirmed_report_that_ended_out_of_sight_is_not_said_to_be_of_changed_files(tmp_path, monkeypatch):
+    """A report with a confirming posterior ends while another step is in sight, and the next run starts before the Checks
+    step is seen again: no file was read since, so none is said to have changed. The report stands as the latest, in the
+    list and on its page, each saying that its files are not compared yet; once the run is over they are, and the words
+    go. A confirming posterior's design really edited is then said to have changed, with a run live too."""
+    from core.artifacts import default_store
+    from core.gui.run.controller import controller
+    from core.SBI import set_report
+    from tests._runs import StandIn
+    with _checks_of_two_variables(tmp_path, monkeypatch) as (screen, page, cfg, prior, posterior), _in_sight(screen):
+        folder, store, names = _folder_of(monkeypatch, tmp_path, "experiments"), default_store(), _box(cfg)
+        one = one_variable_set_posterior(store, cfg, prior, name="one")
+        page.read_facts()
+        page.open_check("report")
+        held, row = page.report_page, page.telling["report"]
+        held.report_form.rows["threshold"].widget.setText("0.7")
+        picks = held.confirming.lists["p"]
+        picks.setCurrentIndex(picks.findData(one.id))
+        stage = StandIn(word="Report")
+        monkeypatch.setattr(set_report, "report_sets", stage)
+        held.run_button.click()
+        assert controller().is_live(), held.notice.sentence.plain_text()
+        page.back.click()
+        screen.show_step("training")
+        read = {name: dict.fromkeys(names, 0.8) for name in _THREE}
+        designs = {name: [_subset(("x", "p"), dict.fromkeys(names, 0.31)), _subset(("x",), dict.fromkeys(names, 0.8))]
+                   for name in _THREE}
+        _write_report(store, cfg, posterior, prior, _report(
+            designs, digests=_digests(cfg, posterior), threshold=0.7, claims=[_claim("p", names[0], status="confirmed")],
+            confirming=[_confirmed("p", read, posterior=one.id, digests=_digests(cfg, one))]), created=_at(8))
+        stage.release()
+        _once_read(screen, "identifiability report")
+        assert [tuple(one.id for one in call["confirming"]) for _args, call in stage.calls] == [(one.id,)]
+        with _a_training(screen):
+            screen.show_step("checks")
+            listed = (row.state.text(), row.reading.plain_text())
+            row.button.click()
+            said = held.view.words()
+            assert controller().is_live() and held.isVisible()
+            assert not any(_CHANGED in words for words in (*listed, *said)), (listed, said)
+            assert listed[0].startswith("Done") and _WAITS in listed[1], listed
+            assert held.view.narrowing.isVisible() and held.view.claims.isVisible()
+            assert sum(_WAITS in words for words in said) == 1, said
+        words, said = row.reading.plain_text(), " ".join(held.view.words())
+        assert row.state.text().startswith("Done") and _WAITS not in words and _CHANGED not in words, words
+        assert held.view.narrowing.isVisible() and _WAITS not in said and _CHANGED not in said, said
+        bench = folder / "bench.json"
+        edited = json.loads(bench.read_text(encoding="utf-8"))
+        edited["recordings"] = edited["recordings"][:-1]
+        bench.write_text(json.dumps(edited), encoding="utf-8")
+        page.read_facts()
+        with _a_training(screen):
+            for said in (row.reading.plain_text(), " ".join(held.view.words())):
+                assert _CHANGED in said and _WAITS not in said, said
+            assert row.state.text() == "Not run yet" and not held.view.narrowing.isVisible()
+
+
+def test_a_record_written_out_of_sight_is_judged_by_what_the_last_reading_looked_at(tmp_path, monkeypatch):
+    """With the report's page never opened, a map at an experiment that is none of the rule's three is written while a run
+    is live, and another run follows: its design's file was looked at, so the map is the current one and nothing is said
+    to wait; the page opened then offers its rows. A report at a design whose file came after that reading waits to be
+    compared, and at the next reading is current; its file gone, it is said so and no longer shown."""
+    from core import config
+    from core.artifacts import default_store
+    from core.gui.run.controller import controller
+    with _checks_of_two_variables(tmp_path, monkeypatch) as (screen, page, cfg, prior, posterior), _in_sight(screen):
+        folder, store, names = _folder_of(monkeypatch, tmp_path, "experiments"), default_store(), _box(cfg)
+        page.read_facts()
+        assert page.open_key is None
+        screen.show_step("training")
+        with _a_training(screen):
+            shutil.copyfile(folder / "development-two.json", folder / "another-two.json")
+            digests = _digests(cfg, posterior, ("development-two", "another-two"))
+            values = _cell(cfg, config.cells_folder(TYPED_MODEL), "master_weak")
+            _write_map(store, cfg, posterior, prior, _map(
+                [_point(("master_weak",), values=values, members=[{"member": posterior.id, **_reading(names)}])], names,
+                design="development-two", digest=digests["development-two"]))
+            _write_report(store, cfg, posterior, prior, _report(
+                {"another-two": [_subset(("x", "p"), dict.fromkeys(names, 0.31))]}, digests=digests))
+        _once_read(screen, "identifiability report", "local map")
+        view = page.report_page.view
+        with _a_training(screen):
+            screen.show_step("checks")
+            mapped, reported = page.telling["local_map"], page.telling["report"]
+            listed = [(row.state.text(), row.reading.plain_text()) for row in (mapped, reported)]
+            mapped.button.click()
+            assert not any(_CHANGED in words for words in (*listed[0], *listed[1], *view.words())), (listed, view.words())
+            assert controller().is_live() and page.report_page.map_form.isVisible()
+            assert listed[0][0].startswith("Done") and _WAITS not in listed[0][1], listed
+            assert listed[1][0].startswith("Done") and _WAITS in listed[1][1], listed
+            assert view.narrowing.isVisible() and sum(_WAITS in words for words in view.words()) == 1
+            assert [one.region.verdict.sentence.plain_text() for one in view.points] == ["master_weak"]
+        assert reported.state.text().startswith("Done") and _WAITS not in reported.reading.plain_text()
+        assert view.narrowing.isVisible() and not any(_WAITS in words for words in view.words())
+        (folder / "another-two.json").unlink()
+        page.read_facts()
+        assert reported.state.text() == "Not run yet" and _CHANGED in reported.reading.plain_text()
+        assert not view.narrowing.isVisible() and mapped.state.text().startswith("Done")
+
+
+def test_a_design_not_looked_at_is_not_judged():
+    """Whether a report is current is told by the files a reading looked at: with one of its designs not among them it is
+    the latest and its files are not compared yet, unless one that was looked at holds something else or could not be
+    read, which settles it. A newer report of changed files is said beside one that waits."""
+    import copy
+    from core.gui import check_lineage
+    results = _report({name: [_subset(("x", "p"), {"k": 0.3})] for name in ("bench", "largest")},
+                      digests={"bench": "aa", "largest": "bb"},
+                      confirming=[_confirmed("p", {"bench": {"k": 0.8}}, digests={"bench": "cc"})])
+    manifest = {"kind": "diagnostic", "id": "20261218T080000", "created": _at(8).isoformat(),
+                "parents": {"posterior": "q"}, "config": {"model": TYPED_MODEL},
+                "body": {"diagnostic": "sets", "variant": "identifiability report", "results": results}}
+    record, held = check_lineage.RecordRead("x", manifest), check_lineage.SetHeld(prior="p", posterior="q")
+    whole = {"bench": "aa", "largest": "bb", ("bench", ("x",)): "cc"}
+    for digests, current, compared in (
+            (whole, True, True), ({}, True, False), ({"bench": "aa", "largest": "bb"}, True, False),
+            ({**whole, ("bench", ("x",)): "dd"}, False, True), ({**whole, "largest": None}, False, True),
+            ({"bench": "dd"}, False, True), ({("bench", ("x",)): None}, False, True)):
+        told = check_lineage.told_of_posterior("report", held, [record], digests)
+        assert (told.current is record, told.stale is None) == (current, current), digests
+        assert told.compared is compared, digests
+        row = check_lineage.told_row("report", held, [record], digests)
+        assert row.state == ("Done" if current else "Not run yet"), digests
+        assert (_WAITS in row.line, _CHANGED in row.line) == (not compared, not current), digests
+    newer = copy.deepcopy(manifest)
+    newer.update(id="20261218T090000", created=_at(9).isoformat())
+    newer["body"]["results"]["designs"][0]["sha256"] = "ee"
+    told = check_lineage.told_of_posterior("report", held, [record, check_lineage.RecordRead("y", newer)], {"bench": "aa"})
+    assert told.current is record and told.stale.folder == "y" and not told.compared
 
 
 # ── step 1's rough report ──

@@ -671,7 +671,8 @@ when it holds nothing but a docstring.
 - `check_lineage.py`: which records count for what is in use (matched by id, never by name; the
   newest that counts decides; of the identifiability report, the local map and the rough report, the
   newest whose experiments, a report's confirming posteriors' among them, and bounds file, hold what
-  they held when it was made, and no rough report whose points were drawn from a prior), the cells
+  they held when it was made, or were not looked at since, which it then says, and no rough report
+  whose points were drawn from a prior), the cells
   whose files no longer hold what a map's points were read at (`cells_since`), the state each
   check's row of a set posterior reads and the headline over its designs; with the one reading of the
   disk the screen makes.

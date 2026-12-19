@@ -361,19 +361,26 @@ def _tool_row(one, histories: Sequence[Mapping]) -> CheckRow:
 # A record of the identifiability report or of the local map is current for the posterior it was made of, by its id, and
 # only while every design it was read at is, in the model's folder, what it was as it was read: told by the digests the
 # page works out from the files as it reads them. A posterior that confirms a report's claims reads the designs from files
-# of its own variables, which count the same. One of a design edited since is said, and never shown as current.
+# of its own variables, which count the same. One of a design edited since is said, and never shown as current. A design
+# no reading has looked at since is not judged: the files are read with no run live, so a record that ends out of sight,
+# with another run started after it, stands as the latest with words that say its files are not compared yet.
 
 #: What a row and a page say of a record read at a design whose file has changed since, with its day.
 CHANGED_SINCE_TEXT = ("The one of {} was read at a design whose file has changed since, or can no longer be read, so it "
                       "is not shown.")
+#: What a row and a page say of a record shown before its designs' files were looked at.
+NOT_COMPARED_TEXT = ("The files it was read at have not been compared yet: whether they still hold what they held then is "
+                     "read once the run in hand is over.")
 
 
 @dataclass(frozen=True)
 class ToldRecords:
-    """The records of one check for what it is asked of: the ``current`` one, the newest that counts (None for none),
-    and the newest ``stale`` one made after it at files that have changed since (None for none)."""
+    """The records of one check for what it is asked of: the ``current`` one, the newest that counts (None for none);
+    the newest ``stale`` one made after it at files that have changed since (None for none); and whether the files of
+    the ``current`` one were ``compared`` with it, or one of them has not been looked at yet."""
     current: RecordRead | None
     stale: RecordRead | None
+    compared: bool = True
 
 
 def _results(record: RecordRead) -> Mapping:
@@ -401,14 +408,15 @@ def _designs_read(record: RecordRead) -> dict:
 
 def told_records(key: str, records: Sequence[RecordRead], counts, current) -> ToldRecords:
     """The records of the check ``key`` among ``records`` that ``counts`` says were made for what is asked of and that
-    can be read: the newest ``current`` says was made from the files as they are, and the newest made since it that was
-    not."""
+    can be read: the newest that ``current`` says was made from the files as they are, or cannot say (None: one of them
+    has not been looked at), and the newest made since it that ``current`` says was not."""
     own = sorted((record for record in _of_check(set_entry(key), records) if counts(record)
                   and check_readings.read_set(key, record.manifest).counts), key=_newest_first, reverse=True)
     stale = None
     for record in own:
-        if current(record):
-            return ToldRecords(record, stale)
+        holds = current(record)
+        if holds is not False:
+            return ToldRecords(record, stale, compared=holds is not None)
         stale = record if stale is None else stale
     return ToldRecords(None, stale)
 
@@ -426,13 +434,17 @@ def designs_told(held: SetHeld, records: Sequence[RecordRead]) -> tuple:
 
 def told_of_posterior(key: str, held: SetHeld, records: Sequence[RecordRead], digests: Mapping) -> ToldRecords:
     """The records of the report or of the map (``key``) of the posterior in use. ``digests`` holds the sha256 of each
-    design of the model's folder as its file is now, by its name, and of each read by a confirming posterior, by its
-    name and the variables read (``designs_told``'s); a narrowed posterior is read at its round's design, which no file
-    holds, so its records are current by the posterior alone."""
-    def current(record) -> bool:
+    design of the model's folder the last reading looked at, as its file was then, by its name, and of each read by a
+    confirming posterior, by its name and the variables read (``designs_told``'s); None for one that could not be read.
+    A design that is not in it was not looked at and is not judged, unless another of the record's settles it. A narrowed
+    posterior is read at its round's design, which no file holds, so its records are current by the posterior alone."""
+    def current(record) -> bool | None:
+        if held.narrowed:
+            return True
         read = _designs_read(record)
-        return held.narrowed or (bool(read) and all(sha is not None and digests.get(name) == sha
-                                                    for name, sha in read.items()))
+        if not read or any(sha is None or (name in digests and digests[name] != sha) for name, sha in read.items()):
+            return False
+        return True if all(name in digests for name in read) else None
 
     if held.posterior is None:
         return ToldRecords(None, None)
@@ -474,7 +486,8 @@ def told_rough(records: Sequence[RecordRead], *, model: str, experiment: tuple, 
 
 def told_row(key: str, held: SetHeld, records: Sequence[RecordRead], digests: Mapping) -> CheckRow:
     """The row of the report or of the map (``key``) at the Checks step: what its current record says, or that it is not
-    run yet, with what it reads, or that there is one of a design edited since."""
+    run yet, with what it reads, or that there is one of a design edited since. One whose designs' files have not been
+    looked at yet says so after what it says."""
     if held.posterior is None:
         return (_row(key, "Waiting for a posterior", reason=NEEDS_POSTERIOR_TEXT) if held.prior is not None
                 else _row(key, "Waiting for a prior", reason=NEEDS_PRIOR_TEXT))
@@ -485,7 +498,8 @@ def told_row(key: str, held: SetHeld, records: Sequence[RecordRead], digests: Ma
         return _row(key, "Not run yet", then)
     when = _local(told.current)
     reading = check_readings.read_set(key, told.current.manifest)
-    return CheckRow(key, reading.state, _line(reading.state, when, reading.words), when, told.current, (), "")
+    words = reading.words if told.compared else f"{reading.words} {NOT_COMPARED_TEXT}"
+    return CheckRow(key, reading.state, _line(reading.state, when, words), when, told.current, (), "")
 
 
 #: What has become of a cell's file since a point was read at it: other values in it, or no file.

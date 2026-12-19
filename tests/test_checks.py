@@ -754,7 +754,8 @@ def _read_designs_seen(monkeypatch) -> list:
 def test_the_checks_read_a_two_variable_posteriors_twin(held, ending, tmp_path, monkeypatch):
     """Each design the Checks step and the Inference step read for the posterior in use is read as the pass rule reads
     it: for a posterior of two variables its twin of two, for one of one variable the design's own file. The designs'
-    sentences, the step check's design, the designs a simulated cell may be made at and the one it is made at."""
+    sentences, the folder's other experiments, which the report's page offers and is told current by, the step check's
+    design, the designs a simulated cell may be made at and the one it is made at."""
     from core import config, experiments
     from core.SBI import set_checks, set_inference
     from tests._fixtures import TYPED_MODEL, recording_dispatch
@@ -765,7 +766,9 @@ def test_the_checks_read_a_two_variable_posteriors_twin(held, ending, tmp_path, 
     with held(tmp_path, monkeypatch) as (screen, page, cfg, _prior, posterior):
         read, seen = _read_designs_seen(monkeypatch), recording_dispatch(monkeypatch)
         page.read_facts()
-        assert read == every
+        others = read[len(every):]
+        assert read[:len(every)] == every and "development" in dict(others)
+        assert others == [(name, f"{name.removesuffix('-two')}{ending}") for name in dict(others)]
         assert {name: page.blocks[f"pass_rule:{name}"].about.plain_text() for name in files} == {
             name: one.about for name, one in files.items()}
         read.clear()
