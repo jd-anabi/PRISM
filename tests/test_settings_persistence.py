@@ -377,10 +377,11 @@ def test_the_written_keys_are_exactly_the_remembered_table(tmp_path, monkeypatch
     as an inference on a simulated cell starts, or the table of recordings as one on recordings starts, with the
     variables recorded for a posterior of several; the observation as its run returns it; the observation and the time
     for each of its trainings as a narrowing round starts, the time as the text of its number, and its posterior as
-    its run returns it; and at each of these moments the plan last used with the
-    model and when, blank with no plan in use. Nothing is written as a choice is made or a button is pressed before a run
-    starts, nor as a plan is filled; and closing writes the window's size and place and what Records keeps, never a key
-    of the steps nor of the plans."""
+    its run returns it; and at each of these moments the plan last used with the model and when, blank with no plan in
+    use. An identifiability report and a map write the posterior last checked, as every check of it does, and nothing of
+    the choices they are run at; step 1's rough report writes nothing. Nothing is written as a choice is made or a
+    button is pressed before a run starts, nor as a plan is filled; and closing writes the window's size and place and
+    what Records keeps, never a key of the steps nor of the plans."""
     from types import SimpleNamespace
     from PySide6.QtCore import QSettings
     from core.artifacts import ArtifactStore, default_store, use_store
@@ -545,6 +546,47 @@ def test_the_written_keys_are_exactly_the_remembered_table(tmp_path, monkeypatch
         assert at_the_moment() == ["inference_sets/observation", *typed]
         screen.session.posterior.experiment = trained_for
         screen.refresh_gates()
+        # the identifiability report and the map, from the Checks step's page, and step 1's rough report
+        from core.SBI import local_map, set_report
+        checks = screen.validate_panel
+        window.go_to("inference", "checks")
+        checks.read_facts()
+        checks.open_check("report")
+        held = checks.report_page
+        held.report_form.rows["threshold"].widget.setText("0.7")
+        held.report_form.rows["design"].widget.boxes["largest"].setChecked(False)
+        held.map_form.rows["prior_draws"].widget.setText("2")
+        checks.read_facts()
+        assert at_the_moment() == [], "the report's choices were written as they were made"
+        for module, stage, button in ((set_report, "report_sets", held.run_button),
+                                      (local_map, "map_sets", held.map_button)):
+            running_now = StandIn(word="Check")
+            monkeypatch.setattr(module, stage, running_now)
+            button.click()
+            assert running_now.started.wait(5), stage
+            assert at_the_moment() == ["inference_sets/posterior"], stage
+            running_now.release(SimpleNamespace(kind="diagnostic", id="20261008T145001", name="", results={},
+                                                manifest=SimpleNamespace(parents={}, body={}, created=None)))
+            turn_until(app, lambda: not controller().is_live(), 10.0)
+            assert at_the_moment() == [], stage
+        window.go_to("inference", "model")
+        first.read_facts()
+        first.rough_button.click()
+        rough = first.rough_page
+        assert rough.form.rows["bounds"].value() == "master.txt"
+        rough.form.rows["bounds"].widget.setCurrentIndex(rough.form.rows["bounds"].widget.findData("master_tier1.txt"))
+        rough.form.rows["prior_draws"].widget.setText("2")
+        first.read_facts()
+        roughly = StandIn(word="Check")
+        monkeypatch.setattr(local_map, "rough_sets", roughly)
+        rough.run_button.click()
+        assert roughly.started.wait(5) and at_the_moment() == [], "a rough report wrote a choice"
+        roughly.release(SimpleNamespace(kind="diagnostic", id="20261008T146001", name="", results={},
+                                        manifest=SimpleNamespace(parents={}, body={}, created=None)))
+        turn_until(app, lambda: not controller().is_live(), 10.0)
+        assert at_the_moment() == []
+        assert st.settings().value("inference_sets/bounds") == "master.txt"
+        first.back.click()
         # a narrowing round on sets of recordings, from the posterior on sets of recordings in use
         from core.SBI import set_rounds
         narrowed = screen.tsnpe_panel
@@ -897,7 +939,9 @@ def test_no_suite_builds_a_window_a_part_or_a_step_by_hand():
                  "FigureNotShown", "SessionWatch", "LoadChain",
                  # a design's block on the Checks page, its result page and the lines that page opens with, which the
                  # page builds inside itself
-                 "DesignBlock", "DesignPage", "SubsetLines"}
+                 "DesignBlock", "DesignPage", "SubsetLines",
+                 # the identifiability report's page and the rough report's, which their steps build inside themselves
+                 "ReportPage", "RoughPage"}
     placed = built | by_hand_still | no_window
     gui = Path(__file__).resolve().parents[1] / "core" / "gui"
     folders = sorted(p.name for p in gui.iterdir() if p.is_dir() and p.name != "__pycache__")

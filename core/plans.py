@@ -117,8 +117,8 @@ _REASONS: dict[str, tuple[str, ...]] = {
         "plan", "artifact",
         # the model builder
         "param_value", "param_min", "param_max", "init", "x_scale", "t_scale"),
-    "it is a setting of the identifiability report, which no step of the window holds yet": (
-        "replicates", "route", "prior_draws", "threshold"),
+    "it is a setting of the local map that no step of the window holds": ("replicates", "route"),
+    "it is chosen anew for each identifiability report and map": ("prior_draws", "threshold"),
 }
 CLASSES: dict[str, str] = {key: reason for reason, keys in _REASONS.items() for key in keys}
 

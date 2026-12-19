@@ -66,12 +66,13 @@ import torch
 from core import cli, config, experiments, registry, rng
 from core.artifacts import ArtifactStore, earlier
 from core.artifacts.store import StoreError, kind_of_parent_key
-from core.experiments import Recording, read_experiment
+from core.experiments import Recording
 from core.refusals import Refusal
 from core.SBI import (design_draws, identifiability, reparam, set_calibration, set_pass_rule, set_records, set_report,
                       set_rounds, set_training)
 from core.SBI.design_draws import Designs
-from tests._fixtures import _prior_artifact, made_up_set_batch, two_variable_set_posterior
+from tests._fixtures import (_prior_artifact, made_up_set_batch, one_variable_set_posterior,
+                             two_variable_set_posterior)
 
 _NAME = "HAIRBUNDLEGATINGSPRING3D"
 _CPU = torch.device("cpu")
@@ -113,26 +114,6 @@ def cfg(models):
     return _config("cpu")
 
 
-def _one_variable(store, cfg, prior, *, name: str):
-    """A set posterior of the shipped development family of x alone, reading the generic set without the learned part,
-    its networks fresh, written with ``prior`` to ``store`` under ``name``."""
-    experiment = read_experiment(config.experiments_folder(_NAME) / "development.json")
-    chosen = set_training.chosen_sets(None, variables=1)
-    columns = set_training.columns_read(experiment, chosen)
-    grid = design_draws.length_grid(experiment.family.length, experiment.frame_interval)
-    n_params = len(cfg.params_dict) + len(cfg.rescale_params)
-    shape = set_training.encoder_shape(experiment, chosen, learned=False, n_params=n_params)
-    with rng.seeded(7, _CPU):
-        encoder, estimator = set_records.build_networks(shape, columns.flags, _CPU, sets=columns.parts)
-    encoder.seen_lo.fill_(-1e30)
-    encoder.seen_hi.fill_(1e30)
-    return set_records.write_set_posterior(
-        store, cfg, prior=prior, experiment=experiment, chosen=chosen, learned=False, grid=grid, encoder=encoder,
-        estimator=estimator, theta_mean=torch.zeros(n_params, dtype=torch.float64),
-        theta_std=torch.ones(n_params, dtype=torch.float64), spread=None,
-        training={"passes": 1, "stop": "max_passes", "batch_frames": 2 ** 17, "call_frames": 2 ** 19}, name=name)
-
-
 @pytest.fixture(scope="module")
 def held(cfg, tmp_path_factory):
     """The store, its prior, the posterior of x and p (``two``), one of x alone from the same prior (``one``) and one
@@ -140,9 +121,9 @@ def held(cfg, tmp_path_factory):
     store = ArtifactStore(tmp_path_factory.mktemp("set-report"))
     prior = store.load_prior(cfg, _prior_artifact(store, cfg, name="p").id)
     two, experiment = two_variable_set_posterior(store, cfg, prior, name="two")
-    one = _one_variable(store, cfg, prior, name="one")
+    one = one_variable_set_posterior(store, cfg, prior, name="one")
     other = store.load_prior(cfg, _prior_artifact(store, cfg, name="q", seed=1).id)
-    elsewhere = _one_variable(store, cfg, other, name="elsewhere")
+    elsewhere = one_variable_set_posterior(store, cfg, other, name="elsewhere")
     return SimpleNamespace(store=store, prior=prior, two=two, one=one, elsewhere=elsewhere, experiment=experiment)
 
 
@@ -656,7 +637,7 @@ def test_the_report_record_is_a_sets_diagnostic_naming_its_posterior_prior_and_e
     design's file of its own variables, at the same seed and sizes, and each claim's status is the confirmation's of
     the narrowing its own calibration reads there, each said in a line of its own. The principal directions are read
     from the draws' covariance against the prior's covariance at the design, the report's own, in that order."""
-    one = _one_variable(held.store, cfg, held.prior, name="one-confirming")
+    one = one_variable_set_posterior(held.store, cfg, held.prior, name="one-confirming")
     first = set_report.report_sets(cfg, held.two, designs=("spontaneous-pair",), store=held.store, **_SMALL)
     (design,) = first.results["designs"]
     alone = {entry["name"]: entry["narrowing"] for entry in _subset(design, ("x",))["parameters"]}

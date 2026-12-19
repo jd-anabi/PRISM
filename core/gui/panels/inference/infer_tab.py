@@ -43,7 +43,7 @@ from functools import partial
 
 from PySide6.QtCore import QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QPushButton, QRadioButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QComboBox, QHBoxLayout, QPushButton, QRadioButton, QWidget
 
 from core import config, experiments
 from core.artifacts import Accept, default_store
@@ -74,6 +74,7 @@ from ...widgets.form import NameAndNote, OtherName, name_trouble
 from ...widgets.labeled_inputs import FloatField, IntField
 from ...widgets.recording_groups import FramesPending, RecordingGroups, drive_words
 from ...widgets.result_region import NextStep
+from ...widgets.tick_list import TickList
 from .help_text import HELP
 from .step_page import StepPage, opening_model
 
@@ -212,22 +213,14 @@ class _Modes(QWidget):
         return [self.buttons[MODES[0][0]]]
 
 
-class _Variables(QWidget):
-    """The variables the recordings record: a tick box for each variable offered (``offer``), by its name, one under
-    another, so that however many there are the row stands inside the window's least width. ``value_or_none`` is those
-    ticked, in the order offered, and ``changed`` says a tick was made or taken off, or that other variables are
-    offered. A choice is kept by the variables it was made among: whenever they are offered again they are ticked as
-    they were left, and variables offered for the first time are all ticked."""
-
-    changed = Signal()
+class _Variables(TickList):
+    """The variables the recordings record: a tick box for each variable offered (``offer``), by its name. A choice is
+    kept by the variables it was made among: whenever they are offered again they are ticked as they were left, and
+    variables offered for the first time are all ticked."""
 
     def __init__(self) -> None:
         super().__init__()
-        self._column = QVBoxLayout(self)
-        self._column.setContentsMargins(0, 0, 0, 0)
-        self._column.setSpacing(design.scaled(design.GAP["field_message"]))
         self._ticked: dict = {}              # by the variables offered, those ticked
-        self.boxes: dict = {}                # the boxes of the variables offered now, by their names
 
     def offer(self, names) -> bool:
         """Offer the variables ``names``, each ticked as it was left among them; True when they were not the ones
@@ -235,31 +228,12 @@ class _Variables(QWidget):
         names = tuple(names)
         if names == tuple(self.boxes):
             return False
-        for box in self.boxes.values():
-            self._column.removeWidget(box)
-            box.hide()
-            box.deleteLater()
-        self.boxes = {}
-        ticked = self._ticked.get(names, names)
-        for name in names:
-            box = QCheckBox(name, self)
-            box.setChecked(name in ticked)
-            box.toggled.connect(self._toggled)
-            self._column.addWidget(box)
-            box.setVisible(True)             # a child made after its parent was shown starts hidden
-            self.boxes[name] = box
-        self.changed.emit()
+        super().offer([(name, name) for name in names], fresh=self._ticked.get(names, names), again=True)
         return True
 
-    def _toggled(self, _on: bool) -> None:
+    def _toggled(self, on: bool) -> None:
         self._ticked[tuple(self.boxes)] = self.value_or_none()
-        self.changed.emit()
-
-    def value_or_none(self) -> tuple:
-        return tuple(name for name, box in self.boxes.items() if box.isChecked())
-
-    def text(self) -> str:
-        return variables_words(self.value_or_none())
+        super()._toggled(on)
 
     def remembered(self) -> dict:
         """What the row is remembered by: the variables offered and those ticked."""
@@ -275,9 +249,6 @@ class _Variables(QWidget):
                 return
         if set(ticked) <= set(names):
             self._ticked[tuple(names)] = tuple(name for name in names if name in ticked)
-
-    def stops(self) -> list:
-        return list(self.boxes.values())
 
 
 class InferPanel(StepPage):

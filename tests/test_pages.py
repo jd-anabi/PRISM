@@ -3245,11 +3245,53 @@ def _a_design_open(page) -> None:
     page.read_facts()
 
 
+def _the_rough_rows(page) -> list:
+    """The rough report's page: the bounds file, a box a variable and a box a point, the draws and the page's button."""
+    rows = page.rough_page.form.rows
+    return [rows["bounds"].widget, *rows["variables"].widget.boxes.values(), *rows["cell"].widget.boxes.values(),
+            rows["prior_draws"].widget, page.rough_page.run_button]
+
+
+def _the_rough_open(page) -> None:
+    """The rough report's page open for the experiment of two variables, on the bounds file that takes a cell."""
+    page.experiment_choice.setCurrentIndex(page.experiment_choice.findData("development-two"))
+    page.rough_button.click()
+    files = page.rough_page.picker.combo
+    files.setCurrentIndex(next(at for at in range(files.count()) if "master_tier1" in files.itemText(at)))
+    page.read_facts()                                # as the page does once the choosing has stopped: its cells join
+    rows = page.rough_page.form.rows
+    assert list(rows["variables"].widget.boxes) == ["x", "p"] and rows["cell"].widget.boxes
+
+
+def _the_report_open(page) -> None:
+    """The page of the identifiability report and the local map open, a set posterior of the typed model and its
+    configuration held."""
+    from tests._fixtures import experiment_trained_for, sets_draft, typed_cfg
+    _a_set_posterior_held(page)
+    session = page._screen.session
+    session.draft, session.cfg = sets_draft(), typed_cfg("master_tier1.txt")
+    session.posterior.experiment = experiment_trained_for()
+    page.telling["report"].button.click()
+    rows = page.report_page.map_form.rows
+    assert len(page.report_page.report_form.rows["design"].widget.boxes) >= 3 and rows["cell"].widget.boxes
+
+
+def _the_reports_rows(page) -> list:
+    """The report's page for a posterior of one variable: a box a design, the threshold and its button; then a box a
+    point, the draws, the design the map is read at, and the map's."""
+    told, mapped = page.report_page.report_form.rows, page.report_page.map_form.rows
+    return [*told["design"].widget.boxes.values(), told["threshold"].widget, page.report_page.run_button,
+            *mapped["cell"].widget.boxes.values(), mapped["prior_draws"].widget, mapped["design"].widget,
+            page.report_page.map_button]
+
+
 def _the_checks_buttons(page) -> list:
-    """The heading's button, then each design's button and the buttons of the two checks of the posterior."""
+    """The heading's button, then each design's button, the buttons of the two checks of the posterior, and those that
+    open the page of the report and the map."""
     return [page.help_button, *(page.blocks[f"pass_rule:{name}"].button for name in ("spontaneous-pair", "bench",
                                                                                      "largest")),
-            page.informing["step"].button, page.informing["input_use"].button]
+            page.informing["step"].button, page.informing["input_use"].button, page.telling["report"].button,
+            page.telling["local_map"].button]
 
 
 def _the_checks_sizes(page) -> list:
@@ -3257,8 +3299,8 @@ def _the_checks_sizes(page) -> list:
 
 
 #: The Checks page's shapes, as ``WALKED`` reads them: nothing in use, so every button of a check and the foot's main
-#: button are greyed and its first fact says why, whatever the window's height; a set posterior held; and a design's
-#: result page open in the page's place.
+#: button are greyed and its first fact says why, whatever the window's height; a set posterior held; a design's result
+#: page open in the page's place; and the report's page open in the place of the form too.
 WALKED_CHECKS = {
     "nothing in use": (lambda page: page.read_facts(), lambda page: [page.help_button], _the_checks_sizes,
                        lambda page: None, lambda page: [],
@@ -3270,6 +3312,10 @@ WALKED_CHECKS = {
                       _the_checks_sizes, lambda page: None, lambda page: [],
                       lambda page, small: [*([page.foot.more] if small else []), page.foot.check_again,
                                            page.foot.main_button]),
+    "the report's page open": (_the_report_open, lambda page: [page.help_button, page.back], _the_reports_rows,
+                               lambda page: None, lambda page: [],
+                               lambda page, small: [*([page.foot.more] if small else []), page.foot.check_again,
+                                                    page.foot.main_button]),
 }
 
 
@@ -3385,7 +3431,8 @@ WALKED_NARROWING = {
 WALKED = {
     "model": {
         "as it opens": (lambda page: None, lambda page: [page.help_button],
-                        lambda page: [page.model_combo, page.experiment_choice, page.plan_choice, page.fill_button],
+                        lambda page: [page.model_combo, page.experiment_choice, page.rough_button, page.plan_choice,
+                                      page.fill_button],
                         lambda page: [*_sets(page), page.units_choice, page.choose_units_button],
                         lambda page: [],
                         lambda page, small: [*([page.foot.more] if small else []), page.foot.main_button]),
@@ -3394,26 +3441,30 @@ WALKED = {
                           page.units_choice.setCurrentIndex(page.units_choice.findData("typed")),
                           page.units_text.setText("nm ms pN kHz"), page.foot.main_button.click()),
             lambda page: [page.help_button, page.next_button],
-            lambda page: [page.model_combo, page.experiment_choice, page.plan_choice, page.fill_button,
-                          page.save_button],
+            lambda page: [page.model_combo, page.experiment_choice, page.rough_button, page.plan_choice,
+                          page.fill_button, page.save_button],
             lambda page: [*_sets(page), page.units_choice, page.units_text, page.choose_units_button],
             lambda page: [],
             lambda page, small: [*([page.foot.more] if small else [])]),
         "an experiment of two variables": (
             lambda page: page.experiment_choice.setCurrentIndex(page.experiment_choice.findData("development-two")),
             lambda page: [page.help_button],
-            lambda page: [page.model_combo, page.experiment_choice, page.plan_choice, page.fill_button,
-                          page.save_button],
+            lambda page: [page.model_combo, page.experiment_choice, page.rough_button, page.plan_choice,
+                          page.fill_button, page.save_button],
             lambda page: [page.sets_choice.generic_box, page.sets_choice.groups, page.sets_choice.between_box,
                           page.sets_choice.learned_box, page.sets_choice.features_box, page.units_choice,
                           page.choose_units_button], lambda page: [],
             lambda page, small: [*([page.foot.more] if small else []), page.foot.main_button]),
         "a plan shown, its folder there": (
             _a_plan_shown, lambda page: [page.help_button],
-            lambda page: [page.model_combo, page.experiment_choice, page.plan_choice, page.holds_button,
-                          page.fill_button, page.open_button],
+            lambda page: [page.model_combo, page.experiment_choice, page.rough_button, page.plan_choice,
+                          page.holds_button, page.fill_button, page.open_button],
             lambda page: [*_sets(page), page.units_choice, page.choose_units_button], lambda page: [],
             lambda page, small: [*([page.foot.more] if small else []), page.foot.main_button]),
+        "the rough report's page open": (
+            _the_rough_open, lambda page: [page.help_button, page.back], _the_rough_rows,
+            lambda page: None, lambda page: [],
+            lambda page, small: [*([page.foot.more] if small else []), page.foot.check_again, page.foot.main_button]),
     },
     "prior": {
         "a saved prior to load": (

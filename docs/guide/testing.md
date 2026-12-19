@@ -151,7 +151,12 @@ and the session guards).
   rule's record decides a design and how the informing checks read, the headline over the designs and
   the summary the chain and Home read, the card test in a scratch store; and the page: each design's
   block and its result page, the table of the checks that inform, what each press dispatches and
-  remembers, the two sizes, how the page is made, and what it never says. Every step that runs
+  remembers, the two sizes, how the page is made, and what it never says.
+  `tests/test_report_page.py` (31 tests): the identifiability report's page and step 1's rough
+  report: what the view says of a record's results, with what a record could not read never a number;
+  what each page offers, refuses under its own rows and hands its stage; which record is the current
+  one, and what is said of one whose files have changed; what is put back when the posterior, the
+  experiment or a file changes, and said; and that nothing of either page is remembered. Every step that runs
   something on sets of recordings is pinned with the engine standing in: the call each press
   dispatches, with the settings it was handed, and what the step does with the record it returns. The shared stand-ins and builders are
   `tests/_fixtures.py` (`build_window`, `build_part`, `build_inference`, `build_run_host`),
@@ -1054,7 +1059,7 @@ and the session guards).
     package); the set simulation call, the set trainer and the inference are the files that import
     `core.SBI.recordings`, and the set trainer, the calibration, the predictive check and the local map
     are the four files that import the keys, so of the front ends the command line's
-    `sets` family and the window's steps run the fused simulator, and nine of the window's files
+    `sets` family and the window's steps run the fused simulator, and ten of the window's files
     enter the path of `core.drives`, each where a press runs, and two of the steps, the plans and
     the table of recordings where they read a file: the card test of sets of recordings through
     `core/SBI/set_records.py` and `core/tool/sets.py`; the Prior step through `core/SBI/set_records.py`; the Inference step
@@ -1062,9 +1067,11 @@ and the session guards).
     `core/SBI/set_pass_rule.py`; its table of recordings through `core/SBI/set_inference.py`, which
     counts each file's frames; the Training step through `core/SBI/set_average.py`,
     `core/SBI/set_records.py`, `core/SBI/set_rounds.py` and `core/SBI/set_inference.py`; the reading
-    of what a reopened window offers through `core/SBI/set_average.py`; the Checks step through
-    `core/SBI/set_pass_rule.py`, which also reads its designs, `core/SBI/set_checks.py` and
-    `core/SBI/set_training.py`; the window's plans through `core/SBI/set_training.py`, for the words
+    of what a reopened window offers through `core/SBI/set_average.py`; step 1 through
+    `core/SBI/local_map.py`; the Checks step through
+    `core/SBI/set_pass_rule.py`, which also reads its designs, `core/SBI/set_checks.py`,
+    `core/SBI/set_training.py`, `core/SBI/set_report.py`, `core/SBI/local_map.py` and
+    `core/SBI/set_records.py`; the window's plans through `core/SBI/set_training.py`, for the words
     that refuse a set of pairs for an experiment of one variable; and the Narrowing round step
     through `core/SBI/set_rounds.py`, `core/SBI/set_inference.py` and `core/SBI/set_records.py`
     ([The fused simulator](architecture.md#the-fused-simulator));

@@ -321,11 +321,12 @@ def _bytes(folder, data) -> Path:
     # rule decides a design only at its full sizes
     ("draws", "it is a size of the pass rule's checks, which decide a design only at their full sizes"),
     ("predictive_observations", "it is a size of the pass rule's checks, which decide a design only at their full sizes"),
-    # the identifiability report's settings, which no step of the window holds yet
-    ("replicates", "it is a setting of the identifiability report, which no step of the window holds yet"),
-    ("route", "it is a setting of the identifiability report, which no step of the window holds yet"),
-    ("prior_draws", "it is a setting of the identifiability report, which no step of the window holds yet"),
-    ("threshold", "it is a setting of the identifiability report, which no step of the window holds yet"),
+    # the local map's replicates and how it reads a point, which no step of the window holds; and what the report's page
+    # of the window opens at its usual value each time
+    ("replicates", "it is a setting of the local map that no step of the window holds"),
+    ("route", "it is a setting of the local map that no step of the window holds"),
+    ("prior_draws", "it is chosen anew for each identifiability report and map"),
+    ("threshold", "it is chosen anew for each identifiability report and map"),
     # the posterior that confirms the identifiability report's claims, a pick
     ("confirm", "it is a pick, not a setting"),
 ])
@@ -376,9 +377,10 @@ def test_every_registered_key_is_allowed_or_refused_for_a_stated_reason():
         "it is measured on the card for each training on sets of recordings": 2,
         "it is a size of the pass rule's checks, which decide a design only at their full sizes": 2,
         "it is not a setting of the inference steps": 8,
-        "it is a setting of the identifiability report, which no step of the window holds yet": 4}
-    assert reasons["it is a setting of the identifiability report, which no step of the window holds yet"] == {
-        "replicates", "route", "prior_draws", "threshold"}
+        "it is a setting of the local map that no step of the window holds": 2,
+        "it is chosen anew for each identifiability report and map": 2}
+    assert reasons["it is a setting of the local map that no step of the window holds"] == {"replicates", "route"}
+    assert reasons["it is chosen anew for each identifiability report and map"] == {"prior_draws", "threshold"}
     assert reasons["it is a size of the pass rule's checks, which decide a design only at their full sizes"] == {
         "draws", "predictive_observations"}
     assert reasons["it is a pick, not a setting"] == {

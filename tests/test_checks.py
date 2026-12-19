@@ -199,8 +199,9 @@ def test_the_checks_are_the_pass_rule_by_design_then_the_informing_checks_and_th
     """The checks of a set posterior are the pass rule, a row a design, the rule's three and a narrowed posterior's
     round's, each deciding and each read from the pass rule's record; then the step check, the use of each part of the
     input and the timing of a short fit, which inform, each read from its own record; then the card test, a tool that
-    writes none. The designs are named as the engine names them, the predictive check's allowance and the step check's
-    errors are the engine's own, and one button runs the rule at all three designs."""
+    writes none; then what the data can tell, the identifiability report, the local map and step 1's rough report, which
+    inform, each read from its own record. The designs are named as the engine names them, the predictive check's
+    allowance and the step check's errors are the engine's own, and one button runs the rule at all three designs."""
     from core.gui import set_readings
     from core.SBI import set_checks, set_pass_rule, set_predictive
     listed = check_catalogue.SET_CHECKS
@@ -212,18 +213,24 @@ def test_the_checks_are_the_pass_rule_by_design_then_the_informing_checks_and_th
         ("step", 5, "Step check", "Informs, and a tool", "Informs"),
         ("input_use", 6, "Use of each part of the input", "Informs, and a tool", "Informs"),
         ("timing", 7, "Timing of a short fit", "Informs, and a tool", "Informs"),
-        ("card_test", 8, "The card test", "Informs, and a tool", "Tool")]
+        ("card_test", 8, "The card test", "Informs, and a tool", "Tool"),
+        ("report", 9, "The identifiability report", "What the data can tell", "Informs"),
+        ("local_map", 10, "The local map", "What the data can tell", "Informs"),
+        ("rough", 11, "The rough report", "What the data can tell", "Informs")]
     assert check_catalogue.SET_GROUPS == tuple(dict.fromkeys(one.group for one in listed))
     assert check_catalogue.SET_DECIDING == ("pass_rule:spontaneous-pair", "pass_rule:bench", "pass_rule:largest",
                                             "pass_rule:round")
     assert [(one.kind, one.diagnostic, one.variant) for one in listed] == [
         *[("diagnostic", "sets", "pass rule")] * 4, ("diagnostic", "sets", "step"), ("diagnostic", "sets", "input use"),
-        ("diagnostic", "sets", "timing"), ("", None, None)]
-    assert [one.button for one in listed] == ["Run at this design"] * 4 + ["Run"] * 4
-    assert (check_catalogue.AGAIN_AT_THIS_DESIGN_WORDS, check_catalogue.ALL_THREE_WORDS) == (
-        "Run again at this design", "Run the pass rule at all three designs")
+        ("diagnostic", "sets", "timing"), ("", None, None), ("diagnostic", "sets", "identifiability report"),
+        ("diagnostic", "sets", "local map"), ("diagnostic", "sets", "rough report")]
+    assert [one.button for one in listed] == ["Run at this design"] * 4 + ["Run"] * 4 + [
+        "Run the report", "Map at this design", "Run the rough report"]
+    assert (check_catalogue.AGAIN_AT_THIS_DESIGN_WORDS, check_catalogue.ALL_THREE_WORDS,
+            check_catalogue.OPEN_PAGE_WORDS) == (
+        "Run again at this design", "Run the pass rule at all three designs", "Open its page")
     assert [check_catalogue.design_of(one.key) for one in listed] == [
-        "spontaneous-pair", "bench", "largest", "round", None, None, None, None]
+        "spontaneous-pair", "bench", "largest", "round", None, None, None, None, None, None, None]
     assert check_catalogue.design_of("pass_rule:other") is None and check_catalogue.design_of("band") is None
     assert check_catalogue.set_entry("step") is listed[4]
     with pytest.raises(KeyError, match="'band'"):

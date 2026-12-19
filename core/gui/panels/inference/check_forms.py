@@ -100,12 +100,13 @@ def call_arguments(form: Form, key: str) -> dict:
     return {one.setting: int(form.rows[one.setting].value()) for one in mine}
 
 
-def check_spec(key: str, *, sizes: Mapping, plan: "dict | None" = None) -> RunSpec:
-    """The run of the check ``key`` at ``sizes``, as the page describes it: a check, at Checks, named for the check (the
-    pass rule at every design by the rule's own name), stopped by its stop button, in its one stage, writing what it
-    writes, its run keeping the ``plan`` in use and its key and sizes. A check whose stop keeps other than every check's
-    stop (the pass rule, whose checks write their records as each finishes, and the card test) hands its run the words
-    of what a stop keeps, and the pass rule the words of its stop's answer, which discards none of those records."""
+def check_spec(key: str, *, sizes: Mapping, plan: "dict | None" = None, place: tuple = PLACE) -> RunSpec:
+    """The run of the check ``key`` at ``sizes``, as the page describes it: a check, at ``place`` (Checks, or the step
+    whose page runs it), named for the check (the pass rule at every design by the rule's own name), stopped by its stop
+    button, in its one stage, writing what it writes, its run keeping the ``plan`` in use and its key and sizes. A check
+    whose stop keeps other than every check's stop (the pass rule, whose checks write their records as each finishes,
+    and the card test) hands its run the words of what a stop keeps, and the pass rule the words of its stop's answer,
+    which discards none of those records."""
     one = set_entry(DESIGN_KEY.format("bench") if key == ALL_DESIGNS_KEY else key)
     name = PASS_RULE_NAME if key == ALL_DESIGNS_KEY else one.name
     kinds = (_PASS_RULE_KINDS if one.role == "Decides" else (one.kind,) if one.kind else ())
@@ -115,7 +116,7 @@ def check_spec(key: str, *, sizes: Mapping, plan: "dict | None" = None) -> RunSp
         facts["stop_keeps"] = kept
     if one.role == "Decides":
         facts["stop_answer"] = PASS_RULE_STOP_ANSWER
-    return RunSpec("Check", PLACE, name=name, stop_button=one.stop_words, stages=(Stage(MEASURING),), kinds=kinds,
+    return RunSpec("Check", place, name=name, stop_button=one.stop_words, stages=(Stage(MEASURING),), kinds=kinds,
                    facts=facts, plan=plan, check={"key": key, "sizes": dict(sizes)})
 
 

@@ -144,6 +144,49 @@ def bounds_folder_of(model) -> Path:
     return config.bounds_folder(model)
 
 
+def _limits_trouble(cfg) -> str:
+    """What is wrong with the limits a bounds file gives a configuration, by the rule the limits typed by hand are held
+    to. "" for none."""
+    try:
+        limits = [(name, *two_limits(bounds)) for section in ("params_dict", "rescale_params", "force_params_dict")
+                  for name, (_value, bounds) in (getattr(cfg, section, None) or {}).items()]
+        if not getattr(cfg, "params_dict", None):
+            return NO_PARAMETERS
+        return next(iter(limit_problems(limits)), "")
+    except Exception as error:               # noqa: BLE001 -- a configuration no rule can be read on
+        return f"{type(error).__name__}: {error}"
+
+
+def _file_trouble(path) -> str:
+    """What is wrong with the limits the bounds file at ``path`` gives, read as it stands, by the rule the limits typed by
+    hand are held to; "" for none, and for a file this reading cannot read, whose trouble the builder says."""
+    try:
+        params, rescale, forcing, _ = file_manager.parse_bounds_file(path, strict=False)
+    except Exception:                        # noqa: BLE001 -- the builder says what is wrong with such a file
+        return ""
+    return _limits_trouble(SimpleNamespace(params_dict=params, rescale_params=rescale, force_params_dict=forcing))
+
+
+def configuration_on(draft, **source) -> tuple:
+    """The configuration of ``draft`` on the bounds given (``bounds_path``, a file, or ``bounds_dicts``, typed ones; and
+    ``hw`` as ``ConfigDraft.make_config`` takes it), with ""; or None, and what is wrong with them in a sentence. This
+    step and step 1's rough report make theirs so."""
+    if "bounds_path" in source:
+        # The file's limits held to the page's own rule first, the file read as it stands: a parameter with limits no
+        # rule allows is said in the page's words, and the builder's reader refuses a line it cannot read.
+        trouble = _file_trouble(source["bounds_path"])
+        if trouble:
+            return None, FILE_UNUSABLE.format(trouble)
+    try:
+        made = draft.make_config(**source)
+    except Refusal as refused:
+        return None, refused.message
+    except Exception as error:               # noqa: BLE001 -- a file the builder cannot read is its trouble, said
+        return None, f"The bounds file cannot be read: {type(error).__name__}: {error}"
+    trouble = _limits_trouble(made)
+    return (None, FILE_UNUSABLE.format(trouble)) if trouble else (made, "")
+
+
 def bounds_in_use(cfg) -> "str | None":
     """The bounds file a configuration was built on, as the list names it: its path under the folder of bounds files the
     model's configuration is built from (``bounds_folder_of``); "" for limits typed by hand; None for no
@@ -686,52 +729,8 @@ class PriorPanel(StepPage):
             source, key = {"bounds_path": path}, ("file", draft, path, written)
         if key == self._candidate_key:
             return
-        self._candidate, self._candidate_key, self._candidate_error = None, key, ""
-        if "bounds_path" in source:
-            # The file's limits held to the page's own rule first, the file read as it stands: a parameter with limits
-            # no rule allows is said in the page's words, and the builder's reader refuses a line it cannot read.
-            trouble = self._file_trouble(source["bounds_path"])
-            if trouble:
-                self._candidate_error = FILE_UNUSABLE.format(trouble)
-                return
-        try:
-            candidate = draft.make_config(**source)
-        except Refusal as refused:
-            self._candidate_error = refused.message
-            return
-        except Exception as error:           # noqa: BLE001 -- a file the builder cannot read is its trouble, said
-            self._candidate_error = f"The bounds file cannot be read: {type(error).__name__}: {error}"
-            return
-        trouble = self._limits_trouble(candidate)
-        if trouble:
-            self._candidate_error = FILE_UNUSABLE.format(trouble)
-        else:
-            self._candidate = candidate
-
-    @classmethod
-    def _file_trouble(cls, path) -> str:
-        """What is wrong with the limits the bounds file at ``path`` gives, read as it stands, by the rule the limits
-        typed by hand are held to; "" for none, and for a file this reading cannot read, whose trouble the builder
-        says."""
-        try:
-            params, rescale, forcing, _ = file_manager.parse_bounds_file(path, strict=False)
-        except Exception:                    # noqa: BLE001 -- the builder says what is wrong with such a file
-            return ""
-        return cls._limits_trouble(SimpleNamespace(params_dict=params, rescale_params=rescale,
-                                                   force_params_dict=forcing))
-
-    @staticmethod
-    def _limits_trouble(cfg) -> str:
-        """What is wrong with the limits a bounds file gives a configuration, by the rule the limits typed by hand are
-        held to. "" for none."""
-        try:
-            limits = [(name, *two_limits(bounds)) for section in ("params_dict", "rescale_params", "force_params_dict")
-                      for name, (_value, bounds) in (getattr(cfg, section, None) or {}).items()]
-            if not getattr(cfg, "params_dict", None):
-                return NO_PARAMETERS
-            return next(iter(limit_problems(limits)), "")
-        except Exception as error:           # noqa: BLE001 -- a configuration no rule can be read on
-            return f"{type(error).__name__}: {error}"
+        self._candidate_key = key
+        self._candidate, self._candidate_error = configuration_on(draft, **source)
 
     def _say_the_file(self) -> None:
         """What the bounds file is, under its list, from the candidate built on it: never what a posterior trained on it

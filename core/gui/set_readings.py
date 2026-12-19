@@ -83,13 +83,26 @@ def posterior_kind(manifest) -> str:
     return (NARROWED_AVERAGE_OF if narrowed else AVERAGE_OF).format(members)
 
 
-def experiment_of(manifest) -> str:
-    """The name of the experiment a set posterior was trained for, as its conditioning holds it; "" for none."""
+def _experiment(manifest) -> dict:
+    """The experiment a set posterior was trained for, as its record's conditioning holds it; empty for none."""
     body = getattr(manifest, "body", None)
     conditioning = body.get("conditioning") if isinstance(body, dict) else None
     experiment = conditioning.get("experiment") if isinstance(conditioning, dict) else None
-    name = experiment.get("name") if isinstance(experiment, dict) else None
+    return experiment if isinstance(experiment, dict) else {}
+
+
+def experiment_of(manifest) -> str:
+    """The name of the experiment a set posterior was trained for, as its conditioning holds it; "" for none."""
+    name = _experiment(manifest).get("name")
     return name if isinstance(name, str) else ""
+
+
+def variables_of(manifest) -> tuple:
+    """The variables a set posterior was trained on, by the names its record gives them, in their order; none for a
+    record that holds none."""
+    channels = _experiment(manifest).get("channels")
+    return tuple(channel["name"] for channel in channels if isinstance(channel, dict)
+                 and isinstance(channel.get("name"), str)) if isinstance(channels, (list, tuple)) else ()
 
 
 @dataclass(frozen=True)

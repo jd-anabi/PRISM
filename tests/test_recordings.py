@@ -186,7 +186,7 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
     core/Solvers/fused.py and core/Solvers/cpu_kernel.py, and the command line's families core/tool/sets.py and
     core/tool/identifiability.py and its prior, core/tool/prior.py, which builds the prior on the model's own kernel,
     with, through them, the tool's package core/tool/__init__.py, which registers them, and the tool's entry
-    core/__main__.py, which takes the tool's entry from the package. Of the window's files, nine enter the drives'
+    core/__main__.py, which takes the tool's entry from the package. Of the window's files, ten enter the drives'
     path, each where a press runs, and two of the steps, the plans and the Inference step's table of recordings where
     they read a file: the card test of sets of
     recordings, through core/tool/sets.py, the command line's own run of it, which it runs in a scratch store; the Prior
@@ -206,8 +206,11 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
     the posterior a round narrows and the observation it narrows around as either step's Continue of a round of an
     average and the Narrowing round step's Resume of a kept round begin; the Checks step, through
     core/SBI/set_pass_rule.py, which its designs' presses run and which reads each design for the posterior in use,
-    core/SBI/set_checks.py, which the step check's and the use of each part of the input's run, and
-    core/SBI/set_training.py, which the timing of a short fit runs; the window's plans, through
+    core/SBI/set_checks.py, which the step check's and the use of each part of the input's run,
+    core/SBI/set_training.py, which the timing of a short fit runs, and, for the identifiability report's page,
+    core/SBI/set_report.py, which its report runs, core/SBI/local_map.py, which its map runs, and
+    core/SBI/set_records.py, as its load of a posterior that confirms a claim runs; step 1, through
+    core/SBI/local_map.py, which its rough report runs; the window's plans, through
     core/SBI/set_training.py, whose words refuse a plan that names a set of pairs of variables for an experiment of one
     variable, and which simulates nothing there; and the Narrowing round step, through core/SBI/set_rounds.py, which its
     round and its kept rounds' Resume and Continue run, and core/SBI/set_inference.py, which its load of the observation
@@ -236,6 +239,7 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
     entered = {name: modules for name, modules in entered.items() if modules}
     assert entered == {
         "core/gui/check_scratch.py": ["core.tool.sets"],
+        "core/gui/panels/inference/config_tab.py": ["core.SBI.local_map"],
         "core/gui/panels/inference/prior_tab.py": ["core.SBI.set_prior", "core.SBI.set_records"],
         "core/gui/plans.py": ["core.SBI.set_training"],
         "core/gui/panels/inference/infer_tab.py": ["core.SBI.set_inference", "core.SBI.set_pass_rule",
@@ -244,8 +248,9 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
         "core/gui/panels/inference/resume.py": ["core.SBI.set_average", "core.SBI.set_inference",
                                                 "core.SBI.set_records"],
         "core/gui/panels/inference/tsnpe_tab.py": ["core.SBI.set_inference", "core.SBI.set_rounds"],
-        "core/gui/panels/inference/validate_tab.py": ["core.SBI.set_checks", "core.SBI.set_pass_rule",
-                                                      "core.SBI.set_training"],
+        "core/gui/panels/inference/validate_tab.py": ["core.SBI.local_map", "core.SBI.set_checks",
+                                                      "core.SBI.set_pass_rule", "core.SBI.set_records",
+                                                      "core.SBI.set_report", "core.SBI.set_training"],
         "core/gui/widgets/recording_groups.py": ["core.SBI.set_inference"]}, (window, entered)
     reach_the_drives = [name for name in reach_the_drives if not name.startswith("core/gui/")]
     reach_the_path = sorted(name for name, modules in imported.items() if "core.SBI.recordings" in modules)

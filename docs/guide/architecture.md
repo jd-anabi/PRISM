@@ -367,8 +367,8 @@ when it holds nothing but a docstring.
   changed a stride, and the angles between the points' weakest directions; a record with a reading
   of the mean's part alone carries a limit saying so (`CLOUD_LIMIT` by a cloud, `NO_HALVES_LIMIT`
   where a whitening had no halves). The command line's
-  [identifiability](command-line.md#identifiability) family reaches them; no step of the window
-  does.
+  [identifiability](command-line.md#identifiability) family reaches them, and so does the window: the
+  map through the Checks step's report page, the rough report through step 1's.
 - `set_report.py`: the trained identifiability report of a set posterior (`report_sets`), a
   diagnostic of the sets of recordings of its variant `identifiability report`. At each design named
   (the pass rule's three by default, read by `set_pass_rule.read_design`; a narrowed posterior's
@@ -393,8 +393,8 @@ when it holds nothing but a docstring.
   again with a posterior trained without that variable, from the same prior and on the posterior's
   experiment with that variable alone taken out, checked before anything is simulated. The record
   names each confirming posterior among its parents, and writes its limits word for word (`LIMITS`).
-  The command line's [identifiability report](command-line.md#identifiability-report) reaches it;
-  no step of the window does.
+  The command line's [identifiability report](command-line.md#identifiability-report) reaches it, and
+  so does the Checks step's report page.
 - `hybrid.py`: what the set encoder keeps of the hybrid representation: the scaling's type
   (`Scaling`), the convolutions its learned branches are built of (`convolutions`), the flat input
   of a recording's reduced rows (`pack`), and the in-distribution check (`Spread`, `fit_spread`,
@@ -563,9 +563,15 @@ when it holds nothing but a docstring.
   Training step's list presses for an averaged training's and the Narrowing round step's for a
   round's, each refusing the other's, so that the run stands on its own step's page.
 - `panels/inference/config_tab.py`: step 1, Model and options: the model, its options, the units
-  (the model's file, units typed, or a units file of any folder) and the plan row.
+  (the model's file, units typed, or a units file of any folder) and the plan row; and, from the
+  button under the experiment, the rough report's page in the form's place, read from files and
+  records, whose press dispatches `local_map.rough_sets` with no prior.
+- `panels/inference/rough_page.py`: the rough report's page (`RoughPage`): the bounds file, the
+  variables, the points and the draws, and the latest rough report of the experiment and the bounds
+  file it stands at. It reads nothing and starts nothing: step 1 hands it what it offers.
 - `panels/inference/prior_tab.py`: step 2, Prior, in two views (a saved prior; a new one), which builds
-  the configuration as it reads; for a typed model it lists the model's own bounds files, builds its
+  the configuration as it reads (`configuration_on`, which step 1's rough report makes its own by);
+  for a typed model it lists the model's own bounds files, builds its
   prior on its own kernel (`set_prior.build_set_prior`) and reads the prior in use, built or saved, by
   `set_records.load_training_prior`, a saved one an earlier PRISM made said so and not loaded
   (`core.artifacts.earlier`), importing the set path only as such a build or load runs. For a model
@@ -586,7 +592,9 @@ when it holds nothing but a docstring.
   `set_checks.step_check_sets` and `input_use_sets`, `set_training.time_sets` at the Training
   step's settings, or `check_scratch.set_card_check`), importing the set path only as such a run
   starts, or to read each design as the checks of the posterior in use read it
-  (`set_pass_rule.read_design`: a posterior of several variables reads the design's twin of them). A
+  (`set_pass_rule.read_design`: a posterior of several variables reads the design's twin of them).
+  Under that table, "What the data can tell" opens the report's page in the step's place, whose two
+  presses dispatch `set_report.report_sets` and `local_map.map_sets`. A
   check's press of the posterior remembers it, for the Training step's list and Home's "Continue
   with these".
 - `panels/inference/check_page.py`: a design's block and its result page: for a posterior of several
@@ -594,6 +602,11 @@ when it holds nothing but a docstring.
   at four levels and the narrowing of each parameter, the floor, the predictive check with its
   references and its figures. Made inside the step's page, out of sight until opened, and reading
   nothing.
+- `panels/inference/report_page.py`: the identifiability report's page (`ReportPage`): the report's
+  designs, threshold and confirming posteriors, the map's points, draws and design, and the latest
+  report and map of the posterior in use. It reads nothing and starts nothing: the step hands it what
+  it offers (`Offered`), and a choice a change of the posterior puts back is said on it. The points'
+  rows and their rules, which the rough report's page shares, are here.
 - `panels/inference/check_forms.py`: the step's two sizes (the step check's observations at each
   step and the input use's held-out rows), read through the rules their stages apply again, what a
   press hands its stage by the stage's own argument names, and the run a press starts.
@@ -654,8 +667,10 @@ when it holds nothing but a docstring.
 - `check_catalogue.py`: what each check of a set posterior is, as values: its key and place, its
   name and sentence, its group and role, the words of its buttons and the kind of record it writes. It and the next two import no toolkit, no torch and no engine setting.
 - `check_lineage.py`: which records count for what is in use (matched by id, never by name; the
-  newest that counts decides), the state each check's row of a set posterior reads and the headline
-  over its designs; with the one reading of the disk the screen makes.
+  newest that counts decides; of the identifiability report, the local map and the rough report, the
+  newest whose experiments, and bounds file, hold what they held when it was made), the state each
+  check's row of a set posterior reads and the headline over its designs; with the one reading of the
+  disk the screen makes.
 - `check_readings.py`: how a check's record is read, by rules that live here, each number a named
   constant: the marker each state is drawn with, and of a set posterior's checks: each design's figures
   of the pass rule, the records of the checks that inform, and what a stop of the pass rule or of the
@@ -746,6 +761,11 @@ when it holds nothing but a docstring.
   drawn in the palette's hint colour.
 - `widgets/artifact_picker.py`: the input-file picker (`ArtifactPicker`) and its store twin
   (`StorePicker`).
+- `widgets/tick_list.py`: a list of tick boxes as one field of a form (`TickList`): what it offers is
+  listed again without losing what a person ticked, and it says which ticked ones are gone.
+- `widgets/identifiability_view.py`: a record of the identifiability report, the local map or the
+  rough report as tables and sentences (`IdentifiabilityView`), read from its results alone; what a
+  record could not read is said, never shown as a number.
 - `widgets/recording_groups.py`: step 5's table of recordings grouped by drive: the spontaneous
   recordings, then a group a drive of one tone or two, each file with its frame interval, numbered in
   the order made; what it holds as typed, what it is remembered by (never an amplitude or a frame
@@ -1348,7 +1368,7 @@ family's settling as it does, and the inference, which reads each recording's dr
 times, are the files that import `core.SBI.recordings`, and the set trainer, the calibration, the
 predictive check and the local map, which draw their keys from them, are the four files that import
 the keys; so no
-file under `core/` but these imports the fused simulator. Nine of the
+file under `core/` but these imports the fused simulator. Ten of the
 window's files enter the path of `core.drives`, each where a press runs or a file is read: the card
 test of sets of recordings through `core/tool/sets.py` (the command line's own run of it, in a scratch store); the
 Prior step through `core/SBI/set_prior.py`, as its build of a typed model's prior on the model's
@@ -1361,8 +1381,10 @@ training and its average of saved trainings), `core/SBI/set_records.py` (its loa
 posterior), and `core/SBI/set_rounds.py` with `core/SBI/set_inference.py` (the Continue of a
 narrowing round's unfinished average, which reads the observation it narrows around); the reading
 of what a reopened window offers through `core/SBI/set_average.py`, which lists the averages begun
-and not finished; the Checks step through `core/SBI/set_pass_rule.py`, `core/SBI/set_checks.py` and
-`core/SBI/set_training.py` (the timing of a short fit); the window's plans through
+and not finished; step 1 through `core/SBI/local_map.py` (its rough report); the Checks step through
+`core/SBI/set_pass_rule.py`, `core/SBI/set_checks.py`, `core/SBI/set_training.py` (the timing of a short fit),
+`core/SBI/set_report.py` and `core/SBI/local_map.py` (the identifiability report and the local map),
+and `core/SBI/set_records.py` (its load of a posterior that could confirm a claim); the window's plans through
 `core/SBI/set_training.py` (the words that refuse a set of pairs for an experiment of one variable);
 and the Narrowing round step through
 `core/SBI/set_rounds.py` (its round, and its kept rounds' Resume and Continue),

@@ -1,7 +1,7 @@
 """What each check of a posterior trained on sets of recordings is, as values: its key and number, the name the window
 calls it by and the sentence under that name, its group and its role, the words of its button and of its stop button,
 the kind of record it writes and, for a check record, which check and which form of it: the pass rule a row a design,
-which decides, then the checks that inform and the tool.
+which decides, then the checks that inform and the tool, then what tells what the data can tell of each parameter.
 
 Nothing here imports the toolkit, torch or the engine's settings, so the chain of steps, Home and the pages read it with
 no window. Every entry is built positionally, and every function here takes a check's key positionally.
@@ -43,8 +43,9 @@ ROUND = "round"
 #: kept in the run history, beside each design's own.
 DESIGN_KEY = "pass_rule:{}"
 ALL_DESIGNS_KEY = "pass_rule"
-#: The two parts of the list: the pass rule, which decides a row a design, and the checks that inform with the tool.
-SET_GROUPS = ("The pass rule", "Informs, and a tool")
+#: The three parts of the list: the pass rule, which decides a row a design, the checks that inform with the tool, and
+#: what tells how much the data can tell of each parameter.
+SET_GROUPS = ("The pass rule", "Informs, and a tool", "What the data can tell")
 #: The words of a design's button before a record of it exists and after; of an informing check's before; of the one
 #: button that runs the pass rule at every design, one after another; and of the button that stops the pass rule.
 AT_THIS_DESIGN_WORDS = "Run at this design"
@@ -52,10 +53,17 @@ AGAIN_AT_THIS_DESIGN_WORDS = "Run again at this design"
 RUN_WORDS = "Run"
 ALL_THREE_WORDS = "Run the pass rule at all three designs"
 STOP_THE_RULE_WORDS = "Stop the pass rule…"
+#: The words of the buttons, on their own pages, that run the identifiability report, the local map and the rough report;
+#: and of the button of the first two's rows at the Checks step, which opens the page both stand on.
+RUN_REPORT_WORDS = "Run the report"
+RUN_MAP_WORDS = "Map at this design"
+RUN_ROUGH_WORDS = "Run the rough report"
+OPEN_PAGE_WORDS = "Open its page"
 
 #: The checks of a set posterior, in the list's order: the pass rule at each of its three designs, and at a narrowed
 #: posterior's round's design, which alone decides for it; then the step check, the use of each part of the input and
-#: the timing of a short fit, which inform; and the card test, a tool.
+#: the timing of a short fit, which inform; the card test, a tool; and the identifiability report and the local map of
+#: the posterior, with the rough report, which step 1 lists since it reads no posterior.
 SET_CHECKS: tuple[CheckEntry, ...] = (
     CheckEntry(DESIGN_KEY.format("spontaneous-pair"), 1, "Two spontaneous recordings",
                "Is the posterior honest about its uncertainty, and do its draws simulate recordings like the "
@@ -89,6 +97,18 @@ SET_CHECKS: tuple[CheckEntry, ...] = (
     CheckEntry("card_test", 8, "The card test",
                "Trains, checks and infers at a small size on the graphics card.",
                "Informs, and a tool", "Tool", RUN_WORDS, STOP_THIS_WORDS, "", None, None),
+    CheckEntry("report", 9, "The identifiability report",
+               "How much does the posterior narrow each parameter, at each design and each set of variables?",
+               "What the data can tell", "Informs", RUN_REPORT_WORDS, STOP_THIS_WORDS, "diagnostic", "sets",
+               "identifiability report"),
+    CheckEntry("local_map", 10, "The local map",
+               "How much do a design's recordings tell of each parameter near a point, as the posterior reads them?",
+               "What the data can tell", "Informs", RUN_MAP_WORDS, STOP_THIS_WORDS, "diagnostic", "sets",
+               "local map"),
+    CheckEntry("rough", 11, "The rough report",
+               "How much would an experiment's recordings tell of each parameter near a point, before any training?",
+               "What the data can tell", "Informs", RUN_ROUGH_WORDS, STOP_THIS_WORDS, "diagnostic", "sets",
+               "rough report"),
 )
 #: The keys of the rows that decide: the three designs of an amortized posterior, and the round's of a narrowed one.
 SET_DECIDING: tuple[str, ...] = tuple(one.key for one in SET_CHECKS if one.role == "Decides")

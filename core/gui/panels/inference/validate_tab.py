@@ -9,9 +9,15 @@ A design's name opens its result page in the place of the step's page, with "All
 decides it. Each block and each row has its button; the foot's main button runs the pass rule at every design, or at
 a narrowed posterior's round's design.
 
+What the data can tell of each parameter stands last in the table: the identifiability report and the local map, whose
+rows open one page of their own (``report_page``) in the place of the list and the form, with "Back to the checks" to go
+back. The page reads files and records alone; its two buttons start its runs, as a check's.
+
 What the page shows is read when it is shown, when a run ends and when Records changes the store, by the screen's one
 reading of what the checks need; never while a run is live, when the page shows what it read last. A design's result
-page, its figures among it, is made at a reading, from the records that decide it.
+page, its figures among it, is made at a reading, from the records that decide it. What the report's page offers is read
+with them: the designs the posterior in use can be read at, with what their files hold now, against which a saved report
+is told current or of a file changed since.
 
 Every run is a stage of the set path, imported as its press starts it, never as the window opens. The pass rule's
 sizes are its full ones, the only sizes that decide a design; the two sizes a person may set, the step check's and the
@@ -19,6 +25,7 @@ use of each part of the input's, stand on the page's form. A press of a check of
 posterior, the one key of the step, for Home's "Continue with these".
 """
 import random
+from types import SimpleNamespace
 
 from PySide6.QtCore import QEvent, Qt
 from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
@@ -28,17 +35,19 @@ from core.refusals import Refusal
 
 from ... import check_lineage, check_readings, check_scratch, design, fonts, record_words, remembered, set_readings
 from ... import style
-from ...check_catalogue import (AGAIN_WORDS, ALL_THREE_WORDS, DESIGN_KEY, DESIGNS, ROUND, RUN_WORDS, design_of,
-                                set_entry)
+from ...chain import variables_of
+from ...check_catalogue import (AGAIN_WORDS, ALL_THREE_WORDS, DESIGN_KEY, DESIGNS, OPEN_PAGE_WORDS, ROUND, RUN_WORDS,
+                                SET_GROUPS, design_of, set_entry)
 from ...memory_limit import limit_words, memory_limit_in_force
 from ...reported import reported
 from ...run.controller import controller
 from ...run.model import RunSpec
-from ...step_facts import NEEDS_A_PRIOR, NEEDS_A_PRIOR_BLOCKS, Fact, set_posterior_in_use
+from ...step_facts import NEEDS_A_PRIOR, NEEDS_A_PRIOR_BLOCKS, Fact, set_posterior_in_use, variables_words
 from ...widgets.marker import Marker
 from ...widgets.page import Sentence
 from . import check_forms
 from .check_page import DesignBlock, DesignPage
+from .report_page import NOW_TEXT, Confirming, Offered, ReportPage, cells_holding, digest_of
 from .step_page import StepPage
 
 TITLE = "Checks"
@@ -47,6 +56,8 @@ SENTENCE = "Whether the posterior in use can be trusted. The pass rule decides; 
 ROUND_MAIN_WORDS = "Run the pass rule at its round's design"
 #: The link above a design's result page that goes back to the step's page.
 ALL_CHECKS_WORDS = "All checks"
+#: The same link above the report's page.
+BACK_WORDS = "Back to the checks"
 #: What stops the checks of a posterior: none in use, or one of the earlier design, which they do not read.
 NO_POSTERIOR_BLOCKS = "needs a posterior"
 NOT_ON_SETS_POSTERIOR_TEXT = ("The posterior in use was not trained on sets of recordings, and these checks read "
@@ -64,6 +75,11 @@ DRAWN_SEED_BELOW = 2 ** 31
 #: The rows of the table of the checks that inform and the tool, in their order, and its columns.
 INFORMING = ("step", "input_use", "timing", "card_test")
 INFORMING_COLUMNS = ("Informs, and a tool", "State", "Reading")
+#: The rows of what the data can tell, whose buttons open the report's page, in their order; and the page's sentences of
+#: what the report and the map it shows were made from.
+TELLING = ("report", "local_map")
+REPORT_FROM_TEXT = "The report of '{}', a posterior of {}, made on {}."
+MAP_FROM_TEXT = "The map of '{}', a posterior of {}, made on {}."
 #: The settings of the Training step a timing of a short fit is handed, as its stage names them.
 TIMED_SETTINGS = ("wall_s", "pass_rows", "validation_rows", "max_passes")
 #: The overall verdict's marker: every design passed, one failed, some passed, none yet.
@@ -74,10 +90,11 @@ _NOT_READ = object()
 
 class _InformingRow:
     """One row of the table of the checks that inform: the check's ``name``, its state's ``marker`` and ``state``
-    word, its ``reading`` and its ``button``, each a widget of the table."""
+    word, its ``reading`` and its ``button``, each a widget of the table. The button runs the check, or with ``opens``
+    opens the page it stands on, in those words whatever ran."""
 
-    def __init__(self, key: str, grid: QGridLayout, at: int, parent: QWidget) -> None:
-        self.key = key
+    def __init__(self, key: str, grid: QGridLayout, at: int, parent: QWidget, *, opens: str = "") -> None:
+        self.key, self._opens = key, opens
         self.name = QLabel(set_entry(key).name, parent)
         self.name.setTextFormat(Qt.PlainText)
         self.name.setWordWrap(True)
@@ -90,7 +107,7 @@ class _InformingRow:
         cell.addWidget(self.marker, 0, Qt.AlignTop)
         cell.addWidget(self.state, 1)
         self.reading = Sentence("")
-        self.button = QPushButton(RUN_WORDS, parent)
+        self.button = QPushButton(opens or RUN_WORDS, parent)
         grid.addWidget(self.name, at, 0, Qt.AlignTop)
         grid.addLayout(cell, at, 1, Qt.AlignTop)
         grid.addWidget(self.reading, at, 2, Qt.AlignTop)
@@ -105,7 +122,7 @@ class _InformingRow:
         self.state.setText(head or state)
         self.reading.set_text(reading)
         ran = row is not None and (row.record is not None or bool(row.earlier) or row.when is not None)
-        self.button.setText(AGAIN_WORDS if ran else RUN_WORDS)
+        self.button.setText(self._opens or (AGAIN_WORDS if ran else RUN_WORDS))
 
 
 class _Overview(QWidget):
@@ -167,10 +184,11 @@ def _parts_of(row) -> tuple[str, str]:
 class ValidatePanel(StepPage):
     """Step 4. ``headline`` and ``headline_sentence`` stand over the designs, ``verdict_marker`` beside the headline;
     ``blocks`` holds each design's block by its check's key, the rule's three then the round's; ``informing`` each row
-    of the table of the checks that inform, by its key; ``design_page`` is a design's result page, shown in the place
-    of ``overview`` under ``back``, "All checks", and ``open_key`` the design it shows (None for the page itself). The
-    page reads what the checks need at its own readings, so the screen does not read them again while it is in
-    sight."""
+    of the table of the checks that inform, by its key, and ``telling`` those of what the data can tell; ``design_page``
+    is a design's result page, shown in the place of ``overview`` under ``back``, "All checks", and ``report_page`` the
+    report's and the map's, shown in the place of the form too; ``open_key`` is the check whose page is open (None for
+    the step's page itself). The page reads what the checks need at its own readings, so the screen does not read them
+    again while it is in sight."""
 
     #: Whether the page's reading reads what the checks need, which the screen then leaves to it while it is in sight.
     reads_the_checks = True
@@ -179,6 +197,15 @@ class ValidatePanel(StepPage):
         super().__init__(screen, TITLE, SENTENCE, step="checks", parent=parent)
         self.open_key: "str | None" = None
         self._abouts: dict = {}
+        self._three: dict = {}               # each design of the rule as last read: (its experiment, why it is not read)
+        self._told_for: "str | None" = None  # the posterior what follows was read for, by its id
+        self._digests: dict = {}             # what each design's file held then, by the design's names
+        self._offered_for: "str | None" = None  # the one the report's page was last read for, while it is open:
+        self._others: tuple = ()             # the model's other experiments it can be read at
+        self._confirming: tuple = ()         # and the posteriors that could confirm its claims
+        self._moved = False                  # whether the last reading moved a choice on the report's page
+        self._shown: dict = {}               # what the report's page shows of each of its records
+        self._asked: "str | None" = None     # the button of the report's page pressed last, for a refusal of its run
         self.overview = _Overview(self)
         box = QVBoxLayout(self.overview)
         box.setContentsMargins(0, 0, 0, 0)
@@ -225,18 +252,33 @@ class ValidatePanel(StepPage):
                           for at, key in enumerate(INFORMING, start=1)}
         for row in self.informing.values():
             row.button.clicked.connect(lambda _checked=False, key=row.key: self._informing_pressed(key))
+        at = len(INFORMING) + 1
+        table.setRowMinimumHeight(at, design.scaled(design.GAP["block"]))
+        for column, title in enumerate((SET_GROUPS[-1], *INFORMING_COLUMNS[1:])):
+            head = style.set_class(QLabel(title, self.overview), cls="small")
+            head.setTextFormat(Qt.PlainText)
+            table.addWidget(head, at + 1, column)
+        self.telling = {key: _InformingRow(key, table, row, self.overview, opens=OPEN_PAGE_WORDS)
+                        for row, key in enumerate(TELLING, start=at + 2)}
+        for row in self.telling.values():
+            row.button.clicked.connect(lambda _checked=False, key=row.key: self.open_check(key))
         box.addLayout(table)
         self.back = style.set_class(QPushButton(ALL_CHECKS_WORDS, self), cls="link")
         self.back.setCursor(Qt.PointingHandCursor)
         self.back.clicked.connect(lambda: self.open_check(None))
         self.design_page = DesignPage(self)
         self.design_page.pressed.connect(self._design_pressed)
+        self.report_page = ReportPage(self)
+        self.report_page.report_pressed.connect(lambda: self._told_pressed("report"))
+        self.report_page.map_pressed.connect(lambda: self._told_pressed("local_map"))
+        self.report_page.joined.connect(self._a_stop_joined)
         at = self._body.indexOf(self.in_use) + 1
         self._body.insertWidget(at, self.overview)
         self._body.insertWidget(at + 1, self.back, 0, Qt.AlignLeft)
         self._body.insertWidget(at + 2, self.design_page)
-        self.back.setVisible(False)
-        self.design_page.setVisible(False)
+        self._body.insertWidget(at + 3, self.report_page)
+        for part in (self.back, self.design_page, self.report_page):
+            part.setVisible(False)
         check_forms.build_form(self.form)
         self.refresh_local_gates()
 
@@ -326,6 +368,9 @@ class ValidatePanel(StepPage):
             block.setVisible(name != ROUND or narrowed)
         for key, line in self.informing.items():
             line.show_row(by_key.get(key))
+        for key, line in self.telling.items():
+            line.show_row(self._told_row(key))
+        self._show_told()
         self._enable_buttons()
         if read and self.open_key is not None:
             self._show_design(self.open_key)
@@ -365,6 +410,9 @@ class ValidatePanel(StepPage):
                  "card_test": getattr(session, "cfg", None) is not None and experiment}
         for key, line in self.informing.items():
             line.button.setEnabled(ready[key] and not live)
+        for line in self.telling.values():
+            line.button.setEnabled(posterior)            # it opens a page, which locks its own while a run is live
+        self.report_page.set_ready(posterior and not live)
 
     # ── what a page answers ──
     def main_words(self) -> str:
@@ -373,6 +421,7 @@ class ValidatePanel(StepPage):
 
     def main_pressed(self) -> None:
         """Run the pass rule at every design, or at a narrowed posterior's round's design: one run either way."""
+        self._asked = None
         self._run_the_rule(None)
 
     def facts_from_form(self) -> tuple:
@@ -399,11 +448,22 @@ class ValidatePanel(StepPage):
 
     def region_stops(self) -> list:
         """What the Tab key stops at under what the step holds: each design's block and each row's button, or, with a
-        design's result page open, the way back and the page."""
+        design's result page or the report's page open, the way back and the page."""
         if self.open_key is not None:
-            return [self.back, *self.design_page.stops()]
+            page = self.report_page if self.open_key in self.telling else self.design_page
+            return [self.back, *page.stops()]
         return [*(stop for block in self.blocks.values() if block.isVisible() for stop in block.stops()),
-                *(line.button for line in self.informing.values())]
+                *(line.button for line in (*self.informing.values(), *self.telling.values()))]
+
+    def first_focus(self):
+        """With the report's page open, its way back; else the form's first setting."""
+        return self.back if self.open_key in self.telling else super().first_focus()
+
+    def to_the_form(self) -> None:
+        """The form in sight: the report's page, which stands in its place, goes back first."""
+        if self.open_key in self.telling:
+            self.open_check(None)
+        super().to_the_form()
 
     def refresh_local_gates(self) -> None:
         """What is in use, the headline, the blocks and the table, from the last reading and what is in use now; no
@@ -412,23 +472,34 @@ class ValidatePanel(StepPage):
         super().refresh_local_gates()
 
     def set_controls_enabled(self, enabled: bool) -> None:
-        """A run locks the form, the foot's two buttons and every check's button."""
+        """A run locks the form, the foot's two buttons, every check's button and what the report's page sets."""
+        self.report_page.lock(not enabled)
         super().set_controls_enabled(enabled)
         self._enable_buttons()
 
-    # ── a design's result page ──
+    # ── a check's own page ──
     def open_check(self, key: "str | None") -> None:
-        """Open the result page of the design of the check ``key`` in the place of the step's page, the keyboard on the
-        way back; None for the step's page again, the keyboard on that design's link. KeyError for a key that is no
-        design's, before anything moves."""
-        if key is not None:
+        """Open the page of the check ``key`` in the place of the step's page, the keyboard on the way back: a design's
+        result page, or the report's page, which stands in the place of the form too, for the report and the map. None
+        for the step's page again, the keyboard on that design's link or on the row's button. KeyError for a key of
+        neither, before anything moves."""
+        if key is not None and key not in self.telling:
             self.blocks[key]                 # noqa: B018 -- refused before anything moves
         left, self.open_key = self.open_key, key
-        if key is not None:
+        tells = key in self.telling
+        if tells:
+            if not controller().is_live():
+                self._read_designs()
+            self._offer_told()
+            self._show_told()
+        elif key is not None:
             self._show_design(key)
+        self.back.setText(BACK_WORDS if tells else ALL_CHECKS_WORDS)
         self.overview.setVisible(key is None)
+        self.form.setVisible(not tells)
         self.back.setVisible(key is not None)
-        self.design_page.setVisible(key is not None)
+        self.design_page.setVisible(key is not None and not tells)
+        self.report_page.setVisible(tells)
         if self._keys_ordered:
             self.order_the_keys()
         self.redraw()
@@ -436,8 +507,10 @@ class ValidatePanel(StepPage):
             return
         if key is not None:
             self.back.setFocus(Qt.OtherFocusReason)
-        elif left is not None and self.blocks[left].name_link.isVisible():
-            self.blocks[left].name_link.setFocus(Qt.OtherFocusReason)
+        elif left is not None:
+            came_from = self.telling[left].button if left in self.telling else self.blocks[left].name_link
+            if came_from.isVisible():
+                came_from.setFocus(Qt.OtherFocusReason)
 
     def _show_design(self, key: str) -> None:
         kept = getattr(self._screen, "checks_held", None)
@@ -449,38 +522,223 @@ class ValidatePanel(StepPage):
     # ── the readings ──
     def read_disk(self) -> None:
         """What the checks need, read by the screen; each design's sentence, from the file it is read from for the
-        posterior in use; then the blocks, the table and an open design's result page drawn from it."""
+        posterior in use; the designs' files as they are now, and what the report's page offers; then the blocks, the
+        table and an open page drawn from them."""
         read = getattr(self._screen, "read_checks", None)
         if callable(read):
             read()
         self._abouts = self._read_abouts()
+        self._read_designs()
+        self.report_page.ease()
+        self._moved = self._offer_told() if self.open_key in self.telling else False
         self._draw(read=True)
+
+    def _model_held(self) -> str:
+        """The model of the configuration in use; "" for none."""
+        model = getattr(getattr(getattr(self._screen, "session", None), "cfg", None), "model", None)
+        return model if isinstance(model, str) else ""
 
     def _read_abouts(self) -> dict:
         """Each design's own sentence, from its experiment's file: with a set posterior in use, the file its checks read
         the design from (``set_pass_rule.read_design``: for a posterior of several variables the design's twin of
         them), and with none the file named for the design. None for a design that is refused (its file missing,
         unreadable or not an experiment, or no twin of the posterior's variables). Any other error is no such file's,
-        and is raised."""
-        cfg = getattr(getattr(self._screen, "session", None), "cfg", None)
-        model = getattr(cfg, "model", None)
-        if not isinstance(model, str) or not model:
+        and is raised. Each experiment read, or why it was not, is kept for what the report's page offers."""
+        model, self._three = self._model_held(), {}
+        if not model:
             return {}
         from core import experiments
-        posterior, found = self._set_posterior(), {}
+        posterior = self._set_posterior()
         if posterior is not None:
             from core.SBI import set_pass_rule       # here, not at the top: no window opens on the set path
         for name in DESIGNS:
             try:
-                found[name] = (experiments.read_experiment(config.experiments_folder(model) / f"{name}.json")
-                               if posterior is None else set_pass_rule.read_design(cfg, posterior, name)).about
-            except Refusal:                          # a design that cannot be read says nothing of itself
+                read = (experiments.read_experiment(config.experiments_folder(model) / f"{name}.json")
+                        if posterior is None else set_pass_rule.read_design(self._screen.session.cfg, posterior, name))
+                self._three[name] = (read, "")
+            except Refusal as refused:               # a design that cannot be read says nothing of itself
+                self._three[name] = (None, refused.message)
+        return {name: read.about for name, (read, _why) in self._three.items() if read is not None}
+
+    # ── the report and the map ──
+    def _read_designs(self) -> None:
+        """What the file of each design the posterior in use is told of holds now, by the design's name and by its
+        experiment's: the rule's three; then those its reports and maps were read at, or, for the report's page while it
+        is open, every other experiment of the model's folder its checks would read under that experiment's own name,
+        and the posteriors that could confirm a claim. An experiment that records other variables, or cannot be read,
+        is none of them. A narrowed posterior is read at its round's design, which no file holds."""
+        posterior, model = self._set_posterior(), self._model_held()
+        opened = self.open_key in self.telling
+        self._told_for, self._digests = None, {}
+        if opened:
+            self._offered_for, self._others, self._confirming = None, (), ()
+        if posterior is None or not model:
+            return
+        self._told_for = posterior.id
+        if opened:
+            self._offered_for = posterior.id
+        if self._narrowed():
+            return
+        from core.SBI import set_pass_rule
+        for name, (read, _why) in self._three.items():
+            if read is not None:
+                self._digests[name] = self._digests[read.name] = digest_of(read)
+        kept, held = getattr(self._screen, "checks_held", None), getattr(self._screen, "set_in_use", lambda: None)()
+        others = []
+        for name in (remembered.experiment_names(config.experiments_folder(model)) if opened
+                     else check_lineage.designs_told(held, kept.records) if kept is not None and held is not None
+                     else ()):
+            if name in self._digests or name in self._three:
                 continue
-        return found
+            try:
+                read = set_pass_rule.read_design(self._screen.session.cfg, posterior, name)
+            except Refusal:
+                continue
+            if read.name == name:                    # else it is a twin, listed under its own name
+                others.append(name)
+                self._digests[name] = digest_of(read)
+        if opened:
+            self._others = tuple(others)
+            self._confirming = self._read_confirming(posterior, model) if len(variables_of(posterior)) > 1 else ()
+
+    @staticmethod
+    def _read_confirming(posterior, model: str) -> tuple:
+        """The posteriors that could confirm a claim, from their records: every other one of the model trained on sets
+        of recordings, each with the variables it was trained on; the page refuses one picked that could not."""
+        from core.artifacts import default_store
+        found = []
+        for record in check_lineage.read_records(default_store(), ("posterior",)):
+            manifest = record.manifest
+            held = SimpleNamespace(kind="posterior", name=manifest.get("name"), body=manifest.get("body"),
+                                   created=manifest.get("created"))
+            held.manifest = held
+            ident, settings = manifest.get("id"), manifest.get("config")
+            if (not isinstance(ident, str) or ident == posterior.id or not set_readings.is_sets(held)
+                    or not isinstance(settings, dict) or settings.get("model") != model):
+                continue
+            found.append(Confirming(ident, record_words.label_of(held), set_readings.variables_of(held),
+                                    set_readings.is_narrowed(held)))
+        return tuple(found)
+
+    def _offer_told(self) -> bool:
+        """The report's page stands on the posterior in use and on what the last reading found for it; True when it put
+        back a choice a person had made, or could not keep one, which it says."""
+        posterior = self._set_posterior()
+        if posterior is None:
+            return self.report_page.offer(None)
+        if self._offered_for != posterior.id:        # not read since it came into use
+            return self.report_page.offer(None, waits=True) if self.report_page.stands_on() is None else False
+        narrowed = self._narrowed()
+        designs = (ROUND,) if narrowed else (*self._three, *self._others)
+        return self.report_page.offer(Offered(
+            posterior=posterior.id, label=record_words.label_of(posterior), variables=variables_of(posterior),
+            narrowed=narrowed, designs=tuple((name, check_readings.design_words(name)) for name in designs),
+            usual=designs if narrowed else DESIGNS,
+            troubles={} if narrowed else {name: why for name, (_read, why) in self._three.items() if why},
+            cells=cells_holding(self._screen.session.cfg), confirming=self._confirming))
+
+    def _told_row(self, key: str):
+        """The row of the report or of the map, from the last reading; None for a posterior not read for yet."""
+        kept, held = getattr(self._screen, "checks_held", None), getattr(self._screen, "set_in_use", lambda: None)()
+        if kept is None or held is None or (held.posterior is not None and held.posterior != self._told_for):
+            return None
+        return check_lineage.told_row(key, held, kept.records, self._digests)
+
+    def _show_told(self) -> None:
+        """The report's page, while it is open: the newest report and map of the posterior in use whose designs' files
+        are as they were read, each with what it was made from, and the word of a newer one whose files have changed.
+        Nothing of a posterior not read for yet; and what stands already is not drawn again."""
+        if self.open_key not in self.telling:
+            return
+        posterior, view = self._set_posterior(), self.report_page.view
+        kept, held = getattr(self._screen, "checks_held", None), getattr(self._screen, "set_in_use", lambda: None)()
+        if posterior is None or kept is None or held is None or posterior.id != self._told_for:
+            view.clear()
+            self._shown = {}
+            return
+        label, variables = record_words.label_of(posterior), variables_words(variables_of(posterior))
+        for key, show, words in (("report", view.show_report, REPORT_FROM_TEXT),
+                                 ("local_map", view.show_map, MAP_FROM_TEXT)):
+            told = check_lineage.told_of_posterior(key, held, kept.records, self._digests)
+            current, stale = told.current, ("" if told.stale is None else check_lineage.changed_since_text(told.stale))
+            made_from = "" if current is None else words.format(label, variables, check_lineage.made_on(current))
+            shown = (None if current is None else current.folder, made_from, stale)
+            if self._shown.get(key) != shown:
+                show(None if current is None else current.manifest["body"]["results"], made_from=made_from, stale=stale)
+                self._shown[key] = shown
+
+    def _told_pressed(self, key: str) -> None:
+        """A button of the report's page: the files and the records are read again first, and what that moved on the
+        page, or another posterior come into use, is said there and starts nothing; then what the page's choices break
+        is refused under its own row, and the run starts."""
+        page = self.report_page
+        stood, self._asked = page.stands_on(), key
+        self.read_facts()
+        posterior = self._set_posterior()
+        if posterior is None or self._offered_for != posterior.id:
+            return                           # the page says so, and the buttons are greyed with it
+        if self._moved or page.stands_on() != stood:
+            if not self._moved:
+                page.say(NOW_TEXT.format(record_words.label_of(posterior)))
+            return
+        found = page.report_problems() if key == "report" else page.map_problems()
+        if found:
+            field, sentence = next(iter(found.items()))
+            # no design ticked says itself what to do: the table's sentence is of a design's file
+            self._refusal(Refusal(sentence, field=field), fix="" if field == "design" else None)
+            return
+        try:
+            (self._start_report if key == "report" else self._start_map)(posterior)
+        except Refusal as refused:
+            self._refusal(refused)
+
+    def _start_report(self, posterior) -> None:
+        """The identifiability report of the posterior in use, at the designs ticked, with the threshold typed and the
+        posteriors picked to confirm, each loaded first; a narrowed posterior's at its round's design, with neither."""
+        from core.SBI import set_report
+        cfg, page = self.session.cfg, self.report_page
+        arguments, picked = page.report_arguments(), page.picked()
+        if picked:
+            arguments["confirming"] = tuple(self._loaded_to_confirm(ident) for ident in picked.values())
+        self._remember(self.dispatch(set_report.report_sets, cfg, posterior, device="cuda", **arguments), posterior)
+
+    def _loaded_to_confirm(self, ident: str):
+        """The posterior ``ident`` read back; one that cannot be is refused under the confirming posterior."""
+        from core.artifacts import default_store
+        from core.SBI import set_records
+        try:
+            return set_records.load_set_posterior(default_store(), self.session.cfg, ident)
+        except Refusal as refused:
+            raise Refusal(refused.message, field="confirm") from None
+
+    def _start_map(self, posterior) -> None:
+        """The local map of the posterior in use at the design chosen, read as the pass rule reads it for the posterior
+        and refused as it refuses it, or a narrowed posterior's at its round's design, at the points chosen."""
+        from core.SBI import local_map, set_pass_rule
+        cfg, page = self.session.cfg, self.report_page
+        made_at = (set_pass_rule.round_design(posterior) if self._narrowed()
+                   else set_pass_rule.read_design(cfg, posterior, page.map_design()))
+        self._remember(self.dispatch(local_map.map_sets, cfg, posterior, made_at, device="cuda",
+                                     **page.map_arguments()), posterior)
+
+    def _marked_elsewhere(self, exc) -> bool:
+        """A refusal of a run of the report's page stands under that page's own row, in the form of the button pressed,
+        the page opened again when it was left; one with no row there is said as every refusal is."""
+        if self._asked is None:
+            return False
+        if self.open_key not in self.telling:
+            self.open_check(self._asked)
+        page = self.report_page
+        target = page.mark(page.report_form if self._asked == "report" else page.map_form, exc.field, exc.message)
+        if target is None:
+            return False
+        self._keyboard_to(target)
+        return True
 
     # ── the checks' runs ──
     def _design_pressed(self, key: str) -> None:
         """A design's button: the pass rule at that design; the round's, at the round's design."""
+        self._asked = None
         if key:
             self._run_the_rule(None if design_of(key) == ROUND else design_of(key))
 
@@ -496,6 +754,7 @@ class ValidatePanel(StepPage):
 
     def _informing_pressed(self, key: str) -> None:
         """A row's button: its check, started with what it reads."""
+        self._asked = None
         try:
             {"step": self._start_step, "input_use": self._start_input_use, "timing": self._start_timing,
              "card_test": self._start_card_test}[key]()
@@ -579,7 +838,7 @@ class ValidatePanel(StepPage):
         """The check whose stage ``fn`` is, called with ``args`` and ``kwargs``, each stage looked up where it lives now:
         the pass rule's by the design it is handed (every design with none, a narrowed posterior's round's); None for
         none. Asked at a press alone, so the set path is imported here, as the run starts."""
-        from core.SBI import set_checks, set_pass_rule, set_training
+        from core.SBI import local_map, set_checks, set_pass_rule, set_report, set_training
         if fn is set_pass_rule.pass_rule_sets:
             design_name = kwargs.get("design")
             if design_name is not None:
@@ -588,5 +847,6 @@ class ValidatePanel(StepPage):
             narrowed = set_readings.is_narrowed(getattr(posterior, "manifest", None))
             return DESIGN_KEY.format(ROUND) if narrowed else check_forms.ALL_DESIGNS_KEY
         stages = {"step": set_checks.step_check_sets, "input_use": set_checks.input_use_sets,
-                  "timing": set_training.time_sets, "card_test": check_scratch.set_card_check}
+                  "timing": set_training.time_sets, "card_test": check_scratch.set_card_check,
+                  "report": set_report.report_sets, "local_map": local_map.map_sets, "rough": local_map.rough_sets}
         return next((key for key, stage in stages.items() if fn is stage), None)

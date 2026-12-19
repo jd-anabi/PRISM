@@ -14,7 +14,7 @@ import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from .check_catalogue import ALL_DESIGNS_KEY, DESIGN_KEY
+from .check_catalogue import ALL_DESIGNS_KEY, DESIGN_KEY, DESIGNS, ROUND, set_entry
 from .texts import duration_text
 
 
@@ -276,14 +276,56 @@ def _timing_reading(results: Mapping) -> Reading:
     return Reading("Done", TIMING_TEXT.format(round(seconds), duration_text(minutes * MINUTE_S)))
 
 
+#: What a record of the identifiability report says in its row: the designs it read, and what it claims at a threshold.
+REPORT_ONE_TEXT = "Read at {}."
+REPORT_SEVERAL_TEXT = "Read at {:,} designs."
+REPORT_CLAIMS_TEXT = "At a threshold of {:g} a variable is needed for {}."
+#: How many parameters a report's claims are of.
+NO_PARAMETER_WORDS, ONE_PARAMETER_WORDS, PARAMETERS_WORDS = "no parameter", "1 parameter", "{:,} parameters"
+#: A map's or a rough report's design and points, and what the rows of the report and of the map say before a record.
+POINTS_TEXT = "Read at {}: {:,} of {:,} points read."
+REPORT_RUNS_TEXT = "Reads how much the posterior narrows each parameter."
+MAP_RUNS_TEXT = "Reads what a design's recordings tell of each parameter near a point."
+
+
+def design_words(name) -> str:
+    """What the window calls the design a record names ``name``: the pass rule's by their rows' names, any other by its
+    own."""
+    name = str(name)
+    return set_entry(DESIGN_KEY.format(name)).name if name in (*DESIGNS, ROUND) else name
+
+
+def _report_reading(results: Mapping) -> Reading:
+    """The identifiability report: "Done", with the designs it read, and with a threshold how many parameters it claims
+    a variable is needed for."""
+    names = [one["name"] for one in results["designs"]]
+    said = REPORT_ONE_TEXT.format(f"'{design_words(names[0])}'") if len(names) == 1 else (
+        REPORT_SEVERAL_TEXT.format(len(names)))
+    if results.get("threshold") is not None:
+        count = len({claim["parameter"] for claim in results["claims"]})
+        of = (NO_PARAMETER_WORDS if count == 0 else ONE_PARAMETER_WORDS if count == 1
+              else PARAMETERS_WORDS.format(count))
+        said = f"{said} {REPORT_CLAIMS_TEXT.format(_real(results['threshold']), of)}"
+    return Reading("Done", said)
+
+
+def _points_reading(results: Mapping) -> Reading:
+    """A map's or a rough report's record: "Done", with its design and how many of its points were read."""
+    points = results["points"]
+    return Reading("Done", POINTS_TEXT.format(f"'{design_words(results['design']['name'])}'",
+                                              sum("unread" not in point for point in points), len(points)))
+
+
 #: How each informing check's record is read, by its key.
-_SET_READERS = {"step": _step_reading, "input_use": _input_use_reading, "timing": _timing_reading}
+_SET_READERS = {"step": _step_reading, "input_use": _input_use_reading, "timing": _timing_reading,
+                "report": _report_reading, "local_map": _points_reading, "rough": _points_reading}
 
 
 def read_set(key: str, manifest: Mapping) -> Reading:
     """The reading of one record of the informing check ``key`` of a set posterior (the step check, the use of each
-    part of the input, the timing), from its manifest as the store wrote it. Never "Passed" or "Failed"; never raises
-    on what a manifest holds: one whose figures cannot be read does not count. KeyError for a key of no such check."""
+    part of the input, the timing, the identifiability report, the local map, or step 1's rough report), from its
+    manifest as the store wrote it. Never "Passed" or "Failed"; never raises on what a manifest holds: one whose
+    figures cannot be read does not count. KeyError for a key of no such check."""
     reader = _SET_READERS[key]
     try:
         return reader(manifest["body"]["results"])

@@ -32,6 +32,11 @@ values. "Save as a plan…" writes the settings that differ from their usual val
 it outlives the session applying replaces; a model chosen on the form leaves no plan in use and the values as they
 stand. Nothing of the folder is read while a run is live, and the choice in the list is never remembered: every launch
 opens on "No plan".
+
+"The rough report…", under the experiment, opens a page of its own (``rough_page``) in the place of the form: what the
+recordings of the experiment shown would tell of each parameter, before any training. It stands on the form as it is
+shown, applied or not, so it opens only once the form's rules hold, and changes nothing that is applied. Opening it
+reads files and records alone; its button starts its run, as a check's.
 """
 from dataclasses import replace
 from datetime import datetime
@@ -43,15 +48,19 @@ from PySide6.QtWidgets import (QCheckBox, QHBoxLayout, QLabel, QLineEdit, QPushB
 
 from core import cli, config, experiments, registry
 from core import plans as engine_plans
+from core.artifacts import default_store
+from core.artifacts.provenance import sha256_file
 from core.Helpers import file_manager
 from core.refusals import Refusal
 from core.SBI import set_models, statistic_sets
 
-from ... import chain, design, fields, plans, settings, style, texts
+from ... import chain, check_lineage, design, fields, plans, settings, style, texts
 from ...file_chooser import choose_file
-from ...remembered import EXPERIMENT_KEY, LAST_USED_AT_KEY, LAST_USED_KEY, SETS_MODEL_KEY, experiment_names
+from ...remembered import (EXPERIMENT_KEY, LAST_USED_AT_KEY, LAST_USED_KEY, SETS_BOUNDS_KEY, SETS_MODEL_KEY,
+                           experiment_names)
 from ...reported import reported
 from ...run.controller import controller
+from ...run.model import RunSpec
 from ...session import HYBRID, USUAL_EXPERIMENT, ConfigDraft, usual_sets
 from ...step_facts import (NO_MODEL_BLOCKS, NOT_HELD, RECORDS_TEXT, UNLISTED_MODEL_BLOCKS, Fact, SelectionRow,
                            family_words, held_value, model_facts, model_in_use, sets_words, units_words,
@@ -65,8 +74,12 @@ from ...widgets.labeled_inputs import FloatField, IntField
 from ...widgets.marker import painted_icon
 from ...widgets.message_row import MessageRow
 from ...widgets.rule_table import Column, RuleTable, TextCell
+from .check_forms import check_spec
 from .help_text import HELP
-from .step_page import StepPage
+from .prior_tab import bounds_folder_of, configuration_on
+from .report_page import cells_holding, digest_of
+from .rough_page import RoughOffered, RoughPage
+from .step_page import StepPage, opening_model
 
 TITLE = "Model and options"
 SENTENCE = "Chooses the model, the experiment its posterior is trained for, and what is read from each recording."
@@ -109,6 +122,15 @@ NOT_LISTED_TEXT = "{} is not among the models listed: choose one of them."
 NOT_LISTED_WORDS = "the model {} is not among the models"
 FORCING_WORDS = "the model {} has external forcing, so parameter inference cannot use it"
 NO_PARAMETERS_WORDS = "the model {} has no free parameters to infer, so parameter inference cannot use it"
+#: The rough report: the button under the experiment that opens its page, the link above the page that goes back, where
+#: its runs stand, and what the report the page shows was made from, or why one is not shown.
+ROUGH_WORDS = "The rough report…"
+BACK_WORDS = "Back to the model and options"
+ROUGH_PLACE = ("inference", "model")
+ROUGH_FROM_TEXT = "The rough report of '{}' on the bounds file {}, made on {}."
+ROUGH_CHANGED_TEXT = ("The one of {} was read from an experiment, a bounds file or units that have changed since, so "
+                      "it is not shown.")
+ROUGH_NOW_TEXT = "The experiment is now '{}'. Look at what this page offers, then press again."
 #: The experiment for training: its family under it, then the variables it records (``RECORDS_TEXT``), or why it cannot
 #: be used. The line says of no family that it passed: the page holds no record of a check of it.
 FAMILY_TEXT = "Its family: {}."
@@ -554,10 +576,13 @@ class ConfigPanel(StepPage):
     """Step 1: a model and its options, held as a draft once applied. ``model_combo`` lists the models;
     ``experiment_choice`` the model's experiments; ``sets_choice`` what each recording is read by; ``units_choice`` and
     ``units_text`` the units. ``plan_choice`` lists the model's plans, with ``fill_button``, ``save_button`` and
-    ``open_button`` under it."""
+    ``open_button`` under it. ``rough_button`` opens ``rough_page`` in the place of the form (``rough_open``), under
+    ``back``."""
 
     #: The row a refusal stands under where its field is not the row's own key.
     ROW_OF = {"learned": "sets"}
+    #: Whether the rough report's page stands in the place of the form.
+    rough_open = False
 
     def __init__(self, screen, parent=None):
         super().__init__(screen, TITLE, SENTENCE, step="model", parent=parent)
@@ -583,6 +608,9 @@ class ConfigPanel(StepPage):
                                              # out of what was named: the row says so, until one of several brings
                                              # them back
         self._sets_origins = {"sets": "", "learned": ""}
+        self._rough_moved = False            # whether the last reading moved a choice on the rough report's page
+        self._rough_shown = None             # what that page shows of its record
+        self._rough_asked = False            # whether its button was the one pressed last, for a refusal of its run
         self.model_combo = _ModelChoice()
         self.model_combo.addItems(self._trainable)
         self.model_combo.currentIndexChanged.connect(self._model_chosen)
@@ -597,8 +625,12 @@ class ConfigPanel(StepPage):
         form.add("model", self.model_combo, usual=self._trainable[0] if self._trainable else None,
                  help_text=HELP["model"])
         self.models_line = form.add_sentence("", under="model")
-        form.add("experiment", self.experiment_choice, usual=USUAL_EXPERIMENT, help_text=HELP["experiment"])
+        experiment = form.add("experiment", self.experiment_choice, usual=USUAL_EXPERIMENT, help_text=HELP["experiment"])
         self.family_line = form.add_sentence("", under="experiment")
+        self.rough_button = QPushButton(ROUGH_WORDS)
+        self.rough_button.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)            # as wide as its words
+        self.rough_button.clicked.connect(self._rough_wanted)
+        experiment.add_under(self.rough_button)
         self._build_the_plans_block()
         form.add("sets", self.sets_choice, usual=(usual_sets(self._variables), True), folded=True,
                  help_text=HELP["sets"])
@@ -616,6 +648,18 @@ class ConfigPanel(StepPage):
         self.choose_units_button.clicked.connect(self._choose_units_file)
         units.add_under(self.choose_units_button)
         self.units_choice.currentIndexChanged.connect(self._units_chosen)
+        self.back = style.set_class(QPushButton(BACK_WORDS, self), cls="link")
+        self.back.setCursor(Qt.PointingHandCursor)
+        self.back.clicked.connect(lambda: self.show_rough(False))
+        self.rough_page = RoughPage(bounds_folder_of(opening_model()), self)
+        self.rough_page.pressed.connect(self._rough_pressed)
+        self.rough_page.bounds_changed.connect(self._rough_bounds_changed)
+        self.rough_page.joined.connect(self._a_stop_joined)
+        at = self._body.indexOf(self.in_use) + 1
+        self._body.insertWidget(at, self.back, 0, Qt.AlignLeft)
+        self._body.insertWidget(at + 1, self.rough_page)
+        self.back.setVisible(False)
+        self.rough_page.setVisible(False)
         self._units_field = _UnitsField(self)
         self._fields = {"sets": _SetsField(self, "sets"), "learned": _SetsField(self, "learned")}
         self._say_the_models()
@@ -625,9 +669,9 @@ class ConfigPanel(StepPage):
 
     @property
     def reads_the_disk(self) -> bool:
-        """Whether a plan is in use, whose file the page reads: the line of when it read, and "Check again", stand only
-        then."""
-        return getattr(getattr(self._screen, "plan_source", None), "kind", None) == "plan"
+        """Whether a plan is in use, whose file the page reads, or the rough report's page is open, which reads files and
+        records: the line of when it read, and "Check again", stand only then."""
+        return self.rough_open or getattr(getattr(self._screen, "plan_source", None), "kind", None) == "plan"
 
     # ── what the step holds ──
     def _draft(self):
@@ -1014,6 +1058,7 @@ class ConfigPanel(StepPage):
         return model_in_use(draft, units)
 
     def main_pressed(self) -> None:
+        self._rough_asked = False
         self._build_config()
 
     def refresh_local_gates(self) -> None:
@@ -1027,6 +1072,158 @@ class ConfigPanel(StepPage):
         super().refresh_local_gates()
         held = self._draft() is not None
         self.set_next(GO_TO_PRIOR if held else "", "prior" if held else None)
+
+    # ── the rough report ──
+    def _rough_wanted(self) -> None:
+        """"The rough report…": its page opens on the form as it is shown, once the form's rules hold; the first broken
+        is refused on the form, which stays."""
+        try:
+            self._read()
+        except Refusal as refused:
+            self._refusal(refused)
+            return
+        self.show_rough(True)
+
+    def show_rough(self, on: bool) -> None:
+        """The rough report's page in the place of the form, read and the keyboard on its way back; or the form again,
+        the keyboard on the button that opened it."""
+        was, self.rough_open = self.rough_open, on
+        if on and not controller().is_live():
+            self._rough_moved = self._read_rough()
+        self.form.setVisible(not on)
+        self.back.setVisible(on)
+        self.rough_page.setVisible(on)
+        if self._keys_ordered:
+            self.order_the_keys()
+        self.redraw()
+        if self.isVisible() and on != was:
+            target = self.back if on else self.rough_button
+            if target.isVisible():
+                target.setFocus(Qt.OtherFocusReason)
+
+    def _read_rough(self) -> bool:
+        """What the rough report's page offers and shows, read from files and records alone, for the form as it is shown:
+        the model's bounds files, the variables of the experiment, the cells the box chosen takes, and the latest rough
+        report of the two files as they are now. True when a choice on the page was put back, or could not be kept,
+        which the page says. While a rule of the form is broken the page says it and shows nothing."""
+        page, model = self.rough_page, self.model_combo.currentText()
+        try:
+            draft = self._draft_of(model, self._read())
+        except Refusal as refused:
+            page.view.clear()
+            self._rough_shown = None
+            page.say(refused.message)
+            return False
+        remembered_file = settings.settings()
+        page.list_bounds(bounds_folder_of(model), settings.get_str(remembered_file, SETS_BOUNDS_KEY, "")
+                         if settings.get_str(remembered_file, SETS_MODEL_KEY, "") == model else "")
+        path, experiment = page.bounds_path(), self._experiments[draft.experiment][0]
+        made, trouble = (None, "") if path is None else configuration_on(draft, bounds_path=path, hw=config.cpu_device())
+        moved = page.offer(RoughOffered(draft.experiment, tuple(channel.name for channel in experiment.channels),
+                                        None if made is None else cells_holding(made), trouble))
+        self._show_latest_rough(made, experiment, path)
+        return moved
+
+    def _show_latest_rough(self, made, experiment, path) -> None:
+        """On the page, the newest rough report of ``experiment`` on the bounds file at ``path`` whose files are as they
+        were read, with the word of a newer one whose files have changed; nothing with no configuration ``made``."""
+        view = self.rough_page.view
+        if made is None:
+            view.clear()
+            self._rough_shown = None
+            return
+        told = check_lineage.told_rough(
+            check_lineage.read_records(default_store(), ("diagnostic",)), model=made.model,
+            experiment=(experiment.name, digest_of(experiment)), bounds=(path, sha256_file(path)),
+            units=tuple(made.units_dict) if isinstance(made.units_dict, (list, tuple)) else None)
+        current = told.current
+        stale = "" if told.stale is None else check_lineage.changed_since_text(told.stale, ROUGH_CHANGED_TEXT)
+        made_from = "" if current is None else ROUGH_FROM_TEXT.format(
+            experiment.name, _may_wrap(Path(path).name), check_lineage.made_on(current))
+        shown = (None if current is None else current.folder, made_from, stale)
+        if shown != self._rough_shown:
+            view.show_map(None if current is None else current.manifest["body"]["results"], made_from=made_from,
+                          stale=stale)
+            self._rough_shown = shown
+
+    def _rough_bounds_changed(self) -> None:
+        """Another bounds file chosen on the rough report's page: the report of the last one is not its own, and the new
+        one is read once the choosing has stopped."""
+        self.rough_page.view.clear()
+        self._rough_shown = None
+        self.read_soon()
+
+    def _rough_pressed(self) -> None:
+        """"Run the rough report": the files are read again first, and what that moved on the page, or another experiment
+        shown, is said there and starts nothing; then the form's rules, and the page's, each refused where it stands;
+        then the run, on the form as it is shown and the bounds file chosen here, with no prior."""
+        self._rough_asked, page = True, self.rough_page
+        stood = page.stands_on()
+        self.read_facts()
+        try:
+            draft = self._draft_of(self.model_combo.currentText(), self._read())
+            if self._rough_moved or page.stands_on() != stood:
+                if not self._rough_moved:
+                    page.say(ROUGH_NOW_TEXT.format(draft.experiment))
+                return
+            for field, sentence in page.problems().items():
+                raise Refusal(sentence, field=field)
+            made, trouble = configuration_on(draft, bounds_path=page.bounds_path())
+            if made is None:
+                raise Refusal(trouble, field="bounds")
+            experiment = draft.read_experiment()
+            from core.SBI import local_map       # here, not at the top: no window opens on the set path
+            self.dispatch(local_map.rough_sets, made, experiment, device="cuda", **page.arguments())
+        except Refusal as refused:
+            self._refusal(refused)
+
+    def run_spec(self, fn, *args, **kwargs) -> RunSpec:
+        """The rough report's run, the one run of the step: a check, at this step, with the plan in use."""
+        from core.SBI import local_map
+        if fn is not local_map.rough_sets:
+            return super().run_spec(fn, *args, **kwargs)
+        return check_spec("rough", sizes={}, plan=self._screen.plan_entry() if self._screen is not None else None,
+                          place=ROUGH_PLACE)
+
+    def _marked_elsewhere(self, exc) -> bool:
+        """A refusal of the rough report's run stands under its page's own row, the page opened again when it was left;
+        one of a row of the form shows the form again, in whose place the page stands."""
+        if self._rough_asked and exc.field in self.rough_page.form.rows:
+            if not self.rough_open:
+                self.show_rough(True)
+            target = self.rough_page.mark(exc.field, exc.message)
+            if target is not None:
+                self._keyboard_to(target)
+                return True
+        if self.rough_open and self.ROW_OF.get(exc.field, exc.field) in self.form.rows:
+            self.show_rough(False)
+        return False
+
+    def _say_changed(self) -> None:
+        """As every step says it; but with the rough report's page in the form's place no choice stands below "In use",
+        and the page names the experiment it reads itself."""
+        super()._say_changed()
+        if self.rough_open:
+            self.in_use.set_pending(0)
+
+    def set_controls_enabled(self, enabled: bool) -> None:
+        """A run locks the form, the foot's two buttons and what the rough report's page sets."""
+        self.rough_page.lock(not enabled)
+        super().set_controls_enabled(enabled)
+
+    def region_stops(self) -> list:
+        """With the rough report's page open, the way back and the page."""
+        return [self.back, *self.rough_page.stops()] if self.rough_open else super().region_stops()
+
+    def first_focus(self):
+        """With the rough report's page open, its way back; else the form's first setting."""
+        return self.back if self.rough_open else super().first_focus()
+
+    def to_the_form(self) -> None:
+        """The form in sight: the rough report's page, which stands in its place, goes back first."""
+        if self.rough_open:
+            self.show_rough(False)
+        super().to_the_form()
 
     # ── the choices ──
     def _model_chosen(self, _index: int) -> None:
@@ -1647,11 +1844,15 @@ class ConfigPanel(StepPage):
 
     def read_disk(self) -> None:
         """The models the new design trains, listed again; the experiments of the model shown, read again; the model's
-        plans, listed again, and the plan the list shows, read again."""
+        plans, listed again, and the plan the list shows, read again; and what the rough report's page offers and shows,
+        while it is open."""
         self.list_models()
         model = self.model_combo.currentText()
         self._read_experiments(model if model in self._trainable else "")
         self._read_the_plans()
+        if self.rough_open:
+            self.rough_page.form.ease()
+            self._rough_moved = self._read_rough()
 
     @reported(QWidget.showEvent)
     def showEvent(self, event):

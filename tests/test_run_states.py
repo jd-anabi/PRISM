@@ -575,7 +575,12 @@ _DISPATCHES = {("core/gui/panels/inference/infer_tab.py", "InferPanel", "set_inf
                ("core/gui/panels/inference/validate_tab.py", "ValidatePanel", "set_checks.step_check_sets"),
                ("core/gui/panels/inference/validate_tab.py", "ValidatePanel", "set_checks.input_use_sets"),
                ("core/gui/panels/inference/validate_tab.py", "ValidatePanel", "set_training.time_sets"),
-               ("core/gui/panels/inference/validate_tab.py", "ValidatePanel", "check_scratch.set_card_check")}
+               ("core/gui/panels/inference/validate_tab.py", "ValidatePanel", "check_scratch.set_card_check"),
+               # what the data can tell: the identifiability report and the local map of the posterior in use, and the
+               # rough report of step 1, before any training
+               ("core/gui/panels/inference/validate_tab.py", "ValidatePanel", "set_report.report_sets"),
+               ("core/gui/panels/inference/validate_tab.py", "ValidatePanel", "local_map.map_sets"),
+               ("core/gui/panels/inference/config_tab.py", "ConfigPanel", "local_map.rough_sets")}
 
 
 def _entries(path) -> list:
@@ -751,24 +756,25 @@ def test_every_place_that_starts_a_run_hands_the_controller_a_spec():
     again and whether its stop asks, with a training's stages, patience, epoch limit and facts, and an averaged
     training's trainings and the time for each; an averaged training is tried again, a narrowing round of an
     average is not, nor a narrowing round, which trains as many trainings as the posterior it narrows averages, on no
-    simulation set; no run trains on one. An inference on recordings says what a stop keeps; the predictive check of
-    an observation, which
-    the Inference step starts, is a check that informs, with none of the Checks step's entries. A page asked for the
-    spec of a run another page starts has none. The stand-in run's places are the window's own."""
+    simulation set; no run trains on one. An inference on recordings says what a stop keeps; the predictive check of an
+    observation, which the Inference step starts, is a check that informs, with none of the Checks step's entries; the
+    rough report, which step 1 starts, is a check at that step. A page asked for the spec of a run another page starts
+    has none. The stand-in run's places are the window's own."""
     import ast
     from core.gui import check_scratch
     from core.gui.panels.inference import check_forms
     from core.gui.run.model import Stage
     from core.gui import set_readings
     from core.gui.panels.inference import infer_tab
-    from core.SBI import (set_average, set_checks, set_inference, set_pass_rule, set_predictive, set_prior,
-                          set_records, set_rounds, set_training)
+    from core.SBI import (local_map, set_average, set_checks, set_inference, set_pass_rule, set_predictive, set_prior,
+                          set_records, set_report, set_rounds, set_training)
     from tests import _runs
     from tests._fixtures import build_window, qt_app
     qt_app()
     entry_of = {"pass rule at a design": "pass_rule:bench", "pass rule at every design": "pass_rule",
                 "pass rule of a narrowed posterior": "pass_rule:round", "step check": "step",
-                "input use": "input_use", "timing": "timing", "card test": "card_test"}
+                "input use": "input_use", "timing": "timing", "card test": "card_test",
+                "identifiability report": "report", "local map": "local_map", "rough report": "rough"}
     amortized = SimpleNamespace(manifest=SimpleNamespace(body={"mode": "sets", "amortized": True}))
     narrowed = SimpleNamespace(manifest=SimpleNamespace(body={"mode": "sets", "amortized": False}))
     found, forwards = set(), []
@@ -838,6 +844,16 @@ def test_every_place_that_starts_a_run_hands_the_controller_a_spec():
                    ("Check", ("inference", "checks"), "Stop this check…", ("diagnostic",), no, yes, no, yes)),
         "card test": (inference.validate_panel, check_scratch.set_card_check, (cfg,), {"seed": 0},
                       ("Check", ("inference", "checks"), "Stop this check…", (), no, yes, no, yes)),
+        "identifiability report": (inference.validate_panel, set_report.report_sets, (cfg, amortized),
+                                   {"designs": ("bench",), "threshold": 0.7, "device": "cuda"},
+                                   ("Check", ("inference", "checks"), "Stop this check…", ("diagnostic",), no, yes, no,
+                                    yes)),
+        "local map": (inference.validate_panel, local_map.map_sets, (cfg, amortized, None),
+                      {"prior_draws": 4, "device": "cuda"},
+                      ("Check", ("inference", "checks"), "Stop this check…", ("diagnostic",), no, yes, no, yes)),
+        "rough report": (inference.config_panel, local_map.rough_sets, (cfg, None),
+                         {"prior_draws": 4, "device": "cuda"},
+                         ("Check", ("inference", "model"), "Stop this check…", ("diagnostic",), no, yes, no, yes)),
         "inference, simulated": (inference.infer_panel, set_inference.infer_cell_sets, (cfg, None, None, "c.txt"),
                                  {}, ("Inference", ("inference", "infer"), "Stop the inference…",
                                       ("observation", "inference"), no, yes, no, yes)),
@@ -926,6 +942,8 @@ def test_every_place_that_starts_a_run_hands_the_controller_a_spec():
         inference.posterior_panel.run_spec(set_rounds.round_sets, cfg)       # a round's run stands on its own page
     with pytest.raises(NotImplementedError, match="has no run spec for"):
         inference.prior_panel.run_spec(set_rounds.round_sets, cfg)
+    with pytest.raises(NotImplementedError, match="has no run spec for"):
+        inference.config_panel.run_spec(set_report.report_sets, cfg)         # the rough report is step 1's one run
     held = {type(panel).__name__: window._places[panel] for panel in window._places}
     assert held == _runs.PLACES, (held, _runs.PLACES)
 

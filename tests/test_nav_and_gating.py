@@ -647,6 +647,11 @@ def test_every_field_key_has_a_window_control_and_the_fix_sentences_name_it():
         # the variables its recordings record: one not the posterior's, and a set of them its training never drew
         "variables": "Set it in the 'Variables recorded' box in step 5, Inference.",
         "variables_drawn": "Set it in the 'Variables recorded' box in step 5, Inference.",
+        # the identifiability report's page of the Checks step: its threshold, the posteriors that confirm its claims,
+        # and the draws the local map reads
+        "threshold": "Set it in the 'Threshold' box in step 4, Checks.",
+        "confirm": "Set it in the 'Confirming' box in step 4, Checks.",
+        "prior_draws": "Set it in the 'Draws from the prior' box in step 4, Checks.",
         "experiment": "Set it in the 'Experiment for training' box in step 1, Model and options.",
         "sets": "Set it in the 'Statistic sets' box in step 1, Model and options.",
         "learned": "Set it in the 'Statistic sets' box in step 1, Model and options.",
@@ -679,9 +684,8 @@ def test_every_field_key_has_a_window_control_and_the_fix_sentences_name_it():
         "batch_frames", "call_frames",
         # the predictive check's sizes, which only the command line sets
         "draws", "predictive_observations",
-        # the identifiability report's settings, which no step of the window holds yet, and the posterior that
-        # confirms its claims, which no step picks yet
-        "replicates", "route", "prior_draws", "threshold", "confirm"}
+        # the local map's replicates and how it reads a point, which only the command line sets
+        "replicates", "route"}
     assert gui_fields.CONTROL["resume_fit"] == ("Look at the kept trainings in step 3, Training, or the kept narrowing "
                                                 "rounds in step 6, Narrowing round.")
 
@@ -693,6 +697,15 @@ def test_every_field_key_has_a_window_control_and_the_fix_sentences_name_it():
         "Correct the design's file in the model's folder of experiments.")
     assert gui_fields.fix_sentence("experiment", here="infer") == (
         "Change the recordings, grouped by drive, on this page: their drives are saved as an experiment.")
+    # what the report's page and the rough report's page hold under a key the table names on another step
+    assert {key: gui_fields.fix_sentence(*key) for key in gui_fields.ON_A_STEP if key[0] not in ("design", "experiment")
+            } == {
+        ("cell", "checks"): "Choose the points in 'Points of the map' on this page.",
+        ("cell", "model"): "Choose the points in 'Points to read' on this page.",
+        ("prior_draws", "model"): "Set it in 'Draws from the box' on this page.",
+        ("variables", "model"): "Tick the variables in 'Variables' on this page.",
+        ("bounds", "model"): "Choose it in 'Bounds file' on this page."}
+    assert gui_fields.fix_sentence("threshold", here="checks") == "Set it in 'Threshold' on this page."
     assert gui_fields.fix_sentence("recording", here="infer") == "Set it in 'Recordings, grouped by drive' on this page."
 
 
@@ -1717,7 +1730,8 @@ def test_the_gui_control_table_matches_the_tabs_labels():
     is shown in the panel the window shows at each place its sentence names, so a page that rewords or
     moves it leaves no sentence pointing at words that are not there.
     Step 5 is read after a stub config is set in place (``install_config``); its rows stand whatever configuration is
-    in use, those of both its modes among the form's rows.
+    in use, those of both its modes among the form's rows. Step 4's rows are its own form's and those of the report's
+    page, which opens in its place.
 
     The second half: the Inference page's registered rows are named by the table, through their field keys, never by a
     literal that happens to match today."""
@@ -1729,7 +1743,8 @@ def test_the_gui_control_table_matches_the_tabs_labels():
     from tests._fixtures import code_only, qt_app
 
     def shown(panel) -> list:
-        out = [row.label.text() for row in getattr(getattr(panel, "form", None), "rows", {}).values()
+        forms = [getattr(panel, "form", None), *getattr(getattr(panel, "report_page", None), "forms", ())]
+        out = [row.label.text() for form in forms for row in getattr(form, "rows", {}).values()
                if row.widget is not None]
         for form in panel.findChildren(QFormLayout):
             for i in range(form.rowCount()):
@@ -1814,6 +1829,7 @@ def test_the_gui_control_table_matches_the_tabs_labels():
         "param_value": "value", "param_min": "min", "param_max": "max", "init": "init", "x_scale": "x_scale (nm)",
         "t_scale": "t_scale (s)",
         "observations": "Observations at each step", "rows": "Held-out rows", "seed": "Seed",
+        "threshold": "Threshold", "confirm": "Confirming", "prior_draws": "Draws from the prior",
     }
     said = {key: text for key, (place, text) in tuples.items()}
     differ = {key: (said.get(key), labels_shown.get(key)) for key in sorted(said.keys() | labels_shown.keys())

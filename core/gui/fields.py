@@ -27,8 +27,8 @@ Three shapes of entry:
   one beside it, the batches, the network and the fit of its training and its narrowing round, and the expected
   epochs), checks (its checks' sizes) or infers on (the recording length, the spontaneous and driven recordings and
   the drive's amplitude and frequency), the frames of a training on sets of recordings, which are measured on the
-  card, the pass rule's sizes, which only its full sizes decide, and the settings of the predictive check that only the
-  command line sets.
+  card, the pass rule's sizes, which only its full sizes decide, and the settings of the predictive check and of the
+  local map (its replicates, and how it reads a point) that only the command line sets.
 
 No setting stands only on the Training page any more (``ON_TRAINING_ALONE`` is empty): the page trains on sets of
 recordings, and every setting of its training is a row a refusal names; the earlier design's expected epochs and
@@ -151,10 +151,11 @@ CONTROL: dict[str, tuple[str | tuple[str, ...], str] | str | None] = {
     "design": ("infer", "Design to simulate it at"),
     # the variables the recordings record: one not the posterior's, and a set of them its training never drew
     "variables": _VARIABLES, "variables_drawn": _VARIABLES,
-    # the identifiability report's settings, which no step of the window holds yet
-    "replicates": None, "route": None, "prior_draws": None, "threshold": None,
-    # the posterior that confirms the identifiability report's claims, which no step of the window picks yet
-    "confirm": None,
+    # the identifiability report's page at the Checks step: its threshold, the draws the local map reads, and the
+    # posterior that confirms its claims; the map's replicates and its way of reading a point are the command line's
+    "replicates": None, "route": None, "prior_draws": ("checks", "Draws from the prior"),
+    "threshold": ("checks", "Threshold"),
+    "confirm": ("checks", "Confirming"),
 }
 
 
@@ -180,11 +181,17 @@ ASKED_ON = {"accept_truncated": ("training",),
             "accept_other_observation": ("infer",), "name": _RECORDED, "note": _RECORDED, "resume_fit": ("narrowing",)}
 #: What a part says of a setting it holds itself, where the table's sentence lists every place that holds it.
 ON_A_PART = {("note", "records"): f"Edit it in the Note box {_in('records')}."}
-#: What a step says of a refusal of its own run under a setting the table names on another step's form, which its page
-#: does not show.
+#: What a step says of a refusal of its own run under a setting the table names on another step's form: one its page
+#: does not show, or one a page of its own holds under another label.
 ON_A_STEP = {("design", "checks"): "Correct the design's file in the model's folder of experiments.",
              ("experiment", "infer"): "Change the recordings, grouped by drive, on this page: their drives are saved "
-                                      "as an experiment."}
+                                      "as an experiment.",
+             # the identifiability report's page at the Checks step, and the rough report's at step 1
+             ("cell", "checks"): "Choose the points in 'Points of the map' on this page.",
+             ("cell", "model"): "Choose the points in 'Points to read' on this page.",
+             ("prior_draws", "model"): "Set it in 'Draws from the box' on this page.",
+             ("variables", "model"): "Tick the variables in 'Variables' on this page.",
+             ("bounds", "model"): "Choose it in 'Bounds file' on this page."}
 
 
 def label(key: str) -> str:
@@ -213,8 +220,8 @@ def fix_sentence(key: str | None, here: str | None = None) -> str:
     ``"Set it in 'Batches' in step 3, Training, or step 6, Narrowing round."``; a sentence entry says what
     ``ON_THIS_PAGE`` gives for it, when it gives anything and the page is one ``ASKED_ON`` names for it, else the
     table's own; a part says ``ON_A_PART``'s sentence of what it holds itself, and a step ``ON_A_STEP``'s of a refusal
-    of its own run under a setting its page does not show. With no ``here`` the table's own words stand, and no box of
-    ``ON_TRAINING_ALONE`` is named."""
+    of its own run under a setting the table names on another step. With no ``here`` the table's own words stand, and no
+    box of ``ON_TRAINING_ALONE`` is named."""
     if key is None or (here is None and key in ON_TRAINING_ALONE):
         return ""
     if (key, here) in ON_A_PART:

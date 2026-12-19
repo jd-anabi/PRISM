@@ -828,6 +828,30 @@ def two_variable_set_posterior(store, cfg, prior, *, lo: "float | None" = None, 
     return posterior, experiment
 
 
+def one_variable_set_posterior(store, cfg, prior, *, name: str = "one", seed: int = 7):
+    """A set posterior of the typed 3D model's development experiment of the position x alone, reading the generic set
+    without the learned part, its networks fresh from ``seed``, written with ``prior`` to ``store`` under ``name``:
+    trained, as its record says, without the open probability p that ``two_variable_set_posterior`` reads beside x."""
+    from core import config, rng
+    from core.experiments import read_experiment
+    from core.SBI import design_draws, set_records, set_training
+    experiment = read_experiment(config.experiments_folder("HAIRBUNDLEGATINGSPRING3D") / "development.json")
+    chosen = set_training.chosen_sets(None, variables=1)
+    columns = set_training.columns_read(experiment, chosen)
+    grid = design_draws.length_grid(experiment.family.length, experiment.frame_interval)
+    n_params = len(cfg.params_dict) + len(cfg.rescale_params)
+    shape = set_training.encoder_shape(experiment, chosen, learned=False, n_params=n_params)
+    with rng.seeded(seed, torch.device("cpu")):
+        encoder, estimator = set_records.build_networks(shape, columns.flags, torch.device("cpu"), sets=columns.parts)
+    encoder.seen_lo.fill_(-1e30)
+    encoder.seen_hi.fill_(1e30)
+    return set_records.write_set_posterior(
+        store, cfg, prior=prior, experiment=experiment, chosen=chosen, learned=False, grid=grid, encoder=encoder,
+        estimator=estimator, theta_mean=torch.zeros(n_params, dtype=torch.float64),
+        theta_std=torch.ones(n_params, dtype=torch.float64), spread=None,
+        training={"passes": 1, "stop": "max_passes", "batch_frames": 2 ** 17, "call_frames": 2 ** 19}, name=name)
+
+
 def made_up_set_batch(posterior, designs, generator: torch.Generator):
     """A batch at ``designs`` made up on the processor as the set simulation call reduces its own
     (``set_simulation.reduce_group``): each present recording's traces drawn from ``generator``, a normal number a
