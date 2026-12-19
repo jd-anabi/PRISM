@@ -374,8 +374,8 @@ def test_the_written_keys_are_exactly_the_remembered_table(tmp_path, monkeypatch
     and the experiment for training as step 1 is applied; the bounds file and the prior as a prior's run returns it;
     the trainings to average and the time for each as a training starts, as the text of their numbers; the posterior
     as a training's run returns it; the mode, the posterior, and a simulated cell's file with its model and the design
-    as an inference on a simulated cell starts, or the table of recordings as one on recordings starts; the observation
-    as its run returns it; the observation and the time
+    as an inference on a simulated cell starts, or the table of recordings as one on recordings starts, with the
+    variables recorded for a posterior of several; the observation as its run returns it; the observation and the time
     for each of its trainings as a narrowing round starts, the time as the text of its number, and its posterior as
     its run returns it; and at each of these moments the plan last used with the
     model and when, blank with no plan in use. Nothing is written as a choice is made or a button is pressed before a run
@@ -520,6 +520,31 @@ def test_the_written_keys_are_exactly_the_remembered_table(tmp_path, monkeypatch
         turn_until(app, lambda: not controller().is_live(), 10.0)
         assert at_the_moment() == ["inference_sets/observation", *typed]
         assert st.settings().value("inference_sets/observation") == "20261008T143000"
+        # an inference with a posterior of two variables, one of them recorded
+        trained_for = screen.session.posterior.experiment
+        both = experiments.read_experiment(config.experiments_folder(TYPED_MODEL) / "development-two.json")
+        screen.session.posterior.experiment, screen.session.posterior.family = both, both.family
+        screen.refresh_gates()
+        inferred.modes.set_value("cell")
+        inferred.names.other_name.setText("cell_c")
+        inferred.variables.boxes["p"].setChecked(False)
+        inferred.read_facts()
+        assert at_the_moment() == [], "a tick of the variables recorded was written as it was made"
+        of_one = StandIn(word="Inference")
+        monkeypatch.setattr(set_inference, "infer_cell_sets", of_one)
+        inferred._main_clicked()
+        assert of_one.started.wait(5), inferred.foot.reason.text()
+        assert at_the_moment() == ["inference_sets/infer/cell", "inference_sets/infer/cell_model",
+                                   "inference_sets/infer/design", "inference_sets/infer/mode",
+                                   "inference_sets/infer/variables", "inference_sets/posterior", *typed]
+        assert st.settings().value("inference_sets/infer/variables") == '{"of": ["x", "p"], "recorded": ["x"]}'
+        of_one.release(SimpleNamespace(kind="inference", id="20261008T144001", name="", results={},
+                                       manifest=SimpleNamespace(parents={"observation": "20261008T144000"},
+                                                                created=None)))
+        turn_until(app, lambda: not controller().is_live(), 10.0)
+        assert at_the_moment() == ["inference_sets/observation", *typed]
+        screen.session.posterior.experiment = trained_for
+        screen.refresh_gates()
         # a narrowing round on sets of recordings, from the posterior on sets of recordings in use
         from core.SBI import set_rounds
         narrowed = screen.tsnpe_panel

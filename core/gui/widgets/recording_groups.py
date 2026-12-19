@@ -6,13 +6,15 @@ The files are numbered in the order they were made, whatever group they stand in
 names a recording by, from 1, in the table of recordings it writes. A file row removed takes its file and its frame
 interval with it, and the rows after it are numbered again; a drive removed takes its files with it.
 
-Nothing here reads a file but ``value``, which reads each file's frames as an inference reads them and builds the rows
-of the table the bench experiment is written from (``experiments.BenchRecording``). The frames are read on a thread of
-their own, never the window's, one reading at a time a file (``FileFrames``): a file read before is not read again while
-its modification time and its size stand as they did when its reading began, so that the reading made after every edit
-reads only a file that is new or has changed; while a file is being read, ``value`` says so (``FramesPending``) unless
-it is asked to wait. ``entries`` says what the table holds as typed, for a page to judge and remember. Amplitudes and
-frame intervals are never handed out to be remembered (``remembered``): they open blank at every launch.
+Nothing here reads a file but ``value``, which reads each file's frames as an inference reads them, for as many
+variables as its caller says the recordings record, and builds the rows of the table the bench experiment is written
+from (``experiments.BenchRecording``). The frames are read on a thread of their own, never the window's, one reading at
+a time a file (``FileFrames``): a file read before is not read again while its modification time and its size stand as
+they did when its reading began and it is asked for the same count of variables, so that the reading made after every
+edit reads only a file that is new or has changed, and a change of the count reads every file again; while a file is
+being read, ``value`` says so (``FramesPending``) unless it is asked to wait. ``entries`` says what the table holds as
+typed, for a page to judge and remember. Amplitudes and frame intervals are never handed out to be remembered
+(``remembered``): they open blank at every launch.
 """
 import math
 import os
@@ -81,21 +83,12 @@ def drive_words(tones, place: int) -> str:
     return f"The tones at {' and '.join(said)} Hz"
 
 
-def frames_of(path: str) -> int:
-    """The frames of the recording at ``path``, read as an inference reads one; refused under the recording for a file
-    that is not there or cannot be read as one trace."""
-    from pathlib import Path
-
-    import torch
-
-    from core.Helpers import file_manager
-    if not Path(path).is_file():
-        raise Refusal(f"'{path}' was not found: no file is there.", field="recording")
-    try:
-        trace = file_manager.load_experimental_data(path, torch.float64)
-    except Exception as error:               # noqa: BLE001 -- what the reader refuses is said in its words
-        raise Refusal(f"'{path}' could not be read as one trace: {error}", field="recording") from None
-    return int(trace.numel())
+def frames_of(path: str, variables: int = 1) -> int:
+    """The frames of the recording at ``path``, read as an inference reads it for ``variables`` variables
+    (``set_inference.recording_frames``, which refuses a file that is not there, that cannot be read as a trace or that
+    holds another count of columns)."""
+    from core.SBI import set_inference       # here, not at the top: no window opens on the set path
+    return set_inference.recording_frames(path, variables)
 
 
 class FramesPending(Exception):
@@ -115,9 +108,10 @@ def _given(answer) -> int:
 
 class FileFrames:
     """The frames of each file (``frames_of``), read on a thread of their own, never the window's, one reading at a
-    time a file, and held by the file's path at the modification time and the size it had as its reading began, with
-    its frames or what refused them: a file is read again only once either has changed since, so that a file written
-    while it was read is read again. The reading touches nothing of the toolkit: a page that wants the frames looks for
+    time a file, and held by the file's path at the modification time and the size it had as its reading began and the
+    count of variables it was read for, with its frames or what refused them: a file is read again only once one of the
+    three has changed since, so that a file written while it was read is read again, and what was read for one count is
+    never the answer for another. The reading touches nothing of the toolkit: a page that wants the frames looks for
     them on its own timer."""
 
     #: How many times a caller that waits has a file read again that changed while it was read, before it takes the
@@ -129,18 +123,20 @@ class FileFrames:
         self._held: dict = {}                # by the path: (the stamp its reading began at, its frames or what refused)
         self._reading: dict = {}             # by the path: the thread reading it
 
-    def of(self, path: str, *, wait: bool = False) -> int:
-        """The frames of the file at ``path``, as held for the file as it stands; when none are, its reading is started,
-        or found under way, and waited for with ``wait``, else ``FramesPending`` is raised. A file that is not there is
-        refused at once and nothing is kept of it; one that could not be read is refused again as it was."""
+    def of(self, path: str, variables: int = 1, *, wait: bool = False) -> int:
+        """The frames of the file at ``path``, read for ``variables`` variables, as held for the file as it stands; when
+        none are, its reading is started, or found under way, and waited for with ``wait``, else ``FramesPending`` is
+        raised. A reading found under way for another count is let end, and the file is then read again for this one. A
+        file that is not there is refused at once and nothing is kept of it; one that could not be read is refused again
+        as it was."""
         for _try in range(self.TRIES):
             try:
                 stat = os.stat(path)
             except (OSError, ValueError):
                 with self._lock:
                     self._held.pop(path, None)
-                return frames_of(path)
-            stamp = (stat.st_mtime_ns, stat.st_size)
+                return frames_of(path, variables)
+            stamp = (stat.st_mtime_ns, stat.st_size, variables)
             with self._lock:
                 held = self._held.get(path)
                 if held is not None and held[0] == stamp:
@@ -155,15 +151,16 @@ class FileFrames:
             thread.join()
         with self._lock:
             held = self._held.get(path)
-        if held is None:
+        if held is None or held[0][-1] != variables:
             raise FramesPending(path)
         return _given(held[1])
 
     def _read(self, path: str, stamp: tuple) -> None:
-        """The file at ``path`` read on this thread: its frames, or what refused them, held at ``stamp``."""
+        """The file at ``path`` read on this thread for the count of variables ``stamp`` ends with: its frames, or what
+        refused them, held at ``stamp``."""
         try:
             try:
-                answer = frames_of(path)
+                answer = frames_of(path, stamp[-1])
             except Exception as error:       # noqa: BLE001 -- held, and raised to whoever asks for the frames
                 answer = error
             with self._lock:
@@ -523,20 +520,21 @@ class RecordingGroups(QWidget):
                       places[group])
                 for number, (row, group) in enumerate(self.rows(), start=1)]
 
-    def value(self, *, phase: float = 0.0, frames=None, wait: bool = False) -> tuple:
+    def value(self, *, phase: float = 0.0, variables: int = 1, frames=None, wait: bool = False) -> tuple:
         """The rows of the table the bench experiment is written from, in the order made: each file's frames read by
-        ``frames`` (by default as an inference reads them, on a thread of their own, a file read before not read again
-        while its modification time and its size stand: ``FileFrames``), its frame interval in seconds, and its group's
-        tones at ``phase`` radians at the first frame. A file that cannot be read is refused under the recording, naming
-        it by its place and its file, unless a file before it is still being read; a blank is the page's to say first.
-        While a file is being read, ``FramesPending`` is raised once every file's reading is under way, unless
-        ``wait``, which waits for each."""
+        ``frames`` (by default as an inference reads them for ``variables`` variables, on a thread of their own, a file
+        read before for as many not read again while its modification time and its size stand: ``FileFrames``), its frame
+        interval in seconds, and its group's tones at ``phase`` radians at the first frame. A file that cannot be read is
+        refused under the recording, or under its columns when it holds another count of them, naming it by its place and
+        its file, unless a file before it is still being read; a blank is the page's to say first. While a file is being
+        read, ``FramesPending`` is raised once every file's reading is under way, unless ``wait``, which waits for
+        each."""
         entries = self.entries()
         if frames is None:
             self._frames.keep({entry.path for entry in entries})
 
             def frames(path):
-                return self._frames.of(path, wait=wait)
+                return self._frames.of(path, variables, wait=wait)
         rows, pending = [], None
         for entry in entries:
             label = f"Recording {entry.number} ('{entry.path}')"
@@ -585,14 +583,19 @@ class RecordingGroups(QWidget):
             self._group_of(row).table.set_reading(row, kind, sentence)
 
     def mark(self, number: int, sentence: str) -> bool:
-        """A refusal's ``sentence`` under the file row ``number``, until the row is edited. True when the row is
-        there."""
+        """A refusal's ``sentence`` under the file row ``number``, until the row is edited or ``unmark`` takes it away.
+        True when the row is there."""
         row = self.row_of(number)
         if row is None:
             return False
         self._marked[row] = sentence
         self._group_of(row).table.set_reading(row, "err", sentence)
         return True
+
+    def unmark(self) -> None:
+        """Every refusal's sentence taken from under its row: what they were said of has changed for every row."""
+        self._marked = {}
+        self.clear_readings()
 
     def marked(self) -> list:
         """Every refusal's sentence standing under a row, with the row's number: ``(number, sentence)``."""

@@ -855,19 +855,24 @@ def made_up_set_batch(posterior, designs, generator: torch.Generator):
 
 
 def write_set_observation(store, cfg, *, name: str = "", experiment: str = "development", recordings: int = 2,
-                          digest: str = "0123456789abcdef", kind: str = "experimental") -> str:
+                          digest: str = "0123456789abcdef", kind: str = "experimental", channels=("x",),
+                          variables=None) -> str:
     """One observation record on sets of recordings in ``store``, its manifest alone (no payload, so a loader refuses
     it; the readers of manifests read it), as the set path writes one for ``experiment``: ``recordings`` recordings of
     2 s at 1 ms, the first spontaneous and the rest driven, each listed in its source, ``digest`` its observation's
-    digest, its source ``kind`` ("experimental", or "simulated" for a simulated cell). Returns the record's id."""
+    digest, its source ``kind`` ("experimental", or "simulated" for a simulated cell); ``channels`` the names of the
+    experiment's channels, and ``variables`` those its recordings record, every one for None. Returns the record's
+    id."""
+    recorded = list(channels if variables is None else variables)
     listed = [{"path": f"cell_{at}.npy", "sha256": "0" * 64, "condition": "spontaneous" if at == 0 else "driven",
-               "variables": ["x"], "frame_interval": 0.001, "frames": 2000, "length": 2.0}
+               "variables": recorded, "frame_interval": 0.001, "frames": 2000, "length": 2.0}
               for at in range(recordings)]
     with store.create("observation", cfg, name=name) as writer:
         writer.fingerprints["x_obs"] = digest
         writer.body = {"mode": "sets",
                        "conditioning": {"experiment": experiment, "frame_interval": 0.001,
-                                        "channels": [{"name": "x"}], "variables": ["x"], "width": 64},
+                                        "channels": [{"name": one} for one in channels], "variables": recorded,
+                                        "width": 64},
                        "x_obs_digest": digest, "T_obs_cell": None, "n_obs": recordings, "forcing_vals": None,
                        "chi_obs_freqs": None,
                        "source": {"kind": kind, "experiment": experiment, "recordings": listed}}

@@ -9,15 +9,24 @@ a model is in use. Rarely changed: the posterior
 draws, and the drive's phase at the first frame. The observation is named, and its name is required: the drives are
 saved under it as a bench experiment, in the model's folder of bench experiments, when the inference starts.
 
+With a posterior of several variables in use, "Variables recorded" asks which of them the recordings record, in both
+modes: a tick box each, in the experiment's order, all ticked until one is taken off, and a file then holds a column
+for each ticked. The engine's own rule refuses, under the row, a set of them the training never drew. The choice belongs
+to the variables it was made among, so it outlives a look at another posterior; the ticks are read at the press, and
+the run is handed them. With a posterior of one variable the row stands off the page and the run is handed none. The
+bench experiment holds every variable of the posterior's experiment whichever are ticked: the observation's record says
+which its recordings record.
+
 The box "Frame interval of every recording" opens blank at every launch and fills every file's box; a file's own box can
 differ. The amplitudes open blank too. Nothing is remembered as it is typed: the mode, the table's drives (their kinds and
-frequencies) and its files, the cell file with its model, and the design are remembered once an inference has started
-with them, and put back at the next launch; never an amplitude, a frame interval, a name, a note or a consent.
+frequencies) and its files, the cell file with its model, the design, and the variables recorded with those they were
+ticked among are remembered once an inference has started with them, and put back at the next launch; never an amplitude,
+a frame interval, a name, a note or a consent.
 
-Before it promises an inference, the page's reading builds the table as the run would: each file's frames read, the
-bench experiment made for the experiment the posterior was trained for and checked as its writer checks it; a refusal
-is said under the recording's row, by its place, and stops the start. A refusal of the run itself marks the row of the
-recording it names, or the row of the box it names.
+Before it promises an inference, the page's reading builds the table as the run would: each file's frames read, for the
+variables ticked, the bench experiment made for the experiment the posterior was trained for and checked as its writer
+checks it; a refusal is said under the recording's row, by its place, and stops the start. A refusal of the run itself
+marks the row of the recording it names, or the row of the box it names.
 
 A narrowed posterior asks before every inference, "Cancel" preselected; its answer is handed to that run alone.
 
@@ -34,7 +43,7 @@ from functools import partial
 
 from PySide6.QtCore import QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QComboBox, QHBoxLayout, QPushButton, QRadioButton, QWidget
+from PySide6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QPushButton, QRadioButton, QVBoxLayout, QWidget
 
 from core import config, experiments
 from core.artifacts import Accept, default_store
@@ -44,18 +53,20 @@ from core.refusals import Refusal
 from ... import design, record_words, set_readings, settings, style
 from ...check_catalogue import DESIGN_KEY, DESIGNS, set_entry
 from ...remembered import (SETS_POSTERIOR_KEY, SET_CELL_KEY, SET_CELL_MODEL_KEY, SET_DESIGN_KEY, SET_INFER_MODE_KEY,
-                           SET_RECORDINGS_KEY, put_many)
+                           SET_RECORDINGS_KEY, SET_VARIABLES_KEY, put_many)
 from ...run.model import RunSpec
 from ...step_facts import (AMPLITUDE_BLANK_TEXT, AMPLITUDES_BLANK_TEXT, ANOTHER_WORDS, BENCH_SAVED_TEXT,
                            BENCH_UNNAMED_TEXT, CANCEL, CELL_BLANK_BLOCKS, CELL_BLOCKS, CELL_DESIGN_TEXT, CELL_FINE_TEXT,
-                           CELL_PROBLEM_TEXT, CHECK_OBSERVATION_BENEATH, CHECK_OBSERVATION_NAME,
-                           CHECK_OBSERVATION_WORDS, CHOOSE_A_CELL_TEXT, check_observation_fact, DESIGN_UNREAD_BLOCKS,
+                           CELL_PROBLEM_TEXT, CELL_READS_TEXT, CHECK_OBSERVATION_BENEATH, CHECK_OBSERVATION_NAME,
+                           CHECK_OBSERVATION_WORDS, CHOOSE_A_CELL_TEXT, COLUMN_TEXT, COLUMNS_TEXT,
+                           check_observation_fact, DESIGN_UNREAD_BLOCKS,
                            design_unread_words, EMPTY_DRIVE_TEXT, FILE_BLANK_TEXT, FREQUENCY_BLANK_TEXT,
                            INTERVAL_BLANK_TEXT, NARROW_WORDS,
-                           NO_OBSERVATION_WORDS, NO_RECORDING_TEXT, OBSERVATION_KEPT_TEXT, SAVED_AS_TEXT,
-                           SET_INFER_USES_TEXT, TABLE_BLOCKS, TABLE_REFUSED_BLOCKS, UNNAMED_OBSERVATION_TEXT, Fact,
+                           NO_OBSERVATION_WORDS, NO_RECORDING_TEXT, NO_VARIABLE_TEXT, OBSERVATION_KEPT_TEXT,
+                           SAVED_AS_TEXT, SET_INFER_USES_TEXT, TABLE_BLOCKS, TABLE_REFUSED_BLOCKS,
+                           UNNAMED_OBSERVATION_TEXT, VARIABLES_BLOCKS, Fact,
                            narrowed_question_words, observation_in_use, parameter_units, recording_kind,
-                           recording_readings, set_inference_facts, set_result_table)
+                           recording_readings, set_inference_facts, set_result_table, variables_words)
 from ...widgets.artifact_picker import ArtifactPicker
 from ...widgets.ask import ask
 from ...widgets.form import NameAndNote, OtherName, name_trouble
@@ -106,7 +117,7 @@ _CELL_ROWS = ("cell", "design")
 _PLACE_OPENS = "Recording "
 #: The fields of a refusal of the table of recordings, which names a recording by its place.
 _TABLE_FIELDS = ("recording", "recordings", "recording_condition", "recording_length", "recording_interval",
-                 "frame_interval", "experiment")
+                 "recording_columns", "frame_interval", "experiment")
 
 
 def recording_place(sentence: str) -> "int | None":
@@ -125,6 +136,19 @@ def recording_place(sentence: str) -> "int | None":
 
 #: How often the page looks for the frames of the table's files while they are read, in milliseconds.
 FRAMES_LOOK_MS = 50
+
+
+def _read_json(qs, key: str):
+    """What the settings file holds under ``key`` as JSON; None for nothing, or for a text that is none."""
+    try:
+        return json.loads(settings.get_str(qs, key, "") or "null")
+    except ValueError:
+        return None
+
+
+def _listed(value):
+    """``value`` as a run's history keeps it: several values as a list, any other as it is."""
+    return list(value) if isinstance(value, tuple) else value
 
 
 def _is_bench_file(relative: str) -> bool:
@@ -187,16 +211,86 @@ class _Modes(QWidget):
         return [self.buttons[MODES[0][0]]]
 
 
+class _Variables(QWidget):
+    """The variables the recordings record: a tick box for each variable offered (``offer``), by its name, one under
+    another, so that however many there are the row stands inside the window's least width. ``value_or_none`` is those
+    ticked, in the order offered, and ``changed`` says a tick was made or taken off, or that other variables are
+    offered. A choice is kept by the variables it was made among: whenever they are offered again they are ticked as
+    they were left, and variables offered for the first time are all ticked."""
+
+    changed = Signal()
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._column = QVBoxLayout(self)
+        self._column.setContentsMargins(0, 0, 0, 0)
+        self._column.setSpacing(design.scaled(design.GAP["field_message"]))
+        self._ticked: dict = {}              # by the variables offered, those ticked
+        self.boxes: dict = {}                # the boxes of the variables offered now, by their names
+
+    def offer(self, names) -> bool:
+        """Offer the variables ``names``, each ticked as it was left among them; True when they were not the ones
+        offered already."""
+        names = tuple(names)
+        if names == tuple(self.boxes):
+            return False
+        for box in self.boxes.values():
+            self._column.removeWidget(box)
+            box.hide()
+            box.deleteLater()
+        self.boxes = {}
+        ticked = self._ticked.get(names, names)
+        for name in names:
+            box = QCheckBox(name, self)
+            box.setChecked(name in ticked)
+            box.toggled.connect(self._toggled)
+            self._column.addWidget(box)
+            box.setVisible(True)             # a child made after its parent was shown starts hidden
+            self.boxes[name] = box
+        self.changed.emit()
+        return True
+
+    def _toggled(self, _on: bool) -> None:
+        self._ticked[tuple(self.boxes)] = self.value_or_none()
+        self.changed.emit()
+
+    def value_or_none(self) -> tuple:
+        return tuple(name for name, box in self.boxes.items() if box.isChecked())
+
+    def text(self) -> str:
+        return variables_words(self.value_or_none())
+
+    def remembered(self) -> dict:
+        """What the row is remembered by: the variables offered and those ticked."""
+        return {"of": list(self.boxes), "recorded": list(self.value_or_none())}
+
+    def restore(self, held) -> None:
+        """The choice ``remembered`` gave, held for when its variables are offered; one that cannot be read, or that no
+        run can have started with (none ticked, or one that is not among them), is passed over."""
+        names, ticked = (held.get("of"), held.get("recorded")) if isinstance(held, dict) else (None, None)
+        for one in (names, ticked):
+            if not isinstance(one, list) or not one or not all(isinstance(name, str) for name in one) or (
+                    len(set(one)) != len(one)):
+                return
+        if set(ticked) <= set(names):
+            self._ticked[tuple(names)] = tuple(name for name in names if name in ticked)
+
+    def stops(self) -> list:
+        return list(self.boxes.values())
+
+
 class InferPanel(StepPage):
-    """Step 5. The form's rows are read by their field keys: ``infer_mode`` chooses the mode; ``frame_interval`` fills
-    every file's frame interval; ``recordings`` is the table of recordings grouped by drive (``groups``); ``bench``
+    """Step 5. The form's rows are read by their field keys: ``infer_mode`` chooses the mode; ``variables``, shown with a
+    posterior of several, holds a tick box for each variable the recordings can record; ``frame_interval`` fills every
+    file's frame interval; ``recordings`` is the table of recordings grouped by drive (``groups``); ``bench``
     lists the saved bench experiments a table is filled from (``bench_picker``); ``cell`` lists the cell files of the
     model in use (``cell_picker``) and ``design`` the designs a cell is simulated at (``design_list``); ``n_samples``
     and ``drive_phase`` are rarely changed. ``names`` holds the inference's name, the observation's and the note."""
 
     #: The row a refusal stands under, by its field, where the field names no row of its own.
     ROW_OF = {"recording": "recordings", "recording_condition": "recordings", "recording_length": "recordings",
-              "recording_interval": "recordings", "frame_interval": "recordings", "experiment": "recordings"}
+              "recording_interval": "recordings", "recording_columns": "recordings", "frame_interval": "recordings",
+              "experiment": "recordings", "variables_drawn": "variables"}
 
     def __init__(self, screen, parent=None):
         super().__init__(screen, TITLE, SENTENCE, step="infer", parent=parent)
@@ -207,6 +301,7 @@ class InferPanel(StepPage):
         self._design_read: dict = {}         # each design's experiment, or the sentence of why it cannot be read
         self._observation_label = ""         # the observation a narrowed posterior was narrowed around, by its label
         self._table = None                   # what the reading made of the table: (what it read, the refusal or None)
+        self._said_for = None                # the variables a press's refusals under the recordings' rows were said of
         self._frames_key = None              # the table, as typed, whose files' frames are being read
         self._frames_look = None             # the timer that looks for them, made at the first reading of a file
         self._remembered: dict = {}          # what the last inference started with, as the settings file gave it back
@@ -219,6 +314,9 @@ class InferPanel(StepPage):
         form = self.form
         self.modes = _Modes()
         form.add("infer_mode", self.modes, usual=MODES[0][0], label=RUN_ON)
+        self.variables = _Variables()
+        form.add("variables", self.variables)
+        self.variables_said = form.add_sentence("", under="variables")
         self.every = FloatField(None)
         form.add("frame_interval", self.every, MS)
         form.add_sentence(EVERY_HINT, under="frame_interval")
@@ -321,6 +419,65 @@ class InferPanel(StepPage):
         self._a_stop_joined()
         self.redraw()
 
+    # ── the variables the recordings record ──
+    def _show_the_variables(self) -> None:
+        """The row of the variables recorded as the posterior in use stands: its experiment's variables, when it was
+        trained on several; off the page with any other, or none, what was ticked kept for when they are offered
+        again."""
+        experiment = getattr(self._set_posterior(), "experiment", None)
+        names = tuple(channel.name for channel in getattr(experiment, "channels", ()))
+        row = self.form.rows["variables"]
+        row.set_shown(len(names) > 1)
+        if row.is_shown():
+            row.set_usual(names)
+            if self.variables.offer(names):
+                self._a_stop_joined()
+
+    def _ticked(self) -> "tuple | None":
+        """The variables ticked now, whether or not an inference could read them; None while the row is off the page."""
+        return self.variables.value_or_none() if self.form.rows["variables"].is_shown() else None
+
+    def _recorded(self, posterior) -> "tuple | None":
+        """The variables the recordings record, as the row stands ticked now, for the posterior in use, ``posterior``;
+        None for one of a single variable, whose row is off the page and whose run is handed none. Refused, under the
+        row, with none ticked, and by the engine's own rule and in its words (``set_inference.refuse_subset``) for a set
+        of them an inference would refuse, one its training never drew. Reads nothing."""
+        ticked = self._ticked()
+        if posterior is None or ticked is None:
+            return None
+        if not ticked:
+            raise Refusal(NO_VARIABLE_TEXT, field="variables")
+        from core.SBI import set_inference
+        return set_inference.refuse_subset(posterior, posterior.experiment, ticked)
+
+    def _variables_refused(self) -> str:
+        """Why the variables ticked cannot be used with the posterior in use, "" when they can or when the row is off
+        the page."""
+        try:
+            self._recorded(self._set_posterior())
+        except Refusal as refused:
+            return str(refused)
+        return ""
+
+    def _say_the_variables(self) -> str:
+        """Under the row of variables: what each file holds for those ticked, or what is read of a simulated cell, and
+        why they cannot be used, which is answered too ("" for nothing). A refusal a press left under a recording's row
+        goes once the variables are others than it was said of: each file is read for others now."""
+        ticked = self._ticked()
+        if ticked != self._said_for:
+            self._said_for = ticked
+            self.groups.unmark()
+        if not ticked:
+            said = ""
+        elif self.mode() == "cell":
+            said = CELL_READS_TEXT.format(variables_words(ticked))
+        else:
+            said = (COLUMNS_TEXT if len(ticked) > 1 else COLUMN_TEXT).format(", ".join(ticked))
+        self.variables_said.set_text(said)
+        refused = self._variables_refused()
+        self.form.rows["variables"].set_line("err" if refused else "", refused)
+        return refused
+
     # ── what a plan fills ──
     def plan_fields(self) -> dict:
         """The one row a plan fills: the posterior draws. The recordings and their drives belong to one observation,
@@ -372,9 +529,9 @@ class InferPanel(StepPage):
         return troubles
 
     def _table_key(self) -> tuple:
-        """What a reading of the table is made of: the table as typed, the phase and the posterior in use."""
-        posterior = self._set_posterior()
-        return (tuple(self.groups.entries()), self._phase(), getattr(posterior, "id", None))
+        """What a reading of the table is made of: the table as typed, the phase, the posterior in use and, for one of
+        several variables, those ticked."""
+        return (tuple(self.groups.entries()), self._phase(), getattr(self._set_posterior(), "id", None), self._ticked())
 
     def facts_from_form(self) -> tuple:
         """The facts of the step as the form, the session and the last reading stand: what it runs on, what stops the
@@ -387,6 +544,9 @@ class InferPanel(StepPage):
                                               set_readings.experiment_of(sets.manifest) or "")
         troubles, writes = [], ""
         self.groups.clear_readings()
+        refused = self._say_the_variables()
+        if refused and self.form.rows["variables"].refused() != refused:     # a press's own refusal is said already
+            troubles.append((refused, VARIABLES_BLOCKS))
         if self.mode() == "recordings":
             found = self._table_troubles()
             for sentence, number, group in found:
@@ -530,18 +690,19 @@ class InferPanel(StepPage):
         return CELL_VALUES_TEXT.format(", ".join(said)) if said else ""
 
     def _read_table(self):
-        """The table built as the run would build it, while nothing in it is blank: each file's frames read, off the
-        window's thread, the bench experiment made for the experiment the posterior in use was trained for, and its text
-        made as its writer makes it. What it read, and the first refusal met with the place of the recording it names
-        (None for none), or None for the refusal when none was met; None while the table cannot be built yet, a file
-        among them still being read included, whose frames the page looks for and builds the table from once they have
-        come (``_frames_looked``)."""
+        """The table built as the run would build it, while nothing in it is blank and the variables ticked can be used:
+        each file's frames read for those variables, off the window's thread, the bench experiment made for the
+        experiment the posterior in use was trained for, and its text made as its writer makes it. What it read, and
+        the first refusal met with the place of the recording it names (None for none), or None for the refusal when
+        none was met; None while the table cannot be built yet, a file among them still being read included, whose
+        frames the page looks for and builds the table from once they have come (``_frames_looked``)."""
         posterior = self._set_posterior()
-        if self.mode() != "recordings" or posterior is None or self._table_troubles():
+        if (self.mode() != "recordings" or posterior is None or self._table_troubles()
+                or self._variables_refused()):
             return None
         key = self._table_key()
         try:
-            self._built(posterior)
+            self._built(posterior, self._recorded(posterior))
         except FramesPending:
             self._look_for_frames(key)
             return None
@@ -571,10 +732,11 @@ class InferPanel(StepPage):
         self._table = self._read_table()
         self.redraw()
 
-    def _built(self, posterior, *, wait: bool = False):
-        """The table of recordings and the bench experiment of it, as the run is handed them; refused as the writer
-        would refuse them, the name aside. With ``wait``, a file still being read is waited for, as the press does."""
-        rows = self.groups.value(phase=self._phase(), wait=wait)
+    def _built(self, posterior, recorded, *, wait: bool = False):
+        """The table of recordings, each file read for the variables ``recorded`` (None for a posterior of one), and the
+        bench experiment of it, as the run is handed them; refused as the writer would refuse them, the name aside. With
+        ``wait``, a file still being read is waited for, as the press does."""
+        rows = self.groups.value(phase=self._phase(), variables=1 if recorded is None else len(recorded), wait=wait)
         named = self._names.other_value() or "observation"
         made = experiments.bench_experiment(named, trained_for=posterior.experiment, recordings=rows)
         experiments.experiment_text(made)
@@ -597,9 +759,11 @@ class InferPanel(StepPage):
         return sentence, number
 
     def refresh_local_gates(self) -> None:
-        """What the step holds and what follows from it; and a change of what is in use since the last reading marks
-        the page to read again: at once while it is shown, else at its next showing."""
+        """What the step holds and what follows from it, the variables its recordings can record among them; and a
+        change of what is in use since the last reading marks the page to read again: at once while it is shown, else at
+        its next showing."""
         self._show_the_mode()
+        self._show_the_variables()
         read = self._held_for
         if read is not None and any(now is not then for now, then in zip(self._held(), read)):
             self._held_for = None
@@ -653,36 +817,45 @@ class InferPanel(StepPage):
         return Accept(other_observation=True)
 
     def main_pressed(self) -> None:
-        """Run the inference on the configuration and the posterior in use, with what the form holds: the table built
-        and checked first, and its bench experiment written once the consent of a narrowed posterior is given; or the
-        cell at the design chosen. What it started with is remembered once it has started."""
+        """Run the inference on the configuration and the posterior in use, with what the form holds: the variables
+        ticked, read once here for all the press does; the table built and checked first, and its bench experiment
+        written once the consent of a narrowed posterior is given; or the cell at the design chosen. What it started
+        with is remembered once it has started."""
         posterior = self._set_posterior()
         if posterior is None:
             return
+        try:
+            recorded = self._recorded(posterior)
+        except Refusal as refused:
+            self._refusal(refused)
+            return
         if self.mode() == "recordings":
-            started = self._start_recordings(posterior)
+            started = self._start_recordings(posterior, recorded)
         else:
-            started = self._start_cell(posterior)
+            started = self._start_cell(posterior, recorded)
         if started:
             self._handed = (self._names.name_value(), self._names.other_value(), self._names.note_value())
             put_many(self._what_is_remembered(posterior))
 
-    def _common(self, accept) -> dict:
+    def _common(self, accept, recorded) -> dict:
+        """What both runs are handed by keyword: the draws, the names and the note, the consent, where the result goes
+        and, for a posterior of several variables alone, those ``recorded``."""
         names = self._names
         self._read_back = {}
         return dict(n_samples=self.form.rows["n_samples"].value(), observation_name=names.other_value(),
                     name=names.name_value(), note=names.note_value(), accept=accept, if_name_taken="unnamed",
                     on_result=self._on_inference,
-                    then=partial(_read_back_observation, self._held()[0], self._read_back))
+                    then=partial(_read_back_observation, self._held()[0], self._read_back),
+                    **({} if recorded is None else {"variables": recorded}))
 
-    def _start_recordings(self, posterior) -> bool:
+    def _start_recordings(self, posterior, recorded) -> bool:
         troubles = self._table_troubles()
         if troubles:
             sentence, number, _group = troubles[0]
             self._refusal(Refusal(sentence, field="recordings" if number is None else "recording"))
             return False
         try:
-            rows, made = self._built(posterior, wait=True)
+            rows, made = self._built(posterior, recorded, wait=True)
         except Refusal as refused:
             self._table = (self._table_key(), self._placed(refused))
             self._refusal(refused)
@@ -700,9 +873,9 @@ class InferPanel(StepPage):
         given = [set_inference.GivenRecording(row.path, recording.condition, row.frame_interval)
                  for row, recording in zip(rows, made.recordings)]
         return self.dispatch(set_inference.infer_sets, self._held()[0], posterior, made, given,
-                             **self._common(accept))
+                             **self._common(accept, recorded))
 
-    def _start_cell(self, posterior) -> bool:
+    def _start_cell(self, posterior, recorded) -> bool:
         path = self.cell_picker.selected_path()
         if not path:
             self._refusal(Refusal(CHOOSE_A_CELL_TEXT, field="cell"))
@@ -717,7 +890,8 @@ class InferPanel(StepPage):
         accept = self._consent(simulated=True)
         if accept is False:
             return False
-        return self.dispatch(set_inference.infer_cell_sets, cfg, posterior, made_at, path, **self._common(accept))
+        return self.dispatch(set_inference.infer_cell_sets, cfg, posterior, made_at, path,
+                             **self._common(accept, recorded))
 
     def _marked_elsewhere(self, exc) -> bool:
         """A refusal that names a recording by its place, the engine's or the experiment reader's, is marked under that
@@ -749,10 +923,11 @@ class InferPanel(StepPage):
         drives."""
         session = getattr(self._screen, "session", None)
         posterior, prior = getattr(session, "posterior", None), getattr(session, "inf_prior", None)
-        keys = [key for key in ("n_samples", "drive_phase", "design")
+        keys = [key for key in ("n_samples", "drive_phase", "design", "variables")
                 if self.form.rows[key].is_shown() or key == "n_samples"]
         rows = [{"step": self.step, "name": key, "label": self.form.rows[key].label_text(),
-                 "value": self.form.rows[key].value(), "usual": self.form.rows[key].usual()} for key in keys]
+                 "value": _listed(self.form.rows[key].value()), "usual": _listed(self.form.rows[key].usual())}
+                for key in keys]
         held = {"model": self._model(), "mode": self.mode(), "posterior": getattr(posterior, "id", None),
                 "prior": getattr(prior, "id", None), "name": self._names.name_value(),
                 "observation_name": self._names.other_value(), "note": self._names.note_value(), "rows": rows}
@@ -766,8 +941,9 @@ class InferPanel(StepPage):
     # ── what is remembered ──
     def _what_is_remembered(self, posterior) -> list:
         """What an inference started now is remembered by: the mode; for recordings the table's drives and files; for a
-        cell its file with the model it is a cell of, and the design; the posterior it ran with; and the plan last used
-        with the model."""
+        cell its file with the model it is a cell of, and the design; for a posterior of several variables those
+        recorded, with those they were ticked among; the posterior it ran with; and the plan last used with the
+        model."""
         pairs = [(SET_INFER_MODE_KEY, self.mode())]
         if self.mode() == "recordings":
             pairs.append((SET_RECORDINGS_KEY, json.dumps(self.groups.remembered())))
@@ -775,6 +951,8 @@ class InferPanel(StepPage):
             if self.cell_picker.key() and self._model():
                 pairs += [(SET_CELL_KEY, self.cell_picker.key()), (SET_CELL_MODEL_KEY, self._model())]
             pairs.append((SET_DESIGN_KEY, self.design_list.currentData()))
+        if self.form.rows["variables"].is_shown():
+            pairs.append((SET_VARIABLES_KEY, json.dumps(self.variables.remembered())))
         ident = getattr(posterior, "id", None)
         if isinstance(ident, str) and ident:
             pairs.append((SETS_POSTERIOR_KEY, ident))
@@ -782,15 +960,13 @@ class InferPanel(StepPage):
 
     def restore_settings(self, qs) -> None:
         """What the last inference started with, put back as choices, never run: the mode, the table's drives and files
-        (every amplitude and frame interval blank), the design, and, once the page knows the model, the cell file for
-        the model it was chosen for."""
+        (every amplitude and frame interval blank), the design, the variables recorded, ticked so once a posterior of
+        the same variables is in use, and, once the page knows the model, the cell file for the model it was chosen
+        for."""
         self.modes.set_value(settings.get_str(qs, SET_INFER_MODE_KEY, ""))
         self._remembered = {key: settings.get_str(qs, key, "") for key in (SET_CELL_KEY, SET_CELL_MODEL_KEY)}
-        try:
-            held = json.loads(settings.get_str(qs, SET_RECORDINGS_KEY, "") or "null")
-        except ValueError:
-            held = None
-        self.groups.restore(held)
+        self.groups.restore(_read_json(qs, SET_RECORDINGS_KEY))
+        self.variables.restore(_read_json(qs, SET_VARIABLES_KEY))
         chosen = self.design_list.findData(settings.get_str(qs, SET_DESIGN_KEY, ""))
         if chosen >= 0:
             self.design_list.setCurrentIndex(chosen)

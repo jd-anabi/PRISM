@@ -282,8 +282,8 @@ What a bench recording must be:
 - **File types.** A recording is a `.npy` file holding one 1-D array, or a `.csv` file of
   comma-separated numbers whose last column is the trace. Earlier columns, such as a time column, are
   ignored, and a header row of column names cannot be read (an inference reads each file with
-  `core.SBI.set_inference.checked`; the window's table of recordings reads one trace a file with
-  `core.Helpers.file_manager.load_experimental_data`).
+  `core.SBI.set_inference.checked`; the window's table of recordings counts each file's frames by the
+  same reading, with `core.SBI.set_inference.recording_frames`).
 - **Several variables, a column each.** A posterior trained on an experiment of several channels
   ([The experiment file](#the-experiment-file)) reads a recording of several variables as a file of
   a column a variable, in the experiment's order whatever order they were named in: a `.npy` of two

@@ -52,14 +52,16 @@ ROUND_WALL_S_KEY = "inference_sets/round/wall_s"
 #: What an inference on sets of recordings started with, written once its run has been started and put back as choices
 #: at the next launch: the mode; the table of recordings, its drives by their kinds and frequencies and its files with
 #: their drives, as one text (JSON); the cell file of a simulated cell with the model it is a cell of, chosen again only
-#: for that model; and the design it was simulated at. The amplitudes and the frame intervals are never written: they
-#: open blank at every launch. The keys an older build kept of the earlier design's inference, under
-#: ``inference_infer/``, are read by nothing.
+#: for that model; the design it was simulated at; and, for a posterior of several variables, those the recordings
+#: recorded with all its experiment records, as one text (JSON), ticked again only for a posterior of the same
+#: variables. The amplitudes and the frame intervals are never written: they open blank at every launch. The keys an
+#: older build kept of the earlier design's inference, under ``inference_infer/``, are read by nothing.
 SET_INFER_MODE_KEY = "inference_sets/infer/mode"
 SET_RECORDINGS_KEY = "inference_sets/infer/recordings"
 SET_CELL_KEY = "inference_sets/infer/cell"
 SET_CELL_MODEL_KEY = "inference_sets/infer/cell_model"
 SET_DESIGN_KEY = "inference_sets/infer/design"
+SET_VARIABLES_KEY = "inference_sets/infer/variables"
 #: The plan last used with a model, by its name, and when, each written with what comes into use or starts with it,
 #: blank when that had no plan: the hint beside the list of plans on step 1. The model's name in lower case completes
 #: each.

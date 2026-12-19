@@ -186,15 +186,18 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
     core/Solvers/fused.py and core/Solvers/cpu_kernel.py, and the command line's families core/tool/sets.py and
     core/tool/identifiability.py and its prior, core/tool/prior.py, which builds the prior on the model's own kernel,
     with, through them, the tool's package core/tool/__init__.py, which registers them, and the tool's entry
-    core/__main__.py, which takes the tool's entry from the package. Of the window's files, eight enter the drives'
-    path, each where a press runs, and two of the steps and the plans where they read a file: the card test of sets of
+    core/__main__.py, which takes the tool's entry from the package. Of the window's files, nine enter the drives'
+    path, each where a press runs, and two of the steps, the plans and the Inference step's table of recordings where
+    they read a file: the card test of sets of
     recordings, through core/tool/sets.py, the command line's own run of it, which it runs in a scratch store; the Prior
     step, through core/SBI/set_prior.py, as its build of a typed model's prior on the model's own kernel runs, which
     drives nothing, and core/SBI/set_records.py, as its load of the prior a training on sets of recordings draws from
     runs, which reads no drive; the Inference step, through core/SBI/set_inference.py, which its inference on
     recordings, of a bench experiment's drives, or on a simulated cell at a design runs, core/SBI/set_predictive.py,
     which the predictive check of the observation it made runs, and core/SBI/set_pass_rule.py, which reads the designs a
-    cell can be simulated at, with a set posterior in use, as its checks read them; the Training step, through
+    cell can be simulated at, with a set posterior in use, as its checks read them; that step's table of recordings,
+    through core/SBI/set_inference.py, which counts each file's frames by the reading an inference makes of it and
+    reads no drive there; the Training step, through
     core/SBI/set_average.py, which its averaged training and its average of saved trainings run,
     core/SBI/set_records.py, which its load of a set posterior runs, and core/SBI/set_rounds.py, which the Continue of a
     narrowing round's unfinished average runs; and the reading of what a reopened window offers, and the help each
@@ -242,7 +245,8 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
                                                 "core.SBI.set_records"],
         "core/gui/panels/inference/tsnpe_tab.py": ["core.SBI.set_inference", "core.SBI.set_rounds"],
         "core/gui/panels/inference/validate_tab.py": ["core.SBI.set_checks", "core.SBI.set_pass_rule",
-                                                      "core.SBI.set_training"]}, (window, entered)
+                                                      "core.SBI.set_training"],
+        "core/gui/widgets/recording_groups.py": ["core.SBI.set_inference"]}, (window, entered)
     reach_the_drives = [name for name in reach_the_drives if not name.startswith("core/gui/")]
     reach_the_path = sorted(name for name, modules in imported.items() if "core.SBI.recordings" in modules)
     reach_the_keys = sorted(name for name, modules in imported.items() if "core.SBI.training_rows" in modules)

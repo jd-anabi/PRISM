@@ -485,7 +485,8 @@ YET = ("a setting cannot be used", "this model is not listed", "the limits typed
        "the units file chosen cannot be used", "needs a posterior",
        "the posterior in use is not one of sets of recordings", "the prior in use is not the posterior's own",
        "the cell does not fit", "no cell file is chosen", "the table of recordings is not complete",
-       "a recording cannot be used", "needs an observation", "the observation cannot be used", "needs an experiment")
+       "a recording cannot be used", "the variables recorded cannot be used", "needs an observation",
+       "the observation cannot be used", "needs an experiment")
 
 
 def test_every_block_the_pages_say_is_known_to_be_lifted_on_the_page_or_not():
@@ -585,6 +586,17 @@ def test_what_the_round_uses_is_named():
     uneven = {"source": {"kind": "experimental", "recordings": [{"length": 12.0}, {"length": 4.0}]}}
     for held in (None, uneven, {"source": {"kind": "simulated"}}, {"source": {"kind": "simulated", "T_obs_s": 4.5}}):
         assert round_uses("p", "q", "o", held) == "Posterior p and its prior q; observation o.", held
+    # an observation of an experiment of several variables says which its recordings record; one of a single says none
+    several = {"channels": [{"name": "x"}, {"name": "p"}]}
+    for recorded, named in ((["x"], "of the variable x"), (["x", "p"], "of the variables x and p")):
+        held = {**body, "conditioning": {**several, "variables": recorded}}
+        assert round_uses("p", "q", "o", held) == (
+            f"Posterior p and its prior q; observation o, a simulated cell, 2 s, {named}."), recorded
+        assert round_uses("p", "q", "o", {**uneven, "conditioning": held["conditioning"]}) == (
+            f"Posterior p and its prior q; observation o, {named}."), recorded
+    for conditioning in ({"channels": [{"name": "x"}], "variables": ["x"]}, {"channel": "x"}, several, None):
+        assert round_uses("retrain_posterior", "retrain_prior", "cell_b", {**body, "conditioning": conditioning}) == (
+            ROUND["uses"]), conditioning
     assert ("info", ROUND["uses"]) in _said(round_facts(**ROUND))
     held = round_facts(needs=("posterior", "prior", "observation"))
     assert [fact.blocks for fact in held if fact.blocks] == ["needs a posterior", "needs a prior",

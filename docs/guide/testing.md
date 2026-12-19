@@ -1052,12 +1052,13 @@ and the session guards).
     package); the set simulation call, the set trainer and the inference are the files that import
     `core.SBI.recordings`, and the set trainer, the calibration, the predictive check and the local map
     are the four files that import the keys, so of the front ends the command line's
-    `sets` family and the window's steps run the fused simulator, and eight of the window's files
-    enter the path of `core.drives`, each where a press runs, and two of the steps and the plans
-    where they read a file: the card test of sets of recordings through `core/SBI/set_records.py`
-    and `core/tool/sets.py`; the Prior step through `core/SBI/set_records.py`; the Inference step
+    `sets` family and the window's steps run the fused simulator, and nine of the window's files
+    enter the path of `core.drives`, each where a press runs, and two of the steps, the plans and
+    the table of recordings where they read a file: the card test of sets of recordings through
+    `core/SBI/set_records.py` and `core/tool/sets.py`; the Prior step through `core/SBI/set_records.py`; the Inference step
     through `core/SBI/set_inference.py`, `core/SBI/set_predictive.py` and, for the designs it reads,
-    `core/SBI/set_pass_rule.py`; the Training step through `core/SBI/set_average.py`,
+    `core/SBI/set_pass_rule.py`; its table of recordings through `core/SBI/set_inference.py`, which
+    counts each file's frames; the Training step through `core/SBI/set_average.py`,
     `core/SBI/set_records.py`, `core/SBI/set_rounds.py` and `core/SBI/set_inference.py`; the reading
     of what a reopened window offers through `core/SBI/set_average.py`; the Checks step through
     `core/SBI/set_pass_rule.py`, which also reads its designs, `core/SBI/set_checks.py` and

@@ -27,9 +27,8 @@ Three shapes of entry:
   one beside it, the batches, the network and the fit of its training and its narrowing round, and the expected
   epochs), checks (its checks' sizes) or infers on (the recording length, the spontaneous and driven recordings and
   the drive's amplitude and frequency), the frames of a training on sets of recordings, which are measured on the
-  card, the pass rule's sizes, which only its full sizes decide, the settings of the predictive check that only the
-  command line sets, and the variables an inference's recordings record, which only the command line names (the
-  window's inference reads every variable its experiment records).
+  card, the pass rule's sizes, which only its full sizes decide, and the settings of the predictive check that only the
+  command line sets.
 
 No setting stands only on the Training page any more (``ON_TRAINING_ALONE`` is empty): the page trains on sets of
 recordings, and every setting of its training is a row a refusal names; the earlier design's expected epochs and
@@ -49,6 +48,10 @@ from . import keys
 
 #: The row of the Inference page's table of recordings, grouped by drive.
 _TABLE = ("infer", "Recordings, grouped by drive")
+#: The Inference page's row of tick boxes, one a variable of the experiment the posterior in use was trained for, shown
+#: for an experiment of several.
+VARIABLES_WORDS = "Variables recorded"
+_VARIABLES = ("infer", VARIABLES_WORDS)
 
 
 def _in(place) -> str:
@@ -146,8 +149,8 @@ CONTROL: dict[str, tuple[str | tuple[str, ...], str] | str | None] = {
     "recording_interval": _TABLE, "recording_columns": _TABLE,
     "frame_interval": ("infer", "Frame interval of every recording"),
     "design": ("infer", "Design to simulate it at"),
-    # the variables the recordings record, which no step's form offers yet: the window infers on every variable
-    "variables": None, "variables_drawn": None,
+    # the variables the recordings record: one not the posterior's, and a set of them its training never drew
+    "variables": _VARIABLES, "variables_drawn": _VARIABLES,
     # the identifiability report's settings, which no step of the window holds yet
     "replicates": None, "route": None, "prior_draws": None, "threshold": None,
     # the posterior that confirms the identifiability report's claims, which no step of the window picks yet

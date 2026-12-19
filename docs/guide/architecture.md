@@ -604,7 +604,8 @@ when it holds nothing but a docstring.
   in two modes: your recordings, the table of `widgets/recording_groups.py`, whose drives it writes as
   a bench experiment under the observation's name before it dispatches `set_inference.infer_sets`; or
   a simulated cell at one of the pass rule's designs, each read as the checks read it
-  (`set_pass_rule.read_design`), by `infer_cell_sets`. Once the run has ended it
+  (`set_pass_rule.read_design`), by `infer_cell_sets`. With a posterior of several variables it asks
+  which of them the recordings record, and hands those to either run. Once the run has ended it
   says the result: each parameter's range, each recording inside or outside what the training saw,
   the next steps, and beneath them the observation's predictive check
   (`set_predictive.predictive_check_sets`), which informs.
@@ -748,7 +749,8 @@ when it holds nothing but a docstring.
 - `widgets/recording_groups.py`: step 5's table of recordings grouped by drive: the spontaneous
   recordings, then a group a drive of one tone or two, each file with its frame interval, numbered in
   the order made; what it holds as typed, what it is remembered by (never an amplitude or a frame
-  interval), and the rows of the bench experiment it is written as.
+  interval), and the rows of the bench experiment it is written as, each file's frames counted as an
+  inference reads them for as many variables as the recordings record.
 - `widgets/artifact_table.py`: Records' table and its one row formatter.
 - `widgets/log_pane.py`: a read-only pane of text lines: a run's full text on its page.
 - `widgets/figure_stack.py`: a page's figures, as tabs of pictures, each with "Pop out"; while a run's
@@ -1346,20 +1348,23 @@ family's settling as it does, and the inference, which reads each recording's dr
 times, are the files that import `core.SBI.recordings`, and the set trainer, the calibration, the
 predictive check and the local map, which draw their keys from them, are the four files that import
 the keys; so no
-file under `core/` but these imports the fused simulator. Seven of the
-window's files enter the path of `core.drives`, each where a press runs: the card test of sets of
-recordings through `core/tool/sets.py` (the command line's own run of it, in a scratch store); the
+file under `core/` but these imports the fused simulator. Nine of the
+window's files enter the path of `core.drives`, each where a press runs or a file is read: the card
+test of sets of recordings through `core/tool/sets.py` (the command line's own run of it, in a scratch store); the
 Prior step through `core/SBI/set_prior.py`, as its build of a typed model's prior on the model's
 own kernel runs, which drives nothing, and `core/SBI/set_records.py`, as its load of the prior a set
 training draws from runs, which reads no drive; the Inference step through `core/SBI/set_inference.py` (its
 inference on recordings or on a simulated cell) and `core/SBI/set_predictive.py` (the predictive
-check of the observation it made); the Training step through `core/SBI/set_average.py` (its averaged
+check of the observation it made); its table of recordings through `core/SBI/set_inference.py` (the
+count of each file's frames); the Training step through `core/SBI/set_average.py` (its averaged
 training and its average of saved trainings), `core/SBI/set_records.py` (its load of a set
 posterior), and `core/SBI/set_rounds.py` with `core/SBI/set_inference.py` (the Continue of a
 narrowing round's unfinished average, which reads the observation it narrows around); the reading
 of what a reopened window offers through `core/SBI/set_average.py`, which lists the averages begun
 and not finished; the Checks step through `core/SBI/set_pass_rule.py`, `core/SBI/set_checks.py` and
-`core/SBI/set_training.py` (the timing of a short fit); and the Narrowing round step through
+`core/SBI/set_training.py` (the timing of a short fit); the window's plans through
+`core/SBI/set_training.py` (the words that refuse a set of pairs for an experiment of one variable);
+and the Narrowing round step through
 `core/SBI/set_rounds.py` (its round, and its kept rounds' Resume and Continue),
 `core/SBI/set_inference.py` (its load of the observation a round narrows around) and
 `core/SBI/set_records.py` (the load of the posterior a kept round narrows). The rest of the window

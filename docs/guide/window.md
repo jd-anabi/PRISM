@@ -323,16 +323,17 @@ and this one does not read is ignored, never restored.
 | 2, Prior | the bounds file and the prior, as they come into use with a model trained for an experiment (`inference_sets/bounds`, `inference_sets/prior`) | the seven sweep and clustering boxes; the limits typed by hand, which always open on the file |
 | 3, Training | the posterior last in use, whatever brought it into use (a training's end, a load, a check's or an inference's press; `inference_sets/posterior`); Trainings to average and Time for each training, as a training starts (`inference_sets/trainings`, `inference_sets/wall_s`) | the rows under "Rarely changed" (the rows of a pass, the validation rows and the most passes) and the seed, which is never remembered |
 | 4, Checks | the posterior, as above | both boxes; the seed is drawn for each run |
-| 5, Inference | the mode; the table's drives, by their kinds and frequencies, and its files (`inference_sets/infer/recordings`); the cell file, for the model it was chosen for; the design; all written as an inference starts (`inference_sets/infer/`); the observation it wrote (`inference_sets/observation`) | every amplitude and every frame interval, the box of every recording's among them; the draws and the drive's phase; the names and the note; the consent of a narrowed posterior, asked at every run |
+| 5, Inference | the mode; the table's drives, by their kinds and frequencies, and its files (`inference_sets/infer/recordings`); the cell file, for the model it was chosen for; the design; with a posterior of several variables, those the recordings record, put back only for a posterior of the same variables (`inference_sets/infer/variables`); all written as an inference starts (`inference_sets/infer/`); the observation it wrote (`inference_sets/observation`) | every amplitude and every frame interval, the box of every recording's among them; the draws and the drive's phase; the names and the note; the consent of a narrowed posterior, asked at every run |
 | 6, Narrowing round | the observation and Time for each training, as a round starts (`inference_sets/round/observation`, `inference_sets/round/wall_s`) | Region level and Directions narrowed; the rows under "Rarely changed" and the seed |
 | Records | the kind and the table's sort | nothing |
 | Settings | the appearance; the memory limit and the keep-awake switch, for this computer | nothing |
 | the window | its size and position | the part: it always opens on Home |
 
 So the steps remember selections (the model, the experiment, the bounds file, the saved records in
-use, the recordings' files and their drives' kinds and frequencies, the cell file, the mode and the
-design) and the training budget; the amplitudes and the frame intervals of the recordings open
-blank, and every other setting opens at its default on every launch. The reasons, one per rule:
+use, the recordings' files, their drives' kinds and frequencies and the variables they record, the
+cell file, the mode and the design) and the training budget; the amplitudes and the frame intervals
+of the recordings open blank, and every other setting opens at its default on every launch. The
+reasons, one per rule:
 
 - **A science setting is never remembered**, because a remembered one outlives a change to
   `core/config.py`: a chi band retired in `core/config.py` was once restored from saved settings on

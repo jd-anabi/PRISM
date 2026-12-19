@@ -1101,6 +1101,59 @@ def test_a_csvs_last_columns_are_its_variables(cfg, two, tmp_path):
     assert torch.equal(alone.trace, torch.from_numpy(np.ascontiguousarray(held[:, -1])))
 
 
+def test_recording_frames_reads_as_an_inference_reads(cfg, held, two, tmp_path):
+    """The frames of one recording's file, counted for an observation of as many variables as it is read for, by the
+    reading an inference makes: a .npy of one dimension holds one variable, one of two a column a variable, and a .csv
+    the variables in its last columns, so that one file of three columns is read for one variable, for two and for
+    three. Another count of columns than the variables is refused under the columns, naming the file, its columns and
+    the count of the variables, and a file that is not there, or that cannot be read as a trace, under the recording.
+    What it counts is what an inference holds of the file, and what it refuses an inference refuses under the same
+    key."""
+    frames = set_inference.recording_frames
+    one, pair, table = tmp_path / "one.npy", tmp_path / "pair.npy", tmp_path / "table.csv"
+    np.save(one, np.arange(7.0))
+    np.save(pair, np.arange(14.0).reshape(7, 2))
+    np.savetxt(table, np.arange(15.0).reshape(5, 3), delimiter=",")
+    assert (frames(one, 1), frames(str(pair), 2)) == (7, 7)
+    assert [frames(table, count) for count in (1, 2, 3)] == [5, 5, 5]
+    single, triple = tmp_path / "single.csv", tmp_path / "triple.npy"
+    np.savetxt(single, np.arange(5.0), delimiter=",")
+    np.save(triple, np.arange(21.0).reshape(7, 3))
+    for path, count, columns, variables in ((one, 2, "1 column,", "2 variables"), (pair, 1, "2 columns,", "1 variable"),
+                                            (single, 2, "1 column,", "2 variables"),
+                                            (triple, 2, "3 columns,", "2 variables")):
+        with pytest.raises(Refusal) as refused:
+            frames(path, count)
+        message = str(refused.value)
+        assert refused.value.field == "recording_columns", (path.name, refused.value.field, message)
+        assert message.startswith(f"'{path}' holds {columns}") and f"records {variables}:" in message, message
+    with pytest.raises(Refusal) as refused:
+        frames(tmp_path / "gone.npy", 2)
+    assert (refused.value.field, str(refused.value)) == (
+        "recording", f"'{tmp_path / 'gone.npy'}' was not found: no file is there.")
+    archive, torn = tmp_path / "archive.npy", tmp_path / "torn.npy"
+    with open(archive, "wb") as written:
+        np.savez(written, x=np.arange(7.0))          # an archive of arrays under a trace's name, which numpy opens
+    torn.write_bytes(b"PK\x03\x04 and nothing more")  # the first bytes of an archive that is none
+    for path in (archive, torn):
+        with pytest.raises(Refusal) as refused:
+            frames(path, 1)
+        assert refused.value.field == "recording" and "could not be read as one trace" in str(refused.value), path.name
+    # an inference's own reading of the same files
+    for loaded, path, count in ((held, _recording(tmp_path, "a", 1500, seed=3), 1),
+                                (two, _both(tmp_path, "b", 1600, seed=4), 2),
+                                (two, _both(tmp_path, "c", 1700, seed=5, csv=True), 2)):
+        (read,) = set_inference.checked(cfg, loaded.posterior, loaded.experiment,
+                                        [GivenRecording(str(path), None, _INTERVAL)])
+        assert frames(path, count) == read.frames == read.trace.shape[0], path.name
+    for path in (one, archive):
+        with pytest.raises(Refusal) as counted:
+            frames(path, 2)
+        with pytest.raises(Refusal) as read:
+            set_inference.checked(cfg, two.posterior, two.experiment, [GivenRecording(str(path), None, _INTERVAL)])
+        assert counted.value.field == read.value.field, (path.name, str(read.value))
+
+
 def _columns_refused(cfg, posterior, experiment, store, monkeypatch, path: Path, variables=None) -> str:
     """The refusal of the one recording ``path``, read for ``variables`` of ``experiment``, under the columns of a
     recording, before anything is reduced or written: its sentence."""

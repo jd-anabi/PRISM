@@ -644,6 +644,9 @@ def test_every_field_key_has_a_window_control_and_the_fix_sentences_name_it():
         "frame_interval": "Set it in the 'Frame interval of every recording' box in step 5, Inference.",
         "drive_phase": "Set it in the 'Drive phase at the first frame' box in step 5, Inference.",
         "design": "Set it in the 'Design to simulate it at' box in step 5, Inference.",
+        # the variables its recordings record: one not the posterior's, and a set of them its training never drew
+        "variables": "Set it in the 'Variables recorded' box in step 5, Inference.",
+        "variables_drawn": "Set it in the 'Variables recorded' box in step 5, Inference.",
         "experiment": "Set it in the 'Experiment for training' box in step 1, Model and options.",
         "sets": "Set it in the 'Statistic sets' box in step 1, Model and options.",
         "learned": "Set it in the 'Statistic sets' box in step 1, Model and options.",
@@ -676,8 +679,6 @@ def test_every_field_key_has_a_window_control_and_the_fix_sentences_name_it():
         "batch_frames", "call_frames",
         # the predictive check's sizes, which only the command line sets
         "draws", "predictive_observations",
-        # the variables an inference's recordings record, which only the command line names
-        "variables", "variables_drawn",
         # the identifiability report's settings, which no step of the window holds yet, and the posterior that
         # confirms its claims, which no step picks yet
         "replicates", "route", "prior_draws", "threshold", "confirm"}
@@ -1679,9 +1680,8 @@ def test_a_rebuilt_page_names_every_refusal_key_it_can_receive():
                              "infer_cell_sets", "predictive_check_sets")
     assert {"n_samples", "name", "observation_name", "cell", "accept_other_observation", "recordings", "recording",
             "frame_interval", "design", "observation", "experiment"} <= inferred, sorted(inferred)
-    # the variables an inference's recordings record: the window hands its inference none, so that it reads every
-    # variable its experiment records, and neither refusal of them can reach it
-    unanswered = {"device", "batch_frames", "call_frames", "variables", "variables_drawn"}
+    unanswered = {"device", "batch_frames", "call_frames"}
+    assert {"variables", "variables_drawn", "recording_columns"} <= inferred, sorted(inferred)
     from tests._fixtures import step_pages
     narrowed = _refusal_keys("round_sets")
     assert {"n_directions", "hpd_level", "wall_s", "pass_rows", "validation_rows", "max_passes", "name", "observation",
@@ -1780,7 +1780,7 @@ def test_the_gui_control_table_matches_the_tabs_labels():
 
     tuples = {k: e for k, e in gui_fields.CONTROL.items() if isinstance(e, tuple)}
     assert tuples, "the control table has no (place, label) entries"
-    for key in ("recordings", "frame_interval", "design", "drive_phase"):
+    for key in ("recordings", "frame_interval", "design", "drive_phase", "variables", "variables_drawn"):
         assert key in tuples, f"{key} must be a (place, label) entry so the read-back covers the Inference page's rows"
     # No exemptions: every entry is read back at its place.
     seen, missing = {}, []
@@ -1808,6 +1808,7 @@ def test_the_gui_control_table_matches_the_tabs_labels():
         "recording_interval": "Recordings, grouped by drive", "recording_columns": "Recordings, grouped by drive",
         "frame_interval": "Frame interval of every recording",
         "design": "Design to simulate it at", "drive_phase": "Drive phase at the first frame",
+        "variables": "Variables recorded", "variables_drawn": "Variables recorded",
         "experiment": "Experiment for training",
         "sets": "Statistic sets", "learned": "Statistic sets",
         "param_value": "value", "param_min": "min", "param_max": "max", "init": "init", "x_scale": "x_scale (nm)",
@@ -1836,7 +1837,8 @@ def test_the_gui_control_table_matches_the_tabs_labels():
     assert not absent, f"a sentence quotes words its place does not show: {absent}"
 
     page = window.part("inference").infer_panel
-    for key in ("cell", "n_samples", "observation_name", "recordings", "frame_interval", "design", "drive_phase"):
+    for key in ("cell", "n_samples", "observation_name", "recordings", "frame_interval", "design", "drive_phase",
+                "variables"):
         assert page.form.rows[key].label_text() == gui_fields.label(key), f"the Inference page's {key} row is not named"
     src = code_only(InferPanel.__init__)
     for literal in ("'Recordings, grouped by drive'", "'Frame interval of every recording'",
@@ -2421,21 +2423,23 @@ def test_the_frame_interval_box_fills_every_file_and_a_file_can_differ(tmp_path,
         assert [entry.interval for entry in page.groups.entries()] == [2.0, 2.0, 2.0]
 
 
-def _reads_of(monkeypatch, folder, held_back=None) -> list:
-    """Each read of a recording in ``folder`` recorded, by its file's name and whether it ran on the window's thread;
-    each held back until ``held_back`` (an event) is set, when one is given."""
+def _reads_of(monkeypatch, folder, held_back=None, *, counts: bool = False) -> list:
+    """Each read of a recording in ``folder`` recorded, by its file's name and whether it ran on the window's thread, or,
+    with ``counts``, by its file's name and the count of variables it was read for; each held back until ``held_back``
+    (an event) is set, when one is given."""
     import threading
-    from core.Helpers import file_manager
-    reads, real = [], file_manager.load_experimental_data
+    from core.SBI import set_inference
+    reads, real = [], set_inference.recording_frames
 
-    def recorded(path, *args, **kwargs):
+    def recorded(path, variables):
         if Path(path).parent == Path(folder):
-            reads.append((Path(path).name, threading.current_thread() is threading.main_thread()))
+            reads.append((Path(path).name,
+                          variables if counts else threading.current_thread() is threading.main_thread()))
             if held_back is not None:
                 assert held_back.wait(10), "the read was never let go"
-        return real(path, *args, **kwargs)
+        return real(path, variables)
 
-    monkeypatch.setattr(file_manager, "load_experimental_data", recorded)
+    monkeypatch.setattr(set_inference, "recording_frames", recorded)
     return reads
 
 
@@ -2750,16 +2754,18 @@ def test_a_recording_that_is_not_a_file_is_refused_as_not_found_before_it_is_rea
     elsewhere), or nothing at all -- is refused as no file being there, under the recording, before the reader is
     asked to open it, so that a device is never read as a trace."""
     import sys
-    from core.Helpers import file_manager
     from core.gui.widgets import recording_groups
     from core.refusals import Refusal
+    from core.SBI import set_inference
     path = {"a folder": str(tmp_path), "a device": "NUL" if sys.platform == "win32" else "/dev/null",
             "nothing there": str(tmp_path / "gone.npy")}[named]
     asked = []
-    monkeypatch.setattr(file_manager, "load_experimental_data", lambda *args: asked.append(args))
-    with pytest.raises(Refusal) as refused:
-        recording_groups.frames_of(path)
-    assert (refused.value.field, refused.value.message) == ("recording", f"'{path}' was not found: no file is there.")
+    monkeypatch.setattr(set_inference, "_frames_of", lambda *args: asked.append(args))
+    for variables in (1, 2):
+        with pytest.raises(Refusal) as refused:
+            recording_groups.frames_of(path, variables)
+        assert (refused.value.field, refused.value.message) == ("recording",
+                                                                f"'{path}' was not found: no file is there.")
     assert asked == [], "the reader was asked to open what is no file"
 
 
@@ -2977,6 +2983,392 @@ def test_the_observations_predictive_check_is_offered_and_read_as_informing(tmp_
                 page.result.set_sentences(before)
 
 
+# ── the variables the recordings record ──
+@contextlib.contextmanager
+def _inference_on_two_variables(tmp_path, monkeypatch, *, mode: str = "recordings"):
+    """The Inference step as ``_inference_on_sets`` holds it, with a posterior of the development experiment of two
+    variables in use, a real one, its networks fresh: the position x, which its training kept in every design, and the
+    open probability p, kept in half of them: (screen, page, cfg, posterior, the bench folder)."""
+    from core import config
+    from core.artifacts import default_store
+    from tests._fixtures import TYPED_MODEL, training_of_the_typed_model, two_variable_set_posterior
+    bench = tmp_path / "bench"
+    monkeypatch.setattr(config, "bench_experiments_folder", lambda model: bench / str(model).lower())
+    with training_of_the_typed_model(tmp_path, monkeypatch, experiment="development-two") as (
+            screen, _training, cfg, prior):
+        posterior, _experiment = two_variable_set_posterior(default_store(), cfg, prior)
+        screen.session.posterior = posterior
+        screen.refresh_gates()
+        page = screen.infer_panel
+        page.modes.set_value(mode)
+        page.read_facts()
+        yield screen, page, cfg, posterior, bench / TYPED_MODEL.lower()
+
+
+def _two_column_file(folder, name: str, frames: int = 2000, seed: int = 0) -> str:
+    """A recording of x and p, ``frames`` frames written as ``name``.npy in ``folder``, a column a variable: a level of
+    3 nm and white noise, then a probability about a half."""
+    import numpy as np
+    path = folder / f"{name}.npy"
+    noise = np.random.default_rng(seed)
+    np.save(path, np.column_stack([3.0 + noise.normal(0.0, 0.5, frames), 0.5 + noise.normal(0.0, 0.05, frames)]))
+    return str(path)
+
+
+def _two_column_table(page, folder, name: str = "both") -> None:
+    """The table of one spontaneous recording of x and p, 2 s at 1 ms, whatever table was put back, its observation
+    named obs_1, read."""
+    page.groups.restore(None)
+    page.groups.spontaneous.table.rows()[0].path.set_value(_two_column_file(folder, name, seed=1))
+    page.every.setText("1")
+    page._names.other_name.setText("obs_1")
+    page.read_facts()
+    _frames_come(page)
+
+
+def _ticks(page) -> dict:
+    """The boxes of the row of variables, each by its words with whether it is ticked, in their order."""
+    return {box.text(): box.isChecked() for box in page.variables.boxes.values()}
+
+
+def _tick(page, name: str, on: bool) -> None:
+    """The box of the variable ``name`` put on or off, then the page's reading, which the edit asks for, made."""
+    page.variables.boxes[name].setChecked(on)
+    page.read_facts()
+    _frames_come(page)
+
+
+def test_the_row_of_variables_is_shown_for_several_variables_only(tmp_path, monkeypatch):
+    """Step 5 asks which variables the recordings record only with a posterior of several in use: with one of a single
+    variable the row stands off the page and both runs are dispatched as they always were, handed no variables. With a
+    posterior of x and p the row names both, ticked, in the experiment's order, with a sentence that says what each file
+    holds, and each run, an inference on recordings and one on a simulated cell, is handed the variables ticked."""
+    from core.SBI import set_inference
+    from core.gui import fields as gui_fields
+    from tests._fixtures import recording_dispatch
+    (tmp_path / "one").mkdir()
+    (tmp_path / "several").mkdir()
+    with _inference_on_sets(tmp_path / "one", monkeypatch) as (_screen, page, _cfg, _posterior, _bench):
+        seen = recording_dispatch(monkeypatch)
+        row = page.form.rows["variables"]
+        assert not row.is_shown() and row.label_text() == gui_fields.VARIABLES_WORDS == "Variables recorded"
+        _a_table(page, tmp_path / "one")
+        page.main_pressed()
+        page.modes.set_value("cell")
+        assert not row.is_shown()
+        page.cell_picker.restore_key("master_weak.txt")
+        page.read_facts()
+        page.main_pressed()
+        calls = _infer_calls(seen)
+        assert [fn for fn, _args, _handed in calls] == [set_inference.infer_sets, set_inference.infer_cell_sets]
+        assert not any("variables" in handed for _fn, _args, handed in calls), calls
+    with _inference_on_two_variables(tmp_path / "several", monkeypatch) as (_screen, page, _cfg, posterior, _bench):
+        seen = recording_dispatch(monkeypatch)
+        row = page.form.rows["variables"]
+        assert row.is_shown() and _ticks(page) == {"x": True, "p": True}
+        assert "x, p" in page.variables_said.plain_text(), page.variables_said.plain_text()
+        _two_column_table(page, tmp_path / "several")
+        assert page.foot.main_button.isEnabled(), page.foot.reason.text()
+        page.main_pressed()
+        (_fn, args, handed), = _infer_calls(seen)
+        assert handed["variables"] == ("x", "p") and args[2].channels == posterior.experiment.channels
+        page.groups.row_of(1).path.set_value(_recording_file(tmp_path / "several", "x_alone", seed=2))
+        page._names.other_name.setText("obs_2")
+        _tick(page, "p", False)
+        assert page.foot.main_button.isEnabled(), page.foot.reason.text()
+        assert "p" not in page.variables_said.plain_text().replace("variable", ""), page.variables_said.plain_text()
+        page.main_pressed()
+        _fn, args, handed = _infer_calls(seen)[-1]
+        assert handed["variables"] == ("x",)
+        assert [channel.name for channel in args[2].channels] == ["x", "p"], "the bench experiment lost a variable"
+        page.modes.set_value("cell")
+        assert row.is_shown() and _ticks(page) == {"x": True, "p": False}
+        page.cell_picker.restore_key("master_weak.txt")
+        page._names.other_name.setText("cell_1")
+        for on, recorded in ((False, ("x",)), (True, ("x", "p"))):
+            _tick(page, "p", on)
+            assert page.foot.main_button.isEnabled(), page.foot.reason.text()
+            page.main_pressed()
+            fn, _args, handed = _infer_calls(seen)[-1]
+            assert fn is set_inference.infer_cell_sets and handed["variables"] == recorded, handed
+        # what the run's history keeps of it: the variables ticked, as a list of their names, beside the usual ones
+        kept = {one["name"]: one for one in page.settings_entry()["rows"]}["variables"]
+        assert (kept["label"], kept["value"], kept["usual"]) == ("Variables recorded", ["x", "p"], ["x", "p"]), kept
+
+
+def test_a_file_of_two_columns_enters_the_table_for_two_variables(tmp_path, monkeypatch):
+    """A recording of x and p, a .npy of frames by variables, enters the table with its frames counted while both are
+    ticked. With p's tick taken off the file holds a column too many: the files are read again at the new count, the
+    refusal of its columns stands under its row and stops the start, and a press starts nothing and writes nothing;
+    the tick put back lifts it at once, before any reading, whether the reading found it or a press was told it, for
+    it was said of other variables. A .npy of three columns, and a file of one, are refused on their rows while both are
+    ticked. Three columns of a .csv, times, x and p, are read either way, as its last columns."""
+    import numpy as np
+    from core.gui.step_facts import TABLE_REFUSED_BLOCKS
+    from core.refusals import Refusal
+    from tests._fixtures import all_asked, forget_asked, recording_dispatch
+    with _inference_on_two_variables(tmp_path, monkeypatch) as (_screen, page, _cfg, _posterior, bench):
+        seen = recording_dispatch(monkeypatch)
+        _two_column_table(page, tmp_path)
+        assert page.groups.reading(1) == ("", "") and [row.frames for row in page.groups.value(variables=2)] == [2000]
+        assert page.foot.main_button.isEnabled(), page.foot.reason.text()
+        page.stale = False
+        page.variables.boxes["p"].setChecked(False)
+        assert page.stale, "a tick asked for no reading of the files"
+        _tick(page, "p", False)
+        kind, sentence = page.groups.reading(1)
+        assert kind == "err" and "Recording 1 ('" in sentence and "holds 2 columns" in sentence, sentence
+        assert any(fact.blocks == TABLE_REFUSED_BLOCKS for fact in page.facts_from_form())
+        assert not page.foot.main_button.isEnabled()
+        with pytest.raises(Refusal) as refused:
+            page.groups.value(variables=1)
+        assert refused.value.field == "recording_columns"
+        page.variables.boxes["p"].setChecked(True)
+        assert page.groups.reading(1) == ("", ""), "the refusal of the variables ticked before still stands"
+        _tick(page, "p", False)
+        assert page.groups.reading(1) == ("err", sentence)
+        forget_asked()
+        page._main_clicked()
+        page.main_pressed()
+        assert seen == [] and not bench.exists(), "a file of the wrong columns was dispatched or its drives written"
+        assert [box.title for box in all_asked()] == ["Check your inputs"]
+        ((number, marked),) = page.groups.marked()
+        assert number == 1 and sentence.endswith(marked) and page.form.rows["recordings"].line.kind != "err"
+        page.variables.boxes["p"].setChecked(True)
+        assert page.groups.marked() == [] and page.groups.reading(1) == ("", ""), page.groups.reading(1)
+        _tick(page, "p", True)
+        assert page.groups.reading(1) == ("", "") and page.foot.main_button.isEnabled(), page.foot.reason.text()
+        timed = np.column_stack([np.arange(2000) * 1e-3, np.load(tmp_path / "both.npy")])
+        np.save(tmp_path / "timed.npy", timed)
+        for path, held in ((str(tmp_path / "timed.npy"), "3 columns,"),
+                           (_recording_file(tmp_path, "x_alone", seed=2), "1 column,")):
+            page.groups.row_of(1).path.set_value(path)
+            page.read_facts()
+            _frames_come(page)
+            kind, sentence = page.groups.reading(1)
+            assert kind == "err" and f"holds {held}" in sentence, sentence
+            assert not page.foot.main_button.isEnabled()
+        table = tmp_path / "table.csv"
+        np.savetxt(table, timed, delimiter=",")
+        page.groups.row_of(1).path.set_value(str(table))
+        for on in (True, False):
+            _tick(page, "p", on)
+            assert page.groups.reading(1) == ("", "") and page.foot.main_button.isEnabled(), page.foot.reason.text()
+
+
+def test_a_tick_changed_while_a_file_is_read_leaves_no_answer_of_the_old_count(tmp_path, monkeypatch):
+    """A file's columns are read for the variables ticked as its reading began. A tick changed while the file is being
+    read makes that answer another question's: it is never drawn and never handed on, whichever way it went, the file
+    is read again once the first reading has ended, and the table says what the new count finds. A press that waits for
+    the file waits for the new count's reading."""
+    import threading
+    from core.gui.widgets.recording_groups import FileFrames, FramesPending
+    from core.refusals import Refusal
+    from tests._runs import turn_until
+    app = qt_app()
+    with _inference_on_two_variables(tmp_path, monkeypatch) as (_screen, page, _cfg, _posterior, _bench):
+        gate, drawn = threading.Event(), []
+        read = _reads_of(monkeypatch, tmp_path, held_back=gate, counts=True)
+        draw = page.redraw
+        monkeypatch.setattr(page, "redraw", lambda: (draw(), drawn.append((page.variables.value_or_none(),
+                                                                          page._table and page._table[1]))))
+        page.every.setText("1")
+        page._names.other_name.setText("obs_1")
+        for at, (first, then) in enumerate(((True, False), (False, True))):
+            gate.clear()
+            read.clear()
+            page.variables.boxes["p"].setChecked(first)
+            page.groups.row_of(1).path.set_value(_two_column_file(tmp_path, f"both_{at}", seed=at))
+            page.read_timer.stop()
+            page.read_facts()
+            turn_until(app, lambda: read, 10.0)
+            drawn.clear()
+            page.variables.boxes["p"].setChecked(then)
+            page.read_timer.stop()
+            page.read_facts()                         # the edit's own reading, the first one still under way
+            assert page._table is None and len(read) == 1, read
+            gate.set()
+            _frames_come(page)
+            assert read == [(f"both_{at}.npy", 2 if first else 1), (f"both_{at}.npy", 2 if then else 1)], read
+            assert page.groups.reading(1)[0] == ("" if then else "err"), page.groups.reading(1)
+            assert page.foot.main_button.isEnabled() is then, page.foot.reason.text()
+            # every drawing since the change: nothing built yet, or the answer of the new count
+            refused = [said for ticked, said in drawn if said]
+            assert all(len(ticked) == (2 if then else 1) for ticked, _said in drawn) and bool(refused) is not then, drawn
+
+        gate.clear()
+        read.clear()
+        frames, path = FileFrames(), _two_column_file(tmp_path, "waited", seed=9)
+        with pytest.raises(FramesPending):
+            frames.of(path, 2)
+        turn_until(app, lambda: read, 10.0)
+        with pytest.raises(FramesPending):
+            frames.of(path, 1)
+        threading.Timer(0.2, gate.set).start()
+        with pytest.raises(Refusal) as refused:
+            frames.of(path, 1, wait=True)
+        assert refused.value.field == "recording_columns" and read == [("waited.npy", 2), ("waited.npy", 1)], read
+        assert frames.of(path, 2, wait=True) == 2000 and len(read) == 3, read
+
+
+def test_a_subset_never_drawn_is_refused_under_the_row_of_variables(tmp_path, monkeypatch):
+    """The training kept x in every design, so an inference on p alone is refused in the engine's own words under the
+    row of variables, naming x, for recordings and for a simulated cell: the start is stopped as soon as the tick goes,
+    and a press all the same tells it in the shared question, starts nothing and writes nothing. With every tick taken
+    off the row asks for one. A tick put back lifts it."""
+    from core.SBI import set_inference
+    from core.gui.step_facts import NO_VARIABLE_TEXT, VARIABLES_BLOCKS
+    from core.refusals import Refusal
+    from tests._fixtures import all_asked, forget_asked, recording_dispatch
+    with _inference_on_two_variables(tmp_path, monkeypatch) as (_screen, page, _cfg, posterior, bench):
+        seen = recording_dispatch(monkeypatch)
+        _two_column_table(page, tmp_path)
+        page.cell_picker.restore_key("master_weak.txt")
+        with pytest.raises(Refusal) as drawn:
+            set_inference.refuse_subset(posterior, posterior.experiment, ["p"])
+        assert drawn.value.field == "variables_drawn" and "'x'" in str(drawn.value)
+        row = page.form.rows["variables"]
+        for mode in ("recordings", "cell"):
+            page.modes.set_value(mode)
+            for off, said in ((("x",), str(drawn.value)), (("x", "p"), NO_VARIABLE_TEXT)):
+                for name in off:
+                    _tick(page, name, False)
+                assert (row.line.kind, row.line.words) == ("err", said), (mode, row.line.words)
+                assert [(fact.kind, fact.blocks) for fact in page.facts_from_form() if fact.sentence == said] == [
+                    ("err", VARIABLES_BLOCKS)], (mode, said)
+                page._main_clicked()
+                assert not page.foot.main_button.isEnabled() and seen == []
+                forget_asked()
+                page.main_pressed()
+                assert seen == [] and not bench.exists(), (mode, off)
+                assert [box.title for box in all_asked()] == ["Check your inputs"], mode
+                assert (row.line.kind, row.line.words) == ("err", said), (mode, row.line.words)
+                foot = [one.sentence.plain_text() for one in page.foot.facts.rows()]
+                assert len([words for words in foot if words.endswith(said)]) == 1, (mode, foot)
+                for name in off:
+                    _tick(page, name, True)
+                assert row.line.words == "" and page.foot.main_button.isEnabled(), (mode, page.foot.reason.text())
+
+
+def test_the_choice_of_variables_outlives_a_look_at_another_posterior(tmp_path, monkeypatch):
+    """The row follows the posterior in use. One of a single variable takes it off the page, and its run is handed no
+    variables and reads each file as one column; one of other variables shows its own, every one ticked; and the first
+    posterior back in use finds its variables as they were ticked, for its choice was never undone. The boxes stand in
+    the Tab key's order after "Run on", whichever posterior made them."""
+    from types import SimpleNamespace
+    from dataclasses import replace
+    from core import config, experiments
+    from tests._fixtures import TYPED_MODEL, recording_dispatch
+    with _inference_on_two_variables(tmp_path, monkeypatch) as (screen, page, _cfg, posterior, _bench):
+        seen = recording_dispatch(monkeypatch)
+        row = page.form.rows["variables"]
+        _tick(page, "p", False)
+        single = SimpleNamespace(kind="posterior", id="one", name="one", manifest=posterior.manifest, region=None,
+                                 experiment=experiments.read_experiment(
+                                     config.experiments_folder(TYPED_MODEL) / "development.json"))
+        x, p = posterior.experiment.channels
+        family = replace(posterior.family, keep={"x": 1.0, "q": 0.5})
+        others = SimpleNamespace(kind="posterior", id="others", name="others", manifest=posterior.manifest, region=None,
+                                 experiment=replace(posterior.experiment, channels=(x, replace(p, name="q")),
+                                                    family=family), family=family)
+
+        def in_use(held):
+            screen.session.posterior = held
+            screen.refresh_gates()
+            page.read_facts()
+            _frames_come(page)
+
+        in_use(single)
+        assert not row.is_shown()
+        page.groups.spontaneous.table.rows()[0].path.set_value(_recording_file(tmp_path, "quiet", seed=1))
+        page.every.setText("1")
+        page._names.other_name.setText("obs_1")
+        page.read_facts()
+        _frames_come(page)
+        assert page.foot.main_button.isEnabled(), page.foot.reason.text()
+        page.main_pressed()
+        assert "variables" not in _infer_calls(seen)[-1][2] and "variables" not in {
+            one["name"] for one in page.settings_entry()["rows"]}
+        in_use(others)
+        assert row.is_shown() and _ticks(page) == {"x": True, "q": True}
+        assert page.groups.reading(1)[0] == "err" and "1 column," in page.groups.reading(1)[1], page.groups.reading(1)
+        in_use(posterior)
+        assert _ticks(page) == {"x": True, "p": False} and page.groups.reading(1) == ("", "")
+        # what a press was told of a file for one posterior is not said of it for another that reads it otherwise
+        _tick(page, "p", True)
+        in_use(single)
+        page.groups.row_of(1).path.set_value(_two_column_file(tmp_path, "both", seed=1))
+        page.main_pressed()
+        assert [number for number, _said in page.groups.marked()] == [1]
+        in_use(posterior)
+        assert _ticks(page) == {"x": True, "p": True} and page.groups.reading(1) == ("", "")
+        assert page.foot.main_button.isEnabled(), page.foot.reason.text()
+        assert row.stops() == list(page.variables.boxes.values())
+        page.order_the_keys()
+        chain, at = [], page.modes.stops()[0]
+        while at is not page.every and len(chain) < 400:
+            chain.append(at)
+            at = at.nextInFocusChain()
+        assert at is page.every and [box for box in chain if box in page.variables.boxes.values()] == row.stops()
+
+
+def test_the_variables_recorded_are_remembered_with_the_recordings(tmp_path, monkeypatch):
+    """The variables ticked are remembered once an inference has started with them, on recordings or on a simulated cell,
+    never as a tick is made, with the variables they were ticked among; at the next launch they are ticked so for a
+    posterior of the same variables, and one of other variables finds every one of its own ticked. A run of a posterior
+    of one variable writes none, and a text no run wrote is passed over."""
+    import json
+    from dataclasses import replace
+    from types import SimpleNamespace
+    from core.gui import remembered, settings as st
+    from core.gui.panels.inference.infer_tab import InferPanel
+    from tests._fixtures import build_part, recording_dispatch
+    key = remembered.SET_VARIABLES_KEY
+    assert key == "inference_sets/infer/variables"
+    (tmp_path / "one").mkdir()
+    (tmp_path / "several").mkdir()
+    with _inference_on_sets(tmp_path / "one", monkeypatch) as (_screen, page, _cfg, _posterior, _bench):
+        recording_dispatch(monkeypatch)
+        _a_table(page, tmp_path / "one")
+        page.main_pressed()
+        qs = st.settings()
+        assert qs.contains(remembered.SET_RECORDINGS_KEY) and not qs.contains(key)
+    with _inference_on_two_variables(tmp_path / "several", monkeypatch) as (screen, page, _cfg, posterior, _bench):
+        seen = recording_dispatch(monkeypatch)
+        _two_column_table(page, tmp_path / "several")
+        page.groups.row_of(1).path.set_value(_recording_file(tmp_path / "several", "x_alone", seed=2))
+        _tick(page, "p", False)
+        assert not st.settings().contains(key), "a tick was written as it was made"
+        page.main_pressed()
+        assert len(seen) == 1 and json.loads(str(st.settings().value(key))) == {"of": ["x", "p"], "recorded": ["x"]}
+        again = build_part(InferPanel, screen=screen)
+        assert _ticks(again) == {"x": True, "p": False} and again.form.rows["variables"].is_shown()
+        x, p = posterior.experiment.channels
+        family = replace(posterior.family, keep={"x": 1.0, "q": 0.5})
+        screen.session.posterior = SimpleNamespace(
+            kind="posterior", id="others", name="others", manifest=posterior.manifest, region=None, family=family,
+            experiment=replace(posterior.experiment, channels=(x, replace(p, name="q")), family=family))
+        others = build_part(InferPanel, screen=screen)
+        assert _ticks(others) == {"x": True, "q": True}
+        screen.session.posterior = posterior
+        others.refresh_local_gates()
+        assert _ticks(others) == {"x": True, "p": False}
+        # a simulated cell's run writes them too
+        page.modes.set_value("cell")
+        page.cell_picker.restore_key("master_weak.txt")
+        _tick(page, "p", True)
+        page.main_pressed()
+        assert len(seen) == 2 and json.loads(str(st.settings().value(key))) == {"of": ["x", "p"],
+                                                                                "recorded": ["x", "p"]}
+        for torn in ("not a text of ours", "[]", '{"of": ["x", "p"]}', '{"of": "xp", "recorded": "x"}',
+                     '{"of": ["x", "p"], "recorded": []}', '{"of": ["x", "p"], "recorded": ["q"]}',
+                     '{"of": ["x", "p"], "recorded": ["x", "x"]}', '{"of": [["x"], "p"], "recorded": [["x"]]}'):
+            written = st.settings()
+            written.setValue(key, torn)
+            written.sync()
+            assert _ticks(build_part(InferPanel, screen=screen)) == {"x": True, "p": True}, torn
+
+
 # ── step 6, the narrowing round on sets of recordings ──
 @contextlib.contextmanager
 def _round_on_sets(tmp_path, monkeypatch, *, members: int = 0, narrowed: bool = False):
@@ -3082,6 +3474,47 @@ def test_the_round_shows_the_parents_trainings_and_dispatches_round_sets_with_ev
         page.main_pressed()
         ((_fn, _args, handed),) = _round_calls(seen)
         assert type(handed["seed"]) is int and 0 <= handed["seed"] < 2 ** 31, handed
+
+
+def test_a_round_of_a_two_variable_posterior_reads_its_observations_variables(tmp_path, monkeypatch):
+    """Which variables a round's observation records is the observation's own, so the Narrowing round step holds no row
+    of them: with a posterior of x and p in use and an observation of x alone chosen, its press dispatches the set
+    path's round with that observation as it stands and nothing said of variables, and "Before you start" names the
+    variables the observation records, for one of x alone and for one of both; a posterior of one variable's round says
+    none, as before."""
+    from core.SBI import set_inference, set_rounds
+    from core.artifacts import default_store
+    from tests._fixtures import (recording_dispatch, training_of_the_typed_model, two_variable_set_posterior,
+                                 write_set_observation)
+    with training_of_the_typed_model(tmp_path, monkeypatch, experiment="development-two") as (
+            screen, _training, cfg, prior):
+        store = default_store()
+        alone = write_set_observation(store, cfg, name="x_alone", experiment="development-two", channels=("x", "p"),
+                                      variables=("x",))
+        both = write_set_observation(store, cfg, name="x_and_p", experiment="development-two", channels=("x", "p"),
+                                     digest="fedcba9876543210")
+        posterior, _experiment = two_variable_set_posterior(store, cfg, prior)
+        screen.session.posterior = posterior
+        screen.refresh_gates()
+        page = screen.tsnpe_panel
+        page.names.name.setText("round_1")
+        assert "variables" not in page.form.rows
+        for ident, said in ((both, "observation x_and_p, your own recordings, 2 s, of the variables x and p."),
+                            (alone, "observation x_alone, your own recordings, 2 s, of the variable x.")):
+            page.read_facts()                         # the saved observations listed, then the one chosen read
+            page.obs_picker.restore_key(ident)
+            page.read_facts()
+            (uses,) = [fact.sentence for fact in page.facts_from_form() if fact.sentence.startswith("Posterior two")]
+            assert uses.endswith(said), uses
+        assert page.foot.main_button.isEnabled(), page.foot.reason.text()
+        observation = object()
+        monkeypatch.setattr(set_inference, "load_set_observation", lambda _store, _cfg, _ref: observation)
+        seen = recording_dispatch(monkeypatch)
+        page.main_pressed()
+        ((fn, args, handed),) = _round_calls(seen)
+        assert fn is set_rounds.round_sets and args[:3] == (cfg, posterior, prior)
+        assert (args[3].kind, args[3].id) == ("observation", alone) and args[3].read() is observation
+        assert "variables" not in handed, handed
 
 
 def test_a_kept_round_reads_which_training_of_how_many_and_resumes_in_its_region(tmp_path, monkeypatch):

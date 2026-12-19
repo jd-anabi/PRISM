@@ -4524,15 +4524,18 @@ def test_a_remembered_cell_is_chosen_again_only_for_the_model_it_is_a_cell_of(ow
 def test_the_remembered_rows_are_written_when_an_inference_starts_and_never_at_closing(tmp_path, monkeypatch):
     """What an inference started with is written once its run has started, each key at that moment and at no other: the
     mode, the posterior in use, and a simulated cell's file with its model and the design, or the table's files and
-    drives; nothing as the form is filled in or a choice is made, and nothing at closing."""
+    drives, and, with a posterior of several variables in use, the variables recorded; nothing as the form is filled in
+    or a choice is made, and nothing at closing."""
     from PySide6.QtCore import QSettings
-    from tests._fixtures import TYPED_MODEL
+    from core.artifacts import default_store
+    from tests._fixtures import TYPED_MODEL, two_variable_set_posterior
+    from tests._runs import turn_until
     written = []
     kept = QSettings.setValue
     monkeypatch.setattr(QSettings, "setValue", lambda qs, key, value: (
         written.append(f"{qs.group()}/{key}" if qs.group() else key), kept(qs, key, value))[1])
     plans = [f"plans/last_used/{TYPED_MODEL.lower()}", f"plans/last_used_at/{TYPED_MODEL.lower()}"]
-    with _fifth_step(tmp_path, monkeypatch) as (window, _screen, page, runs):
+    with _fifth_step(tmp_path, monkeypatch) as (window, screen, page, runs):
         written.clear()
         _ready(page, tmp_path, mode="cell")
         assert written == [], "a choice of Inference was written as it was made"
@@ -4552,6 +4555,24 @@ def test_the_remembered_rows_are_written_when_an_inference_starts_and_never_at_c
         assert sorted(set(written)) == sorted(["inference_sets/infer/mode", "inference_sets/infer/recordings",
                                                "inference_sets/posterior", *plans]), written
         _run_ends(runs["recordings"])
+        several, _experiment = two_variable_set_posterior(default_store(), screen.session.cfg,
+                                                          screen.session.inf_prior)
+        screen.session.posterior = several
+        screen.refresh_gates()
+        page.modes.set_value("cell")
+        page.names.other_name.setText("cell_d")
+        written.clear()
+        page.variables.boxes["p"].setChecked(False)
+        page.read_facts()
+        assert written == [], "a tick of Inference was written as it was made"
+        page._main_clicked()
+        turn_until(qt_app(), lambda: len(runs["cell"].calls) == 2, 10.0)
+        assert runs["cell"].calls[-1][1]["variables"] == ("x",), runs["cell"].calls[-1]
+        assert sorted(set(written)) == sorted(["inference_sets/infer/cell", "inference_sets/infer/cell_model",
+                                               "inference_sets/infer/design", "inference_sets/infer/mode",
+                                               "inference_sets/infer/variables", "inference_sets/posterior",
+                                               *plans]), written
+        _run_ends(runs["cell"])
         written.clear()
         window._save_state()
         assert not [key for key in written if key.startswith("inference_sets/infer/")], written

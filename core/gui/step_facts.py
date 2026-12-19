@@ -825,6 +825,14 @@ AMPLITUDES_BLANK_TEXT = "{}: an amplitude is blank."
 EMPTY_DRIVE_TEXT = "{} holds no recording: add a file, or remove the drive."
 TABLE_BLOCKS = "the table of recordings is not complete"
 TABLE_REFUSED_BLOCKS = "a recording cannot be used"
+#: The row of the variables recorded, shown for a posterior of several: what each file holds for those ticked, in the
+#: order it holds them, or what is read of a simulated cell; what it asks for with none ticked (what the engine refuses
+#: of those ticked stands there in its own words); and the words beside the button for either.
+COLUMNS_TEXT = "Each file holds a column for each, in this order: {}. In a .csv they are the last columns."
+COLUMN_TEXT = "Each file holds one column, {}. In a .csv it is the last column."
+CELL_READS_TEXT = "Of the simulated cell, the inference reads {}."
+NO_VARIABLE_TEXT = "Tick at least one variable."
+VARIABLES_BLOCKS = "the variables recorded cannot be used"
 #: What the run writes of the drives, said before it starts.
 BENCH_SAVED_TEXT = ("The drives are saved as an experiment named after the observation, {}, in the model's folder of "
                     "bench experiments, when the inference starts.")
@@ -994,6 +1002,9 @@ CANNOT_BE_USED_TEXT = "Cannot be used: this posterior was narrowed around anothe
 CANNOT_BE_USED_BLOCKS = "the observation cannot be used"
 ROUND_USES_TEXT = "Posterior {} and its prior {}; observation {}{}."
 ROUND_SOURCE_WORDS = {"simulated": ", a simulated cell, {} s", "experimental": ", your own recordings, {} s"}
+#: What follows them for an observation of an experiment of several variables: those its recordings record.
+ROUND_VARIABLE_TEXT = ", of the variable {}"
+ROUND_VARIABLES_TEXT = ", of the variables {}"
 NEEDS_AN_OBSERVATION = "Needs an observation: run an inference in step 5, or choose a saved one."
 NEEDS_AN_OBSERVATION_BLOCKS = "needs an observation"
 OWN_PRIOR_TEXT = "This posterior was trained with the prior in use, {}."
@@ -1013,8 +1024,8 @@ ROUND_RESUME_TEXT = "Resume trains on in the region it was drawn in; the region 
 
 def round_uses(posterior: str, prior: str, observation: str, body) -> str:
     """What "Before you start" says the round uses: the posterior in use, its prior and the observation, by their
-    labels, and where the observation came from and its recordings' length, from its record's body, when every
-    recording is as long."""
+    labels, and, from the observation's record's body, where it came from and its recordings' length, when every
+    recording is as long, and, for an experiment of several variables, those its recordings record."""
     source = body.get("source") if isinstance(body, dict) else None
     source = source if isinstance(source, dict) else {}
     said = ROUND_SOURCE_WORDS.get(source.get("kind"), "")
@@ -1026,6 +1037,11 @@ def round_uses(posterior: str, prior: str, observation: str, body) -> str:
             lengths.add(None)
     seconds = lengths.pop() if len(lengths) == 1 else None
     tail = said.format(f"{seconds:g}") if said and seconds is not None and math.isfinite(seconds) else ""
+    conditioning = body.get("conditioning") if isinstance(body, dict) else None
+    conditioning = conditioning if isinstance(conditioning, dict) else {}
+    variables = conditioning.get("variables") or ()
+    if variables and len(conditioning.get("channels") or ()) > 1:
+        tail += (ROUND_VARIABLE_TEXT if len(variables) == 1 else ROUND_VARIABLES_TEXT).format(variables_words(variables))
     return ROUND_USES_TEXT.format(posterior, prior, observation, tail)
 
 

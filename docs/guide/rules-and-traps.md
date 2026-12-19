@@ -136,8 +136,9 @@ spend.** A remembered preference is harmless; a remembered measurement definitio
 to `core/config.py` that retired it, which once cost a multi-day run
 ([What the window remembers](window.md#what-the-window-remembers)). So the inference steps remember
 selections (the model and the experiment for training, the bounds file, the pickers of saved records,
-the cell file with its model, the mode, the recordings' files and their drives' kinds and
-frequencies, the design, the training budget and the narrowing round's) and no science setting: every
+the cell file with its model, the mode, the recordings' files, their drives' kinds and frequencies
+and the variables they record, the design, the training budget and the narrowing round's) and no
+science setting: every
 science setting opens at `core/config.py` on every launch (step 1's statistic sets at the generic
 numbers whole and the learned part, with the numbers between variables for an experiment of
 several), the recordings' amplitudes and frame intervals open blank at every launch, a plan fills a
