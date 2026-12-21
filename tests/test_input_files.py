@@ -17,14 +17,13 @@ import json
 import logging
 import re
 import shutil
-from collections import OrderedDict
 
 import pytest
 
 from core import cli, config
 from core.Helpers import file_manager, input_files, model_store
 from core.refusals import Refusal
-from tests._fixtures import TYPED_MODEL, inputs_of_your_own, sets_draft, typed_cfg
+from tests._fixtures import TYPED_MODEL, bounds_as_json, inputs_of_your_own, sets_draft, typed_cfg
 
 _PARSERS = {"bounds": file_manager.parse_bounds_file, "cell": file_manager.parse_values_file,
             "units": file_manager.parse_units_file}
@@ -60,15 +59,10 @@ def _in_order(parts) -> list:
     return [list(part.items()) if isinstance(part, dict) else part for part in parts]
 
 
-def _limits_alone(section) -> OrderedDict:
-    """A section of a bounds file as the writer takes it: each name with its two limits."""
-    return OrderedDict((name, limits) for name, (_value, limits) in section.items())
-
-
 def _as_json(path) -> str:
     """The JSON of the text file ``path``, by the functions that write it."""
     if path.parent.name == "bounds":
-        return input_files.bounds_text(*map(_limits_alone, file_manager.parse_bounds_file(path)[:3]))
+        return bounds_as_json(path)
     if path.parent.name == "cells":
         return input_files.cell_text(*file_manager.parse_values_file(path))
     return input_files.units_text(file_manager.parse_units_file(path))
@@ -152,15 +146,27 @@ def test_the_text_functions_write_the_format_in_the_order_given():
 
 
 def test_the_text_functions_write_nothing_their_readers_would_refuse():
-    """A value no reader takes back is refused as it is written, under the kind's own key: a limit that is no number, a
-    name that is none, a unit given twice, no unit at all."""
+    """A value no reader takes back is refused as it is written, under the kind's own key, and never raises another
+    error: a limit that is no number, None as a field left blank gives and a whole number past any float among them; a
+    name that is none, or that stands under two parts; a unit given twice, no unit at all, and one text in place of the
+    list, whose letters are not its units."""
     for field, write in (("bounds", lambda: input_files.bounds_text({"k": (0.0, float("inf"))}, {}, {})),
                          ("bounds", lambda: input_files.bounds_text({"k": (0.0,)}, {}, {})),
                          ("bounds", lambda: input_files.bounds_text({"k 1": (0.0, 1.0)}, {}, {})),
                          ("cell", lambda: input_files.cell_text({"x_init": float("nan")}, {}, {}, {})),
+                         ("bounds", lambda: input_files.bounds_text({"k": (0.0, None)}, {}, {})),
+                         ("bounds", lambda: input_files.bounds_text({"k": None}, {}, {})),
+                         ("bounds", lambda: input_files.bounds_text({"k": (0, 10 ** 400)}, {}, {})),
+                         ("bounds", lambda: input_files.bounds_text({"T": (1, 2)}, {"T": (1, 2)}, {})),
                          ("cell", lambda: input_files.cell_text({}, {"k": True}, {}, {})),
+                         ("cell", lambda: input_files.cell_text({}, {"k": None}, {}, {})),
+                         ("cell", lambda: input_files.cell_text({}, {"k": 10 ** 400}, {}, {})),
+                         ("cell", lambda: input_files.cell_text({}, {"T": 1}, {"T": 1}, {})),
                          ("units", lambda: input_files.units_text(("nm", "nm"))),
-                         ("units", lambda: input_files.units_text(()))):
+                         ("units", lambda: input_files.units_text(("nm", None))),
+                         ("units", lambda: input_files.units_text(())),
+                         ("units", lambda: input_files.units_text(None)),
+                         ("units", lambda: input_files.units_text("nm"))):
         with pytest.raises(Refusal, match="cannot be written") as refused:
             write()
         assert refused.value.field == field
@@ -174,6 +180,9 @@ _WRONG = {
     ("units", "a name given twice"): ('{"units": ["nm", "ms", "nm"]}', "'nm'"),
     ("bounds", "a part given twice"): ('{"parameters": {"k": [0, 1]}, "scales": {}, "parameters": {}}', "'parameters'"),
     ("units", "a part given twice"): ('{"units": ["nm"], "units": ["nm", "ms"]}', "'units'"),
+    # a name under two parts, each of which would be read
+    ("bounds", "a name under two parts"): ('{"parameters": {"T": [1, 2]}, "scales": {"T": [1, 3]}}', "'T'"),
+    ("cell", "a name under two parts"): ('{"initial": {}, "parameters": {"k": 0.8}, "scales": {"k": 0.9}}', "'k'"),
     # what Python's reader takes for a number and JSON does not hold, or holds as another thing
     ("bounds", "NaN"): ('{"parameters": {"k": [NaN, 1]}, "scales": {}}', "'k'"),
     ("cell", "NaN"): ('{"initial": {"x_init": NaN}, "parameters": {}, "scales": {}}', "'x_init'"),
@@ -239,23 +248,30 @@ def test_a_json_file_that_is_not_utf_8_is_refused_and_one_that_is_missing_is_not
             parse(path)
         assert refused.value.field == kind
         path.write_bytes(b"\xef\xbb\xbf" + _TYPED[kind].replace(", ", ",\r\n").encode("utf-8"))
-        assert _in_order(parse(path))[:1] == _in_order(parse(_file(tmp_path, f"{kind}-plain.json", _TYPED[kind])))[:1]
+        assert _in_order(parse(path)) == _in_order(parse(_file(tmp_path, f"{kind}-plain.json", _TYPED[kind]))), kind
         with pytest.raises(FileNotFoundError, match="File not found"):
             parse(tmp_path / f"no-{kind}.json")
 
 
-def test_a_broken_bounds_file_read_as_it_stands_leaves_out_what_is_broken(tmp_path):
-    """Read as it stands, for a page that shows a broken file so that it can be mended: an entry at fault, a name given
-    twice among them, and a part the file should not hold are left out and the rest kept in its order; a file whose
-    parts cannot be told, and text that is not JSON, are refused as they always are."""
+def test_a_broken_bounds_file_read_as_it_stands_keeps_each_name_at_fault_with_no_limits(tmp_path):
+    """Read as it stands, for a page that shows a broken file so that it can be mended: a name at fault, one given twice
+    among them, keeps its place with no limits, as a line of a text file with one limit does, so that a page has a blank
+    row to show and nothing is built a parameter short. Whatever has no name to keep is refused as it always is: a part
+    misspelt, left out, given twice or no part at all, a name under two parts, and text that is not JSON."""
     path = _file(tmp_path, "broken.json",
                  '{"parameters": {"k": [0, 1], "n": [5], "beta": [NaN, 2], "s": [1, 2], "tau": [0, 1], "tau": [0, 2],'
-                 ' "lam": [3, true], "f_max": [1, 3]}, "note": "mine"}')
+                 ' "lam": [3, true], "f_max": [1, 3]}, "scales": {"T": [280.0, "310"], "x_scale": [1, 2]}}')
     params, scales, drives, units = file_manager.parse_bounds_file(path, strict=False)
-    assert list(params.items()) == [("k", (None, (0.0, 1.0))), ("s", (None, (1.0, 2.0))), ("f_max", (None, (1.0, 3.0)))]
-    assert (scales, drives, units) == ({}, {}, ())
+    assert list(params.items()) == [("k", (None, (0.0, 1.0))), ("n", (None, ())), ("beta", (None, ())),
+                                    ("s", (None, (1.0, 2.0))), ("tau", (None, ())), ("lam", (None, ())),
+                                    ("f_max", (None, (1.0, 3.0)))]
+    assert list(scales.items()) == [("T", (None, ())), ("x_scale", (None, (1.0, 2.0)))]
+    assert (drives, units) == ({}, ())
     for text in ('{"parameters": {"k": [0, 1],}, "scales": {}}', '{"parameters": 3, "scales": {}}', "[]",
-                 '{"parameters": {"k": [0, 1]}, "parameters": {}, "scales": {}}'):
+                 '{"parameters": {"k": [0, 1]}, "parameters": {}, "scales": {}}', '{"parameters": {"k": [0, 1]}}',
+                 '{"parameter": {"k": [0, 1]}, "scales": {}}',
+                 '{"parameters": {"k": [0, 1]}, "scale": {}, "scales": {}}',
+                 '{"parameters": {"k": [0, 1]}, "scales": {"k": [0, 1]}}'):
         with pytest.raises(Refusal) as refused:
             file_manager.parse_bounds_file(_file(tmp_path, "worse.json", text), strict=False)
         assert refused.value.field == "bounds", text
@@ -263,7 +279,9 @@ def test_a_broken_bounds_file_read_as_it_stands_leaves_out_what_is_broken(tmp_pa
 
 def test_the_prior_step_says_what_is_wrong_with_a_json_bounds_file(tmp_path, monkeypatch):
     """The Prior step's one reading of a bounds file, on JSON: the page's own words for limits the wrong way round, the
-    refusal's for an entry that cannot be read, and the configuration for a file with nothing wrong."""
+    refusal's, with its place, for an entry that cannot be read and for a misspelt part, and the configuration for a
+    file with nothing wrong. A file from which no parameter could be read is said with the place its reader refuses, in
+    either format, and only one its reader refuses nowhere is said to name no parameter."""
     from core.gui.panels.inference.prior_tab import configuration_on
     from tests._fixtures import models_of_your_own
     text = _as_json(config.bounds_folder(TYPED_MODEL) / "master_tier1.txt")
@@ -277,8 +295,26 @@ def test_the_prior_step_says_what_is_wrong_with_a_json_bounds_file(tmp_path, mon
             None, "The bounds file cannot be used. The lower limit of k, 5, must be less than its upper limit, 0.01.")
         made, why = said("typed.json", '"k": [0.01, 5.0]', '"k": [0.01, true]')
         assert made is None and "'typed.json'" in why and "'k'" in why and "true" in why, why
+        made, why = said("twice.json", '"k": [0.01, 5.0]', '"k": [0.01, 5.0], "k": [0.01, 5.0]')
+        assert made is None and "'twice.json'" in why and "'k'" in why and "given twice" in why, why
+        made, why = said("part.json", '"parameters"', '"parameter"')
+        assert made is None and "'part.json'" in why and "'parameter'" in why, why
         made, why = said("whole.json", '"k": [0.01, 5.0]', '"k": [0.01, 6]')
         assert why == "" and made.params_dict["k"] == (None, (0.01, 6.0)), why
+
+        scales = "# Dimensional Parameters\nx_scale in (10, 100)\nt_scale in (1, 40)\n"
+        for name, one, place in (("one.json", '{"parameters": {"k": [0.01]}, "scales": {"t_scale": [1, 40]}}', "'k'"),
+                                 ("one.txt", f"# Parameters\nk 0.01 5\n{scales}", "line 2"),
+                                 ("none.txt", scales, ""), ("units.txt", _AS_TEXT["units"], "")):
+            (tmp_path / "alone").mkdir(exist_ok=True)
+            path = _file(tmp_path / "alone", name, one)
+            made, why = configuration_on(sets_draft(), bounds_path=str(path), hw=config.cpu_device())
+            assert made is None, name
+            if place:
+                assert f"'{name}'" in why and place in why and "names no parameter" not in why, why
+            else:
+                assert why == "The bounds file cannot be used. It names no parameter of the model.", (name, why)
+            path.unlink()
 
 
 def test_a_cell_that_cannot_be_read_is_said_once(tmp_path):
@@ -375,7 +411,12 @@ def test_a_model_saved_holds_its_units_as_text_under_the_name_of_text(tmp_path, 
 def test_prism_overwrites_only_what_it_wrote(kind, tmp_path):
     """PRISM writes where nothing stands, over a file it wrote that holds other values, and over the same values typed
     by hand; it says why not, naming the file, beside the text file of that name, though that holds the same values, and
-    over a file it wrote that was changed by hand and one it never wrote. A reader minds none of this."""
+    over a file it wrote that was changed by hand and one it never wrote. What to do is said too, and fits the file:
+    another name for a bounds or a cell file, and for a units file, which has only one, to rename or remove it. A reader
+    minds none of this."""
+    advice, other = "another name", "rename or remove it"
+    if kind == "units":
+        advice, other = other, advice
     path = tmp_path / "default.json"
     new = {"bounds": lambda: input_files.bounds_text({"k": (0.02, 5), "n": (10, 300)}, {"x_scale": (10, 100)}, {}),
            "cell": lambda: input_files.cell_text({"x_init": 0}, {"k": 0.9, "n": 50}, {"x_scale": 62.14}, {}),
@@ -391,6 +432,7 @@ def test_prism_overwrites_only_what_it_wrote(kind, tmp_path):
     _PARSERS[kind](path)                                                        # read as any other
     why = input_files.may_write(path, new)
     assert why and "default.json" in why and "by hand" in why, why              # its own, changed by hand
+    assert advice in why and other not in why, why
     path.write_text(_TYPED[kind], encoding="utf-8")
     why = input_files.may_write(path, new)
     assert why and "default.json" in why and "by hand" in why, why              # never its own
@@ -399,7 +441,7 @@ def test_prism_overwrites_only_what_it_wrote(kind, tmp_path):
     _file(tmp_path, "default.txt", _AS_TEXT[kind])
     for text in (new, _written(kind)):
         why = input_files.may_write(path, text)
-        assert why and "default.txt" in why, why
+        assert why and "default.txt" in why and advice in why and other not in why, why
 
 
 def test_a_file_changed_without_its_values_seeming_to_change_is_still_a_persons(tmp_path):
@@ -499,6 +541,13 @@ def test_a_cell_is_found_by_its_name_in_either_format(tmp_path, monkeypatch, cap
     with pytest.raises(Refusal) as refused:
         points(("nosuch",))
     assert refused.value.field == "cell" and "master_weak, typed" in str(refused.value), refused.value
+    (folder / "typed.json").write_text(held.replace('"k": 0.8', '"k": true'), encoding="utf-8")
+    with pytest.raises(Refusal) as refused:
+        points(("typed",))
+    said = str(refused.value)
+    assert refused.value.field == "cell" and said.startswith("The cell file 'typed.json' cannot be read at 'k'"), said
+    assert said.count("cannot be read") == 1, f"the sentence opens twice: {said}"
+    (folder / "typed.json").write_text(held.replace('"k": 0.8', '"k": 0.9'), encoding="utf-8")
     read = cells_read(cfg)
     assert list(read) == ["master_entrained", "master_spont", "master_spont_tier1", "master_weak", "typed"]
     assert read["typed"]["k"] == 0.9 and cells_holding(cfg, read) == ("master_spont_tier1", "typed")

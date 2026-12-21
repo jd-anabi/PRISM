@@ -721,8 +721,9 @@ def test_a_model_chosen_reads_its_units_file_again_and_a_drawing_does_not(monkey
 
 
 def test_the_units_line_says_why_a_units_file_that_is_there_cannot_be_read(tmp_path, monkeypatch):
-    """A model whose units file is typed wrongly, and one whose units stand in both formats, say so under "Units", each
-    naming its file: neither is said to have none."""
+    """A model whose units file is typed wrongly, one whose units stand in both formats and one whose file lists none
+    say so under "Units", each naming its file: none is said to have no units file, and the line never stops at its
+    colon."""
     from core import config
     inputs_of_your_own(monkeypatch, tmp_path / "inputs")
     hopf_listed(monkeypatch)
@@ -739,6 +740,16 @@ def test_the_units_line_says_why_a_units_file_that_is_there_cannot_be_read(tmp_p
     said = page.units_line.plain_text()
     assert said.startswith("This model's units cannot be read: The units file 'units.json' cannot be read at line 1, ")
     assert "no units file" not in said and page.units_text.text() == "", said
+    (folder / "units.json").unlink()
+    (folder / "units.txt").write_text("# Parameters\nk in (0, 1)\n", encoding="utf-8")
+    _pick(page.model_combo, TYPED_MODEL)
+    _pick(page.model_combo, "HOPF")
+    said = page.units_line.plain_text()
+    assert said == ("This model's units cannot be read: The file units.txt holds no units: a units file lists them "
+                    "under \"# Units\"."), said
+    page._units_read.clear()                         # a model whose file no reading has looked at yet
+    page._say_the_units_file()
+    assert page.units_line.plain_text() == "", "the line ends at its colon"
 
 
 def test_a_held_model_whose_units_file_cannot_be_read_is_named_by_its_file(monkeypatch):

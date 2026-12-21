@@ -734,7 +734,8 @@ class ConfigPanel(StepPage):
                 path = cli.resolve_units_file(model)
                 tokens = file_manager.parse_units_file(path)
                 where = Path(path).resolve().relative_to(Path(config.RESOURCES_ROOT).resolve()).as_posix()
-                self._units_read[model] = (units_words(tokens), where, "")
+                self._units_read[model] = (units_words(tokens), where,
+                                           "" if tokens else NO_UNITS_TEXT.format(Path(path).name))
             except Refusal as refused:
                 self._units_read[model] = ("", "", refused.message)
             except Exception as error:               # noqa: BLE001 -- a model's units file is the model's own trouble
@@ -1278,13 +1279,15 @@ class ConfigPanel(StepPage):
         self._say_the_units_file()
 
     def _say_the_units_file(self) -> None:
-        """The line under the units row: the units of the file chosen and where they come from; reads no file."""
+        """The line under the units row: the units of the file chosen and where they come from, or why there are none;
+        blank while the model's file has not been looked at. Reads no file."""
         if self.units_choice.currentData() == OWN_UNITS and self._own_units is not None:
             words = units_words(self._file_units.get(str(self._own_units), ()))
             self.units_line.set_text(UNITS_FROM.format(words, f"the file {_may_wrap(Path(self._own_units).name)}"))
             return
         words, where, trouble = self._units_read.get(self.model_combo.currentText(), ("", "", ""))
-        self.units_line.set_text(UNITS_FROM.format(words, where) if words else UNITS_UNREAD.format(trouble))
+        self.units_line.set_text(UNITS_FROM.format(words, where) if words
+                                 else UNITS_UNREAD.format(trouble) if trouble else "")
 
     def _units_folder(self) -> str:
         """The folder the chooser of a units file opens at: the folder of the model shown, which holds its units file,

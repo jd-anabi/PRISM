@@ -1572,6 +1572,13 @@ _HOPF_FILES = {
 _INPUTS_ROOT: "list[Path]" = []
 
 
+def bounds_as_json(path) -> str:
+    """The text of the JSON bounds file that holds what the text bounds file ``path`` holds, as PRISM writes one."""
+    from core.Helpers import file_manager, input_files
+    return input_files.bounds_text(*({name: limits for name, (_value, limits) in part.items()}
+                                     for part in file_manager.parse_bounds_file(path)[:3]))
+
+
 def write_hopf_folder(models) -> Path:
     """Hopf's folder written under ``models``, a folder of every model's of the test's own: its units file, its bounds
     file and its cell file, as an earlier PRISM shipped them, and no model file. The folder."""

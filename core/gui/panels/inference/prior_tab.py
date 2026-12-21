@@ -40,8 +40,8 @@ from core import config
 from core.artifacts import default_store
 from core.artifacts.earlier import is_earlier, refused_as_earlier
 from core.artifacts.provenance import file_ref
-from core.Helpers import file_manager
-from core.refusals import Refusal, default_clause, require_at_least, require_positive
+from core.Helpers import file_manager, input_files
+from core.refusals import Refusal, default_clause, require_at_least, require_file, require_positive
 from core.SBI import set_models
 
 from ... import plans, record_words, settings, style, texts
@@ -157,14 +157,33 @@ def _limits_trouble(cfg) -> str:
         return f"{type(error).__name__}: {error}"
 
 
-def _file_trouble(path) -> str:
-    """What is wrong with the limits the bounds file at ``path`` gives, read as it stands, by the rule the limits typed by
-    hand are held to; "" for none, and for a file this reading cannot read, whose trouble the builder says."""
+def _cannot_read(error: Exception) -> str:
+    """Why a bounds file cannot be read, in a sentence: a refusal's own, which names the file and the place in it, and
+    any other error's after the page's opening."""
+    if isinstance(error, Refusal):
+        return error.message
+    return f"The bounds file cannot be read: {type(error).__name__}: {error}"
+
+
+def _read_as_it_stands(path) -> tuple:
+    """The three parts of the bounds file at ``path``, read as it stands, and what is wrong with it in a sentence, ""
+    for nothing: the parts are None for a file that cannot be read. The limits it gives are held to the rule of the
+    limits typed by hand. Where its own reader refuses it by its place, that is the sentence said when it says more than
+    the rule: for a file from which no parameter could be read, and for JSON, whose names at fault are kept with no
+    limits whatever their fault is."""
     try:
-        params, rescale, forcing, _ = file_manager.parse_bounds_file(path, strict=False)
-    except Exception:                        # noqa: BLE001 -- the builder says what is wrong with such a file
-        return ""
-    return _limits_trouble(SimpleNamespace(params_dict=params, rescale_params=rescale, force_params_dict=forcing))
+        require_file("bounds", path, "bounds")   # one that has gone, in the words the builder refuses it with
+        parts = file_manager.parse_bounds_file(path, strict=False)[:3]
+    except Exception as error:               # noqa: BLE001 -- said, not raised
+        return None, _cannot_read(error)
+    params, rescale, forcing = parts
+    trouble = _limits_trouble(SimpleNamespace(params_dict=params, rescale_params=rescale, force_params_dict=forcing))
+    if trouble and (not params or input_files.is_json(path)):
+        try:
+            file_manager.parse_bounds_file(path)
+        except Refusal as refused:
+            return parts, refused.message
+    return parts, FILE_UNUSABLE.format(trouble) if trouble else ""
 
 
 def configuration_on(draft, **source) -> tuple:
@@ -174,15 +193,13 @@ def configuration_on(draft, **source) -> tuple:
     if "bounds_path" in source:
         # The file's limits held to the page's own rule first, the file read as it stands: a parameter with limits no
         # rule allows is said in the page's words, and the builder's reader refuses a line it cannot read.
-        trouble = _file_trouble(source["bounds_path"])
+        _parts, trouble = _read_as_it_stands(source["bounds_path"])
         if trouble:
-            return None, FILE_UNUSABLE.format(trouble)
+            return None, trouble
     try:
         made = draft.make_config(**source)
-    except Refusal as refused:
-        return None, refused.message
     except Exception as error:               # noqa: BLE001 -- a file the builder cannot read is its trouble, said
-        return None, f"The bounds file cannot be read: {type(error).__name__}: {error}"
+        return None, _cannot_read(error)
     trouble = _limits_trouble(made)
     return (None, FILE_UNUSABLE.format(trouble)) if trouble else (made, "")
 
@@ -347,6 +364,7 @@ class PriorPanel(StepPage):
         self._bounds_pick = ("", "")             # the model and the bounds file that came into use last
         self._kept_pick = None                   # the same, as the settings file gave it, until a model is applied
         self._grid_from = None                   # the bounds file the limits typed by hand were loaded from
+        self._grid_trouble = ""                  # why the file selected gave the limits typed by hand none
         self._lists_wait = False                 # the reading after the typing stops reads neither list
         self._pending = None                     # a plan's bounds file, waiting for step 1 to apply a model
         self._pending_model = None               # the model on step 1's form that file was filled for
@@ -581,7 +599,8 @@ class PriorPanel(StepPage):
         if self._typed():
             trouble = self.bounds_grid.problems()
             if trouble:
-                found["bounds_typed"] = (trouble[0], trouble[0])
+                said = trouble[0] if self.bounds_grid.is_loaded() else self._grid_trouble or trouble[0]
+                found["bounds_typed"] = (said, said)
         return found
 
     def facts_from_form(self) -> tuple:
@@ -712,6 +731,8 @@ class PriorPanel(StepPage):
             self._candidate, self._candidate_key, self._candidate_error = None, None, ""
             return
         if self._typed():
+            if self._grid_trouble:
+                self._load_the_grid()                # the file may have been mended since
             if self.bounds_grid.problems():
                 self._candidate, self._candidate_key, self._candidate_error = None, None, ""
                 return
@@ -854,18 +875,21 @@ class PriorPanel(StepPage):
 
     def _load_the_grid(self) -> None:
         """Fill the limits typed by hand from the file selected, read as it stands, so that a broken one can be mended
-        here (a line its reader refuses is left out, or kept blank); a file that cannot be read leaves them as they
-        were."""
+        here: a name whose limits cannot be read stands blank, but a line of a text file with no name and brackets on it
+        is left out. A file that cannot be read, or that gives no parameter, empties them, since those of the file
+        before it are not its own, and why is said under the tick (``problems``)."""
         path = self.bounds_picker.selected_path()
+        self._grid_trouble = ""
         if not path:
             return
-        try:
-            params, rescale, forcing, _ = file_manager.parse_bounds_file(path, strict=False)
-            self.bounds_grid.load(params, rescale, forcing)
-        except Exception:                    # noqa: BLE001 -- the file's trouble is said beside the list
-            return
-        self._grid_from = path
-        self._a_stop_joined()
+        parts, trouble = _read_as_it_stands(path)
+        if parts is None or not parts[0]:
+            self._grid_trouble, self._grid_from, parts = trouble, None, ({}, {}, {})
+        else:
+            self._grid_from = path
+        if parts[0] or self.bounds_grid.is_loaded():     # empty already, they are left alone: a load asks for a reading
+            self.bounds_grid.load(*parts)
+            self._a_stop_joined()
 
     def on_draft_set(self, draft) -> None:
         """Step 1 applied: the list of bounds files points at the folder a configuration of the model is built from, its

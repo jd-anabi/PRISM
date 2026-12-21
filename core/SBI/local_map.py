@@ -430,6 +430,9 @@ def _holds_the_box(cfg, path: Path) -> bool:
     warned of, naming the file."""
     try:
         _inits, params, rescale, _forcing = file_manager.parse_values_file(str(path))
+    except Refusal as refused:           # it names the file and what is wrong with it
+        log.warning(f"[identifiability] a cell file is left out. {refused.message}")
+        return False
     except Exception as error:           # noqa: BLE001 -- a file of the folder the box cannot read is no cell of it
         log.warning(f"[identifiability] the cell file '{path.name}' is left out: it does not parse "
                     f"({str(error).rstrip('.')}).")
@@ -500,6 +503,7 @@ def points_of(cfg, sampler, experiment, designs: Designs, *, cells, prior_draws:
     else:
         for name in cells:
             path = _cell_path(cfg, name)
+            file_manager.parse_values_file(str(path))        # one that cannot be read says so itself, naming the file
             try:
                 values = _cell_values(cfg, path)
             except Refusal as error:

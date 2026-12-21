@@ -64,7 +64,7 @@ _UNITS = _Kind("units", ("units",), "a units file holds 'units' alone")
 def bounds_text(parameters: Mapping, scales: Mapping, drives: Mapping) -> str:
     """The text of a bounds file, to be written as UTF-8: each part a mapping of a name to its two limits, in its order.
     What ``read_json_bounds`` would refuse is refused here, under the bounds."""
-    return _text(_BOUNDS, {part: {name: [_plain(limit) for limit in limits] for name, limits in held.items()}
+    return _text(_BOUNDS, {part: {name: _plain(limits) for name, limits in held.items()}
                            for part, held in zip(_BOUNDS.parts, (parameters, scales, drives))})
 
 
@@ -77,14 +77,21 @@ def cell_text(initial: Mapping, parameters: Mapping, scales: Mapping, drives: Ma
 
 def units_text(tokens) -> str:
     """The text of a units file, to be written as UTF-8, its units in the order given. What ``read_json_units`` would
-    refuse is refused here, under the units."""
-    return _text(_UNITS, {"units": [str(token) for token in tokens]})
+    refuse is refused here, under the units, one text in place of the list among it: its letters are not its units."""
+    return _text(_UNITS, {"units": tokens if tokens is None or isinstance(tokens, str) else list(tokens)})
 
 
 def _plain(value):
-    """A number as the float JSON writes in full; a truth value and a text as they are, for the reader's rule to
-    refuse."""
-    return value if isinstance(value, (bool, str)) else float(value)
+    """A number as the float JSON writes in full, and a list of them as such a list. Whatever is no number a float holds
+    (None, a truth value, a text, a whole number past any float) as it is, for the reader's rule to refuse."""
+    if isinstance(value, (list, tuple)):
+        return [_plain(one) for one in value]
+    if isinstance(value, (bool, str)):
+        return value
+    try:
+        return float(value)
+    except (TypeError, ValueError, OverflowError):
+        return value
 
 
 def _text(kind: _Kind, document: dict) -> str:
@@ -116,9 +123,10 @@ def read_json_bounds(path, *, strict: bool = True) -> tuple:
     and the drives, each ``{name: (None, (lo, hi))}`` in the file's order, and no units, which this format has no place
     for. A ``Refusal`` under the bounds names the file and the place at fault.
 
-    ``strict=False`` reads the file as it stands, for a page that shows a broken file so that it can be mended: an entry
-    at fault, and a part a bounds file does not hold, are left out. A file whose parts cannot be told, text that is not
-    JSON among them, is still refused."""
+    ``strict=False`` reads the file as it stands, for a page that shows a broken file so that it can be mended: a name
+    at fault keeps its place with no limits, ``(None, ())``, as a line of a text file whose limits are not two does, so
+    that the page has a blank row to show and nothing is built without that name. All else is refused as it always is:
+    a part misspelt or missing, a name under two parts, text that is not JSON."""
     return (*_values(_BOUNDS, _document(_BOUNDS, path), _unread(_BOUNDS, path), strict=strict), ())
 
 
@@ -157,8 +165,8 @@ def _refused(kind: _Kind, opening: str, place: str, why: str) -> Refusal:
 
 
 def _said(value) -> str:
-    """A value as a file gives it, cut short: true, "0.8", NaN, [5]."""
-    said = json.dumps(value, ensure_ascii=False)
+    """A value as a file gives it, cut short: true, "0.8", NaN, [5]; one no file can give, a writer's, by its words."""
+    said = json.dumps(value, ensure_ascii=False, default=str)
     return said if len(said) <= _SAID_AT_MOST else said[:_SAID_AT_MOST - 3] + "..."
 
 
@@ -196,31 +204,32 @@ def _not_json(text: str, error: json.JSONDecodeError) -> tuple[str, str]:
 
 def _values(kind: _Kind, document, opening: str, *, strict: bool = True) -> tuple:
     """What ``document`` holds, by the rules of ``kind``: its units, or each of its parts as an ordered mapping. A
-    refusal opens with ``opening``. With ``strict`` off, an entry at fault and a part ``kind`` does not hold are left
-    out, and one that is missing is empty."""
+    refusal opens with ``opening``. With ``strict`` off, a bounds file's name at fault is kept with no limits."""
     if not isinstance(document, _Object):
-        raise _refused(kind, opening, "", f"{kind.holds}, and this one gives {_said(document)}")
+        raise _refused(kind, opening, "", f"{kind.holds}, not {_said(document)}")
     if document.twice:
         raise _refused(kind, opening, repr(document.twice[0]), "it is given twice")
-    if strict:
-        for part in document:
-            if part not in kind.parts and part != STAMP:
-                raise _refused(kind, opening, repr(part), kind.holds)
-        for part in kind.parts:
-            if part not in document and part != "drives":
-                raise _refused(kind, opening, "", f"{part!r} is missing; {kind.holds}")
+    for part in document:
+        if part not in kind.parts and part != STAMP:
+            raise _refused(kind, opening, repr(part), kind.holds)
+    for part in kind.parts:
+        if part not in document and part != "drives":
+            raise _refused(kind, opening, "", f"{part!r} is missing; {kind.holds}")
     if kind is _UNITS:
         return _units(document["units"], opening)
     take = _limits if kind is _BOUNDS else _number
-    return tuple(_entries(kind, part, document.get(part, _Object()), take, opening, strict) for part in kind.parts)
+    read = {part: _entries(kind, part, document.get(part, _Object()), take, opening, strict) for part in kind.parts}
+    for name in read["parameters"]:
+        if name in read["scales"]:               # each part has its own reader downstream, so both would be used
+            raise _refused(kind, opening, repr(name), "it is given under both 'parameters' and 'scales'")
+    return tuple(read.values())
 
 
 def _entries(kind: _Kind, part: str, held, take: Callable, opening: str, strict: bool) -> OrderedDict:
     """The entries of one part, in its order, each value read by ``take``, which raises a ValueError saying why it is
-    not one."""
+    not one: refused, naming the entry, or with ``strict`` off kept with no limits."""
     if not isinstance(held, dict):
-        raise _refused(kind, opening, repr(part), f"names and their numbers belong here, and the file gives "
-                                                  f"{_said(held)}")
+        raise _refused(kind, opening, repr(part), f"names and their numbers belong here, not {_said(held)}")
     read = OrderedDict()
     for name, value in held.items():
         try:
@@ -232,6 +241,7 @@ def _entries(kind: _Kind, part: str, held, take: Callable, opening: str, strict:
         except ValueError as why:
             if strict:
                 raise _refused(kind, opening, f"{name!r} under {part!r}", str(why)) from None
+            read[name] = None, ()
     return read
 
 
@@ -245,24 +255,24 @@ def _number(value) -> float:
             number = math.inf
         if math.isfinite(number):
             return number
-    raise ValueError(f"a number belongs here, and the file gives {_said(value)}")
+    raise ValueError(f"a number belongs here, not {_said(value)}")
 
 
 def _limits(value) -> tuple:
     """A parameter's two limits as a text bounds file gives them, with None in the place of a value."""
     if not isinstance(value, list) or len(value) != 2:
-        raise ValueError(f"two limits belong here, the lower and the upper, and the file gives {_said(value)}")
+        raise ValueError(f"two limits belong here, the lower and the upper, not {_said(value)}")
     return None, tuple(_number(limit) for limit in value)
 
 
 def _units(held, opening: str) -> tuple[str, ...]:
     """The units of a list of them, each one word and each given once."""
     if not isinstance(held, list) or not held:
-        raise _refused(_UNITS, opening, "'units'", f"a list of units belongs here, and the file gives {_said(held)}")
+        raise _refused(_UNITS, opening, "'units'", f"a list of units belongs here, not {_said(held)}")
     for at, unit in enumerate(held):
         if not isinstance(unit, str) or not _UNIT.fullmatch(unit):
-            raise _refused(_UNITS, opening, "'units'", f"each unit is one word in quotes, with no power, and the file "
-                                                       f"gives {_said(unit)}")
+            raise _refused(_UNITS, opening, "'units'", f"each unit is one word in quotes, with no power, not "
+                                                       f"{_said(unit)}")
         if unit in held[:at]:
             raise _refused(_UNITS, opening, repr(unit), "this unit is given twice")
     return tuple(held)
@@ -318,25 +328,27 @@ def named(folder, stem: str, field: str) -> "Path | None":
 def may_write(path, text: str) -> "str | None":
     """Why PRISM does not write ``text`` (one of this module's texts) at ``path``, a ``.json`` file, in a sentence a
     page can show; None when it may: nothing is there, or a file PRISM wrote that nobody changed since, or one typed by
-    hand that holds the same values. A text file of that name stands in the way whatever it holds."""
+    hand that holds the same values. A text file of that name stands in the way whatever it holds. The sentence ends
+    with what to do: a units file has one name alone, so another cannot be chosen for it."""
     path = Path(path)
+    kind, wanted = _of_text(text)
+    advice = "rename or remove it first" if kind is _UNITS else "choose another name"
     twin = _twin(path)
     if twin is not None and twin.is_file():
-        return f"{twin.name} is already there, and one name means one file: choose another name."
+        return f"{twin.name} is already there, and one name means one file: {advice}."
     if not path.exists():
         return None
-    kind, wanted = _of_text(text)
     try:
         document = _document(kind, path)
         held = _values(kind, document, "")       # strict: a name given twice hides behind a digest that fits
     except OSError:
-        return f"{path.name} is there and cannot be read, so PRISM leaves it as it is: choose another name."
+        return f"{path.name} is there and cannot be read, so PRISM leaves it as it is: {advice}."
     except Refusal:                              # nothing PRISM wrote reads wrongly
         pass
     else:
         if document.get(STAMP) == _digest(document) or held == wanted:
             return None
-    return f"{path.name} was typed or changed by hand, so PRISM leaves it as it is: choose another name."
+    return f"{path.name} was typed or changed by hand, so PRISM leaves it as it is: {advice}."
 
 
 def already_holds(path, text: str) -> bool:

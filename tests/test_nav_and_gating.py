@@ -1170,6 +1170,89 @@ def test_a_malformed_bounds_file_is_refused_beside_the_list(line, said, tmp_path
     assert _line_of(page, "bounds") == ("err", said), "a file written since it was read was not read again"
 
 
+@pytest.mark.parametrize("fault", ['"T": [280.0]', '"T": [280.0, "310"]', '"T": [1.0, 2.0],\n    "T": [280.0, 310.0]'],
+                         ids=["one limit", "a text", "given twice"])
+def test_a_json_entry_at_fault_stands_blank_among_the_limits_typed_and_nothing_is_built(fault, tmp_path, store,
+                                                                                       typed_listed, monkeypatch):
+    """A scale typed wrongly in a JSON bounds file, the limits typed by hand opened on it: its row stands, blank, the
+    line under the tick names it and nothing can be built, since a prior built without it would be another model's.
+    Both limits typed, the build is offered on them."""
+    from tests._fixtures import bounds_as_json
+    folder = _own_folder_in(tmp_path, monkeypatch)
+    screen, page = _prior_step()
+    text = bounds_as_json(folder / "master_tier1.txt")
+    assert '"T": [280.0, 310.0]' in text
+    (folder / "short.json").write_text(text.replace('"T": [280.0, 310.0]', fault), encoding="utf-8")
+    page.bounds_picker.repoint(folder, "short.json")
+    page.typed_tick.setChecked(True)
+    page.read_facts()
+    assert ("RESCALE", "T") in page.bounds_grid._rows, "the entry at fault has no row to mend"
+    row = page.bounds_grid._rows[("RESCALE", "T")]
+    assert (row.lo.text(), row.hi.text()) == ("", "")
+    assert _line_of(page, "bounds_typed") == ("err", "The limits of T must both be numbers.")
+    assert not page.foot.main_button.isEnabled() and page._candidate is None
+    row.lo.setText("280")
+    row.hi.setText("310")
+    page.read_facts()
+    assert page.foot.main_button.isEnabled(), page.foot.reason.text()
+    assert page._candidate.rescale_params["T"] == (None, (280.0, 310.0))
+
+
+@pytest.mark.parametrize("case", ["a trailing comma", "both formats", "bytes that are no text", "no line it can read"])
+def test_a_file_that_cannot_be_read_empties_the_limits_typed_and_says_why(case, tmp_path, store, typed_listed,
+                                                                         monkeypatch):
+    """With the limits typed by hand opened on a good file, a file chosen that cannot be read leaves none of the good
+    file's limits standing: they are emptied, its trouble is said under the tick and nothing can be built, at the choice
+    and after the reading. The good file chosen again fills them and takes the sentence away; and so does the file
+    itself, chosen still, once it is mended."""
+    import os
+    from tests._fixtures import bounds_as_json
+    folder = _own_folder_in(tmp_path, monkeypatch)
+    screen, page = _prior_step()
+    good = bounds_as_json(folder / "master_tier1.txt").replace('"k": [0.01, 5.0]', '"k": [1.0, 2.0]')
+    lines = (folder / "master_tier1.txt").read_text(encoding="utf-8")
+    name, data, said = {
+        "a trailing comma": ("wide.json", good.replace("\n  },\n  \"scales\"", ",\n  },\n  \"scales\"").encode("utf-8"),
+                             "The bounds file 'wide.json' cannot be read at line 12, column 27: no comma may stand"),
+        "both formats": ("wide.json", good.encode("utf-8"), "Two bounds files stand under one name, 'wide.json' and "),
+        "bytes that are no text": ("wide.txt", b"\xff\xfe\x00", "The bounds file cannot be read: UnicodeDecodeError: "),
+        "no line it can read": ("wide.txt", b"# Parameters\nk 1 2\n",
+                                "The bounds file 'wide.txt' cannot be read at line 2"),
+    }[case]
+    page.bounds_picker.restore_key("master_tier1.txt")
+    page.typed_tick.setChecked(True)
+    page.read_facts()
+    assert page.foot.main_button.isEnabled(), page.foot.reason.text()
+    (folder / name).write_bytes(data)
+    if case == "both formats":
+        (folder / "wide.txt").write_text(lines, encoding="utf-8")
+    page.bounds_picker.refresh()
+    page.bounds_picker.restore_key(name)
+    for read in (False, True):
+        if read:
+            page.read_facts()
+        kind, words = _line_of(page, "bounds_typed")
+        assert kind == "err" and words.startswith(said), (read, kind, words)
+        assert not page.bounds_grid.is_loaded() and not page.foot.main_button.isEnabled(), read
+    assert page._candidate is None and page.foot.reason.text() == "Cannot start yet: the limits typed cannot be used."
+    page.bounds_picker.restore_key("master_tier1.txt")
+    page.read_facts()
+    row = page.bounds_grid._rows[("PARAM", "k")]
+    assert (row.lo.value_or_none(), row.hi.value_or_none()) == (0.01, 5.0)
+    assert _line_of(page, "bounds_typed") == ("", "") and page.foot.main_button.isEnabled()
+    page.bounds_picker.restore_key(name)
+    assert not page.bounds_grid.is_loaded()
+    if case == "both formats":
+        os.unlink(folder / "wide.txt")
+    else:
+        (folder / name).write_text(good if name.endswith(".json") else lines.replace("k in (0.01, 5)", "k in (1, 2)"),
+                                   encoding="utf-8")
+    page.read_facts()
+    row = page.bounds_grid._rows[("PARAM", "k")]
+    assert (row.lo.value_or_none(), row.hi.value_or_none()) == (1.0, 2.0)
+    assert _line_of(page, "bounds_typed") == ("", "") and page.foot.main_button.isEnabled()
+
+
 def test_a_bounds_line_the_reader_cannot_read_is_refused_beside_the_list_in_the_readers_words(tmp_path, store,
                                                                                              typed_listed, monkeypatch):
     """A line of a parameter section that holds no parameter with its limits is refused by the bounds file's reader,

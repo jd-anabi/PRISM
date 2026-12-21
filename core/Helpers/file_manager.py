@@ -177,7 +177,7 @@ def parse_bounds_file(file_name: str, *, strict: bool = True) -> tuple:
     without a word, so a typo could drop a parameter or leave one with no box. ``strict=False`` reads the
     file as it stands, such a line skipped or kept as written, for a page that shows a broken file so that
     it can be mended. A ``#`` line, a blank line and a line outside the three sections are read as before.
-    In a JSON file, whose own rules are in ``input_files``, an entry at fault is refused or left out likewise.
+    In a JSON file, whose own rules are in ``input_files``, a name at fault is refused, or kept with no limits.
 
     :return: (parameters, rescale_params, forcing_params, collected_units) where each param dict maps
              {name: (None, (lo, hi))} -- the value slot is None until a cell file fills it.
