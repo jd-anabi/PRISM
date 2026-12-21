@@ -10,11 +10,12 @@ Validation is explicit because ``FloatField.value()`` silently returns 0.0 on un
 "min" box would otherwise become a real bound of 0. ``problems()`` returns human-readable strings and the
 callers refuse to build anything while it is non-empty.
 """
-import math
 from collections import OrderedDict
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (QFormLayout, QHBoxLayout, QLabel, QVBoxLayout, QWidget)
+
+from core.Helpers.input_files import limit_problems, two_limits
 
 from .. import design, fonts
 from .field_row import LabeledFieldRow
@@ -22,28 +23,8 @@ from .labeled_inputs import FloatField
 from .forms import make_form
 
 NOT_LOADED_TEXT = "No limits are loaded: choose a bounds file to start them from."
-NOT_NUMBERS_TEXT = "The limits of {} must both be numbers."
-CROSSED_TEXT = "The lower limit of {}, {:g}, must be less than its upper limit, {:g}."
 #: A limit typed that the field itself refuses, a comma for a point: its words, then the field's own.
 FIELD_SAYS_TEXT = "The {} limit of {} reads {}. {}"
-
-
-def limit_problems(limits) -> list:
-    """What is wrong with ``limits``, each ``(name, lower, upper)`` in their order, a limit None where it reads as no
-    number: one sentence for each parameter whose limits are not two numbers, the lower below the upper. The one rule
-    for the limits a bounds file gives and those typed by hand."""
-    out = []
-    for name, lo, hi in limits:
-        if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in (lo, hi)):
-            out.append(NOT_NUMBERS_TEXT.format(name))
-        elif not lo < hi:
-            out.append(CROSSED_TEXT.format(name, lo, hi))
-    return out
-
-
-def two_limits(bounds) -> tuple:
-    """A parameter's limits as a file gives them, as two values; (None, None) for limits it does not give as two."""
-    return tuple(bounds) if isinstance(bounds, (tuple, list)) and len(bounds) == 2 else (None, None)
 
 
 def _num(field) -> "float | None":

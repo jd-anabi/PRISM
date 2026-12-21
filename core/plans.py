@@ -116,7 +116,7 @@ _REASONS: dict[str, tuple[str, ...]] = {
     "it is not a setting of the inference steps": (
         "plan", "artifact",
         # the model builder
-        "param_value", "param_min", "param_max", "init", "x_scale", "t_scale"),
+        "param_value", "param_min", "param_max", "init", "x_scale", "t_scale", "ranges"),
     "it is a setting of the local map that no step of the window holds": ("replicates", "route"),
     "it is chosen anew for each identifiability report and map": ("prior_draws", "threshold"),
 }

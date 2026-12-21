@@ -11,14 +11,17 @@ WHAT THESE LOCK DOWN
       variable, intermediate or parameter of the model is refused, keyed to the experiment.
     * core/forcing.py's builder builds the tones alone, its triangle wave following the nondimensionalization of its
       sine; a step or an exponential, which an experiment's drive builds itself, is refused.
-    * model_store's emitted bounds/cells/units triple round-trips through the untouched config path.
-    * model_store reads the model file's versions 1 to 4 -- an older file checked by the rules it has
-      always been checked by, then migrated in memory, nothing on disk rewritten; a version-4 file
-      checked strictly -- and writes version 4; the builder opens a model that uses a part it cannot
-      show yet read-only.
+    * model_store's emitted bounds, cell and units files, written as JSON, round-trip through the untouched
+      config path.
+    * model_store reads the model file's versions 1 to 5 -- an older file checked by the rules it has
+      always been checked by, then migrated in memory, nothing on disk rewritten; a version-4 and a
+      version-5 file checked strictly -- and writes version 5, which gives every scale a value, a range and
+      a unit; the builder opens a model that uses a part it cannot show yet read-only.
+    * A save drops no part of a model, writes over no file PRISM did not write, and never changes what the
+      numbers of another file mean.
 
-Round-trip tests write a throwaway model (name UMTEST*) into the real Resources tree and remove it in
-a finally -- the exact code path the app takes, no path monkey-patching.
+A test that saves or deletes a model does so in a folder of every model's of its own (``own_models``), never in the
+real one.
 
 Run:  pytest tests/test_user_models.py
       (or just: pytest tests/test_user_models.py)
@@ -50,6 +53,17 @@ from core.Models.user_model import (ModelParseError,              # noqa: E402
                                     compile_channel, parse_user_model)
 from tests._fixtures import (SMALL_MODELS, build_part, build_window, qt_app,  # noqa: E402
                              small_typed_model)
+
+#: The typed hair-bundle model's file, among the real inputs: read, never written.
+_TYPED_MODEL_FILE = config.model_file("HAIRBUNDLEGATINGSPRING3D")
+
+
+@pytest.fixture
+def own_models(tmp_path, monkeypatch):
+    """The folder of every model's, one of the test's own that is not there yet, so that a model saved or deleted
+    never touches the real inputs; put back as the test ends."""
+    monkeypatch.setattr(config, "MODELS_PATH", tmp_path / "Models")
+    return config.MODELS_PATH
 
 
 def _remove_user_model(name: str):
@@ -843,30 +857,31 @@ def _doc(name="UMTEST", forcing_entry=None):
     }
 
 
+@pytest.mark.usefixtures("own_models")
 def test_model_store_round_trip_emits_a_parseable_triple():
     """Save -> the emitted bounds/cells/units parse through file_manager, param order follows the
     discovery order, the t_scale lower bound stays strictly positive (t_nd_max divides by it), and
-    delete removes every artifact. The model saved has a drive on x: its JSON is version 4, the drive
+    delete removes every artifact. The model saved has a drive on x: its JSON is version 5, the drive
     an entry point F_x, and its bounds file declares no drive parameter."""
     sin = {"kind": "sin", "params": {"amp": 0.5, "freq": 10.0, "phase": 0.0, "offset": 0.0}}
     name, folder = "UMTEST", "umtest"
     try:
         model_store.save_user_model(_doc(name, sin))
         b_params, b_rescale, b_forcing, _ = file_manager.parse_bounds_file(
-            str(config.bounds_folder(folder) / "default.txt"))
+            str(config.bounds_folder(folder) / "default.json"))
         assert list(b_params) == ["k1", "d0"]
         assert list(b_forcing) == [], "a drive parameter was emitted"
         lo, hi = b_rescale["t_scale"][1]
         assert lo == 0.005 and hi == 0.02                          # (v/2, 2v), strictly positive
         inits, _, v_rescale, _ = file_manager.parse_values_file(
-            str(config.cells_folder(folder) / "default.txt"))
+            str(config.cells_folder(folder) / "default.json"))
         assert list(inits) == ["x_init", "y_init"]
         assert v_rescale == {"x_scale": 10.0, "t_scale": 0.01}
-        assert set(file_manager.parse_units_file(str(config.units_file(folder)))) == {"nm", "s"}
+        assert set(file_manager.parse_units_file(str(config.units_file(folder)))) == {"nm", "s", "pN"}
 
         doc = model_store.load_user_model(config.model_file(name))
-        # the version-1 _doc migrated all the way to version 4 on save, its drive an entry point
-        assert doc["name"] == name and doc["schema_version"] == 4
+        # the version-1 _doc migrated all the way to version 5 on save, its drive an entry point
+        assert doc["name"] == name and doc["schema_version"] == 5
         assert doc["entry_points"] == [{"name": "F_x"}]
         assert doc["variables"][0]["drift"] == "(-k1*x) + F_x"
         assert doc["params"]["k1"] == model_store._param_entry(1.0)    # scalar -> placeholder box
@@ -893,8 +908,8 @@ def test_deleting_a_model_keeps_its_plans_and_experiments(tmp_path, monkeypatch)
         return sorted(path.relative_to(models).as_posix() for path in models.rglob("*"))
 
     model_store.save_user_model(_doc(name))
-    assert held() == ["umtestkeep", "umtestkeep/UMTESTKEEP.json", "umtestkeep/bounds", "umtestkeep/bounds/default.txt",
-                      "umtestkeep/cells", "umtestkeep/cells/default.txt", "umtestkeep/units.txt"]
+    assert held() == ["umtestkeep", "umtestkeep/UMTESTKEEP.json", "umtestkeep/bounds", "umtestkeep/bounds/default.json",
+                      "umtestkeep/cells", "umtestkeep/cells/default.json", "umtestkeep/units.json"]
     (models / "other").mkdir()
     for stray in (models / "other" / "UMTESTKEEP.json", models / "UMTESTKEEP.json"):
         stray.write_text((folder / "UMTESTKEEP.json").read_text(encoding="utf-8"), encoding="utf-8")
@@ -972,21 +987,23 @@ def _doc_version_4(name="UMTESTFOUR"):
     }
 
 
+@pytest.mark.usefixtures("own_models")
 def test_custom_param_bounds_emitted_verbatim():
     """A v2 doc's per-parameter (lo, hi) reach the Bounds file VERBATIM (not the _nd_bounds placeholder),
     and the value reaches the Cells file -- so a tightened SBI box actually flows into the pipeline."""
     name, folder = "UMTESTBND", "umtestbnd"
     try:
         model_store.save_user_model(_doc_v2(name))
-        b_params, _, _, _ = file_manager.parse_bounds_file(str(config.bounds_folder(folder) / "default.txt"))
+        b_params, _, _, _ = file_manager.parse_bounds_file(str(config.bounds_folder(folder) / "default.json"))
         assert b_params["k1"][1] == (0.5, 1.5)                     # custom box, not _nd_bounds(1.0)=(0,2)
         assert b_params["d0"][1] == (0.01, 0.1)                    # not _nd_bounds(0.05)=(-0.95,1.05)
-        _, vals, _, _ = file_manager.parse_values_file(str(config.cells_folder(folder) / "default.txt"))
+        _, vals, _, _ = file_manager.parse_values_file(str(config.cells_folder(folder) / "default.json"))
         assert vals["k1"] == 1.0 and vals["d0"] == 0.05
     finally:
         _remove_user_model(name)
 
 
+@pytest.mark.usefixtures("own_models")
 def test_param_bounds_validation_rejects_bad_boxes():
     """lo >= hi and value-outside-[lo,hi] must fail at save time, persisting nothing."""
     name = "UMTESTBADBOX"
@@ -1035,6 +1052,7 @@ def test_v2_params_migrate_to_a_linear_box():
     assert model_store._normalize(v3)["params"]["k"]["box"] == "log"
 
 
+@pytest.mark.usefixtures("own_models")
 def test_box_kind_is_validated_and_a_log_box_needs_a_positive_lower_bound():
     """The box coordinate is checked at save time. A log box with lo <= 0 is REFUSED rather than
     silently downgraded: reparam._log_mask drops it back to linear with a warnings.warn that never
@@ -1057,6 +1075,7 @@ def test_box_kind_is_validated_and_a_log_box_needs_a_positive_lower_bound():
     assert not config.model_file(name).exists()
 
 
+@pytest.mark.usefixtures("own_models")
 def test_a_log_box_reaches_the_registry_and_the_prior_mask():
     """The per-parameter box is not just persisted -- it has to arrive where build_prior reads it.
     nd_log_params -> ModelSpec.log_params -> prior_parts.log_params_for, and a model the registry does
@@ -1087,7 +1106,7 @@ def test_a_log_box_reaches_the_registry_and_the_prior_mask():
         from core import cli as _cli
         from core.SBI.reparam import nd_log_mask
         cfg = _cli.make_sim_config(name, list(registry.get(name).labels), False,
-                                   str(config.bounds_folder(name.lower()) / "default.txt"))
+                                   str(config.bounds_folder(name.lower()) / "default.json"))
         order = list(cfg.params_dict)                       # discovery order == compiled.param_names
         mask = nd_log_mask(cfg, log_params=prior_parts.log_params_for(cfg)).tolist()
         assert mask == [n == "k1" for n in order], (order, mask)
@@ -1099,6 +1118,7 @@ def test_a_log_box_reaches_the_registry_and_the_prior_mask():
         registry.load_user_models()
 
 
+@pytest.mark.usefixtures("own_models")
 def test_a_zero_drive_frequency_is_refused():
     """freq = 0 is not a slow drive, it is no drive -- which "forcing": null already expresses. A
     version-1-to-3 document is checked by the rules it has always been checked by before it is read
@@ -1303,6 +1323,7 @@ def test_the_builder_shows_a_field_refusal_in_the_yellow_box():
         assert gui_fields.fix_sentence(key).endswith(" in Your own models."), key
 
 
+@pytest.mark.usefixtures("own_models")
 def test_the_builder_refuses_at_validate_what_save_would_refuse():
     """Validate refuses every value Save refuses, in the yellow box naming the box.
 
@@ -1413,7 +1434,7 @@ def test_a_migrated_entry_point_never_takes_a_taken_name():
 def test_a_version_3_file_is_checked_by_its_own_rules_before_it_migrates(tmp_path):
     """A version-1-to-3 file is checked by the rules it has always been checked by before it migrates, so it is
     refused wherever it was, in the same words, though the migration drops the drive's settings those rules check. The
-    small test model's version-1 file with a valid drive on x loads as version 4, the drive an entry point; with a
+    small test model's version-1 file with a valid drive on x loads as version 5, the drive an entry point; with a
     negative amplitude, or a sinusoidal drive missing three of its settings, it is refused at load with the sentence it
     has always been refused with."""
     import json
@@ -1428,7 +1449,7 @@ def test_a_version_3_file_is_checked_by_its_own_rules_before_it_migrates(tmp_pat
         return model_store.load_user_model(saved)
 
     loaded = load_with(copy.deepcopy(_SIN_DRIVE))
-    assert (loaded["schema_version"], loaded.get("entry_points")) == (4, [{"name": "F_x"}]), loaded
+    assert (loaded["schema_version"], loaded.get("entry_points")) == (5, [{"name": "F_x"}]), loaded
     assert loaded["variables"][0] == {"name": "x", "drift": "(v) + F_x", "D": "0", "init": 1.0}, loaded["variables"]
     with pytest.raises(ValueError) as negative:
         load_with({"kind": "sin", "params": {"amp": -0.5, "freq": 10.0, "phase": 0.0, "offset": 0.0}})
@@ -1440,6 +1461,7 @@ def test_a_version_3_file_is_checked_by_its_own_rules_before_it_migrates(tmp_pat
     assert str(short.value) == "Variable 'x': sin forcing needs exactly ['amp', 'freq', 'offset', 'phase'].", short.value
 
 
+@pytest.mark.usefixtures("own_models")
 def test_a_version_3_drift_with_a_drive_is_compiled_as_written_before_it_migrates(tmp_path):
     """The migration writes a driven variable's drift as (drift) + F_x, which would change how a malformed one parses:
     the bracket it adds would close an unbalanced one, and an empty drift would be refused in other words, naming a
@@ -1483,7 +1505,7 @@ def test_reading_a_model_file_rewrites_nothing_on_disk(tmp_path):
     """Reading a model file never writes it: loading a copy of the typed hair-bundle model, shipped with PRISM in
     version 4, which every start reads, and the two small test models' version-1 files, compiling each and taking its
     view for the model builder leave its bytes and its modification time as they were, and so do those of a version-3
-    file with a drive, which reads as version 4. An older file becomes version 4 only when it is saved."""
+    file with a drive. An older file becomes version 5 only when it is saved."""
     import json
     import shutil
     files = []
@@ -1512,7 +1534,8 @@ def test_a_version_4_file_is_checked_strictly(tmp_path):
     part misspelt or misplaced is read as a part left out: a model read without its entry points would fall back to
     the drive per variable, held at zero. The hair bundle's file, which uses every part, loads and compiles
     as written; each case below, one or more per rule of the file's shape, is refused at load, the message naming the
-    key or the name at fault. The name, the boxes and the display scales are told as a version-3 file's are."""
+    key or the name at fault. The name, the boxes and the display scales are told as a version-3 file's are. What is
+    loaded is the version-5 form of what was written."""
     import json
     path = tmp_path / "UMTESTFOUR.json"
 
@@ -1521,7 +1544,7 @@ def test_a_version_4_file_is_checked_strictly(tmp_path):
         return model_store.load_user_model(path)
 
     loaded = load(_doc_version_4())
-    assert loaded == _doc_version_4()
+    assert loaded == model_store.to_version_5(_doc_version_4())
     assert model_store.compile_model(loaded).entry_names == ["F"]
 
     cases = []
@@ -1586,6 +1609,7 @@ def test_a_version_4_file_is_checked_strictly(tmp_path):
         assert all(needle in str(refused.value) for needle in needles), (what, str(refused.value))
 
 
+@pytest.mark.usefixtures("own_models")
 def test_a_variable_may_start_at_random_from_a_range(tmp_path):
     """A version-4 variable's start, its init, is a finite number, or a range it is drawn from at random:
     {"draw": "whole", "lo": a, "hi": b}, a whole number from a to b inclusive, the typed hair-bundle model's rule for
@@ -1634,7 +1658,7 @@ def test_a_variable_may_start_at_random_from_a_range(tmp_path):
         model_store.save_user_model(starting(x=whole, xa=uniform))
         written = json.loads(config.model_file("UMTESTSTART").read_text(encoding="utf-8"))
         assert [v["init"] for v in written["variables"]] == [whole, uniform, 0.5], written["variables"]
-        cell = file_manager.parse_values_file(str(config.cells_folder("umteststart") / "default.txt"))[0]
+        cell = file_manager.parse_values_file(str(config.cells_folder("umteststart") / "default.json"))[0]
         assert cell == {"x_init": 0.0, "xa_init": -0.5, "c_init": 0.5}, cell
     finally:
         _remove_user_model("UMTESTSTART")
@@ -1668,51 +1692,55 @@ def test_a_variable_may_start_at_random_from_a_range(tmp_path):
         load(older)
 
 
+@pytest.mark.usefixtures("own_models")
 def test_unknown_versions_are_refused(tmp_path):
-    """A model file is read at versions 1 to 4 alone: 0, 5 and the text "4" are each refused at load and at save, the
-    message naming the version given and saying that versions 1 to 4 are read, and nothing is written."""
+    """A model file is read at versions 1 to 5 alone: 0, 6 and the text "5" are each refused at load and at save, the
+    message naming the version given and saying that versions 1 to 5 are read, and nothing is written."""
     import json
     name = "UMTESTVERSION"
     path = tmp_path / f"{name}.json"
-    for version in (0, 5, "4"):
+    for version in (0, 6, "5"):
         doc = {**_doc_version_4(name), "schema_version": version}
         path.write_text(json.dumps(doc), encoding="utf-8")
         for read in (model_store.load_user_model, model_store.save_user_model):
             with pytest.raises(ValueError) as refused:
                 read(path if read is model_store.load_user_model else doc)
             said = str(refused.value)
-            assert "versions 1 to 4" in said and repr(version) in said, (version, read.__name__, said)
+            assert "versions 1 to 5" in said and repr(version) in said, (version, read.__name__, said)
     assert not config.model_file(name).exists(), "a refused model was saved"
     assert not config.model_folder(name).exists(), "a refused model's folder was made"
 
 
-def test_a_save_writes_version_4():
-    """A save writes version 4 whatever version it is handed: a version-1 document is written with
-    "schema_version": 4 and variables without a forcing key, and a version-3 document with a drive is written with
-    its entry point, its drift naming it. Neither bounds nor cell file declares a drive parameter: each keeps the
-    Forcing section's heading, empty, as the files of a model without a drive always have."""
+@pytest.mark.usefixtures("own_models")
+def test_a_save_writes_version_5():
+    """A save writes version 5 whatever version it is handed: a version-1 document is written with
+    "schema_version": 5 and variables without a forcing key, and a version-3 document with a drive is written with
+    its entry point, its drift naming it. Neither bounds nor cell file declares a drive parameter: each keeps its
+    section of drives, last and empty."""
     import json
     name, folder = "UMTESTSAVED", "umtestsaved"
     json_path = config.model_file(name)
 
     def files_have_no_drive():
-        _, _, declared, _ = file_manager.parse_bounds_file(str(config.bounds_folder(folder) / "default.txt"))
+        _, _, declared, _ = file_manager.parse_bounds_file(str(config.bounds_folder(folder) / "default.json"))
         assert list(declared) == [], declared
         for kind in (config.bounds_folder(folder), config.cells_folder(folder)):
-            lines = (kind / "default.txt").read_text(encoding="utf-8").splitlines()
-            assert lines[-1] == "# Forcing Parameters" and lines[-2].startswith("t_scale"), (kind, lines)
+            held = json.loads((kind / "default.json").read_text(encoding="utf-8"))
+            parts = [part for part in held if part != "written_by_prism"]
+            assert parts[-2:] == ["scales", "drives"] and held["drives"] == {}, (kind, held)
+            assert list(held["scales"])[-1] == "t_scale", (kind, held)
 
     try:
         model_store.save_user_model(_doc(name))
         written = json.loads(json_path.read_text(encoding="utf-8"))
-        assert written["schema_version"] == 4, written["schema_version"]
+        assert written["schema_version"] == 5, written["schema_version"]
         assert [sorted(v) for v in written["variables"]] == [["D", "drift", "init", "name"]] * 2, written
         assert "entry_points" not in written, written
         files_have_no_drive()
 
         model_store.save_user_model(_doc_version_3(name, _SIN_DRIVE))
         written = json.loads(json_path.read_text(encoding="utf-8"))
-        assert (written["schema_version"], written.get("entry_points")) == (4, [{"name": "F_x"}]), written
+        assert (written["schema_version"], written.get("entry_points")) == (5, [{"name": "F_x"}]), written
         assert written["variables"] == [{"name": "x", "drift": "(-k1*x) + F_x", "D": "d0", "init": 0.1},
                                         {"name": "y", "drift": "-y + x", "D": "0", "init": 0.0}], written
         files_have_no_drive()
@@ -1720,10 +1748,537 @@ def test_a_save_writes_version_4():
         _remove_user_model(name)
 
 
+# ── the model file's version 5: a value, a range and a unit for every scale; a save that drops nothing ──────────────
+def _doc_version_5(name="UMTESTFIVE"):
+    """The hair bundle's version-5 doc: its version-4 one with each of its scales given a value, a range and a unit, the
+    temperature its drive's scale is derived from among them, and one parameter read on a log scale."""
+    doc = _doc_version_4(name)
+    doc["schema_version"] = 5
+    doc["params"]["lam"]["box"] = "log"
+    doc["rescale"] = {"x_scale": {"value": 62.14, "lo": 10.0, "hi": 100.0, "unit": "nm"},
+                      "t_scale": {"value": 3.73, "lo": 1.0, "hi": 40.0, "unit": "ms"},
+                      "T": {"value": 300.0, "lo": 280.0, "hi": 310.0, "unit": "K"}}
+    return doc
+
+
+def _small_doc(name="UMTESTSMALL", **scales):
+    """A version-5 doc of one variable, two parameters and no drive, its two scales in nm and s unless ``scales`` says
+    otherwise."""
+    return {"schema_version": 5, "name": name,
+            "variables": [{"name": "x", "drift": "-k1*x", "D": "d0", "init": 0.1}],
+            "params": copy.deepcopy(_doc_version_3()["params"]),
+            "rescale": {"x_scale": {"value": 10.0, "lo": 5.0, "hi": 20.0, "unit": "nm"},
+                        "t_scale": {"value": 0.01, "lo": 0.005, "hi": 0.02, "unit": "s"}, **scales}}
+
+
+#: A person's bounds file for the parameters of ``_small_doc``, of other values than its own.
+_OTHER_BOUNDS = ("# Parameters\nk1 in (0, 9)\nd0 in (0, 1)\n"
+                 "# Dimensional Parameters\nx_scale in (1, 2)\nt_scale in (1, 2)\n")
+
+
+def _held(folder) -> dict:
+    """Every file under ``folder``, by its path there, with its bytes and the time it was last written."""
+    return {path.relative_to(folder).as_posix(): (path.read_bytes(), path.stat().st_mtime_ns)
+            for path in folder.rglob("*") if path.is_file()}
+
+
+def _limits(path) -> list:
+    """A bounds file's parameters, scales and drives, each as its pairs of a name and its two limits, in order."""
+    return [[(name, limits) for name, (_value, limits) in part.items()]
+            for part in file_manager.parse_bounds_file(path)[:3]]
+
+
+def test_a_version_4_scale_migrates_to_half_and_twice_its_value(tmp_path):
+    """A version-4 file gives its two scales as bare numbers, in nm and s. Read as version 5, each keeps its value and
+    gains the range its bounds file has always had, half to twice the value, and its unit; a scale version 4 gives no
+    value for, the temperature of the hair bundle's derived scale, stays absent, though the model declares it. Nothing
+    else changes, the version-4 document is left as it was, and a file of any version loads as version 5."""
+    import json
+    doc4 = _doc_version_4()
+    before = copy.deepcopy(doc4)
+    doc5 = model_store.to_version_5(doc4)
+    assert model_store.SCHEMA_VERSION == doc5["schema_version"] == 5
+    assert doc5["rescale"] == {"x_scale": {"value": 62.14, "lo": 31.07, "hi": 124.28, "unit": "nm"},
+                               "t_scale": {"value": 0.00373, "lo": 0.001865, "hi": 0.00746, "unit": "s"}}
+    assert model_store.declared_scales(doc5) == {"x_scale": "nm", "t_scale": "s", "T": "K"}
+    rest = ("name", "variables", "intermediates", "entry_points", "constants", "params")
+    assert {key: doc5[key] for key in rest} == {key: before[key] for key in rest} and set(doc5) == set(before)
+    doc5["params"]["k"]["value"] = 9.0
+    doc5["entry_points"][0]["derived"]["inputs"]["T"] = "mK"
+    assert doc4 == before, "the version-4 document was changed, or shares a part with the new one"
+
+    for doc in (_doc("UMTESTREAD"), _doc_v2("UMTESTREAD"), _doc_version_3("UMTESTREAD"), _doc_version_4("UMTESTREAD")):
+        path = tmp_path / "UMTESTREAD.json"
+        path.write_text(json.dumps(doc), encoding="utf-8")
+        loaded = model_store.load_user_model(path)
+        value = doc["rescale"]["t_scale"]
+        assert loaded["schema_version"] == 5
+        assert loaded["rescale"]["t_scale"] == {"value": value, "lo": value / 2, "hi": value * 2, "unit": "s"}
+
+
+def test_the_scales_a_model_declares_are_told_from_its_drives(tmp_path):
+    """The scales a model declares, in order: its length and its time, then for each entry point the scale its drive is
+    divided by or, where an expression stands in for that one, what the expression reads. Each has its unit: the one the
+    file gives it, else the one it is declared in. An entry point on the model's own scale declares none, and a scale
+    two entry points share is told once."""
+    doc = _small_doc()
+    assert model_store.declared_scales(doc) == {"x_scale": "nm", "t_scale": "s"}
+    doc["entry_points"] = [
+        {"name": "V"}, {"name": "G", "unit": "pN", "scale": "g_scale"},
+        {"name": "F", "unit": "N", "scale": "f_scale",
+         "derived": {"expr": "n*k_B*T/w", "inputs": {"T": "K", "w": "nm"}}},
+        {"name": "H", "unit": "pN", "scale": "g_scale"}]
+    told = model_store.declared_scales(doc)
+    assert list(told.items()) == [("x_scale", "nm"), ("t_scale", "s"), ("g_scale", "pN"), ("T", "K"), ("w", "nm")]
+    doc["rescale"]["t_scale"]["unit"] = "ms"
+    doc["rescale"]["g_scale"] = {"value": 1.0, "lo": 0.5, "hi": 2.0, "unit": "fN"}
+    told = model_store.declared_scales(doc)
+    assert (told["t_scale"], told["g_scale"]) == ("ms", "fN")
+    del doc["rescale"]
+    assert model_store.declared_scales(doc)["t_scale"] == "s"
+
+
+def test_a_version_5_file_is_checked_strictly(tmp_path):
+    """A version-5 file gives every scale a value, a range and a unit, and is read as strictly as a version-4 one: its
+    length and time scales are there, every other is one the model declares or a derived scale's own name, which a
+    bounds file may range in place of what it is derived from; each holds exactly its four parts; its unit measures it,
+    and is the declared one for what a derived scale reads; its limits are above 0, the lower below the upper, its value
+    between them; and the time scale's upper limit leaves a recording its steps. Each fault is refused at load, the
+    message naming the scale, and so is a fault of any part version 4 has too."""
+    import json
+    path = tmp_path / "UMTESTFIVE.json"
+
+    def load(doc):
+        path.write_text(json.dumps(doc), encoding="utf-8")
+        return model_store.load_user_model(path)
+
+    assert load(_doc_version_5()) == _doc_version_5()
+    own = _doc_version_5()
+    own["rescale"]["f_scale"] = {"value": 10, "lo": 1, "hi": 1000, "unit": "pN"}      # as master.txt ranges it
+    del own["rescale"]["T"]
+    assert load(own) == own
+    edge = _doc_version_5()
+    edge["rescale"]["t_scale"] = {"value": 2000.0, "lo": 2000.0, "hi": 2999.0, "unit": "ms"}
+    assert load(edge) == edge, "a value at its limit, and a range just under the most a time scale may reach"
+
+    def scale(name, **parts):
+        doc = _doc_version_5()
+        doc["rescale"][name] = {**doc["rescale"].get(name, {"value": 1.0, "lo": 0.5, "hi": 2.0, "unit": "nm"}), **parts}
+        return doc
+
+    def without(name, part=None):
+        doc = _doc_version_5()
+        held = doc["rescale"] if part is None else doc["rescale"][name]
+        del held[name if part is None else part]
+        return doc
+
+    cases = [
+        ("no length scale", without("x_scale"), ["x_scale"]),
+        ("no time scale", without("t_scale"), ["t_scale"]),
+        ("a scale the model does not declare", scale("y_scale"), ["'y_scale'", "x_scale, t_scale"]),
+        ("a scale without its range", without("T", "lo"), ["'T'", "lo"]),
+        ("a scale without its unit", without("t_scale", "unit"), ["'t_scale'", "unit"]),
+        ("a part of no meaning", scale("x_scale", box="log"), ["'x_scale'", "box"]),
+        ("a bare number, as version 4 gives one", {**_doc_version_5(), "rescale": {"x_scale": 10.0, "t_scale": 0.01}},
+         ["'x_scale'", "10.0"]),
+        ("a value that is text", scale("x_scale", value="62.14"), ["'x_scale'", "value", "number"]),
+        ("a value that is true", scale("x_scale", value=True), ["'x_scale'", "value", "number"]),
+        ("a limit that is no number", scale("T", hi=float("inf")), ["'T'", "hi", "number"]),
+        ("a unit that is not text", scale("x_scale", unit=1), ["'x_scale'", "unit", "text"]),
+        ("a unit pint cannot read", scale("t_scale", unit="mz"), ["'t_scale'", "mz"]),
+        ("a time in a length", scale("t_scale", unit="nm"), ["'t_scale'", "nm"]),
+        ("a derived scale's own name in another dimension", scale("f_scale", unit="nm"), ["'f_scale'", "nm"]),
+        ("an input in another unit than its declared one", scale("T", unit="mK"), ["'T'", "mK", "in K"]),
+        ("a lower limit of 0", scale("t_scale", lo=0.0), ["'t_scale'", "above 0"]),
+        ("a lower limit below 0", scale("x_scale", lo=-1.0), ["'x_scale'", "above 0"]),
+        ("limits the wrong way round", scale("T", lo=310.0, hi=280.0), ["'T'", "lo must be < hi"]),
+        ("limits that are one", scale("T", lo=300.0, hi=300.0), ["'T'", "lo must be < hi"]),
+        ("a value under its range", scale("x_scale", value=9.0), ["'x_scale'", "outside", "9.0"]),
+        ("a value over its range", scale("x_scale", value=101.0), ["'x_scale'", "outside", "101.0"]),
+        ("a time scale too long to simulate", scale("t_scale", hi=3000.0), ["t_scale", "3 s"]),
+        ("no scales at all", {**_doc_version_5(), "rescale": None}, ["'rescale'"]),
+    ]
+    doc = _doc_version_5()
+    doc["entry_point"] = doc.pop("entry_points")
+    cases.append(("a misspelt part", doc, ["'entry_point'", "version 5"]))
+    doc = _doc_version_5()
+    doc["variables"][0]["forcing"] = None
+    cases.append(("a variable with a drive of its own", doc, ["'forcing'", "version 5"]))
+    doc = _doc_version_5()
+    doc["params"]["k"]["lo"] = 3.0
+    cases.append(("a parameter's box upside down", doc, ["Parameter 'k': lo must be < hi (got [3.0, 2.0])."]))
+    for what, doc, needles in cases:
+        with pytest.raises(ValueError) as refused:
+            load(doc)
+        assert all(needle in str(refused.value) for needle in needles), (what, str(refused.value))
+    assert model_store.T_SCALE_TOP_S == 2 * model_store.T_SCALE_MAX_S == pytest.approx(3.0)
+
+
+def test_every_part_of_a_model_survives_a_save(own_models):
+    """The hair bundle, read from its own file, its temperature given a value and a range and two of its parameters read
+    on a log scale, is saved and loaded again: every part is what it was, its random starts, its named expressions, its
+    drive with the derived scale, its constant, each parameter and each scale. Its bounds file holds every parameter in
+    the compiler's order, then every scale, and the drives handed over, unchanged; its cell gives each a value, a drive
+    that is off among them, so that a run takes the one with the other."""
+    import json
+    from core import cli
+    doc = model_store.load_user_model(_TYPED_MODEL_FILE)
+    doc["name"] = "UMTESTWHOLE"
+    doc["rescale"]["T"] = {"value": 300.0, "lo": 280.0, "hi": 310.0, "unit": "K"}
+    for name in ("lam", "tau"):
+        doc["params"][name]["box"] = "log"
+    given = copy.deepcopy(doc)
+    drives = {"amp": (0.0, 6.0), "freq": (0.00226, 0.226)}
+    path = model_store.save_user_model(doc, units=("nm", "ms", "pN", "kHz"), drives=drives)
+    assert doc == given, "a save changed the document it was handed"
+    assert path == config.model_file("UMTESTWHOLE")
+    loaded = model_store.load_user_model(path)
+    assert loaded == given and json.loads(path.read_text(encoding="utf-8")) == given
+    assert model_store.nd_log_params(loaded) == ["lam", "tau"]
+
+    folder = own_models / "umtestwhole"
+    assert file_manager.parse_units_file(folder / "units.json") == ("nm", "ms", "pN", "kHz")
+    order = model_store.compile_model(given).param_names
+    params, scales, forcing = _limits(folder / "bounds" / "default.json")
+    assert params == [(name, (given["params"][name]["lo"], given["params"][name]["hi"])) for name in order]
+    assert [name for name, _ in scales] == ["x_scale", "t_scale", "T"]
+    assert dict(scales) == {"x_scale": (31.07, 124.28), "T": (280.0, 310.0),
+                            "t_scale": (pytest.approx(1.865), pytest.approx(7.46))}, "the time in the file's ms"
+    assert dict(forcing) == drives
+    inits, values, scaled, driven = file_manager.parse_values_file(folder / "cells" / "default.json")
+    assert (dict(inits), list(values)) == ({"x_init": 0.0, "xa_init": 0.0, "c_init": 0.0}, order)
+    assert (scaled["x_scale"], scaled["t_scale"], scaled["T"]) == (62.14, pytest.approx(3.73), 300.0)
+    assert dict(driven) == {"amp": 0.0, "freq": 0.0}
+    cfg = cli.make_sim_config("UMTESTWHOLE", order, True, str(folder / "bounds" / "default.json"),
+                              hw=config.cpu_device())
+    assert cli.load_and_validate_gt(cfg, str(folder / "cells" / "default.json")) == []
+
+
+def test_a_scale_is_written_in_the_units_files_words(own_models):
+    """A bounds file's numbers are in the units its model declares, so a scale held in another unit is converted as it
+    is written, and one in the same unit, however that is spelt, is written as it stands, to the last digit. Units that
+    cannot hold a scale are refused, and nothing is written; so are units that are no list of words."""
+    from core.refusals import Refusal
+    odd = 0.1 + 0.2                                            # 0.30000000000000004
+    doc = _small_doc(x_scale={"value": odd, "lo": odd / 3, "hi": 1.0, "unit": "micrometer"},
+                     t_scale={"value": 0.5, "lo": 0.25, "hi": 2.0, "unit": "s"})
+    for units, unit in (("um ms", 1.0), ("nm ms pN", 1000.0)):
+        name = f"UMTEST{units[:2]}".upper()
+        model_store.save_user_model({**doc, "name": name}, units=units.split())
+        _params, scales, _drives = _limits(config.bounds_folder(name) / "default.json")
+        want = (odd / 3, 1.0) if unit == 1.0 else (pytest.approx(odd / 3 * unit), pytest.approx(unit))
+        assert dict(scales) == {"x_scale": want, "t_scale": (pytest.approx(250.0), pytest.approx(2000.0))}, units
+    force = copy.deepcopy(doc)
+    force["variables"][0]["drift"] = "-k1*x + F"
+    force["entry_points"] = [{"name": "F", "unit": "N", "scale": "f_scale"}]
+    force["rescale"]["f_scale"] = {"value": 1.0, "lo": 0.5, "hi": 2.0, "unit": "nN"}
+    before = _held(own_models)
+    for units, needle in ((("nm", "s"), "force"), (("s", "pN"), "length"), (("nm", "pN"), "time"),
+                          (("nm", "s", "furlongs"), "furlongs"), ("nm s pN", "list"),
+                          (("nm", "nm", "s", "pN"), "twice")):
+        with pytest.raises(Refusal, match=needle) as refused:
+            model_store.save_user_model(force, units=units)
+        assert refused.value.field == "units", units
+    assert _held(own_models) == before
+
+
+def test_a_save_writes_json_and_leaves_other_files_alone(own_models):
+    """A save writes four files, all JSON: the bounds file and the cell of the name given, the units and the model file.
+    Every other file of the model's folder stands byte for byte, a bounds file of PRISM's changed by hand, a text one
+    and a plan; and a file that holds what would be written is not written again, the model file among them."""
+    model_store.save_user_model(_small_doc(), ranges="wide")
+    folder = own_models / "umtestsmall"
+    assert sorted(_held(folder)) == ["UMTESTSMALL.json", "bounds/wide.json", "cells/wide.json", "units.json"]
+    assert file_manager.parse_units_file(folder / "units.json") == ("nm", "s", "pN")
+
+    wide = folder / "bounds" / "wide.json"
+    changed = wide.read_text(encoding="utf-8").replace("20.0", "30.0")
+    assert changed != wide.read_text(encoding="utf-8")
+    wide.write_text(changed, encoding="utf-8")
+    (folder / "bounds" / "default.txt").write_text(_OTHER_BOUNDS, encoding="utf-8")
+    (folder / "plans").mkdir()
+    (folder / "plans" / "night.txt").write_text("# Training\ntrainings = 3\n", encoding="utf-8")
+    before = _held(folder)
+    doc = _small_doc()
+    doc["params"]["k1"]["value"] = 1.25
+    model_store.save_user_model(doc, ranges="narrow")
+    after = _held(folder)
+    assert set(after) - set(before) == {"bounds/narrow.json", "cells/narrow.json"}
+    assert {name for name in before if after[name] != before[name]} == {"UMTESTSMALL.json"}
+    assert file_manager.parse_values_file(folder / "cells" / "narrow.json")[1]["k1"] == 1.25
+
+    model_store.save_user_model(doc, ranges="narrow")
+    assert _held(folder) == after, "a file that holds the same values was written again"
+    doc["params"]["k1"]["hi"] = 1.75                            # PRISM's own files, which it may write over
+    model_store.save_user_model(doc, ranges="narrow")
+    assert dict(_limits(folder / "bounds" / "narrow.json")[0])["k1"] == (0.5, 1.75)
+
+
+def test_a_save_refuses_a_name_that_is_not_its_own(own_models):
+    """A name of ranges that a person's file has is refused before anything is written, and says which file: a text one
+    of other values, in the folder of bounds or of cells alone, and one of PRISM's changed by hand since. Every file of
+    the folder stands. So is a name no file can have."""
+    from core.refusals import Refusal
+    model_store.save_user_model(_small_doc(), ranges="first")
+    folder = own_models / "umtestsmall"
+    doc = _small_doc()
+    doc["variables"][0]["drift"] = "-k1*x^3"                    # an equation changed too: its file must not be written
+
+    def refused(ranges="default"):
+        before = _held(folder)
+        with pytest.raises(Refusal) as said:
+            model_store.save_user_model(doc, ranges=ranges)
+        assert said.value.field == "ranges", said.value
+        assert _held(folder) == before, "a refused save changed the folder"
+        return str(said.value)
+
+    (folder / "bounds" / "default.txt").write_text(_OTHER_BOUNDS, encoding="utf-8")
+    assert "default.txt" in refused()
+    (folder / "bounds" / "default.txt").unlink()
+    (folder / "cells" / "default.txt").write_text("# Parameters\nk1 = 1\n", encoding="utf-8")
+    assert "default.txt" in refused()
+    (folder / "cells" / "default.txt").unlink()
+
+    model_store.save_user_model(_small_doc())
+    made = folder / "bounds" / "default.json"
+    made.write_text(made.read_text(encoding="utf-8").replace("20.0", "30.0"), encoding="utf-8")
+    said = refused()
+    assert "default.json" in said and "by hand" in said, said
+    for name in ("", "  ", "a/b", "a\\b", "..", "wide.", "wide ", "con", "NUL.old", "a:b", "what?"):
+        assert repr(name) in refused(name), name
+    model_store.save_user_model(doc, ranges="wide v2.1")
+    assert (folder / "bounds" / "wide v2.1.json").is_file() and (folder / "cells" / "wide v2.1.json").is_file()
+
+
+def test_an_older_models_text_files_stay_when_only_its_equation_changes(own_models):
+    """A model an earlier PRISM saved holds its ranges, its cell and its units as text. Saved with a changed equation
+    and unchanged ranges, only its model file is written: each text file holds what would be written already, its units
+    among them though they name no force, and no JSON twin is put beside one. With a changed range the text file stands
+    in the way, and the save is refused."""
+    from core.refusals import Refusal
+    name = small_typed_model(own_models, "SPRINGTEST2")
+    folder = own_models / name.lower()
+    before = _held(folder)
+    doc = model_store.load_user_model(config.model_file(name))
+    doc["variables"][1]["drift"] = "-k/m * x - v"
+    model_store.save_user_model(doc)
+    after = _held(folder)
+    assert set(after) == set(before) and {one for one in before if after[one] != before[one]} == {f"{name}.json"}
+    assert model_store.load_user_model(config.model_file(name)) == doc
+    model_store.save_user_model(doc, units=("s", "nm"))                    # the same units, in another order
+    assert _held(folder) == after
+    doc["params"]["k"]["hi"] = 3.0
+    with pytest.raises(Refusal, match="default.txt") as refused:
+        model_store.save_user_model(doc)
+    assert refused.value.field == "ranges" and _held(folder) == after
+
+
+def test_units_cannot_change_under_other_files(own_models):
+    """A units file says what the numbers of every bounds and cell file of its model mean, so a save that would change
+    it while the model holds a file it does not write is refused, naming each: the numbers there would mean something
+    else, unsaid. Without another file the units change, with the files written in them. A units file typed as text is
+    never written over, nor one that cannot be read."""
+    from core.refusals import Refusal
+    model_store.save_user_model(_small_doc(), units=("nm", "ms", "pN"))
+    folder = own_models / "umtestsmall"
+    micro = _small_doc(x_scale={"value": 10.0, "lo": 5.0, "hi": 20.0, "unit": "um"})
+    model_store.save_user_model(micro, units=("um", "ms", "pN"))           # its own two files alone: written in them
+    assert dict(_limits(folder / "bounds" / "default.json")[1])["x_scale"] == (5.0, 20.0)
+    assert file_manager.parse_units_file(folder / "units.json") == ("um", "ms", "pN")
+    model_store.save_user_model(micro, units=("um", "ms", "pN"), ranges="wide")
+
+    (folder / "cells" / "weak.txt").write_text("# Parameters\nk1 = 1\n", encoding="utf-8")
+    (folder / "bounds" / "older").mkdir()
+    (folder / "bounds" / "older" / "first.txt").write_text("# Parameters\nk1 in (0, 1)\n", encoding="utf-8")
+    before = _held(folder)
+    for units, doc in ((("nm", "ms", "pN"), micro), (("um", "ms"), micro), (("um", "ms", "pN", "kHz"), micro),
+                       (None, _small_doc())):
+        with pytest.raises(Refusal) as refused:
+            model_store.save_user_model(doc, units=units, ranges="wide")
+        said = str(refused.value)
+        assert refused.value.field == "units", said
+        for other in ("bounds/default.json", "cells/default.json", "cells/weak.txt", "bounds/older/first.txt"):
+            assert other in said, (units, said)
+        assert "wide.json" not in said and "um ms pN" in said, said
+    assert _held(folder) == before
+    model_store.save_user_model(micro, units=("pN", "ms", "um"), ranges="wide")      # the same units, not a change
+    assert _held(folder) == before
+
+    typed = small_typed_model(own_models, "SPRINGTEST2")
+    text = own_models / typed.lower() / "units.txt"
+    doc = model_store.load_user_model(config.model_file(typed))
+    for held, needle in (("# Units\nnm s\n", "units.txt"), ("# Units\nnm furlongs\n", "units.txt")):
+        text.write_text(held, encoding="utf-8")
+        before = _held(text.parent)
+        with pytest.raises(Refusal, match=needle) as refused:
+            model_store.save_user_model(doc, units=("um", "s", "pN"))
+        assert refused.value.field == "units" and _held(text.parent) == before
+    twin = text.with_name("units.json")
+    twin.write_text('{"units": ["nm", "s"]}', encoding="utf-8")
+    with pytest.raises(Refusal, match="units.json") as refused:
+        model_store.save_user_model(doc)
+    assert refused.value.field == "units"
+    model_store.delete_user_model(typed)
+    assert not text.exists() and not twin.exists(), "a delete left one of the two units files"
+
+
+def test_the_name_units_is_refused(own_models):
+    """A model named UNITS would have units.json for its model file, which is the name of its units file: the name is
+    refused, in any case, for a new model and at a save, and nothing is written."""
+    from core.refusals import Refusal
+    for name in ("units", "UNITS", " Units "):
+        with pytest.raises(Refusal, match="UNITS") as refused:
+            model_store.new_model_name(name)
+        assert refused.value.field == "model"
+        with pytest.raises(Refusal, match="UNITS") as refused:
+            model_store.save_user_model(_small_doc(name))
+        assert refused.value.field == "model"
+    assert not own_models.exists()
+    assert model_store.new_model_name("units2") == "UNITS2"
+
+
+def test_a_taken_name_is_refused_in_any_case(own_models):
+    """A new model's name comes back in capitals. The name of a model that is there is refused however it is written,
+    and so is one no model may have; a folder left without a model file takes no name."""
+    from core.refusals import Refusal
+    model_store.save_user_model(_small_doc("UMTESTTAKEN"))
+    (own_models / "umtestleft" / "bounds").mkdir(parents=True)
+    assert model_store.new_model_name(" umTestFree ") == "UMTESTFREE"
+    assert model_store.new_model_name("UmTestLeft") == "UMTESTLEFT"
+    for name, needle in (("UMTESTTAKEN", "UMTESTTAKEN"), ("umtesttaken", "UMTESTTAKEN"), ("UmTestTaken", "UMTESTTAKEN"),
+                         ("", "letter"), ("2x", "letter"), ("con", "reserved")):
+        with pytest.raises(Refusal, match=needle) as refused:
+            model_store.new_model_name(name)
+        assert refused.value.field == "model", name
+
+
+def test_bounds_trouble_names_what_is_missing(own_models, tmp_path):
+    """Why a bounds file cannot be used with a model is told as a run would refuse it, in a sentence that names what is
+    at fault: a parameter of the equations it leaves out, one they do not name, limits that are no range, a scale that
+    may reach 0, no time scale or one too long to simulate, units that cannot give a temperature its force, and a file
+    that is not there or cannot be read. Each is a file a run fails on; and a file a run takes is in no trouble,
+    whatever scales it gives: each of the hair bundle's own three, one of which ranges neither its force scale nor its
+    temperature, one of which ranges the force scale itself, and a scale no equation names."""
+    from core import cli
+    from core.SBI import derived, prior_parts
+    doc = model_store.load_user_model(_TYPED_MODEL_FILE)
+    units = file_manager.parse_units_file(_TYPED_MODEL_FILE.parent / "units.txt")
+    shipped = _TYPED_MODEL_FILE.parent / "bounds"
+    path = tmp_path / "typed.txt"
+    text = (shipped / "master_tier1.txt").read_text(encoding="utf-8")
+
+    def told(change=None, units=units) -> str:
+        held = text
+        if change is not None:
+            assert change[0] in text, change
+            held = text.replace(*change)
+        path.write_text(held, encoding="utf-8")
+        return model_store.bounds_trouble(doc, path, units)
+
+    def fails(units=units) -> bool:
+        """Whether a run fails on the file: at its configuration, its scales' draws, or its record's clock."""
+        try:
+            cfg = cli.make_sim_config("UMTEST", [], True, str(path), units_override=units, hw=config.cpu_device())
+            assert prior_parts.build_rescale_prior(cfg).sample((8,)).isfinite().all()
+            assert cfg.steady_idx > 0
+            if derived.uses_derived_f_scale(cfg.rescale_idx):
+                assert cfg.k_b_cell > 0
+        except (ValueError, KeyError, AssertionError):
+            return True
+        return False
+
+    for name in ("master.txt", "master_spont.txt", "master_tier1.txt"):
+        assert model_store.bounds_trouble(doc, shipped / name, units) == "", name
+    assert told() == "" and not fails()
+    assert told(("T in", "y_scale in")) == "" and not fails(), "a scale a run accepts"
+    assert told(("T in (280,", "T in (0,")) == "" and not fails(), "a temperature from 0 is drawn as any number"
+    said = told(("beta in (0.5, 100)\n", ""))
+    assert "beta" in said and "k" not in said.replace("beta", "").split(), said
+    said = told(("tau_c in", "tau_d in"))
+    assert "tau_c" in said and "tau_d" in said, said
+    said = told(("delta_E in (0, 30)\n", "delta_E in (0, 30)\ngamma in (0, 1)\n"))
+    assert "gamma" in said, said
+    assert "The lower limit of lam, 50, must be less" in told(("lam in (0.1, 50)", "lam in (50, 0.1)"))
+    for change, needle in ((("t_scale in (1,", "t_scale in (0,"), "t_scale"),
+                           (("x_scale in (10,", "x_scale in (-10,"), "x_scale"),
+                           (("t_scale in (1, 40)\n", ""), "t_scale"),
+                           (("t_scale in (1, 40)", "t_scale in (1, 3000)"), "3 s"),
+                           (("lam in (0.1, 50)", "lam in 0.1, 50"), "typed.txt")):
+        assert needle in told(change) and fails(), change
+    assert "force" in told(units=("nm", "ms")) and fails(units=("nm", "ms"))
+    assert "furlongs" in told(units=("nm", "ms", "furlongs")) and fails(units=("nm", "ms", "furlongs"))
+    assert "gone.txt" in model_store.bounds_trouble(doc, tmp_path / "gone.txt", units)
+    path.write_bytes(b"\xff\xfe\x00 not text")
+    assert "typed.txt" in model_store.bounds_trouble(doc, path, units)
+
+    # as a save writes one, and with the units of the model's own file when none are given
+    model_store.save_user_model({**doc, "name": "UMTESTOWN"}, units=units)
+    assert model_store.bounds_trouble({**doc, "name": "UMTESTOWN"}, config.bounds_folder("UMTESTOWN") / "default.json",
+                                      None) == ""
+
+
+def test_the_builder_opens_a_model_whose_scales_it_cannot_show_read_only(own_models):
+    """The builder's form holds one number for the length scale, in nm, and one for the time scale, in s, and a save
+    from it ranges each from half to twice its number. A model it would show wrongly opens read-only, the reason said
+    with its other parts: a scale in another unit, whose box then says the unit with the number; a range of its own; a
+    scale beyond the two. A model whose scales the form can hold opens for editing."""
+    import json
+    from core.gui.screens.model_builder_screen import ModelBuilderScreen
+    qt_app()
+    in_ms = {"t_scale": {"value": 10.0, "lo": 5.0, "hi": 20.0, "unit": "ms"}}
+    ranged = {"x_scale": {"value": 10.0, "lo": 1.0, "hi": 20.0, "unit": "nm"}}
+    beyond = _small_doc("UMTESTBEYOND")
+    beyond["variables"][0]["drift"] = "-k1*x + F"
+    beyond["entry_points"] = [{"name": "F", "unit": "N", "scale": "f_scale"}]
+    beyond["rescale"]["f_scale"] = {"value": 1.0, "lo": 0.5, "hi": 2.0, "unit": "pN"}
+    unit_words, range_words = "a scale in another unit than nm or s", "a scale with a range of its own"
+    cases = ((_small_doc("UMTESTMS", **in_ms), unit_words, ("10.0", "10.0 ms")),
+             (_small_doc("UMTESTRANGED", **ranged), range_words, ("10.0", "0.01")),
+             (_small_doc("UMTESTBOTH", **in_ms, **ranged), f"{unit_words} and {range_words}", ("10.0", "10.0 ms")),
+             (beyond, "entry points and a scale beyond those of length and time", ("10.0", "0.01")))
+    mb = build_part(ModelBuilderScreen)
+    for doc, parts, shown in cases:
+        path = config.model_file(doc["name"])
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps(doc), encoding="utf-8")
+        before = _held(own_models)
+        mb.load_existing(doc["name"])
+        assert mb.status.text() == (f"This model uses {parts}, which the model builder cannot show yet. It is open "
+                                    f"read-only, so that a save cannot drop them."), mb.status.text()
+        assert _live_inputs(mb) == [] and (mb.x_scale.text(), mb.t_scale.text()) == shown, doc["name"]
+        mb._save()
+        assert _held(own_models) == before
+    plain = _small_doc("UMTESTPLAIN")
+    path = config.model_file("UMTESTPLAIN")
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps(plain), encoding="utf-8")
+    mb.load_existing("UMTESTPLAIN")
+    assert model_store.builder_view(path) == (plain, None) and mb.btn_save.isEnabled()
+    assert (mb.x_scale.text(), mb.t_scale.text()) == ("10.0", "0.01") and mb._assemble_doc() == plain
+
+
+def test_the_builder_saves_nothing_while_a_task_runs(own_models):
+    """Save refuses while a task runs anywhere in the window, and nothing is written; once it ends, Save writes."""
+    from core.gui.screens.model_builder_screen import ModelBuilderScreen
+    from tests._runs import running
+    qt_app()
+    mb = _typed_in(ModelBuilderScreen, "UMTESTLIVE", "-k*x", "0", "0.5", {"k": (1.0, 0.5, 2.0)})
+    try:
+        with running():
+            mb._save()
+            assert "task is running" in mb.status.text() and not own_models.exists()
+        mb._save()
+        assert mb.status.text().startswith("Saved 'UMTESTLIVE'"), mb.status.text()
+        assert sorted(_held(own_models / "umtestlive")) == ["UMTESTLIVE.json", "bounds/default.json",
+                                                            "cells/default.json", "units.json"]
+    finally:
+        registry.unregister("UMTESTLIVE")
+
+
 def test_a_model_with_a_drive_is_still_refused_by_inference(tmp_path, monkeypatch):
     """A model of one's own with a drive is registered but refused by parameter inference, whichever version declares
     it: a version-3 file with a drive, as the builder used to save it, whose drive is read as an entry point now, and
-    which registering leaves on disk as it was; the same model saved now, as version 4 with its entry point; and a
+    which registering leaves on disk as it was; the same model saved now, as version 5 with its entry point; and a
     version-4 model that declares one. For each, user_model_has_forcing is True and is_sbi_user_model False; the same
     model without its drive is admitted. Every model's folder is a folder of this test's own, the file written by hand
     among them, so that the real inputs are never touched."""
@@ -1756,6 +2311,7 @@ def test_a_model_with_a_drive_is_still_refused_by_inference(tmp_path, monkeypatc
         registry.load_user_models()
 
 
+@pytest.mark.usefixtures("own_models")
 def test_a_model_round_trips_through_the_builder_and_back():
     """Build a model in the screen, save it, load it back, and the form assembles the SAME document.
 
@@ -1767,9 +2323,8 @@ def test_a_model_round_trips_through_the_builder_and_back():
     that the WHOLE path is lossless.
 
     Exercises the fields most likely to be lost: a log box with a positive lower bound, a non-default
-    initial condition, and both display scales. The document the form assembles is version 4, its
-    variables carrying no forcing key. Writes a throwaway UMTEST* model into the real Resources tree
-    and removes it in a finally -- the convention every other round trip in this file follows.
+    initial condition, and both display scales, each with the range the form gives it, half to twice its
+    value. The document the form assembles is version 5, its variables carrying no forcing key.
 
     Every typed value differs from its box's default, and the model is read back into a FRESH
     screen: ``reset()`` never clears the scales, so a reload into the screen that saved -- or a
@@ -1798,7 +2353,9 @@ def test_a_model_round_trips_through_the_builder_and_back():
         mb._param_fields["d0"].set_spec(0.05, 0.01, 0.1, "log")   # a log box needs min > 0
 
         before = mb._assemble_doc()
-        assert before["schema_version"] == 4, before["schema_version"]
+        assert before["schema_version"] == 5, before["schema_version"]
+        assert before["rescale"] == {"x_scale": {"value": 25.0, "lo": 12.5, "hi": 50.0, "unit": "nm"},
+                                     "t_scale": {"value": 0.02, "lo": 0.01, "hi": 0.04, "unit": "s"}}, before["rescale"]
         assert [sorted(v) for v in before["variables"]] == [["D", "drift", "init", "name"]] * 2, before["variables"]
         mb._save()
         assert mb.status.text().startswith(f"Saved '{name}'"), mb.status.text()
@@ -1823,7 +2380,7 @@ def _live_inputs(builder) -> list:
 
 def test_the_builder_has_no_drive_boxes():
     """A drive is no longer declared per variable, so a variable's row in the model builder holds its drift, its noise
-    strength and its initial condition, and nothing else; and the document the builder assembles is version 4, its
+    strength and its initial condition, and nothing else; and the document the builder assembles is version 5, its
     variables carrying no forcing key."""
     from PySide6.QtWidgets import QAbstractButton, QComboBox, QLineEdit
     from core.gui.screens.model_builder_screen import ModelBuilderScreen
@@ -1841,7 +2398,7 @@ def test_the_builder_has_no_drive_boxes():
     mb._var_rows[1].drift.setText("x - y")
     mb._detect_params()
     doc = mb._assemble_doc()
-    assert doc["schema_version"] == 4, doc["schema_version"]
+    assert doc["schema_version"] == 5, doc["schema_version"]
     assert doc["variables"] == [{"name": "x", "drift": "-k*x + y", "D": "d0", "init": 0.0},
                                 {"name": "y", "drift": "x - y", "D": "0", "init": 0.0}], doc["variables"]
 
@@ -1923,10 +2480,10 @@ def test_the_builder_opens_a_model_that_uses_version_4_parts_read_only(tmp_path,
 
 def test_the_builder_opens_a_version_4_file_without_those_parts_for_editing(tmp_path):
     """A version-4 file that uses none of the parts the builder cannot show opens for editing, as an older file does,
-    the form assembling the document the file holds, and its Save writes version 4 again. An older file becomes
-    version 4 only when it is saved there: a version-1 file, as an older builder wrote it, is opened without a byte or
-    a modification time changing, and, saved, is version 4. The two models written here are written into a folder of
-    models of this test's own, so that the real inputs are never touched."""
+    the form assembling the version-5 form of the document the file holds, and its Save writes that. An older file
+    becomes version 5 only when it is saved there: a version-1 file, as an older builder wrote it, is opened without a
+    byte or a modification time changing, and, saved, is version 5. The two models written here are written into a
+    folder of models of this test's own, so that the real inputs are never touched."""
     import json
     from core.gui.screens.model_builder_screen import ModelBuilderScreen
     qt_app()
@@ -1948,10 +2505,10 @@ def test_the_builder_opens_a_version_4_file_without_those_parts_for_editing(tmp_
             live = _live_inputs(mb)
             assert {mb.name_edit, mb.vars_edit, mb._var_rows[0].drift} <= set(live)
             assert mb.btn_validate in live and mb.btn_save in live
-            assert mb._assemble_doc() == doc
+            assert mb._assemble_doc() == model_store.to_version_5(doc)
             mb._save()
             assert mb.status.text().startswith(f"Saved '{name}'"), mb.status.text()
-            assert json.loads(json_path.read_text(encoding="utf-8")) == doc
+            assert json.loads(json_path.read_text(encoding="utf-8")) == model_store.to_version_5(doc)
 
             older_path.write_text(json.dumps(_doc(older), indent=2), encoding="utf-8")     # version 1
             held = (older_path.read_bytes(), older_path.stat().st_mtime_ns)
@@ -1964,7 +2521,7 @@ def test_the_builder_opens_a_version_4_file_without_those_parts_for_editing(tmp_
             mb._save()
             assert mb.status.text().startswith(f"Saved '{older}'"), mb.status.text()
             written = json.loads(older_path.read_text(encoding="utf-8"))
-            assert written["schema_version"] == 4, written["schema_version"]
+            assert written["schema_version"] == 5, written["schema_version"]
             assert [sorted(v) for v in written["variables"]] == [["D", "drift", "init", "name"]] * 2, written
         finally:
             _remove_user_model(name)
@@ -2070,6 +2627,7 @@ def test_a_random_start_opens_the_builder_read_only(tmp_path, monkeypatch):
         _remove_user_model(name)
 
 
+@pytest.mark.usefixtures("own_models")
 def test_model_store_rejects_unusable_values_and_names():
     """Values/names that would persist a registered-but-unstreamable model must fail at save time:
     t_scale past the transient budget, non-finite numbers, and Windows reserved device names."""

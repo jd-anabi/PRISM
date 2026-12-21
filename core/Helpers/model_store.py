@@ -1,13 +1,18 @@
 """Persistence for user-defined models.
 
 The source of truth is the model file ``Resources/Models/<name_lower>/<NAME>.json`` (schema below), in the model's own
-folder. Saving ALSO emits the decoupled ``bounds/default.txt`` + ``cells/default.txt`` + ``units.txt`` triple into that
-folder, so the config path (``cli.make_sim_config``) reads a model's bounds and cells from its folder: its units file
-is found by the folder's name.
+folder. Saving ALSO writes the decoupled ``bounds/<ranges>.json`` + ``cells/<ranges>.json`` + ``units.json`` triple into
+that folder, ``<ranges>`` a name the save is given, so the config path (``cli.make_sim_config``) reads a model's bounds
+and cells from its folder: its units file is found by the folder's name.
 
-JSON schema (schema_version 4):
+WHAT A SAVE LEAVES ALONE (``save_user_model``). It writes over no file but its own: a bounds or a cell file typed or
+changed by hand stands in its way and is named (``core.Helpers.input_files``). It never changes what another file's
+numbers mean: they are in the units the units file names, so the units stay while the model holds a bounds or a cell
+file the save does not write. And a file that holds what would be written, as text or as JSON, is not written.
+
+JSON schema (schema_version 5):
     {
-      "schema_version": 4,
+      "schema_version": 5,
       "name": "MYMODEL",                       # uppercase; also the JSON filename stem
       "variables": [                            # declared order; variable 0 is the observable
         {"name": "x", "drift": "mu*x - x^3 + F", "D": "d0", "init": 0.1},
@@ -31,16 +36,25 @@ JSON schema (schema_version 4):
       # value + its SBI inference box (lo < value < hi) + the box COORDINATE (see below).
       "params": {"mu": {"value": 1.0,  "lo": 0.0,  "hi": 2.0, "box": "linear"},
                  "d0": {"value": 0.05, "lo": 0.01, "hi": 0.1, "box": "log"}},
-      "rescale": {"x_scale": 10.0, "t_scale": 0.01}   # the display scales, in nm and s whatever the units file says
+      # every scale with its value, its range (0 < lo <= value <= hi, lo < hi) and its unit, whatever the units file
+      # says: x_scale and t_scale always; then any the model declares (``declared_scales``), or a derived scale's own
+      # name, which a bounds file may range in place of what it is derived from. One left out has no value here, and
+      # the bounds file a save writes does not range it.
+      "rescale": {"x_scale": {"value": 62.14, "lo": 10.0, "hi": 100.0, "unit": "nm"},
+                  "t_scale": {"value": 3.73, "lo": 1.0, "hi": 40.0, "unit": "ms"},
+                  "T": {"value": 300.0, "lo": 280.0, "hi": 310.0, "unit": "K"}}
     }
 
-A version-4 file is read strictly (``_check_version_4``): a key it does not hold is refused, named, so that a misspelt
-part is never read as one left out -- a model read without its entry points would fall back to the drive per
-variable, held at zero. Only the shapes are checked there; the expressions, the names they use and the
-units are the compiler's (``compile_model``, ``core.Models.user_model.parse_user_model``).
+The ranges in it, the parameters' and the scales', are where a new bounds file starts; a training reads the bounds file
+alone.
+
+A version-4 or 5 file is read strictly (``_check_version_4``, ``_check_version_5``): a key it does not hold is refused,
+named, so that a misspelt part is never read as one left out -- a model read without its entry points would fall back to
+the drive per variable, held at zero. Only the shapes and the scales are checked there; the expressions, the names they
+use and the other units are the compiler's (``compile_model``, ``core.Models.user_model.parse_user_model``).
 
 Schema history. Every migration runs IN MEMORY on every load and save, so existing ``Resources/Models/*/*.json`` keep
-working across every bump, and reading a file never rewrites it: an older file becomes version 4 only when it is
+working across every bump, and reading a file never rewrites it: an older file becomes version 5 only when it is
 saved.
 
   v1  each param a bare scalar; ``nd_bounds`` auto-generated a placeholder box.
@@ -51,13 +65,17 @@ saved.
       "sign": 1 | -1}``, added after that variable's drift.
   v4  named intermediates, entry points and constants; a variable holds exactly name, drift, D and init, and its init
       may be a range its start is drawn from at random.
+  v5  a value, a range and a unit for every scale. Until then ``rescale`` held two bare numbers, x_scale in nm and
+      t_scale in s, and the bounds file ranged each from half to twice its number.
 
 A version-1 or 2 file is first normalised to version 3 (``_normalize``), and every version-1-to-3 file is checked
 by the version-3 rules (``_check_schema``) and, when it declares a drive, compiled as it is written, so it is
 refused wherever it was, in the same words. It is then migrated (``to_version_4``): each variable's drive becomes an
 entry point on that variable, F_<variable>, on the default scale, written at the end of its drift as
 ``(<drift>) + F_<variable>``, and the drive's kind and settings go. Such a model is still refused by parameter
-inference, for it declares an entry point.
+inference, for it declares an entry point. A version-4 file, that one or one checked by the version-4 rules, migrates
+to version 5 (``to_version_5``): each scale keeps its value, with the range and the unit it has always had, and a scale
+version 4 gives no value for stays absent.
 
 **What ``"box"`` does, and the thing it deliberately does NOT do.** ``"log"`` places that parameter's
 box bijection in log space -- it is the per-model source for ``reparam.nd_log_mask``'s ``log_params``,
@@ -72,25 +90,37 @@ thing as the rescale/forcing blocks' ``"log-uni"`` marginal (``SBI/Priors/*_prio
 does sample log-uniformly -- and the field is named ``box`` rather than ``prior`` precisely so the two
 cannot be read as the same knob. Making the sweep geometric is a separate science decision.
 
-The x_scale/t_scale bounds stay the auto multiplicative range and must be strictly positive --
-``SimConfig.t_nd_max`` divides by the t_scale LOWER bound.
+A scale's limits must be strictly positive: a scale is drawn evenly on a log scale, and ``SimConfig.t_nd_max`` divides
+by the t_scale LOWER bound.
 """
 import copy
 import json
 import math
+import os
 import re
 import shutil
+from collections import OrderedDict
 from pathlib import Path
 
 from core import config
 from core.forcing import FORCE_KINDS, FORCING_PARAM_NAMES
+from core.Helpers import file_manager, input_files, units as unit_rules
 from core.Models.user_model import CompiledUserModel, parse_user_model
+from core.refusals import Refusal
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 # The version every older file is normalised to and checked as before it migrates: the last one in which a variable
 # declares a drive of its own.
 _VERSION_3 = 3
-# A version-4 file's keys: the five every file holds, then the three parts a model may declare, in the file's order.
+# The version in which a scale is a bare number, in the unit below.
+_VERSION_4 = 4
+# The two scales every model has, each in the unit versions 1 to 4 give it in.
+_OWN_SCALES = {"x_scale": "nm", "t_scale": "s"}
+_SCALE_KEYS = ("value", "lo", "hi", "unit")
+# The force a new units file names beside its scales' two units, so that a drive given as a force can be read in it.
+_FORCE_UNIT = "pN"
+# A version-4 file's keys, and a version-5 one's: the five every file holds, then the three parts a model may declare,
+# in the file's order.
 _VERSION_4_KEYS = ("schema_version", "name", "variables", "params", "rescale")
 _VERSION_4_PARTS = ("intermediates", "entry_points", "constants")
 _VARIABLE_KEYS = ("name", "drift", "D", "init")
@@ -112,13 +142,18 @@ _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 # mean -- in particular it is NOT the rescale/forcing blocks' "log-uni" marginal.
 BOX_KINDS = ("linear", "log")
 NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,23}$")
+# The name of a set of ranges, which names two files: none of the characters a file's name cannot hold on some
+# computer, and no space or point at an end, which Windows drops.
+_RANGES_NAME = re.compile(r"\w(?:[\w .-]*[\w-])?")
+# The one name a model cannot have, for its model file would be units.json, its units file.
+_UNITS_NAME = "UNITS"
 # Windows reserved device names: creating Models/<name>/... would half-fail (mkdir 'nul' silently
 # does nothing on Windows), leaving a registered-but-broken model.
 _WINDOWS_RESERVED = frozenset({"CON", "PRN", "AUX", "NUL"}
                               | {f"COM{i}" for i in range(1, 10)}
                               | {f"LPT{i}" for i in range(1, 10)})
 
-# Streaming feasibility ceiling for t_scale (seconds per ND unit): the emitted bounds DOUBLE t_scale,
+# Streaming feasibility ceiling for t_scale (seconds per ND unit) in versions 1 to 4, whose bounds DOUBLE t_scale,
 # and SimConfig.steady_idx = TRANSIENT_ND_UNITS / (DT_EXP_S / (2*t_scale)) must stay < N_ND_MAX or
 # every Simulate run dies on the config.py steady_idx assert after a clean save. The transient is those
 # steady_idx steps at the box's finest step, whatever the time scale; a recording then takes a whole
@@ -126,6 +161,8 @@ _WINDOWS_RESERVED = frozenset({"CON", "PRN", "AUX", "NUL"}
 # box's top needs ceil(r)/r more recorded steps than r -- up to twice as many just above r = 1, where a
 # model at this ceiling has the least room left for its recording.
 T_SCALE_MAX_S = config.N_ND_MAX * config.DT_EXP_S / (2.0 * config.TRANSIENT_ND_UNITS)
+# The same ceiling for the upper limit of a time scale's range, which every later version gives.
+T_SCALE_TOP_S = 2 * T_SCALE_MAX_S
 
 
 def validate_name(name: str) -> str:
@@ -138,6 +175,37 @@ def validate_name(name: str) -> str:
     if canonical in _WINDOWS_RESERVED:
         raise ValueError(f"'{canonical}' is a reserved Windows device name.")
     return canonical
+
+
+def _refuse_the_units_name(canonical: str) -> None:
+    """Refuse, under the model, the one name whose model file would be the units file."""
+    if canonical == _UNITS_NAME:
+        raise Refusal(f"A model cannot be named {canonical}: its model file would be units.json, which is the name of "
+                      f"a model's units file. Choose another name.", field="model")
+
+
+def new_model_name(name: str) -> str:
+    """The name of a new model in its canonical form, capitals: ``validate_name``'s, refused under the model where that
+    refuses it, for the name UNITS, and for the name of a model that is there, in any case. A folder left without a
+    model file takes no name."""
+    try:
+        canonical = validate_name(name)
+    except ValueError as e:
+        raise Refusal(str(e), field="model") from None
+    _refuse_the_units_name(canonical)
+    if any(path.stem.upper() == canonical for path in list_user_models()):
+        raise Refusal(f"A model named {canonical} is already there. Choose another name.", field="model")
+    return canonical
+
+
+def _ranges_name(ranges) -> str:
+    """``ranges``, refused under the ranges unless it can name a file on every computer."""
+    name = str(ranges)
+    if not _RANGES_NAME.fullmatch(name) or name.split(".")[0].strip().upper() in _WINDOWS_RESERVED:
+        raise Refusal(f"{name!r} cannot name a model's ranges: a name starts with a letter or a digit, holds letters, "
+                      f"digits, spaces, points, - and _ alone, ends with no space and no point, and is none of the "
+                      f"names Windows keeps for its devices.", field="ranges")
+    return name
 
 
 def _finite(value, label: str) -> float:
@@ -158,10 +226,6 @@ def list_user_models() -> list:
         return []
     found = [path for path in config.MODELS_PATH.glob("*/*.json") if path.stem.lower() == path.parent.name.lower()]
     return sorted(found, key=lambda path: Path(path.name))
-
-
-def _fmt(v: float) -> str:
-    return repr(float(v))
 
 
 def nd_bounds(v: float) -> tuple:
@@ -218,6 +282,16 @@ def t_scale_problem(t_scale: float) -> "str | None":
     return None
 
 
+def t_scale_top_problem(top_s: float) -> "str | None":
+    """The sentence refusing a time scale whose upper limit, ``top_s`` in seconds, is at or above ``T_SCALE_TOP_S``, or
+    None when it is below: one rule for a model file's range and a bounds file's (``bounds_trouble``)."""
+    if top_s >= T_SCALE_TOP_S:
+        return (f"The upper limit of t_scale must be below {T_SCALE_TOP_S:g} s, and it is {top_s:g} s: a model that "
+                f"slow would settle for {config.N_ND_MAX:,} steps or more before its first frame, and a simulation "
+                f"takes fewer.")
+    return None
+
+
 def _param_entry(value, lo=None, hi=None, box=None) -> dict:
     """One ND parameter's persisted form: its ground-truth value, its SBI inference box (lo, hi), and
     the box COORDINATE. lo/hi None -> the placeholder box ``nd_bounds(value)``, so an auto-bounds
@@ -229,12 +303,20 @@ def _param_entry(value, lo=None, hi=None, box=None) -> dict:
     return {"value": value, "lo": float(lo), "hi": float(hi), "box": str(box or "linear")}
 
 
+def proposed_scale(value: float, unit: str) -> dict:
+    """A scale's persisted form where only its value is known: its range from half to twice the value, which every
+    version before the fifth gave it."""
+    value = float(value)
+    return {"value": value, "lo": value / 2, "hi": value * 2, "unit": unit}
+
+
 def _normalize(doc: dict) -> dict:
     """Return a version-1 or 2 ``doc`` at version 3 WITHOUT mutating the input, migrating through every
     intervening version. Anything else -- a version-3 doc, or one malformed -- is passed through untouched
     for ``_check_schema`` to check, or to reject with a user-facing message rather than an AttributeError
     here. Called before ``_check_schema`` on every load and save of a file older than version 4, which is
-    what lets old Resources/Models/*/*.json survive every schema bump; ``to_version_4`` takes it from there.
+    what lets old Resources/Models/*/*.json survive every schema bump; ``to_version_4`` takes it from there, and
+    ``to_version_5`` from that.
 
       v1 -> v2   scalar params become {value, lo, hi}, taking the placeholder box ``nd_bounds``
                  auto-generated at the time, so a migrated model keeps its exact previous behaviour.
@@ -270,8 +352,8 @@ def nd_log_params(doc: dict) -> list:
 def _check_schema(doc: dict) -> None:
     """The structural check of a version-3 doc, the version every older file is normalised to
     (``_normalize``) and checked as before it migrates; raises ValueError with a user-facing message
-    on any deviation. A doc of a version this app does not read is refused here; a version-4 doc is
-    checked by ``_check_version_4`` instead."""
+    on any deviation. A doc of a version this app does not read is refused here; a version-4 or 5 doc is
+    checked by ``_check_version_4`` or ``_check_version_5`` instead."""
     if not isinstance(doc, dict):
         raise ValueError("Model file is not a JSON object.")
     if doc.get("schema_version") != _VERSION_3:
@@ -336,7 +418,7 @@ def _check_params(params) -> None:
 
 
 def _check_rescale(rescale) -> None:
-    """The display scales, as every version checks them; raises ValueError."""
+    """The display scales, as versions 1 to 4 check them; raises ValueError."""
     if not isinstance(rescale, dict) or set(rescale) != {"x_scale", "t_scale"}:
         raise ValueError("'rescale' must contain exactly x_scale and t_scale.")
     for key in ("x_scale", "t_scale"):
@@ -417,8 +499,9 @@ def _check_start(name, init) -> None:
         raise ValueError(f"Variable '{name}': a uniform random start needs 'lo' below 'hi' (got {lo!r} and {hi!r}).")
 
 
-def _check_version_4(doc: dict) -> None:
-    """The strict structural check of a version-4 doc; raises ValueError naming the key or the name at fault.
+def _check_version_4(doc: dict, version: int = _VERSION_4) -> None:
+    """The strict structural check of a version-4 doc; raises ValueError naming the key or the name at fault. For a
+    later ``version``, which differs in its scales alone, the scales are left to that version's own check.
 
     Strict because a key a version-4 file does not hold is refused rather than ignored: a misspelt part
     (``entry_point`` for ``entry_points``) read as one left out would leave the model without it, and a model
@@ -430,7 +513,7 @@ def _check_version_4(doc: dict) -> None:
         raise ValueError("Model file is not a JSON object.")
     unknown = [key for key in doc if key not in _VERSION_4_KEYS + _VERSION_4_PARTS]
     if unknown:
-        raise ValueError(f"Unknown key {unknown[0]!r} in the model file: a version 4 file holds "
+        raise ValueError(f"Unknown key {unknown[0]!r} in the model file: a version {version} file holds "
                          f"{_listed(_VERSION_4_KEYS)}, and may hold {_listed(_VERSION_4_PARTS)}.")
     validate_name(doc.get("name"))
     variables = doc.get("variables")
@@ -440,8 +523,8 @@ def _check_version_4(doc: dict) -> None:
         if not isinstance(v, dict):
             raise ValueError("Each variable needs exactly 'name', 'drift', 'D' and 'init' entries.")
         if "forcing" in v:
-            raise ValueError(f"Variable '{v.get('name')}': a version 4 model declares its drives as entry points, "
-                             f"so a variable has no 'forcing'.")
+            raise ValueError(f"Variable '{v.get('name')}': a version {version} model declares its drives as entry "
+                             f"points, so a variable has no 'forcing'.")
         extra = [key for key in v if key not in _VARIABLE_KEYS]
         if extra:
             raise ValueError(f"Variable '{v.get('name')}': unknown key {extra[0]!r}; a variable holds exactly "
@@ -456,7 +539,8 @@ def _check_version_4(doc: dict) -> None:
                                  f"(got {v[key]!r}).")
         _check_start(v["name"], v["init"])
     _check_params(doc.get("params"))
-    _check_rescale(doc.get("rescale"))
+    if version == _VERSION_4:
+        _check_rescale(doc.get("rescale"))
 
     intermediates = doc.get("intermediates", [])
     if not isinstance(intermediates, list):
@@ -538,9 +622,100 @@ def _check_version_4(doc: dict) -> None:
                              f"a model, so rename one of the two.")
 
 
+def _check_version_5(doc: dict) -> None:
+    """The strict structural check of a version-5 doc: a version-4 one's in every part but the scales, then the scales,
+    which are told from the entry points. Raises ValueError naming what is at fault."""
+    _check_version_4(doc, SCHEMA_VERSION)
+    _check_scales(doc)
+
+
+def _derived_inputs(doc: dict) -> dict:
+    """What the derived scales of a model read from the bounds file, each with its declared unit."""
+    return {name: unit for entry in doc.get("entry_points", ())
+            for name, unit in entry.get("derived", {}).get("inputs", {}).items()}
+
+
+def _declared_units(doc: dict) -> dict:
+    """Each scale a model declares, in order, with the unit it is declared in: the two every model has, then for each
+    entry point its own scale, or what that is derived from. One that several share is told once."""
+    declared = dict(_OWN_SCALES)
+    for entry in doc.get("entry_points", ()):
+        if "derived" in entry:
+            own = entry["derived"]["inputs"]
+        else:
+            own = {entry["scale"]: entry["unit"]} if "scale" in entry else {}
+        for name, unit in own.items():
+            declared.setdefault(name, unit)
+    return declared
+
+
+def declared_scales(doc: dict) -> dict[str, str]:
+    """Each scale the model of a version-5 ``doc`` declares, in order, with its unit: x_scale and t_scale, then for each
+    entry point its own scale or, where that is derived, each input of the expression, whether or not the doc gives it a
+    value. The unit is the one the doc gives the scale; for one it gives no value, the one the entry point declares, and
+    nm and s for the first two."""
+    given = doc.get("rescale") or {}
+    return {name: given[name]["unit"] if name in given else unit for name, unit in _declared_units(doc).items()}
+
+
+def _check_scales(doc: dict) -> None:
+    """The scales of a version-5 doc whose other parts are sound; raises ValueError naming the scale at fault."""
+    scales = doc.get("rescale")
+    if not isinstance(scales, dict):
+        raise ValueError("'rescale' must be an object of scale -> {value, lo, hi, unit}.")
+    missing = [name for name in _OWN_SCALES if name not in scales]
+    if missing:
+        raise ValueError(f"'rescale' gives no {_listed(missing)}: every model gives x_scale and t_scale, each with a "
+                         f"value, a range and a unit.")
+    inputs = _derived_inputs(doc)
+    known = _declared_units(doc)
+    for entry in doc.get("entry_points", ()):
+        if "scale" in entry:                    # a derived one too: a bounds file may range it in place of its inputs
+            known.setdefault(entry["scale"], entry["unit"])
+    for name, held in scales.items():
+        if name not in known:
+            raise ValueError(f"Unknown scale '{name}' in 'rescale': the scales of this model are {', '.join(known)}.")
+        _check_scale(name, held, known[name], is_input=name in inputs)
+    time = scales["t_scale"]
+    problem = t_scale_top_problem(unit_rules.to_cell(time["hi"], time["unit"], ("s",)))
+    if problem:
+        raise ValueError(problem)
+
+
+def _check_scale(name: str, held, declared: str, *, is_input: bool) -> None:
+    """One scale of a version-5 doc: exactly its value, its two limits and its unit, which measures what ``declared``
+    does and, for an input of a derived scale, is that very unit, since the expression reads the number as it stands."""
+    if not isinstance(held, dict) or set(held) != set(_SCALE_KEYS):
+        got = sorted(held) if isinstance(held, dict) else held
+        raise ValueError(f"Scale '{name}' must be an object of exactly value, lo, hi and unit (got {got!r}).")
+    for key in ("value", "lo", "hi"):
+        if not _finite_number(held[key]):
+            raise ValueError(f"Scale '{name}': its {key} must be a finite number (got {held[key]!r}).")
+    unit = held["unit"]
+    if not _is_text(unit):
+        raise ValueError(f"Scale '{name}': its unit must be text (got {unit!r}).")
+    try:
+        alike = unit_rules.dimension(unit) == unit_rules.dimension(declared)
+        same = unit_rules.same_unit(unit, declared)
+    except ValueError as e:
+        raise ValueError(f"Scale '{name}': {e}") from None
+    if is_input and not same:
+        raise ValueError(f"Scale '{name}' is given in {unit}, and the scale derived from it reads it in {declared}: "
+                         f"give it in {declared}.")
+    if not alike:
+        raise ValueError(f"Scale '{name}' cannot be in {unit}: it needs a unit of the same kind as {declared}.")
+    value, lo, hi = held["value"], held["lo"], held["hi"]
+    if not lo > 0:
+        raise ValueError(f"Scale '{name}': its limits must be above 0 (got lo={lo}).")
+    if not lo < hi:
+        raise ValueError(f"Scale '{name}': lo must be < hi (got [{lo}, {hi}]).")
+    if not lo <= value <= hi:
+        raise ValueError(f"Scale '{name}': value {value} is outside its range [{lo}, {hi}].")
+
+
 def to_version_4(doc3: dict) -> dict:
     """The version-4 form of a version-3 doc already checked by the version-3 rules (and, when it declares a drive,
-    compiled as it is written: ``_version_4_form``), built new: ``doc3`` is never changed, and the result shares
+    compiled as it is written: ``_current_form``), built new: ``doc3`` is never changed, and the result shares
     nothing with it that a change could reach.
 
     Each variable that declares a drive gains an entry point on itself, named F_<variable> -- the first of
@@ -567,7 +742,7 @@ def to_version_4(doc3: dict) -> dict:
             entry_points.append({"name": name})
             drift = f"({drift}) + {name}"
         variables.append({"name": v["name"], "drift": drift, "D": v["D"], "init": v["init"]})
-    doc4 = {"schema_version": SCHEMA_VERSION, "name": doc3["name"], "variables": variables}
+    doc4 = {"schema_version": _VERSION_4, "name": doc3["name"], "variables": variables}
     if entry_points:
         doc4["entry_points"] = entry_points
     doc4["params"] = copy.deepcopy(doc3["params"])
@@ -575,10 +750,22 @@ def to_version_4(doc3: dict) -> dict:
     return doc4
 
 
-def _version_4_form(doc) -> dict:
-    """``doc`` in the version-4 form, checked by its own version's rules: a version-4 doc strictly, as it stands; an
-    older one normalised to version 3 and checked as it always was, then migrated (a new doc; ``doc`` is never
-    changed). A doc of any other version, or no object at all, is refused.
+def to_version_5(doc4: dict) -> dict:
+    """The version-5 form of a version-4 doc already checked by the version-4 rules, built new, sharing nothing with
+    ``doc4``, which is never changed. Each of its two scales keeps its value, in nm and in s, and gains the range its
+    bounds file has always had, half to twice the value; one version 4 gives no value for, such as a temperature its
+    drive's scale is derived from, stays absent. Every other part is as it was."""
+    doc5 = copy.deepcopy(doc4)
+    doc5["schema_version"] = SCHEMA_VERSION
+    doc5["rescale"] = {name: proposed_scale(doc4["rescale"][name], unit) for name, unit in _OWN_SCALES.items()}
+    return doc5
+
+
+def _current_form(doc) -> dict:
+    """``doc`` in the version-5 form, checked by its own version's rules: a version-5 doc strictly, as it stands; a
+    version-4 one strictly, then migrated; an older one normalised to version 3 and checked as it always was, then
+    migrated through both (a new doc; ``doc`` is never changed). A doc of any other version, or no object at all, is
+    refused.
 
     An older doc with a drive is also compiled as it is written before it migrates, because the migration rewrites a
     driven variable's drift as ``(<drift>) + F_<variable>``, which would change how a malformed one parses: the
@@ -586,14 +773,18 @@ def _version_4_form(doc) -> dict:
     refused in other words, naming a name its author never wrote. Compiled first, it is refused as it always was, in
     the same words, and the drift the migration writes is known to parse. An older doc without a drive is compiled
     once, by the caller, as it always was."""
-    if isinstance(doc, dict) and doc.get("schema_version") == SCHEMA_VERSION:
-        _check_version_4(doc)
+    version = doc.get("schema_version") if isinstance(doc, dict) else None
+    if version == SCHEMA_VERSION:
+        _check_version_5(doc)
         return doc
+    if version == _VERSION_4:
+        _check_version_4(doc)
+        return to_version_5(doc)
     doc = _normalize(doc)                                       # migrate v1 scalars / v2 boxless params
     _check_schema(doc)
     if any(v.get("forcing") for v in doc["variables"]):
         parse_user_model(doc["variables"])                     # the compile; raises ModelParseError
-    return to_version_4(doc)
+    return to_version_5(to_version_4(doc))
 
 
 def version_4_parts(doc4: dict) -> list:
@@ -604,25 +795,38 @@ def version_4_parts(doc4: dict) -> list:
     return drawn + [words for key, words in _PART_WORDS if doc4.get(key)]
 
 
-def compile_model(doc4: dict) -> CompiledUserModel:
-    """Compile a version-4 doc's texts -- its variables, intermediates, entry points and constants -- with
+def _scales_not_shown(doc5: dict) -> list:
+    """What of a version-5 doc's scales the model builder's form cannot hold, in words: it holds one number in nm and
+    one in s, and a save from it ranges each from half to twice its number."""
+    scales, words = doc5["rescale"], []
+    if any(scales[name]["unit"] != unit for name, unit in _OWN_SCALES.items()):
+        words.append("a scale in another unit than nm or s")
+    if any(scales[name] != proposed_scale(scales[name]["value"], scales[name]["unit"]) for name in _OWN_SCALES):
+        words.append("a scale with a range of its own")
+    if len(scales) > len(_OWN_SCALES):
+        words.append("a scale beyond those of length and time")
+    return words
+
+
+def compile_model(doc: dict) -> CompiledUserModel:
+    """Compile a version-4 or 5 doc's texts -- its variables, intermediates, entry points and constants -- with
     ``parse_user_model``; raises ModelParseError naming the names at fault."""
-    return parse_user_model(doc4["variables"], doc4.get("intermediates", ()), doc4.get("entry_points", ()),
-                            doc4.get("constants"))
+    return parse_user_model(doc["variables"], doc.get("intermediates", ()), doc.get("entry_points", ()),
+                            doc.get("constants"))
 
 
 def load_user_model(path) -> dict:
-    """Load + validate one saved model file, in the version-4 form. The JSON filename stem must equal the model name.
+    """Load + validate one saved model file, in the version-5 form. The JSON filename stem must equal the model name.
 
     A version-1-to-3 file is normalised to version 3 and checked by the rules it has always been checked by, and
-    compiled as it is written when it declares a drive (``_version_4_form``), so it is refused wherever it was, in
-    the same words, then migrated in memory (``to_version_4``); a version-4 file is checked strictly
-    (``_check_version_4``). The file is only read: an older file becomes version 4 when it is saved, never by being
-    read."""
+    compiled as it is written when it declares a drive (``_current_form``), so it is refused wherever it was, in
+    the same words, then migrated in memory (``to_version_4``, ``to_version_5``); a version-4 file is checked strictly
+    (``_check_version_4``), then migrated in memory; a version-5 file is checked strictly (``_check_version_5``). The
+    file is only read: an older file becomes version 5 when it is saved, never by being read."""
     path = Path(path)
     with open(path, "r", encoding="utf-8") as fh:
         doc = json.load(fh)
-    doc = _version_4_form(doc)
+    doc = _current_form(doc)
     if path.stem.upper() != doc["name"].upper():
         raise ValueError(f"File name '{path.stem}' does not match model name '{doc['name']}'.")
     doc["name"] = doc["name"].upper()
@@ -630,91 +834,210 @@ def load_user_model(path) -> dict:
 
 
 def builder_view(path) -> tuple:
-    """``(doc, reason)``: the model file at ``path`` in the version-4 form (``load_user_model``), with None when the
-    model builder may edit it, or with the sentence saying why it opens read-only: it uses a part of version 4 the
-    builder cannot show yet, which a save from the builder, writing only what its form holds, would drop. A version-3
-    file with a drive uses one, its entry point, and so does a model whose start is drawn at random, the form holding
-    one number for a start. The file is only read."""
+    """``(doc, reason)``: the model file at ``path`` in the version-5 form (``load_user_model``), with None when the
+    model builder may edit it, or with the sentence saying why it opens read-only: it uses a part the builder cannot
+    show yet, which a save from the builder, writing only what its form holds, would drop. A version-3 file with a drive
+    uses one, its entry point, and so does a model whose start is drawn at random, the form holding one number for a
+    start, and one whose scales are not two numbers in nm and s, each ranged from half to twice (``_scales_not_shown``).
+    The file is only read."""
     doc = load_user_model(path)
-    parts = version_4_parts(doc)
+    parts = version_4_parts(doc) + _scales_not_shown(doc)
     if not parts:
         return doc, None
     return doc, (f"This model uses {_listed(parts)}, which the model builder cannot show yet. It is open read-only, "
                  f"so that a save cannot drop them.")
 
 
-def save_user_model(doc: dict) -> Path:
-    """Validate, compile-check, and persist a model as version 4, into its own folder (``config.model_folder``): the
-    JSON + the bounds/cells/units triple.
+def save_user_model(doc: dict, *, ranges: str = "default", units=None, drives=None) -> Path:
+    """Validate, compile-check, and persist a model as version 5, into its own folder (``config.model_folder``): its
+    bounds file and its cell, each named ``ranges``, its units file and its model file, whose path is returned.
 
     ``doc`` may be of any version the reader takes: an older one is checked by its version's rules and migrated
-    first, so the file written is always version 4. The bounds and cell files declare no drive parameter: their
-    Forcing section's heading stays, empty, as a model without a drive has always had it.
+    first, so the file written is always version 5, every part of the model in it. ``units`` are the units file's words,
+    a length, a time and a force among them; None keeps the model's own where they name its two scales' units, and
+    otherwise gives those two and pN. A scale in another unit is converted into them, and one in the same unit keeps its
+    numbers to the last digit. ``drives``, a name to its two limits, is the section of drives of the bounds file the
+    ranges came from, carried over unchanged; a cell read with such a file must give each a value
+    (``SimConfig.inject_ground_truth``), so the cell gives each 0, a drive that is off.
 
-    The parameter ORDER in the Bounds ND section is ``parse_user_model``'s discovery order -- the model's own
-    order, its parameters' column order in every simulation. Every discovered parameter must have a value in
-    ``doc['params']``.
+    Before anything is written, refused: the name of the units file (``model``); units the model's scales cannot be
+    written in, a units file PRISM may not write over, and other units than the model's present ones while it holds a
+    bounds or a cell file this save does not write, whose numbers would come to mean something else (``units``); a
+    name of ranges whose bounds or cell file PRISM may not write over (``ranges``). A file that holds the same values
+    already, in either format, is not written, the model file among them.
+
+    The parameter ORDER in the bounds file is ``parse_user_model``'s discovery order -- the model's own order, its
+    parameters' column order in every simulation -- and the scales' is the doc's. Every discovered parameter must have a
+    value in ``doc['params']``.
     """
-    doc = _version_4_form(doc)
+    doc = _current_form(doc)
     name = validate_name(doc["name"])
+    _refuse_the_units_name(name)
     doc = {**doc, "name": name}
+    _check_version_5(doc)                                      # a migrated one too: what is written can be read back
     compiled = compile_model(doc)                              # raises ModelParseError on bad exprs
     missing = [p for p in compiled.param_names if p not in doc["params"]]
     if missing:
         raise ValueError(f"Missing value(s) for parameter(s): {missing}.")
 
-    x_scale = float(doc["rescale"]["x_scale"])
-    t_scale = float(doc["rescale"]["t_scale"])
+    ranges = _ranges_name(ranges)
+    words = _units_to_write(name, doc, ranges, units)
+    bounds, cell = _input_texts(doc, compiled.param_names, words, dict(drives or {}))
+    model = json.dumps(doc, indent=2)
+    # A file that holds the same values is left out, and is no reason to refuse, whoever wrote it.
+    texts = [(path, text, field) for path, text, field in (
+        (config.bounds_folder(name) / f"{ranges}.json", bounds, "ranges"),
+        (config.cells_folder(name) / f"{ranges}.json", cell, "ranges"),
+        (config.model_folder(name) / "units.json", input_files.units_text(words), "units"))
+        if not input_files.already_holds(path, text)]
+    # The units are asked about first: where they cannot change, they are why the numbers of the other two would.
+    for path, text, field in sorted(texts, key=lambda one: one[2] != "units"):
+        why_not = input_files.may_write(path, text)
+        if why_not:
+            raise Refusal(why_not, field=field)
 
-    # ── bounds/default.txt ──
-    lines = ["# Non-dimensional Parameters"]
-    for p in compiled.param_names:
-        entry = doc["params"][p]
-        lines.append(f"{p} in ({_fmt(entry['lo'])}, {_fmt(entry['hi'])})")   # user-set (or auto) SBI box
-    lines.append("# Dimensional Parameters")
-    for key, v in (("x_scale", x_scale), ("t_scale", t_scale)):
-        lines.append(f"{key} in ({_fmt(v / 2)}, {_fmt(v * 2)})")   # strictly positive: t_nd_max divides by lo
-    lines.append("# Forcing Parameters")                         # no drive parameter: the heading alone
-    bounds_text = "\n".join(lines) + "\n"
-
-    # ── cells/default.txt ──
-    # A cell is one preparation, with one starting point, so a start drawn at random writes its range's lo: a start
-    # the draw can give, in a file that is a template for the user to edit.
-    lines = ["# Non-dimensional Initial Conditions"]
-    for v in doc["variables"]:
-        start = v["init"]["lo"] if is_random_start(v["init"]) else v["init"]
-        lines.append(f"{v['name']}_init = {_fmt(start)}")
-    lines.append("# Non-dimensional Parameters")
-    for p in compiled.param_names:
-        lines.append(f"{p} = {_fmt(doc['params'][p]['value'])}")
-    lines.append("# Dimensional Parameters")
-    lines.append(f"x_scale = {_fmt(x_scale)}")
-    lines.append(f"t_scale = {_fmt(t_scale)}")
-    lines.append("# Forcing Parameters")
-    cells_text = "\n".join(lines) + "\n"
-
-    # x_scale is interpreted as nm, t_scale as s (factor 1 from the experimental constants' seconds). The file is named
-    # here because it is text: with no units file there, config.units_file gives the JSON one's name.
-    units_text = "# Units\nnm s\n"
-
-    # Write the triple FIRST and the JSON LAST: the registry loads models from the JSON alone, so the
-    # JSON write is the commit point -- a failure mid-way leaves at worst orphan text files (fixed by
-    # re-saving), never a registered model whose triple is missing or stale.
-    for path, text in ((config.bounds_folder(name) / "default.txt", bounds_text),
-                       (config.cells_folder(name) / "default.txt", cells_text),
-                       (config.model_folder(name) / "units.txt", units_text)):
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with open(path, "w", encoding="utf-8") as fh:
-            fh.write(text)
+    # The JSON LAST: the registry loads models from the JSON alone, so the JSON write is the commit point -- a failure
+    # mid-way leaves at worst orphan files (fixed by re-saving), never a registered model whose triple is missing.
+    for path, text, _field in texts:
+        file_manager.atomic_write_text(path, text)
     json_path = config.model_file(name)
-    with open(json_path, "w", encoding="utf-8") as fh:
-        json.dump(doc, fh, indent=2)
+    if not _holds(json_path, doc):
+        file_manager.atomic_write_text(json_path, model)
     return json_path
 
 
+def _units_to_write(name: str, doc: dict, ranges: str, units) -> tuple:
+    """The units file's words for a save of the model ``name``, as ``save_user_model`` takes ``units``, refused under
+    the units when they are other than the model's present ones and a file the save does not write is in those."""
+    path = config.units_file(name)
+    present = file_manager.parse_units_file(path) if path.is_file() else None
+    if units is None:
+        own = [doc["rescale"][scale]["unit"] for scale in _OWN_SCALES]
+        units = present if present and all(_is_word_of(unit, present) for unit in own) else (*own, _FORCE_UNIT)
+    words = units if isinstance(units, str) else tuple(units)
+    input_files.units_text(words)                               # its own refusals: a word twice, one text for a list
+    if not present:
+        return words
+    if sorted(words) == sorted(present):
+        return present                                          # the same units in another order: the file stays
+    others = _other_files(name, ranges)
+    if others:
+        raise Refusal(f"The units of {name} stay {' '.join(present)}: the numbers in {_listed(others)} are in them, "
+                      f"and would mean something else in {' '.join(words)}. Save the model under another name to give "
+                      f"it other units.", field="units")
+    return words
+
+
+def _is_word_of(unit: str, words: tuple) -> bool:
+    """Whether a value in ``unit`` is the same number in the units file's ``words``."""
+    try:
+        return unit_rules.same_unit(unit, unit_rules.cell_unit(unit, words))
+    except Refusal:                                             # they name no unit of its kind
+        return False
+
+
+def _other_files(name: str, ranges: str) -> list:
+    """The bounds and cell files of the model ``name`` other than those named ``ranges``, by their paths in its folder,
+    in either format, those in folders of their own among them."""
+    folder = config.model_folder(name)
+    kinds = (config.bounds_folder(name), config.cells_folder(name))
+    own = {os.path.normcase(kind / f"{ranges}{ending}") for kind in kinds for ending in (".json", ".txt")}
+    return sorted(path.relative_to(folder).as_posix() for kind in kinds if kind.is_dir() for path in kind.rglob("*")
+                  if path.suffix.lower() in (".json", ".txt") and path.is_file() and os.path.normcase(path) not in own)
+
+
+def _input_texts(doc: dict, param_names: list, words: tuple, drives: dict) -> tuple:
+    """The texts of a model's bounds file and of its cell, its scales in the units file's ``words``."""
+    params = {p: doc["params"][p] for p in param_names}
+    scales = {scale: _in_words(held, words) for scale, held in doc["rescale"].items()}
+    bounds = input_files.bounds_text({p: (held["lo"], held["hi"]) for p, held in params.items()},
+                                     {scale: (lo, hi) for scale, (_value, lo, hi) in scales.items()}, drives)
+    # A cell is one preparation, with one starting point, so a start drawn at random writes its range's lo: a start
+    # the draw can give, in a file that is a template for the user to edit.
+    starts = {f"{v['name']}_init": v["init"]["lo"] if is_random_start(v["init"]) else v["init"]
+              for v in doc["variables"]}
+    cell = input_files.cell_text(starts, {p: held["value"] for p, held in params.items()},
+                                 {scale: value for scale, (value, _lo, _hi) in scales.items()},
+                                 {drive: 0.0 for drive in drives})
+    return bounds, cell
+
+
+def _in_words(held: dict, words: tuple) -> tuple:
+    """A scale's value and its two limits in the units file's ``words``: as they stand when its unit is the file's,
+    however each is spelt, and converted otherwise. Units that cannot hold it are refused under the units."""
+    numbers = (held["value"], held["lo"], held["hi"])
+    if unit_rules.same_unit(held["unit"], unit_rules.cell_unit(held["unit"], words)):
+        return numbers
+    return tuple(unit_rules.to_cell(number, held["unit"], words) for number in numbers)
+
+
+def _holds(path: Path, doc: dict) -> bool:
+    """Whether the model file ``path`` holds ``doc``, the same names and values in the same order, however it is laid
+    out: a kept training is held to the file's bytes, so one that would only be written again is not."""
+    def held(text):
+        return json.loads(text, object_pairs_hook=OrderedDict)
+    try:
+        return held(path.read_text(encoding="utf-8")) == held(json.dumps(doc))
+    except (OSError, ValueError):
+        return False
+
+
+def bounds_trouble(doc: dict, path, units) -> str:
+    """Why the bounds file ``path`` cannot be used with the model of ``doc``, in a sentence naming what is at fault; ""
+    for a file a run takes. ``units`` are the units its numbers are in, as ``cli.make_sim_config`` takes them: the units
+    file's words, or its path; None for the model's own units file.
+
+    What a run refuses, and no more: a file it cannot read, and units it cannot; a parameter of the equations with no
+    limits, and one the equations do not name; limits that are no range, by the Prior step's rule; no time scale, or one
+    too long to simulate; a scale whose range reaches 0, every draw of which on a log scale would be no number
+    (``prior_parts.build_rescale_prior``); and a temperature the units give no force for. A scale left out, or one
+    nothing reads, is no trouble: only a drive needs its scale, and says so. Raises ModelParseError for a ``doc`` that
+    does not compile."""
+    from core import cli
+    from core.SBI import derived
+    compiled = compile_model(doc)
+    try:
+        cfg = cli.make_sim_config(doc["name"], list(compiled.param_names), compiled.state_dep_noise, str(path),
+                                  units_override=units, hw=config.cpu_device())
+    except (Refusal, FileNotFoundError) as e:
+        return str(e)
+    except (ValueError, OSError) as e:
+        return f"The bounds file {Path(path).name!r} cannot be read: {e}."
+    missing = [p for p in compiled.param_names if p not in cfg.params_dict]
+    unknown = [p for p in cfg.params_dict if p not in compiled.param_names]
+    told = []                                                   # both, for a name typed wrongly is one of each
+    if missing:
+        told.append(f"It gives no limits for {_listed(missing)}, which the equations of {doc['name']} name.")
+    if unknown:
+        told.append(f"It gives limits for {_listed(unknown)}, which the equations of {doc['name']} do not name.")
+    if told:
+        return " ".join(told)
+    parts = (cfg.params_dict, cfg.rescale_params, cfg.force_params_dict)
+    problems = input_files.limit_problems((name, *input_files.two_limits(limits))
+                                          for part in parts for name, (_value, limits) in part.items())
+    if problems:
+        return problems[0]
+    if "t_scale" not in cfg.rescale_params:
+        return "It gives no limits for t_scale, the model's time scale."
+    for name, (_value, (lo, _hi)) in cfg.rescale_params.items():
+        if "scale" in name and lo <= 0:
+            return f"The lower limit of {name}, {lo:g}, must be above 0: a scale is drawn evenly on a log scale."
+    too_long = t_scale_top_problem(cfg.t_scale_bounds[1] * config.DT_EXP_S / cfg.dt_exp)
+    if too_long:
+        return too_long
+    if derived.uses_derived_f_scale(cfg.rescale_idx):
+        try:
+            cfg.k_b_cell
+        except ValueError:
+            return (f"It ranges the temperature {derived.TEMPERATURE_PARAM}, and the units, "
+                    f"{' '.join(cfg.units_dict)}, name no force and length, such as pN and nm, to give the force it "
+                    f"implies in.")
+    return ""
+
+
 def delete_user_model(name: str) -> None:
-    """Remove a user model's emitted bounds and cells folders and its units file, then its JSON, then its folder when
-    nothing else is in it.
+    """Remove a user model's emitted bounds and cells folders and its units file, in either format, then its JSON, then
+    its folder when nothing else is in it.
 
     The JSON goes LAST of the model's own files (mirror of save_user_model's commit order): if a folder rmtree fails
     (e.g. a file held open on Windows), the JSON survives, the model stays registered, and a retry converges --
@@ -726,7 +1049,8 @@ def delete_user_model(name: str) -> None:
     for folder in (config.bounds_folder(name), config.cells_folder(name)):
         if folder.is_dir():
             shutil.rmtree(folder)
-    config.units_file(name).unlink(missing_ok=True)
+    for ending in (".json", ".txt"):
+        (config.model_folder(name) / f"units{ending}").unlink(missing_ok=True)
     json_path = config.model_file(name)
     if json_path.exists():
         json_path.unlink()

@@ -419,9 +419,9 @@ def test_the_units_of_a_model_are_found_in_either_format(tmp_path, monkeypatch):
     assert not folder.exists()
 
 
-def test_a_model_saved_holds_its_units_as_text_under_the_name_of_text(tmp_path, monkeypatch):
-    """A save, which still writes text, writes its units under the text file's name, never text into the JSON one; the
-    units are found and read, and a delete takes them out with the rest."""
+def test_a_model_saved_holds_its_units_as_json_under_the_name_of_json(tmp_path, monkeypatch):
+    """A save writes its units as JSON, under the JSON file's name, the force a drive may need among them; the units are
+    found and read, and a delete takes them out with the rest."""
     monkeypatch.setattr(config, "MODELS_PATH", tmp_path)
     doc = {"schema_version": 1, "name": "KEPT",
            "variables": [{"name": "x", "drift": "-k*x", "D": "d0", "init": 0.5, "forcing": None}],
@@ -429,8 +429,8 @@ def test_a_model_saved_holds_its_units_as_text_under_the_name_of_text(tmp_path, 
     for _again in range(2):
         model_store.save_user_model(doc)
         assert sorted(path.name for path in (tmp_path / "kept").iterdir()) == ["KEPT.json", "bounds", "cells",
-                                                                               "units.txt"]
-        assert file_manager.parse_units_file(cli.resolve_units_file("KEPT")) == ("nm", "s")
+                                                                               "units.json"]
+        assert file_manager.parse_units_file(cli.resolve_units_file("KEPT")) == ("nm", "s", "pN")
     model_store.delete_user_model("KEPT")
     assert not (tmp_path / "kept").exists()
 

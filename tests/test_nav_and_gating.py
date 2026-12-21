@@ -680,6 +680,8 @@ def test_every_field_key_has_a_window_control_and_the_fix_sentences_name_it():
     assert gui_fields.ON_TRAINING_ALONE == set()
     assert {k for k, e in gui_fields.CONTROL.items() if e is None} == {
         "device",
+        # the name a model's ranges are saved under, which the model builder does not ask for
+        "ranges",
         # the frames of a call and of a batch, measured on the card for each training on sets of recordings
         "batch_frames", "call_frames",
         # the predictive check's sizes, which only the command line sets

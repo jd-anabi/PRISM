@@ -93,6 +93,8 @@ FIELDS: dict[str, Field] = {f.key: f for f in (
     Field("bounds", "the bounds file", None),
     Field("cell", "the cell file", None),
     Field("units", "the units", None),
+    # the name a model's ranges are saved under: that of the bounds file and of the cell a save writes
+    Field("ranges", "the name of the ranges", None),
     Field("drive_phase", "the drive phase", None),
     Field("device", "the compute device", "auto"),                                     # --device
     Field("model", "the model", None),

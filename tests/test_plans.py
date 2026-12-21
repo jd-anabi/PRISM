@@ -376,7 +376,7 @@ def test_every_registered_key_is_allowed_or_refused_for_a_stated_reason():
         "it is a consent": 2, "it is a pick, not a setting": 18, "it is the folder the plan stands in": 1,
         "it is measured on the card for each training on sets of recordings": 2,
         "it is a size of the pass rule's checks, which decide a design only at their full sizes": 2,
-        "it is not a setting of the inference steps": 8,
+        "it is not a setting of the inference steps": 9,
         "it is a setting of the local map that no step of the window holds": 2,
         "it is chosen anew for each identifiability report and map": 2}
     assert reasons["it is a setting of the local map that no step of the window holds"] == {"replicates", "route"}

@@ -107,7 +107,7 @@ def load_user_models() -> None:
     load_errors.clear()
     for path in model_store.list_user_models():
         try:
-            doc = model_store.load_user_model(path)                 # the version-4 form, whatever the file's
+            doc = model_store.load_user_model(path)                 # the current form, whatever the file's
             compiled = model_store.compile_model(doc)
             register(ModelSpec(
                 name=doc["name"],

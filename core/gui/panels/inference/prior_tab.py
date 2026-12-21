@@ -41,6 +41,7 @@ from core.artifacts import default_store
 from core.artifacts.earlier import is_earlier, refused_as_earlier
 from core.artifacts.provenance import file_ref
 from core.Helpers import file_manager, input_files
+from core.Helpers.input_files import limit_problems, two_limits
 from core.refusals import Refusal, default_clause, require_at_least, require_file, require_positive
 from core.SBI import set_models
 
@@ -59,7 +60,7 @@ from ...widgets.artifact_picker import ArtifactPicker, StorePicker
 from ...widgets.ask import ask
 from ...widgets.form import NameAndNote, TickedField
 from ...widgets.labeled_inputs import FloatField, IntField
-from ...widgets.param_grid import BoundsGrid, two_limits, limit_problems
+from ...widgets.param_grid import BoundsGrid
 from .help_text import HELP
 from .step_page import StepPage, opening_model
 

@@ -42,6 +42,9 @@ _NAME = re.compile(r"\w+")
 _UNIT = re.compile(r"[^\s^]+")
 #: The most of a value a refusal shows.
 _SAID_AT_MOST = 60
+#: What is wrong with a parameter's limits, by its name.
+NOT_NUMBERS_TEXT = "The limits of {} must both be numbers."
+CROSSED_TEXT = "The lower limit of {}, {:g}, must be less than its upper limit, {:g}."
 
 
 @dataclass(frozen=True)
@@ -276,6 +279,25 @@ def _units(held, opening: str) -> tuple[str, ...]:
         if unit in held[:at]:
             raise _refused(_UNITS, opening, repr(unit), "this unit is given twice")
     return tuple(held)
+
+
+# ── the limits a bounds file gives ─────────────────────────────────────────────────────────────────────────────────
+def limit_problems(limits) -> list:
+    """What is wrong with ``limits``, each ``(name, lower, upper)`` in their order, a limit None where it reads as no
+    number: one sentence for each parameter whose limits are not two numbers, the lower below the upper. The one rule
+    for the limits a bounds file gives and those typed by hand."""
+    out = []
+    for name, lo, hi in limits:
+        if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in (lo, hi)):
+            out.append(NOT_NUMBERS_TEXT.format(name))
+        elif not lo < hi:
+            out.append(CROSSED_TEXT.format(name, lo, hi))
+    return out
+
+
+def two_limits(bounds) -> tuple:
+    """A parameter's limits as a file gives them, as two values; (None, None) for limits it does not give as two."""
+    return tuple(bounds) if isinstance(bounds, (tuple, list)) and len(bounds) == 2 else (None, None)
 
 
 # ── one name, one file ───────────────────────────────────────────────────────────────────────────────────────────────

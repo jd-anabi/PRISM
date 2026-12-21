@@ -115,6 +115,9 @@ CONTROL: dict[str, tuple[str | tuple[str, ...], str] | str | None] = {
     "units": ("model", "Units"),
     "model": ("model", "Model"),
     "device": None,
+    # the name a model's ranges are saved under, which the builder does not ask for: the refusal says what stands
+    # in the way
+    "ranges": None,
     "prior": ("prior", "Saved prior"),
     "posterior": ("training", "Saved posterior"),
     # the drive's phase at the first frame of a table of recordings

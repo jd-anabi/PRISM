@@ -5,11 +5,12 @@ strength D (each step of the simulation scales its noise by g = sqrt(2*D); param
 noise, a state variable multiplicative noise). Equations are NONDIMENSIONAL (nothing auto-nondimensionalizes). x_scale /
 t_scale redimensionalize the model's displacement and time, and for a model eligible for inference (at least
 one parameter) both are also inferred, within half to twice the values given. Variable 1 is the observable,
-the one a recording measures. The builder writes the model file's version 4.
+the one a recording measures. The builder writes the model file's version 5.
 
-A saved model that uses a part of version 4 the builder cannot show yet -- a start drawn at random, named
-intermediates, entry points or constants, and a version-3 model's drive per variable is an entry point now --
-opens read-only (``model_store.builder_view``): a save writes only what the form holds, and would drop the part.
+A saved model that uses a part the builder cannot show yet -- a start drawn at random, named intermediates, entry
+points or constants, and a version-3 model's drive per variable is an entry point now; a scale in another unit than
+nm or s, with a range other than half to twice its value, or beyond the two -- opens read-only
+(``model_store.builder_view``): a save writes only what the form holds, and would drop the part.
 
 Everything here is light (sympy parse + a 100-step batch-1 smoke integration, milliseconds), so it all
 runs on the GUI thread -- no run host, no dispatch. Saving is refused while a task runs anywhere in the
@@ -82,7 +83,7 @@ class _VarRow(QGroupBox):
         add_help_row(form, "init", self.init, HELP["init"])
 
     def values(self) -> dict:
-        """The variable as a version-4 file holds it: exactly its name, drift, noise strength and initial condition."""
+        """The variable as a model file holds it: exactly its name, drift, noise strength and initial condition."""
         return {"name": self.var_name, "drift": self.drift.text(), "D": self.noise.text() or "0",
                 "init": self.init.value()}
 
@@ -343,7 +344,8 @@ class ModelBuilderScreen(QWidget):
             "variables": [row.values() for row in self._var_rows],
             "params": {name: dict(zip(("value", "lo", "hi", "box"), row.spec()))
                        for name, row in self._param_fields.items()},
-            "rescale": {"x_scale": self.x_scale.value(), "t_scale": self.t_scale.value()},
+            "rescale": {"x_scale": model_store.proposed_scale(self.x_scale.value(), "nm"),
+                        "t_scale": model_store.proposed_scale(self.t_scale.value(), "s")},
         }
 
     def _validate(self):
@@ -394,7 +396,7 @@ class ModelBuilderScreen(QWidget):
                              "click 'Detect parameters' first.", error=True)
             return None
         doc["params"] = {p: doc["params"][p] for p in compiled.param_names}
-        t_scale = doc["rescale"]["t_scale"]
+        t_scale = doc["rescale"]["t_scale"]["value"]
         for p, e in doc["params"].items():         # UX pre-check; model_store's save re-enforces it
             # None means the field did not parse -- a blank box, or "-" mid-typing. Refused here so
             # it is a message about THAT parameter rather than model_store rejecting a 0.0 the user
@@ -497,7 +499,7 @@ class ModelBuilderScreen(QWidget):
     def load_existing(self, name: str) -> None:
         """Populate the form from a saved model (the list's 'Edit'). Renaming saves a copy.
 
-        A model that uses a part of version 4 the builder cannot show yet opens read-only, with the sentence
+        A model that uses a part the builder cannot show yet opens read-only, with the sentence
         ``model_store.builder_view`` gives: its fields are filled from the file as it stands, its parameters as the
         file lists them rather than detected from its equations (which name parts the form does not hold), and
         every input, Validate and Save are disabled, until ``reset`` or the opening of another model. The file
@@ -510,8 +512,11 @@ class ModelBuilderScreen(QWidget):
         self._set_variables()
         for row, v in zip(self._var_rows, doc["variables"]):
             row.populate(v)
-        self.x_scale.setText(repr(float(doc["rescale"]["x_scale"])))
-        self.t_scale.setText(repr(float(doc["rescale"]["t_scale"])))
+        for box, name, unit in ((self.x_scale, "x_scale", "nm"), (self.t_scale, "t_scale", "s")):
+            # Each box's label names its unit, so a number in another one, in a read-only model, says its own.
+            held = doc["rescale"][name]
+            value = repr(float(held["value"]))
+            box.setText(value if held["unit"] == unit else f"{value} {held['unit']}")
         if reason is not None:
             self._show_params(doc["params"])
             self._set_read_only(True)

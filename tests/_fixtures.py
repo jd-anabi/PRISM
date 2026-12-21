@@ -432,7 +432,7 @@ def install_sbitest():
 
     A one-variable OU process with two ND parameters and no drive -- the smallest thing that can carry
     a real prior, a real flow and a real observation. ``save_user_model`` writes the model's folder,
-    ``Resources/Models/sbitest/``: ``bounds/``, ``cells/``, ``units.txt`` and ``SBITEST.json``, so the
+    ``Resources/Models/sbitest/``: ``bounds/``, ``cells/``, ``units.json`` and ``SBITEST.json``, so the
     two paths returned are REAL INPUT FILES: that is what lets the command-line tool be driven with
     ``--bounds``/``--cell`` exactly as an operator would drive it, instead of against a hand-built
     config no flag could have produced. ``teardown`` removes exactly what this helper wrote (the
@@ -472,7 +472,7 @@ def install_sbitest():
     except BaseException:
         teardown()
         raise
-    return (str(config.bounds_folder(name) / "default.txt"), str(config.cells_folder(name) / "default.txt"),
+    return (str(config.bounds_folder(name) / "default.json"), str(config.cells_folder(name) / "default.json"),
             teardown)
 
 
