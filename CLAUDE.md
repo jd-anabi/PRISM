@@ -260,7 +260,8 @@ tests the fast gate runs, every session guard and per-test check in `tests/conft
   `CODE_FILES`, the directories and top-level files the source scans walk.
 - `core/tool/` — the command-line tool: `python -m core --help` lists every subcommand (`prior`, a
   typed model's prior built on its own kernel; the sets of recordings `sets`
-  (train/average/infer/sbc/ppc/pass-rule/step/input-use/round/timing/smoke); and `artifacts`
+  (train/average/infer/sbc/ppc/pass-rule/step/input-use/round/timing/smoke); the identifiability report
+  `identifiability` (report/map/rough); and `artifacts`
   (list/show/note/rm/sweep/summary)). `scripts/` is
   gone: git history and the gitignored `archive/scripts/` keep its scripts. The Records screen is the
   store's front end in the window, over the same `core/artifacts/` engine the tool's `artifacts`
