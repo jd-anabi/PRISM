@@ -90,8 +90,9 @@ tests the fast gate runs, every session guard and per-test check in `tests/conft
   `tests/test_set_report.py`; 178 in all), but they are not a
   substitute: the fused simulator's read the shipped files, at small sizes; the hybrid representation's
   run its statistic sets at a real size; the set path's run its prior, its trainer, its inference, its
-  checks, its pass rule, its narrowing round, its average and a training ended like a power cut by a
-  drill (`tests/_set_fit_drill.py`, which `tests/test_set_fit_drill.py` runs) only at small sizes; and no
+  checks, its pass rule, its narrowing round, its average, a training ended like a power cut by a
+  drill (`tests/_set_fit_drill.py`, which `tests/test_set_fit_drill.py` runs) and the identifiability
+  report, local map and rough report only at small sizes; and no
   suite runs the window's steps on the card. The fast gate is the one gate. After a change to the fused
   simulator's modules or to the set path, run their card tests alone as a quick check, not a gate
   (`docs/guide/testing.md` gives each one command line, `sets smoke` among the set path's).
