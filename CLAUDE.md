@@ -80,14 +80,14 @@ tests the fast gate runs, every session guard and per-test check in `tests/conft
   makes every pytest run error before the first test.
 - A green suite does not certify the GPU path at real size. The gpu-marked tests run on the card
   inside every fast gate when CUDA is present (15 in `tests/test_kernel_printer.py`, 37 in
-  `tests/test_fused_kernel.py`, 5 in `tests/test_cpu_kernel.py`, 17 in `tests/test_recordings.py`, 8 in
-  `tests/test_statistic_sets.py`, 5 in `tests/test_driven_numbers.py`, 10 in
-  `tests/test_statistics_graphs.py`, 28 in `tests/test_training_rows.py`, 23 in
-  `tests/test_set_simulation.py`, 10 in `tests/test_set_encoder.py`, 12 in `tests/test_set_training.py`, 2
-  in `tests/test_set_inference.py`, 2 in `tests/test_set_calibration.py`, 1 in
-  `tests/test_set_predictive.py`, 2 in `tests/test_set_checks.py`, 2 in `tests/test_set_pass_rule.py`, 5 in
+  `tests/test_fused_kernel.py`, 5 in `tests/test_cpu_kernel.py`, 1 in `tests/test_recordings.py`, 9 in
+  `tests/test_statistic_sets.py`, 5 in `tests/test_between_set.py`, 5 in `tests/test_driven_numbers.py`, 10 in
+  `tests/test_statistics_graphs.py`, 41 in `tests/test_set_simulation.py`, 10 in `tests/test_set_encoder.py`,
+  14 in `tests/test_set_training.py`, 3 in `tests/test_set_inference.py`, 2 in `tests/test_set_calibration.py`,
+  1 in `tests/test_set_predictive.py`, 2 in `tests/test_set_checks.py`, 3 in `tests/test_set_pass_rule.py`, 5 in
   `tests/test_set_rounds.py`, 3 in `tests/test_set_average.py`, 1 in `tests/test_set_card.py`, 1 in
-  `tests/test_set_fit_drill.py` and 2 in `tests/test_set_prior.py`; 191 in all), but they are not a
+  `tests/test_set_fit_drill.py`, 2 in `tests/test_set_prior.py`, 2 in `tests/test_local_map.py` and 1 in
+  `tests/test_set_report.py`; 178 in all), but they are not a
   substitute: the fused simulator's read the shipped files, at small sizes; the hybrid representation's
   run its statistic sets at a real size; the set path's run its prior, its trainer, its inference, its
   checks, its pass rule, its narrowing round, its average and a training ended like a power cut by a
