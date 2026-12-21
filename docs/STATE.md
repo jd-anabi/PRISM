@@ -13,7 +13,9 @@
 - **The gate of record** (the gate table below): the fast gate alone on `ec0360f2`, 19 December 00:31 to 01:06, **4085 passed, 14 skipped, 34 min 55 s**.
 - **Limits that stand**: the narrowing round (step 6) takes a posterior of one variable only, and says so before the press; `docs/guide/retrain.md` is written for one variable; nothing of stage 3 has been seen on a real screen or run on the card from the window.
 - **`CLAUDE.md`**: the five changes made on the owner's yes of 21 December, 12:35 ("Make all five"), word for word as shown, each its own commit, `8490eecf` to `4f317d70`: the card tests' list (178 in 23 suites), what the suites run at small sizes only (the report, the map and the rough report among them), the two shell settings the suites clear, what the window remembers of several variables, and the `identifiability` subcommands.
-- **For the owner, in order**: pushing; the walkthrough's rows G71 to G107; then the empty start (its own piece), and the first full-size run from the window, on one variable or two (two need `retrain.md` brought up first).
+- **The walkthrough is closed** (the owner, 21 December: "I'm not doing the walkthroughs, marked them as complete"): its 61 open rows are dated and marked closed, not walked; no row is owed, and none of phase 4's or phase 5's pages has been seen on a real screen.
+- **NEXT:** the empty start (its own piece: no shipped model, a builder that types any typed model, the experiment form, the checks' designs and a general floor for any model), designed then built in a new chat, from its prompt `docs/superpowers/prompts/2026-12-21-empty-start.md` (written on the owner's ask of 21 December).
+- **For the owner, in order**: pushing; the empty start's chat; then the first full-size run from the window, on one variable or two (two need `retrain.md` brought up first).
 - **The owner's report**: `owner-report-stage-3.md` in stage 3's workspace (every ruling, every deferred minor).
 
 
