@@ -12,7 +12,8 @@
 - **How it was checked**: four tasks, each one Opus builder and two readers, fix rounds (1, 1, 2 and 2) with their re-reads; three readers of the whole stage (0 critical, 6 important); one fix wave of 18 items, its re-read all addressed with 3 minor left; after each the kernels and the 465 numbers the same.
 - **The gate of record** (the gate table below): the fast gate alone on `ec0360f2`, 19 December 00:31 to 01:06, **4085 passed, 14 skipped, 34 min 55 s**.
 - **Limits that stand**: the narrowing round (step 6) takes a posterior of one variable only, and says so before the press; `docs/guide/retrain.md` is written for one variable; nothing of stage 3 has been seen on a real screen or run on the card from the window.
-- **For the owner, in order**: the yes or no to the five `CLAUDE.md` changes (`apply_claude_md.py` in the phase's workspace holds each, word for word); pushing; the walkthrough's rows G71 to G107; then the empty start (its own piece), and the first full-size run from the window, on one variable or two (two need `retrain.md` brought up first).
+- **`CLAUDE.md`**: the five changes made on the owner's yes of 21 December, 12:35 ("Make all five"), word for word as shown, each its own commit, `8490eecf` to `4f317d70`: the card tests' list (178 in 23 suites), what the suites run at small sizes only (the report, the map and the rough report among them), the two shell settings the suites clear, what the window remembers of several variables, and the `identifiability` subcommands.
+- **For the owner, in order**: pushing; the walkthrough's rows G71 to G107; then the empty start (its own piece), and the first full-size run from the window, on one variable or two (two need `retrain.md` brought up first).
 - **The owner's report**: `owner-report-stage-3.md` in stage 3's workspace (every ruling, every deferred minor).
 
 
