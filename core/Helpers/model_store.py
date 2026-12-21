@@ -693,7 +693,8 @@ def save_user_model(doc: dict) -> Path:
     lines.append("# Forcing Parameters")
     cells_text = "\n".join(lines) + "\n"
 
-    # x_scale is interpreted as nm, t_scale as s (factor 1 from the experimental constants' seconds).
+    # x_scale is interpreted as nm, t_scale as s (factor 1 from the experimental constants' seconds). The file is named
+    # here because it is text: with no units file there, config.units_file gives the JSON one's name.
     units_text = "# Units\nnm s\n"
 
     # Write the triple FIRST and the JSON LAST: the registry loads models from the JSON alone, so the
@@ -701,7 +702,7 @@ def save_user_model(doc: dict) -> Path:
     # re-saving), never a registered model whose triple is missing or stale.
     for path, text in ((config.bounds_folder(name) / "default.txt", bounds_text),
                        (config.cells_folder(name) / "default.txt", cells_text),
-                       (config.units_file(name), units_text)):
+                       (config.model_folder(name) / "units.txt", units_text)):
         path.parent.mkdir(parents=True, exist_ok=True)
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(text)

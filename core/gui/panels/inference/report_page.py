@@ -25,7 +25,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QGridLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 from core import config, experiments
-from core.Helpers import file_manager
+from core.Helpers import file_manager, input_files
 from core.refusals import FIELDS, Refusal, require_at_least, require_between
 
 from ... import design, fonts, style
@@ -84,9 +84,9 @@ NOW_TEXT = "The posterior in use is now '{}'. Look at what its page offers, then
 # ── what is read of the disk, for the page that asks ──
 def cells_read(cfg) -> dict:
     """What each cell file of the model of ``cfg`` holds now, each read once: by the file's name, its values by their
-    parameters, or None for one that does not parse."""
-    folder, found = config.cells_folder(cfg.model), {}
-    for path in sorted(folder.glob("*.txt"), key=lambda path: path.name) if folder.is_dir() else ():
+    parameters, or None for one that does not parse, as a name that stands in both formats does not."""
+    found = {}
+    for path in input_files.listed(config.cells_folder(cfg.model)):
         try:
             _inits, params, rescale, _forcing = file_manager.parse_values_file(str(path))
         except Exception:                        # noqa: BLE001 -- a file of the folder that does not parse is no cell

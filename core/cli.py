@@ -16,7 +16,7 @@ from .config import (
     SimConfig, detect_device,
     DT_EXP_S, T_MIN_EXP_S, T_MAX_EXP_S,
 )
-from .Helpers import file_manager
+from .Helpers import file_manager, input_files
 from .refusals import Refusal, missing_values_phrase, require_file
 
 
@@ -32,13 +32,15 @@ class UnitParseError(Refusal):
 # ── Per-model input files ────────────────────────────────────────────────────
 def resolve_units_file(model: str) -> str:
     """
-    Auto-resolve the per-model units file (no prompt): Resources/Models/<model>/units.txt.
+    Auto-resolve the per-model units file (no prompt): units.json or units.txt in Resources/Models/<model>.
 
-    :raises Refusal: (field "units") if the units file for this model is missing.
+    :raises Refusal: (field "units") if the units file for this model is missing, or stands in both formats.
     """
     path = config.units_file(model)
     if not path.exists():
-        raise Refusal(f"Missing units file for model '{model}': expected {path}", field="units")
+        raise Refusal(f"Missing units file for model '{model}': expected units.json or units.txt in {path.parent}",
+                      field="units")
+    input_files.refuse_two_formats(path, "units")
     return str(path)
 
 
@@ -55,6 +57,8 @@ def validate_gt_file(cfg: SimConfig, cell_path: str) -> list:
     """
     try:
         inits, param_vals, rescale_vals, forcing_vals = file_manager.parse_values_file(cell_path)
+    except Refusal as refused:                        # it names the file and the place itself
+        return [refused.message.rstrip(".")]
     except Exception as e:                            # noqa: BLE001 -- surfaced to the user as-is
         return [f"could not parse the cell file: {e}"]
     problems = []
@@ -130,7 +134,7 @@ def make_sim_config(model: str, labels: list[str], state_dep_drift: bool, bounds
 
     ``units_override`` DECLARES what the numbers in the bounds/cell files mean; it never converts them.
     Pass a path to a units file, or an iterable of unit tokens (e.g. ``("nm", "ms", "pN", "kHz")``).
-    None keeps the per-model default ``Resources/Models/<model>/units.txt``.
+    None keeps the model's own units file (``resolve_units_file``).
 
     ``bounds_dicts`` is the hand-entered alternative to ``bounds_file``: a
     ``(params, rescale, forcing)`` triple in ``parse_bounds_file``'s shape. Exactly one of the two must

@@ -760,10 +760,11 @@ def test_every_input_of_a_model_lives_in_its_folder(tmp_path, monkeypatch):
         monkeypatch.setattr(config, "MODELS_PATH", root)
         for model, folder in (("NADROWSKI", "nadrowski"), ("HairBundleGatingSpring3D", "hairbundlegatingspring3d")):
             own = root / folder
+            units = "units.txt" if (own / "units.txt").is_file() else "units.json"     # the text one while it is there
             assert [config.model_folder(model), config.bounds_folder(model), config.cells_folder(model),
                     config.units_file(model), config.plans_folder(model), config.experiments_folder(model),
                     config.model_file(model)] == [
-                own, own / "bounds", own / "cells", own / "units.txt", own / "plans", own / "experiments",
+                own, own / "bounds", own / "cells", own / units, own / "plans", own / "experiments",
                 own / f"{model.upper()}.json"], (root, model)
     tree = ast.parse((REPO / "core" / "config.py").read_text(encoding="utf-8"))
     assigned = [node.lineno for node in ast.walk(tree)

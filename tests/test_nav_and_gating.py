@@ -2349,7 +2349,7 @@ def test_the_units_line_is_sorted_and_names_the_file(monkeypatch, typed_listed):
     monkeypatch.setattr(cli, "resolve_units_file", missing)
     page._units_read.clear()
     page.model_combo.setCurrentText("HOPF")
-    assert page.units_line.plain_text() == "This model has no units file: Missing units file for model 'HOPF'"
+    assert page.units_line.plain_text() == "This model's units cannot be read: Missing units file for model 'HOPF'"
 
 
 # ── step 5 on sets of recordings ─────────────────────────────────────────────────────────────────────────────────────

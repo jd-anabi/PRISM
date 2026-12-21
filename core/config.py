@@ -187,7 +187,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 RESOURCES_ROOT = Path(os.environ.get("PRISM_RESOURCES") or (REPO_ROOT / "Resources"))
 # The folder of every model's folder. Each model's inputs are in Resources/Models/<model>/, the folder
 # named for the model in lower case: its model file,
-# units.txt, and the folders bounds/, cells/, plans/ and experiments/. The functions below name them
+# units.json or units.txt, and the folders bounds/, cells/, plans/ and experiments/. The functions below name them
 # and read MODELS_PATH when they are called, so a test moves every input by rebinding this one name.
 MODELS_PATH = RESOURCES_ROOT / "Models"
 
@@ -208,8 +208,10 @@ def cells_folder(model) -> Path:
 
 
 def units_file(model) -> Path:
-    """``model``'s units file."""
-    return model_folder(model) / "units.txt"
+    """``model``'s units file: ``units.json`` where it is there, else ``units.txt`` where that is, else
+    ``units.json``, the format PRISM writes. With both there, whoever reads the file refuses it."""
+    written, text = model_folder(model) / "units.json", model_folder(model) / "units.txt"
+    return text if text.is_file() and not written.is_file() else written
 
 
 def plans_folder(model) -> Path:

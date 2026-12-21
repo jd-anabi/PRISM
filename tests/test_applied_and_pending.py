@@ -13,8 +13,8 @@ from core.gui import chain, record_words
 from core.gui.session import HYBRID, SbiSession
 from core.gui.step_facts import NOT_HELD, SelectionRow, units_words
 from tests._dialogs import all_asked, asked, choose, forget_asked
-from tests._fixtures import (SMALL_MODELS, TYPED_MODEL, build_inference, build_window, hopf_listed, install_draft,
-                             qt_app, sets_draft, unlisted_draft, write_hopf_folder)
+from tests._fixtures import (SMALL_MODELS, TYPED_MODEL, build_inference, build_window, hopf_listed, inputs_of_your_own,
+                             install_draft, qt_app, sets_draft, unlisted_draft, write_hopf_folder)
 from tests._window_helpers import _apply, _line, _pick, _units_file
 
 #: Every test lists the typed model on step 1, as the window does once the models of one's own are
@@ -720,6 +720,27 @@ def test_a_model_chosen_reads_its_units_file_again_and_a_drawing_does_not(monkey
     assert page.units_text.text() == "ms nm pN s"
 
 
+def test_the_units_line_says_why_a_units_file_that_is_there_cannot_be_read(tmp_path, monkeypatch):
+    """A model whose units file is typed wrongly, and one whose units stand in both formats, say so under "Units", each
+    naming its file: neither is said to have none."""
+    from core import config
+    inputs_of_your_own(monkeypatch, tmp_path / "inputs")
+    hopf_listed(monkeypatch)
+    folder = config.model_folder("HOPF")
+    (folder / "units.json").write_text('{"units": ["nm", "ms",]}', encoding="utf-8")
+    _screen, page = _first_step()
+    _pick(page.model_combo, "HOPF")
+    said = page.units_line.plain_text()
+    assert said.startswith("This model's units cannot be read: Two units files stand under one name, "), said
+    assert "'units.json'" in said and "'units.txt'" in said, said
+    (folder / "units.txt").unlink()
+    _pick(page.model_combo, TYPED_MODEL)
+    _pick(page.model_combo, "HOPF")
+    said = page.units_line.plain_text()
+    assert said.startswith("This model's units cannot be read: The units file 'units.json' cannot be read at line 1, ")
+    assert "no units file" not in said and page.units_text.text() == "", said
+
+
 def test_a_held_model_whose_units_file_cannot_be_read_is_named_by_its_file(monkeypatch):
     """Units held from a units file that gave no words are named by the file in words, never by nothing."""
     from core import cli
@@ -999,7 +1020,7 @@ def test_choose_a_units_file_stands_under_the_units_row_and_opens_at_the_models_
         button.click()
         assert _units_row(page) == before, model
     chooser = ("open", "Choose a units file")
-    filter_ = "Units file (*.txt);;All files (*)"
+    filter_ = "Units file (*.json *.txt);;All files (*)"
     assert CHOOSER_CALLS == [ChooserCall(*chooser, str(models / "hopf"), filter_, ""),
                              ChooserCall(*chooser, str(models), filter_, "")], CHOOSER_CALLS
     assert sorted(settings.settings().allKeys()) == remembered
@@ -1072,6 +1093,8 @@ _REFUSED = {
                        "The file master copy.txt holds no units: a units file lists them under \"# Units\"."),
     "a unit that does not resolve": ("odd units.txt", b"# Units\nnm notaunit ms pN\n",
                                      "Units from the file odd units.txt cannot be used: "),
+    "a JSON file typed wrongly": ("odd units.json", b'{"units": ["nm", true]}',
+                                  "The units file 'odd units.json' cannot be read at 'units': "),
 }
 
 

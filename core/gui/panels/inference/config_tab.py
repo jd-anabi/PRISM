@@ -96,7 +96,7 @@ OWN_UNITS_FROM = "{} from the file {}"
 #: of the model shown and becomes the row's third choice.
 CHOOSE_UNITS_WORDS = "Choose a units file…"
 CHOOSE_UNITS_TITLE = "Choose a units file"
-UNITS_FILTER = "Units file (*.txt);;All files (*)"
+UNITS_FILTER = "Units file (*.json *.txt);;All files (*)"
 UNREADABLE_UNITS_TEXT = "The units file {} cannot be read: {}"
 #: Under the units row, for a file the engine's reader finds no units in: a bounds file or a cell file, most often.
 NO_UNITS_TEXT = "The file {} holds no units: a units file lists them under \"# Units\"."
@@ -105,7 +105,7 @@ UNITS_FILE_BLOCKS = "the units file chosen cannot be used"
 TYPED_TEXT = "Typed units cannot continue a simulation set made with the model's units file, even when they match it."
 KEPT = "kept from last time"
 UNITS_FROM = "{}, from {}"
-NO_UNITS_FILE = "This model has no units file: {}"
+UNITS_UNREAD = "This model's units cannot be read: {}"
 #: Units held from a units file that gave no words, as a line under the row names them.
 THE_UNITS_FILE = "the model's units file"
 TYPED_HERE = "typed here"
@@ -308,6 +308,12 @@ def _cannot_use(units) -> str:
     except Exception as error:                       # noqa: BLE001 -- a units library's own error on a word
         return str(error) or type(error).__name__    # an error with no words of its own still refuses
     return ""
+
+
+def _unreadable_units(name: str, error: Exception) -> str:
+    """Why the units file ``name`` cannot be read, in a sentence: a refusal's own, which names the file and the place in
+    it, and any other error's after the page's opening."""
+    return error.message if isinstance(error, Refusal) else UNREADABLE_UNITS_TEXT.format(name, error)
 
 
 def _file_trouble(label: str, name: str, units) -> str:
@@ -1278,7 +1284,7 @@ class ConfigPanel(StepPage):
             self.units_line.set_text(UNITS_FROM.format(words, f"the file {_may_wrap(Path(self._own_units).name)}"))
             return
         words, where, trouble = self._units_read.get(self.model_combo.currentText(), ("", "", ""))
-        self.units_line.set_text(UNITS_FROM.format(words, where) if words else NO_UNITS_FILE.format(trouble))
+        self.units_line.set_text(UNITS_FROM.format(words, where) if words else UNITS_UNREAD.format(trouble))
 
     def _units_folder(self) -> str:
         """The folder the chooser of a units file opens at: the folder of the model shown, which holds its units file,
@@ -1307,7 +1313,7 @@ class ConfigPanel(StepPage):
         try:
             words = tuple(str(unit) for unit in file_manager.parse_units_file(path))
         except Exception as error:                   # noqa: BLE001 -- a file that cannot be read applies nothing
-            row.mark(UNREADABLE_UNITS_TEXT.format(name, error), UNITS_FILE_BLOCKS)
+            row.mark(_unreadable_units(name, error), UNITS_FILE_BLOCKS)
             self.redraw()
             return
         why = _file_trouble(row.label_text(), name, words)
@@ -1389,7 +1395,7 @@ class ConfigPanel(StepPage):
                 units = self._file_units[units_file] = tuple(str(unit) for unit in
                                                              file_manager.parse_units_file(units_file))
             except Exception as error:       # noqa: BLE001 -- a units file that cannot be read applies nothing
-                self._refusal(Refusal(UNREADABLE_UNITS_TEXT.format(Path(units_file).name, error), field="units"))
+                self._refusal(Refusal(_unreadable_units(Path(units_file).name, error), field="units"))
                 return False
         was = self.units_choice.currentIndex()
         if units_file is not None:

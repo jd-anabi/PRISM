@@ -114,9 +114,9 @@ def _point_flags(p, leaf: str) -> None:
     """The flags both modes share, after what each reads: the variables, the points, the replicates and the route,
     each stating its default from the help table under ``leaf`` ("identifiability map")."""
     sets.value_flag(p, leaf, "--cell", dest="cells", action="append", default=None, metavar="NAME",
-                    help="a cell to read at, by its name: its file in the model's folder of cells, without .txt; give "
-                         "it once a cell. A cell whose values stand too near its box's edge, in the coordinates the "
-                         "derivatives are taken in, is refused")
+                    help="a cell to read at, by its name: its file in the model's folder of cells, without its "
+                         "ending; give it once a cell. A cell whose values stand too near its box's edge, in the "
+                         "coordinates the derivatives are taken in, is refused")
     sets.value_flag(p, leaf, "--prior-draws", type=int, default=None, metavar="N",
                     help="the points drawn from the prior beside the cells, each drawn again while it stands too near "
                          "the box's edge or takes the design's longest recording past the simulator's fine-step guard")

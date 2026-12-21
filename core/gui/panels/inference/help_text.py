@@ -76,8 +76,8 @@ HELP = {
              "rather than rescaling them. Plot axes and unit labels follow this choice. Frequency is "
              "special: the pipeline consumes a drive frequency as inverse cell TIME, so for an `ms` cell "
              "the frequency unit must be kHz — a mismatch is reported when the config is built.",
-    "units_mode": "Take the units from the model's units file (Resources/Models/<model>/units.txt), or "
-                  "type them directly as space-separated tokens.",
+    "units_mode": "Take the units from the model's units file (units.json or units.txt in "
+                  "Resources/Models/<model>), or type them directly as space-separated tokens.",
     "units_text": "Space-separated unit tokens, one per physical dimension — e.g. “nm ms pN kHz”. Any "
                   "unit pint understands works; they are matched to quantities by DIMENSION, not order.",
 }

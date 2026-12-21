@@ -7,6 +7,7 @@ from typing import Callable
 
 import torch
 
+from core.Helpers import input_files
 from core.refusals import Refusal
 
 
@@ -128,6 +129,8 @@ BOUNDS_ONLY_PATTERN = re.compile(fr'^\s*(?P<name>\w+)\s*(?:\(\s*(?P<units>[^)]+)
 
 
 # --- The bounds, units and values parsers ---
+# Each takes a file in either format, told by its ending: JSON is read by input_files, any other file as text, here. A
+# file whose name stands in both formats is refused by each of them, naming both.
 def _read_lines(file_name: str) -> list[str]:
     """The file's lines, the blank ones at its two ends left out. The byte-order mark Notepad can write at a file's
     start is dropped (``utf-8-sig``), as a plan's reader drops it: kept, it was read as part of the first line, whose
@@ -174,6 +177,7 @@ def parse_bounds_file(file_name: str, *, strict: bool = True) -> tuple:
     without a word, so a typo could drop a parameter or leave one with no box. ``strict=False`` reads the
     file as it stands, such a line skipped or kept as written, for a page that shows a broken file so that
     it can be mended. A ``#`` line, a blank line and a line outside the three sections are read as before.
+    In a JSON file, whose own rules are in ``input_files``, an entry at fault is refused or left out likewise.
 
     :return: (parameters, rescale_params, forcing_params, collected_units) where each param dict maps
              {name: (None, (lo, hi))} -- the value slot is None until a cell file fills it.
@@ -183,8 +187,11 @@ def parse_bounds_file(file_name: str, *, strict: bool = True) -> tuple:
     result, and no shipped bounds file carries them -- units are declared centrally (the per-model units
     file, or the units row of step 1, Model and options) precisely so one declaration governs every file. It is
     returned for backward compatibility; do not start relying on per-line units here, or a bounds file
-    could silently disagree with the config's declared units.
+    could silently disagree with the config's declared units. A JSON file has no place for them: ().
     """
+    input_files.refuse_two_formats(file_name, "bounds")
+    if input_files.is_json(file_name):
+        return input_files.read_json_bounds(file_name, strict=strict)
     parameters, rescale_params, forcing_params = OrderedDict(), OrderedDict(), OrderedDict()
     collected_units = set()
     targets = {"PARAM": parameters, "RESCALE": rescale_params, "FORCING": forcing_params}
@@ -216,8 +223,11 @@ def parse_units_file(file_name: str) -> tuple:
     Parse a UNITS-only file: a ``# Units`` section of whitespace-separated unit tokens (one per physical
     dimension, e.g. ``nm ms pN Hz rad``). Returns the units as a tuple in the file's order, each unit once,
     at its first place, so that a configuration and the records made from it list them as they are
-    written, the same in every process.
+    written, the same in every process. A JSON file gives the same tuple.
     """
+    input_files.refuse_two_formats(file_name, "units")
+    if input_files.is_json(file_name):
+        return input_files.read_json_units(file_name)
     collected_units = {}
     current_section = None
     for line in _read_lines(file_name):
@@ -237,11 +247,15 @@ def parse_values_file(file_name: str) -> tuple:
     """
     Parse a CELL / VALUES file: initial conditions + VALUES for the ND / Dimensional / Forcing params
     (the ground-truth point). A trailing ``in (lo, hi)`` on a line is ignored -- only the value is taken,
-    so existing full cell files (value + bounds) work unchanged as a ground-truth source.
+    so existing full cell files (value + bounds) work unchanged as a ground-truth source. A JSON file gives
+    the same tuple.
 
     :return: (init_conditions, parameters, rescale_params, forcing_params) where each param dict maps
              {name: val} (plain floats).
     """
+    input_files.refuse_two_formats(file_name, "cell")
+    if input_files.is_json(file_name):
+        return input_files.read_json_values(file_name)
     init_conditions, parameters, rescale_params, forcing_params = (
         OrderedDict(), OrderedDict(), OrderedDict(), OrderedDict())
     targets = {"PARAM": parameters, "RESCALE": rescale_params, "FORCING": forcing_params}

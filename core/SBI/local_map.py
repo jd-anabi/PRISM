@@ -106,7 +106,7 @@ from core import cli, config, experiments, registry, rng
 from core.artifacts import provenance
 from core.artifacts.store import check_if_name_taken, resolve_store
 from core.config import named_device
-from core.Helpers import file_manager
+from core.Helpers import file_manager, input_files
 from core.refusals import Refusal, default_clause, require_at_least
 from core.runs import public_entry
 from core.SBI import (clock, design_draws, identifiability, set_calibration, set_records, set_training,
@@ -401,16 +401,16 @@ class BoxDraws:
 
 
 def _cell_path(cfg, name) -> Path:
-    """The file of the cell ``name`` in the model's folder of cells, refused under the cell for a name that is not one
-    file's name there."""
+    """The file of the cell ``name`` in the model's folder of cells, in either format, refused under the cell for a name
+    that is not one file's name there, and for one that stands in both formats."""
     folder = config.cells_folder(cfg.model)
     text = str(name) if isinstance(name, str) else ""
     if not text or text in (".", "..") or Path(text).name != text or "\\" in text:
-        raise Refusal(f"A cell is named by its file's name in the model's folder of cells, without .txt; got "
+        raise Refusal(f"A cell is named by its file's name in the model's folder of cells, without its ending; got "
                       f"{name!r}.", field="cell")
-    path = folder / f"{text}.txt"
-    if not path.is_file():
-        held = sorted(found.stem for found in folder.glob("*.txt")) if folder.is_dir() else []
+    path = input_files.named(folder, text, "cell")
+    if path is None:
+        held = sorted(found.stem for found in input_files.listed(folder))
         raise Refusal(f"The model {cfg.model} has no cell named '{text}': its cells are "
                       f"{', '.join(held) if held else 'none'}.", field="cell")
     return path
@@ -483,9 +483,7 @@ def points_of(cfg, sampler, experiment, designs: Designs, *, cells, prior_draws:
 
     found: dict[tuple, list[str]] = {}
     if cells is None:
-        folder = config.cells_folder(cfg.model)
-        listed = sorted(folder.glob("*.txt"), key=lambda path: path.name) if folder.is_dir() else []
-        for path in listed:
+        for path in input_files.listed(config.cells_folder(cfg.model)):
             if not _holds_the_box(cfg, path):
                 continue
             try:

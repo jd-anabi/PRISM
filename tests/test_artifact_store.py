@@ -195,7 +195,7 @@ def test_a_path_recorded_before_the_move_resolves(tmp_path):
                           ("Bounds/nadrowski/sub/x.txt", config.bounds_folder("NADROWSKI") / "sub" / "x.txt"),
                           ("Bounds\\nadrowski\\master.txt", config.bounds_folder("NADROWSKI") / "master.txt"),
                           ("Cells/nadrowski/master_weak.txt", config.cells_folder("NADROWSKI") / "master_weak.txt"),
-                          ("Units/nadrowski/units.txt", config.units_file("NADROWSKI")),
+                          ("Units/nadrowski/units.txt", config.model_folder("NADROWSKI") / "units.txt"),
                           ("Plans/nadrowski/retrain.txt", config.plans_folder("NADROWSKI") / "retrain.txt"),
                           ("Models/SHM.json", config.model_file("SHM")),
                           ("Models/nadrowski/bounds/master.txt", config.bounds_folder("NADROWSKI") / "master.txt"),
@@ -225,7 +225,7 @@ def test_the_shipped_inputs_moved_unchanged():
         kind, model, *rest = PurePosixPath(old).parts[1:]
         now = {"Bounds": lambda: config.bounds_folder(model).joinpath(*rest),
                "Cells": lambda: config.cells_folder(model).joinpath(*rest),
-               "Units": lambda: config.units_file(model) if rest == ["units.txt"] else None,
+               "Units": lambda: config.model_folder(model) / "units.txt" if rest == ["units.txt"] else None,
                "Models": lambda: config.model_file(PurePosixPath(model).stem) if not rest else None}[kind]()
         return None if now is None else f"Resources/Models/{now.relative_to(config.MODELS_PATH).as_posix()}"
 
