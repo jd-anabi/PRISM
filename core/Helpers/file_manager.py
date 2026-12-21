@@ -166,6 +166,25 @@ def _numbered_lines(file_name: str) -> list[tuple[int, str]]:
         raise FileNotFoundError(f"File not found: {file_name}")
 
 
+def _bounds_lines(file_name: str):
+    """Each line of a text bounds file under one of its three parameter sections, a ``#`` line and a blank one read
+    past: its section, its number, its words, and how it reads as a parameter with brackets, None for a line of another
+    shape."""
+    section = None
+    for number, line in _numbered_lines(file_name):
+        line = line.strip()
+        if line.startswith("#"):
+            section = _section_of(line)
+        elif line and section in ("PARAM", "RESCALE", "FORCING"):
+            yield section, number, line, BOUNDS_ONLY_PATTERN.search(line)
+
+
+def has_line_of_another_shape(file_name: str) -> bool:
+    """Whether a line under a text bounds file's parameter sections is not a name with brackets, ``T 280 310`` say: what
+    is wrong is then the line itself, which the reader's refusal names, and not the limits it gives."""
+    return any(match is None for _section, _number, _line, match in _bounds_lines(file_name))
+
+
 def parse_bounds_file(file_name: str, *, strict: bool = True) -> tuple:
     """
     Parse a BOUNDS-only file: parameter bounds for the ND / Dimensional / Forcing sections, no values,
@@ -175,8 +194,11 @@ def parse_bounds_file(file_name: str, *, strict: bool = True) -> tuple:
     parameter sections that is not a parameter with its two limits: a line of another shape, or one whose
     brackets hold other than two numbers. Such a line was skipped, or taken as a parameter with no limits,
     without a word, so a typo could drop a parameter or leave one with no box. ``strict=False`` reads the
-    file as it stands, such a line skipped or kept as written, for a page that shows a broken file so that
-    it can be mended. A ``#`` line, a blank line and a line outside the three sections are read as before.
+    file as it stands, for a page that shows a broken file so that it can be mended: such a line keeps its
+    name, its first word, with what its brackets hold, or with no limits, ``(None, ())``, where it has none,
+    so that nothing is built without that name. It is refused all the same where its first word is no name,
+    and where another line of the file gives that name its limits, since one of the two would be lost
+    without a word. A ``#`` line, a blank line and a line outside the three sections are read as before.
     In a JSON file, whose own rules are in ``input_files``, a name at fault is refused, or kept with no limits.
 
     :return: (parameters, rescale_params, forcing_params, collected_units) where each param dict maps
@@ -195,26 +217,25 @@ def parse_bounds_file(file_name: str, *, strict: bool = True) -> tuple:
     parameters, rescale_params, forcing_params = OrderedDict(), OrderedDict(), OrderedDict()
     collected_units = set()
     targets = {"PARAM": parameters, "RESCALE": rescale_params, "FORCING": forcing_params}
-    current_section = None
-    for number, line in _numbered_lines(file_name):
-        line = line.strip()
-        if not line:
-            continue
-        if line.startswith("#"):
-            current_section = _section_of(line)
-            continue
-        if current_section in targets:
-            match = BOUNDS_ONLY_PATTERN.search(line)
-            bounds = tuple(float(x) for x in re.findall(FLOAT_REGEX, match.group('tup'))) if match else None
-            if strict and (bounds is None or len(bounds) != 2):
-                raise Refusal(f"The bounds file {Path(file_name).name!r} cannot be read at line {number}: {line!r} "
+    limited, at_fault = set(), {}                # the names given two limits, and the refusal of each name that was not
+    for section, number, line, match in _bounds_lines(file_name):
+        name = match.group('name') if match else line.split()[0]
+        bounds = tuple(float(x) for x in re.findall(FLOAT_REGEX, match.group('tup'))) if match else ()
+        if len(bounds) != 2:
+            refusal = Refusal(f"The bounds file {Path(file_name).name!r} cannot be read at line {number}: {line!r} "
                               f"is not a parameter with its two limits, written as 'name in (lower, upper)'.",
                               field="bounds")
-            if match:
-                targets[current_section][match.group('name')] = (None, bounds)
-                if match.group('units'):
-                    for u in match.group('units').split():
-                        collected_units.add(u.split('^')[0])
+            if strict or name in limited or not re.fullmatch(r'\w+', name):
+                raise refusal
+            at_fault.setdefault(name, refusal)
+        elif name in at_fault:
+            raise at_fault[name]
+        else:
+            limited.add(name)
+        targets[section][name] = (None, bounds)
+        if match and match.group('units'):
+            for u in match.group('units').split():
+                collected_units.add(u.split('^')[0])
     return parameters, rescale_params, forcing_params, tuple(collected_units)
 
 

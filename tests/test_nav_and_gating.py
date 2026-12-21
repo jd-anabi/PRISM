@@ -1170,20 +1170,24 @@ def test_a_malformed_bounds_file_is_refused_beside_the_list(line, said, tmp_path
     assert _line_of(page, "bounds") == ("err", said), "a file written since it was read was not read again"
 
 
-@pytest.mark.parametrize("fault", ['"T": [280.0]', '"T": [280.0, "310"]', '"T": [1.0, 2.0],\n    "T": [280.0, 310.0]'],
-                         ids=["one limit", "a text", "given twice"])
-def test_a_json_entry_at_fault_stands_blank_among_the_limits_typed_and_nothing_is_built(fault, tmp_path, store,
-                                                                                       typed_listed, monkeypatch):
-    """A scale typed wrongly in a JSON bounds file, the limits typed by hand opened on it: its row stands, blank, the
-    line under the tick names it and nothing can be built, since a prior built without it would be another model's.
-    Both limits typed, the build is offered on them."""
+@pytest.mark.parametrize("name, fault", [
+    ("short.json", '"T": [280.0]'), ("short.json", '"T": [280.0, "310"]'),
+    ("short.json", '"T": [1.0, 2.0],\n    "T": [280.0, 310.0]'),
+    ("short.txt", "T 280 310"), ("short.txt", "T = 300"), ("short.txt", "T in (280, 310) # a remark"),
+], ids=["one limit", "a text", "given twice", "no brackets", "a value", "a remark after it"])
+def test_an_entry_at_fault_stands_blank_among_the_limits_typed_and_nothing_is_built(name, fault, tmp_path, store,
+                                                                                   typed_listed, monkeypatch):
+    """A scale typed wrongly in a bounds file of either format, the limits typed by hand opened on it: its row stands,
+    blank, the line under the tick names it and nothing can be built, since a prior built without it would be another
+    model's. Both limits typed, the build is offered on them."""
     from tests._fixtures import bounds_as_json
     folder = _own_folder_in(tmp_path, monkeypatch)
     screen, page = _prior_step()
-    text = bounds_as_json(folder / "master_tier1.txt")
-    assert '"T": [280.0, 310.0]' in text
-    (folder / "short.json").write_text(text.replace('"T": [280.0, 310.0]', fault), encoding="utf-8")
-    page.bounds_picker.repoint(folder, "short.json")
+    text, right = ((bounds_as_json(folder / "master_tier1.txt"), '"T": [280.0, 310.0]') if name.endswith(".json") else
+                   ((folder / "master_tier1.txt").read_text(encoding="utf-8"), "T in (280, 310)"))
+    assert text.count(right) == 1
+    (folder / name).write_text(text.replace(right, fault), encoding="utf-8")
+    page.bounds_picker.repoint(folder, name)
     page.typed_tick.setChecked(True)
     page.read_facts()
     assert ("RESCALE", "T") in page.bounds_grid._rows, "the entry at fault has no row to mend"
@@ -1198,7 +1202,7 @@ def test_a_json_entry_at_fault_stands_blank_among_the_limits_typed_and_nothing_i
     assert page._candidate.rescale_params["T"] == (None, (280.0, 310.0))
 
 
-@pytest.mark.parametrize("case", ["a trailing comma", "both formats", "bytes that are no text", "no line it can read"])
+@pytest.mark.parametrize("case", ["a trailing comma", "both formats", "bytes that are no text", "a line with no name"])
 def test_a_file_that_cannot_be_read_empties_the_limits_typed_and_says_why(case, tmp_path, store, typed_listed,
                                                                          monkeypatch):
     """With the limits typed by hand opened on a good file, a file chosen that cannot be read leaves none of the good
@@ -1216,8 +1220,8 @@ def test_a_file_that_cannot_be_read_empties_the_limits_typed_and_says_why(case, 
                              "The bounds file 'wide.json' cannot be read at line 12, column 27: no comma may stand"),
         "both formats": ("wide.json", good.encode("utf-8"), "Two bounds files stand under one name, 'wide.json' and "),
         "bytes that are no text": ("wide.txt", b"\xff\xfe\x00", "The bounds file cannot be read: UnicodeDecodeError: "),
-        "no line it can read": ("wide.txt", b"# Parameters\nk 1 2\n",
-                                "The bounds file 'wide.txt' cannot be read at line 2"),
+        "a line with no name": ("wide.txt", b"# Parameters\nk in (1, 2)\n(3, 4)\n",
+                                "The bounds file 'wide.txt' cannot be read at line 3: '(3, 4)' is not a parameter"),
     }[case]
     page.bounds_picker.restore_key("master_tier1.txt")
     page.typed_tick.setChecked(True)

@@ -169,8 +169,8 @@ def _read_as_it_stands(path) -> tuple:
     """The three parts of the bounds file at ``path``, read as it stands, and what is wrong with it in a sentence, ""
     for nothing: the parts are None for a file that cannot be read. The limits it gives are held to the rule of the
     limits typed by hand. Where its own reader refuses it by its place, that is the sentence said when it says more than
-    the rule: for a file from which no parameter could be read, and for JSON, whose names at fault are kept with no
-    limits whatever their fault is."""
+    the rule: for a file from which no parameter could be read, for a text file with a line that is not a name with
+    brackets, and for JSON, whose names at fault are kept with no limits whatever their fault is."""
     try:
         require_file("bounds", path, "bounds")   # one that has gone, in the words the builder refuses it with
         parts = file_manager.parse_bounds_file(path, strict=False)[:3]
@@ -178,7 +178,7 @@ def _read_as_it_stands(path) -> tuple:
         return None, _cannot_read(error)
     params, rescale, forcing = parts
     trouble = _limits_trouble(SimpleNamespace(params_dict=params, rescale_params=rescale, force_params_dict=forcing))
-    if trouble and (not params or input_files.is_json(path)):
+    if trouble and (not params or input_files.is_json(path) or file_manager.has_line_of_another_shape(path)):
         try:
             file_manager.parse_bounds_file(path)
         except Refusal as refused:
@@ -875,9 +875,9 @@ class PriorPanel(StepPage):
 
     def _load_the_grid(self) -> None:
         """Fill the limits typed by hand from the file selected, read as it stands, so that a broken one can be mended
-        here: a name whose limits cannot be read stands blank, but a line of a text file with no name and brackets on it
-        is left out. A file that cannot be read, or that gives no parameter, empties them, since those of the file
-        before it are not its own, and why is said under the tick (``problems``)."""
+        here: a name whose limits cannot be read stands blank. A file that cannot be read, or that gives no parameter,
+        empties them, since those of the file before it are not its own, and why is said under the tick
+        (``problems``)."""
         path = self.bounds_picker.selected_path()
         self._grid_trouble = ""
         if not path:

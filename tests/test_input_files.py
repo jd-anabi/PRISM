@@ -277,6 +277,35 @@ def test_a_broken_bounds_file_read_as_it_stands_keeps_each_name_at_fault_with_no
         assert refused.value.field == "bounds", text
 
 
+def test_a_broken_text_bounds_file_read_as_it_stands_drops_no_line_of_a_parameter(tmp_path):
+    """Read as it stands, a line of a parameter section of a text file that is no parameter with its limits is never
+    left out without a word: its first word stands with no limits, in its place among the rest, and where that word is no
+    name, or the file gives the same name limits on another line, before it or after, in any section, the file is refused
+    under the bounds in the words it is always refused in for that line. A heading, a blank line and a line under no
+    section are read past."""
+    path = _file(tmp_path, "broken.txt",
+                 "written above every heading\n# Parameters\n\nk in (0, 1)\nn 5 6\nbeta\nbeta 2 3\ns in (1, 2)\n# Notes\n"
+                 "k 3 4\n# Dimensional Parameters\nx_scale in (1, 2)\nT 280 310\n# Forcing Parameters\namp = 3\n")
+    params, scales, drives, units = file_manager.parse_bounds_file(path, strict=False)
+    assert list(params.items()) == [("k", (None, (0.0, 1.0))), ("n", (None, ())), ("beta", (None, ())),
+                                    ("s", (None, (1.0, 2.0)))]
+    assert list(scales.items()) == [("x_scale", (None, (1.0, 2.0))), ("T", (None, ()))]
+    assert (list(drives.items()), units) == ([("amp", (None, ()))], ())
+    for text, number, line in (("# Parameters\n(1, 2)\n", 2, "(1, 2)"), ("# Parameters\n- 1 2\n", 2, "- 1 2"),
+                               ("# Parameters\nk: 1 2\n", 2, "k: 1 2"),
+                               ("# Parameters\nk in (0, 1)\nk 3 4\n", 3, "k 3 4"),
+                               ("# Parameters\nk 3 4\nk in (0, 1)\n", 2, "k 3 4"),
+                               ("# Parameters\nk in (0, 1)\nk in (a, b)\n", 3, "k in (a, b)"),
+                               ("# Parameters\nk in (0, 1)\n# Dimensional Parameters\nk 3 4\n", 4, "k 3 4")):
+        path = _file(tmp_path, "worse.txt", text)
+        for strict in (True, False):
+            with pytest.raises(Refusal) as refused:
+                file_manager.parse_bounds_file(path, strict=strict)
+            assert (refused.value.field, str(refused.value)) == (
+                "bounds", f"The bounds file 'worse.txt' cannot be read at line {number}: {line!r} is not a parameter "
+                          f"with its two limits, written as 'name in (lower, upper)'."), (text, strict)
+
+
 def test_the_prior_step_says_what_is_wrong_with_a_json_bounds_file(tmp_path, monkeypatch):
     """The Prior step's one reading of a bounds file, on JSON: the page's own words for limits the wrong way round, the
     refusal's, with its place, for an entry that cannot be read and for a misspelt part, and the configuration for a

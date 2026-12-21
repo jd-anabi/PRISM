@@ -170,15 +170,17 @@ def test_the_bounds_files_reader_refuses_a_line_it_cannot_read_naming_it(tmp_pat
     reader, under the bounds file, naming the line by its number and its words, and so before any configuration is
     built on the file: it was skipped, or taken as a parameter with no limits, without a word, so a typo could drop a
     parameter or leave one with no box. Read as it stands (``strict=False``, how a page shows a broken file to be
-    mended) the file reads as before. Headers, blank lines, square brackets, a unit after a name, spaces, CRLF and
+    mended) such a line keeps its name with no limits, or with what stands in its brackets, and one that does not begin
+    with a name is refused in the same words. Headers, blank lines, square brackets, a unit after a name, spaces, CRLF and
     lines under a header that names no section are read as before, strictly too."""
     from core.refusals import Refusal
     master = (bounds_folder(_NAD) / "master.txt").read_bytes().decode("utf-8").replace("\r\n", "\n")
     labels = _labels()
     shipped = file_manager.parse_bounds_file(str(bounds_folder(_NAD) / "master.txt"))
     for line, lenient_k in (("k in (a, b)", (None, ())), ("k in (0.01, )", (None, (0.01,))),
-                            ("k in (1, 2, 3)", (None, (1.0, 2.0, 3.0))), ("k 0.01 5", None), ("k = 0.5", None),
-                            ("k in (0.01, 5) # a remark", None), ("k: (0.01, 5)", None)):
+                            ("k in (1, 2, 3)", (None, (1.0, 2.0, 3.0))), ("k 0.01 5", (None, ())),
+                            ("k = 0.5", (None, ())), ("k in (0.01, 5) # a remark", (None, ())),
+                            ("k: (0.01, 5)", None)):
         path = tmp_path / "broken.txt"
         path.write_bytes(("\n\n" + master.replace("k in (0.01, 5)", line)).encode("utf-8"))
         for read in (lambda: file_manager.parse_bounds_file(str(path)),
@@ -190,6 +192,11 @@ def test_the_bounds_files_reader_refuses_a_line_it_cannot_read_naming_it(tmp_pat
             said = (f"The bounds file 'broken.txt' cannot be read at line 4: {line!r} is not a parameter with its "
                     f"two limits, written as 'name in (lower, upper)'.")
             assert str(e.value) == said, str(e.value)
+        if lenient_k is None:
+            with pytest.raises(Refusal) as e:
+                file_manager.parse_bounds_file(str(path), strict=False)
+            assert (e.value.field, str(e.value)) == ("bounds", said), str(e.value)
+            continue
         params, rescale, forcing, _ = file_manager.parse_bounds_file(str(path), strict=False)
         assert params.get("k") == lenient_k and (rescale, forcing) == shipped[1:3], (line, params.get("k"))
         assert [name for name in params if name != "k"] == [name for name in shipped[0] if name != "k"]
