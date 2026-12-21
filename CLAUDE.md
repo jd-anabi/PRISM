@@ -71,6 +71,8 @@ tests the fast gate runs, every session guard and per-test check in `tests/conft
   several processes hides that, so the recorded gate is one `pytest -m "not slow"` invocation.
   A tool call cannot hold a run longer than ten minutes: start long runs in the background,
   logging to a file, and touch no source until they exit.
+- `tests/conftest.py` clears `PRISM_ARTIFACTS` and `PRISM_VRAM_CEILING_GIB` for every pytest session,
+  whatever the shell exports; a test that needs one sets it with `monkeypatch`.
 - Three of the session guards in `tests/conftest.py` bite from outside a test: the
   real settings folder must hold at teardown exactly what it held, so a PRISM opened while a suite
   runs fails the run with its `PRISM.lock`; everything under `Resources/` must hold the same files
