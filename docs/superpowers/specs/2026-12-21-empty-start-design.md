@@ -1,6 +1,6 @@
 # The empty start: design
 
-**Date:** 21 December 2026. **Status:** draft for the owner's approval. Written in the session started from
+**Date:** 21 December 2026. **Status:** APPROVED by the owner on 21 December 2026 ("Approve the design"). Written in the session started from
 `docs/superpowers/prompts/2026-12-21-empty-start.md`, read against HEAD `4c79c25d`. The workspace is
 `.superpowers/sdd/2026-12-21-empty-start/` (untracked): the ledger `progress.md`, the pictures the owner chose from
 (`layouts/layouts-v1.html`) and two audits (`audit-any-model.md`, its findings cited here by its own labels, B, M and L;
