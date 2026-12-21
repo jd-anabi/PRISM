@@ -130,17 +130,20 @@ tests the fast gate runs, every session guard and per-test check in `tests/conft
   for a model a training on sets of recordings trains), the bounds file and the saved prior (each as it
   comes into use), the saved posterior (the one trained on sets of recordings that came into use last),
   the observation an inference made last and the one the narrowing round started last was drawn around,
-  the cell file (kept with its model), the mode, the design a cell is simulated at, and the recordings'
-  files with their drives' kinds and frequencies — plus the Training step's trainings to average and time
-  for each, and the narrowing round's time for each. The recordings' amplitudes and frame intervals are
-  not remembered: they open blank at every launch. Every science knob opens at its built-in value on
-  every launch (step 1's statistic sets and learned part; the Training step's rows a pass, validation
-  rows, most passes and seed; the Checks step's observations at each step and held-out rows; the
-  prior's sweep knobs, the region level and the directions narrowed); a consent is never persisted — it
-  is answered by the session
-  that runs. A stale key an older build left in `PRISM.ini` is ignored, not restored. The plan picker is
-  the one picker that is not remembered: it opens on "No plan" at every launch, and only the name of the
-  plan last used with each model, and when, is kept, for the picker's hint.
+  the cell file (kept with its model), the mode, the design a cell is simulated at, the recordings'
+  files with their drives' kinds and frequencies, and the variables an observation's recordings record
+  (put back only for a posterior of the same variables) — plus the Training step's trainings to average
+  and time for each, and the narrowing round's time for each. The recordings' amplitudes and frame
+  intervals are not remembered: they open blank at every launch. Every science knob opens at its built-in
+  value on every launch (step 1's statistic sets and learned part; the Training step's rows a pass,
+  validation rows, most passes and seed; the Checks step's observations at each step and held-out rows,
+  and its report page's designs, threshold, points, draws and the map's design; the rough report's
+  variables, points and draws; the prior's sweep knobs, the region level and the directions narrowed); a
+  consent is never persisted — it is answered by the session that runs. A stale key an older build left
+  in `PRISM.ini` is ignored, not restored. The plan picker is not remembered: it opens on "No plan" at
+  every launch, and only the name of the plan last used with each model, and when, is kept, for the
+  picker's hint. Nor are the report page's confirming posteriors, which open on "None", nor the rough
+  report's bounds file, which opens on the one step 2 remembers and moves nothing there.
 - `Resources/Models/<model>/` holds one model's inputs: its model file (a model of one's own),
   `units.txt`, and the folders `bounds/`, `cells/`, `plans/` and `experiments/`. The bounds file
   declares WHICH parameters are inferred and over what box; a typed model reads its parameters by
