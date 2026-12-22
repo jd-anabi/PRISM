@@ -23,7 +23,7 @@ import time
 import pytest
 import torch
 
-from core import config, drives, experiments, registry
+from core import cli, config, drives, experiments, registry
 from core.artifacts import ArtifactStore, default_store, use_store
 from core.Helpers import file_manager, input_files, model_draft, model_store
 from core.Helpers.model_draft import Draft, open_draft, read_draft, save_draft
@@ -788,25 +788,37 @@ def test_ranges_alone_need_no_usual_value_of_a_scale(models):
 
 # ── what a person typed under a change around it ─────────────────────────────────────────────────────────────────────
 def test_a_typed_value_stays_under_other_units_and_an_untouched_proposal_does_not(models):
-    """PRISM proposes afresh, once the model has other units, only while the value is still the one it proposed. A value a
-    person typed stays, and so does its range, whether it followed the value or was typed; a range that followed goes on
-    following, and is still told as PRISM's."""
+    """PRISM proposes afresh, once the model has other units, only while nobody has typed the value or a limit. What a
+    person typed is noted as typed, whatever number it is; it stays, and so does its range, whether that followed the value
+    or was typed; a range that followed goes on following, and is still told as PRISM's."""
     draft = _sound(_typed(variables=[_variable(drift="mu*x + F")], entry_points=[{**_FORCE, "unit": "pN"}])).filled
     for name, value in (("x_scale", 62.14), ("f_scale", 55.0)):
         draft.scales[name]["value"] = value
-        model_draft.follow_the_value(draft, "scales", name)
+        model_draft.note_typed(draft, "scales", name, "value")
     draft.units = ("um", "s", "nN")
     changed = _sound(draft).filled
     assert changed.scales["x_scale"] == {"value": 62.14, "lo": 31.07, "hi": 124.28}
     assert changed.scales["f_scale"] == {"value": 55.0, "lo": 27.5, "hi": 110.0}
     assert changed.scales["t_scale"] == {"value": 0.01, "lo": 0.005, "hi": 0.02}, "PRISM's own proposal did not follow"
     changed.scales["x_scale"]["value"] = 5.0
-    model_draft.follow_the_value(changed, "scales", "x_scale")
+    model_draft.note_typed(changed, "scales", "x_scale", "value")
     assert (changed.scales["x_scale"]["lo"], changed.scales["x_scale"]["hi"]) == (2.5, 10.0)
     assert "x_scale" in _said(read_draft(changed), "warn")
     changed.scales["t_scale"]["hi"] = 0.03                              # a range typed about PRISM's own value
+    model_draft.note_typed(changed, "scales", "t_scale", "hi")
     changed.units = ("um", "ms", "nN")
     assert read_draft(changed).filled.scales["t_scale"] == {"value": 0.01, "lo": 0.005, "hi": 0.03}
+
+
+def test_a_limit_typed_as_it_stood_stays_when_the_value_moves(models):
+    """A limit a person typed is theirs, though it is the number PRISM had proposed: the range follows the value no more, and
+    is no longer told as PRISM's."""
+    draft = _sound(_typed()).filled
+    model_draft.note_typed(draft, "scales", "x_scale", "lo")
+    draft.scales["x_scale"]["value"] = 12.0
+    model_draft.note_typed(draft, "scales", "x_scale", "value")
+    assert draft.scales["x_scale"] == {"value": 12.0, "lo": 5.0, "hi": 20.0}
+    assert "x_scale" not in _said(read_draft(draft), "warn")
 
 
 # ── the numbers of an experiment ─────────────────────────────────────────────────────────────────────────────────────
@@ -982,6 +994,19 @@ def test_a_typed_usual_value_stays_when_other_ranges_are_shown(models):
     assert "T has a usual value and no range" in said, said
     for over in (away, model_draft.with_ranges(draft, "master")):
         assert model_draft.with_ranges(over, "master_tier1").scales["T"] == {"value": 301.5, "lo": 280.0, "hi": 310.0}
+
+
+def test_a_typed_usual_value_that_is_the_middle_of_the_range_is_a_typed_one(models):
+    """A usual value typed as the very number PRISM showed, the middle of a range, stays through other ranges like any
+    other."""
+    _owners(models)
+    draft = open_draft(HAIR, "master_tier1")
+    assert draft.scales["T"]["value"] == 295.0
+    model_draft.note_typed(draft, "scales", "T", "value")
+    assert "T" not in _said(_sound(draft), "warn")
+    away = model_draft.with_ranges(draft, "master_spont")
+    assert away.scales["T"] == {"value": 295.0, "lo": None, "hi": None}
+    assert model_draft.with_ranges(away, "master_tier1").scales["T"] == {"value": 295.0, "lo": 280.0, "hi": 310.0}
 
 
 def test_no_ranges_of_the_owners_take_a_scale_out_of_the_model_file(models):
@@ -1288,7 +1313,7 @@ def test_what_prism_proposed_is_still_said_after_a_save(models):
     after.variables = [_variable()]
     assert "mu, x_scale and t_scale still have the ranges" in _said(read_draft(after), "warn")
     after.params["mu"]["value"] = 4.0
-    model_draft.follow_the_value(after, "params", "mu")
+    model_draft.note_typed(after, "params", "mu", "value")
     assert (after.params["mu"]["lo"], after.params["mu"]["hi"]) == (0.0, 8.0)
     after.units = ("um", "ms", "pN")
     assert _sound(after).filled.scales["x_scale"]["value"] == 0.01

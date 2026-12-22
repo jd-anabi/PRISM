@@ -564,7 +564,8 @@ class ConstantRow(_Row):
 
 class NumberRow:
     """The widgets of one row of a ``NumberTable``: the name over ``about``, the usual value, the two limits, how the
-    training reads it where the table asks that, and ``line``, what is wrong with it."""
+    training reads it where the table asks that, and ``line``, what is wrong with it. What is typed into its numbers is
+    kept apart from what the page shows there (``take_typed``)."""
 
     def __init__(self, name: str, *, read_as: bool, changed) -> None:
         self.name = _wrapped(name, "strong")
@@ -588,8 +589,20 @@ class NumberRow:
             self.read_as.setAccessibleName(f"How the training reads {name}")
             self.read_as.currentIndexChanged.connect(lambda _index: changed())
         self.line = _Line()
-        for field in (self.value, self.lo, self.hi):
-            field.textChanged.connect(lambda _text: changed())
+        self._typed, self._showing = set(), False
+
+        def text_changed(key: str) -> None:
+            if not self._showing:
+                self._typed.add(key)
+            changed()
+
+        for key, field in (("value", self.value), ("lo", self.lo), ("hi", self.hi)):
+            field.textChanged.connect(lambda _text, key=key: text_changed(key))
+
+    def take_typed(self) -> set:
+        """Which of its numbers, "value", "lo" and "hi", a person typed since this was asked last."""
+        typed, self._typed = self._typed, set()
+        return typed
 
     def cells(self) -> list:
         """The widgets of the row's one line, column by column."""
@@ -601,8 +614,12 @@ class NumberRow:
         return numbers if self.read_as is None else {**numbers, "box": self.read_as.currentData()}
 
     def show(self, held: dict) -> None:
-        for key, field in (("value", self.value), ("lo", self.lo), ("hi", self.hi)):
-            _show_number(field, held[key])
+        self._showing = True
+        try:
+            for key, field in (("value", self.value), ("lo", self.lo), ("hi", self.hi)):
+                _show_number(field, held[key])
+        finally:
+            self._showing = False
         if self.read_as is not None:
             self.read_as.setCurrentIndex(self.read_as.findData(held["box"]))
 

@@ -29,8 +29,8 @@ from PySide6.QtWidgets import QApplication, QComboBox, QLabel, QLineEdit, QPushB
 
 from core import config, drives, registry
 from core.artifacts import ArtifactStore, default_store, use_store
-from core.Helpers import file_manager, model_draft, model_store
-from tests._fixtures import (asked, build_part, build_set_fit_record, build_window, choose, forget_asked,
+from core.Helpers import file_manager, input_files, model_draft, model_store
+from tests._fixtures import (all_asked, asked, build_part, build_set_fit_record, build_window, choose, forget_asked,
                              qt_app, small_typed_model)
 from tests._window_helpers import shown_off_screen
 
@@ -853,6 +853,85 @@ def test_a_typed_value_stays_when_a_unit_is_changed(page):
     page.read_now()
     assert _limits(page.scales) == {"x_scale": ("62.14", "31.07", "124.28"), "t_scale": ("0.01", "0.005", "0.02"),
                                     "f_scale": ("55", "27.5", "110")}
+
+
+def _keys(page, field, *typed) -> None:
+    """Each of ``typed`` by keys into ``field``, over what it held, with a pause after each."""
+    field.selectAll()
+    for keys in typed:
+        QTest.keyClicks(field, keys)
+        _rest(page)
+
+
+@pytest.mark.parametrize("saved", [False, True])
+@pytest.mark.parametrize("name, first, box, unit, then", [
+    ("x_scale", "62.14", 0, "um", ("10",)), ("x_scale", "62.14", 0, "um", ("10", "0")),
+    ("t_scale", "3.7", 1, "us", ("10",)), ("x_scale", "10", 0, "um", ())])
+def test_a_number_a_person_typed_is_never_proposed_afresh(page, name, first, box, unit, then, saved):
+    """A scale's value typed, the unit changed, and a value typed again: what is on the page and in the files is what was
+    typed last, though it is the very number PRISM first proposed in the old unit; also when a save came between."""
+    _small(page, rate="mu")                                  # finite at any time scale
+    _keys(page, page.scales.rows[name].value, first)
+    if saved:
+        page.save_button.click()
+        assert page.told == ["TYPEDONE"], _said(page, "err")
+    _choose(page.unit_boxes[box], unit)
+    _rest(page)
+    assert page.scales.rows[name].value.text() == first
+    if then:
+        _keys(page, page.scales.rows[name].value, *then)
+    typed = "".join(then) or first
+    value = float(typed)
+    row = page.scales.rows[name]
+    assert (row.value.text(), float(row.lo.text()), float(row.hi.text())) == (typed, value / 2, value * 2)
+    page.save_button.click()
+    assert page.told[-1:] == ["TYPEDONE"] and len(page.told) == 1 + saved, _said(page, "err")
+    assert file_manager.parse_values_file(config.cells_folder("TYPEDONE") / "default.json")[2][name] == value
+    held = file_manager.parse_bounds_file(config.bounds_folder("TYPEDONE") / "default.json")[1]
+    assert held[name][1] == (value / 2, value * 2)
+    assert file_manager.parse_units_file(config.units_file("TYPEDONE"))[box] == unit
+
+
+def test_a_scale_nobody_typed_follows_the_unit_after_a_save_too(page):
+    """What PRISM proposed is its own still: 10 nm is 0.01 um, before a save and after one; a limit typed ends that."""
+    _small(page)
+    page.save_button.click()
+    _choose(page.unit_boxes[0], "um")
+    _rest(page)
+    assert _limits(page.scales)["x_scale"] == ("0.01", "0.005", "0.02")
+    _keys(page, page.scales.rows["x_scale"].hi, "0.02")
+    _choose(page.unit_boxes[0], "nm")
+    _rest(page)
+    assert _limits(page.scales)["x_scale"] == ("0.01", "0.005", "0.02")
+
+
+def _with_wide(name="TYPEDONE") -> str:
+    """A small model saved, and beside its ranges a bounds file ``wide`` with an x_scale of 30 to 90 nm."""
+    model_draft.save_draft(model_draft.Draft(name=name, variables=[
+        {"name": "x", "drift": "mu*x - k*x^3", "D": "d0", "init": 0.1}]))
+    limits = {"mu": (0.0, 2.0), "k": (0.0, 2.0), "d0": (0.0, 2.0)}
+    (config.bounds_folder(name) / "wide.json").write_text(
+        input_files.bounds_text(limits, {"x_scale": (30.0, 90.0), "t_scale": (5.0, 20.0)}, {}), encoding="utf-8")
+    return name
+
+
+def test_a_typed_number_is_remembered_through_other_ranges(page, monkeypatch):
+    """A limit of a drive's scale typed as the number PRISM proposed is a typed one: other ranges ask before they take the
+    place of the ones shown, and with them shown the range still does not follow the value typed next."""
+    page.load_existing(_with_wide())
+    _type(page.name_edit, "COPYONE")
+    _type(page.variables[0].rate, "mu*x - k*x^3 + F")
+    page.add_drive.click()
+    _type(page.drives[0].name, "F")
+    _rest(page)
+    _keys(page, page.scales.rows["f_scale"].hi, "2")
+    forget_asked()
+    choose(monkeypatch, other=True)
+    _choose(page.ranges_box, "wide")
+    assert asked().title == "Show the ranges wide?"
+    _rest(page)
+    _keys(page, page.scales.rows["f_scale"].value, "1.5")
+    assert _limits(page.scales)["f_scale"] == ("1.5", "0.5", "2")
 
 
 def test_the_unit_of_a_drive_on_the_models_own_scale_is_the_one_a_run_reads_it_in(page):

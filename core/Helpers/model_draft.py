@@ -99,8 +99,9 @@ class Draft:
 
     ``original`` is the model it was opened from, None for a new one, and ``opened`` its files; ``used`` are the records
     made with that model, the newest first; and ``not_shown`` the parts of its file that no field here can hold.
-    ``proposed`` tells the numbers nobody gave: each by ("params" or "scales", its name), with why, and the numbers: those
-    it has, the value PRISM itself proposed, ``first``, which a typed one may have taken the place of, and their unit."""
+    ``proposed`` tells the numbers PRISM gave: each by ("params" or "scales", its name), with why, the numbers and their
+    unit. ``typed`` are the numbers a person typed, each by ("params" or "scales", its name, "value", "lo" or "hi")
+    (``note_typed``): whether a number is theirs is never told from the number."""
     name: str = ""
     variables: list = field(default_factory=list)
     intermediates: list = field(default_factory=list)
@@ -117,6 +118,7 @@ class Draft:
     used: tuple = field(default=(), compare=False)
     not_shown: tuple = field(default=(), compare=False)
     proposed: dict = field(default_factory=dict, compare=False)
+    typed: set = field(default_factory=set, compare=False)
 
 
 @dataclass(frozen=True)
@@ -218,6 +220,7 @@ def with_ranges(draft: Draft, ranges: str) -> Draft:
             stands = before["value"] is not None and not _still_proposed(made, part, [name], _MIDDLE)
             mine[name] = {**held, **before, **{key: held[key] for key in _LIMITS},
                           "value": before["value"] if stands else held["value"]}
+            made.typed -= {(part, name, key) for key in (_LIMITS if stands else _NUMBERS)}
             made.proposed.pop((part, name), None)
             if (part, name) in fresh.proposed:
                 made.proposed[part, name] = fresh.proposed[part, name]
@@ -228,9 +231,10 @@ def with_ranges(draft: Draft, ranges: str) -> Draft:
 def go_on_with(draft: Draft, name: str) -> Draft:
     """The model ``name`` that ``draft`` was just saved as, opened as its files hold it now, for a second save to change.
     What the files hold no place for stays as the draft had it: the numbers of what left the equations, a value the model
-    file could not take, and which of the numbers PRISM proposed."""
+    file could not take, which of the numbers PRISM proposed, and which a person typed."""
     ranges = next((held for held in ranges_of(name) if held.casefold() == str(draft.ranges).casefold()), None)
     fresh = open_draft(name, ranges)
+    fresh.typed = set(draft.typed)
     for part in ("params", "scales"):
         mine, theirs = getattr(draft, part), getattr(fresh, part)
         for one, held in mine.items():
@@ -238,7 +242,7 @@ def go_on_with(draft: Draft, name: str) -> Draft:
             if unread:
                 theirs[one] = dict(held)
             elif held["value"] is not None and (theirs[one]["value"] is None
-                                                or _still_proposed(fresh, part, [one], _MIDDLE)):
+                                                or fresh.proposed.get((part, one), ("",))[0] == _MIDDLE):
                 theirs[one]["value"] = held["value"]
             why, numbers = draft.proposed.get((part, one), ("", {}))
             if (unread or why == _NEW) and why and all(theirs[one][key] == numbers[key] for key in _NUMBERS):
@@ -329,14 +333,20 @@ def _in_the_words(held: dict, words: tuple) -> tuple:
 
 
 # ── what PRISM proposes ──────────────────────────────────────────────────────────────────────────────────────────────
-def follow_the_value(draft: Draft, part: str, name: str) -> None:
-    """The range PRISM proposed for ``name`` of ``part`` ("params" or "scales"), moved to the value it has now; one that a
-    person gave, or changed, stays."""
+def note_typed(draft: Draft, part: str, name: str, *keys: str) -> None:
+    """Note that a person typed the numbers ``keys`` ("value", "lo", "hi") that ``name`` of ``part`` ("params" or "scales")
+    has now, whatever numbers they are. The range PRISM proposed moves with a typed value, until a limit is typed too."""
+    draft.typed |= {(part, name, key) for key in keys}
     why, numbers = draft.proposed.get((part, name), ("", {}))
     held = getattr(draft, part)[name]
-    if why == _NEW and held["value"] is not None and all(held[key] == numbers[key] for key in _LIMITS):
+    if "value" in keys and why == _NEW and held["value"] is not None and not _was_typed(draft, part, name, _LIMITS):
         held.update(zip(_LIMITS, _proposed_range(part, held["value"])))
-        _propose(draft, part, name, _NEW, numbers["unit"], first=numbers["first"])
+        _propose(draft, part, name, _NEW, numbers["unit"])
+
+
+def _was_typed(draft: Draft, part: str, name: str, keys) -> bool:
+    """Whether a person typed one of the numbers ``keys`` of ``name``."""
+    return any((part, name, key) in draft.typed for key in keys)
 
 
 def _proposed_range(part: str, value: float) -> tuple:
@@ -348,20 +358,17 @@ def _proposed_range(part: str, value: float) -> tuple:
     return held["lo"], held["hi"]
 
 
-def _propose(draft: Draft, part: str, name: str, why: str, unit: str = "", *, first: float | None = None) -> None:
-    """Note that the numbers ``name`` has are proposed, for ``why``, in ``unit``; ``first`` is the value PRISM proposed
-    where a person has typed another since, which its range alone follows."""
+def _propose(draft: Draft, part: str, name: str, why: str, unit: str = "") -> None:
+    """Note that the numbers ``name`` has are proposed, for ``why``, in ``unit``."""
     held = getattr(draft, part)[name]
-    draft.proposed[part, name] = (why, {**{key: held[key] for key in _NUMBERS}, "unit": unit,
-                                        "first": held["value"] if first is None else first})
+    draft.proposed[part, name] = (why, {**{key: held[key] for key in _NUMBERS}, "unit": unit})
 
 
 def _untouched(draft: Draft, name: str, unit: str) -> bool:
-    """Whether the scale ``name`` holds what PRISM proposed for it in another unit than ``unit``: the value, which no typed
-    one has taken the place of, and the range."""
+    """Whether the scale ``name`` holds what PRISM proposed for it in another unit than ``unit``, and nobody typed a number
+    of it since."""
     why, numbers = draft.proposed.get(("scales", name), ("", {}))
-    return (why == _NEW and numbers["unit"] != unit and draft.scales[name]["value"] == numbers["first"]
-            and all(draft.scales[name][key] == numbers[key] for key in _LIMITS))
+    return why == _NEW and numbers["unit"] != unit and not _was_typed(draft, "scales", name, _NUMBERS)
 
 
 def _fill(draft: Draft, parameters, scale_units: dict) -> None:
@@ -381,11 +388,12 @@ def _fill(draft: Draft, parameters, scale_units: dict) -> None:
 
 
 def _still_proposed(draft: Draft, part: str, names, why: str) -> list[str]:
-    """Those of ``names`` whose numbers are still the ones proposed for ``why``: the value of one proposed as a middle,
-    the range of any other."""
+    """Those of ``names`` whose numbers are still the ones proposed for ``why``, none of them typed: the value of one
+    proposed as a middle, the range of any other."""
     keys = ("value",) if why == _MIDDLE else _LIMITS
-    return [name for name in names if draft.proposed.get((part, name), ("",))[0] == why and all(
-        getattr(draft, part)[name][key] == draft.proposed[part, name][1][key] for key in keys)]
+    return [name for name in names if draft.proposed.get((part, name), ("",))[0] == why
+            and not _was_typed(draft, part, name, keys) and all(
+                getattr(draft, part)[name][key] == draft.proposed[part, name][1][key] for key in keys)]
 
 
 # ── the texts ────────────────────────────────────────────────────────────────────────────────────────────────────────

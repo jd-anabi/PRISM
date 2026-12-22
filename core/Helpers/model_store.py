@@ -249,7 +249,7 @@ def list_user_models() -> list:
 def nd_bounds(v: float) -> tuple:
     """The placeholder inference box for a parameter whose bounds the user has not set: (v-pad, v+pad)
     with pad = max(|v|, 1). PUBLIC because a model being typed is proposed the same range
-    (``model_draft.follow_the_value``): one rule, two callers."""
+    (``model_draft.note_typed``): one rule, two callers."""
     pad = max(abs(v), 1.0)
     return (v - pad, v + pad)
 

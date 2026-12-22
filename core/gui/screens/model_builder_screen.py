@@ -541,12 +541,11 @@ class ModelBuilderScreen(QWidget):
                 self._gather_numbers(part, name, row)
 
     def _gather_numbers(self, part: str, name: str, row) -> None:
-        held, new = getattr(self._draft, part)[name], row.held()
-        moved = new["value"] != held["value"]
-        self._limits_typed |= any(new[key] != held[key] for key in ("lo", "hi"))
+        held, new, typed = getattr(self._draft, part)[name], row.held(), row.take_typed()
+        self._limits_typed |= bool(typed - {"value"})
         held.update(new)
-        if moved:
-            model_draft.follow_the_value(self._draft, part, name)
+        if typed:
+            model_draft.note_typed(self._draft, part, name, *typed)
             if any(new[key] != held[key] for key in ("lo", "hi")):
                 self._showing = True
                 try:
