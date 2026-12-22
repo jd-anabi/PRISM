@@ -85,6 +85,6 @@ def other_interval(screened: float, frame_interval: float, which: str = "The pri
     longer = frame_interval > screened
     return (f"{which} was screened at frames {in_ms(screened)} apart, and the experiment records at {in_ms(frame_interval)}: "
             f"a training's steps are {'longer' if longer else 'shorter'} than the screen's, so "
-            + ("some of the values it kept may not stay finite there" if longer else
-               "it may have left out values that stay finite there")
+            + ("some of the values it kept may not stay finite in the training" if longer else
+               "it may have left out values that stay finite in the training")
             + ". Build a new prior for this experiment.")
