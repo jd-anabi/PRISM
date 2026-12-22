@@ -169,14 +169,23 @@ def _numbered_lines(file_name: str) -> list[tuple[int, str]]:
 def _bounds_lines(file_name: str):
     """Each line of a text bounds file under one of its three parameter sections, a ``#`` line and a blank one read
     past: its section, its number, its words, and how it reads as a parameter with brackets, None for a line of another
-    shape."""
-    section = None
+    shape. A ``#`` line that names no section, a person's own comment say, ends the one above it: a name with brackets
+    under one is refused, since a scale or a drive would be left out of the box without a word. The starts' section, which
+    a bounds file of the older kind may have, is read past whole."""
+    section, header, above = None, "", 0
     for number, line in _numbered_lines(file_name):
         line = line.strip()
         if line.startswith("#"):
-            section = _section_of(line)
+            section, header, above = _section_of(line), line, number
         elif line and section in ("PARAM", "RESCALE", "FORCING"):
             yield section, number, line, BOUNDS_ONLY_PATTERN.search(line)
+        elif section != "INIT" and BOUNDS_ONLY_PATTERN.search(line):
+            where = f"The bounds file {Path(file_name).name!r} cannot be read at line {number}: {line!r} stands under"
+            raise Refusal(f"{where} line {above}, {header!r}, which names no part of a bounds file, so nothing would read "
+                          f"it. A line that starts with # ends the part above it: take line {above} out, or put it above "
+                          f"the name of a part." if header else
+                          f"{where} the name of no part, so nothing would read it: put '# Parameters' or "
+                          f"'# Dimensional Parameters' above it.", field="bounds")
 
 
 def has_line_of_another_shape(file_name: str) -> bool:
@@ -198,7 +207,8 @@ def parse_bounds_file(file_name: str, *, strict: bool = True) -> tuple:
     name, its first word, with what its brackets hold, or with no limits, ``(None, ())``, where it has none,
     so that nothing is built without that name. It is refused all the same where its first word is no name,
     and where another line of the file gives that name its limits, since one of the two would be lost
-    without a word. A ``#`` line, a blank line and a line outside the three sections are read as before.
+    without a word. A blank line is read past, and so is a line outside the three sections, but for a name with
+    brackets, which is refused whatever ``strict`` is: a ``#`` line that names no section has hidden it.
     In a JSON file, whose own rules are in ``input_files``, a name at fault is refused, or kept with no limits.
 
     :return: (parameters, rescale_params, forcing_params, collected_units) where each param dict maps

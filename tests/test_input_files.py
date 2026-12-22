@@ -306,6 +306,46 @@ def test_a_broken_text_bounds_file_read_as_it_stands_drops_no_line_of_a_paramete
                           f"with its two limits, written as 'name in (lower, upper)'."), (text, strict)
 
 
+@pytest.mark.parametrize("comment", ["# the bath, room temperature", "# Units: K"])
+def test_a_comment_inside_a_part_of_a_text_bounds_file_hides_no_name(comment, tmp_path):
+    """A # line ends the part above it. A name with brackets that stands under one that opens no part would be left out of
+    the box, a scale or a drive without a word: the file is refused, in both ways of reading, naming the line and the #
+    line it stands under; so the Prior step and the check of an import say it too."""
+    text = (config.bounds_folder(TYPED_MODEL) / "master_tier1.txt").read_text(encoding="utf-8")
+    path = _file(tmp_path, "warm.txt", text.replace("T in (280, 310)", f"{comment}\n\nT in (280, 310)"))
+    lines = path.read_text(encoding="utf-8").split("\n")
+    at = lines.index("T in (280, 310)") + 1
+    said = (f"The bounds file 'warm.txt' cannot be read at line {at}: 'T in (280, 310)' stands under line {at - 2}, "
+            f"{comment!r}, which names no part of a bounds file, so nothing would read it. A line that starts with # ends "
+            f"the part above it: take line {at - 2} out, or put it above the name of a part.")
+    for strict in (True, False):
+        with pytest.raises(Refusal) as refused:
+            file_manager.parse_bounds_file(path, strict=strict)
+        assert (refused.value.field, refused.value.message) == ("bounds", said), strict
+    from core.gui.panels.inference import prior_tab
+    assert prior_tab._read_as_it_stands(path) == (None, said)
+    doc = model_store.load_user_model(config.model_file(TYPED_MODEL))
+    assert model_store.bounds_trouble(doc, path, ("nm", "ms", "pN", "kHz")) == said
+
+    with pytest.raises(Refusal, match="at line 1: 'k in \\(0, 1\\)' stands under the name of no part"):
+        file_manager.parse_bounds_file(_file(tmp_path, "bare.txt", "k in (0, 1)\n"))
+
+
+def test_a_comment_that_hides_nothing_reads_as_before(tmp_path):
+    """A comment above a part's name, one with no name with brackets under it, and the starts an older file gives with
+    limits beside them are read past, in both ways of reading; so is each of the hair bundle's own files."""
+    text = ("# a bundle of the older kind\n\n# Initial Conditions\nx_init in (0, 1)\n# Parameters\nk in (0, 1)\n"
+            "# Dimensional Parameters\nx_scale in (1, 2)\n# measured on a Monday\nby two people\n# Forcing Parameters\n"
+            "amp in (0, 6)\n# the end\n")
+    path = _file(tmp_path, "older.txt", text)
+    for strict in (True, False):
+        parts = file_manager.parse_bounds_file(path, strict=strict)
+        assert [list(part) for part in parts[:3]] == [["k"], ["x_scale"], ["amp"]], strict
+        for name, scales in (("master", 3), ("master_spont", 2), ("master_tier1", 3)):
+            parts = file_manager.parse_bounds_file(config.bounds_folder(TYPED_MODEL) / f"{name}.txt", strict=strict)
+            assert (len(parts[0]), len(parts[1])) == (10, scales), name
+
+
 def test_the_prior_step_says_what_is_wrong_with_a_json_bounds_file(tmp_path, monkeypatch):
     """The Prior step's one reading of a bounds file, on JSON: the page's own words for limits the wrong way round, the
     refusal's, with its place, for an entry that cannot be read and for a misspelt part, and the configuration for a
