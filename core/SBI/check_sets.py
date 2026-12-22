@@ -24,10 +24,12 @@ recordings satisfies are refused under the experiment.
 
 FROM A FILE, OR MADE. ``read`` gives the set of one of the three names for an experiment: the file of that name in the
 model's folder of experiments, or else the one file named after it (``bench-*.json``, its twin), when it stands for the
-set (``stands_for``: the same variables, recorded alike, over the same ranges, at the same frame interval); otherwise
-the made set. So the files written by hand for the hair bundle are read as they always were for a posterior trained over
-their ranges, and one trained over any other is never checked on them. A file that cannot be read, or two twins that
-could each stand for the set, are named in a warning.
+made set: the same recordings (``equal``), of the same variables, recorded alike, over the same ranges, at the same
+frame interval. Its words and its text are then the file's. Otherwise the made set. So the recordings of a set are
+always the made set's; the files written by hand for the hair bundle, which hold them, are read as they always were for
+a posterior trained for the experiment they were written for; and a posterior is never checked on another's. Where the
+set is made though files of its name are there, one line of the log names each with why it was passed over, in a warning
+when one of them cannot be read or two twins could each stand for the set.
 
 WHERE THE BAR ON NARROWING IS JUDGED (``bar_of``, ``judged``). The bar of 0.69 was measured on tier-1's twelve
 parameters (``TIER_1``) at two spontaneous recordings of ``MEASURED_S`` seconds, and is the bar of a posterior of those
@@ -401,12 +403,16 @@ def same_ranges(one: Family, other: Family) -> bool:
                     for kind in one.kinds))
 
 
-def stands_for(experiment: Experiment, trained: Experiment) -> bool:
-    """Whether a file holding ``experiment`` may be read as a set of a posterior trained for ``trained``: the same
-    variables, recorded alike, over the same ranges, at the same frame interval."""
-    return (experiments.recorded_alike(experiment.channels, trained.channels)
-            and experiments.same_interval(experiment.frame_interval, trained.frame_interval)
-            and same_ranges(experiment.family, trained.family))
+def _why_not(experiment: Experiment, own: Experiment) -> str:
+    """Why a file holding ``experiment`` does not stand for the made set ``own`` (the module's account), as a sentence
+    goes on after the file's name; "" for one that does."""
+    if not experiments.recorded_alike(experiment.channels, own.channels):
+        return "records other variables"
+    if not experiments.same_interval(experiment.frame_interval, own.frame_interval):
+        return "is at another frame interval"
+    if not same_ranges(experiment.family, own.family):
+        return "is over other ranges"
+    return "" if equal(experiment, own) else f"holds other recordings ({_words(experiment.recordings)})"
 
 
 # ── the bar ──────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -439,32 +445,38 @@ def judged(rule: str, experiment: Experiment, usual: Experiment) -> bool:
 
 
 # ── from a file, or made ─────────────────────────────────────────────────────────────────────────────────────────────
-def read(folder, name: str, trained: Experiment) -> Experiment:
+def read(folder, name: str, trained: Experiment, *, say: bool = True) -> Experiment:
     """The set ``name``, one of ``NAMES``, of the experiment ``trained`` (the module's account): from its file in
-    ``folder``, the model's folder of experiments, where one stands for it, else made. A Refusal, under the experiment,
-    for ranges no set satisfies."""
-    folder = Path(folder)
+    ``folder``, the model's folder of experiments, where one stands for it, else made. The log names the files passed
+    over unless ``say`` is False, as for a page that reads the sets again at each of its readings. A Refusal, under the
+    experiment, for ranges no set satisfies."""
+    folder, own = Path(folder), made(name, trained)
+    unread, passed = [], []
+
+    def stands(path: Path) -> "Experiment | None":
+        try:
+            held = experiments.read_experiment(path)
+        except experiments.ExperimentRefusal as error:
+            unread.append(f"'{path.name}' cannot be read: {str(error).rstrip('.')}")
+            passed.append(unread[-1])
+            return None
+        why = _why_not(held, own)
+        if why:
+            passed.append(f"'{path.name}' {why}")
+        return None if why else held
+
     named = folder / f"{name}.json"
-    if named.is_file():
-        held = _read_file(named, name)
-        if held is not None and stands_for(held, trained):
-            return held
-    twins = [(path, held) for path in sorted(folder.glob(f"{name}-*.json")) if path.is_file()
-             for held in (_read_file(path, name),) if held is not None and stands_for(held, trained)]
-    if len(twins) == 1:
-        return twins[0][1]
-    if twins:
-        log.warning(f"[sets] {len(twins)} files named after the set '{name}' could each be read as it, "
-                    f"{', '.join(repr(path.name) for path, _held in twins)}, so none is: the set is made from the "
-                    f"experiment '{trained.name}'.")
-    return made(name, trained)
-
-
-def _read_file(path: Path, name: str) -> "Experiment | None":
-    """The experiment the file ``path`` holds; None, with a warning that names it, for one that cannot be read."""
-    try:
-        return experiments.read_experiment(path)
-    except experiments.ExperimentRefusal as error:
-        log.warning(f"[sets] the experiment '{path.name}' cannot be read, so it is not read as the set '{name}': "
-                    f"{error}")
-        return None
+    found = stands(named) if named.is_file() else None
+    if found is None:
+        twins = [(path, held) for path in sorted(folder.glob(f"{name}-*.json")) if path.is_file()
+                 for held in (stands(path),) if held is not None]
+        if len(twins) == 1:
+            found = twins[0][1]
+        elif twins:
+            passed.append(f"{' and '.join(repr(path.name) for path, _held in twins)} could each be read as it")
+    if say and found is None and passed:
+        (log.warning if unread or len(twins) > 1 else log.info)(
+            f"[sets] the set '{name}' is made from the experiment '{trained.name}': {'; '.join(passed)}.")
+    elif say and unread:
+        log.warning(f"[sets] the set '{name}' is read from '{found.name}.json': {'; '.join(unread)}.")
+    return own if found is None else found

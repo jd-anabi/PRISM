@@ -681,7 +681,7 @@ class InferPanel(StepPage):
         from core.SBI import set_pass_rule       # here, not at the top: no window opens on the set path
         for name in DESIGNS:
             try:
-                found[name] = set_pass_rule.read_design(cfg, posterior, name)
+                found[name] = set_pass_rule.read_design(cfg, posterior, name, say=False)
             except Refusal as refused:
                 found[name] = str(refused)
         return found

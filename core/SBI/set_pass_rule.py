@@ -7,17 +7,17 @@ THE RULE (``pass_rule_sets``). An amortized posterior is checked at three design
 the three sets of recordings made from the experiment it was trained for (core/SBI/check_sets.py): ``spontaneous-pair``,
 two spontaneous recordings; ``bench``, the experiment's own recordings, its usual set; and ``largest``, the largest set
 its ranges draw. Each is read (``read_design``) from the file named for it in the model's folder of experiments
-(``bench.json``), or from the one file named after it (``bench-*.json``, its twins), when that file records the
-posterior's variables over the posterior's ranges at its frame interval; else it is made. So a posterior of the hair
-bundle trained over the ranges its files were written for is checked on those files, one of x alone on ``bench.json``
-and one of x and p on its twin ``bench-two.json``, and one trained over any other ranges is never checked on them. A
-design whose recordings are those of an earlier one, under the same drives (``check_sets.equal``), as a usual set of two
-spontaneous recordings is, is not checked again: its entry names the earlier (``same_as``), holds what was read there,
-and passes with it. A posterior whose ranges draw no drive is checked on spontaneous recordings alone, and the rule's
-last line says so. At each design, with each subset of the posterior's variables its training drew
-(``experiments.drawn_subsets``: the whole set first, then fewer; one subset, the one variable, for a posterior of one),
-a calibration and then a predictive check each handed the subset, each from the rule's seed, each written as the check
-writes its own, unnamed, under the rule's note.
+(``bench.json``), or from the one file named after it (``bench-*.json``, its twins), when that file holds the set's
+recordings, of the posterior's variables over the posterior's ranges at its frame interval; else it is made. So a
+posterior of the hair bundle trained for the experiment its files were written for is checked on those files, one of x
+alone on ``bench.json`` and one of x and p on its twin ``bench-two.json``, and one trained for any other is checked at
+its own recordings and never on them. A design whose recordings are those of an earlier one, under the same drives
+(``check_sets.equal``), as a usual set of two spontaneous recordings is, is not checked again: its entry names the
+earlier (``same_as``), holds what was read there, and passes with it. A posterior whose ranges draw no drive is checked
+on spontaneous recordings alone, and the rule's last line says so. At each design, with each subset of the posterior's
+variables its training drew (``experiments.drawn_subsets``: the whole set first, then fewer; one subset, the one
+variable, for a posterior of one), a calibration and then a predictive check each handed the subset, each from the
+rule's seed, each written as the check writes its own, unnamed, under the rule's note.
 The three designs' checks all draw from the rule's one seed, so they draw largely the same truths, and their verdicts
 are paired, not independent: three passes are not three independent pieces of evidence. A design passes when:
     * its calibration's coverage holds, every parameter at every level (its ``passes``);
@@ -168,10 +168,11 @@ def round_design(posterior) -> experiments.Experiment:
                    conditions=tuple(conditions.values()), recordings=tuple(recordings))
 
 
-def read_design(cfg, posterior, name: str) -> experiments.Experiment:
+def read_design(cfg, posterior, name: str, *, say: bool = True) -> experiments.Experiment:
     """The design ``name`` the posterior ``posterior`` is checked at. One of ``DESIGNS`` is the set of that name of the
     experiment the posterior was trained for (``check_sets.read``): from its file among the model's experiments where
-    one records that experiment's variables over its ranges at its frame interval, else made, so that no file is needed.
+    one holds that set, else made, so that no file is needed; the log names the files passed over unless ``say`` is
+    False.
 
     Any other name is an experiment's of the model's, each file read once: the file named for it, ``name.json``, when
     its variables are the posterior's, recorded alike (``experiments.recorded_alike``); else the one twin named after
@@ -184,7 +185,7 @@ def read_design(cfg, posterior, name: str) -> experiments.Experiment:
     folder = config.experiments_folder(cfg.model)
     if name in DESIGNS:
         try:
-            return check_sets.read(folder, name, posterior.experiment)
+            return check_sets.read(folder, name, posterior.experiment, say=say)
         except Refusal as error:
             raise Refusal(str(error), field="design") from None
     named = folder / f"{name}.json"
@@ -233,7 +234,7 @@ def confirming_design(cfg, other, name: str, experiment) -> experiments.Experime
     over its ranges. The file ``other`` reads the design from by itself is taken where it holds those very recordings,
     so that a report's record names that file's text; otherwise the report's set with the other variable left out."""
     try:
-        own = read_design(cfg, other, name)
+        own = read_design(cfg, other, name, say=False)
     except Refusal:
         own = None
     if own is not None and check_sets.equal(own, experiment):
@@ -272,7 +273,7 @@ def _judged_on(cfg, posterior, designs: list) -> tuple:
     """The spontaneous pair and the usual set of the amortized posterior ``posterior``, which say which bar it is held
     to and where: as ``designs`` holds them, else read (``read_design``)."""
     held = {name: experiment for name, experiment, _record in designs}
-    return tuple(held[name] if name in held else read_design(cfg, posterior, name)
+    return tuple(held[name] if name in held else read_design(cfg, posterior, name, say=False)
                  for name in (check_sets.PAIR, check_sets.USUAL))
 
 

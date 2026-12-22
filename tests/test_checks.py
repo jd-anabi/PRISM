@@ -784,8 +784,8 @@ def _read_designs_seen(monkeypatch) -> list:
     from core.SBI import set_pass_rule
     real, seen = set_pass_rule.read_design, []
 
-    def read(cfg, posterior, name):
-        experiment = real(cfg, posterior, name)
+    def read(cfg, posterior, name, **given):
+        experiment = real(cfg, posterior, name, **given)
         seen.append((name, experiment.name))
         return experiment
 
@@ -966,7 +966,7 @@ def _refusing_designs(monkeypatch, refusal) -> None:
     """Every design refused from now on with ``refusal``, as the checks read one."""
     from core.SBI import set_pass_rule
 
-    def refuse(_cfg, _posterior, _name):
+    def refuse(_cfg, _posterior, _name, **_given):
         raise refusal
 
     monkeypatch.setattr(set_pass_rule, "read_design", refuse)

@@ -1876,7 +1876,7 @@ def _leg_pass_rule_sets(case, monkeypatch, tmp_path):
         "floor": {"parameters": ["k"], "spread": 0.5, "temperature": None}})
     predictive = SimpleNamespace(id="predictive", results={"passes": True, "flagged": 0, "observations": {"read": 2}})
     experiment = experiments.default_experiment(cfg.model, "x")
-    monkeypatch.setattr(set_pass_rule, "read_design", lambda c, posterior, name: experiment)
+    monkeypatch.setattr(set_pass_rule, "read_design", lambda c, posterior, name, **_given: experiment)
     monkeypatch.setattr(set_calibration, "design_of", _design)
     monkeypatch.setattr(set_pass_rule.set_records, "load_training_prior", lambda store, c, ref: SimpleNamespace(id=ref))
     monkeypatch.setattr(set_pass_rule.torch.cuda, "is_available", lambda: True)
@@ -2137,7 +2137,7 @@ def _leg_report_sets(case, monkeypatch, tmp_path):
 
     cfg = _master_cfg()
 
-    def _read(c, posterior, name):
+    def _read(c, posterior, name, **_given):
         _leak(c)
         if case == "boom":
             _raise_injected()

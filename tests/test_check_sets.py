@@ -7,8 +7,9 @@ WHAT THESE LOCK DOWN.
       it by hand, recording for recording, its tones to four figures.
     * A set made from any ranges lies inside them: the check of a design never refuses it, and it can be written as a
       file and read back. Ranges that hold no such set give the nearest they hold, and its sentence says what it is.
-    * A file is read as the set only when it records the same variables over the same ranges at the same frame interval;
-      otherwise the set is made. An experiment of any other name is read as it always was.
+    * A file is read as the set only when it holds the set's recordings, of the same variables, over the same ranges, at
+      the same frame interval; otherwise the set is made, and the log says once which file was passed over and why. An
+      experiment of any other name is read as it always was.
     * The pass rule checks a set equal to an earlier one once, and its entry names the earlier one.
     * 0.69 is judged where it was measured: tier-1's twelve parameters at two spontaneous recordings of 10 s. Any other
       posterior is held to having learned something at its own experiment's recordings, its time scale read against the
@@ -52,6 +53,11 @@ def _by_hand(name: str) -> experiments.Experiment:
 def _trained_for(posterior, experiment):
     """``posterior`` read as one trained for ``experiment``, over that experiment's ranges."""
     return replace(posterior, experiment=experiment, family=experiment.family)
+
+
+def _copied() -> experiments.Experiment:
+    """A copy of the hair bundle's experiment, over its ranges, with a usual set of its own: two recordings of 3 s."""
+    return replace(_by_hand("development"), name="copied", conditions=(), recordings=(Recording(None, 3.0),) * 2)
 
 
 def _folder(tmp_path, monkeypatch) -> Path:
@@ -277,8 +283,9 @@ def test_a_file_over_other_ranges_is_not_read_as_the_set(cfg, held, tmp_path, mo
     is read by its variables alone, as it always was, and refused under the design when it cannot be."""
     folder = _folder(tmp_path, monkeypatch)
     trained = _by_hand("development")
-    written = replace(_by_hand("bench"), recordings=_by_hand("bench").recordings[1:])     # told from the made one
+    written = _by_hand("bench")
     made = check_sets.made("bench", trained)
+    assert written.about != made.about and check_sets.equal(written, made)         # told from the made one by its words
     family = written.family
     others = {
         "a longer recording": replace(written, family=replace(family, length=Box(1.0, 20.0, "log"))),
@@ -299,6 +306,7 @@ def test_a_file_over_other_ranges_is_not_read_as_the_set(cfg, held, tmp_path, mo
     assert any("bench.json" in one.getMessage() for one in caplog.records if one.levelname == "WARNING")
     (folder / "bench.json").unlink()
     _save(folder, written, "bench-a")
+    assert set_pass_rule.read_design(cfg, held.posterior, "bench") == replace(written, name="bench-a")
     _save(folder, written, "bench-b")
     assert set_pass_rule.read_design(cfg, held.posterior, "bench") == made
     _save(folder, others["a longer recording"], "elsewhere")
@@ -309,32 +317,99 @@ def test_a_file_over_other_ranges_is_not_read_as_the_set(cfg, held, tmp_path, mo
 
 
 def test_a_file_over_the_same_is(cfg, held, two, tmp_path, monkeypatch):  # noqa: F811
-    """A file named for a set, or the one named after it, that records the posterior's variables over its ranges at its
-    frame interval is read as the set, whatever recordings it holds: the hair bundle's own files, for a posterior of one
-    variable and of two. How often each kind of drive and each variable is drawn is no part of the ranges, and an
-    interval typed to six digits is the interval."""
+    """A file named for a set, or the one named after it, that holds the set's recordings, of the posterior's variables
+    over its ranges at its frame interval, is read as the set, with its own words and its own digest: the hair bundle's
+    own files, for a posterior of one variable and of two. How often each kind of drive and each variable is drawn is no
+    part of the ranges, and an interval typed to six digits is the interval. One that holds other recordings than the
+    set's is not: a posterior trained for a copy of the hair bundle's experiment with two recordings of 3 s is checked
+    at its own two, never at the four of 10 s that experiment's file holds."""
     for posterior, ending in ((held.posterior, ""), (two.posterior, "-two")):
         for name in check_sets.NAMES:
             assert set_pass_rule.read_design(cfg, posterior, name) == _by_hand(f"{name}{ending}"), (name, ending)
+    copied = _copied()
+    mine = _trained_for(held.posterior, copied)
+    for name in check_sets.NAMES:
+        read = set_pass_rule.read_design(cfg, mine, name)
+        assert read == check_sets.made(name, copied), name
+        assert (read.recordings == copied.recordings) is (name != "largest"), name
+    shorter = replace(_by_hand("development"), recordings=tuple(replace(one, length=3.0)
+                                                                for one in _by_hand("development").recordings))
+    mine = _trained_for(held.posterior, shorter)
+    assert set_pass_rule.read_design(cfg, mine, "bench").recordings == shorter.recordings
+    assert set_pass_rule.read_design(cfg, mine, "largest") == _by_hand("largest")       # which holds its largest set
     folder = _folder(tmp_path, monkeypatch)
-    fewer = replace(_by_hand("bench"), recordings=_by_hand("bench").recordings[1:])
-    _save(folder, fewer, "bench")
-    assert set_pass_rule.read_design(cfg, held.posterior, "bench") == fewer
-    (folder / "bench.json").rename(folder / "bench-mine.json")
-    assert set_pass_rule.read_design(cfg, held.posterior, "bench") == replace(fewer, name="bench-mine")
+    own = _by_hand("bench")
+    for fewer in (replace(own, recordings=own.recordings[1:]), copied):
+        for name in ("bench", "bench-mine"):
+            path = _save(folder, fewer, name)
+            assert set_pass_rule.read_design(cfg, held.posterior, "bench") == check_sets.made(
+                "bench", held.posterior.experiment), name
+            path.unlink()
+    _save(folder, own, "bench-mine")
+    assert set_pass_rule.read_design(cfg, held.posterior, "bench") == replace(own, name="bench-mine")
     kept = replace(_by_hand("bench-two"), family=replace(two.posterior.family, keep={"x": 1.0, "p": 0.25}))
     _save(folder, kept, "bench-two")
     assert set_pass_rule.read_design(cfg, two.posterior, "bench") == kept
     interval = 1 / 2400
     trained = replace(_by_hand("development"), frame_interval=interval)
-    typed = replace(fewer, frame_interval=0.000416667, recordings=tuple(
-        replace(one, length=24000 * 0.000416667) for one in fewer.recordings),
-        family=replace(fewer.family, length=Box(1.0, 10.1, "log")))
+    typed = replace(own, frame_interval=0.000416667, recordings=tuple(
+        replace(one, length=24000 * 0.000416667) for one in own.recordings),
+        family=replace(own.family, length=Box(1.0, 10.1, "log")))
     trained = replace(trained, family=typed.family)
-    _save(folder, typed, "largest")
-    read = set_pass_rule.read_design(cfg, _trained_for(held.posterior, trained), "largest")
-    assert read == replace(typed, name="largest")
+    (folder / "bench-two.json").unlink()
+    (folder / "bench-mine.json").unlink()
+    _save(folder, typed, "bench")
+    read = set_pass_rule.read_design(cfg, _trained_for(held.posterior, trained), "bench")
+    assert read == replace(typed, name="bench")
     set_calibration.design_of(cfg.at_frame_interval(interval), _trained_for(held.posterior, trained), read)
+
+
+def test_a_file_passed_over_is_named_once_with_why(cfg, held, two, tmp_path, monkeypatch, caplog):  # noqa: F811
+    """A run at a set made because the files of its name are not read as it says so in one line of its log: each file,
+    why it was passed over, and that the set is made instead. A set read from a file says nothing of the files of
+    another posterior's variables beside it, and a file that cannot be read is named in a warning all the same. The
+    window's pages, which read the sets again and again, say none of it."""
+    from core.gui import set_readings
+    folder = _folder(tmp_path, monkeypatch)
+    own, copied = _by_hand("bench"), _copied()
+    caplog.set_level("INFO", logger="core")
+
+    def said(posterior, design="bench"):
+        caplog.clear()
+        checks = _Checks(held).install(monkeypatch)
+        set_pass_rule.pass_rule_sets(cfg, posterior, design=design, store=held.store, **_SMALL)
+        assert checks.calls
+        return [(one.levelname, one.getMessage()) for one in caplog.records if ".json'" in one.getMessage()]
+
+    instead = "[sets] the set 'bench' is made from the experiment '{}': "
+    assert said(held.posterior) == []                                                   # there is no file of its name
+    _save(folder, own, "bench")
+    _save(folder, _by_hand("bench-two"), "bench-two")
+    assert said(held.posterior) == [] and said(two.posterior) == []
+    assert said(_trained_for(held.posterior, copied)) == [("INFO", instead.format("copied") + (
+        "'bench.json' holds other recordings (4 recordings of 10 s, 2 spontaneous and 2 driven); 'bench-two.json' "
+        "records other variables."))]
+    other = replace(copied, name="longer", family=replace(own.family, length=Box(1.0, 20.0, "log")))
+    assert said(_trained_for(held.posterior, other)) == [("INFO", instead.format("longer") + (
+        "'bench.json' is over other ranges; 'bench-two.json' records other variables."))]
+    slower = replace(copied, name="slower", frame_interval=0.002)
+    assert said(_trained_for(held.posterior, slower))[0][1].startswith(
+        instead.format("slower") + "'bench.json' is at another frame interval; ")
+    (folder / "bench.json").write_text("{ no experiment", encoding="utf-8")
+    ((level, line),) = said(held.posterior)
+    assert level == "WARNING" and line.startswith(instead.format("development") + "'bench.json' cannot be read: "), line
+    ((level, line),) = said(two.posterior)
+    assert level == "WARNING" and "'bench.json' cannot be read: " in line and "is made" not in line, line
+    _save(folder, own, "bench")
+    for name in ("spontaneous-pair", "largest"):
+        _save(folder, _by_hand(name), name)
+    lines = [line for _level, line in said(_trained_for(held.posterior, other), None)]
+    assert [line.split("'")[1] for line in lines] == list(check_sets.NAMES), lines
+    caplog.clear()
+    _save(folder, other, "longer")
+    held_there = SimpleNamespace(experiment="longer", read_experiment=lambda: other,
+                                 experiment_path=lambda: folder / "longer.json")
+    assert set(set_readings.sets_to_check(held_there)) == set(check_sets.NAMES) and not caplog.records
 
 
 # ── the pass rule at the sets ────────────────────────────────────────────────────────────────────────────────────────
@@ -836,6 +911,7 @@ def test_a_confirming_posterior_is_read_at_the_reports_own_set(cfg, held, two, t
     assert set_pass_rule.confirming_design(cfg, one, "bench", chosen) == _by_hand("bench")
     folder = _folder(tmp_path, monkeypatch)
     fewer = replace(_by_hand("bench"), recordings=_by_hand("bench").recordings[1:])
+    one = _trained_for(one, replace(one.experiment, recordings=fewer.recordings))
     _save(folder, fewer, "bench")
     assert set_pass_rule.read_design(cfg, one, "bench") == fewer
     for name in ("bench", "nowhere"):

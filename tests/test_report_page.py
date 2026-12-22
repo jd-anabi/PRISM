@@ -990,7 +990,7 @@ def test_the_map_runs_at_the_chosen_design_through_read_design(tmp_path, monkeyp
         assert _the_calls(seen)[1][2] == {"prior_draws": 8, "cells": left, "device": "cuda"}
         held.map_form.rows["design"].set_value("bench")
 
-        def refuse(_cfg, _posterior, name):
+        def refuse(_cfg, _posterior, name, **_given):
             raise Refusal(f"The design '{name}' is read from no file of these variables.", field="design")
 
         monkeypatch.setattr(set_pass_rule, "read_design", refuse)

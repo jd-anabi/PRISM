@@ -603,7 +603,7 @@ class ValidatePanel(StepPage):
             from core.SBI import set_pass_rule       # here, not at the top: no window opens on the set path
             for name in DESIGNS:
                 try:
-                    self._three[name] = (set_pass_rule.read_design(session.cfg, posterior, name), "")
+                    self._three[name] = (set_pass_rule.read_design(session.cfg, posterior, name, say=False), "")
                 except Refusal as refused:           # a design that cannot be read says nothing of itself
                     self._three[name] = (None, refused.message)
         abouts, self._same, before = {}, {}, []
@@ -670,7 +670,7 @@ class ValidatePanel(StepPage):
             if name in self._digests:
                 continue
             try:
-                read = set_pass_rule.read_design(self._screen.session.cfg, posterior, name)
+                read = set_pass_rule.read_design(self._screen.session.cfg, posterior, name, say=False)
             except Refusal:
                 self._digests[name] = None
                 continue

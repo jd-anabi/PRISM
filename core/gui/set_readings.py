@@ -68,7 +68,7 @@ def sets_to_check(draft) -> dict:
     found = {}
     for name in DESIGNS:
         try:
-            found[name] = check_sets.read(draft.experiment_path().parent, name, trained)
+            found[name] = check_sets.read(draft.experiment_path().parent, name, trained, say=False)
         except Refusal as refused:
             found[name] = refused.message
     return found
