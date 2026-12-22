@@ -984,7 +984,7 @@ def _cell_as_it_is(cell: Path, folder: Path, ranges: str) -> tuple[Path, bytes]:
     the format it is in. Refused under the ranges when a cell of that name is there, in either format."""
     there = next((path.name for path in input_files.listed(folder) if path.stem.casefold() == ranges.casefold()), None)
     if there:
-        raise Refusal(f"The cell {there} is already there, and it is not written over: choose another name.",
+        raise Refusal(f"The cell {there} is already there, and it is not written over. Give the ranges another name.",
                       field="ranges")
     return folder / f"{ranges}{cell.suffix.lower()}", cell.read_bytes()
 

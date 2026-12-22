@@ -19,6 +19,7 @@ import math
 import re
 import shutil
 import time
+from pathlib import Path
 
 import pytest
 import torch
@@ -334,14 +335,14 @@ def test_each_of_the_owners_bounds_files_opens(ranges, scales, models):
     """Each of the owner's bounds files opens with the scales it has: one that ranges the derived scale itself shows that
     one in place of the temperature; one without the temperature shows it blank, and says what cannot be driven; its
     drives' limits are kept and said. A value the model file does not hold is the middle of its range, and said. With no
-    name given the first file opens, for there is none named default. A name the owner has a cell of, with other values,
-    cannot be saved under, which is said at once."""
+    name given the first file opens, for there is none named default. The owner has a cell of the name of one, with other
+    values, which a save would not write over: nothing was typed, so that is no error, and the lines say that a save writes
+    nothing."""
     folder = _owners(models)
     assert open_draft(HAIR).ranges == "master"
     draft = open_draft(HAIR, ranges)
     reading = read_draft(draft)
-    assert _said(reading, "err") == ("The cell master_spont.txt is already there, and one name means one file: choose "
-                                     "another name." if ranges == "master_spont" else "")
+    assert not _said(reading, "err") and (NOTHING in _said(reading, "ok")) == (ranges == "master_spont")
     assert list(reading.scales) == scales
     nd, given, forcing, _units = file_manager.parse_bounds_file(str(folder / "bounds" / f"{ranges}.txt"))
     assert {name: (held["lo"], held["hi"]) for name, held in draft.params.items()} == \
@@ -360,6 +361,80 @@ def test_each_of_the_owners_bounds_files_opens(ranges, scales, models):
     assert all(name in _said(reading) for name in draft.drives)
     assert reading.scale_units == {"x_scale": "nm", "t_scale": "ms", last: "K" if last == "T" else "pN"}
     assert draft.units == ("nm", "ms", "pN") and draft.more_units == ("kHz",)
+
+
+NOTHING = "Nothing has changed, so a save writes no file."
+
+
+def test_a_cell_or_bounds_file_a_person_wrote_is_no_error_until_something_is_typed(models):
+    """A person's own cell or bounds file stands under the ranges' name, and holds other numbers than the page. While
+    nothing was typed that is no error, and a save writes no file, the model file of an older version among them; once
+    something was, the sentence says what the file holds, that PRISM leaves it, and which name to change. So a copy that
+    was just saved with the cell as it was shows no error."""
+    folder = _owners(models)
+    before = _held(folder)
+    draft = open_draft(HAIR, "master_spont")
+    assert not model_draft.has_changed(draft) and NOTHING in _said(_sound(draft), "ok")
+    assert "a save leaves" not in _said(read_draft(draft)) and "A save writes" not in _said(read_draft(draft))
+    assert save_draft(draft) == HAIR and _held(folder) == before
+    shown = model_draft.with_ranges(open_draft(HAIR), "master_spont")   # chosen under Ranges shown, and nothing typed
+    assert not model_draft.has_changed(shown) and NOTHING in _said(_sound(shown), "ok")
+
+    draft.params["k"]["value"] = 0.7
+    model_draft.note_typed(draft, "params", "k", "value")
+    (line,) = _errors(draft)
+    assert (line.field, line.sentence) == ("ranges", (
+        "The cell master_spont.txt holds other usual values or starts than this page, and PRISM does not write over a file "
+        "you wrote. Give the ranges another name."))
+    draft.name = "COPYSAVED"
+    after = model_draft.go_on_with(draft, save_draft(draft))
+    assert not model_draft.has_changed(after) and NOTHING in _said(_sound(after), "ok")
+    after.params["k"]["hi"] = 1.5
+    assert [line.field for line in _errors(after)] == ["ranges"]
+
+    name = small_typed_model(models, "SPRINGTEST2")                     # an older model, its ranges a text file
+    (config.bounds_folder(name) / "default.txt").write_text(
+        (config.bounds_folder(name) / "default.txt").read_text(encoding="utf-8") + "extra in (0, 1)\n", encoding="utf-8")
+    before = _held(models)
+    draft = open_draft(name)
+    assert NOTHING in _said(_sound(draft), "ok") and save_draft(draft) == name and _held(models) == before
+    draft.params["k"]["hi"] = 3.0
+    (line,) = _errors(draft)
+    assert (line.field, line.sentence) == ("ranges", (
+        "The bounds file default.txt holds other ranges than this page, and PRISM does not write over a file you wrote. Give "
+        "the ranges another name."))
+
+
+def test_what_was_typed_is_told_from_what_was_not(models):
+    """What the page asks by before it lets go of a model: something typed or chosen stands in it that did not when it was
+    opened, saved or begun. A blank row added, a number PRISM proposed and one typed as it stood are nothing typed."""
+    new = model_draft.begun(Draft(variables=[_variable("", "", "0", 0.0)]))
+    new.variables.append(_variable("", "", "0", 0.0))
+    new.entry_points.append({"name": "", "unit": "pN", "scale": "", "derived": {"expr": "", "inputs": {}}})
+    assert not model_draft.has_changed(new)
+    for change in ({"name": "own"}, {"ranges": "wide"}, {"units": ("um", "ms", "pN")}, {"variables": [_variable()]},
+                   {"intermediates": [{"name": "a", "expr": ""}]}, {"entry_points": [{"name": "F"}]}):
+        assert model_draft.has_changed(dataclasses.replace(new, **change)), change
+    assert model_draft.has_changed(Draft())                             # nobody said what it began as
+
+    name = save_draft(_typed(variables=[_variable(drift="k*x + F")], entry_points=[_DERIVED]))
+    draft = read_draft(open_draft(name)).filled
+    assert not model_draft.has_changed(draft)
+    draft.params["k"]["value"] = 1.5
+    model_draft.note_typed(draft, "params", "k", "value")
+    assert model_draft.has_changed(draft)
+    draft.params["k"]["value"] = 1.0                                    # and back
+    model_draft.note_typed(draft, "params", "k", "value")
+    assert not model_draft.has_changed(draft)
+    draft.variables[0]["drift"] = "k*x + q*x + F"
+    found = read_draft(draft).filled
+    found.variables[0]["drift"] = "k*x + F"                             # q was only proposed, and is gone again
+    assert not model_draft.has_changed(found)
+    model_draft.note_typed(found, "params", "q", "value")
+    assert model_draft.has_changed(found)
+    draft.variables[0].update(drift="k*x + F", init=0.2)
+    assert model_draft.has_changed(draft)
+    assert not model_draft.has_changed(model_draft.go_on_with(draft, save_draft(draft)))
 
 
 def test_ranges_can_be_changed_for_another_files(models):
@@ -461,6 +536,74 @@ def test_a_save_is_refused_once_the_model_file_is_not_the_one_opened(how, copies
     assert refused.value.field == "model" and _held(models) == before
 
 
+def _locked(monkeypatch, path) -> None:
+    """The file ``path`` as another program holds it: there, and not to be read."""
+    real = Path.read_bytes
+
+    def read(self):
+        if self == path:
+            raise PermissionError(13, "The process cannot access the file", str(path))
+        return real(self)
+    monkeypatch.setattr(Path, "read_bytes", read)
+
+
+def test_a_model_file_another_program_holds_is_not_said_to_be_gone(models, monkeypatch):
+    """A file that is there and cannot be read is told as that, with what may hold it, and nothing is saved."""
+    name = save_draft(_typed())
+    draft = open_draft(name)
+    draft.variables = [_variable(drift="mu*x")]
+    _locked(monkeypatch, config.model_file(name))
+    (line,) = _errors(draft)
+    assert (line.field, line.sentence) == ("model", (
+        f"The file of {name} cannot be read now, so nothing is saved. Another program may hold it open."))
+
+
+@pytest.mark.parametrize("how", ["changed", "gone", "changed"], ids=["put back", "gone", "in both formats"])
+def test_a_save_is_refused_once_the_bounds_file_is_not_the_one_opened(how, models, request):
+    """The limits shown are of the bounds file as it was opened. One that a person put in its place since, though PRISM
+    wrote that one too, is not written over: nothing is saved, and the line says why, under the model."""
+    name = save_draft(_typed(ranges="mine"))
+    folder = config.bounds_folder(name)
+    mine, wide = folder / "mine.json", _typed(name="OTHER", ranges="mine")
+    wide.params["mu"] = {"value": 1.0, "lo": 0.5, "hi": 7.0, "box": "linear"}
+    other = config.bounds_folder(save_draft(wide)) / "mine.json"
+    draft = open_draft(name, "mine")
+    draft.params["mu"]["hi"] = 5.0
+    _sound(draft)
+    if how == "gone":
+        mine.unlink()
+    elif "both formats" in request.node.name:
+        (folder / "mine.txt").write_text("# Parameters\nmu in (0, 1)\n", encoding="utf-8")
+    else:
+        shutil.copyfile(other, mine)
+    before = _held(models)
+    (line,) = _errors(draft)
+    assert line.field == "model" and line.sentence.startswith(f"The bounds file mine of {name} {'is' if how == 'gone' else 'has'} "
+                                                              f"{how} since it was opened here"), line
+    with pytest.raises(Refusal):
+        save_draft(draft)
+    assert _held(models) == before
+    if "both formats" in request.node.name:                             # opened so, what stands in the way names the files
+        said = _said(read_draft(open_draft(name, "mine")), "warn")
+        assert "Two bounds files stand under one name" in said, said
+
+
+def test_a_plan_that_names_units_holds_them(models):
+    """A run plan that gives units reads the bounds file in them, so other units under it would make its limits others: it is
+    named among the files that hold them. One that gives none holds nothing."""
+    name = save_draft(_typed())
+    place = config.plans_folder(name)
+    place.mkdir()
+    (place / "quiet.txt").write_text("# Prior\nbounds = default.json\n", encoding="utf-8")
+    draft = open_draft(name)
+    assert _sound(draft).units_held == ""
+    (place / "night.txt").write_text("# Model and options\nunits = nm ms pN\n", encoding="utf-8")
+    assert "1 file holds" in _sound(draft).units_held
+    draft.units = ("um", "ms", "pN")
+    (line,) = _errors(draft)
+    assert line.field == "units" and "plans/night.txt" in line.sentence and "quiet" not in line.sentence, line
+
+
 def test_units_stay_while_other_numbers_are_in_them(models):
     """Other units under the numbers of another file, or under the limits of drives, which carry none, are refused before
     the save, naming what is in them; the draft says how many files hold them. A model whose own two files are all it
@@ -520,6 +663,8 @@ _DERIVED = {**_FORCE, "derived": {"expr": "k*k_B*T/x_scale", "inputs": {"T": "K"
     ({"params": {"mu": {"value": 5.0, "lo": 0.0, "hi": 2.0, "box": "linear"}}}, "param_value", "mu", "mu"),
     ({"params": {"mu": {"value": None, "lo": 0.0, "hi": 2.0, "box": "linear"}}}, "param_value", "mu", "mu"),
     ({"params": {"mu": {"value": 1.0, "lo": 2.0, "hi": 0.0, "box": "linear"}}}, "param_min", "mu", "mu"),
+    ({"params": {"mu": {"value": 1.0, "lo": 1.0, "hi": 1.0, "box": "linear"}}}, "param_min", "mu",
+     "To hold it fixed, write the number in the equation."),
     ({"params": {"mu": {"value": 1.0, "lo": 0.0, "hi": None, "box": "linear"}}}, "param_max", "mu", "mu"),
     ({"params": {"mu": {"value": 1.0, "lo": 0.0, "hi": 2.0, "box": "log"}}}, "param_min", "mu", "log"),
     ({"scales": {"x_scale": {"value": 1.0, "lo": 0.0, "hi": 2.0}}}, "scale", "x_scale", "x_scale"),
@@ -573,7 +718,7 @@ def test_a_model_file_the_page_cannot_show_is_told_and_never_saved(models):
     for typed in (name, "ANOTHER"):
         with pytest.raises(Refusal, match="drives") as refused:
             save_draft(dataclasses.replace(draft, name=typed))
-        assert refused.value.field == "model"
+        assert refused.value.field == "model" and "Change it in the file, or leave the model as it is." in str(refused.value)
     assert _held(models) == before
 
 
@@ -713,6 +858,33 @@ def test_a_save_is_whole_or_nothing(models, monkeypatch):
     assert count[0] == 5
 
 
+def test_what_stands_in_a_new_models_folder_is_told(models):
+    """A folder a model left behind becomes the new model's, with the files in it: the lines name them before the save, a
+    few by name and more by number."""
+    folder = models / "typedone"
+    for file in ("bounds/old.txt", "plans/night.txt"):
+        (folder / file).parent.mkdir(parents=True, exist_ok=True)
+        (folder / file).write_text("mine", encoding="utf-8")
+    said = _said(read_draft(_typed()), "warn")
+    assert ("The folder of TYPEDONE is there already, with bounds/old.txt and plans/night.txt. What it holds becomes this "
+            "model's.") in said, said
+    for at in range(5):
+        (folder / "plans" / f"p{at}.txt").write_text("mine", encoding="utf-8")
+    assert "and 4 more files" in _said(read_draft(_typed()), "warn")
+    assert "is there already" not in _said(read_draft(_typed(name="ANOTHER")))
+
+
+def test_a_model_with_no_parameter_is_said_to_have_nothing_to_infer(models):
+    """Step 1 lists no model without a parameter, which the lines say before the save, though it can be saved."""
+    from core.SBI import set_models
+    draft = _typed(variables=[_variable(drift="x - x^3", noise="0.1")])
+    assert "With no parameter there is nothing to infer, so step 1 does not list this model." in _said(_sound(draft), "warn")
+    assert "nothing to infer" not in _said(read_draft(_typed()))
+    name = save_draft(draft)
+    registry.load_user_models()
+    assert name not in set_models.trainable_models()
+
+
 def test_a_folder_left_without_a_model_is_not_written_over(models):
     """A folder a model left behind takes no name, but the files a person may have in it stand: a file of ranges of the
     same name and an experiment of the same name are refused, each under what to change."""
@@ -729,6 +901,7 @@ def test_a_folder_left_without_a_model_is_not_written_over(models):
     with pytest.raises(Refusal) as refused:
         save_draft(_typed())
     assert refused.value.field == "model" and "default.json" in str(refused.value) and _held(models) == before
+    assert "give the model another name" in str(refused.value)
 
 
 def test_reading_writes_nothing(models):
@@ -808,6 +981,18 @@ def test_a_typed_value_stays_under_other_units_and_an_untouched_proposal_does_no
     model_draft.note_typed(changed, "scales", "t_scale", "hi")
     changed.units = ("um", "ms", "nN")
     assert read_draft(changed).filled.scales["t_scale"] == {"value": 0.01, "lo": 0.005, "hi": 0.03}
+
+
+def test_a_proposed_limit_is_a_number_a_person_would_write(models):
+    """What is proposed about a typed value has no more digits than it needs: 0.8 less 1 is -0.2."""
+    draft = read_draft(_typed()).filled
+    for value, limits in ((0.8, (-0.2, 1.8)), (0.95, (-0.05, 1.95)), (14.1, (0.0, 28.2))):
+        draft.params["mu"]["value"] = value
+        model_draft.note_typed(draft, "params", "mu", "value")
+        assert (draft.params["mu"]["lo"], draft.params["mu"]["hi"]) == limits
+    draft.scales["x_scale"]["value"] = 62.14
+    model_draft.note_typed(draft, "scales", "x_scale", "value")
+    assert (draft.scales["x_scale"]["lo"], draft.scales["x_scale"]["hi"]) == (31.07, 124.28)
 
 
 def test_a_limit_typed_as_it_stood_stays_when_the_value_moves(models):
@@ -1198,6 +1383,8 @@ def test_a_copy_takes_the_cell_a_person_wrote_as_it_is(models):
     draft.name = "COPYONE"
     draft.params["k"]["value"] = 0.7
     said = _said(_sound(draft), "ok")
+    assert "The copy takes the cell master_spont as it is, and it holds other numbers than this page: k 0.8, not 0.7," in \
+        _said(read_draft(draft), "warn")
     assert "cells/master_spont.txt" in said and "the cell master_spont as it is" in said, said
     assert "2 other bounds files" in said and "3 other cells" in said, said
     save_draft(draft)
@@ -1208,6 +1395,25 @@ def test_a_copy_takes_the_cell_a_person_wrote_as_it_is(models):
     assert list(held[0].values()) == [-0.11, -1.32, 0.5] and held[2]["f_scale"] == 10 and list(held[3].values()) == [0] * 4
     assert _held(folder) == before
     _read_together("COPYONE", "master_spont")
+
+
+def test_a_start_the_cell_gives_otherwise_is_told(models):
+    """A person's cell goes with a copy as it is, so each start and usual value the page has otherwise is named, a few by name
+    and the rest by number; a start drawn from a range is otherwise only outside it, and equal numbers are not named."""
+    _owners(models)
+    draft = open_draft(HAIR, "master_spont")
+    draft.name = "COPYSTART"
+    for at, start in enumerate((-0.11, -1.32, 0.5)):
+        draft.variables[at]["init"] = start
+    assert "other numbers" not in _said(_sound(draft))
+    draft.variables[0]["init"] = 0.9
+    draft.variables[1]["init"] = {"draw": "uniform", "lo": -2.0, "hi": 0.0}
+    draft.variables[2]["init"] = {"draw": "uniform", "lo": 0.6, "hi": 0.9}
+    said = _said(_sound(draft), "warn")
+    assert "than this page: the start of x -0.11, not 0.9 and the start of c 0.5, not 0.6 to 0.9." in said, said
+    for one in ("k", "n", "beta", "s"):
+        draft.params[one]["value"] *= 1.01
+    assert "and 2 more numbers." in _said(_sound(draft), "warn")
 
 
 def _give_t(draft):
@@ -1327,6 +1533,8 @@ def test_what_no_longer_fits_is_said_in_the_pages_words(models):
     told = "\n".join(said)
     assert f"The experiment gone no longer fits. It records y, which {name} does not have." in told, told
     assert f"The experiment partly no longer fits. It records x - y, and {name} has no y." in told, told
+    assert all(re.search(r"\. The file stays as it is, and a run with it is refused: change it in the model's folder, or "
+                         r"delete it there\.$", sentence) for sentence in said), told
     assert "two limits belong here" in told and "at mu:" in told, told
     for stem in _BROKEN_BOUNDS:                                         # and so when one of them is opened
         opened = read_draft(open_draft(name, stem))
@@ -1347,6 +1555,60 @@ def test_an_equation_the_reader_refuses_is_told_in_plain_words(drift, said, mode
     assert (line.field, line.row) == ("equation", 1) and said in line.sentence, line
     for word in ("symbol", "construct", "zoo", "[", "parameters'", "entry"):
         assert word not in line.sentence, line
+
+
+@pytest.mark.parametrize("drift, said", [
+    ("-lambda*x", "lambda is a word Python keeps for itself, so it cannot be a name here. Give it another name, such as "
+                  "lambda_1."),
+    ("ln(x)", "ln is no function PRISM has. It has abs, acos, "), ("max(x,0)", "max is no function PRISM has. "),
+    ("-mu*Heaviside (x)", "Heaviside is no function PRISM has. "), ("mu(x - 1)", "To multiply by what the brackets hold, type *"),
+    ("\u2212mu*x", "The equation of x holds \u2212, which cannot be read. Type - in its place."),
+    ("mu\u00b7x", "The equation of x holds \u00b7, which cannot be read. Type * in its place."),
+    ("mu*x\u00b2", "Type ^2 in its place."), ("mu*[x - 1]", "The equation of x holds [, which cannot be read. Type ( in"),
+    ("x = mu", "The equation of x holds =, which cannot be read. Only names, numbers and")])
+def test_the_advice_on_a_text_that_cannot_be_read_fits_the_text(drift, said, models):
+    """A word that cannot be a name, a function PRISM does not have and a character that only looks like one an equation holds
+    are each named, with what to type; none is told as a bracket left open. So in a noise and a named expression."""
+    (line,) = _errors(_typed(variables=[_variable(drift=drift)]))
+    assert (line.field, line.row) == ("equation", 0) and said in line.sentence and "not closed" not in line.sentence, line
+    (line,) = _errors(_typed(variables=[_variable(noise=drift)]))
+    assert (line.field, line.row, line.part) == ("equation", 0, "noise")
+    (line,) = _errors(_typed(variables=[_variable(drift="mu*x + a")], intermediates=[{"name": "a", "expr": drift}]))
+    assert (line.field, line.row) == ("expression", 0) and said.split(" holds")[0].replace(
+        "The equation of x", "The named expression a") in line.sentence, line
+
+
+@pytest.mark.parametrize("name", ["lambda", "in", "x_scale", "t_scale"])
+def test_a_name_no_experiment_could_record_is_refused_under_its_row(name, models):
+    """The reader of the equations takes them as a variable's name, and no experiment that records the variable can be read:
+    refused with the row they stand in, so that no model is saved that its own default experiment does not fit."""
+    (line,) = _errors(_typed(variables=[_variable(name, "-mu*y", "0", 0.0), _variable("y", "-mu*y", "0", 0.0)]))
+    assert (line.field, line.row, line.part) == ("equation", 0, "name") and line.sentence.startswith(f"{name} is "), line
+    (line,) = _errors(_typed(intermediates=[{"name": name, "expr": "mu"}]))
+    assert (line.field, line.row) == ("expression", 0) and line.sentence.startswith(f"{name} is "), line
+
+
+def test_a_persons_own_names_stay_in_a_sentence_put_in_the_pages_words(models):
+    """A parameter may be called drift, drift0 or intermediate: the words for a model's parts are put in the page's, and a
+    person's own names stay what they are, in quotes and out of them."""
+    words = model_draft.in_page_words
+    for name in ("drift", "drift0", "drift_x", "intermediate"):
+        assert words(f"The parameter '{name}' has no range") == f"The parameter '{name}' has no range"
+        said = words(f"The bounds file 'a.json' cannot be read at '{name}' under 'parameters': two limits belong here.")
+        assert said == f"The bounds file 'a.json' cannot be read at {name}: two limits belong here."
+        said = words(f"It gives no limits for k and {name}, which the equations of OWN name.")
+        assert f"for k and {name}, which" in said
+        assert words(f"d{name}/dt: unsupported construct 'x - {name}'.") == (
+            f"The equation of {name}: x - {name} is more than an equation can hold.")
+    assert words("Entry point 'F' appears in no drift; a drive enters the model only where a drift names its entry point."
+                 ) == "The drive 'F' appears in no equation; a drive enters the model only where an equation names its drive."
+    name = save_draft(_typed(variables=[_variable(drift="drift*x")], ranges="first"))
+    draft = open_draft(name)
+    draft.ranges = "second"
+    save_draft(draft)
+    draft = open_draft(name, "second")
+    draft.variables = [_variable(drift="drift*x - drift0*x^3")]
+    assert "It gives no limits for drift0, which" in _said(_sound(draft), "warn")
 
 
 @pytest.mark.parametrize("unit", ("9^9^9", "nm^9^9^9", "N*10**10**10"))
@@ -1382,6 +1644,25 @@ def test_a_trial_that_cannot_be_run_says_why_in_plain_words(drift, said, models)
     assert "100 steps" in line.sentence and said in line.sentence, line
     for word in ("math", "domain", "range error", "Error"):
         assert word not in line.sentence, line
+
+
+def test_a_trial_that_does_not_stay_finite_names_the_step_first(models):
+    """The hair bundle typed with its own numbers, the ranges left to PRISM, does not stay finite, for the upper limit of
+    t_scale, 7.46 ms, makes the step long. The line says what the step is and that a higher limit makes it finer, before
+    the equations, the usual values and the starts, all three right here; and nothing is said of the files a save would
+    write. With a higher limit it runs."""
+    draft = _hair_bundle()
+    draft.scales["t_scale"].update(lo=1.865, hi=7.46)
+    reading = read_draft(draft)
+    (line,) = [line for line in reading.lines if line.kind == "err"]
+    assert re.fullmatch(
+        r"A trial of 100 steps does not stay finite: c is no number any more after step \d+\. Its step is the longest a run "
+        r"takes, 1 ms over the upper limit of t_scale, and a higher limit makes it finer: try that first\. Then look at the "
+        r"equations, the usual values and the starts\.", line.sentence), line
+    assert "A save" not in _said(reading) and "finest" not in _said(reading)
+    draft.scales["t_scale"]["hi"] = 40.0
+    said = _said(_sound(draft), "ok")
+    assert "at the longest step a run takes stays finite" in said and "finest" not in said and "A save writes" in said
 
 
 # ── files of an earlier PRISM, and models without a units file ───────────────────────────────────────────────────────

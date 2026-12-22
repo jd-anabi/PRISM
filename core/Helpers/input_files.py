@@ -350,23 +350,26 @@ def named(folder, stem: str, field: str) -> "Path | None":
 def may_write(path, text: str) -> "str | None":
     """Why PRISM does not write ``text`` (one of this module's texts) at ``path``, a ``.json`` file, in a sentence a
     page can show; None when it may: nothing is there, or a file PRISM wrote that nobody changed since, or one typed by
-    hand that holds the same values. A text file of that name stands in the way whatever it holds. The sentence ends
-    with what to do: a units file has one name alone, so another cannot be chosen for it."""
+    hand that holds the same values. A text file of that name stands in the way whatever it holds. The sentence says what
+    the file holds otherwise and ends with what to do: a bounds file and a cell go by the name of the ranges, and a units
+    file has one name alone, so another cannot be chosen for it."""
     path = Path(path)
     kind, wanted = _of_text(text)
-    advice = "rename or remove it first" if kind is _UNITS else "choose another name"
+    advice = "Rename or remove it first." if kind is _UNITS else "Give the ranges another name."
     twin = _twin(path)
-    if twin is not None and twin.is_file():
-        return f"{twin.name} is already there, and one name means one file: {advice}."
-    if not path.exists():
+    there = twin if twin is not None and twin.is_file() else path if path.exists() else None
+    if there is None:
         return None
-    try:
-        held, own = _held(kind, path)
-    except OSError:
-        return f"{path.name} is there and cannot be read, so PRISM leaves it as it is: {advice}."
-    if own or held == wanted:
-        return None
-    return f"{path.name} was typed or changed by hand, so PRISM leaves it as it is: {advice}."
+    if there == path:
+        try:
+            held, own = _held(kind, path)
+        except OSError:
+            return f"{path.name} is there and cannot be read, so PRISM leaves it as it is. {advice}"
+        if own or held == wanted:
+            return None
+    otherwise = {_BOUNDS: "other ranges", _CELL: "other usual values or starts", _UNITS: "other units"}[kind]
+    yours = "you wrote or changed by hand" if there == path else "you wrote"
+    return f"{there.name} holds {otherwise} than this page, and PRISM does not write over a file {yours}. {advice}"
 
 
 def is_prisms_own(path) -> bool:

@@ -79,6 +79,15 @@ RESERVED_NAMES = frozenset(_FUNCS) | frozenset(_CONSTANTS) | frozenset(_GLOBAL_D
 # Legal characters for a user expression. Everything else (brackets, quotes, '=', '@', ';', ...) is
 # rejected BEFORE sympy ever sees the string.
 _TOKEN_RE = re.compile(r"^[A-Za-z0-9_+\-*/^().,\s]*$")
+#: The functions an expression may name.
+FUNCTION_NAMES = tuple(_FUNCS)
+
+
+def may_hold(character: str) -> bool:
+    """Whether an expression may hold ``character``."""
+    return _TOKEN_RE.match(character) is not None
+
+
 # A '.' adjacent to a letter/underscore is attribute access, not a decimal point -- reject it.
 _ATTR_DOT_RE = re.compile(r"[A-Za-z_]\s*\.|\.\s*[A-Za-z_]")
 _IDENT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
