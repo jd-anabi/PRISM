@@ -15,6 +15,7 @@ WHAT THESE LOCK DOWN
 Each test saves in a folder of models and a store of records of its own; the real models are copied there, never written.
 """
 import json
+import re
 import shutil
 import threading
 
@@ -23,9 +24,10 @@ import pytest
 pytest.importorskip("PySide6")
 
 from PySide6.QtCore import QPoint, Qt
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QComboBox, QLabel, QLineEdit, QPushButton, QWidget
 
-from core import config, registry
+from core import config, drives, registry
 from core.artifacts import ArtifactStore, default_store, use_store
 from core.Helpers import file_manager, model_draft, model_store
 from tests._fixtures import (asked, build_part, build_set_fit_record, build_window, choose, forget_asked,
@@ -291,7 +293,7 @@ def test_a_drive_is_divided_in_three_ways(page):
     _choose(drive.divided, "the model's own scale")
     page.read_now()
     assert page.draft.entry_points == [{"name": "F"}] and drive.unit.isHidden() and drive.scale.isHidden()
-    assert "nm/ms" in drive.note.text() and list(page.scales.rows) == ["x_scale", "t_scale"]
+    assert drive.note.text() == "F is then given in m/s." and list(page.scales.rows) == ["x_scale", "t_scale"]
     _choose(drive.divided, "a scale of its own")
     page.read_now()
     assert page.draft.entry_points == [{"name": "F", "unit": "pN", "scale": "force_scale"}]
@@ -429,7 +431,7 @@ def test_a_log_scale_needs_a_lower_limit_above_0(page, models):
 
 def test_a_time_scale_too_slow_to_simulate_is_refused_before_the_save(page, models):
     """A save refuses a time scale whose upper limit is past what a simulation can settle for, so the page says it first,
-    under that scale's row, in the unit it is typed in."""
+    under that scale's row, in seconds, whatever unit it is typed in."""
     _small(page)
     slow = page.scales.rows["t_scale"]
     _type(slow.hi, 1e3 * model_store.T_SCALE_TOP_S)
@@ -691,6 +693,25 @@ def test_the_name_asked_for_is_judged_in_the_question(page, models, monkeypatch)
     assert page.used_box.isVisibleTo(page), "a question left without an answer changed the page"
 
 
+def _fresh(name=None):
+    """Another page, that nothing was opened on before: on the model ``name``, or on a new one."""
+    from core.gui.screens.model_builder_screen import ModelBuilderScreen
+    made = build_part(ModelBuilderScreen)
+    made.load_existing(name) if name else made.reset()
+    return made
+
+
+def _as_it_stands(page) -> tuple:
+    """What a page shows and lets be changed: its model, what it says, and each control in sight, its name, its words and
+    whether it is open."""
+    controls = [(type(part).__name__, part.accessibleName(), part.currentText() if isinstance(part, QComboBox) else
+                 part.text(), part.isEnabled(), part.toolTip())
+                for kind in (QLineEdit, QComboBox, QPushButton) for part in page.findChildren(kind)
+                if part.isVisibleTo(page)]
+    words = [label.text() for label in page.findChildren(QLabel) if label.isVisibleTo(page)]
+    return page.draft, page.draft.proposed, _said(page), page.said.words, sorted(controls), sorted(words)
+
+
 def test_a_model_opened_after_a_used_one_is_open(page, models):
     """The page closed for one model opens again for the next, and for a new one, with nothing of the last left on it."""
     _used(models)
@@ -698,10 +719,11 @@ def test_a_model_opened_after_a_used_one_is_open(page, models):
     registry.load_user_models()
     page.load_existing("USEDONE")
     page.load_existing("SPRINGTEST2")
-    assert page.used_box.isHidden() and page.name_edit.isEnabled() and page.save_button.isEnabled()
+    assert _as_it_stands(page) == _as_it_stands(_fresh("SPRINGTEST2"))
     assert page.name_edit.text() == "SPRINGTEST2" and page.variables[0].rate.isEnabled()
     page.load_existing("USEDONE")
     page.reset()
+    assert _as_it_stands(page) == _as_it_stands(_fresh())
     assert page.used_box.isHidden() and page.name_edit.isEnabled() and page.name_edit.text() == ""
     assert not page.parameters.rows and not page.scales.rows and page.ranges_edit.text() == "default"
     assert [row.rate.text() for row in page.variables] == [""] and not page.drives
@@ -756,6 +778,218 @@ def test_other_ranges_do_not_replace_typed_ones_unasked(page, models, monkeypatc
     choose(monkeypatch, other=True)
     _choose(page.ranges_box, other)
     assert page.ranges_edit.text() == other and page.parameters.rows["k"].hi.text() != "77"
+
+
+# ── what stays as it was typed ───────────────────────────────────────────────────────────────────────────────────────
+def _rest(page) -> None:
+    """A pause in the typing: the reading that follows the last key has come and is shown."""
+    _turn_until(lambda: not page._after.isActive() and page._thread is None)
+
+
+@pytest.mark.parametrize("table, name", [("parameters", "mu"), ("scales", "x_scale")])
+@pytest.mark.parametrize("first, rest, number", [("-", "3", -3.0), ("1e-", "3", 0.001), (".", "5", 0.5)])
+def test_a_number_half_typed_as_a_reading_comes_is_finished_as_typed(page, table, name, first, rest, number):
+    """A sign, an exponent or a point typed, a pause, and the rest: the reading that came between leaves the field and its
+    caret alone, and what is saved is the number that was typed. A scale below 0 is refused as one, not saved above it."""
+    _small(page)
+    field = getattr(page, table).rows[name].lo
+    field.selectAll()
+    QTest.keyClicks(field, first)
+    _rest(page)
+    assert (field.text(), field.cursorPosition()) == (first, len(first)), "the reading wiped what was being typed"
+    QTest.keyClicks(field, rest)
+    _rest(page)
+    assert field.text() == first + rest
+    page.save_button.click()
+    if table == "scales" and number < 0:
+        assert page.told == [] and "above 0: it is -3" in page.scales.rows[name].line.words
+        return
+    assert page.told == ["TYPEDONE"], _said(page, "err")
+    held = file_manager.parse_bounds_file(config.bounds_folder("TYPEDONE") / "default.json")
+    assert held[0 if table == "parameters" else 1][name][1][0] == number
+
+
+@pytest.mark.parametrize("table, name", [("parameters", "mu"), ("scales", "x_scale"), ("scales", "T")])
+def test_a_comma_typed_for_a_point_keeps_its_text_and_its_sentence(page, models, table, name):
+    """6,5 is no number: the field keeps it, says so itself, and goes on saying it through a reading and through Save,
+    which is refused under that row; so also in the row of a scale that a model can do without."""
+    _small(page, rate="mu*x - x^3 + F")
+    page.add_drive.click()
+    _type(page.drives[0].name, "F")
+    _choose(page.drives[0].divided, "an expression")
+    _type(page.drives[0].expression, "mu*k_B*T/x_scale")
+    page.read_now()
+    row = getattr(page, table).rows[name]
+    if name == "T":                                          # nothing else is given of it
+        _type(row.value, "")
+        _type(row.hi, "")
+    row.lo.selectAll()
+    QTest.keyClicks(row.lo, "6,5")
+    row.lo.editingFinished.emit()
+    _rest(page)
+    page.save_button.click()
+    assert row.lo.text() == "6,5" and row.lo.error() == "Use a point as the decimal sign."
+    assert row.line.words == "Use a point as the decimal sign.", row.line.words
+    assert page.told == [] and not models.exists() and page.said.words.startswith("One thing stops the save.")
+    assert page.focusWidget() is row.lo
+    _type(row.lo, "0.5")
+    page.read_now()
+    assert row.line.words != "Use a point as the decimal sign." and not row.lo.error()
+
+
+def test_a_typed_value_stays_when_a_unit_is_changed(page):
+    """The line under the units says that a change there leaves the numbers as they were typed, and it does: the value and
+    the range that follows it. A scale nobody typed a value for is proposed afresh."""
+    _small(page, rate="mu*x - x^3 + F")
+    page.add_drive.click()
+    _type(page.drives[0].name, "F")
+    page.read_now()
+    _type(page.scales.rows["x_scale"].value, "62.14")
+    _type(page.scales.rows["f_scale"].value, "55")
+    page.read_now()
+    _choose(page.unit_boxes[0], "um")
+    _choose(page.unit_boxes[1], "s")
+    _choose(page.unit_boxes[2], "nN")
+    page.read_now()
+    assert _limits(page.scales) == {"x_scale": ("62.14", "31.07", "124.28"), "t_scale": ("0.01", "0.005", "0.02"),
+                                    "f_scale": ("55", "27.5", "110")}
+
+
+def test_the_unit_of_a_drive_on_the_models_own_scale_is_the_one_a_run_reads_it_in(page):
+    """The page names the unit such a drive is given in, and an amplitude in it is what a simulation takes: 5 of the unit
+    named is 5 of it in the units of the cell too."""
+    from core.Helpers import units
+    _small(page, rate="mu*x - x^3 + F")
+    page.add_drive.click()
+    drive = page.drives[0]
+    _type(drive.name, "F")
+    _choose(drive.divided, "the model's own scale")
+    page.read_now()
+    said = re.fullmatch(r"F is then given in (\S+)\.", drive.note.text().replace("\u200b", ""))
+    assert said, drive.note.text()
+    entry = model_store.compile_model({"variables": page.draft.variables,
+                                       "entry_points": page.draft.entry_points}).entry_points[0]
+    told = drives.component_in_cell_units(drives.Component("F", "step", {"amp": 5.0, "onset": 0.0}), entry, ("nm", "ms"))
+    assert told.settings["amp"] == pytest.approx(units.to_cell(5.0, said.group(1), ("nm", "ms")))
+
+
+def test_what_prism_proposed_is_said_after_a_save_too(page):
+    """A save changes nothing of what was typed and what was not: the ranges nobody gave are still named, and still follow
+    their values."""
+    _small(page)
+    _type(page.parameters.rows["d0"].hi, "5")
+    page.save_button.click()
+    assert page.told == ["TYPEDONE"]
+    assert "mu, x_scale and t_scale still have the ranges PRISM proposed" in _said(page, "warn")
+    mu = page.parameters.rows["mu"]
+    _type(mu.value, "4")
+    assert (mu.lo.text(), mu.hi.text()) == ("0", "8")
+
+
+def test_a_value_the_model_file_cannot_hold_stays_on_the_page_after_a_save(page, models):
+    """A temperature typed under ranges that give it, while the model file gives the drive's scale itself, goes to the
+    bounds file and the cell alone. The page still shows it after the save, so a second save writes it again."""
+    _owners(models)
+    page.load_existing(HAIR)
+    _type(page.parameters.rows["k"].value, "0.7")
+    page.save_button.click()
+    assert page.told == [HAIR], _said(page, "err")
+    _choose(page.ranges_box, "master_tier1")
+    _type(page.scales.rows["T"].value, "301.5")
+    page.save_button.click()
+    assert page.scales.rows["T"].value.text() == "301.5"
+    _type(page.parameters.rows["k"].value, "0.6")
+    page.save_button.click()
+    assert page.told == [HAIR] * 3, _said(page, "err")
+    assert file_manager.parse_values_file(config.cells_folder(HAIR) / "master_tier1.json")[2]["T"] == 301.5
+
+
+# ── words that hold where they stand ─────────────────────────────────────────────────────────────────────────────────
+def test_a_closed_page_says_nothing_of_a_save(page, models):
+    """A used model's page tells what its files hold and what a run cannot do with them, and no word of what a save would
+    write, leave out or keep: nothing can be saved there."""
+    folder = _owners(models)
+    file = folder / f"{HAIR}.json"
+    doc = json.loads(file.read_text(encoding="utf-8"))
+    doc["params"]["unread"] = {"value": 1.0, "lo": 0.0, "hi": 2.0, "box": "linear"}
+    file.write_text(json.dumps(doc), encoding="utf-8")
+    build_set_fit_record(default_store(), model=HAIR, posterior_name="first_try")
+    page.load_existing(HAIR)
+    for ranges in model_draft.ranges_of(HAIR):
+        _choose(page.ranges_box, ranges)
+        said = _said(page).lower()
+        assert not page.save_button.isEnabled() and "save" not in said and "proposed" not in said, (ranges, said)
+        assert ranges == "master_spont" or "the middle of the range is shown" in said, (ranges, said)
+
+
+def test_ranges_of_the_old_name_get_advice_that_can_be_followed(page, models, monkeypatch):
+    """With the ranges alone open, the old name typed back is refused under their name, with nothing said of the model's
+    name, which is closed there."""
+    _used(models)
+    page.load_existing("USEDONE")
+    choose(monkeypatch, other=True, text="narrow")
+    page.ranges_button.click()
+    _type(page.ranges_edit, "default")
+    page.read_now()
+    assert "another name" in page.ranges_line.words and not page.name_line.says()
+    assert "Save it under" not in _said(page, "err") + page.ranges_line.words
+
+
+def test_the_line_under_the_units_says_what_they_are_the_units_of(page, models):
+    """A drive is given in a unit of its own, as the owner's is in newtons while the model's force is in piconewtons."""
+    from core.gui.screens import model_builder_screen
+    _owners(models)
+    page.load_existing(HAIR)
+    assert (page.drives[0].unit.unit(), page.unit_boxes[2].unit()) == ("N", "pN")
+    assert "drives are in these" not in model_builder_screen.UNITS_NOTE
+    assert "A drive has a unit of its own" in model_builder_screen.UNITS_NOTE
+
+
+@pytest.mark.parametrize("how", ["gone", "broken units"])
+def test_other_ranges_that_cannot_be_shown_leave_the_page_as_it_was(page, models, how):
+    """A bounds file that went since the model was opened, or a units file that no longer reads, is told at the foot of the
+    page; what was shown stays shown."""
+    folder = _owners(models)
+    page.load_existing(HAIR)
+    _type(page.parameters.rows["k"].value, "0.7")
+    page.read_now()
+    before = (_limits(page.parameters), _limits(page.scales), page.ranges_edit.text())
+    if how == "gone":
+        (folder / "bounds" / "master_tier1.txt").unlink()
+    else:
+        (folder / "units.json").write_text("not json", encoding="utf-8")
+    _choose(page.ranges_box, "master_tier1")
+    assert page.said.words.startswith("The ranges master_tier1 cannot be shown."), page.said.words
+    assert page.ranges_box.currentText() == "master"
+    assert (_limits(page.parameters), _limits(page.scales), page.ranges_edit.text()) == before
+
+
+def test_a_reading_that_fails_is_told_without_the_exceptions_words(page, monkeypatch, caplog):
+    """What Python says of a failure goes to the log; the page says that it could not read the model, and goes on."""
+    monkeypatch.setattr(model_draft, "read_draft", lambda draft: (_ for _ in ()).throw(TypeError("'NoneType' object")))
+    page.read_now()
+    said = _said(page, "err")
+    assert "could not read" in said and "NoneType" not in said and "log" in said, said
+    assert any(record.exc_info for record in caplog.records)
+
+
+def test_an_older_file_with_a_drive_opens_with_that_drive(page, models):
+    """A version-3 file gives a variable its drive beside its equation. It opens with the drive as a row of its own, on the
+    model's own scale, named in the equation, every field open, and the file is not written."""
+    folder = config.model_folder("OLDER")
+    folder.mkdir(parents=True)
+    drive = {"kind": "sin", "params": {"amp": 1.0, "freq": 2.0, "phase": 0.0, "offset": 0.0}}
+    doc = {"schema_version": 3, "name": "OLDER", "rescale": {"x_scale": 10.0, "t_scale": 0.01},
+           "params": {"k": {"value": 1.0, "lo": 0.5, "hi": 2.0, "box": "log"}},
+           "variables": [{"name": "x", "drift": "-k*x", "D": 0.05, "init": 0.1, "forcing": drive}]}
+    (folder / "OLDER.json").write_text(json.dumps(doc), encoding="utf-8")
+    before = _held(models)
+    page.load_existing("OLDER")
+    (row,), (drive,) = page.variables, page.drives
+    assert (row.rate.text(), row.noise.text()) == ("(-k*x) + F_x", "0.05") and row.rate.isEnabled()
+    assert (drive.name.text(), drive.divided.currentText()) == ("F_x", "the model's own scale")
+    assert page.used_box.isHidden() and page.parameters.rows["k"].read_as.currentText() == "on a log scale"
+    assert not _said(page, "err") and _held(models) == before
 
 
 # ── the page as it stands ────────────────────────────────────────────────────────────────────────────────────────────

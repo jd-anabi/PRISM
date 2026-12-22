@@ -99,8 +99,9 @@ def _number(said: str, width: int = NUMBER_W) -> FloatField:
 
 
 def _show_number(field: FloatField, value) -> None:
-    """``value`` in ``field``; a text that reads as it already stays as it was typed."""
-    if field.value_or_none() != value or (value is None and field.text()):
+    """``value`` in ``field``. A text that reads as it already stays as it was typed; so does one that is no number, or none
+    yet, where there is none to show: a person may be in the middle of it."""
+    if field.value_or_none() != value:
         field.setText(number_words(value))
 
 

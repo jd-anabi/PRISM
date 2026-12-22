@@ -24,7 +24,7 @@ import threading
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
-from core import registry
+from core import drives, registry
 from core.artifacts import used
 from core.Helpers import model_draft, model_store
 from core.Helpers.model_import import listed
@@ -63,7 +63,8 @@ FOUND_TITLE = "Parameters found ({})"
 FOUND_NOTE = ("A training searches the whole of each range. Read as: this changes how the training reads the parameter. "
               "Draws stay even across the range.")
 NONE_FOUND = "None yet. Each name in the equations that is nothing else here becomes a parameter."
-UNITS_NOTE = "The scales and the drives are in these. A change here leaves the numbers as you typed them."
+UNITS_NOTE = ("The scales are in these, and a temperature is in K. A drive has a unit of its own. A change here leaves the "
+              "numbers as you typed them.")
 RANGES_NOTE = "The ranges are saved under this name, so that a model can have several."
 SCALE_WORDS = {"x_scale": "one unit of length, in {}", "t_scale": "one unit of time, in {}"}
 NOT_IN_FILE = "; not in this file"
@@ -79,6 +80,9 @@ RANGES_OPEN = "Only its ranges are open here, to be saved as new ones."
 KEEP_IT, REMOVE_IT = "Keep it", "Remove it"
 BUSY_TITLE, BUSY_TEXT, OK_TEXT = "A task is running", "Wait for the running task to finish before saving a model.", "OK"
 NOT_SAVED = "Model not saved"
+NOT_READ = "PRISM could not read the model as it stands here. What went wrong is in the window's log file."
+#: What the numbers of a scale's row are called, by the part of it each is.
+NUMBER_NAMES = {"value": "usual value", "lo": "lower limit", "hi": "upper limit"}
 
 #: A blank row of each kind, as the page begins with one.
 _NO_VARIABLE = {"name": "", "drift": "", "D": "0", "init": 0.0}
@@ -591,7 +595,7 @@ class ModelBuilderScreen(QWidget):
         """Show what a reading of the draft found."""
         if isinstance(found, Exception):
             log.error("The model on the page could not be read.", exc_info=found)
-            self._say((model_draft.Line("err", f"The model could not be read: {found}"),))
+            self._say((model_draft.Line("err", NOT_READ),))
             return
         # The reading gives a proposal for each number nobody gave; everything else in it is the draft as it stands.
         self._draft, self._units_held = copy.deepcopy(found.filled), found.units_held
@@ -619,19 +623,19 @@ class ModelBuilderScreen(QWidget):
         self._none_found.setVisible(not shown)
         self._found.setVisible(bool(shown))
         self._found_scales.setVisible(bool(self.scales.rows))
-        self._say(found.lines)
+        self._say((*self._not_numbers(found.lines), *found.lines))
         self._dress()
         self._chain()
         self.scroller.fit_body()                             # what was found may need more room than it had
 
     def _about_scale(self, name: str, unit: str) -> str:
-        """What the scale ``name`` is, in ``unit``; and that the ranges shown do not give it, while it is blank."""
+        """What the scale ``name`` is, in ``unit``; and that the ranges shown do not give it, while its limits are blank."""
         draft = self._draft
         divides = [str(entry["name"]).strip() for entry in draft.entry_points if entry.get("scale", "").strip() == name]
         said = (SCALE_WORDS[name].format(unit) if name in SCALE_WORDS else
                 f"what {listed(divides)} is divided by, in {unit}" if divides else
                 f"a temperature, in {unit}" if unit == model_draft.FIRST_INPUT_UNIT else f"in {unit}")
-        blank = all(draft.scales[name][key] is None for key in ("value", "lo", "hi"))
+        blank = all(draft.scales[name][key] is None for key in ("lo", "hi"))
         return said + (NOT_IN_FILE if blank and draft.opened and name not in draft.opened.names else "")
 
     def _about_drive(self, entry: dict, asked) -> str:
@@ -639,7 +643,7 @@ class ModelBuilderScreen(QWidget):
         of its expression that are known, and which of its names are scales."""
         name = str(entry["name"]).strip() or "The drive"
         if "scale" not in entry:
-            return f"{name} is then given in {self._draft.units[0]}/{self._draft.units[1]}."
+            return f"{name} is then given in {drives.given_in(entry)}."
         if "derived" not in entry:
             return ""
         if self._draft.opened and entry["scale"] in self._draft.opened.itself:
@@ -666,13 +670,23 @@ class ModelBuilderScreen(QWidget):
         self._typed()
 
     # ── what is said ──
+    def _not_numbers(self, lines) -> list:
+        """An error for each scale whose row holds a text that is no number and of which ``lines`` say nothing is wrong. The
+        draft holds a blank for it, and a scale a model can do without would be left out, with what was typed."""
+        said = {line.row for line in lines if line.kind == "err" and line.field == "scale"}
+        found = ((name, part, getattr(row, part)) for name, row in self.scales.rows.items() if name not in said
+                 for part in NUMBER_NAMES)
+        return [model_draft.Line("err", f"The {NUMBER_NAMES[part]} of {name} is no number: {field.text().strip()}",
+                                 field="scale", row=name, part=part)
+                for name, part, field in found if field.text().strip() and field.value_or_none() is None]
+
     def _say(self, lines) -> None:
         """``lines`` before the save, the errors each under its own row too. Of a page that is closed nothing is said of a
         save: what its files hold that a person should know, and no more."""
         closed = self._mode == "closed"
         self._mark(() if closed else lines)
         if closed:
-            lines = [line for line in lines if line.kind == "warn"]
+            lines = [line for line in lines if line.kind == "warn" and not line.of_save]
         self._before_head.set_text(CLOSED_TITLE if closed else BEFORE_TITLE)
         while len(self.lines) > len(lines):
             row = self.lines.pop()
@@ -812,7 +826,8 @@ class ModelBuilderScreen(QWidget):
 
     # ── a model that is there ──
     def _other_ranges(self, _at: int) -> None:
-        """The ranges of another of the model's files in place of the ones shown; asked first where a limit was typed."""
+        """The ranges of another of the model's files in place of the ones shown; asked first where a limit was typed. Where
+        they cannot be read, that is said at the foot, and the page stays as it was."""
         name, before = self.ranges_box.currentText(), self._draft.opened.ranges
         if name == before:
             return
@@ -821,7 +836,14 @@ class ModelBuilderScreen(QWidget):
             self.ranges_box.setCurrentIndex(self.ranges_box.findText(before))
             return
         typed = self._draft.ranges if self._draft.ranges != before else ""
-        draft = model_draft.with_ranges(self._draft, name)
+        try:
+            draft = model_draft.with_ranges(self._draft, name)
+        except (OSError, ValueError) as error:               # a refusal is a ValueError too
+            log.warning("The ranges %s could not be shown.", name, exc_info=error)
+            why = model_draft.in_page_words(error.message) if isinstance(error, Refusal) else "Its files cannot be read."
+            self.ranges_box.setCurrentIndex(self.ranges_box.findText(before))
+            self._say_foot("err", f"The ranges {name} cannot be shown. {why}")
+            return
         draft.ranges = typed or draft.ranges
         self._show(draft)
         self.read_now()
@@ -902,15 +924,11 @@ class ModelBuilderScreen(QWidget):
         self._say_foot("err", f"{'One thing stops' if count == 1 else f'{count} things stop'} the save. See \"{BEFORE_TITLE}\".")
 
     def _go_on_with(self, draft: model_draft.Draft, name: str) -> None:
-        """The model just saved, as its files hold it now: a second save changes it. What left the equations keeps its
-        numbers; the page stays where it was."""
+        """The model just saved, as its files hold it now: a second save changes it. What they hold no place for stays as it
+        was typed; the page stays where it was."""
         registry.load_user_models()
-        ranges = next((held for held in model_draft.ranges_of(name) if held.casefold() == draft.ranges.casefold()), None)
         added = self._mode == "ranges"
-        fresh, at = model_draft.open_draft(name, ranges), self.scroller.verticalScrollBar().value()
-        for part in ("params", "scales"):
-            held = getattr(fresh, part)
-            held.update({one: numbers for one, numbers in getattr(draft, part).items() if one not in held})
+        fresh, at = model_draft.go_on_with(draft, name), self.scroller.verticalScrollBar().value()
         self._open(fresh)
         self.scroller.verticalScrollBar().setValue(at)
         self._say_foot("fine", f"Saved the ranges {fresh.ranges} of {name}." if added else
