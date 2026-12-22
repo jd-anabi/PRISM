@@ -189,8 +189,8 @@ def _new_name(name: str) -> str:
                            f"first move the folder of that one out of the folder of your models: "
                            f"{config.model_folder(name)}") from None
         raise _refused(f"{refused.message.removesuffix(' Choose another name.')} An import keeps the name its model "
-                       f"file gives: to bring it in under another, change the name in that file, and the file's own "
-                       f"name with it.") from None
+                       f"file gives: to bring it in under another, change the name in that file and in each of its "
+                       f"experiments, and the file's own name with it.") from None
 
 
 def _stands_and_does_not_load(name: str) -> bool:
@@ -273,14 +273,14 @@ def _unread(error: OSError, what: str = "It") -> str:
 
 
 def cell_trouble(path: Path, name: str, compiled) -> str:
-    """Why the cell file ``path`` cannot be used with the model ``name``; "" when it can: it gives a start, and a value
-    for every parameter of the equations. What else it gives is read by no equation, and a scale it lacks is one the
-    bounds file chosen with it may not range."""
-    starts, values, _scales, _drives = file_manager.parse_values_file(path)
+    """Why the cell file ``path`` cannot be used with the model ``name``; "" when it can: it gives a value for every
+    parameter of the equations. What else it gives is read by no equation, a scale it lacks is one the bounds file chosen
+    with it may not range, and the starts it gives, or does not, are read by no simulation."""
+    values = file_manager.parse_values_file(path)[1]
     missing = [parameter for parameter in compiled.param_names if parameter not in values]
     if missing:
         return f"It gives no value for {listed(missing)}, which the equations of {name} name."
-    return "" if starts else "It gives no initial conditions."
+    return ""
 
 
 def _no_experiment(path: Path, name: str) -> str:

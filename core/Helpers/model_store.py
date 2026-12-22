@@ -19,9 +19,9 @@ JSON schema (schema_version 5):
         {"name": "x", "drift": "mu*x - x^3 + F", "D": "d0", "init": 0.1},
         # D: params/numbers = additive noise; referencing state vars = multiplicative (state-dependent).
         # init: a number, or a start drawn at random from a range: {"draw": "whole", "lo": 0, "hi": 9}, a whole
-        # number from lo to hi inclusive, or {"draw": "uniform", "lo": -1.0, "hi": 1.0}. Training draws it once,
-        # one start for each row of a batch, which every batch reuses; the prior's sweep draws once for its rounds
-        # and its walk anew; the Fisher rotation and an observation with no cell draw one row from a fixed seed.
+        # number from lo to hi inclusive, or {"draw": "uniform", "lo": -1.0, "hi": 1.0}. It is drawn anew for each
+        # recording simulated, in a training, a check and a cell at a design alike; the prior's sweep draws once for
+        # all its rounds, and its walk anew.
         ...
       ],
       # optional: named intermediates, each evaluated in order from the state, the parameters and those before it
@@ -73,10 +73,10 @@ A version-1 or 2 file is first normalised to version 3 (``_normalize``), and eve
 by the version-3 rules (``_check_schema``) and, when it declares a drive, compiled as it is written, so it is
 refused wherever it was, in the same words. It is then migrated (``to_version_4``): each variable's drive becomes an
 entry point on that variable, F_<variable>, on the default scale, written at the end of its drift as
-``(<drift>) + F_<variable>``, and the drive's kind and settings go. Such a model is still refused by parameter
-inference, for it declares an entry point. A version-4 file, that one or one checked by the version-4 rules, migrates
-to version 5 (``to_version_5``): each scale keeps its value, with the range and the unit it has always had, a scale
-version 4 gives no value for stays absent, and a start or a parameter's number given as text becomes the number.
+``(<drift>) + F_<variable>``, and the drive's kind and settings go. A version-4 file, that one or one checked by the
+version-4 rules, migrates to version 5 (``to_version_5``): each scale keeps its value, with the range and the unit it has
+always had, a scale version 4 gives no value for stays absent, and a start or a parameter's number given as text becomes
+the number.
 
 **What ``"box"`` does, and the thing it deliberately does NOT do.** ``"log"`` places that parameter's
 box bijection in log space -- it is the per-model source for ``reparam.nd_log_mask``'s ``log_params``,
@@ -163,7 +163,7 @@ _WINDOWS_RESERVED = frozenset({"CON", "PRN", "AUX", "NUL"}
 
 # Streaming feasibility ceiling for t_scale (seconds per ND unit) in versions 1 to 4, whose bounds DOUBLE t_scale,
 # and SimConfig.steady_idx = TRANSIENT_ND_UNITS / (DT_EXP_S / (2*t_scale)) must stay < N_ND_MAX or
-# every Simulate run dies on the config.py steady_idx assert after a clean save. The transient is those
+# every simulation stops at the steady_idx assert of core/sim_config.py after a clean save. The transient is those
 # steady_idx steps at the box's finest step, whatever the time scale; a recording then takes a whole
 # number of steps per frame, ceil(r) for a frame of r finest steps (core.SBI.clock), so one near the
 # box's top needs ceil(r)/r more recorded steps than r -- up to twice as many just above r = 1, where a
@@ -860,14 +860,33 @@ def load_user_model(path) -> dict:
     compiled as it is written when it declares a drive (``_current_form``), so it is refused wherever it was, in
     the same words, then migrated in memory (``to_version_4``, ``to_version_5``); a version-4 file is checked strictly
     (``_check_version_4``), then migrated in memory; a version-5 file is checked strictly (``_check_version_5``). The
-    file is only read: an older file becomes version 5 when it is saved, never by being read."""
+    file is only read: an older file becomes version 5 when it is saved, never by being read.
+
+    A version-5 file is one a person may type (``_as_typed``): a name given twice in it is refused, where an older one
+    keeps the last of the two, as it always has. The byte-order mark Notepad can write at a file's start is read past."""
     path = Path(path)
-    with open(path, "r", encoding="utf-8") as fh:
-        doc = json.load(fh)
-    doc = _current_form(doc)
+    doc = _current_form(_as_typed(path.read_text(encoding="utf-8-sig")))
     if path.stem.upper() != doc["name"].upper():
         raise ValueError(f"File name '{path.stem}' does not match model name '{doc['name']}'.")
     doc["name"] = doc["name"].upper()
+    return doc
+
+
+def _as_typed(text: str):
+    """What the JSON ``text`` of a model file holds. A ValueError naming a name that a version-5 one gives twice in one
+    part, at any depth: Python's own reader keeps the last of the two without a word."""
+    twice: list = []
+
+    def part(pairs) -> dict:
+        held = dict(pairs)
+        if len(held) < len(pairs):
+            names = [name for name, _value in pairs]
+            twice.append(next(name for name in held if names.count(name) > 1))
+        return held
+    doc = json.loads(text, object_pairs_hook=part)
+    if twice and isinstance(doc, dict) and doc.get("schema_version") == SCHEMA_VERSION:
+        raise ValueError(f"'{twice[0]}' is given twice in one part of the file, and only one of the two would be read. Take "
+                         f"one of them out.")
     return doc
 
 
@@ -1023,9 +1042,11 @@ def _units_to_write(name: str, doc: dict, ranges: str, units, drives: dict) -> t
     others = other_files(name, ranges)
     if not present:
         if others:
-            raise Refusal(f"{name} has no units file, so nothing says what units the numbers in {_listed(others)} are "
-                          f"in, and this save would say {' '.join(words)}. Put its units file back, or save the model "
-                          f"under another name.", field="units")
+            none, mend = (("no units file that gives any", f"Write them in {path.name}") if path.is_file() else
+                          ("no units file", "Put its units file back"))
+            raise Refusal(f"{name} has {none}, so nothing says what units the numbers in {_listed(others)} are in, and "
+                          f"this save would say {' '.join(words)}. {mend}, or save the model under another name.",
+                          field="units")
         return words
     change = units_change(present, words)
     if not change:
@@ -1070,9 +1091,9 @@ def _refuse_inputs_in_other_units(doc: dict, words: tuple) -> None:
         for name, unit in entry["derived"]["inputs"].items():
             cell = unit_rules.cell_unit(unit, words)
             if not unit_rules.same_unit(unit, cell):
-                raise Refusal(f"The scale of '{entry['name']}' is derived from '{name}', declared in {unit}, and in "
-                              f"the units {' '.join(words)} its number would be in {cell}. Declare it in {cell}, or "
-                              f"give the model units that have it in {unit}.", field="units")
+                raise Refusal(f"The scale of '{entry['name']}' is worked out from '{name}', given in {unit}, and in the "
+                              f"units {' '.join(words)} its number would be in {cell}. Give it in {cell}, or give the "
+                              f"model units that have it in {unit}.", field="units")
 
 
 def _is_word_of(unit: str, words: tuple) -> bool:
@@ -1125,7 +1146,7 @@ def _holds(path: Path, doc: dict) -> bool:
     def held(text):
         return json.loads(text, object_pairs_hook=OrderedDict)
     try:
-        return held(path.read_text(encoding="utf-8")) == held(json.dumps(doc))
+        return held(path.read_text(encoding="utf-8-sig")) == held(json.dumps(doc))
     except (OSError, ValueError):
         return False
 
@@ -1249,7 +1270,7 @@ def delete_user_model(name: str, *, recycle: Callable[[Path], bool]) -> str:
         raise Refusal(f"The folder of {name} is a link to a folder elsewhere, which PRISM does not delete: {folder}. "
                       f"Nothing was deleted.", field="model")
     if not folder.exists():
-        return "" if moved else f"The folder of {name} is gone. It may not be in the Recycle Bin: look there."
+        return ""
     held = set(folder_files(folder))
     try:
         moved = recycle(folder)
@@ -1257,7 +1278,7 @@ def delete_user_model(name: str, *, recycle: Callable[[Path], bool]) -> str:
         log.warning("The folder of %s could not be handed to the Recycle Bin.", name, exc_info=error)
         moved = False
     if not folder.exists():
-        return ""
+        return "" if moved else f"The folder of {name} is gone. It may not be in the Recycle Bin: look there."
     if held <= set(folder_files(folder)):
         raise Refusal(f"The folder of {name} could not be moved to the Recycle Bin, so nothing was deleted. A program "
                       f"may have one of its files open, or its drive may have no Recycle Bin: {folder}", field="model")

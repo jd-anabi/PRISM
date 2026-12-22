@@ -19,7 +19,7 @@ import pytest
 
 from core import config, experiments, registry
 from core.artifacts import ArtifactStore, used
-from core.Helpers import model_import, model_store
+from core.Helpers import file_manager, input_files, model_import, model_store
 from core.refusals import Refusal
 from tests._fixtures import (TYPED_MODEL, _prior_artifact, build_set_fit_record, set_posterior_record, small_typed_model,
                              typed_cfg, write_earlier_records)
@@ -361,7 +361,7 @@ def _the_name_of_the_units(folder, _models):
     (_units_without_a_time, ("units.txt", "time")),
     (_no_bounds, ("bounds",)),
     (_no_usable_bounds, ("bounds/default.txt", "m")),
-    (_a_taken_name, ("SPRINGTEST2", "already there", "change the name in that file")),
+    (_a_taken_name, ("SPRINGTEST2", "already there", "change the name in that file and in each of its experiments")),
     (_a_taken_name_in_another_case, ("SPRINGTEST2", "already there")),
     (_a_folder_left_behind, ("springtest2", "no model file")),
     (_a_file_in_its_place, ("springtest2",)),
@@ -379,6 +379,14 @@ def test_an_import_is_refused_whole(spoil, needles, small, own_models):
     said = str(refused.value)
     assert refused.value.field == "model" and all(needle in said for needle in needles), said
     assert _held(own_models) == before
+
+
+def test_a_cell_that_gives_no_starts_comes_in(small, own_models):
+    """Every simulation starts from the model's own starts, so a cell that gives none can be read by a run, and comes in."""
+    _starts, *held = file_manager.parse_values_file(next((small / "cells").iterdir()))
+    _put(small, "cells/no_starts.json", input_files.cell_text({}, *held))
+    found = model_import.read_folder(small)
+    assert Path("cells/no_starts.json") in found.files and found.left_out == ()
 
 
 def test_an_empty_folder_left_behind_is_no_bar(small, own_models):
@@ -640,6 +648,8 @@ def test_a_delete_says_what_became_of_the_folder(goes, answer, own_models):
             shutil.rmtree(path)
         else:                                              # a program that opens a file may put one beside it
             _put(path, "~$notes.docx", "held")
+        if isinstance(answer, Exception):
+            raise answer
         return answer
 
     if goes == "everything":
@@ -649,8 +659,6 @@ def test_a_delete_says_what_became_of_the_folder(goes, answer, own_models):
         return
     with pytest.raises(Refusal) as refused:
         model_store.delete_user_model("SPRINGTEST2", recycle=moves)
-        if isinstance(answer, Exception):
-            raise answer
     said = str(refused.value)
     assert refused.value.field == "model" and "Recycle Bin" in said and str(folder) in said, said
     assert ("nothing was deleted" in said) == (goes == "nothing"), said

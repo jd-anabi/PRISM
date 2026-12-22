@@ -2095,6 +2095,42 @@ def test_numbers_no_units_file_speaks_for_are_given_none(own_models):
     assert file_manager.parse_units_file(folder / "units.json") == ("nm", "s", "pN")
 
 
+def test_a_units_file_that_gives_no_unit_is_not_called_missing(own_models):
+    """A units file that holds no unit stands there all the same: the refusal says that it gives none and names it, and
+    does not ask for a file to be put back."""
+    from core.refusals import Refusal
+    folder = own_models / "umtestsmall"
+    (folder / "bounds").mkdir(parents=True)
+    (folder / "bounds" / "old.txt").write_text(_OTHER_BOUNDS, encoding="utf-8")
+    (folder / "units.txt").write_text("# Units\n", encoding="utf-8")
+    with pytest.raises(Refusal, match="has no units file that gives any") as refused:
+        model_store.save_user_model(_small_doc())
+    assert refused.value.field == "units" and "Write them in units.txt" in refused.value.message, refused.value
+    assert "back" not in refused.value.message, refused.value
+
+
+def test_a_model_file_typed_by_hand_is_read_as_strictly_as_its_bounds(own_models):
+    """A version-5 file is one a person may type. A name given twice in it, at any depth, is refused by name, since one of
+    the two would be lost without a word; the mark an editor may write at a file's start is read past, and such a file is
+    not written again by a save that changes nothing. A file of versions 1 to 4 reads as it always has, the last of two."""
+    import json
+    path = model_store.save_user_model(_small_doc())
+    text = path.read_text(encoding="utf-8")
+    path.write_text(text, encoding="utf-8-sig")
+    assert model_store.load_user_model(path) == json.loads(text)
+    before = _held(own_models / "umtestsmall")
+    model_store.save_user_model(model_store.load_user_model(path))
+    assert _held(own_models / "umtestsmall") == before
+    held = json.dumps(json.loads(text)["params"]["k1"])
+    for twice, name in ((f'"params": {{"k1": {held}, ', "k1"), ('"name": "UMTESTSMALL", "params": {', "name")):
+        path.write_text(json.dumps(json.loads(text)).replace('"params": {', twice), encoding="utf-8")
+        with pytest.raises(ValueError, match=f"'{name}' is given twice"):
+            model_store.load_user_model(path)
+    older = own_models / "UMTEST.json"
+    older.write_text(json.dumps(_doc()).replace('"params": {', '"params": {"k1": 7.0, '), encoding="utf-8")
+    assert model_store.load_user_model(older)["params"]["k1"]["value"] == 1.0
+
+
 def test_a_refusal_of_units_says_what_would_change(own_models):
     """The reason units are refused under other files is true in each case: a unit put in another's place, one added,
     one taken away. The same unit in another spelling is no change, and the units file stays as it is written."""
@@ -2240,6 +2276,7 @@ def test_an_input_in_another_unit_than_the_units_file_is_refused(own_models):
             model_store.save_user_model(one, units=("nm", "s", "pN"))
         said = str(refused.value)
         assert refused.value.field == "units" and "'w'" in said and "um" in said and "nm" in said, said
+        assert "is worked out from" in said and "derived" not in said, said
     assert not own_models.exists()
     model_store.save_user_model(_derived_doc())
     doc["rescale"]["f_scale"] = {"value": 10.0, "lo": 1.0, "hi": 100.0, "unit": "pN"}

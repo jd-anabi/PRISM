@@ -386,6 +386,15 @@ def test_the_prior_step_says_what_is_wrong_with_a_json_bounds_file(tmp_path, mon
             path.unlink()
 
 
+def test_a_cell_that_gives_no_starts_is_taken_as_a_run_takes_it(tmp_path):
+    """No simulation reads a cell's starts, so a cell without them is no trouble, as the reading of a run has it."""
+    text = (config.cells_folder(TYPED_MODEL) / "master_spont.txt").read_text(encoding="utf-8")
+    path = _file(tmp_path, "bare.txt", re.sub(r"(?m)^\w+_init .*\n", "", text))
+    cfg = typed_cfg("master_spont.txt")
+    assert not file_manager.parse_values_file(path)[0] and cli.validate_gt_file(cfg, path) == []
+    cli.load_and_validate_gt(cfg, str(path))
+
+
 def test_a_cell_that_cannot_be_read_is_said_once(tmp_path):
     """The check of a cell as it is picked gives the refusal's own words for a JSON file at fault, with no second
     opening before them and no stop at their end, since the page sets both."""

@@ -56,7 +56,7 @@ def validate_gt_file(cfg: SimConfig, cell_path: str) -> list:
     :return: human-readable problem strings; empty means the cell can be injected.
     """
     try:
-        inits, param_vals, rescale_vals, forcing_vals = file_manager.parse_values_file(cell_path)
+        _starts, param_vals, rescale_vals, forcing_vals = file_manager.parse_values_file(cell_path)
     except Refusal as refused:                        # it names the file and the place itself
         return [refused.message.rstrip(".")]
     except Exception as e:                            # noqa: BLE001 -- surfaced to the user as-is
@@ -75,8 +75,6 @@ def validate_gt_file(cfg: SimConfig, cell_path: str) -> list:
         if check_bounds:
             problems += [f"{label} {n} = {vals[n]:g} is outside its bounds ({lo:g}, {hi:g})"
                          for n, (_, (lo, hi)) in cfg_dict.items() if not (lo <= vals[n] <= hi)]
-    if not inits:
-        problems.append("the cell file declares no initial conditions")
     return problems
 
 
