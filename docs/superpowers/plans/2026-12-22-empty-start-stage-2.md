@@ -1,6 +1,6 @@
 # The empty start, stage 2: experiments, and any model through the steps — Implementation Plan
 
-**Status:** for the owner's approval.
+**Status:** approved by the owner on 22 December 2026 ("Approve the plan").
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (the leaner way: one Opus
 > builder a task, two readers, Sonnet and Opus, a text-only task one Sonnet reader; the three-reader review once at the
