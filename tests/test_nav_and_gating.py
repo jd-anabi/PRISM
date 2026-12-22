@@ -2390,6 +2390,34 @@ def test_a_saved_model_reaches_the_rebuilt_list(monkeypatch, typed_listed):
     assert page.units_line.plain_text() == "kHz ms nm pN, from Models/hairbundlegatingspring3d/units.txt"
 
 
+def test_a_bounds_file_a_save_wrote_is_read_again_by_the_prior_step(tmp_path, monkeypatch, typed_listed):
+    """A model saved in the builder may write the bounds file step 2 holds: the line under its list says what the file gives
+    now, at the step's next show, with nothing typed or pressed there."""
+    from core import config
+    from tests._fixtures import qt_app
+    from tests._window_helpers import shown_off_screen
+    qt_app()
+    window = build_window()
+    steps = window.part("inference")
+    page, held = steps.prior_panel, config.bounds_folder(TYPED_MODEL)
+    file = tmp_path / "own.txt"
+    file.write_bytes((held / "master_tier1.txt").read_bytes())
+    assert steps.config_panel.apply_quietly(TYPED_MODEL, {"learned": False})
+    page.bounds_picker.repoint(tmp_path, "own.txt")
+    shown_off_screen(window, 1300, 820)
+    try:
+        window.go_to("inference", "prior")
+        page.read_facts()
+        assert "3 scales (x_scale, t_scale, T)" in page.file_line.plain_text()
+        window.go_to("models")
+        file.write_bytes((held / "master.txt").read_bytes())
+        window._on_user_models_changed()
+        window.go_to("inference", "prior")
+        assert "3 scales (x_scale, t_scale, f_scale)" in page.file_line.plain_text()
+    finally:
+        window.hide()
+
+
 def test_typed_units_stand_through_a_change_of_model(monkeypatch, typed_listed):
     """While the units come from the model's file, the box of typed units follows the model chosen, so that typing them
     starts from the file in use. Once they are typed here no change of model writes over them: not a model chosen and

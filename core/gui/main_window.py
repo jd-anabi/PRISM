@@ -474,8 +474,10 @@ class MainWindow(QMainWindow):
     # ── models of your own ────────────────────────────────────────────────────
     def _on_user_models_changed(self, _name: str = ""):
         """After a model of your own was saved, imported or deleted: re-sync every model combo (the list of Your own
-        models has named it already)."""
+        models has named it already), then have the steps read again, for the file a step holds may be one that a save
+        wrote."""
         self._refresh_model_combos()
+        self._read_the_steps_again()
 
     def _refresh_model_combos(self):
         """Every built panel that lists models lists them again (``list_models``), keeping its selection while it is
@@ -492,6 +494,11 @@ class MainWindow(QMainWindow):
         store again. Before Parameter inference is built, Home reads again."""
         self._refresh_store_pickers()
         self._stored = None
+        self._read_the_steps_again()
+
+    def _read_the_steps_again(self):
+        """The gates and the steps' states worked out again from the files and the records as they are now; before
+        Parameter inference is built, Home reads again."""
         inference = self._built.get("inference")
         if inference is not None:
             inference.read_offers()
