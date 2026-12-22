@@ -3,13 +3,16 @@
 core/gui/recycle_bin.py).
 
 Every folder a test picks, imports into or deletes is its own, under its temporary folder: the hair bundle's shipped
-folder is only copied from. Nothing here reaches the Recycle Bin: the session's guard stands in front of it.
+folder is only copied from, the files PRISM ships in it and no other. Nothing here reaches the Recycle Bin: the session's
+guard stands in front of it.
 """
+import contextlib
 import hashlib
 import importlib.util
 import json
 import os
 import shutil
+import sys
 from pathlib import Path
 
 import pytest
@@ -23,6 +26,14 @@ from tests._fixtures import (TYPED_MODEL, _prior_artifact, build_set_fit_record,
 
 #: The shipped hair bundle's folder: read, never written.
 _BUNDLE = config.model_folder(TYPED_MODEL)
+#: The files it ships with, by name: PRISM saves plans and experiments in that folder as it is used, a bench experiment at
+#: every inference on recordings, and none of those is a test's to count.
+_SHIPPED = (f"{TYPED_MODEL}.json", "units.txt",
+            *(f"bounds/{name}.txt" for name in ("master", "master_spont", "master_tier1")),
+            *(f"cells/{name}.txt" for name in ("master_entrained", "master_spont", "master_spont_tier1", "master_weak")),
+            *(f"experiments/{name}.json" for name in (
+                "acceptance", "bench", "bench-two", "development", "development-two", "largest", "largest-two",
+                "spontaneous-pair", "spontaneous-pair-two")))
 
 
 @pytest.fixture
@@ -35,7 +46,7 @@ def own_models(tmp_path, monkeypatch):
 @pytest.fixture
 def bundle(tmp_path):
     """A copy of the hair bundle's shipped folder, under another name."""
-    return Path(shutil.copytree(_BUNDLE, tmp_path / "Copy of the bundle"))
+    return _copy_of_the_bundle(tmp_path / "Copy of the bundle")
 
 
 @pytest.fixture
@@ -45,6 +56,13 @@ def small(tmp_path):
     folder = tmp_path / "from elsewhere" / "springtest2"
     _put(folder, "experiments/default.json", _experiment("SPRINGTEST2", "x"))
     return folder
+
+
+def _copy_of_the_bundle(folder) -> Path:
+    """The files the hair bundle ships with, and no other of its folder's, copied into ``folder``."""
+    for relative in _SHIPPED:
+        _put(folder, relative, (_BUNDLE / relative).read_bytes())
+    return Path(folder)
 
 
 def _put(folder, relative: str, text) -> Path:
@@ -67,6 +85,41 @@ def _held(folder) -> dict:
 
 def _named(paths) -> list:
     return [Path(path).as_posix() for path in paths]
+
+
+@contextlib.contextmanager
+def _linked(link, target):
+    """The link Windows makes of a folder (a junction) at ``link``, leading to ``target``, for the block: the link alone
+    is taken away again, never what it leads to."""
+    import _winapi
+    Path(link).parent.mkdir(parents=True, exist_ok=True)
+    _winapi.CreateJunction(str(target), str(link))
+    try:
+        yield Path(link)
+    finally:
+        os.rmdir(link)
+
+
+@contextlib.contextmanager
+def _held_open(path):
+    """The file ``path`` held for the block as another program may hold it: nobody else reads, writes or deletes it."""
+    import _winapi
+    handle = _winapi.CreateFile(str(path), _winapi.GENERIC_READ, 0, _winapi.NULL, _winapi.OPEN_EXISTING, 0, _winapi.NULL)
+    try:
+        yield
+    finally:
+        _winapi.CloseHandle(handle)
+
+
+def test_what_is_saved_in_the_shipped_folder_later_is_no_part_of_the_copy(tmp_path, monkeypatch):
+    """The tests' copy of the hair bundle holds the 18 files it ships with, whatever else its folder holds by then: a plan
+    saved from the window and a bench experiment an inference wrote are left where they are."""
+    lived_in = _copy_of_the_bundle(tmp_path / "lived in")
+    _put(lived_in, "plans/retrain.txt", "# Training\n")
+    _put(lived_in, "experiments/bench/monday.json", _experiment(TYPED_MODEL, "x"))
+    monkeypatch.setattr(sys.modules[__name__], "_BUNDLE", lived_in)
+    held = _held(_copy_of_the_bundle(tmp_path / "a copy"))
+    assert len(_SHIPPED) == 18 and sorted(name for name, data in held.items() if data is not None) == sorted(_SHIPPED)
 
 
 # ── what comes in ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -102,6 +155,7 @@ def test_an_import_names_what_it_leaves_out(bundle, own_models):
     one of another model, one that records a variable the model has not and one that drives what it has not; bounds
     without the parameter ``beta``; a cell without it; a plan with a setting there is none of; a name in both formats,
     both files; a file of no kind PRISM keeps, wherever it stands, and a folder of none, by its own name alone."""
+    shipped = _held(bundle)
     beta = [line for line in (bundle / "bounds/master.txt").read_text(encoding="utf-8").splitlines()
             if not line.startswith("beta")]
     _put(bundle, "bounds/no_beta.txt", "\n".join(beta))
@@ -135,7 +189,7 @@ def test_an_import_names_what_it_leaves_out(bundle, own_models):
     assert all(why.strip().endswith(".") and "\n" not in why for why in left.values()), left
 
     place = model_import.import_folder(found)
-    assert _held(place) == _held(_BUNDLE), "a file named as left out came in, or one of the rest did not"
+    assert _held(place) == shipped, "a file named as left out came in, or one of the rest did not"
 
 
 def test_what_the_windows_lists_show_comes_in(small, own_models):
@@ -163,20 +217,70 @@ def test_what_the_windows_lists_show_comes_in(small, own_models):
 def test_an_import_follows_no_link_to_a_folder(small, own_models, tmp_path):
     """A link to a folder elsewhere, inside a folder PRISM looks into or beside it, is named and left out, and nothing
     it leads to is read or copied."""
-    import _winapi
     elsewhere = _put(tmp_path, "elsewhere/other.txt", (small / "bounds/default.txt").read_bytes()).parent
-    links = (small / "bounds" / "linked", small / "plans")
-    for link in links:
-        _winapi.CreateJunction(str(elsewhere), str(link))
-    try:
+    with _linked(small / "bounds" / "linked", elsewhere), _linked(small / "plans", elsewhere):
         found = model_import.read_folder(small)
         assert [name for name, _why in found.left_out] == ["bounds/linked", "plans"]
         assert all("link" in why for _name, why in found.left_out)
         model_import.import_folder(found)
         assert _named(path.relative_to(own_models) for path in own_models.rglob("other.txt")) == []
-    finally:
-        for link in links:
-            os.rmdir(link)                   # the junctions only; what they lead to is untouched
+
+
+def test_a_link_is_no_part_of_a_models_folder(small, own_models, tmp_path):
+    """What a link to a folder leads to is counted as none of the files of the folder the link stands in, so that a
+    delete is not said to take it. A folder left behind under the model's name that holds such a link and no file is not
+    cleared away for an import: the import is refused, and what the link leads to, its empty folders too, stays."""
+    elsewhere = _put(tmp_path, "elsewhere/deep/other.txt", "another's").parent.parent
+    (elsewhere / "empty").mkdir()
+    before = _held(elsewhere)
+    with _linked(small / "bounds" / "linked", elsewhere):
+        assert sorted(_named(model_store.folder_files(small))) == [
+            "SPRINGTEST2.json", "bounds/default.txt", "cells/default.txt", "experiments/default.json", "units.txt"]
+    with _linked(own_models / "springtest2" / "bounds", elsewhere):
+        with pytest.raises(Refusal, match="springtest2") as refused:
+            model_import.import_folder(model_import.read_folder(small))
+        assert refused.value.field == "model" and "Move or rename it" in str(refused.value), str(refused.value)
+        assert _held(elsewhere) == before
+
+
+def test_the_reasons_are_plain(small, own_models):
+    """A file left out is named with a reason a person can act on, in no word of the file's own format: one another
+    program holds open could not be read, one whose ending is in capitals says that this is why, and of an experiment
+    that does not read it is said that it does not, or which model it is of."""
+    text = _experiment("SPRINGTEST2", "x")
+    _put(small, "experiments/loud.JSON", text)
+    _put(small, "experiments/coloured.json", text.replace("{", '{"colour": 1, ', 1))
+    _put(small, "experiments/anothers.json", _experiment("SPRINGTEST", "x"))
+    _put(small, "experiments/torn.json", "{")
+    _put(small, "experiments/binary.json", b"\xff\xfe\x00")
+    _put(small, "experiments/list.json", "[1]")
+    held = [_put(small, name, "k") for name in ("bounds/held.txt", "cells/held.txt", "plans/held.txt",
+                                                "experiments/held.json")]
+    with contextlib.ExitStack() as holds:
+        for path in held:
+            holds.enter_context(_held_open(path))
+        left = dict(model_import.read_folder(small).left_out)
+    for path in held:
+        said = left.pop(path.relative_to(small).as_posix())
+        assert said == "It could not be read (Permission denied). Another program may hold it open.", (path, said)
+    assert "capitals" in left["experiments/loud.JSON"] and "no such file" not in left["experiments/loud.JSON"]
+    assert left["experiments/anothers.json"] == "It is an experiment of SPRINGTEST, not of SPRINGTEST2."
+    assert "not JSON" in left["experiments/torn.json"] and "UTF-8" in left["experiments/binary.json"]
+    assert left["experiments/coloured.json"] == left["experiments/list.json"]
+    assert "does not read as an experiment" in left["experiments/coloured.json"]
+    for why in left.values():
+        assert not any(word in why for word in ("schema_version", "frame_interval", "unknown key", "Errno", "[", "{")), why
+
+
+def test_a_model_file_or_units_held_open_are_said_so(small, own_models):
+    """A model file and a units file that another program holds open refuse the import with that reason."""
+    for name in ("SPRINGTEST2.json", "units.txt"):
+        with _held_open(small / name), pytest.raises(Refusal) as refused:
+            model_import.read_folder(small)
+        said = str(refused.value)
+        assert refused.value.field == "model" and name in said, said
+        assert "could not be read (Permission denied). Another program may hold it open." in said, said
+        assert "Errno" not in said and not own_models.exists(), said
 
 
 # ── refused whole ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -293,6 +397,55 @@ def test_a_name_taken_after_the_folder_was_read_is_refused(small, own_models):
     assert refused.value.field == "model" and _held(own_models) == before
 
 
+def test_a_model_there_that_does_not_load_is_said_so(small, own_models):
+    """Where the name is taken by a model whose own file does not load, the refusal says that, and to move that folder
+    away: not to give the good model another name. With the folder moved away the import goes through."""
+    small_typed_model(own_models, "SPRINGTEST2")
+    _put(own_models, "springtest2/SPRINGTEST2.json", "{")
+    before = _held(own_models)
+    with pytest.raises(Refusal) as refused:
+        model_import.read_folder(small)
+    said = str(refused.value)
+    assert refused.value.field == "model" and _held(own_models) == before
+    assert "SPRINGTEST2" in said and "does not load" in said and str(own_models / "springtest2") in said, said
+    assert "move" in said and "change the name" not in said and "another name" not in said, said
+    os.rename(own_models / "springtest2", own_models.parent / "set aside")
+    assert _held(model_import.import_folder(model_import.read_folder(small))) == _held(small)
+
+
+def test_bounds_that_are_a_link_are_said_to_be_one(small, own_models, tmp_path):
+    """A folder of bounds that is a link to one elsewhere is refused with that reason, not as a folder that is not
+    there; so is one whose only bounds stand behind a link inside it."""
+    elsewhere = tmp_path / "elsewhere"
+    os.rename(small / "bounds", elsewhere)
+    for link in (small / "bounds", small / "bounds" / "linked"):
+        with _linked(link, elsewhere), pytest.raises(Refusal) as refused:
+            model_import.read_folder(small)
+        said = str(refused.value)
+        assert f"{link.relative_to(small).as_posix()}: It is a link" in said and "holds no bounds file" not in said, said
+
+
+@pytest.mark.parametrize("inside", ["bounds", "cells", "plans", "experiments", "experiments/bench"])
+def test_a_folder_inside_a_models_says_to_pick_the_one_above(inside, small, own_models):
+    """One of the folders inside a model's folder, picked in its place, is refused naming the model's folder as the one
+    to pick, and says nothing of the files that stand in it, JSON files among them, which are no model files."""
+    _put(small, f"{inside}/default.json", '{"parameters": {}}')
+    with pytest.raises(Refusal) as refused:
+        model_import.read_folder(small / inside)
+    said = str(refused.value)
+    assert refused.value.field == "model" and "default.json" not in said, said
+    assert "Pick" in said and "'springtest2', which holds SPRINGTEST2" in said, said
+
+
+def test_a_folder_named_bounds_that_is_in_no_models_folder_says_what_to_pick(tmp_path, own_models):
+    """A folder named as one of a model's folders are, with no model's folder round it, is refused saying what to look
+    for, and lists none of its files."""
+    picked = _put(tmp_path, "alone/bounds/default.json", '{"parameters": {}}').parent
+    with pytest.raises(Refusal, match="Pick the folder the model file stands in") as refused:
+        model_import.read_folder(picked)
+    assert "default.json" not in str(refused.value)
+
+
 def test_the_wrong_folder_says_which_to_pick(small, own_models, tmp_path):
     """The folder of every model's, a folder one level above a model's, and a folder that is not there are each refused,
     the first two saying which folder to pick instead."""
@@ -345,6 +498,42 @@ def test_a_copy_that_fails_leaves_nothing(there, small, own_models, monkeypatch)
         assert refused.value.field == "model" and "Nothing was imported" in str(refused.value)
         assert (_held(own_models), own_models.exists()) == (before, stood), name
     assert len(copied) == 3
+    assert _held(model_import.import_folder(found)) == _held(small)
+
+
+@pytest.mark.parametrize("changed", ["SPRINGTEST2.json", "units.txt", "bounds/default.txt", "cells/default.txt",
+                                     "experiments/default.json"])
+def test_a_file_that_changed_after_it_was_read_refuses_the_import(changed, small, own_models):
+    """What comes in is what was read and found good: a file that holds other bytes by the time it is copied, whichever
+    it is, refuses the import under the model, by name, and nothing is there. Read again, the folder is judged as it is."""
+    found = model_import.read_folder(small)
+    _put(small, changed, (small / changed).read_bytes() + b"\n ")
+    with pytest.raises(Refusal) as refused:
+        model_import.import_folder(found)
+    said = str(refused.value)
+    assert refused.value.field == "model" and changed in said and "othing was imported" in said, said
+    assert "changed" in said and not own_models.exists(), said
+    assert _held(model_import.import_folder(model_import.read_folder(small))) == _held(small)
+
+
+def test_a_copy_that_cannot_be_tidied_away_is_named(small, own_models, monkeypatch):
+    """When a copy fails and what was copied by then is held open by another program, so that it cannot be taken away
+    again, the refusal names the folder it stands in; it is nobody's model, and the same import then goes through."""
+    found, copy, copied = model_import.read_folder(small), shutil.copyfile, []
+    with contextlib.ExitStack() as holds, monkeypatch.context() as patch:
+        def fails(source, target, **more):
+            if copied:
+                holds.enter_context(_held_open(copied[0]))
+                raise PermissionError(13, "The file is in use", str(source))
+            copied.append(copy(source, target, **more))
+
+        patch.setattr(shutil, "copyfile", fails)
+        with pytest.raises(Refusal, match="in use") as refused:
+            model_import.import_folder(found)
+        said, (left,) = str(refused.value), own_models.iterdir()
+        assert left.name.startswith(".importing-springtest2-") and str(left) in said, said
+        assert refused.value.field == "model" and "Nothing was imported" in said, said
+        assert model_store.list_user_models() == []
     assert _held(model_import.import_folder(found)) == _held(small)
 
 
@@ -413,7 +602,7 @@ def test_delete_sends_the_whole_folder_or_nothing(own_models):
         handed.append(path)
         return False
 
-    with pytest.raises(Refusal, match="othing was deleted") as refused:
+    with pytest.raises(Refusal, match="nothing was deleted") as refused:
         model_store.delete_user_model("SPRINGTEST2", recycle=refuses)
     assert refused.value.field == "model" and _held(own_models) == before and handed == [folder]
 
@@ -430,21 +619,49 @@ def test_delete_sends_the_whole_folder_or_nothing(own_models):
     assert len(handed) == 2
 
 
+@pytest.mark.parametrize("answer", [True, False])
+@pytest.mark.parametrize("goes", ["nothing", "bounds", "all but its folders", "everything"])
+def test_a_delete_says_what_became_of_the_folder(goes, answer, own_models):
+    """What a delete says is what stands in the folder afterwards, whatever the move answered. A folder that still stands
+    is refused, under the model: with every file in it, nothing was deleted; with some gone, part of it went, and the
+    words name the Recycle Bin and the folder as the places to look. A folder that is gone is a delete that was made."""
+    small_typed_model(own_models, "SPRINGTEST2")
+    folder = config.model_folder("SPRINGTEST2")
+
+    def moves(path):
+        if goes == "bounds":
+            shutil.rmtree(path / "bounds")
+        elif goes == "all but its folders":
+            for file in [file for file in path.rglob("*") if file.is_file()]:
+                file.unlink()
+        elif goes == "everything":
+            shutil.rmtree(path)
+        else:                                              # a program that opens a file may put one beside it
+            _put(path, "~$notes.docx", "held")
+        return answer
+
+    if goes == "everything":
+        model_store.delete_user_model("SPRINGTEST2", recycle=moves)
+        assert not folder.exists()
+        return
+    with pytest.raises(Refusal) as refused:
+        model_store.delete_user_model("SPRINGTEST2", recycle=moves)
+    said = str(refused.value)
+    assert refused.value.field == "model" and "Recycle Bin" in said and str(folder) in said, said
+    assert ("nothing was deleted" in said) == (goes == "nothing"), said
+    assert ("Only part of" in said) == (goes != "nothing"), said
+
+
 def test_a_model_folder_that_is_a_link_is_not_deleted(own_models, tmp_path):
     """A model's folder that is a link to a folder elsewhere is refused before anything is handed over: what it leads to
     is not PRISM's to delete."""
-    import _winapi
     small_typed_model(tmp_path / "elsewhere", "SPRINGTEST2")
-    own_models.mkdir()
-    link, handed = own_models / "springtest2", []
-    _winapi.CreateJunction(str(tmp_path / "elsewhere" / "springtest2"), str(link))
-    try:
+    handed = []
+    with _linked(own_models / "springtest2", tmp_path / "elsewhere" / "springtest2"):
         with pytest.raises(Refusal, match="link") as refused:
             model_store.delete_user_model("SPRINGTEST2", recycle=lambda path: handed.append(path) or True)
         assert refused.value.field == "model" and "othing was deleted" in str(refused.value) and handed == []
         assert config.model_file("SPRINGTEST2").is_file()
-    finally:
-        os.rmdir(link)                       # the junction only; what it leads to is untouched
 
 
 def test_the_recycle_bin_says_whether_the_folder_went(tmp_path, monkeypatch):

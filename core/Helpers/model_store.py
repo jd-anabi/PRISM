@@ -100,7 +100,7 @@ import math
 import os
 import re
 from collections import OrderedDict
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 from core import config
@@ -1211,17 +1211,48 @@ def _is_unit(word: str) -> bool:
     return True
 
 
+def is_link(path: Path) -> bool:
+    """A symbolic link, or the link Windows makes of a folder, which the first question does not know."""
+    return path.is_symlink() or path.is_junction()
+
+
+def walk_folder(folder) -> Iterator[tuple[Path, list[str], list[str]]]:
+    """``folder`` and every folder anywhere in it, each before those inside it, as (the folder, its files' names, the
+    names of the links to a folder in it); nothing for a folder that is not there. No such link is entered: what it
+    leads to stands elsewhere, and the system's own walk enters the kind Windows makes."""
+    for at, folders, files in os.walk(folder):
+        links = [name for name in folders if is_link(Path(at, name))]
+        folders[:] = [name for name in folders if name not in links]
+        yield Path(at), files, links
+
+
+def folder_files(folder) -> tuple[Path, ...]:
+    """Every file anywhere in ``folder``, by its path in it, but for what a link in it leads to (``walk_folder``)."""
+    return tuple((at / file).relative_to(folder) for at, files, _links in walk_folder(folder) for file in files)
+
+
 def delete_user_model(name: str, *, recycle: Callable[[Path], bool]) -> None:
-    """Hand the whole folder of the model ``name`` to ``recycle``, which moves it where a person can put it back from and
-    says whether it went (the window's is ``core.gui.recycle_bin.move_to_recycle_bin``): the model file, its units,
-    bounds, cells, plans and experiments, and whatever else a person put there. All of it goes or none: nothing is taken
-    out of the folder here, and a folder that did not go is a ``Refusal`` under the model. So is a folder that is a link,
-    which leads to files that stand elsewhere. A model whose folder is not there has nothing to hand over."""
+    """Hand the whole folder of the model ``name`` to ``recycle``, which moves it where a person can put it back from
+    (the window's is ``core.gui.recycle_bin.move_to_recycle_bin``): the model file, its units, bounds, cells, plans and
+    experiments, and whatever else a person put there. Nothing is taken out of the folder here.
+
+    What ``recycle`` answers is not what is gone by: the folder is looked at before and after. One that is no longer
+    there was deleted. One that still stands is a ``Refusal`` under the model, which says that nothing was deleted when
+    every file is still in it, and otherwise that part of it went and where to look. A folder that is a link, which leads
+    to files that stand elsewhere, is refused too. A model whose folder is not there has nothing to hand over."""
     name = validate_name(name)
     folder = config.model_folder(name)
-    if folder.is_symlink() or folder.is_junction():
+    if is_link(folder):
         raise Refusal(f"The folder of {name} is a link to a folder elsewhere, which PRISM does not delete: {folder}. "
                       f"Nothing was deleted.", field="model")
-    if folder.exists() and not recycle(folder):
+    if not folder.exists():
+        return
+    held = set(folder_files(folder))
+    recycle(folder)
+    if not folder.exists():
+        return
+    if held <= set(folder_files(folder)):
         raise Refusal(f"The folder of {name} could not be moved to the Recycle Bin, so nothing was deleted. A program "
                       f"may have one of its files open, or its drive may have no Recycle Bin: {folder}", field="model")
+    raise Refusal(f"Only part of the folder of {name} was deleted. Look in the Recycle Bin for what went; the rest is "
+                  f"still in the folder: {folder}", field="model")

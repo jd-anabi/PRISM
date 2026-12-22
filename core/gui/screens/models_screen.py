@@ -1,10 +1,10 @@
 """Your own models: the list of the models you typed or imported, and the builder that makes and edits one.
 
 Two pages in one part. The list names each model over what it holds and how many records used it, with the buttons that
-open it in the builder, open its folder and delete it, and each file that failed to load with the reason. Its two
-actions type a model, which opens the builder on a blank form, and import one from a folder. The builder's "Back to your
-models" returns to the list and keeps what the form holds. The part opens on the list in every launch and shows the page
-last shown after that; the page is never stored.
+open it in the builder, open its folder and delete it, and each file that failed to load with the reason and the button
+that opens its folder. Its two actions type a model, which opens the builder on a blank form, and import one from a
+folder. The builder's "Back to your models" returns to the list and keeps what the form holds. The part opens on the list
+in every launch and shows the page last shown after that; the page is never stored.
 """
 import logging
 from collections import Counter
@@ -96,12 +96,27 @@ class ModelRow(Ruled):
         self.line.setVisible(bool(said))
 
 
+class _FailedRow(Ruled):
+    """A model's file that did not load: which and why, and the one button that helps, which opens the folder it stands
+    in, where it can be mended or taken away. There is no model here to open or to delete."""
+
+    def __init__(self, path, problem: str, *, opens_folder) -> None:
+        room = design.scaled(design.GAP["side_block"])
+        super().__init__(bottom=design.SIZE["hair"], colour="rule_light", gap_top=room, gap_bottom=room)
+        message = MessageRow("err", _may_wrap(f"Failed to load {path.name}: {problem}"))
+        self.sentence = message.sentence
+        button = QPushButton(FOLDER_WORDS)
+        button.setAccessibleName(f"Open the folder of {path.stem}")
+        button.clicked.connect(lambda _checked=False: opens_folder(path.parent))
+        self.box.addWidget(WordsAndButtons(message, [button]))
+
+
 class ModelsScreen(QWidget):
     """The list of your own models over the builder, one page at a time."""
 
     def __init__(self, on_saved, parent=None):
-        """``on_saved(name)`` is called after a model was saved or imported (its name) or deleted (""), once the list
-        names what is now there."""
+        """``on_saved(name)`` is called after a model was saved or imported (its name) or deleted (""), and when an
+        import that was refused found another model there (""), once the list names what is now there."""
         super().__init__(parent)
         self._on_saved = on_saved
         self.builder = ModelBuilderScreen(on_saved=self._saved, on_back=lambda: self._turn_to("list"))
@@ -204,54 +219,59 @@ class ModelsScreen(QWidget):
         try:
             self.builder.load_existing(name)
         except Exception as e:                       # noqa: BLE001 -- a corrupt file must not crash
-            self._tell("Cannot edit model", f"Could not load '{name}':\n{e}", "warn")
+            self._tell("Cannot open model", f"Could not load '{name}':\n{e}", "warn")
             return
         self._say_imported(None)
         self._turn_to("builder")
 
     def _open_folder(self, name: str) -> None:
-        """"Open the folder": the model's own folder, in Windows' file window."""
+        """"Open the folder" of a model: its own, in Windows' file window."""
         plans.open_folder(config.model_folder(name))
 
     def _import_pressed(self) -> None:
         """"Import a model…": a folder is asked for, read, and copied in; the list and the window then name its model,
         and the page says what came in and what did not. A folder that cannot come in is told with the reason, and
-        nothing of it is there."""
+        nothing of it is there; the models are read again all the same, since one put there by hand while PRISM is open
+        may be what the reason speaks of."""
         if self._held_off("importing"):
             return
         folder = choose_folder(self, CHOOSER_TITLE)
-        if not folder:
+        if not folder or self._held_off("importing"):        # a run may have started while the folder was chosen
             return
         self._say_imported(None)
-        found, problem = None, ""
+        listed, found, problem = registry.user_model_names(), None, ""
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
             found = model_import.read_folder(folder)
             model_import.import_folder(found)
-            registry.load_user_models()
         except Exception as e:                       # noqa: BLE001 -- told, as every refusal of a page is
-            problem = str(e)
+            problem = str(e) or type(e).__name__
         finally:
+            registry.load_user_models()
             QApplication.restoreOverrideCursor()
+        self.refresh_models()
         if problem:
+            if registry.user_model_names() != listed:
+                self._on_saved("")
             self._tell("Model not imported", problem, "err")
             return
-        self.refresh_models()
         self._say_imported(found)
         self._on_saved(found.name)
 
     def _delete_user_model(self, name: str):
         """"Delete": asked first, in words that say what goes, where to, and what stays; then the whole folder is moved
-        to the Recycle Bin, or nothing is and the page says why."""
+        to the Recycle Bin. While any of it still stands the model stays on the list, and the page says what became of
+        it."""
         if self._held_off("deleting"):
             return
         if not ask(self, "Delete model", f"Delete the model {name}?", KEEP_IT, DELETE_IT, loses_work=True,
                    beneath=self._what_a_delete_takes(name)):
             return
+        if self._held_off("deleting"):               # a run may have started while the question stood open
+            return
         self._say_imported(None)
         try:
-            # looked up at the press, so that a stand-in for the Recycle Bin is the one that is asked
-            model_store.delete_user_model(name, recycle=lambda folder: recycle_bin.move_to_recycle_bin(folder))
+            model_store.delete_user_model(name, recycle=recycle_bin.move_to_recycle_bin)
         except Exception as e:                       # noqa: BLE001
             self._tell("Delete failed", str(e), "warn")
             return
@@ -265,7 +285,7 @@ class ModelsScreen(QWidget):
     def _what_a_delete_takes(self, name: str) -> str:
         """What a delete of the model ``name`` does to its folder and to the records that used it, as things stand."""
         folder = config.model_folder(name)
-        held = model_import.contents(model_import.folder_files(folder), name)
+        held = model_import.contents(model_store.folder_files(folder), name)
         if held:
             said = f"Its whole folder goes to the Recycle Bin, with {held}."
         elif folder.exists():
@@ -329,8 +349,7 @@ class ModelsScreen(QWidget):
         names = registry.user_model_names()
         self._model_rows = [ModelRow(name, opens=self._edit_user_model, opens_folder=self._open_folder,
                                      deletes=self._delete_user_model) for name in names]
-        self._model_rows += [MessageRow("err", _may_wrap(f"Failed to load {path.name}: {msg}"))
-                             for path, msg in registry.load_errors]
+        self._model_rows += [_FailedRow(path, msg, opens_folder=plans.open_folder) for path, msg in registry.load_errors]
         if not self._model_rows:
             self._model_rows = [Sentence(NONE_TEXT)]
         for row in self._model_rows:

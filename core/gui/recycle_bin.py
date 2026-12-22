@@ -8,7 +8,8 @@ from PySide6.QtCore import QFile
 
 
 def move_to_recycle_bin(path) -> bool:
-    """Move ``path``, a file or a whole folder, to the Recycle Bin. Whether it went: False, with everything left where it
-    was, for a path that is not there, one another program holds, and a drive that has no Recycle Bin."""
+    """Move ``path``, a file or a whole folder, to the Recycle Bin. What the system answers: whether it went, False for a
+    path that is not there, one another program holds, and a drive that has no Recycle Bin. A caller that says what
+    became of a folder looks at the folder."""
     answer = QFile.moveToTrash(str(path))
     return bool(answer[0] if isinstance(answer, tuple) else answer)      # with the place it went to, or without

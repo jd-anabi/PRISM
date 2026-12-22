@@ -3463,7 +3463,8 @@ def test_a_row_of_your_own_models_says_what_the_model_holds_and_what_used_it(tmp
     """The list's two actions are "Type a model", its main button, and "Import a model…". Each row names a model over a
     line of its variables, its parameters and its drives, and of the trainings and the priors in Records that used it,
     read again each time the list comes into sight; "Open the folder" opens the model's own folder. A file that would
-    not load is named with its reason, and with no model and no such file the page says what to do."""
+    not load is named with its reason beside the same button, for the folder it stands in, and no other: there is no
+    model to open or to delete. With no model and no such file the page says what to do."""
     from core.artifacts import ArtifactStore, use_store
     from tests._fixtures import build_set_fit_record, opened
     qt_app()
@@ -3486,6 +3487,9 @@ def test_a_row_of_your_own_models_says_what_the_model_holds_and_what_used_it(tmp
         assert (second.name.text(), second.line.text()) == ("SPRINGTEST2", "2 variables, 2 parameters, no drives.")
         failed, = [row for row in models._model_rows if row not in (first, second)]
         assert failed.sentence.plain_text().startswith("Failed to load TORN.json: "), failed.sentence.plain_text()
+        assert [button.text() for button in failed.findChildren(QPushButton)] == ["Open the folder"]
+        _button(failed, "Open the folder").click()
+        assert [Path(path) for path in opened()] == [folder / "torn"]
 
         window.go_to("home")
         prior = "20261201T000000"
@@ -3596,6 +3600,108 @@ def test_a_delete_from_the_page_asks_in_true_words_and_takes_the_whole_folder_or
         assert registry.user_model_names() == [] and _model_rows(models) == []
 
 
+@pytest.mark.parametrize("answer, goes, says", [
+    (True, False, "nothing was deleted"), (False, True, "Only part of")], ids=["said to have gone", "went in part"])
+def test_a_folder_that_still_stands_keeps_its_model_on_the_list(answer, goes, says, tmp_path, monkeypatch):
+    """A model leaves the list only when its folder is gone. When the move to the Recycle Bin says that it was made and
+    the folder still stands, the page says that nothing was deleted; when it says that it was not and part of the folder
+    went, the page says that part of it went. The model stays on the list both times, and the window hears of no
+    delete."""
+    import shutil
+    from core import registry
+    from core.gui import recycle_bin
+    from tests._fixtures import all_asked, choose
+    qt_app()
+    with _own_models(tmp_path, monkeypatch, "SPRINGTEST2") as folder:
+        window = build_window()
+        window.go_to("models")
+        models, judged = window.part("models"), []
+        monkeypatch.setattr(window, "_refresh_model_combos", lambda: judged.append(1))
+
+        def move(path):
+            if goes:
+                shutil.rmtree(Path(path) / "bounds")
+            return answer
+
+        monkeypatch.setattr(recycle_bin, "move_to_recycle_bin", move)
+        choose(monkeypatch, other=True)
+        _button(_model_rows(models)[0], "Delete").click()
+        _question, told = all_asked()
+        assert told.title == "Delete failed" and says in told.sentence and str(folder / "springtest2") in told.sentence, (
+            told.sentence)
+        assert [row.name.text() for row in _model_rows(models)] == registry.user_model_names() == ["SPRINGTEST2"]
+        assert judged == []
+
+
+def test_a_run_that_starts_while_the_page_asks_holds_the_answer_off(tmp_path, monkeypatch):
+    """A run that starts while the folder to import is being chosen, or while Delete's question stands open, holds off
+    what was asked for: the page says to wait, and nothing is copied and nothing is handed to the Recycle Bin."""
+    from core.gui import recycle_bin
+    from core.gui.screens import models_screen
+    from tests._fixtures import all_asked, choose, forget_asked, small_typed_model
+    from tests._runs import running
+    qt_app()
+    small_typed_model(tmp_path / "elsewhere", "SPRINGTEST")
+    handed = []
+    monkeypatch.setattr(recycle_bin, "move_to_recycle_bin", lambda path: handed.append(path) or False)
+    with _own_models(tmp_path, monkeypatch, "SPRINGTEST2") as folder:
+        models = build_window().part("models")
+        for button, doing in ((_button(models, "Import a model…"), "importing"),
+                              (_button(_model_rows(models)[0], "Delete"), "deleting")):
+            live, started = running(), []
+
+            def start(*_asked, **_with):
+                if not started:
+                    started.append(live.__enter__())
+                return str(tmp_path / "elsewhere" / "springtest")
+
+            monkeypatch.setattr(models_screen, "choose_folder", start)
+            choose(monkeypatch, other=True, during=start if doing == "deleting" else None)
+            forget_asked()
+            button.click()
+            try:
+                assert len(started) == 1, doing
+                assert (all_asked()[-1].title, all_asked()[-1].sentence) == (
+                    "A task is running", f"Wait for the running task to finish before {doing} a model.")
+                assert [path.name for path in folder.iterdir()] == ["springtest2"] and handed == [], doing
+            finally:
+                live.__exit__(None, None, None)
+        forget_asked()
+
+
+def test_a_refused_import_reads_the_list_again(tmp_path, monkeypatch):
+    """A model's folder put among the models by hand while PRISM is open is on no list yet: an import refused because it
+    stands there shows it, and every list of models is judged again. One whose file does not load is shown as such,
+    beside the button that opens its folder, and the refusal says what is wrong with it."""
+    from tests._fixtures import all_asked, answer_chooser, forget_asked, small_typed_model
+    qt_app()
+    small_typed_model(tmp_path / "elsewhere", "SPRINGTEST2")
+    with _own_models(tmp_path, monkeypatch, "SPRINGTEST") as folder:
+        window = build_window()
+        window.go_to("models")
+        models, judged = window.part("models"), []
+        monkeypatch.setattr(window, "_refresh_model_combos", lambda: judged.append(len(_model_rows(models))))
+        answer_chooser(monkeypatch, str(tmp_path / "elsewhere" / "springtest2"))
+
+        (folder / "springtest2").mkdir()
+        (folder / "springtest2" / "SPRINGTEST2.json").write_text("{", encoding="utf-8")
+        _button(models, "Import a model…").click()
+        told, = all_asked()
+        assert told.title == "Model not imported" and "does not load" in told.sentence, told.sentence
+        assert [row.name.text() for row in _model_rows(models)] == ["SPRINGTEST"] and judged == []
+        failed, = [row for row in models._model_rows if row not in _model_rows(models)]
+        words = failed.sentence.plain_text().replace("\u200b", "")     # the breaks a long name may take
+        assert words.startswith("Failed to load SPRINGTEST2.json: "), words
+
+        forget_asked()
+        small_typed_model(folder, "SPRINGTEST2")                    # mended by hand
+        _button(models, "Import a model…").click()
+        told, = all_asked()
+        assert "already there" in told.sentence, told.sentence
+        assert [row.name.text() for row in _model_rows(models)] == ["SPRINGTEST", "SPRINGTEST2"] and judged == [2]
+        forget_asked()
+
+
 def test_the_records_that_used_a_model_are_counted_by_what_each_is():
     """The words for a model's uses count its trainings, finished or kept partway, its averages and its priors apart, so
     that an average of three trainings is not said to be a fourth."""
@@ -3679,7 +3785,7 @@ def test_the_list_of_your_own_models_fits_the_window_at_its_least_size(tmp_path,
                     models = window.part("models")
                     view = models.scroller.viewport()
                     assert models.scroller.widget().width() <= view.width(), (factor, size)
-                    for row in _model_rows(models):
+                    for row in models._model_rows:
                         for button in row.findChildren(QPushButton):
                             right = button.mapTo(view, QPoint(button.width(), 0)).x()
                             assert button.width() >= button.sizeHint().width() and right <= view.width(), (

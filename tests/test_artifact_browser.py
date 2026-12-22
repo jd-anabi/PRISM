@@ -996,7 +996,7 @@ def test_the_windows_three_model_dialogs_go_through_the_session_guard(monkeypatc
         w.close()
     assert statics == [], f"the window still shows a box with a C++ static: {statics}"
     told = all_asked()
-    assert [a.title for a in told] == ["Cannot edit model", "A task is running",
+    assert [a.title for a in told] == ["Cannot open model", "A task is running",
                                        "Delete model", "Delete failed"], \
         [a.title for a in told]
     assert told[0].marker == "warn" and "corrupt definition" in told[0].sentence
