@@ -23,7 +23,7 @@ import pytest
 from core import cli, config
 from core.Helpers import file_manager, input_files, model_store
 from core.refusals import Refusal
-from tests._fixtures import TYPED_MODEL, bounds_as_json, inputs_of_your_own, sets_draft, typed_cfg
+from tests._fixtures import TYPED_MODEL, bounds_as_json, erased, inputs_of_your_own, sets_draft, typed_cfg
 
 _PARSERS = {"bounds": file_manager.parse_bounds_file, "cell": file_manager.parse_values_file,
             "units": file_manager.parse_units_file}
@@ -415,7 +415,7 @@ def test_the_units_of_a_model_are_found_in_either_format(tmp_path, monkeypatch):
     assert config.units_file("HOPF") == made
     text.unlink()
     assert cli.resolve_units_file("HOPF") == str(made)
-    model_store.delete_user_model("HOPF")
+    model_store.delete_user_model("HOPF", recycle=erased)
     assert not folder.exists()
 
 
@@ -431,7 +431,7 @@ def test_a_model_saved_holds_its_units_as_json_under_the_name_of_json(tmp_path, 
         assert sorted(path.name for path in (tmp_path / "kept").iterdir()) == ["KEPT.json", "bounds", "cells",
                                                                                "units.json"]
         assert file_manager.parse_units_file(cli.resolve_units_file("KEPT")) == ("nm", "s", "pN")
-    model_store.delete_user_model("KEPT")
+    model_store.delete_user_model("KEPT", recycle=erased)
     assert not (tmp_path / "kept").exists()
 
 

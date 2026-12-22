@@ -1001,15 +1001,16 @@ def _file_dialog_uses(tree) -> list:
 
 
 def test_only_the_one_chooser_module_names_the_file_dialog_class():
-    """Every file chooser PRISM's own code opens goes through ONE function,
-    ``core.gui.file_chooser.choose_file``, so that one guard can answer all of them.
+    """Every file chooser PRISM's own code opens goes through ONE module, ``core.gui.file_chooser``,
+    a file's through its ``choose_file`` and a folder's through its ``choose_folder``, so that one
+    guard can answer all of them.
 
-    The suites replace two static calls for the whole session, ``QFileDialog.getSaveFileName`` and
-    ``QFileDialog.getOpenFileName``. Nothing else of the class is replaced: an instance's ``exec``
-    and every other static would open a real dialog, which offscreen STALLS the run instead of
-    failing it. So (1) outside the one module nothing under the code roots names the class at
+    The suites replace three static calls for the whole session, ``QFileDialog.getSaveFileName``,
+    ``QFileDialog.getOpenFileName`` and ``QFileDialog.getExistingDirectory``. Nothing else of the class
+    is replaced: an instance's ``exec`` and every other static would open a real dialog, which offscreen
+    STALLS the run instead of failing it. So (1) outside the one module nothing under the code roots names the class at
     all, by import, static or instance; and (2) inside it the class is imported once and each of
-    the two answered statics is read exactly once, in the body of ``choose_file``. A static bound
+    the three answered statics is read exactly once, in the body of its own function. A static bound
     to a name when the module is imported would go on calling whatever stood on the class at that
     moment: the real dialog if the module is imported before the guard is installed, otherwise
     the guard's own function or one test's stand-in, which no later test could then replace. The
@@ -1024,7 +1025,7 @@ def test_only_the_one_chooser_module_names_the_file_dialog_class():
         'from PySide6.QtWidgets import QFileDialog as Chooser\n'           # 2: under another name
         'path, _ = QFileDialog.getSaveFileName(self, "t", "", "f")\n'     # 3: an answered static
         'path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "t")\n'    # 4: through the module
-        'folder = QFileDialog.getExistingDirectory(self, "t")\n'          # 5: a static nobody answers
+        'folder = QFileDialog.getExistingDirectory(self, "t")\n'          # 5: a folder's
         'dialog = QFileDialog(self)\n'                                     # 6: an instance
         'dialog.exec()\n'
         'path = choose_file(self, "t", "", "f", save=True)\n'             # what is wanted
@@ -1045,15 +1046,16 @@ def test_only_the_one_chooser_module_names_the_file_dialog_class():
         for ln, spelling in _file_dialog_uses(ast.parse(py.read_text(encoding="utf-8"))):
             found.append(f"{rel}:{ln}: {spelling}")
     assert not found, ("Qt's file dialog is named outside " + _CHOOSER_MODULE + ". The suites answer "
-                       "the two chooser calls that module makes and nothing else, so any other "
+                       "the three chooser calls that module makes and nothing else, so any other "
                        "chooser opens for real and stalls the run. Call "
-                       "core.gui.file_chooser.choose_file instead:\n" + "\n".join(found))
+                       "core.gui.file_chooser.choose_file or choose_folder instead:\n" + "\n".join(found))
     chooser = ast.parse((REPO / _CHOOSER_MODULE).read_text(encoding="utf-8"))
-    fn = next(n for n in chooser.body if isinstance(n, ast.FunctionDef) and n.name == "choose_file")
-    in_body = sorted(s for stmt in fn.body for _ln, s in _file_dialog_uses(stmt))
-    assert in_body == ["QFileDialog.getOpenFileName", "QFileDialog.getSaveFileName"], in_body
+    in_body = {fn.name: sorted(s for stmt in fn.body for _ln, s in _file_dialog_uses(stmt))
+               for fn in chooser.body if isinstance(fn, ast.FunctionDef)}
+    assert in_body == {"choose_file": ["QFileDialog.getOpenFileName", "QFileDialog.getSaveFileName"],
+                       "choose_folder": ["QFileDialog.getExistingDirectory"]}, in_body
     everywhere = sorted(s for _ln, s in _file_dialog_uses(chooser))
-    assert everywhere == in_body + ["import QFileDialog"], everywhere
+    assert everywhere == sorted(sum(in_body.values(), [])) + ["import QFileDialog"], everywhere
 
 
 def test_the_chooser_module_costs_only_the_toolkit():

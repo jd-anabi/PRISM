@@ -47,10 +47,10 @@ from core.artifacts import manifest as mf
 # The dialog record, the chooser record and their helpers live in tests/_dialogs.py, whose import
 # loads neither torch nor the program. Re-exported so a suite keeps one import line; the lists are
 # the SAME objects.
-from tests._dialogs import (CHOOSER_CALLS, NATIVE_BOXES, OPENED, SHOWN, Asked, ChooserCall, all_asked,  # noqa: F401
-                            answer_chooser, asked, check_choosers_answered, check_native_boxes_read,
-                            check_openings_read, choose, chooser_guard, forget_asked, held_enter, hold_open, native_box,
-                            native_boxes, opened, opener, record)
+from tests._dialogs import (CHOOSER_CALLS, NATIVE_BOXES, OPENED, RECYCLED, SHOWN, Asked, ChooserCall,  # noqa: F401
+                            all_asked, answer_chooser, asked, check_choosers_answered, check_native_boxes_read,
+                            check_nothing_recycled, check_openings_read, choose, chooser_guard, forget_asked, held_enter,
+                            hold_open, native_box, native_boxes, opened, opener, record, recycle_guard)
 # The record of what the builders below made, which tests/conftest.py lets go at each test's end. Reached
 # through its module, never re-exported: a container of widgets here is what the builders' own test refuses.
 from tests import _built
@@ -427,6 +427,14 @@ def _failing(real):
     return _boom
 
 
+def erased(folder) -> bool:
+    """A model's folder erased with all in it, in the Recycle Bin's place: what a suite that deletes a model hands
+    ``model_store.delete_user_model`` as ``recycle``, so that nothing of a test's goes to the Recycle Bin."""
+    import shutil
+    shutil.rmtree(folder)
+    return True
+
+
 def install_sbitest():
     """Register the SBITEST user model and emit its bounds/cells/units triple; ``(bounds, cell, teardown)``.
 
@@ -435,9 +443,8 @@ def install_sbitest():
     ``Resources/Models/sbitest/``: ``bounds/``, ``cells/``, ``units.json`` and ``SBITEST.json``, so the
     two paths returned are REAL INPUT FILES: that is what lets the command-line tool be driven with
     ``--bounds``/``--cell`` exactly as an operator would drive it, instead of against a hand-built
-    config no flag could have produced. ``teardown`` removes exactly what this helper wrote (the
-    SBITEST bounds/cell/units files and the model JSON, and with them the model's folder, left empty)
-    and unregisters the model; call it from a ``finally``, or install through ``sbitest_installed``,
+    config no flag could have produced. ``teardown`` removes the model's folder with all in it, which this
+    helper made, and unregisters the model; call it from a ``finally``, or install through ``sbitest_installed``,
     which does. An install that finds any of those files there already -- a run killed partway leaves
     them -- refuses before it writes anything, naming what it found, so that it never writes over them
     nor takes them out with its own; an install that fails partway (its files written, the model not
@@ -461,7 +468,7 @@ def install_sbitest():
 
     def teardown():
         try:
-            model_store.delete_user_model(name)
+            model_store.delete_user_model(name, recycle=erased)
         except Exception:                                    # noqa: BLE001 -- best-effort cleanup
             pass
         registry.unregister(name)

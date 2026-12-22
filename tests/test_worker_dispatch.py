@@ -647,7 +647,7 @@ def test_an_opening_is_recorded_opens_nothing_and_fails_the_check(request, tmp_p
 def test_an_unanswered_file_chooser_is_recorded_returns_cancelled_and_fails_the_check(request):
     """A file chooser is the second thing that stalls an offscreen run: QFileDialog's statics spin a
     nested event loop of their own, and a patched ``exec`` does not reach them. The session guard
-    (tests/conftest.py::_no_file_choosers) stands in for the two the window calls. It records the
+    (tests/conftest.py::_no_file_choosers) stands in for the three the window calls. It records the
     call and returns what Cancel returns, and it never raises: a chooser is opened from a clicked
     slot, and an exception raised inside a slot does not reach the test that clicked. What fails a
     test is the per-test check on the calls nobody answered, run at teardown."""
@@ -666,14 +666,16 @@ def test_an_unanswered_file_chooser_is_recorded_returns_cancelled_and_fails_the_
         assert QFileDialog.getSaveFileName(None, "Five", "start", "PNG (*.png)", "PNG (*.png)") == ("", "")
         assert QFileDialog.getOpenFileName(parent=None, caption="Keywords", dir="here",
                                            filter="All files (*)") == ("", "")
+        assert QFileDialog.getExistingDirectory(None, "Pick a folder", "there") == "", "a folder's answer is its path"
         assert CHOOSER_CALLS == [("save", "Save a thing", "thing.txt", "Text file (*.txt)", None),
                                  ("open", "Pick a thing", "", "Data (*.csv)", None),
                                  ("save", "Five", "start", "PNG (*.png)", None),
-                                 ("open", "Keywords", "here", "All files (*)", None)]
+                                 ("open", "Keywords", "here", "All files (*)", None),
+                                 ("folder", "Pick a folder", "there", "", None)]
         assert CHOOSER_CALLS[0].kind == "save" and CHOOSER_CALLS[0].answer is None
         with pytest.raises(AssertionError) as failed:
             check_choosers_answered()
-        for needle in ("save 'Save a thing'", "open 'Pick a thing'", "answer_chooser"):
+        for needle in ("save 'Save a thing'", "open 'Pick a thing'", "folder 'Pick a folder'", "answer_chooser"):
             assert needle in str(failed.value), str(failed.value)
         # That the check is made at the end of every test is the per-test fixture's doing, so the function the
         # fixture was made from is driven here as the test runner drives it: what stands before its ``yield``,
@@ -1146,6 +1148,27 @@ def test_the_file_chooser_hands_its_title_start_and_filter_to_the_dialog(monkeyp
         ("save", (parent, "Save what is shown", "prior_broad.txt", "Text file (*.txt)"), {}),
         ("open", (parent, "Select file", "", "Data (*.csv *.npy);;All files (*)"), {}),
         ("save", (None, "Save figure as", "", ""), {})], calls
+
+
+def test_the_folder_chooser_hands_its_title_and_start_to_the_dialog(monkeypatch):
+    """``choose_folder`` passes the parent, the title and the start value to the system's dialog as given, by position,
+    and returns the folder's path, or the empty string of a cancelled dialog. Left out, the start value is empty. A
+    test answers it as it answers a file's."""
+    import inspect
+    from PySide6.QtWidgets import QFileDialog, QWidget
+    from core.gui.file_chooser import choose_folder
+    from tests._fixtures import CHOOSER_CALLS, answer_chooser
+
+    qt_app()
+    assert str(inspect.signature(choose_folder)) == "(parent, title: str, start: str = '') -> str"
+    answer_chooser(monkeypatch, "C:/models/hopf")
+    assert choose_folder(None, "Pick a folder", "C:/models") == "C:/models/hopf"
+    assert CHOOSER_CALLS == [("folder", "Pick a folder", "C:/models", "", "C:/models/hopf")]
+    parent, calls, answers = QWidget(), [], ["C:/models/hopf", ""]
+    monkeypatch.setattr(QFileDialog, "getExistingDirectory", lambda *a, **k: (calls.append((a, k)), answers.pop(0))[1])
+    assert choose_folder(parent, "Pick a folder", "C:/models") == "C:/models/hopf"
+    assert choose_folder(None, "Pick a folder") == ""
+    assert calls == [((parent, "Pick a folder", "C:/models"), {}), ((None, "Pick a folder", ""), {})], calls
 
 
 def test_a_cancelled_file_chooser_gives_an_empty_path_and_open_or_save_must_be_said(monkeypatch):

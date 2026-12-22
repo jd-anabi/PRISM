@@ -268,8 +268,8 @@ def _no_modal_dialogs():
     __dict__ entry, which here is one guard function set on both classes, so that a test can tell the
     guard stands on each. exec belongs to neither class but to their base, QDialog, so each class has to
     be given the attribute; a dialog class added later is not covered until it is named here. Nothing
-    under core/ calls the statics any more: the last three, now Your own models', go through
-    ModelsScreen._tell, so this guard covers every box the GUI shows and a test reads one with
+    under core/ calls the statics any more, Your own models' among them, which asks and tells through the
+    shared question, so this guard covers every box the GUI shows and a test reads one with
     tests/_dialogs.asked() -- and that is a FACT WITH A PIN, not a claim: tests/test_refusals.py::
     test_no_static_message_box_is_called_anywhere_under_core scans CODE_ROOTS + CODE_FILES for one,
     because a static added here would HANG this suite rather than fail it."""
@@ -298,19 +298,20 @@ def _clear_shown():
 @pytest.fixture(scope="session", autouse=True)
 def _no_file_choosers():
     """Offscreen a file chooser stalls the run exactly as a message box does, and QFileDialog's
-    statics are not reached by a patched ``exec``. For the whole session the two the window calls,
-    getSaveFileName and getOpenFileName, are tests/_dialogs.chooser_guard: the call is recorded in
-    CHOOSER_CALLS and returns as cancelled unless the test answered it with answer_chooser. A test's
-    own fake layered with monkeypatch wins while installed, and its undo puts this guard back.
+    statics are not reached by a patched ``exec``. For the whole session the three the window calls,
+    getSaveFileName, getOpenFileName and getExistingDirectory, are tests/_dialogs.chooser_guard: the call is
+    recorded in CHOOSER_CALLS and returns as cancelled unless the test answered it with answer_chooser. A
+    test's own fake layered with monkeypatch wins while installed, and its undo puts this guard back.
     The save button of matplotlib's toolbar in a popped-out figure calls the same getSaveFileName,
-    so that chooser is covered too. Not covered: the directory and several-files choosers, which
-    nothing under core/ calls, and that toolbar's other dialogs, which matplotlib opens through
-    static calls of its own -- a test must not press the buttons that lead to them."""
+    so that chooser is covered too. Not covered: the several-files chooser, which nothing under core/
+    calls, and that toolbar's other dialogs, which matplotlib opens through static calls of its own -- a
+    test must not press the buttons that lead to them."""
     from PySide6.QtWidgets import QFileDialog
     from tests._dialogs import chooser_guard
     mp = pytest.MonkeyPatch()
     mp.setattr(QFileDialog, "getSaveFileName", chooser_guard("save"))
     mp.setattr(QFileDialog, "getOpenFileName", chooser_guard("open"))
+    mp.setattr(QFileDialog, "getExistingDirectory", chooser_guard("folder"))
     yield
     mp.undo()
 
@@ -386,6 +387,33 @@ def _every_opening_is_read():
         check_openings_read()
     finally:
         OPENED.clear()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _nothing_recycled():
+    """Deleting a model moves its whole folder to the Recycle Bin of whoever runs the suites, whatever folder it is.
+    For the whole session ``core.gui.recycle_bin.move_to_recycle_bin``, the one way PRISM's own code moves anything
+    there, is tests/_dialogs.recycle_guard, which keeps the path in RECYCLED, moves nothing and raises. A test that
+    deletes puts a stand-in there with monkeypatch, which wins while installed; its undo puts this one back."""
+    from core.gui import recycle_bin
+    from tests._dialogs import recycle_guard
+    mp = pytest.MonkeyPatch()
+    mp.setattr(recycle_bin, "move_to_recycle_bin", recycle_guard)
+    yield
+    mp.undo()
+
+
+@pytest.fixture(autouse=True)
+def _every_recycling_is_stood_in_for():
+    """RECYCLED holds this test's moves only, and one the test put no stand-in for FAILS it here, at teardown: the page
+    that asked may have caught what the guard raised and shown it as a refusal."""
+    from tests._dialogs import RECYCLED, check_nothing_recycled
+    RECYCLED.clear()
+    yield
+    try:
+        check_nothing_recycled()
+    finally:
+        RECYCLED.clear()
 
 
 @pytest.fixture(autouse=True)

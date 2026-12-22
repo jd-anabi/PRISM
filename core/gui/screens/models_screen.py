@@ -1,63 +1,159 @@
-"""Your own models: the list of the models you defined, and the builder that makes and edits one.
+"""Your own models: the list of the models you typed or imported, and the builder that makes and edits one.
 
-Two pages in one part. The list names each model with an Edit and a Delete button, and each file that failed to
-load with the reason; its button "Open model builder" opens the builder on a blank form. Edit opens the builder
-on that model, and the builder's "Back to your models" returns to the list and keeps what the form holds. The
-part opens on the list in every launch and shows the page last shown after that; the page is never stored.
+Two pages in one part. The list names each model over what it holds and how many records used it, with the buttons that
+open it in the builder, open its folder and delete it, and each file that failed to load with the reason. Its two
+actions type a model, which opens the builder on a blank form, and import one from a folder. The builder's "Back to your
+models" returns to the list and keeps what the form holds. The part opens on the list in every launch and shows the page
+last shown after that; the page is never stored.
 """
+import logging
+from collections import Counter
+
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QFrame, QGroupBox, QHBoxLayout, QLabel, QMessageBox, QPushButton, QScrollArea,
-                               QStackedWidget, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import QApplication, QPushButton, QStackedWidget, QVBoxLayout, QWidget
 
-from core import registry
-from core.Helpers import model_store
+from core import config, registry
+from core.artifacts import used
+from core.Helpers import model_import, model_store
 
+from .. import design, fonts, plans, recycle_bin, style
+from ..file_chooser import choose_folder
+from ..reported import reported
 from ..run.controller import controller
+from ..run.questions import DELETE_IT, KEEP_IT
+from ..run.view import WordsAndButtons, WrappedWords
+from ..widgets.ask import ask
+from ..widgets.message_row import MessageRow
+from ..widgets.page import Page, PageHead, Sentence, _may_wrap
+from ..widgets.ruled import Ruled
 from .model_builder_screen import ModelBuilderScreen
+
+log = logging.getLogger(__name__)
 
 # the keys of the two pages, the list's first: the window refuses any other page by them, before the part is built
 PAGES = ("list", "builder")
+
+TITLE = "Your own models"
+SENTENCE = ("The models you typed or imported. Each has a folder of its own, which holds its bounds, cells, plans and "
+            "experiments.")
+TYPE_WORDS, IMPORT_WORDS = "Type a model", "Import a model…"
+OPEN_WORDS, FOLDER_WORDS, DELETE_WORDS = "Open", "Open the folder", "Delete"
+NONE_TEXT = "No model yet. Type one, or import a model's folder."
+CHOOSER_TITLE = "Import a model's folder"
+BUSY_TITLE, BUSY_TEXT = "A task is running", "Wait for the running task to finish before {} a model."
+OK_TEXT = "OK"
+
+# How far in from the part's edges the builder stands, at the ordinary text size. The list is a page of the look and
+# keeps the look's own margin; the builder is a plain form, which brings none.
+_BUILDER_MARGIN = 12
+
+
+def used_words(uses) -> str:
+    """The records ``uses`` (``used.Use``) counted in words: the trainings, finished or kept partway, the averages of
+    trainings, then the priors; "" for none."""
+    counts = Counter("average" if use.average else "prior" if use.kind == "prior" else "training" for use in uses)
+    return model_import.listed(model_import.counted(counts[words], words) for words in ("training", "average", "prior")
+                               if counts[words])
+
+
+class ModelRow(Ruled):
+    """One model of the list: its name over a line of what it holds and what used it, its three buttons at the right, or
+    under them on a narrow page, and a light rule under it all. The words wrap, a long name inside itself, so that the
+    buttons stand whole at every width."""
+
+    def __init__(self, name: str, *, opens, opens_folder, deletes) -> None:
+        room = design.scaled(design.GAP["side_block"])
+        super().__init__(bottom=design.SIZE["hair"], colour="rule_light", gap_top=room, gap_bottom=room)
+        words, buttons = QWidget(), []
+        lines = QVBoxLayout(words)
+        lines.setContentsMargins(0, 0, 0, 0)
+        lines.setSpacing(design.scaled(design.GAP["head_lead"]))
+        self.name = WrappedWords()
+        self.name.setFont(fonts.inter("strong"))         # given at build: one given after a sheet dressed it is dropped
+        self.name.setText(name)
+        self.line = style.set_class(WrappedWords(), cls="quiet")
+        lines.addWidget(self.name)
+        lines.addWidget(self.line)
+        for text, does, says in ((OPEN_WORDS, opens, "Open {}"), (FOLDER_WORDS, opens_folder, "Open the folder of {}"),
+                                 (DELETE_WORDS, deletes, "Delete {}")):
+            button = QPushButton(text)
+            button.setAccessibleName(says.format(name))  # each row has the same three: a reader hears whose they are
+            button.clicked.connect(lambda _checked=False, does=does: does(name))
+            buttons.append(button)
+        self.box.addWidget(WordsAndButtons(words, buttons))
+
+    def say(self, uses) -> None:
+        """Say what the model holds, as it is registered, and what used it: ``uses``, its records, None when they could
+        not be read, of which nothing is said."""
+        spec, said = registry.get(self.name.text()), []
+        if spec is not None and spec.compiled is not None:
+            said.append(", ".join(model_import.counted(len(held), words) for held, words in (
+                (spec.compiled.var_names, "variable"), (spec.compiled.param_names, "parameter"),
+                (spec.compiled.entry_points, "drive"))) + ".")
+        if uses:
+            said.append(f"Used by {used_words(uses)}.")
+        self.line.setText(" ".join(said))
+        self.line.setVisible(bool(said))
 
 
 class ModelsScreen(QWidget):
     """The list of your own models over the builder, one page at a time."""
 
     def __init__(self, on_saved, parent=None):
-        """``on_saved(name)`` is called after a model was saved (its name) or deleted (""), once the list names
-        what is now there."""
+        """``on_saved(name)`` is called after a model was saved or imported (its name) or deleted (""), once the list
+        names what is now there."""
         super().__init__(parent)
         self._on_saved = on_saved
         self.builder = ModelBuilderScreen(on_saved=self._saved, on_back=lambda: self._turn_to("list"))
+        margin = design.scaled(_BUILDER_MARGIN)
+        self.builder.setContentsMargins(margin, margin, margin, margin)
 
-        models_box = QGroupBox("User-defined models")
-        mv = QVBoxLayout(models_box)
+        self.page = Page()
+        head = PageHead(TITLE, SENTENCE)
+        self.type_button = style.set_class(QPushButton(style.access_key(TYPE_WORDS)), cls="primary")
+        self.type_button.clicked.connect(self._open_builder)
+        self.import_button = QPushButton(IMPORT_WORDS)
+        self.import_button.clicked.connect(self._import_pressed)
+        head.add_action(self.type_button)
+        head.add_action(self.import_button)
+        self.page.add_fixed(head)
+        self.page.add_gap(design.scaled(design.GAP["head_to_body"]), design.scaled(design.GAP["head_to_body_small"]))
+        body = QWidget()
+        lines = QVBoxLayout(body)
+        lines.setContentsMargins(0, 0, 0, 0)
+        lines.setSpacing(design.scaled(design.GAP["block"]))
+        self._notice_box = QWidget()               # what the last import brought in; hidden while there is nothing to say
+        self._notice_lines = QVBoxLayout(self._notice_box)
+        self._notice_lines.setContentsMargins(0, 0, 0, 0)
+        self._notice_lines.setSpacing(0)
+        self._notices: list = []                   # its rows, kept to take away again
+        self._notice_box.setVisible(False)
+        lines.addWidget(self._notice_box)
         self._models_list = QVBoxLayout()          # rebuilt by refresh_models()
+        self._models_list.setSpacing(0)
         self._model_rows: list = []                # what the list holds, each a row of it, kept to take away again
-        mv.addLayout(self._models_list)
-        self._open = QPushButton("Open model builder")
-        self._open.setProperty("accent", True)
-        self._open.clicked.connect(self._open_builder)
-        mv.addWidget(self._open)
+        lines.addLayout(self._models_list)
+        self.scroller = self.page.add_scrolling(body)
         self.refresh_models()
 
-        inner = QWidget()
-        iv = QVBoxLayout(inner)
-        iv.setContentsMargins(0, 0, 0, 0)
-        iv.addWidget(models_box)
-        iv.addStretch(1)
-        # A list of many models scrolls, so that the button under it stays in reach in a low window.
-        listed = QScrollArea()
-        listed.setFrameShape(QFrame.NoFrame)
-        listed.setWidgetResizable(True)
-        listed.setWidget(inner)
-
         self._pages = QStackedWidget()
-        self._pages.addWidget(listed)
+        self._pages.addWidget(self.page)
         self._pages.addWidget(self.builder)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self._pages)
 
+    def set_small(self, on: bool) -> None:
+        """The form of the low window, or the usual one, for the list; the builder has one form."""
+        self.page.set_small(on)
+
+    @reported()
+    def showEvent(self, event):
+        """The part comes into sight: what used each model is read again, since a training may have ended meanwhile."""
+        super().showEvent(event)
+        self._say_uses()
+
+    # ── the two pages ──
     def show_page(self, name: str) -> None:
         """Show the list ("list") or the builder ("builder"); KeyError for any other name, before anything
         moves."""
@@ -72,7 +168,7 @@ class ModelsScreen(QWidget):
     def first_focus(self) -> QWidget:
         """Where the keyboard starts: on the builder its first setting, the model's name; on the list, which has
         no setting, the button that opens the builder, which starts no run."""
-        return self.builder.name_edit if self.current_page() == "builder" else self._open
+        return self.builder.name_edit if self.current_page() == "builder" else self.type_button
 
     def _turn_to(self, name: str) -> None:
         """Show a page from a button of this part, and give its first stop the keyboard, as a move does."""
@@ -80,7 +176,8 @@ class ModelsScreen(QWidget):
         self.first_focus().setFocus(Qt.OtherFocusReason)
 
     def _open_builder(self) -> None:
-        """The list's button: the builder on a blank form."""
+        """"Type a model": the builder on a blank form."""
+        self._say_imported(None)
         self.builder.reset()
         self._turn_to("builder")
 
@@ -89,50 +186,74 @@ class ModelsScreen(QWidget):
         self.refresh_models()
         self._on_saved(name)
 
-    def _tell(self, title: str, text: str, icon) -> None:
-        """One plain box with an Ok button: an INSTANCE dialog shown with .exec().
+    # ── the actions ──
+    def _tell(self, title: str, text: str, marker: str) -> None:
+        """Tell ``text`` with an OK button, in the one dialog the window asks and tells through."""
+        ask(self, title, text, OK_TEXT, marker=marker)
 
-        Never QMessageBox.warning/information. Those are C++ statics, and the suite's session guard
-        patches the instance method only (tests/conftest.py::_no_modal_dialogs): offscreen a static
-        spins a nested event loop nothing closes, so a test that reaches one stalls instead of
-        failing. Every box of this part goes through here or is built inline like the confirmation
-        below.
-        """
-        box = QMessageBox(self)
-        box.setIcon(icon)
-        box.setWindowTitle(title)
-        box.setText(text)
-        box.setStandardButtons(QMessageBox.Ok)
-        box.exec()
+    def _held_off(self, doing: str) -> bool:
+        """Whether a live run holds an action off, said in ``doing``'s words when it does: the run may be reading the
+        models."""
+        live = controller().is_live()
+        if live:
+            self._tell(BUSY_TITLE, BUSY_TEXT.format(doing), "info")
+        return live
 
     def _edit_user_model(self, name: str):
+        """"Open": the builder on the model ``name``, or why its file will not open."""
         try:
             self.builder.load_existing(name)
         except Exception as e:                       # noqa: BLE001 -- a corrupt file must not crash
-            self._tell("Cannot edit model", f"Could not load '{name}':\n{e}", QMessageBox.Warning)
+            self._tell("Cannot edit model", f"Could not load '{name}':\n{e}", "warn")
             return
+        self._say_imported(None)
         self._turn_to("builder")
 
-    def _delete_user_model(self, name: str):
-        if controller().is_live():
-            self._tell("A task is running",
-                       "Wait for the running task to finish before deleting a model.",
-                       QMessageBox.Information)
+    def _open_folder(self, name: str) -> None:
+        """"Open the folder": the model's own folder, in Windows' file window."""
+        plans.open_folder(config.model_folder(name))
+
+    def _import_pressed(self) -> None:
+        """"Import a model…": a folder is asked for, read, and copied in; the list and the window then name its model,
+        and the page says what came in and what did not. A folder that cannot come in is told with the reason, and
+        nothing of it is there."""
+        if self._held_off("importing"):
             return
-        box = QMessageBox(self)
-        box.setIcon(QMessageBox.Warning)
-        box.setWindowTitle("Delete model")
-        box.setText(f"Delete the user-defined model '{name}'?")
-        box.setInformativeText("This removes its definition, its units file and its bounds and cells folders, with "
-                               "every file in them. Its plans, its experiments and any other file in its folder stay.")
-        box.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
-        box.setDefaultButton(QMessageBox.No)
-        if box.exec() != QMessageBox.Yes:
+        folder = choose_folder(self, CHOOSER_TITLE)
+        if not folder:
             return
+        self._say_imported(None)
+        found, problem = None, ""
+        QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
-            model_store.delete_user_model(name)
+            found = model_import.read_folder(folder)
+            model_import.import_folder(found)
+            registry.load_user_models()
+        except Exception as e:                       # noqa: BLE001 -- told, as every refusal of a page is
+            problem = str(e)
+        finally:
+            QApplication.restoreOverrideCursor()
+        if problem:
+            self._tell("Model not imported", problem, "err")
+            return
+        self.refresh_models()
+        self._say_imported(found)
+        self._on_saved(found.name)
+
+    def _delete_user_model(self, name: str):
+        """"Delete": asked first, in words that say what goes, where to, and what stays; then the whole folder is moved
+        to the Recycle Bin, or nothing is and the page says why."""
+        if self._held_off("deleting"):
+            return
+        if not ask(self, "Delete model", f"Delete the model {name}?", KEEP_IT, DELETE_IT, loses_work=True,
+                   beneath=self._what_a_delete_takes(name)):
+            return
+        self._say_imported(None)
+        try:
+            # looked up at the press, so that a stand-in for the Recycle Bin is the one that is asked
+            model_store.delete_user_model(name, recycle=lambda folder: recycle_bin.move_to_recycle_bin(folder))
         except Exception as e:                       # noqa: BLE001
-            self._tell("Delete failed", str(e), QMessageBox.Warning)
+            self._tell("Delete failed", str(e), "warn")
             return
         registry.unregister(name)
         self.refresh_models()
@@ -140,6 +261,62 @@ class ModelsScreen(QWidget):
         # after a move of this part, rather than whatever the toolkit finds next.
         self.first_focus().setFocus(Qt.OtherFocusReason)
         self._on_saved("")
+
+    def _what_a_delete_takes(self, name: str) -> str:
+        """What a delete of the model ``name`` does to its folder and to the records that used it, as things stand."""
+        folder = config.model_folder(name)
+        held = model_import.contents(model_import.folder_files(folder), name)
+        if held:
+            said = f"Its whole folder goes to the Recycle Bin, with {held}."
+        elif folder.exists():
+            said = "Its folder, which holds no file, goes to the Recycle Bin."
+        else:
+            said = "Its folder is not there any more, so this only takes it off the list."
+        uses = self._uses()
+        if uses is None:
+            return f"{said} Records could not be read, so whether anything used it is not known."
+        mine = uses.get(name.upper(), ())
+        if not mine:
+            return said
+        stay, need = ("stays", "needs") if len(mine) == 1 else ("stay", "need")
+        return (f"{said} Records holds {used_words(mine)} of it, which {stay} but {need} a model of this name to be "
+                f"used.")
+
+    # ── what the list says ──
+    def _uses(self) -> "dict | None":
+        """The records that used each model, by its name; None when they could not be read, which the log says why of:
+        the list of models stands without them."""
+        try:
+            return used.records_by_model()
+        except Exception as e:                       # noqa: BLE001 -- a store of any state at all may stand there
+            log.warning("What used each model could not be read from Records: %s", e)
+            return None
+
+    def _say_uses(self) -> None:
+        """Each row's line said again, with what used its model read now."""
+        uses = self._uses()
+        for row in self._model_rows:
+            if isinstance(row, ModelRow):
+                row.say(None if uses is None else uses.get(row.name.text().upper(), ()))
+
+    def _say_imported(self, found) -> None:
+        """Say what the import ``found`` brought in, and each thing it left out with why; None says nothing. The list
+        goes to its top, where it is said."""
+        for row in self._notices:
+            self._notice_lines.removeWidget(row)
+            row.setParent(None)
+            row.deleteLater()
+        self._notices = []
+        if found is not None:
+            came = f"{found.name} came in with {model_import.contents(found.files, found.name)}."
+            if found.left_out:
+                came += " What was left out follows, each with why."
+            self._notices = [MessageRow("fine", _may_wrap(came), lead="Imported"),
+                             *(MessageRow("warn", _may_wrap(why), lead=_may_wrap(name)) for name, why in found.left_out)]
+            for row in self._notices:
+                self._notice_lines.addWidget(row)
+            self.scroller.verticalScrollBar().setValue(0)
+        self._notice_box.setVisible(bool(self._notices))
 
     def refresh_models(self) -> None:
         """Rebuild the user-model list (one row per registered model + any startup load failures). The rows it held are
@@ -149,30 +326,13 @@ class ModelsScreen(QWidget):
             self._models_list.removeWidget(w)
             w.setParent(None)
             w.deleteLater()
-        self._model_rows = []
         names = registry.user_model_names()
-        if not names and not registry.load_errors:
-            empty = QLabel("No user-defined models yet. Build one to add it to every model list.")
-            empty.setProperty("type", "caption")
-            self._models_list.addWidget(empty)
-            self._model_rows.append(empty)
-        for name in names:
-            row = QWidget()
-            h = QHBoxLayout(row)
-            h.setContentsMargins(0, 0, 0, 0)
-            h.addWidget(QLabel(name))
-            h.addStretch(1)
-            btn_edit = QPushButton("Edit")
-            btn_edit.clicked.connect(lambda _=False, n=name: self._edit_user_model(n))
-            btn_del = QPushButton("Delete")
-            btn_del.clicked.connect(lambda _=False, n=name: self._delete_user_model(n))
-            h.addWidget(btn_edit)
-            h.addWidget(btn_del)
+        self._model_rows = [ModelRow(name, opens=self._edit_user_model, opens_folder=self._open_folder,
+                                     deletes=self._delete_user_model) for name in names]
+        self._model_rows += [MessageRow("err", _may_wrap(f"Failed to load {path.name}: {msg}"))
+                             for path, msg in registry.load_errors]
+        if not self._model_rows:
+            self._model_rows = [Sentence(NONE_TEXT)]
+        for row in self._model_rows:
             self._models_list.addWidget(row)
-            self._model_rows.append(row)
-        for path, msg in registry.load_errors:
-            err = QLabel(f"Failed to load {path.name}: {msg}")
-            err.setProperty("type", "caption")
-            err.setWordWrap(True)
-            self._models_list.addWidget(err)
-            self._model_rows.append(err)
+        self._say_uses()

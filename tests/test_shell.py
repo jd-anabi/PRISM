@@ -10,6 +10,7 @@ import functools
 import sys
 import time
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -979,7 +980,7 @@ def test_go_to_shows_the_part_marks_the_rail_and_says_so_before_it_returns():
 
 def test_go_to_gives_the_page_the_keyboard_and_escape_in_the_rail_gives_it_back():
     """After a move the keyboard is on the page's first setting: the control a page names to start at (Home's
-    main button, Help's text, the button of Your own models' list that opens the builder, which has no setting),
+    main button, Help's text, "Type a model" on Your own models' list, which has no setting),
     or else its first control that is not a button that does something, nor a tab bar, nor an area that only
     shows or scrolls (each step and each page's first setting, the records' kind, the
     first appearance). Escape in the rail, and Enter on a row of the rail, give the page the keyboard the same
@@ -990,7 +991,7 @@ def test_go_to_gives_the_page_the_keyboard_and_escape_in_the_rail_gives_it_back(
     rail = window.shell.rail
     first = {"home": window.part("home").first_focus(), "inference": window.part("inference").config_panel.model_combo,
              "records": window.part("records").kind_combo,
-             "models": _button(window.part("models"), "Open model builder"),
+             "models": _button(window.part("models"), "&Type a model"),
              "settings": window.part("settings")._radios["system"], "help": window.part("help").viewer}
     for place in keys.PARTS:
         window.go_to(place.key)
@@ -1084,7 +1085,7 @@ def test_a_click_on_a_rail_row_gives_the_page_no_keyboard_whatever_held_it_and_a
         marked = click("models")
         assert (window.focusWidget(), follower.target()) == (marked, None), "a key's opening outlived its key"
         QTest.keyClick(window.focusWidget(), Qt.Key_Space)
-        first = _button(window.part("models"), "Open model builder")
+        first = _button(window.part("models"), "&Type a model")
         assert (window.current_place(), window.focusWidget(), follower.target()) == (("models", "list"), first, first)
     finally:
         window.hide()
@@ -3354,15 +3355,14 @@ def test_a_lock_and_an_unlock_during_a_reading_lose_nothing(tmp_path, monkeypatc
 
 
 def test_your_own_models_lists_the_models_and_opens_the_builder_and_back(tmp_path, monkeypatch):
-    """Your own models opens on the list of the models you defined, each with Edit and Delete. "Open model builder"
-    opens the builder on a blank form; "Back to your models" returns to the list and keeps what the form holds;
-    Edit opens the builder on the model. The keyboard follows each move to the page's first stop, given as a move
+    """Your own models opens on the list of the models you defined, each with Open, Open the folder and Delete. "Type a
+    model" opens the builder on a blank form; "Back to your models" returns to the list and keeps what the form holds;
+    Open opens the builder on the model. The keyboard follows each move to the page's first stop, given as a move
     gives it, not as a key. A model saved in the builder, or deleted, is named in the list again and every list of
-    models in the panels is judged again; Delete asks first, its words saying what the delete takes, the model's
-    bounds and cells folders with every file in them, and what stays, its plans and experiments, and a question
-    answered as the guard answers deletes nothing. Opened again in the launch the part shows the page last shown, a
+    models in the panels is judged again; Delete asks first, and a question answered as the guard answers deletes
+    nothing. Opened again in the launch the part shows the page last shown, a
     form left half filled as it was left; after the window is closed, the next launch opens on the list."""
-    from PySide6.QtWidgets import QGroupBox, QLabel, QWidget
+    from PySide6.QtWidgets import QWidget
     from core import config, registry
     from core.Helpers import model_store
     from tests._fixtures import SMALL_MODELS, all_asked, choose, forget_asked, small_typed_model
@@ -3376,15 +3376,14 @@ def test_your_own_models_lists_the_models_and_opens_the_builder_and_back(tmp_pat
     builder = models.builder
     window.go_to("models")
     assert window.current_place() == ("models", "list")
-    listed, = [box for box in models.findChildren(QGroupBox) if box.title() == "User-defined models"]
 
     def rows():
-        return [([label.text() for label in row.findChildren(QLabel)],
-                 [button.text() for button in row.findChildren(QPushButton)])
-                for row in listed.findChildren(QWidget, "", Qt.FindDirectChildrenOnly) if row.findChildren(QPushButton)]
+        return [(row.name.text(), [button.text() for button in row.findChildren(QPushButton)])
+                for row in _model_rows(models)]
 
-    assert rows() == [([name], ["Edit", "Delete"]) for name in names]
-    opener = _button(models, "Open model builder")
+    three = ["Open", "Open the folder", "Delete"]
+    assert rows() == [(name, three) for name in names]
+    opener = _button(models, "&Type a model")
     given, kept = [], QWidget.setFocus
 
     def set_focus(widget, *reason):
@@ -3393,7 +3392,7 @@ def test_your_own_models_lists_the_models_and_opens_the_builder_and_back(tmp_pat
 
     monkeypatch.setattr(QWidget, "setFocus", set_focus)
     builder.name_edit.setText("DRAFT")
-    _button(models, "Open model builder").click()
+    opener.click()
     assert (window.current_place(), builder.name_edit.text()) == (("models", "builder"), "")
     assert window.focusWidget() is builder.name_edit
     builder.name_edit.setText("DRAFT")
@@ -3405,7 +3404,7 @@ def test_your_own_models_lists_the_models_and_opens_the_builder_and_back(tmp_pat
     window.go_to("records")
     window.go_to("models")
     assert window.current_place() == ("models", "list"), "a later opening is not at the page last shown"
-    _button(listed, "Edit").click()                               # the first row's: the first model's
+    _button(_model_rows(models)[0], "Open").click()
     assert (window.current_place(), builder.name_edit.text()) == (("models", "builder"), names[0])
     window.go_to("home")
     window.go_to("models")
@@ -3415,15 +3414,11 @@ def test_your_own_models_lists_the_models_and_opens_the_builder_and_back(tmp_pat
     monkeypatch.setattr(window, "_refresh_model_combos", lambda: judged.append(len(rows())))
     names.append("DUFFING")
     builder._on_saved("DUFFING")                                  # what the builder's Save calls once it has written
-    assert judged == [3] and rows()[-1] == (["DUFFING"], ["Edit", "Delete"]), "a saved model is not named"
-    monkeypatch.setattr(model_store, "delete_user_model", deleted.append)
+    assert judged == [3] and rows()[-1] == ("DUFFING", three), "a saved model is not named"
+    monkeypatch.setattr(model_store, "delete_user_model", lambda name, *, recycle: deleted.append(name))
     forget_asked()
     models._delete_user_model("DUFFING")
     assert [box.title for box in all_asked()] == ["Delete model"] and (deleted, judged) == ([], [3])
-    # The delete takes the two folders whole, every file a person put in them too, so the question names them.
-    taken = (f"{config.bounds_folder('DUFFING').name} and {config.cells_folder('DUFFING').name} folders",
-             "with every file in them", "plans", "experiments")
-    assert all(words in asked().beneath for words in taken), asked().beneath
     choose(monkeypatch, other=True)
     monkeypatch.setattr(registry, "unregister", lambda name: names.remove(name))
     models._delete_user_model("DUFFING")
@@ -3432,6 +3427,265 @@ def test_your_own_models_lists_the_models_and_opens_the_builder_and_back(tmp_pat
     again = build_window()
     again.go_to("models")
     assert again.current_place() == ("models", "list"), "the page shown was kept for the next launch"
+
+
+def _model_rows(models):
+    """The rows of Your own models' list that stand for a model, in their order."""
+    from core.gui.screens.models_screen import ModelRow
+    return [row for row in models._model_rows if isinstance(row, ModelRow)]
+
+
+@contextlib.contextmanager
+def _own_models(tmp_path, monkeypatch, *names):
+    """The small test models ``names``, in a folder of every model's of the test's own, registered from their files,
+    and no other model of one's own; what was registered before, by a test that built the whole program, is put back as
+    the block ends. Yields the folder."""
+    from core import config, registry
+    from tests._fixtures import small_typed_model
+    monkeypatch.setattr(config, "MODELS_PATH", tmp_path / "Models")
+    held, errors = [registry.get(name) for name in registry.user_model_names()], list(registry.load_errors)
+    for spec in held:
+        registry.unregister(spec.name)
+    try:
+        for name in names:
+            small_typed_model(config.MODELS_PATH, name)
+        registry.load_user_models()
+        yield config.MODELS_PATH
+    finally:
+        for name in registry.user_model_names():
+            registry.unregister(name)
+        for spec in held:
+            registry.register(spec)
+        registry.load_errors[:] = errors
+
+
+def test_a_row_of_your_own_models_says_what_the_model_holds_and_what_used_it(tmp_path, monkeypatch):
+    """The list's two actions are "Type a model", its main button, and "Import a model…". Each row names a model over a
+    line of its variables, its parameters and its drives, and of the trainings and the priors in Records that used it,
+    read again each time the list comes into sight; "Open the folder" opens the model's own folder. A file that would
+    not load is named with its reason, and with no model and no such file the page says what to do."""
+    from core.artifacts import ArtifactStore, use_store
+    from tests._fixtures import build_set_fit_record, opened
+    qt_app()
+    store = ArtifactStore(tmp_path / "Artifacts")
+    with use_store(store), _own_models(tmp_path, monkeypatch, "SPRINGTEST", "SPRINGTEST2") as folder:
+        (folder / "torn").mkdir()
+        (folder / "torn" / "TORN.json").write_text("{", encoding="utf-8")
+        from core import registry
+        registry.load_user_models()
+        window = build_window()
+        _shown_off_screen(window, 1300, 820)
+        window.go_to("models")
+        models = window.part("models")
+        actions = [button for button in models.page.findChildren(QPushButton) if button.text() in (
+            "&Type a model", "Import a model…")]
+        assert [(button.text(), button.property("cls")) for button in actions] == [
+            ("&Type a model", "primary"), ("Import a model…", None)]
+        first, second = _model_rows(models)
+        assert (first.name.text(), first.line.text()) == ("SPRINGTEST", "2 variables, no parameters, no drives.")
+        assert (second.name.text(), second.line.text()) == ("SPRINGTEST2", "2 variables, 2 parameters, no drives.")
+        failed, = [row for row in models._model_rows if row not in (first, second)]
+        assert failed.sentence.plain_text().startswith("Failed to load TORN.json: "), failed.sentence.plain_text()
+
+        window.go_to("home")
+        prior = "20261201T000000"
+        for _again in range(2):
+            build_set_fit_record(store, model="SPRINGTEST2", prior=prior)
+        window.go_to("models")
+        assert second.line.text() == "2 variables, 2 parameters, no drives. Used by 2 trainings."
+        assert first.line.text() == "2 variables, no parameters, no drives."
+        _button(second, "Open the folder").click()
+        assert [Path(path) for path in opened()] == [folder / "springtest2"]
+        window.hide()
+    with _own_models(tmp_path / "bare", monkeypatch):
+        bare = build_window().part("models")
+        said, = bare._model_rows
+        assert said.plain_text() == "No model yet. Type one, or import a model's folder."
+
+
+def test_an_import_from_the_page_says_what_came_in_and_what_did_not(tmp_path, monkeypatch):
+    """ "Import a model…" asks for a folder. A folder that will do comes in: the list names the model, every list of
+    models is judged again, and the page says what came in and names each thing left out with why, until the page's
+    next action. One that will not is refused in a question with the reason, and a cancelled chooser does nothing."""
+    from tests._fixtures import CHOOSER_CALLS, all_asked, answer_chooser, forget_asked, small_typed_model
+    qt_app()
+    small_typed_model(tmp_path / "elsewhere", "SPRINGTEST2")
+    picked = tmp_path / "elsewhere" / "springtest2"
+    (picked / "desktop.ini").write_text("[.ShellClassInfo]\n", encoding="utf-8")
+    (picked / "bounds" / "torn.json").write_text("{", encoding="utf-8")
+    with _own_models(tmp_path, monkeypatch, "SPRINGTEST") as folder:
+        window = build_window()
+        window.go_to("models")
+        models = window.part("models")
+        judged = []
+        monkeypatch.setattr(window, "_refresh_model_combos", lambda: judged.append(len(_model_rows(models))))
+        button = _button(models, "Import a model…")
+
+        def said():
+            return [row.sentence.plain_text() for row in models._notices]
+
+        answer_chooser(monkeypatch, "")
+        button.click()
+        assert (len(_model_rows(models)), said(), all_asked(), judged) == (1, [], [], [])
+        answer_chooser(monkeypatch, str(picked))
+        button.click()
+        assert [(call.kind, call.title) for call in CHOOSER_CALLS] == [("folder", "Import a model's folder")] * 2
+        assert [row.name.text() for row in _model_rows(models)] == ["SPRINGTEST", "SPRINGTEST2"] and judged == [2]
+        assert sorted(path.name for path in (folder / "springtest2").iterdir()) == [
+            "SPRINGTEST2.json", "bounds", "cells", "units.txt"]
+        first, *rest = said()
+        assert "SPRINGTEST2" in first and "its model file, its units file, one bounds file and one cell file" in first
+        assert [words.partition(". ")[0] for words in rest] == ["bounds/torn.json", "desktop.ini"], rest
+        assert "not JSON" in rest[0] and all_asked() == []
+
+        button.click()                                             # the same folder again: its name is taken now
+        told, = all_asked()
+        assert (told.title, told.marker) == ("Model not imported", "err") and "already there" in told.sentence
+        assert said() == [] and judged == [2] and len(_model_rows(models)) == 2
+        forget_asked()
+
+
+def test_a_delete_from_the_page_asks_in_true_words_and_takes_the_whole_folder_or_nothing(tmp_path, monkeypatch):
+    """Delete's question names the model, counts what stands in its folder, a file of no kind PRISM keeps among it, and
+    says that the folder goes to the Recycle Bin; of a model something used it says that the records stay and need a
+    model of this name, and of one nothing used it says nothing of records. The whole folder is handed to the Recycle
+    Bin; when Windows refuses, the page says that nothing was deleted, and the model stands as it did."""
+    import shutil
+    from core import registry
+    from core.artifacts import ArtifactStore, use_store
+    from core.gui import recycle_bin
+    from tests._fixtures import all_asked, build_set_fit_record, choose, forget_asked
+    qt_app()
+    store = ArtifactStore(tmp_path / "Artifacts")
+    with use_store(store), _own_models(tmp_path, monkeypatch, "SPRINGTEST", "SPRINGTEST2") as folder:
+        build_set_fit_record(store, model="SPRINGTEST2", prior="20261201T000000")
+        (folder / "springtest2" / "notes.docx").write_bytes(b"mine")
+        window = build_window()
+        window.go_to("models")
+        models = window.part("models")
+        handed = []
+
+        def answers(went):
+            def move(path):
+                handed.append(Path(path))
+                if went:
+                    shutil.rmtree(path)
+                return went
+            monkeypatch.setattr(recycle_bin, "move_to_recycle_bin", move)
+
+        choose(monkeypatch, other=True)
+        answers(False)
+        _button(_model_rows(models)[1], "Delete").click()
+        question, told = all_asked()
+        assert (question.title, question.sentence, question.safe) == (
+            "Delete model", "Delete the model SPRINGTEST2?", "Keep it")
+        assert question.loses_work and question.beneath == (
+            "Its whole folder goes to the Recycle Bin, with its model file, its units file, one bounds file, one cell "
+            "file and one other file. Records holds one training of it, which stays but needs a model of this name to be "
+            "used."), question.beneath
+        assert told.title == "Delete failed" and "othing was deleted" in told.sentence, told.sentence
+        assert handed == [folder / "springtest2"] and (folder / "springtest2" / "notes.docx").is_file()
+        assert registry.get("SPRINGTEST2") is not None and len(_model_rows(models)) == 2
+
+        forget_asked()
+        answers(True)
+        for at, name in ((1, "springtest2"), (0, "springtest")):
+            _button(_model_rows(models)[at], "Delete").click()
+            assert handed[-1] == folder / name and not (folder / name).exists()
+        assert "Records" not in all_asked()[-1].beneath
+        assert registry.user_model_names() == [] and _model_rows(models) == []
+
+
+def test_the_records_that_used_a_model_are_counted_by_what_each_is():
+    """The words for a model's uses count its trainings, finished or kept partway, its averages and its priors apart, so
+    that an average of three trainings is not said to be a fourth."""
+    from core.artifacts.used import Use
+    from core.gui.screens.models_screen import used_words
+    training, kept, prior = Use("posterior", "a", "a"), Use("fit", "b", "b"), Use("prior", "c", "c")
+    average = Use("posterior", "d", "d", average=True)
+    assert [used_words(uses) for uses in ((), (training,), (training, kept), (prior,), (training, kept, prior),
+                                          (average, training, training, training, prior))] == [
+        "", "one training", "2 trainings", "one prior", "2 trainings and one prior",
+        "3 trainings, one average and one prior"]
+
+
+def test_records_that_cannot_be_read_leave_the_list_and_the_question_standing(tmp_path, monkeypatch):
+    """Records that cannot be read take nothing from the list: each row says what its model holds and no more, and
+    Delete's question says that what used the model is not known, never that nothing did."""
+    from core.artifacts import used
+    from tests._fixtures import all_asked, forget_asked
+
+    def unreadable(**_settings):
+        raise OSError("the drive went")
+
+    with _own_models(tmp_path, monkeypatch, "SPRINGTEST2"):
+        monkeypatch.setattr(used, "records_by_model", unreadable)
+        models = build_window().part("models")
+        row, = _model_rows(models)
+        assert row.line.text() == "2 variables, 2 parameters, no drives."
+        forget_asked()
+        _button(row, "Delete").click()
+        question, = all_asked()
+        assert question.beneath.endswith("Records could not be read, so whether anything used it is not known.")
+
+
+def test_a_live_run_holds_off_an_import_and_a_delete_but_not_the_builder(tmp_path, monkeypatch):
+    """While a run is live, Import and Delete each say to wait, asking for no folder and nothing else; "Type a model",
+    "Open" and "Open the folder" go on as ever."""
+    from tests._fixtures import CHOOSER_CALLS, all_asked, forget_asked, opened
+    from tests._runs import running
+    qt_app()
+    with _own_models(tmp_path, monkeypatch, "SPRINGTEST2") as folder:
+        window = build_window()
+        window.go_to("models")
+        models = window.part("models")
+        with running():
+            forget_asked()
+            row, = _model_rows(models)
+            _button(models, "Import a model…").click()
+            _button(row, "Delete").click()
+            assert [(told.title, told.sentence, told.marker) for told in all_asked()] == [
+                ("A task is running", f"Wait for the running task to finish before {doing} a model.", "info")
+                for doing in ("importing", "deleting")]
+            assert CHOOSER_CALLS == [] and (folder / "springtest2").is_dir()
+            _button(row, "Open the folder").click()
+            assert [Path(path) for path in opened()] == [folder / "springtest2"]
+            _button(models, "&Type a model").click()
+            assert (window.current_place(), models.builder.name_edit.text()) == (("models", "builder"), "")
+            window.go_to("models", "list")
+            _button(row, "Open").click()
+            assert (window.current_place(), models.builder.name_edit.text()) == (("models", "builder"), "SPRINGTEST2")
+
+
+def test_the_list_of_your_own_models_fits_the_window_at_its_least_size(tmp_path, monkeypatch):
+    """At the window's opening size and at its least, at the ordinary text size and a larger one, with models of the
+    longest name and a long reason to say, nothing on the list is wider than the page: it scrolls down and never
+    sideways, and every row's three buttons stand whole inside it."""
+    from core import registry
+    from core.gui import main_window
+    from tests._look_helpers import text_size
+    qt_app()
+    longest = "ABCDEFGHIJKLMNOPQRSTUVWX"
+    monkeypatch.setattr(registry, "user_model_names", lambda: [f"{longest[:-2]}{number:02}" for number in range(12)])
+    monkeypatch.setattr(registry, "load_errors", [(Path(f"{longest}.json"), "no such name: " + "a_very_long_name" * 12)])
+    for factor in (1.0, 1.5):
+        with text_size(factor):
+            window = build_window()
+            try:
+                for size in design.window_sizes(main_window._room_on_screen()):
+                    _shown_off_screen(window, *size)
+                    window.go_to("models")
+                    QApplication.processEvents()
+                    models = window.part("models")
+                    view = models.scroller.viewport()
+                    assert models.scroller.widget().width() <= view.width(), (factor, size)
+                    for row in _model_rows(models):
+                        for button in row.findChildren(QPushButton):
+                            right = button.mapTo(view, QPoint(button.width(), 0)).x()
+                            assert button.width() >= button.sizeHint().width() and right <= view.width(), (
+                                factor, size, button.text())
+            finally:
+                window.hide()
 
 
 def test_the_builder_sends_a_taken_name_back_to_your_own_models(monkeypatch):
@@ -3469,11 +3723,11 @@ def test_a_delete_leaves_the_keyboard_on_the_lists_first_stop(tmp_path, monkeypa
     names = [small_typed_model(config.MODELS_PATH, name) for name in SMALL_MODELS]   # two small test models
     monkeypatch.setattr(registry, "user_model_names", lambda: list(names))
     monkeypatch.setattr(registry, "load_errors", [])
-    monkeypatch.setattr(model_store, "delete_user_model", lambda name: None)
+    monkeypatch.setattr(model_store, "delete_user_model", lambda name, *, recycle: None)
     monkeypatch.setattr(registry, "unregister", names.remove)
     window = build_window()
     window.go_to("models")
-    opener = _button(window.part("models"), "Open model builder")
+    opener = _button(window.part("models"), "&Type a model")
     pressed = _button(window.part("models"), "Delete")             # the first row's: the first model's
     given, kept = [], QWidget.setFocus
 
@@ -3583,16 +3837,13 @@ def _margins(window, part):
 
 
 def test_every_place_but_home_stands_the_same_margin_from_the_rail_and_the_windows_edges(monkeypatch):
-    """Every place but Home and Settings stands its first frame or its first line twelve pixels in from the rail, from
-    the window's right edge, from its top and from its bottom, at the ordinary text size, and as much more as a larger
-    text size scales it, opened first in the usual layout and in the small one: a step and a panel by the frame
-    their own layout holds, and every other place by what its own layout holds, the list of Your own models by its group
-    too. Home, Settings and every step of Parameter inference are pages of the look, which keep its page margin and
-    stand alike, and the window gives them none: the first step and the last are measured. Your own models lists the
-    two small test models' names, whatever models this computer holds: a list long enough to scroll moves the group's
-    right margin."""
+    """Records, Help and the builder of Your own models stand their first frame or their first line twelve pixels in
+    from the rail, from the window's right edge, from its top and from its bottom, at the ordinary text size, and as
+    much more as a larger text size scales it, opened first in the usual layout and in the small one: each by what its
+    own layout holds. Home, Settings, the list of Your own models and every step of Parameter inference are pages of the
+    look, which keep its page margin and stand alike, and the window gives them none: the first step and the last are
+    measured."""
     from PySide6.QtCore import QMargins
-    from PySide6.QtWidgets import QGroupBox
     from core import registry
     from tests._look_helpers import text_size
     monkeypatch.setattr(registry, "user_model_names", lambda: ["SPRINGTEST", "SPRINGTEST2"])  # two small test models
@@ -3609,16 +3860,18 @@ def test_every_place_but_home_stands_the_same_margin_from_the_rail_and_the_windo
                     for place in keys.PARTS[1:]:
                         window.go_to(place.key, "narrowing" if place.key == "inference" else None)
                         QApplication.processEvents()
-                        if place.key not in ("settings", "inference"):
+                        if place.key not in ("settings", "inference", "models"):
                             assert _margins(window, place.key) == (design.scaled(12),) * 4, (factor, low, place.key)
-                    listed = window.part("models")
-                    group, = [box for box in listed.findChildren(QGroupBox) if box.title() == "User-defined models"]
-                    at = group.mapTo(listed, QPoint(0, 0))
-                    assert (at.x(), at.y(), listed.width() - at.x() - group.width()) == (design.scaled(12),) * 3, (
-                        factor, low)
+                    models = window.part("models")
+                    window.go_to("models", "builder")
+                    QApplication.processEvents()
+                    stands = _inside(models.builder, models)
+                    assert (stands.left(), stands.top(), models.width() - stands.right() - 1,
+                            models.height() - stands.bottom() - 1) == (design.scaled(12),) * 4, (factor, low)
                     settings, home = window.part("settings"), window.part("home")
-                    assert home.contentsMargins() == settings.contentsMargins() == QMargins(0, 0, 0, 0)
-                    assert settings.page.box.contentsMargins() == home.page.box.contentsMargins()
+                    for part in (home, settings, models):
+                        assert part.contentsMargins() == QMargins(0, 0, 0, 0), "a page was given the old margin"
+                        assert part.page.box.contentsMargins() == home.page.box.contentsMargins()
                     for step in (window.part("inference").config_panel, window.part("inference").tsnpe_panel):
                         assert step.contentsMargins() == QMargins(0, 0, 0, 0), "the step was given the old margin"
                         assert step.page.box.contentsMargins() == home.page.box.contentsMargins()
@@ -4727,8 +4980,8 @@ def test_tab_reaches_the_rail_then_the_foot_when_it_is_a_button_then_the_page():
 def test_after_a_move_the_keyboard_is_on_the_pages_first_setting_never_on_a_button_that_starts_a_run(monkeypatch):
     """After a move to any place -- by its key, each part and each step, and by ``go_to``, each page of a part that
     has several -- the keyboard is on the place's first setting, or on the button the place names to start at, which
-    opens a place and starts nothing: Home's main button, and the button of Your own models' list that opens the
-    builder. It is never on a button that starts or stops a run. Enter there starts no run, raises nothing and asks
+    opens a place and starts nothing: Home's main button, and "Type a model" on Your own models' list, which opens
+    the builder. It is never on a button that starts or stops a run. Enter there starts no run, raises nothing and asks
     nothing, and neither does a press of the button a place names. A part that cannot be built, opened by its key or
     by Enter on its row of the rail, gives the keyboard to its error page's "Try again", as a shortcut gives it."""
     from PySide6.QtWidgets import QAbstractButton, QPushButton, QToolButton

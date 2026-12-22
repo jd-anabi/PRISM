@@ -1,0 +1,399 @@
+"""A model brought in from a folder: what of the folder PRISM can use, and its copy into the folder of every model's.
+
+    found = read_folder(folder)         reads alone: what would come in, and what would not, each with why
+    place = import_folder(found)        copies what comes in, whole or not at all
+
+THE FOLDER. A model's folder holds its model file (NAME.json), its units file, and the folders bounds, cells, plans and
+experiments, with bench inside the last. Those files come in, and no others. The model file says which model it is: the
+folder may have any name, as a copy of one has.
+
+REFUSED WHOLE, under the model, when nothing could be done with what came in: no model file or two of them, units that
+do not read, no bounds file a run could use, a model of that name there already, or a folder of that name that holds a
+file. Every other file is judged by itself, by what would read it later (a bounds file by ``model_store.bounds_trouble``,
+a plan and an experiment by their own readers), and one that will not do is left out and named, with why.
+
+NOTHING IS CHANGED. A file comes in with the bytes it has, a model file of an earlier version among them: a training kept
+partway is held to the digest of the model file it was made from.
+
+NOTHING IS HALF DONE. The copy is made in a folder beside the model's place, each file held to the sha256 of the one it
+was made from, and renamed into place once it is whole; whatever fails, that folder goes.
+"""
+import hashlib
+import os
+import shutil
+import time
+import uuid
+from collections import Counter
+from collections.abc import Callable, Iterable, Iterator
+from dataclasses import dataclass
+from pathlib import Path
+
+from core import config, experiments, plans
+from core.Helpers import file_manager, input_files, model_store
+from core.refusals import Refusal
+
+#: The kinds of file a model's folder holds beside its model file and its units file, in the order they are counted, with
+#: the words for one of each.
+_COUNTED = (("bounds", "bounds file"), ("cells", "cell file"), ("plans", "plan"), ("experiments", "experiment"),
+            ("bench", "bench experiment"), ("", "other file"))
+#: The endings of a bounds, a cell and a units file.
+_INPUT_ENDINGS = (".json", ".txt")
+#: How many times a step Windows may refuse for a moment is tried, a virus scanner holding what was just written, and the
+#: seconds waited after the first refusal, twice them after the second.
+_TRIES, _WAIT_S = 3, 0.1
+
+_NO_PLACE = "PRISM keeps no such file in a model's folder."
+_NO_FOLDER = "PRISM keeps no such folder in a model's folder, so nothing in it came in."
+_A_LINK = "It is a link to a folder elsewhere, so nothing in it came in."
+
+
+@dataclass(frozen=True)
+class ModelFolder:
+    """A folder an import can take: the ``name`` of its model, in capitals; the ``folder``; the ``files`` that come in,
+    each by its path in the folder, the model file first; and what is ``left_out``, each a file, or a folder left out
+    whole, by its path in the folder, and a sentence saying why."""
+    name: str
+    folder: Path
+    files: tuple[Path, ...]
+    left_out: tuple[tuple[str, str], ...]
+
+
+# ── reading a folder ─────────────────────────────────────────────────────────────────────────────────────────────────
+def read_folder(folder) -> ModelFolder:
+    """What an import of ``folder`` would bring in; a ``Refusal`` under the model when it could bring in none. It writes
+    nothing."""
+    folder = Path(folder)
+    if not folder.is_dir():
+        raise _refused(f"There is no folder '{folder}'.")
+    models, no_models = _model_files(folder)
+    if not models:
+        raise _refused(_no_model_file(folder, no_models))
+    if len(models) > 1:
+        raise _refused(f"'{folder.name}' holds more than one model file, "
+                       f"{listed(path.name for path, _doc, _compiled in models)}, and a model's folder holds one. Give "
+                       f"each model a folder of its own, then import each.")
+    (model_file, doc, compiled), = models
+    name = _new_name(doc["name"])
+    _refuse_a_place_taken(name)
+    units_file, units = _units(folder)
+
+    def of_the_model(path) -> str:
+        """Why the experiment ``path`` cannot be of this model, "" when it can."""
+        return _experiment_trouble(experiments.read_experiment(path, model=name), name, compiled)
+
+    judged: dict[str, Callable] = {
+        "bounds": lambda path: model_store.bounds_trouble(doc, path, units),
+        "cells": lambda path: _cell_trouble(path, name, compiled),
+        "plans": lambda path: plans.read_plan(path) and "",
+        "experiments": of_the_model, "bench": of_the_model}
+    files, left_out = [], []
+    for relative, path in _entries(folder):
+        kind = _kind(relative, name)
+        if path in (model_file, units_file):
+            continue
+        if path.is_dir():
+            why = _A_LINK if _is_link(path) else _NO_FOLDER
+        elif kind in judged:
+            why = _trouble(judged[kind], path)
+        else:
+            why = no_models.get(path.name, _NO_PLACE) if len(relative.parts) == 1 else _NO_PLACE
+        if why:
+            left_out.append((relative.as_posix(), why))
+        else:
+            files.append(relative)
+    if not any(_kind(relative, name) == "bounds" for relative in files):
+        raise _refused(_no_bounds(folder, name, left_out))
+    return ModelFolder(name, folder, tuple(path.relative_to(folder) for path in (model_file, units_file)) + tuple(files),
+                       tuple(left_out))
+
+
+def _refused(message: str) -> Refusal:
+    return Refusal(message, field="model")
+
+
+def _model_files(folder: Path) -> tuple[list, dict]:
+    """The files at the top of ``folder`` that read as a model's, each as (path, its document, the model compiled), and
+    why each other JSON file there does not, by its name. A units file is no model file and is not judged as one, but for
+    the one case where it reads as one: a model of the name that would make its file the units file, which is refused by
+    that name."""
+    found, others = [], {}
+    for path in _listing(folder):
+        if path.suffix.lower() != ".json" or not path.is_file():
+            continue
+        try:
+            doc = model_store.load_user_model(path)
+            found.append((path, doc, model_store.compile_model(doc)))
+        except Exception as error:                              # noqa: BLE001 -- a file of any shape at all
+            others[path.name] = _sentence(f"It does not read as a model: {error}")
+    return found, others
+
+
+def _no_model_file(folder: Path, others: dict) -> str:
+    """Why ``folder``, which holds no model file, is not the one to pick, and which is: a model's folder inside it, when
+    one stands there."""
+    others = {name: why for name, why in others.items() if Path(name).stem.lower() != "units"}
+    inside = [f"'{path.name}' holds {doc['name']}" for path in _listing(folder) if path.is_dir()
+              for _file, doc, _compiled in _model_files_quietly(path)]
+    if config.MODELS_PATH.is_dir() and folder.samefile(config.MODELS_PATH):
+        said = "This is the folder PRISM keeps all your models in, and no model file, NAME.json, stands in it."
+    else:
+        said = f"'{folder.name or folder}' holds no model file, NAME.json, at its top."
+    if inside:
+        return f"{said} Pick one model's own folder: inside this one, {listed(inside)}."
+    if others:
+        return " ".join([said, *(f"{name}: {why}" for name, why in others.items())])
+    return f"{said} Pick the folder the model file stands in, beside its units file and its bounds folder."
+
+
+def _model_files_quietly(folder: Path) -> list:
+    """The model files at the top of ``folder``; none for a folder that cannot be listed."""
+    try:
+        return _model_files(folder)[0]
+    except Refusal:
+        return []
+
+
+def _new_name(name: str) -> str:
+    """The name of a model that comes in, refused as any new model's is, but for what to do about it: an import asks for
+    no name, so there is none to choose here."""
+    try:
+        return model_store.new_model_name(name)
+    except Refusal as refused:
+        raise _refused(f"{refused.message.removesuffix(' Choose another name.')} An import keeps the name its model "
+                       f"file gives: to bring it in under another, change the name in that file, and the file's own "
+                       f"name with it.") from None
+
+
+def _refuse_a_place_taken(name: str) -> None:
+    """Refuse when the folder of the model ``name`` is there and holds a file, or is no folder of PRISM's own. One that
+    holds only folders is what a model that went left, and takes no name."""
+    place = config.model_folder(name)
+    if _is_link(place) or (place.exists() and (not place.is_dir() or folder_files(place))):
+        raise _refused(f"Something named '{place.name}' stands already where the model's folder would, and holds no "
+                       f"model file: {place}. Move or rename it first, so that nothing in it is lost.")
+
+
+def _units(folder: Path) -> tuple[Path, tuple]:
+    """The units file of ``folder`` and its units, refused when there is none, or both formats of it, or when its units
+    are not ones a run could take."""
+    from core import cli                         # it imports the configuration's builder, which reads the models
+    path = None
+    try:
+        path = input_files.named(folder, "units", "units")
+        if path is None:
+            raise _refused(f"'{folder.name}' holds no units file: units.json or units.txt says what the numbers of a "
+                           f"model's files are in.")
+        path = next((entry for entry in _listing(folder) if entry.name.lower() == path.name), path)
+        words = file_manager.parse_units_file(path)
+        cli.units_to_factors(words)
+        return path, words
+    except Exception as error:                                  # noqa: BLE001 -- pint alone raises several kinds
+        if path is None:
+            raise _refused(str(error)) from None
+        raise _refused(_sentence(f"The units in {path.name} cannot be used: {error}")) from None
+
+
+def _no_bounds(folder: Path, name: str, left_out: list) -> str:
+    """Why no bounds file of ``folder`` will do, each with its reason on a line of its own."""
+    whys = [f"{file}: {why}" for file, why in left_out if _kind(Path(file), name) == "bounds"]
+    if not whys:
+        return (f"'{folder.name}' holds no bounds file. {name} cannot be trained without one: a file in the folder "
+                f"bounds that gives each of its parameters two limits.")
+    return "\n".join([f"No bounds file of '{folder.name}' can be used with {name}.", *whys])
+
+
+# ── judging one file ─────────────────────────────────────────────────────────────────────────────────────────────────
+def _trouble(judge: Callable, path: Path) -> str:
+    """What ``judge`` says is wrong with the file ``path``, in one sentence or two on one line; "" for nothing. Whatever
+    it raises is what is wrong: a file of any shape at all may stand there."""
+    try:
+        return _sentence(judge(path))
+    except (plans.PlanRefusal, experiments.ExperimentRefusal) as refused:
+        first, *more = refused.problems
+        return _sentence(first.message) + (f" That is the first of its {len(more) + 1} problems." if more else "")
+    except UnicodeDecodeError:
+        return "It is not UTF-8 text."
+    except Exception as error:                                  # noqa: BLE001 -- said, not raised
+        return _sentence(str(error) or type(error).__name__)
+
+
+def _cell_trouble(path: Path, name: str, compiled) -> str:
+    """Why the cell file ``path`` cannot be used with the model ``name``; "" when it can: it gives a start, and a value
+    for every parameter of the equations. What else it gives is read by no equation, and a scale it lacks is one the
+    bounds file chosen with it may not range."""
+    starts, values, _scales, _drives = file_manager.parse_values_file(path)
+    missing = [parameter for parameter in compiled.param_names if parameter not in values]
+    if missing:
+        return f"It gives no value for {listed(missing)}, which the equations of {name} name."
+    return "" if starts else "It gives no initial conditions."
+
+
+def _experiment_trouble(experiment, name: str, compiled) -> str:
+    """Why ``experiment``, one of the model ``name``, records or drives what the model has not; "" when it does not."""
+    from core.Models.user_model import compile_channel
+    for channel in experiment.channels:
+        compile_channel(compiled, channel.name, channel.expr)
+    driven = [component.entry_point for condition in experiment.conditions for component in condition.components]
+    unknown = [drive for drive in dict.fromkeys((*driven, *experiment.family.entry_points))
+               if drive not in compiled.entry_names]
+    if not unknown:
+        return ""
+    return f"It drives {listed(unknown)}, and {name} has " + (
+        f"the drives {listed(compiled.entry_names)} alone." if len(compiled.entry_names) > 1 else
+        f"one drive, {compiled.entry_names[0]}." if compiled.entry_names else "no drives.")
+
+
+# ── what stands in a model's folder ──────────────────────────────────────────────────────────────────────────────────
+def _kind(relative: Path, name: str) -> str:
+    """The kind of the file at ``relative`` in the folder of the model ``name``, by its place and its ending: "model",
+    "units", or one of ``_COUNTED``, "" for one PRISM keeps no such file as. Each is what the window lists: bounds and
+    cells at any depth, plans and experiments at the top of their folders, bench experiments at the top of theirs.
+    The case of a folder's name and of an ending does not matter, but for an experiment's ending, ``.json``, which its
+    list reads as it is written."""
+    *folders, file = relative.parts
+    folders, ending = [folder.lower() for folder in folders], Path(file).suffix.lower()
+    if not folders:
+        if file.lower() == f"{name}.json".lower():
+            return "model"
+        return "units" if Path(file).stem.lower() == "units" and ending in _INPUT_ENDINGS else ""
+    if folders[0] in ("bounds", "cells"):
+        return folders[0] if ending in _INPUT_ENDINGS else ""
+    if folders == ["plans"]:
+        return "plans" if ending == ".txt" else ""
+    if folders == ["experiments"]:
+        return "experiments" if Path(file).suffix == ".json" else ""
+    if folders == ["experiments", experiments.BENCH_FOLDER]:
+        return "bench" if ending == ".json" else ""
+    return ""
+
+
+def _looked_into(folders: tuple) -> bool:
+    """Whether the folder at ``folders``, its names from the model's folder down, may hold a file PRISM keeps."""
+    folders = tuple(folder.lower() for folder in folders)
+    return folders[0] in ("bounds", "cells") or folders in (
+        ("plans",), ("experiments",), ("experiments", experiments.BENCH_FOLDER))
+
+
+def _entries(folder: Path, above: tuple = ()) -> Iterator[tuple[Path, Path]]:
+    """Every file of ``folder`` in a place that may hold one PRISM keeps, and every folder that is no such place, not
+    looked into, each as (its path from the top, its path), by name. A link to a folder is not followed."""
+    for path in _listing(folder):
+        here = (*above, path.name)
+        if path.is_dir() and not _is_link(path) and _looked_into(here):
+            yield from _entries(path, here)
+        else:
+            yield Path(*here), path
+
+
+def _listing(folder: Path) -> list[Path]:
+    """What stands at the top of ``folder``, by name without regard to case; refused when it cannot be listed."""
+    try:
+        return sorted(folder.iterdir(), key=lambda path: (path.name.casefold(), path.name))
+    except OSError as error:
+        raise _refused(f"The folder '{folder}' cannot be read: {error.strerror or error}.") from None
+
+
+def _is_link(path: Path) -> bool:
+    """A symbolic link, or the link Windows makes of a folder, which the first question does not know."""
+    return path.is_symlink() or path.is_junction()
+
+
+def folder_files(folder) -> tuple[Path, ...]:
+    """Every file anywhere in ``folder``, by its path in it; none for a folder that is not there. No link to a folder is
+    followed: what it leads to stands elsewhere."""
+    return tuple(Path(at, file).relative_to(folder) for at, _folders, files in os.walk(folder) for file in files)
+
+
+def contents(files: Iterable[Path], name: str) -> str:
+    """``files``, each by its path in the folder of the model ``name``, counted by kind in words: "its model file, its
+    units file, 3 bounds files and one plan"; "" for none."""
+    counts = Counter(_kind(Path(file), name) for file in files)
+    said = [words for kind, words in (("model", "its model file"), ("units", "its units file")) if counts[kind]]
+    return listed(said + [counted(counts[kind], words) for kind, words in _COUNTED if counts[kind]])
+
+
+def counted(count: int, words: str) -> str:
+    """How many there are of what ``words`` names one of: "no drives", "one drive", "2 drives"."""
+    return f"one {words}" if count == 1 else f"{count or 'no'} {words}s"
+
+
+def listed(words: Iterable) -> str:
+    """``words`` as a sentence lists them: "a", "a and b", "a, b and c"; "" for none."""
+    *first, last = [str(word) for word in words] or [""]
+    return f"{', '.join(first)} and {last}" if first else last
+
+
+def _sentence(words: str) -> str:
+    """``words`` on one line, closed with a full stop; "" for none."""
+    words = " ".join(words.split())
+    return words if not words or words.endswith((".", "!", "?")) else f"{words}."
+
+
+# ── the copy ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+def import_folder(found: ModelFolder) -> Path:
+    """Copy what ``found`` brings in into the model's own folder, and return that folder. The name and the place are
+    looked at again first, since a model may have come in between. Whatever fails, nothing of the copy is left, and a
+    ``Refusal`` under the model says that nothing was imported and why. No model is registered here."""
+    name = _new_name(found.name)
+    _refuse_a_place_taken(name)
+    place, first = config.model_folder(name), not config.MODELS_PATH.is_dir()
+    # A name no list of models reads, since no model file is named for it; and one of its own each time, so that what an
+    # import stopped by a power cut left is in nobody's way.
+    beside = config.MODELS_PATH / f".importing-{place.name}-{uuid.uuid4().hex[:8]}"
+    try:
+        beside.mkdir(parents=True)
+        for relative in found.files:
+            copy = beside / _in_place(relative, name)
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(found.folder / relative, copy)
+            if _digest(copy) != _digest(found.folder / relative):
+                raise _refused(f"The copy of {relative.as_posix()} came out different from the file. Nothing was "
+                               f"imported.")
+        _remove_folders(place)
+        _patiently(lambda: os.rename(beside, place))
+    except BaseException as error:
+        _patiently(lambda: shutil.rmtree(beside), raises=False)
+        if first:
+            _patiently(config.MODELS_PATH.rmdir, raises=False)
+        if isinstance(error, OSError):
+            raise _refused(f"Nothing was imported: '{found.folder.name}' could not be copied into {place.parent} "
+                           f"({error.strerror or error}).") from error
+        raise
+    return place
+
+
+def _in_place(relative: Path, name: str) -> Path:
+    """Where the file at ``relative`` in the folder picked stands in the model's own: the model file and the units file
+    under the names PRISM looks for, the folders' names in lower case, everything else as it was."""
+    kind = _kind(relative, name)
+    if kind == "model":
+        return Path(config.model_file(name).name)
+    depth = 2 if kind == "bench" else 1
+    return Path(*(part.lower() for part in relative.parts[:depth]), *relative.parts[depth:])
+
+
+def _digest(path: Path) -> str:
+    with open(path, "rb") as file:
+        return hashlib.file_digest(file, "sha256").hexdigest()
+
+
+def _remove_folders(folder: Path) -> None:
+    """Take away ``folder``, which holds folders alone, with them, the deepest first. Each goes by itself, so that a file
+    that came in meanwhile is never taken with them."""
+    for at, _folders, _files in os.walk(folder, topdown=False):
+        os.rmdir(at)
+
+
+def _patiently(step: Callable, *, raises: bool = True) -> None:
+    """Do ``step``, tried again when Windows refuses it for a moment. With ``raises`` off a step that fails for good is
+    let be: it only tidies, and what made it necessary is what is told."""
+    for attempt in range(1, _TRIES + 1):
+        try:
+            step()
+            return
+        except OSError as error:
+            if attempt == _TRIES or not isinstance(error, PermissionError):
+                if raises:
+                    raise
+                return
+        time.sleep(_WAIT_S * attempt)

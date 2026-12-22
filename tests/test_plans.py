@@ -783,23 +783,33 @@ def test_every_input_of_a_model_lives_in_its_folder(tmp_path, monkeypatch):
     assert len(sources) >= 20 and named == [], named
 
 
-def _names_a_plan(path) -> bool:
-    """Whether a file names a model's folder of plans or imports the reader, however the import is written."""
-    source = path.read_text(encoding="utf-8")
-    imports = [node for node in ast.walk(ast.parse(source)) if isinstance(node, (ast.Import, ast.ImportFrom))]
+def _imports(path, name) -> bool:
+    """Whether a file imports the module whose last name is ``name``, however the import is written."""
+    imports = [node for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+               if isinstance(node, (ast.Import, ast.ImportFrom))]
     modules = [*(alias.name for node in imports for alias in node.names),
                *(getattr(node, "module", None) or "" for node in imports)]
-    return "plans_folder" in source or any(module.split(".")[-1] == "plans" for module in modules)
+    return any(module.split(".")[-1] == name for module in modules)
+
+
+def _names_a_plan(path) -> bool:
+    """Whether a file names a model's folder of plans or imports the reader."""
+    return "plans_folder" in path.read_text(encoding="utf-8") or _imports(path, "plans")
 
 
 def test_nothing_outside_the_window_reads_a_plan():
     """STANDING. Filling the forms is the only thing a plan does, so no stage and no command reads one. The reader and
-    the folder are the window's: under the engine only their own two files name them."""
+    the folder are the window's: under the engine only their own two files name them, and the import of a model's
+    folder, which reads each plan in it to leave out one that would not open. That import is the window's too, and
+    nothing else under the engine imports it, so that no stage and no command comes to a plan through it."""
     core = REPO / "core"
+    imports_a_model = core / "Helpers" / "model_import.py"
     files = [path for path in core.rglob("*.py") if path.relative_to(core).parts[0] != "gui"
-             and path not in (core / "plans.py", core / "config.py")]
-    assert len(files) >= 20
+             and path not in (core / "plans.py", core / "config.py", imports_a_model)]
+    assert len(files) >= 20 and imports_a_model.is_file()
     assert [path.relative_to(REPO).as_posix() for path in files if _names_a_plan(path)] == []
+    assert [path.relative_to(REPO).as_posix() for path in files if _imports(path, "model_import")] == []
+    assert _imports(core / "gui" / "screens" / "models_screen.py", "model_import")      # the question can say yes
 
 
 def test_the_plan_key_names_the_file_to_correct_on_screen(tmp_path):

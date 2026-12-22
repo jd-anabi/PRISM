@@ -275,10 +275,12 @@ class ExperimentRefusal(Refusal):
         self.problems = tuple(problems)
 
 
-def read_experiment(path) -> Experiment:
+def read_experiment(path, model: str | None = None) -> Experiment:
     """The whole experiment at ``path``, or one ``ExperimentRefusal`` listing every problem. It writes nothing and looks
     at no second file. The byte-order mark Notepad can write is read past. When the file stands in a folder named
-    experiments, or in the bench folder inside one, its model is the model whose folder holds that one, case aside."""
+    experiments, or in the bench folder inside one, its model is the model whose folder holds that one, case aside.
+    ``model`` is the model it must be of instead, whatever folder it stands in: a copy of a model's folder, not yet in
+    its place, may have any name."""
     path = Path(path)
     try:
         data = path.read_bytes()
@@ -292,7 +294,7 @@ def read_experiment(path) -> Experiment:
     except UnicodeDecodeError:
         raise _refusal(path, [ExperimentProblem(None, f"The experiment file could not be read as UTF-8 text: "
                                                       f"'{path}'. Save it as UTF-8.")]) from None
-    experiment, problems = _read(text, path.stem, _folder_model(path))
+    experiment, problems = _read(text, path.stem, _folder_model(path) if model is None else model)
     if problems:
         raise _refusal(path, problems)
     return experiment

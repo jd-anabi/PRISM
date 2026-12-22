@@ -82,6 +82,28 @@ def check_openings_read() -> None:
     if OPENED:
         raise AssertionError(f"the test had the computer open what it never read: {OPENED}")
 
+
+# Every path something asked to have moved to the Recycle Bin with no stand-in of the test's own, in order, moved by
+# nobody: tests/conftest.py::_nothing_recycled puts recycle_guard in place of core.gui.recycle_bin's one function for
+# the session, and _every_recycling_is_stood_in_for empties the list around each test and fails a test that left one.
+RECYCLED: list[str] = []
+
+
+def recycle_guard(path) -> bool:
+    """The move to the Recycle Bin, as the suites have it with no stand-in of a test's own: the path kept, nothing
+    moved, and an AssertionError, so that no page goes on as if the folder had gone."""
+    RECYCLED.append(str(path))
+    raise AssertionError(f"a test asked for a move to the Recycle Bin with nothing standing in for it: {path}. Put a "
+                         f"stand-in on core.gui.recycle_bin.move_to_recycle_bin with monkeypatch.")
+
+
+def check_nothing_recycled() -> None:
+    """Fail when a move to the Recycle Bin was asked for with no stand-in: what the guard raised may have been caught,
+    by the page or by the toolkit round a pressed button."""
+    if RECYCLED:
+        raise AssertionError(f"the test asked for a move to the Recycle Bin it put no stand-in for: {RECYCLED}")
+
+
 # Every QMessageBox or shared question the code under test opened, in order: the dialogs themselves,
 # shown to nobody. tests/conftest.py::_no_modal_dialogs replaces the exec of each of the two classes
 # for the session with a call of record() that returns 0, and _clear_shown empties both lists before
@@ -413,9 +435,9 @@ def held_enter(monkeypatch, seen: list, *, repeats: int = 5, line: str | None = 
 
 
 class ChooserCall(NamedTuple):
-    """One file chooser the code under test opened: "save" or "open", the title, the start value and
-    the filter it was handed, and the path the test answered with. ``answer`` is "" when the test
-    answered by cancelling and None when no test answered at all."""
+    """One file chooser the code under test opened: "save", "open" or "folder", the title, the start value
+    and the filter it was handed ("" for a folder's, which takes none), and the path the test answered with.
+    ``answer`` is "" when the test answered by cancelling and None when no test answered at all."""
     kind: str
     title: str
     start: str
@@ -424,20 +446,22 @@ class ChooserCall(NamedTuple):
 
 
 # Every file chooser opened since the test began, in order. tests/conftest.py::_no_file_choosers puts
-# chooser_guard in place of QFileDialog.getSaveFileName and getOpenFileName for the session, and
-# _every_file_chooser_is_answered empties this list around each test and fails the test at teardown
-# when it holds a call nobody answered.
+# chooser_guard in place of QFileDialog.getSaveFileName, getOpenFileName and getExistingDirectory for the
+# session, and _every_file_chooser_is_answered empties this list around each test and fails the test at
+# teardown when it holds a call nobody answered.
 CHOOSER_CALLS: list = []
 _CHOOSER_ANSWER: dict = {}       # {"path": str} while a test's answer_chooser is in force
 
 
 def chooser_guard(kind: str):
-    """The stand-in for one of QFileDialog's two file-name statics; ``kind`` is "save" or "open".
+    """The stand-in for one of QFileDialog's statics that ask for a path; ``kind`` is "save" or "open" for a
+    file's, "folder" for a folder's.
 
-    It RECORDS the call in CHOOSER_CALLS and returns ``(path, "")``: the path a test gave with
-    answer_chooser, or "" -- what Cancel returns -- when no test answered. It never raises: a chooser
-    is opened from a clicked slot, and an exception raised inside a slot does not reach the test that
-    clicked. An unanswered chooser is reported by check_choosers_answered at the test's teardown.
+    It RECORDS the call in CHOOSER_CALLS and returns what the static it stands for returns, ``(path, "")`` for
+    a file's and the path alone for a folder's: the path a test gave with answer_chooser, or "" -- what Cancel
+    returns -- when no test answered. It never raises: a chooser is opened from a clicked slot, and an exception
+    raised inside a slot does not reach the test that clicked. An unanswered chooser is reported by
+    check_choosers_answered at the test's teardown.
 
     A ``staticmethod``, as the entry it replaces is. The parameter names are Qt's own keywords, and
     whatever follows the filter is accepted and ignored: matplotlib's toolbar in a popped-out figure
@@ -446,7 +470,10 @@ def chooser_guard(kind: str):
         answer = _CHOOSER_ANSWER.get("path")
         CHOOSER_CALLS.append(ChooserCall(kind, str(caption), str(dir), str(filter), answer))
         return (answer or "", "")
-    return staticmethod(stand_in)
+
+    def folder_stand_in(parent=None, caption="", dir="", *rest, **more):
+        return stand_in(parent, caption, dir)[0]
+    return staticmethod(folder_stand_in if kind == "folder" else stand_in)
 
 
 def answer_chooser(monkeypatch, path: str) -> None:

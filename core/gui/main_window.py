@@ -100,15 +100,14 @@ _PAGES = {"inference": tuple(place.key for place in keys.STEPS), "models": MODEL
 _PANEL_PARTS = {ConfigPanel: "inference", PriorPanel: "inference", PosteriorPanel: "inference",
                 ValidatePanel: "inference", InferPanel: "inference", TSNPEPanel: "inference"}
 
-# Every place but Home, Settings and Parameter inference stands the same distance in from the rail, from the window's
-# right edge, from its top and from its bottom, to its first frame or its first line: this many pixels at the
-# ordinary text size, scaled with it. Home and Settings keep the look's own page margin, and so do the steps of
-# Parameter inference, each a page of the look, and a part's error page.
+# Every place but Home, Settings, Your own models and Parameter inference stands the same distance in from the rail, from
+# the window's right edge, from its top and from its bottom, to its first frame or its first line: this many pixels at the
+# ordinary text size, scaled with it. Home, Settings and the list of Your own models keep the look's own page margin, and
+# so do the steps of Parameter inference, each a page of the look, and a part's error page.
 _PLACE_MARGIN = 12
 # how far in a part's own first frame or first line stands already, at every text size: the toolkit's own margin
-# round a layout that sets none 9, a frame at the part's very edge 0. The window gives each part the rest of the
-# place's margin.
-_OWN_INSET = {"records": 9, "models": 0, "help": 9}
+# round a layout that sets none, 9. The window gives each part the rest of the place's margin.
+_OWN_INSET = {"records": 9, "help": 9}
 
 
 def _is_a_button(widget: QWidget) -> bool:
@@ -368,7 +367,7 @@ class MainWindow(QMainWindow):
     # ── the parts, each built when first opened ───────────────────────────────
     def _make(self, name: str) -> QWidget:
         """The top widget of the part ``name``, built now: Parameter inference holds its six steps, and Your own models
-        hands a model saved or deleted to the window."""
+        hands a model saved, imported or deleted to the window."""
         if name == "home":
             return HomeScreen(self._home_facts)
         if name == "inference":
@@ -474,8 +473,8 @@ class MainWindow(QMainWindow):
 
     # ── models of your own ────────────────────────────────────────────────────
     def _on_user_models_changed(self, _name: str = ""):
-        """After a model of your own was saved or deleted: re-sync every model combo (the list of Your own models
-        has named it already)."""
+        """After a model of your own was saved, imported or deleted: re-sync every model combo (the list of Your own
+        models has named it already)."""
         self._refresh_model_combos()
 
     def _refresh_model_combos(self):

@@ -99,8 +99,8 @@ import json
 import math
 import os
 import re
-import shutil
 from collections import OrderedDict
+from collections.abc import Callable
 from pathlib import Path
 
 from core import config
@@ -1211,37 +1211,17 @@ def _is_unit(word: str) -> bool:
     return True
 
 
-def delete_user_model(name: str) -> None:
-    """Remove a user model's emitted bounds and cells folders and its units file, in either format, then its JSON, then
-    its folder when nothing else is in it.
-
-    The JSON goes LAST of the model's own files (mirror of save_user_model's commit order): if a folder rmtree fails
-    (e.g. a file held open on Windows), the JSON survives, the model stays registered, and a retry converges --
-    deleting the JSON first would orphan the folders with no UI path to remove them. What the person put in the
-    model's folder stays, the folder with it: its plans and its experiments, and any other file. With no file left in
-    it, the folder goes too, its empty folders with it, so that a later save of the same name finds no folder of an
-    earlier model in its way."""
+def delete_user_model(name: str, *, recycle: Callable[[Path], bool]) -> None:
+    """Hand the whole folder of the model ``name`` to ``recycle``, which moves it where a person can put it back from and
+    says whether it went (the window's is ``core.gui.recycle_bin.move_to_recycle_bin``): the model file, its units,
+    bounds, cells, plans and experiments, and whatever else a person put there. All of it goes or none: nothing is taken
+    out of the folder here, and a folder that did not go is a ``Refusal`` under the model. So is a folder that is a link,
+    which leads to files that stand elsewhere. A model whose folder is not there has nothing to hand over."""
     name = validate_name(name)
-    for folder in (config.bounds_folder(name), config.cells_folder(name)):
-        if folder.is_dir():
-            shutil.rmtree(folder)
-    for ending in _INPUT_ENDINGS:
-        (config.model_folder(name) / f"units{ending}").unlink(missing_ok=True)
-    json_path = config.model_file(name)
-    if json_path.exists():
-        json_path.unlink()
-    _remove_if_empty(config.model_folder(name))
-
-
-def _remove_if_empty(folder: Path) -> None:
-    """``folder`` and the folders in it, the deepest first, when no file is left anywhere in it; nothing when one is.
-    Only empty folders are removed, each by itself, so that a file is never taken with them. The model is deleted by
-    then, so a folder that cannot be removed (one held open on Windows) is left where it is, unsaid."""
-    if not folder.is_dir() or any(not path.is_dir() for path in folder.rglob("*")):
-        return
-    try:
-        for path in sorted(folder.rglob("*"), key=lambda path: len(path.parts), reverse=True):
-            path.rmdir()
-        folder.rmdir()
-    except OSError:
-        pass
+    folder = config.model_folder(name)
+    if folder.is_symlink() or folder.is_junction():
+        raise Refusal(f"The folder of {name} is a link to a folder elsewhere, which PRISM does not delete: {folder}. "
+                      f"Nothing was deleted.", field="model")
+    if folder.exists() and not recycle(folder):
+        raise Refusal(f"The folder of {name} could not be moved to the Recycle Bin, so nothing was deleted. A program "
+                      f"may have one of its files open, or its drive may have no Recycle Bin: {folder}", field="model")

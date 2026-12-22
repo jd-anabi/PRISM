@@ -51,7 +51,7 @@ from core.Helpers import file_manager, model_store                # noqa: E402
 from core.Models import stepping                                  # noqa: E402
 from core.Models.user_model import (ModelParseError,              # noqa: E402
                                     compile_channel, parse_user_model)
-from tests._fixtures import (SMALL_MODELS, build_part, build_window, qt_app,  # noqa: E402
+from tests._fixtures import (SMALL_MODELS, build_part, build_window, erased, qt_app,  # noqa: E402
                              small_typed_model)
 
 #: The typed hair-bundle model's file, among the real inputs: read, never written.
@@ -68,7 +68,7 @@ def own_models(tmp_path, monkeypatch):
 
 def _remove_user_model(name: str):
     try:
-        model_store.delete_user_model(name)
+        model_store.delete_user_model(name, recycle=erased)
     except Exception:                                             # noqa: BLE001 -- cleanup best-effort
         pass
     registry.unregister(name)
@@ -892,13 +892,13 @@ def test_model_store_round_trip_emits_a_parseable_triple():
     assert not config.model_file(name).exists() and not config.model_folder(folder).exists()
 
 
-def test_deleting_a_model_keeps_its_plans_and_experiments(tmp_path, monkeypatch):
+def test_a_model_is_saved_into_its_own_folder_and_a_delete_takes_that_folder_whole(tmp_path, monkeypatch):
     """A model of one's own is saved into its own folder, named for it in lower case: its bounds file, its cell and
     its units file, then its model file, named for it in capitals, which is how the model is listed; a file in a
-    model's folder named for another, or one in the folder of every model's, is no model. Deleting the model takes out
-    what its save wrote. What a person put in the folder stays: a plan or an experiment keeps the folder, both folders
-    and every file in them; and with neither the folder goes whole, so that nothing stands in the way of a later save
-    of the same name. Tried with every model's folder in a folder of this test's own, the real inputs never touched."""
+    model's folder named for another, or one in the folder of every model's, is no model. Deleting the model takes the
+    whole folder, a plan and an experiment a person put in it too, so that nothing stands in the way of a later save
+    of the same name, and no other model's. Tried with every model's folder in a folder of this test's own, the real
+    inputs never touched."""
     models = tmp_path / "Models"
     monkeypatch.setattr(config, "MODELS_PATH", models)
     name = "UMTESTKEEP"
@@ -919,24 +919,15 @@ def test_deleting_a_model_keeps_its_plans_and_experiments(tmp_path, monkeypatch)
     (models / "other").rmdir()
     plan, experiment = config.plans_folder(name) / "retrain.txt", config.experiments_folder(name) / "bench.json"
     typed = {plan: b"# Training\nnum_runs = 10\n", experiment: b"{}\n"}
-    for kept in ((plan, experiment), (plan,), (experiment,)):
+    model_store.save_user_model(_doc("UMTESTOTHER"))
+    other = [path for path in held() if path.startswith("umtestother")]
+    for there in ((plan, experiment), (plan,), ()):
         model_store.save_user_model(_doc(name))
-        for path in typed:
+        for path in there:
             path.parent.mkdir(exist_ok=True)
-        for path in kept:
             path.write_bytes(typed[path])
-        model_store.delete_user_model(name)
-        assert held() == sorted({"umtestkeep", "umtestkeep/experiments", "umtestkeep/plans",
-                                 *(path.relative_to(models).as_posix() for path in kept)}), kept
-        assert [path.read_bytes() for path in kept] == [typed[path] for path in kept], kept
-        for path in kept:
-            path.unlink()
-    model_store.save_user_model(_doc(name))               # both folders there, neither holding a file
-    model_store.delete_user_model(name)
-    assert held() == []
-    model_store.save_user_model(_doc(name))               # neither folder there
-    model_store.delete_user_model(name)
-    assert held() == [] and not folder.exists()
+        model_store.delete_user_model(name, recycle=erased)
+        assert held() == other and not folder.exists(), there
 
 
 def _doc_v2(name="UMTESTV2", params=None):
@@ -2119,7 +2110,7 @@ def test_units_cannot_change_under_other_files(own_models):
     with pytest.raises(Refusal, match="units.json") as refused:
         model_store.save_user_model(doc)
     assert refused.value.field == "units"
-    model_store.delete_user_model(typed)
+    model_store.delete_user_model(typed, recycle=erased)
     assert not text.exists() and not twin.exists(), "a delete left one of the two units files"
 
 

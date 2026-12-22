@@ -5035,7 +5035,7 @@ def test_a_time_axis_and_its_key_whose_paint_fails_draw_nothing_end_their_painte
 # the page devices
 BOOK_FACE_MODULES = ("core/gui/widgets/message_row.py", "core/gui/widgets/page.py", "core/gui/widgets/ask.py",
                      "core/gui/screens/home_screen.py", "core/gui/screens/settings_screen.py",
-                     "core/gui/run/loss.py", "core/gui/widgets/form.py", "core/gui/widgets/in_use.py",
+                     "core/gui/screens/models_screen.py", "core/gui/run/loss.py", "core/gui/widgets/form.py", "core/gui/widgets/in_use.py",
                      "core/gui/panels/inference/validate_tab.py", "core/gui/panels/inference/check_page.py",
                      "core/gui/panels/inference/report_page.py", "core/gui/panels/inference/rough_page.py",
                      "core/gui/widgets/identifiability_view.py")

@@ -229,7 +229,7 @@ class _Head(QWidget):
     stands alone on its row and the buttons on rows of their own under it, at the right, as many to a row as fit.
     The head never asks for more width than its widest button."""
 
-    def __init__(self, title: QLabel, buttons) -> None:
+    def __init__(self, title: QWidget, buttons) -> None:
         super().__init__()
         self._title, self._buttons = title, tuple(buttons)
         self._plan = None
@@ -564,8 +564,10 @@ class _Lines(_Wrapped):
             QApplication.clipboard().setText(self.selectedText())
 
 
-#: Words wrapped within a page, inside a word wider than the line where they must, for a page's own rows.
+#: Words wrapped within a page, inside a word wider than the line where they must, for a page's own rows; and words with
+#: buttons at their right, or under them where the page is too narrow for both.
 WrappedWords = _Wrapped
+WordsAndButtons = _Head
 
 
 class RunView(QWidget):
