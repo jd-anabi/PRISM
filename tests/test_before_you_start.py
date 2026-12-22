@@ -478,7 +478,8 @@ FINAL = ("this model cannot be used", "no model can be trained", "the bounds fil
 #: The blocks a person lifts on the page: a field, a choice (a model listed for the new design in place of one of
 #: today's design held), a name, a step applied, a record chosen or made, a prior or a posterior loaded (a posterior
 #: trained on sets of recordings in place of one of today's design, for the Checks step).
-YET = ("a setting cannot be used", "this model is not listed", "the limits typed cannot be used", "the last start was refused", "needs a model",
+YET = ("a setting cannot be used", "this model is not listed", "the limits typed cannot be used",
+       "the model is too slow for these frames", "the last start was refused", "needs a model",
        "no bounds file is chosen", "no saved prior is chosen", "no prior is saved yet", "needs a prior",
        "no saved posterior is chosen", "no posterior is saved yet",
        "the name cannot be used", "a name is needed", "the note cannot be used",

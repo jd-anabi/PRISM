@@ -185,6 +185,7 @@ def write_set_posterior(store, cfg, *, prior, experiment, chosen, learned: bool,
     configuration block. Given a narrowing round's ``narrowing`` (``set_training.Narrowing``), the posterior is written
     narrowed, as the module says. Returns the record read back through ``load_set_posterior``, a narrowed one with the
     consent to read it."""
+    cfg = cfg.at_frame_interval(experiment.frame_interval)
     text = experiments.experiment_text(experiment)
     document = json.loads(text)
     keys = list(cfg.params_dict) + list(cfg.rescale_params)

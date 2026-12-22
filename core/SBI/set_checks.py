@@ -326,6 +326,7 @@ def step_check_sets(cfg, posterior, design, *, variables=None, observations: int
     under the model; the variables as an inference refuses them, under the variables and the variables drawn; a prior
     the posterior was trained from that cannot be read, under the posterior; and no card available, under the
     device."""
+    cfg = cfg.at_frame_interval(posterior.experiment.frame_interval)
     store = resolve_store(store)
     count = _at_least("observations", observations, FEWEST_PAIRS, OBSERVATIONS)
     card = _card(device, "A step check")
@@ -468,6 +469,13 @@ def _rises(as_read: torch.Tensor, joined: dict, parts: list, said: str) -> tuple
     return loss, entries
 
 
+def parts_read(encoder, family) -> list:
+    """The parts of the input whose use is read, in the order the encoder ``encoder`` joins them: every one but the drive
+    of a ``family`` that drives nothing, which no recording it draws holds, so that putting its mean there could change
+    no loss."""
+    return [part for part in encoder.parts if part != "drive" or family.entry_points]
+
+
 @public_entry
 def input_use_sets(cfg, posterior, *, rows: int = ROWS, seed: "int | None" = None, device="cuda", name: str = "",
                    note: str = "", store=None, if_name_taken: str = "refuse"):
@@ -480,6 +488,7 @@ def input_use_sets(cfg, posterior, *, rows: int = ROWS, seed: "int | None" = Non
     Refused before anything is drawn: fewer than ``FEWEST_ROWS`` rows, under the rows; a device that is not a card,
     under the device; a seed out of its range; a name that is taken; a prior the posterior was trained from that cannot
     be read, under the posterior; and no card available, under the device."""
+    cfg = cfg.at_frame_interval(posterior.experiment.frame_interval)
     store = resolve_store(store)
     count = _at_least("rows", rows, FEWEST_ROWS, ROWS)
     card = _card(device, "An input use")
@@ -492,7 +501,7 @@ def input_use_sets(cfg, posterior, *, rows: int = ROWS, seed: "int | None" = Non
     label = posterior.name or posterior.id
     readers = _readers(posterior)
     averaged = bool(getattr(posterior, "members", ()))
-    parts = [list(reader.encoder.parts) for reader in readers]
+    parts = [parts_read(reader.encoder, posterior.family) for reader in readers]
     log.info(f"[sets] the use of each part of the input by the posterior '{label}'"
              + (f", by each of its {len(readers)} members" if averaged else "")
              + f": {count:,} held-out rows, each of {len(parts[0])} parts replaced by its mean over {count:,} rows "

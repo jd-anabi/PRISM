@@ -24,9 +24,11 @@ a box that does not name the model's parameters.
 
 THE RECORD. A ``prior`` record: the mixture (``file_manager.save_mix_dist``), its figure, its fingerprint, the box and
 its log mask, and the knobs, each under the name the front ends give it, the walk's batch and the seed beside them; its
-body's ``stability`` marks the screen (``"screen": "kernel"``) and the simulator that ran it, and counts the sets the
-sweep kept and the sets the mixture was fitted to. It is read back by ``store.load_prior``, as
-``set_records.load_training_prior`` reads a prior made for the model itself.
+body's ``stability`` marks the screen (``"screen": "kernel"``), the simulator that ran it and the frame interval, in
+seconds, whose step it took, which is the configuration's: a training at frames of another interval takes another step
+(core/SBI/frame_steps.py, which reads a record that says none). It counts the sets the sweep kept and the sets the
+mixture was fitted to. It is read back by ``store.load_prior``, as ``set_records.load_training_prior`` reads a prior
+made for the model itself.
 """
 from __future__ import annotations
 
@@ -44,7 +46,7 @@ from core.Helpers import file_manager, helpers, visualizers
 from core.refusals import Refusal, require_at_least, require_positive
 from core.rng import require_seed, seeded
 from core.runs import public_entry
-from core.SBI import derived, prior_parts
+from core.SBI import derived, frame_steps, prior_parts
 from core.SBI.clock import FrameClock
 from core.SBI.Priors.user_prior import UserPrior
 from core.SBI.reparam import nd_log_mask
@@ -168,18 +170,15 @@ def _own_order(cfg, spec) -> list:
 
 
 def _refuse_units_with_no_force(cfg) -> None:
-    """Refuse, under the units, a box that declares the temperature in place of the force scale when its units cannot
-    give Boltzmann's constant in the cell's units, which the record of the box reads."""
-    if not derived.uses_derived_f_scale(cfg.rescale_idx):
-        return
-    try:
-        cfg.k_b_cell
-    except ValueError:
+    """Refuse, under the units, a box that declares a temperature in place of a scale the model works out from it, the
+    force scale, when its units cannot give that scale: Boltzmann's constant needs a force and a length."""
+    lost = derived.without_a_unit(cfg.rescale_idx, cfg.entry_points, registry.get(cfg.model).compiled.constants,
+                                  cfg.units_dict)
+    if lost:
         units = " ".join(str(unit) for unit in cfg.units_dict)
         raise Refusal(f"The units must name a force unit and a length unit, such as pN and nm, for a bounds file that "
-                      f"declares the temperature {derived.TEMPERATURE_PARAM} in place of the force scale, which is "
-                      f"derived from it with Boltzmann's constant in those units; got '{units}'.",
-                      field="units") from None
+                      f"declares the temperature {lost[0]} in place of the force scale, which is "
+                      f"derived from it with Boltzmann's constant in those units; got '{units}'.", field="units")
 
 
 def _labels(cfg, spec, keys: list) -> list:
@@ -209,7 +208,8 @@ def build_set_prior(cfg, *, global_batch_size: int | None = None, local_batch_si
     store takes them; ``fig_sink`` receives the prior's figure.
 
     Refused before anything is screened: a name taken; a model that is not typed (``model``); a bounds file of another
-    model's folder, or a box that does not name the model's parameters (``bounds``); each knob out of its rule, under
+    model's folder, a box that does not name the model's parameters, or one whose time scale is too long to simulate at
+    the configuration's frame interval (``bounds``); each knob out of its rule, under
     its own key (the sweep's and the walk's batches under ``sweep_batch``, the sets under ``max_sets``, the step under
     ``walk_step``); a horizon of no fine step, or of as many as the kernel's count cannot hold
     (``stability_units``); a tier-1 box whose units name no force (``units``)."""
@@ -243,6 +243,7 @@ def build_set_prior(cfg, *, global_batch_size: int | None = None, local_batch_si
         raise Refusal(f"A screen of {units:g} model time units takes {n_fine - 1:,} fine steps, and the kernel takes "
                       f"fewer than {fused.MAX_FINE_STEPS:,} (2^24): past that, its single-precision count of them is "
                       f"not exact. Shorten it.", field="stability_units")
+    frame_steps.refuse_too_slow(cfg.t_scale_bounds[1] / cfg.get_unit_conversion_factor("s"), cfg.frame_interval)
     _refuse_units_with_no_force(cfg)
     log.info("Constructing the prior from scratch, each candidate screened on the model's own kernel.")
 
@@ -273,7 +274,8 @@ def build_set_prior(cfg, *, global_batch_size: int | None = None, local_batch_si
                             "nd_highs": [float(b[1]) for _, b in cfg.params_dict.values()],
                             "log_mask": [bool(v) for v in nd_log.tolist()]}},
             "sweep": dict(knobs),
-            "stability": {"screen": SCREEN, "simulator": fused.SIMULATOR_VERSION, "iterations": n_iter,
+            "stability": {"screen": SCREEN, "simulator": fused.SIMULATOR_VERSION,
+                          "frame_interval": cfg.frame_interval, "iterations": n_iter,
                           "swept_kept": getattr(prior, "swept_kept", None),
                           "accepted_sets": getattr(prior, "accepted_sets", None)},
         }

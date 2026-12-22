@@ -91,8 +91,9 @@ calibrated posterior read on few draws is not failed for their count; at 1,000 d
 is at or above every level and the line is the level's. An observation whose draws are not all finite is read among
 its own finite draws, its central interval and its histogram's bins its own, one with none left out of every reading,
 and the draws left out are counted (``non_finite_draws``: the draws, the observations they were drawn for, and those
-left unranked). The floor's reading is the narrowing averaged over the box's parameters but the temperature ``T``,
-which is reported apart (None for a box without it). The design passes when every parameter holds.
+left unranked). The floor's reading is the narrowing averaged over the box's parameters but its temperatures, those the
+model works a scale out from (``SimConfig.assumed_params``: the hair bundle's ``T``), whose own narrowing, averaged when
+there are several, is reported apart (None for a box without one). The design passes when every parameter holds.
 
 THE HALF STEP (``calibrate_sets``' ``half_step``). Whether the step is fine enough for what the posterior is read for:
 the observations are simulated at half the step and calibrated as above, beside a control at the step. The truths,
@@ -170,8 +171,6 @@ LEVELS = (0.5, 0.8, 0.9, 0.95)
 BINS = 20
 #: The binomial errors under a level its line lies at.
 ERRORS_UNDER = 4
-#: The parameter the floor leaves out and reports apart: the temperature, which no spontaneous recording informs.
-TEMPERATURE = "T"
 #: The step divisor a calibration at half the step simulates its observations at beside its control at the step, and
 #: the step check its own (core/SBI/set_checks.py): half the step.
 HALF_STEP = 2
@@ -706,11 +705,12 @@ def _finite_or_none(value) -> "float | None":
 
 def calibration_results(names: Sequence[str], ranks: torch.Tensor, spreads: torch.Tensor, *, n_samples: int,
                         simulated: int, redrawn: int, finite: "torch.Tensor | None" = None,
-                        redrawn_as: str = "time_scales_redrawn") -> dict:
+                        redrawn_as: str = "time_scales_redrawn", temperatures: Sequence[str] = ()) -> dict:
     """The results of a calibration (the module's account) from each read observation's ``ranks`` among ``n_samples``
     draws and its draws' ``spreads``, (read, parameters) each, the parameters ``names`` in the box's order, of
     ``simulated`` observations simulated, ``redrawn`` time scales drawn again, or rows (``redrawn_as`` names which,
-    ``redrawn_key``'s): all but the in-distribution shares.
+    ``redrawn_key``'s): all but the in-distribution shares. ``temperatures`` are the parameters the floor leaves out and
+    reports apart, the box's (``SimConfig.assumed_params``), which no spontaneous recording informs.
     ``finite`` holds each observation's finite draws (``ranked``'s; every draw when None): an observation's rank is
     read among its own, one with none is left out of every reading, and the draws left out are counted."""
     read = int(ranks.shape[0])
@@ -763,8 +763,9 @@ def calibration_results(names: Sequence[str], ranks: torch.Tensor, spreads: torc
                            "mean_coverage_error": sum(errors) / len(errors) if errors else None,
                            "narrowing": narrowed})
     narrowing = {entry["name"]: entry["narrowing"] for entry in parameters}
-    floor = [name for name in names if name != TEMPERATURE]
+    floor = [name for name in names if name not in temperatures]
     spread = [narrowing[name] for name in floor]
+    warm = [narrowing[name] for name in names if name in temperatures]
     return {"n_samples": int(n_samples),
             "observations": {"simulated": int(simulated), "read": read, "left_out": int(simulated) - read,
                              redrawn_as: int(redrawn)},
@@ -772,7 +773,7 @@ def calibration_results(names: Sequence[str], ranks: torch.Tensor, spreads: torc
             "passes": bool(read) and all(entry["holds"] for entry in parameters),
             "floor": {"parameters": floor,
                       "spread": sum(spread) / len(spread) if spread and None not in spread else None,
-                      "temperature": narrowing.get(TEMPERATURE)},
+                      "temperature": sum(warm) / len(warm) if warm and None not in warm else None},
             "non_finite_draws": lost}
 
 
@@ -821,17 +822,18 @@ def _described(results: dict, design: str, at: str = "") -> str:
 
 def ranked_results(posterior, representation: torch.Tensor, readable: torch.Tensor, theta: torch.Tensor, *,
                    n_samples: int, seed: int, names: Sequence[str], simulated: int, redrawn: int, redrawn_as: str,
-                   each=None) -> dict:
+                   temperatures: Sequence[str], each=None) -> dict:
     """The calibration's results (``calibration_results``) of the observations ``readable`` marks among those whose
     representations are ``representation`` and whose truths are ``theta``: ``n_samples`` draws of each ranked
     (``ranked``) from torch's generators seeded from the calibration draws' own seed (``check_seed(DRAWS, seed)``).
     ``each``, when given, is handed to the ranking, which shows it every batch of draws, the observations counted
-    among the readable ones alone; None shows it nothing, and the ranks are read as they always were."""
+    among the readable ones alone; None shows it nothing, and the ranks are read as they always were. ``temperatures``
+    are the results'."""
     condition = representation[readable.to(representation.device)]
     with rng.seeded(check_seed(DRAWS, seed), condition.device):
         ranks, spreads, finite = ranked(posterior.estimator, condition, theta[readable], n_samples, each=each)
     return calibration_results(names, ranks, spreads, n_samples=n_samples, simulated=simulated, redrawn=redrawn,
-                               finite=finite, redrawn_as=redrawn_as)
+                               finite=finite, redrawn_as=redrawn_as, temperatures=temperatures)
 
 
 def say_lost(lost: dict, reading: str = "") -> None:
@@ -866,6 +868,7 @@ def calibrate_sets(cfg, posterior, design, *, variables=None, observations: int 
     is not one of one's own, under the model; the variables as an inference refuses them, under the variables and the
     variables drawn; a prior the posterior was trained from that cannot be read, under the posterior; and no card
     available, under the device."""
+    cfg = cfg.at_frame_interval(posterior.experiment.frame_interval)
     store = resolve_store(store)
     count = require_at_least("observations", observations, 1)
     n = require_at_least("n_samples", n_samples, 1)
@@ -924,7 +927,7 @@ def calibrate_sets(cfg, posterior, design, *, variables=None, observations: int 
     # Each step's reading, the one at half the step first: its ranks and its in-distribution shares.
     readings_at = {divisor: {**ranked_results(posterior, representation, readable, rows.theta, n_samples=n,
                                               seed=seed, names=names, simulated=rows.count, redrawn=redrawn,
-                                              redrawn_as=redrawn_as),
+                                              redrawn_as=redrawn_as, temperatures=cfg.assumed_params),
                              "in_distribution": in_distribution_shares(readings, posterior.spread is not None)}
                    for divisor, (representation, readings, _readable) in read.items()}
     results = {"mode": "sets", "check": CHECK, "design": {"name": design.name, "sha256": digest}, "seed": seed}

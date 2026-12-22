@@ -668,7 +668,6 @@ _DERIVED = {**_FORCE, "derived": {"expr": "k*k_B*T/x_scale", "inputs": {"T": "K"
     ({"params": {"mu": {"value": 1.0, "lo": 0.0, "hi": None, "box": "linear"}}}, "param_max", "mu", "mu"),
     ({"params": {"mu": {"value": 1.0, "lo": 0.0, "hi": 2.0, "box": "log"}}}, "param_min", "mu", "log"),
     ({"scales": {"x_scale": {"value": 1.0, "lo": 0.0, "hi": 2.0}}}, "scale", "x_scale", "x_scale"),
-    ({"scales": {"t_scale": {"value": 100.0, "lo": 50.0, "hi": 4000.0}}}, "scale", "t_scale", "t_scale"),
     ({"scales": {"t_scale": {"value": None, "lo": None, "hi": None}}}, "scale", "t_scale", "t_scale"),
     ({"units": ("ms", "nm", "pN")}, "units", None, "length"),
     ({"name": ""}, "model", None, "name"), ({"name": "units"}, "model", None, "UNITS"),
@@ -1673,6 +1672,35 @@ def test_a_trial_that_does_not_stay_finite_names_the_step_first(models):
     said = _said(_sound(draft), "ok")
     assert "at the longest step a run takes stays finite" in said and "finest" not in said and "A save writes" in said
     assert "A recording measures x, unless the experiment says otherwise." in said      # the owner's own records c too
+
+
+def test_a_slow_model_is_judged_at_the_longest_frames_of_its_experiments(models, monkeypatch):
+    """A time scale whose upper limit is too long to simulate at the model's frames stops no save: it is said under
+    Attention, with both numbers and what lifts it, judged at 1 ms for a model with no experiment, and else at the longest
+    interval its experiments have, a bench one's too. The trial steps at that interval, and says so where it fails."""
+    from core.Models import stepping
+    steps, real = [], stepping.integrate
+    monkeypatch.setattr(stepping, "integrate", lambda compiled, starts, params, count, dt, **how: (
+        steps.append(dt), real(compiled, starts, params, count, dt, **how))[1])
+    slow = {"t_scale": {"value": 1000.0, "lo": 500.0, "hi": 4000.0}}
+    draft = _typed(scales=slow, ranges="first")
+    reading = _sound(draft)
+    assert ("At frames 1 ms apart the upper limit of t_scale must be below 3 s, and it is 4 s: a model that slow would settle "
+            "for 300,000 steps or more before its first frame, and a simulation takes fewer. Lower that limit, or record at a "
+            "longer frame interval.") in _said(reading, "warn")
+    assert steps == [pytest.approx(0.001 / 4)] and "the most it can be" not in _said(reading, "ok")
+    name = save_draft(draft)
+    _write_experiment(name, "camera", frame_interval=0.01)
+    _write_experiment(name, "night", bench=True, frame_interval=0.05)
+    steps.clear()
+    reading = _sound(open_draft(name))
+    assert "At frames" not in _said(reading, "warn") and steps == [pytest.approx(0.05 / 4)]
+    assert "the upper limit of t_scale is under 150 s, the most it can be" in _said(reading, "ok")
+    draft = open_draft(name)
+    draft.variables = [_variable(drift="mu*x", noise="0", start=1.0)]
+    draft.params["mu"].update(value=1e4, lo=1e3, hi=1e5)
+    (line,) = _errors(draft)
+    assert "Its step is the longest a run takes, 50 ms over the upper limit of t_scale" in line.sentence, line
 
 
 # ── files of an earlier PRISM, and models without a units file ───────────────────────────────────────────────────────

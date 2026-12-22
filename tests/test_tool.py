@@ -520,6 +520,10 @@ def test_a_stage_note_that_breaks_the_rule_is_refused_before_the_stage_runs(tool
     assert rec.calls[-1][1]["note"] == "padded"
 
 
+#: An experiment standing in: what a command reads of one before it hands it on, its frame interval.
+_EXPERIMENT = SimpleNamespace(name="development", frame_interval=0.001)
+
+
 def _sets_train_argv(bounds, *more):
     return ["sets", "train", *_cfg(bounds), "--prior", "tp", "--experiment", "development", *more]
 
@@ -540,7 +544,7 @@ def test_every_sets_train_flag_reaches_train_averaged_sets_as_a_keyword(tool_env
     priors, read = [], []
     monkeypatch.setattr(set_records, "load_training_prior",
                         lambda store, cfg, ref: priors.append(ref) or loaded_prior)
-    monkeypatch.setattr(experiments, "read_experiment", lambda path: read.append(Path(path)) or "EXPERIMENT")
+    monkeypatch.setattr(experiments, "read_experiment", lambda path: read.append(Path(path)) or _EXPERIMENT)
     trained = _Rec(_art(root, "posterior"))
     monkeypatch.setattr(set_average, "train_averaged_sets", trained)
     monkeypatch.setattr(set_fit_state, "kept_set_fit",
@@ -552,7 +556,7 @@ def test_every_sets_train_flag_reaches_train_averaged_sets_as_a_keyword(tool_env
                                  "--max-passes", "3", "--resume-fit", "kf", "--trainings", "3")) == 0
     assert priors == ["tp"], "sets train LOADS its prior"
     (cfg, prior, experiment), kw = trained.calls[0]
-    assert prior is loaded_prior and experiment == "EXPERIMENT"
+    assert prior is loaded_prior and experiment is _EXPERIMENT
     assert read == [config.experiments_folder(cfg.model) / "development.json"]
     assert set(kw) == {"sets", "learned", "seed", "wall_s", "pass_rows", "validation_rows", "batch_frames",
                        "call_frames", "max_passes", "resume_fit", "trainings", "device", "name", "note", "store"}
@@ -855,13 +859,15 @@ def test_sets_smoke_keeps_its_own_sizes(monkeypatch):
         raise AssertionError("the card test trained through the averaged training")
 
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
-    monkeypatch.setattr(tool_sets, "experiment_of", lambda cfg, name: SimpleNamespace(name=name, conditions=()))
+    monkeypatch.setattr(tool_sets, "experiment_of",
+                        lambda cfg, name: SimpleNamespace(name=name, conditions=(), frame_interval=0.001))
     monkeypatch.setattr(tool_sets, "_design", lambda cfg, name: SimpleNamespace(name=name, conditions=()))
     monkeypatch.setattr(set_records, "load_training_prior", lambda store, cfg, ref: "PRIOR")
     monkeypatch.setattr(set_training, "train_sets", trained)
     monkeypatch.setattr(set_average, "train_averaged_sets", spent)
+    cfg = SimpleNamespace(at_frame_interval=lambda seconds: cfg)
     with pytest.raises(_Stopped):
-        tool_sets.smoke_sets(SimpleNamespace(), prior="p", device="cuda", store=SimpleNamespace())
+        tool_sets.smoke_sets(cfg, prior="p", device="cuda", store=SimpleNamespace())
     ((kwargs),) = handed
     assert {key: kwargs[key] for key in tool_sets.SMOKE_TRAINING} == tool_sets.SMOKE_TRAINING
     assert "wall_s" not in kwargs and "trainings" not in kwargs
@@ -1410,7 +1416,7 @@ def test_every_sets_timing_and_smoke_flag_reaches_its_function_as_a_keyword(tool
     priors, read = [], []
     monkeypatch.setattr(set_records, "load_training_prior",
                         lambda store, cfg, ref: priors.append(ref) or loaded_prior)
-    monkeypatch.setattr(experiments, "read_experiment", lambda path: read.append(Path(path)) or "EXPERIMENT")
+    monkeypatch.setattr(experiments, "read_experiment", lambda path: read.append(Path(path)) or _EXPERIMENT)
     timed = _Rec(_art(root, "diagnostic"))
     monkeypatch.setattr(set_training, "time_sets", timed)
 
@@ -1420,7 +1426,7 @@ def test_every_sets_timing_and_smoke_flag_reaches_its_function_as_a_keyword(tool
                                   "--max-passes", "3")) == 0
     assert priors == ["tp"], "sets timing LOADS its prior"
     (cfg, prior, experiment), kw = timed.calls[0]
-    assert prior is loaded_prior and experiment == "EXPERIMENT"
+    assert prior is loaded_prior and experiment is _EXPERIMENT
     assert read == [config.experiments_folder(cfg.model) / "development.json"]
     assert set(kw) == {"sets", "learned", "seed", "wall_s", "pass_rows", "validation_rows", "batch_frames",
                        "call_frames", "max_passes", "device", "name", "note", "store"}

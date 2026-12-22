@@ -173,7 +173,8 @@ class _Checks:
                    "design": {"name": design.name, "sha256": set_calibration.design_digest(design)}, "seed": seed,
                    **set_calibration.calibration_results(names, ranks, spreads, n_samples=n_samples,
                                                          simulated=observations, redrawn=0,
-                                                         redrawn_as=set_calibration.redrawn_key(posterior)),
+                                                         redrawn_as=set_calibration.redrawn_key(posterior),
+                                                         temperatures=cfg.assumed_params),
                    "in_distribution": set_calibration.in_distribution_shares([], posterior.spread is not None)}
         results["floor"]["spread"] = self._read(self.spread, design, kwargs, 0.5)
         if set_inference.narrowed_region(posterior) is not None:

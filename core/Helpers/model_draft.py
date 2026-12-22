@@ -47,6 +47,7 @@ from core.Helpers import file_manager, input_files, model_import, model_store, u
 from core.Helpers.model_import import counted, listed
 from core.Models import user_model
 from core.Models.user_model import ModelParseError
+from core.SBI import frame_steps
 from core.refusals import Refusal
 
 log = logging.getLogger(__name__)
@@ -955,8 +956,6 @@ def _judge_scales(draft: Draft, units: dict, *, ranges_alone: bool) -> list[Line
             if ranges_alone:
                 lines.append(Line("warn", why))
                 continue
-        elif name == "t_scale" and _is_a(units[name], "s"):
-            why, part = model_store.t_scale_top_problem(_in_seconds(hi, units[name])) or "", "hi"
         if why:
             lines.append(Line("err", why, field="scale", row=name, part=part))
     return lines
@@ -1092,10 +1091,11 @@ def _judge(draft: Draft) -> tuple[Reading, dict]:
                             f"{counted(len(compiled.entry_points), 'drive')}. A recording measures "
                             f"{compiled.var_names[0]}, unless the experiment says otherwise."))
     scales, given, alone = _scales_of(draft, texts, units)
+    interval = _longest_interval(draft)
     doc, how, saves = None, {}, True
     if not any(line.kind == "err" for line in lines):
         doc = _document(draft, name, texts, compiled.param_names, scales)
-        lines += _judge_trial(draft, compiled, doc, units)
+        lines += _judge_trial(draft, compiled, doc, units, interval)
         try:
             if adds_ranges:
                 how, doc = {"alone": _ranges_alone(draft, compiled.param_names, units)}, draft.opened.doc
@@ -1118,9 +1118,9 @@ def _judge(draft: Draft) -> tuple[Reading, dict]:
                 lines.append(Line("ok", _NOTHING))
         except ValueError as error:                             # a rule of the store's own that nothing above foresaw
             lines.append(Line("err", str(error), field="model"))
-    lines += _attention(draft, compiled.param_names, units, texts, scales, alone, saves=saves)
+    lines += _attention(draft, compiled.param_names, units, texts, scales, alone, interval, saves=saves)
     if not adds_ranges and name == draft.original:
-        lines += _files_that_no_longer_fit(draft, name, texts, compiled)
+        lines += _files_that_no_longer_fit(draft, name, texts, compiled, interval)
     if any(line.kind == "err" for line in lines):
         doc = None
     return Reading(True, _ordered(lines), draft, doc=doc, **found), how
@@ -1267,11 +1267,28 @@ _TRIAL_WORDS = ((OverflowError, ": a number in it goes past the largest number t
                 (ValueError, ": a function in it is asked for a number that it has no value for"))
 
 
-def _judge_trial(draft: Draft, compiled, doc: dict, units: dict) -> list[Line]:
-    """The trial of the model: ``TRIAL_STEPS`` steps, undriven, at the usual values, of the longest step a run takes, one
-    time step over the upper limit of the time scale, in double precision on the processor, the starts and the noise from a fixed seed. Every state must be a
-    number in single precision too, the precision of a simulation: a path past its largest number is finite here and
-    infinite there."""
+def _longest_interval(draft: Draft) -> float:
+    """The longest frame interval, in seconds, among the experiments of the model a draft was opened from, the bench ones
+    with them: the frames a run of it can have that take the longest step, and that let its time scale be the longest. The
+    one PRISM's first experiment has for a model with none."""
+    held = _experiments_of(draft.original) if draft.original else []
+    return max((experiment.frame_interval for _what, _path, experiment in held), default=experiments.FRAME_INTERVAL_S)
+
+
+def _too_slow(draft: Draft, units: dict, interval: float) -> str:
+    """That the upper limit of the time scale is past what a simulation settles for at frames ``interval`` seconds apart;
+    "" when it is not, and where that limit is not known."""
+    hi = draft.scales["t_scale"]["hi"] if "t_scale" in units else None
+    if not _finite(hi) or hi <= 0 or not _is_a(units["t_scale"], "s"):
+        return ""
+    return frame_steps.too_slow(_in_seconds(hi, units["t_scale"]), interval)
+
+
+def _judge_trial(draft: Draft, compiled, doc: dict, units: dict, interval: float) -> list[Line]:
+    """The trial of the model: ``TRIAL_STEPS`` steps, undriven, at the usual values, of the longest step a run takes,
+    one frame of ``interval`` seconds over the upper limit of the time scale, in double precision on the processor, the
+    starts and the noise from a fixed seed. Every state must be a number in single precision too, the precision of a
+    simulation: a path past its largest number is finite here and infinite there."""
     import numpy as np
     import torch
     from core.Models import stepping
@@ -1283,7 +1300,7 @@ def _judge_trial(draft: Draft, compiled, doc: dict, units: dict) -> list[Line]:
                              dtype=torch.float64)
         normals = torch.randn((TRIAL_STEPS, 1, len(compiled.var_names)), dtype=torch.float64,
                               generator=torch.Generator().manual_seed(TRIAL_SEED))
-        step = config.DT_EXP_S / _in_seconds(draft.scales["t_scale"]["hi"], units["t_scale"])
+        step = interval / _in_seconds(draft.scales["t_scale"]["hi"], units["t_scale"])
         path = stepping.integrate(compiled, starts, torch.tensor(values, dtype=torch.float64), TRIAL_STEPS, step,
                                   normals=normals, corrected=False)[0]
     except Exception as error:                                  # noqa: BLE001 -- any numeric failure is the model's
@@ -1296,20 +1313,26 @@ def _judge_trial(draft: Draft, compiled, doc: dict, units: dict) -> list[Line]:
         at = int(ran_away.any(dim=0).nonzero()[0])
         which = compiled.var_names[int(ran_away[:, at].nonzero()[0])]
         return [Line("err", f"A trial of {TRIAL_STEPS} steps does not stay finite: {which} is no number any more after step "
-                            f"{at}. Its step is the longest a run takes, {_said(config.DT_EXP_S * 1e3)} ms over the upper "
+                            f"{at}. Its step is the longest a run takes, {frame_steps.in_ms(interval)} over the upper "
                             f"limit of t_scale, and a higher limit makes it finer: try that first. Then look at the "
                             f"equations, the usual values and the starts.", field="equation")]
-    return [Line("ok", f"A trial of {TRIAL_STEPS} steps at the longest step a run takes stays finite, and the upper limit of "
-                       f"t_scale is under {_said(model_store.T_SCALE_TOP_S)} s, the most it can be.")]
+    most = "" if _too_slow(draft, units, interval) else (
+        f", and the upper limit of t_scale is under {frame_steps.longest_time_scale(interval):g} s, the most it can be")
+    return [Line("ok", f"A trial of {TRIAL_STEPS} steps at the longest step a run takes stays finite{most}.")]
 
 
-def _attention(draft: Draft, parameters, units: dict, texts: dict, scales: dict, alone: list, *, saves: bool) -> list[Line]:
-    """What a person should know before a save, though nothing stops it. ``scales`` are those a save gives the model file,
-    and ``alone`` the ones it cannot, as ``_scales_of`` tells them. Without ``saves`` a save writes nothing, and nothing is
-    said of what it would leave out."""
+def _attention(draft: Draft, parameters, units: dict, texts: dict, scales: dict, alone: list, interval: float, *,
+               saves: bool) -> list[Line]:
+    """What a person should know before a save, though nothing stops it. ``scales`` are those a save gives the model
+    file, and ``alone`` the ones it cannot, as ``_scales_of`` tells them; ``interval`` is the longest frame interval of
+    the model's experiments. Without ``saves`` a save writes nothing, and nothing is said of what it would leave
+    out."""
     lines, opened = [], draft.opened
     if not parameters:
         lines.append(Line("warn", "With no parameter there is nothing to infer, so step 1 does not list this model."))
+    slow = _too_slow(draft, units, interval)
+    if slow:
+        lines.append(Line("warn", slow))
     lines += _what_stands_there(draft)
     new = [*_still_proposed(draft, "params", parameters, _NEW), *_still_proposed(draft, "scales", units, _NEW)]
     if new:
@@ -1401,14 +1424,15 @@ def _what_stands_there(draft: Draft) -> list[Line]:
 _STAYS = "The file stays as it is, and a run with it is refused: change it in the model's folder, or delete it there."
 
 
-def _files_that_no_longer_fit(draft: Draft, name: str, texts: dict, compiled) -> list[Line]:
-    """Each other bounds file and each experiment of the model that does not fit the equations as they stand, by name,
-    with why; an experiment this save writes again is none of them."""
+def _files_that_no_longer_fit(draft: Draft, name: str, texts: dict, compiled, interval: float) -> list[Line]:
+    """Each other bounds file and each experiment of the model that does not fit the equations as they stand, or, for the
+    first, the longest frame ``interval`` of the model's experiments, by name, with why; an experiment this save writes
+    again is none of them."""
     lines = []
     folder, words = config.model_folder(name), _words(draft)
     for file in model_store.other_files(name, draft.ranges):
         if file.startswith("bounds/"):
-            why = _why(lambda: model_store.bounds_trouble({**texts, "name": name}, folder / file, words))
+            why = _why(lambda: model_store.bounds_trouble({**texts, "name": name}, folder / file, words, interval))
             if why:
                 lines.append(Line("warn", f"The bounds file {Path(file).stem} no longer fits. {why} {_STAYS}"))
     rewritten = _own_default(draft)

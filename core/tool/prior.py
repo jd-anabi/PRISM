@@ -7,7 +7,8 @@ this prior; the build itself refuses a model that is not typed, and a bounds fil
 another model's folder, each naming its flag. The prior it writes is marked as screened on the model's own kernel,
 which is the mark a training on sets of recordings takes a prior by.
 
-THE FLAGS. ``--bounds``, ``--model`` and ``--device``; ``--name``
+THE FLAGS. ``--bounds``, ``--model`` and ``--device``; ``--experiment``, the experiment the prior is for, named as ``sets
+train`` names one, whose frame interval gives the screen the step its training takes (1 ms with none); ``--name``
 and ``--note``; and the build's seven settings, each handed on only when given, so that each default stays with the
 build, which reads it from config.py. Three go by another keyword in the build: ``--sweep-batch`` is the sweep's
 candidates a round (``global_batch_size``), ``--max-sets`` the sets that stop the walk (``n_max``) and ``--walk-step``
@@ -18,7 +19,7 @@ import.
 """
 from core.refusals import default_clause
 
-from . import config_args
+from . import config_args, sets
 from .config_args import add_config_flags, add_name_flags, knobs, report
 
 #: What Ctrl-C leaves behind in a prior's build: nothing, since its record is written only once it is whole.
@@ -37,6 +38,9 @@ def register(subparsers) -> dict:
             "the model's own kernel")
     p = subparsers.add_parser("prior", help=text, description=text)
     add_config_flags(p)
+    sets.value_flag(p, "prior", "--experiment", default=None, metavar="NAME",
+                    help="the experiment the prior is for, whose frame interval gives the screen its step, by its name: "
+                         + sets.NAMED)
     add_name_flags(p)
     p.add_argument("--num-iterations", type=int, default=None, metavar="N",
                    help="stability sweep iterations" + default_clause("num_iterations"))
@@ -63,9 +67,11 @@ def register(subparsers) -> dict:
 
 def _prior(args, store) -> int:
     from core.SBI import set_prior
-    cfg = config_args.make_cfg(args)
+    from core.SBI.frame_steps import in_ms
+    cfg = config_args.make_cfg(args, None if args.experiment is None else sets.experiment_name(args.experiment))
     print(f"[cfg] model={cfg.model} device={cfg.hw.device}", flush=True)
     print(f"[cfg] bounds={args.bounds}", flush=True)
+    print(f"[cfg] frames {in_ms(cfg.frame_interval)} apart, experiment={args.experiment or 'none'}", flush=True)
     print(f"[cfg] ND order:      {list(cfg.params_dict.keys())}", flush=True)
     print(f"[cfg] rescale order: {list(cfg.rescale_params.keys())}", flush=True)
     given = {KEYWORDS[knob]: value for knob, value in knobs(args, *KEYWORDS).items()}

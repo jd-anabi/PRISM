@@ -429,17 +429,18 @@ def test_a_log_scale_needs_a_lower_limit_above_0(page, models):
     assert not k.line.says() and not _said(page, "err")
 
 
-def test_a_time_scale_too_slow_to_simulate_is_refused_before_the_save(page, models):
-    """A save refuses a time scale whose upper limit is past what a simulation can settle for, so the page says it first,
-    under that scale's row, in seconds, whatever unit it is typed in."""
+def test_a_time_scale_too_slow_to_simulate_is_said_and_saved(page, models):
+    """A time scale whose upper limit is past what a simulation can settle for at the frames of the model's experiments is
+    said before a save, in seconds, whatever unit it is typed in, and stops none: an experiment of longer frames takes it."""
     _small(page)
     slow = page.scales.rows["t_scale"]
-    _type(slow.hi, 1e3 * model_store.T_SCALE_TOP_S)
+    _type(slow.hi, 3000)
     page.read_now()
-    assert "t_scale" in slow.line.words and "below" in slow.line.words and slow.hi.error(), slow.line.words
-    _type(slow.hi, 1e3 * model_store.T_SCALE_TOP_S - 1)
+    assert "the upper limit of t_scale must be below 3 s" in _said(page, "warn"), _said(page)
+    assert not slow.line.says() and not _said(page, "err") and page.save_button.isEnabled()
+    _type(slow.hi, 2999)
     page.read_now()
-    assert not slow.line.says() and not _said(page, "err")
+    assert "must be below" not in _said(page, "warn") and not _said(page, "err")
 
 
 def test_a_save_that_is_refused_shows_its_first_error_and_writes_nothing(page, models):

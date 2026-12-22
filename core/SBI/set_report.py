@@ -566,6 +566,7 @@ def _simulated_read(cfg, posterior, prior, designs: Designs, *, count: int, n: i
                                              n_samples=n, seed=seed, names=names, simulated=simulated.rows.count,
                                              redrawn=simulated.redrawn,
                                              redrawn_as=set_calibration.redrawn_key(posterior),
+                                             temperatures=cfg.assumed_params,
                                              each=None if hook is None else hook.each)
     return simulated, representation, results, hook
 
@@ -647,6 +648,7 @@ def report_sets(cfg, posterior, *, designs=None, threshold=None, confirming=(),
     the design, and a design the posterior cannot be read at as a calibration refuses it; a confirming posterior that
     cannot confirm (``_confirming``), under the confirming posterior; a prior the posterior was trained from that
     cannot be read, under the posterior; and no card available, under the device."""
+    cfg = cfg.at_frame_interval(posterior.experiment.frame_interval)
     store = resolve_store(store)
     count = require_at_least("observations", observations, 1)
     n = require_at_least("n_samples", n_samples, 1)

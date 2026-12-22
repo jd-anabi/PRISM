@@ -15,8 +15,8 @@ edit reads only a file that is new or has changed, and a change of the count rea
 being read, ``value`` says so (``FramesPending``) unless it is asked to wait. The same reading counts the columns of a
 .csv, whose last are read whatever stands before them: ``say_what_is_read`` says under a file's row which of them are
 read as which variable, as a warning where they may hold another. ``entries`` says what the table holds as typed, for a
-page to judge and remember. Amplitudes and frame intervals are never handed out to be remembered (``remembered``): they
-open blank at every launch.
+page to judge and remember. Amplitudes and frame intervals are never handed out to be remembered (``remembered``): both are
+blank at every launch, and a page may open the intervals at one it knows (``open_intervals``).
 """
 import math
 import os
@@ -209,6 +209,7 @@ class FileRow(QWidget):
     def __init__(self, made: int) -> None:
         super().__init__()
         self.made = made
+        self._given = ""                     # the frame interval it opened at, which nobody typed in it
         self.number = QLabel("")
         self.number.setTextFormat(Qt.PlainText)
         self.number.setFixedWidth(design.scaled(design.SIZE["field_h"]))
@@ -244,6 +245,11 @@ class FileRow(QWidget):
         self.path.set_value(path)
         self.interval.setText("" if interval is None else f"{interval:g}")
 
+    def open_at(self, interval: str) -> None:
+        """Its frame interval at ``interval``, as the page gives it: a row that holds no more is one nothing is typed in."""
+        self._given = interval
+        self.interval.setText(interval)
+
     def say_read(self, fact: "Fact | None") -> None:
         """``fact`` under the row, as information or as a warning: what its file's columns are read as; None says
         nothing."""
@@ -253,7 +259,7 @@ class FileRow(QWidget):
         self._read.setVisible(fact is not None)
 
     def typed(self) -> bool:
-        return bool(self.path.edit.text().strip() or self.interval.text().strip())
+        return bool(self.path.edit.text().strip() or self.interval.text().strip() not in ("", self._given))
 
     def stops(self) -> list:
         return [*self.path.stops(), self.interval]
@@ -434,7 +440,7 @@ class RecordingGroups(QWidget):
         self._made += 1
         row = FileRow(self._made)
         if self._every:
-            row.interval.setText(self._every)
+            row.open_at(self._every)
         row.changed.connect(lambda row=row: self._row_edited(row))
         return row
 
@@ -539,6 +545,14 @@ class RecordingGroups(QWidget):
         self._every = text.strip()
         for row, _group in self.rows():
             row.interval.setText(self._every)
+
+    def open_intervals(self, text: str) -> None:
+        """Every file row's frame interval set to ``text`` where it is blank or holds what the box of every recording's
+        held, and a row made from now on opens at it; one typed otherwise stands."""
+        before, self._every = self._every, text.strip()
+        for row, _group in self.rows():
+            if row.interval.text().strip() in ("", before):
+                row.open_at(self._every)
 
     # ── what the table holds ──
     def entries(self) -> list:

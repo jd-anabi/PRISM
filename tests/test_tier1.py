@@ -58,13 +58,13 @@ def test_the_tier1_box_parses_to_temperature_in_place_of_the_force_scale():
     from core.SBI import derived
     cfg = tier1_cfg()
     assert list(cfg.rescale_params) == ["x_scale", "t_scale", "T"]
-    assert derived.uses_derived_f_scale(cfg.rescale_idx)
+    assert derived.uses_derived_f_scale(cfg.rescale_idx, cfg.entry_points)
     assert {"n", "beta"} <= set(cfg.params_dict)
     assert cfg.k_b_cell == pytest.approx(1.380649e-2, rel=1e-9)
     assert cfg.observation_mode == "forced"
     assert derived_force_scale(with_truth(tier1_cfg())) == pytest.approx(46.99, abs=0.01)
     master = _master_cfg()
-    assert "f_scale" in master.rescale_idx and not derived.uses_derived_f_scale(master.rescale_idx)
+    assert "f_scale" in master.rescale_idx and not derived.uses_derived_f_scale(master.rescale_idx, master.entry_points)
 
 
 def test_a_prior_built_on_the_master_box_loads_under_the_tier1_box(store):

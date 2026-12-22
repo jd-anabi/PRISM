@@ -11,11 +11,12 @@ from pathlib import Path
 
 import pint
 
-from core import config
+from core import config, registry
 from .config import (
     SimConfig, detect_device,
     DT_EXP_S, T_MIN_EXP_S, T_MAX_EXP_S,
 )
+from .SBI import frame_steps
 from .Helpers import file_manager, input_files
 from .refusals import Refusal, missing_values_phrase, require_file
 
@@ -124,7 +125,7 @@ def units_to_factors(units: tuple) -> tuple[list[float], float]:
 # ── Pure config cores (no prompts) — shared by `python -m core` and the GUI ────────────
 def make_sim_config(model: str, labels: list[str], state_dep_drift: bool, bounds_file: str = None, *,
                     bounds_dicts=None, units_override=None,
-                    hw: "DeviceConfig | None" = None) -> SimConfig:
+                    hw: "DeviceConfig | None" = None, frame_interval: "float | None" = None) -> SimConfig:
     """
     Build a bounds-only SimConfig (no prompts) from a chosen model + bounds file. Ground-truth values,
     initial conditions, and T_obs are filled later (only for simulated inference). Shared by
@@ -141,6 +142,11 @@ def make_sim_config(model: str, labels: list[str], state_dep_drift: bool, bounds
 
     ``hw`` is the DeviceConfig to run on; None detects one. The GUI passes nothing and keeps
     detect_device(); the command-line tool builds it from --device.
+
+    ``frame_interval`` is the frame interval, in seconds, of the experiment in use: a simulation's fine step and a
+    prior's screen follow it. None, where no experiment is known, is ``DT_EXP_S``, 1 ms. A time scale too long to
+    simulate at the interval given is refused under the bounds; at None it is not, since the experiment that decides it
+    is not known.
     """
     if (bounds_file is None) == (bounds_dicts is None):
         raise Refusal("make_sim_config needs exactly one of bounds_file or bounds_dicts.")
@@ -162,6 +168,10 @@ def make_sim_config(model: str, labels: list[str], state_dep_drift: bool, bounds
         units_dict = tuple(str(u) for u in units_override)
     _, s_to_cell = units_to_factors(units_dict)
 
+    if frame_interval is not None and "t_scale" in rescale_params:
+        _t_scale, limits = rescale_params["t_scale"]
+        frame_steps.refuse_too_slow(max(limits) / s_to_cell, frame_interval)
+    spec = registry.get(model)
     # convert experimental constants from seconds to cell-file time units (training T-range)
     return SimConfig(
         model=model,
@@ -172,12 +182,13 @@ def make_sim_config(model: str, labels: list[str], state_dep_drift: bool, bounds
         rescale_params=rescale_params,
         force_params_dict=force_params_dict,
         units_dict=units_dict,
-        dt_exp=DT_EXP_S * s_to_cell,
+        dt_exp=(DT_EXP_S if frame_interval is None else float(frame_interval)) * s_to_cell,
         t_min_exp=T_MIN_EXP_S * s_to_cell,
         t_max_exp=T_MAX_EXP_S * s_to_cell,
         T_obs=None,                             # observation duration is supplied later, at the
                                                  # inference step (the GUI's field, or --t-obs)
         hw=detect_device() if hw is None else hw,
         sources={k: str(v) for k, v in (("bounds", bounds_file), ("units", units_path)) if v},
+        entry_points=tuple(getattr(getattr(spec, "compiled", None), "entry_points", ())),
     )
 

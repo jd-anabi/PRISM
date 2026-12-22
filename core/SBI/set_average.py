@@ -138,7 +138,7 @@ from core.artifacts import earlier
 from core.artifacts.store import Accept, StoreError, check_if_name_taken, resolve_store
 from core.refusals import FEWEST_AVERAGED, MOST_TRAININGS, Refusal
 from core.runs import public_entry
-from core.SBI import set_fit_state, set_records, set_training
+from core.SBI import frame_steps, set_fit_state, set_records, set_training
 from core.SBI.set_records import LoadedSetPosterior
 
 log = logging.getLogger(__name__)
@@ -425,6 +425,8 @@ def average_sets(cfg, posteriors: Sequence[str], *, name: str = "", note: str = 
              f"{', '.join(repr(_label(m)) for m in manifests)}, drawn from in turn, in the coordinates of the first"
              + (", each narrowed in one region." if narrowed else "."))
     first = manifests[0]
+    # The record's clock is the trainings' own, as each member's record holds it, whatever experiment ``cfg`` is of.
+    cfg = cfg.at_frame_interval(first.body["conditioning"]["experiment"]["frame_interval"])
     sizes = _sizes(manifests)
     entries = [{"id": m.id, "name": m.name, set_records.PAYLOAD: m.payloads.get(set_records.PAYLOAD),
                 "theta_mean": [float(v) for v in member.theta_mean.tolist()],
@@ -879,12 +881,18 @@ def train_averaged_sets(cfg, prior, experiment, *, trainings: int = 1, sets=None
         raise Refusal(f"The count of trainings is a whole number from 1 to {MAX_MEMBERS}; got {trainings!r}.",
                       field="trainings")
     trainings = int(trainings)
+    cfg = cfg.at_frame_interval(experiment.frame_interval)
     check_if_name_taken(if_name_taken)
     refuse_resume_beside_continuation(resume_fit, continue_after)
     store = resolve_store(store)
     given = dict(sets=sets, learned=learned, wall_s=wall_s, pass_rows=pass_rows, validation_rows=validation_rows,
                  batch_frames=batch_frames, call_frames=call_frames, max_passes=max_passes, device=device)
     kept = None if resume_fit is None else set_fit_state.kept_set_fit(store, resume_fit)
+    screened = getattr(prior, "manifest", None)
+    elsewhere = "" if screened is None else frame_steps.other_interval(frame_steps.screened_at(screened),
+                                                                       experiment.frame_interval)
+    if elsewhere:
+        log.warning(f"[sets] {elsewhere}")
     if continue_after is None and (kept is None or kept.config.get("averaging") is None):
         if trainings == 1:
             if seed is None:

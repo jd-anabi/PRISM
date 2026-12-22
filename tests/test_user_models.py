@@ -1649,9 +1649,10 @@ def test_a_version_5_file_is_checked_strictly(tmp_path):
     """A version-5 file gives every scale a value, a range and a unit, and is read as strictly as a version-4 one: its
     length and time scales are there, every other is one the model declares or a derived scale's own name, which a
     bounds file may range in place of what it is derived from; each holds exactly its four parts; its unit measures it,
-    and is the declared one for what a derived scale reads; its limits are above 0, the lower below the upper, its value
-    between them; and the time scale's upper limit leaves a recording its steps. Each fault is refused at load, the
-    message naming the scale, and so is a fault of any part version 4 has too."""
+    and is the declared one for what a derived scale reads; its limits are above 0, the lower below the upper, its
+    value between them. Each fault is refused at load, the message naming the scale, and so is a fault of any part
+    version 4 has too. A time scale of any length is read: how long a run can take depends on its experiment's frames,
+    and is refused there."""
     import json
     path = tmp_path / "UMTESTFIVE.json"
 
@@ -1660,6 +1661,9 @@ def test_a_version_5_file_is_checked_strictly(tmp_path):
         return model_store.load_user_model(path)
 
     assert load(_doc_version_5()) == _doc_version_5()
+    slow = _doc_version_5()
+    slow["rescale"]["t_scale"]["hi"] = 3000.0
+    assert load(slow) == slow
     own = _doc_version_5()
     own["rescale"]["f_scale"] = {"value": 10, "lo": 1, "hi": 1000, "unit": "pN"}      # as master.txt ranges it
     del own["rescale"]["T"]
@@ -1702,7 +1706,6 @@ def test_a_version_5_file_is_checked_strictly(tmp_path):
         ("limits that are one", scale("T", lo=300.0, hi=300.0), ["'T'", "lo must be < hi"]),
         ("a value under its range", scale("x_scale", value=9.0), ["'x_scale'", "outside", "9.0"]),
         ("a value over its range", scale("x_scale", value=101.0), ["'x_scale'", "outside", "101.0"]),
-        ("a time scale too long to simulate", scale("t_scale", hi=3000.0), ["t_scale", "3 s"]),
         ("no scales at all", {**_doc_version_5(), "rescale": None}, ["'rescale'"]),
     ]
     doc = _doc_version_5()
@@ -1718,7 +1721,6 @@ def test_a_version_5_file_is_checked_strictly(tmp_path):
         with pytest.raises(ValueError) as refused:
             load(doc)
         assert all(needle in str(refused.value) for needle in needles), (what, str(refused.value))
-    assert model_store.T_SCALE_TOP_S == 2 * model_store.T_SCALE_MAX_S == pytest.approx(3.0)
 
 
 def test_every_part_of_a_model_survives_a_save(own_models):
@@ -2374,11 +2376,12 @@ def test_a_taken_name_is_refused_in_any_case(own_models):
 def test_bounds_trouble_names_what_is_missing(own_models, tmp_path):
     """Why a bounds file cannot be used with a model is told as a run would refuse it, in a sentence that names what is
     at fault: a parameter of the equations it leaves out, one they do not name, limits that are no range, a scale that
-    may reach 0, no time scale or one too long to simulate, units that cannot give a temperature its force, and a file
-    that is not there or cannot be read. Each is a file a run fails on, one whose limits are no range before it starts,
-    at the Prior step; and a file a run takes is in no trouble, whatever scales it gives: each of the hair bundle's own
-    three, one of which ranges neither its force scale nor its temperature, one of which ranges the force scale itself,
-    and a scale no equation names."""
+    may reach 0, no time scale, units that cannot give a temperature its force, and a file that is not there or cannot
+    be read. Each is a file a run fails on, one whose limits are no range before it starts, at the Prior step. A time
+    scale too long to simulate at frames of 1 ms is told where the frames are given, and is no trouble at longer ones,
+    nor where nothing says which frames there will be. And a file a run takes is in no trouble, whatever scales it
+    gives: each of the hair bundle's own three, one of which ranges neither its force scale nor its temperature, one of
+    which ranges the force scale itself, and a scale no equation names."""
     from types import SimpleNamespace
     from core import cli
     from core.gui.panels.inference import prior_tab
@@ -2390,24 +2393,24 @@ def test_bounds_trouble_names_what_is_missing(own_models, tmp_path):
     path = tmp_path / "typed.txt"
     text = (shipped / "master_tier1.txt").read_text(encoding="utf-8")
 
-    def told(change=None, units=units) -> str:
+    def told(change=None, units=units, **given) -> str:
         held = text
         if change is not None:
             assert change[0] in text, change
             held = text.replace(*change)
         path.write_text(held, encoding="utf-8")
-        return model_store.bounds_trouble(doc, path, units)
+        return model_store.bounds_trouble(doc, path, units, **given)
 
-    def fails(units=units) -> bool:
+    def fails(units=units, **given) -> bool:
         """Whether a run fails on the file: at its configuration, the names a prior is built over, the limits the
         Prior step takes, its scales' draws, or its record's clock."""
         try:
-            cfg = cli.make_sim_config("UMTEST", [], True, str(path), units_override=units, hw=config.cpu_device())
+            cfg = cli.make_sim_config("UMTEST", [], True, str(path), units_override=units, hw=config.cpu_device(), **given)
             set_prior._own_order(cfg, spec)
             assert prior_tab._limits_trouble(cfg) == ""
             assert prior_parts.build_rescale_prior(cfg).sample((8,)).isfinite().all()
             assert cfg.steady_idx > 0
-            if derived.uses_derived_f_scale(cfg.rescale_idx):
+            if derived.uses_derived_f_scale(cfg.rescale_idx, spec.compiled.entry_points):
                 assert cfg.k_b_cell > 0
         except (ValueError, KeyError, AssertionError):
             return True
@@ -2429,9 +2432,11 @@ def test_bounds_trouble_names_what_is_missing(own_models, tmp_path):
     for change, needle in ((("t_scale in (1,", "t_scale in (0,"), "t_scale"),
                            (("x_scale in (10,", "x_scale in (-10,"), "x_scale"),
                            (("t_scale in (1, 40)\n", ""), "t_scale"),
-                           (("t_scale in (1, 40)", "t_scale in (1, 3000)"), "3 s"),
                            (("lam in (0.1, 50)", "lam in 0.1, 50"), "typed.txt")):
         assert needle in told(change) and fails(), change
+    slow = ("t_scale in (1, 40)", "t_scale in (1, 3000)")
+    assert "below 3 s" in told(slow, frame_interval=0.001) and fails(frame_interval=0.001) and fails()
+    assert told(slow, frame_interval=0.01) == told(slow) == "" and not fails(frame_interval=0.01)
     assert "force" in told(units=("nm", "ms")) and fails(units=("nm", "ms"))
     assert "mz" in told(units=("nm", "ms", "mz")) and fails(units=("nm", "ms", "mz"))
     assert "gone.txt" in model_store.bounds_trouble(doc, tmp_path / "gone.txt", units)
@@ -2483,10 +2488,10 @@ def test_a_model_with_a_drive_is_still_refused_by_inference(tmp_path, monkeypatc
 @pytest.mark.usefixtures("own_models")
 def test_model_store_rejects_unusable_values_and_names():
     """Values/names that would persist a registered-but-unstreamable model must fail at save time:
-    t_scale past the transient budget, non-finite numbers, and Windows reserved device names."""
+    non-finite numbers, and Windows reserved device names. A slow time scale is saved: its experiment's frames may be long."""
     doc = _doc("UMTESTVAL")
-    for t_scale, needle in ((2.0, "t_scale must be below"), (float("inf"), "finite"),
-                            (float("nan"), "finite")):
+    model_store.save_user_model({**doc, "name": "UMTESTSLOW", "rescale": {"x_scale": 10.0, "t_scale": 2.0}})
+    for t_scale, needle in ((float("inf"), "finite"), (float("nan"), "finite")):
         try:
             model_store.save_user_model({**doc, "rescale": {"x_scale": 10.0, "t_scale": t_scale}})
         except ValueError as e:

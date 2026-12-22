@@ -162,7 +162,7 @@ log = logging.getLogger(__name__)
 N_SAMPLES = 1000
 #: How far, relatively, a recording's frame interval may lie from the experiment's, and the ends of the family's
 #: lengths widened by as much.
-INTERVAL_TOLERANCE = 0.01
+INTERVAL_TOLERANCE = experiments.INTERVAL_TOLERANCE
 #: The observation's file of recordings.
 RECORDINGS_FILE = "recordings.pt"
 #: The check a cell simulated at a design draws its keys and its starts as (``set_calibration.check_seed``).
@@ -1218,6 +1218,7 @@ def infer_sets(cfg, posterior, experiment, recordings: Sequence[GivenRecording],
     of another design than its round's, under the recordings, and of another digest than its region's observation
     without the consent to read another observation, under that consent. Refused once reduced, before anything is
     drawn or written: a recording that reduces to numbers that are not all finite, under the recording."""
+    cfg = cfg.at_frame_interval(posterior.experiment.frame_interval)
     store = resolve_store(store)
     n = require_at_least("n_samples", N_SAMPLES if n_samples is None else n_samples, 1)
     _free_names(store, name, observation_name, if_name_taken)
@@ -1322,6 +1323,7 @@ def infer_cell_sets(cfg, posterior, design, cell, *, variables=None, seed: "int 
     finite, under the cell; and, for a narrowed posterior, recordings of another digest than its region's observation
     without the consent to read another observation, under that consent. Refused once reduced, before anything is
     drawn or written: a recording that reduces to numbers that are not all finite, under the cell."""
+    cfg = cfg.at_frame_interval(posterior.experiment.frame_interval)
     from core.SBI import set_calibration        # which imports this module
     store = resolve_store(store)
     n = require_at_least("n_samples", N_SAMPLES if n_samples is None else n_samples, 1)

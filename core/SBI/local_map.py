@@ -970,6 +970,7 @@ def map_sets(cfg, posterior, design, *, variables=None, cells=None, prior_draws:
     refuses them (``set_calibration.design_of``); a prior the posterior was trained from that cannot be read, under the
     posterior; no card available; a cell that cannot be read or stands too near the box's edge or the guard, and no
     point at all, under the cell; and draws of the prior that stay too near them, under the draws."""
+    cfg = cfg.at_frame_interval(posterior.experiment.frame_interval)
     store = resolve_store(store)
     count, draws, card = _settled(cfg, "local map", replicates=replicates, route=route, prior_draws=prior_draws,
                                   step=step, cloud_calls=cloud_calls, cloud_spread=cloud_spread, device=device)
@@ -1043,6 +1044,7 @@ def rough_sets(cfg, experiment, *, prior=None, variables=None, cells=None, prior
     prior over other parameters than the box's, under the prior; no card available; a cell that cannot be read or
     stands too near the box's edge or the guard, and no point at all, under the cell; and draws that stay too near
     them, under the draws."""
+    cfg = cfg.at_frame_interval(experiment.frame_interval)
     store = resolve_store(store)
     count, draws, card = _settled(cfg, "rough report", replicates=replicates, route=route, prior_draws=prior_draws,
                                   step=step, cloud_calls=cloud_calls, cloud_spread=cloud_spread, device=device)

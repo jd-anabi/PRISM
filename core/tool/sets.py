@@ -270,10 +270,7 @@ def config_of(args):
 def experiment_of(cfg, name: str):
     """The experiment ``name`` (``experiment_name``'s) of the configuration's model: in its folder of experiments, or
     in its folder of bench experiments for a name below it."""
-    from core import config, experiments
-    folder, _slash, stem = name.rpartition("/")
-    found = config.bench_experiments_folder(cfg.model) if folder else config.experiments_folder(cfg.model)
-    return experiments.read_experiment(found / f"{stem}.json")
+    return config_args.read_experiment(cfg.model, name)
 
 
 def _design(cfg, name: str):
@@ -354,6 +351,7 @@ def _fit(args, store, stage, names) -> int:
     cfg = config_of(args)
     prior = set_records.load_training_prior(store, cfg, args.prior)
     experiment = experiment_of(cfg, name)
+    cfg = cfg.at_frame_interval(experiment.frame_interval)
     seed = _seed(args, store)
     given = knobs(args, *names)
     if sets is not None:
@@ -624,6 +622,7 @@ def smoke_sets(cfg, *, prior: "str | None" = None, seed: int = 0, device: str = 
     rng.require_seed(seed)
     seeds = {stage: rng.require_seed(seed + number) for number, stage in enumerate(SMOKE_STAGES)}
     family = experiment_of(cfg, SMOKE_FAMILY)
+    cfg = cfg.at_frame_interval(family.frame_interval)
     pair, bench = _design(cfg, SMOKE_PAIR), _design(cfg, SMOKE_BENCH)
     _refuse_a_condition_named_spontaneous(bench)
     seconds, records = {}, []
@@ -720,11 +719,11 @@ def _simulated_recordings(cfg, posterior, prior, design, *, seed: int, device: s
 
 # ── the parsers ──────────────────────────────────────────────────────────────────────────────────────────────────────
 #: How a flag names an experiment's file, in the model's folder of experiments or in its folder of bench experiments.
-_NAMED = "its file in the model's folder of experiments, without .json, or bench/ and its name for a bench experiment"
-_EXPERIMENT_HELP = f"the experiment the recordings are made under, by its name: {_NAMED}"
+NAMED = "its file in the model's folder of experiments, without .json, or bench/ and its name for a bench experiment"
+_EXPERIMENT_HELP = f"the experiment the recordings are made under, by its name: {NAMED}"
 #: The help of ``--design`` on a check at a design and on a cell's inference: a design is read as the pass rule reads
 #: each of its own.
-_DESIGN_HELP = (f"the experiment whose recordings are the design, by its name: {_NAMED}; the file of that name when it "
+_DESIGN_HELP = (f"the experiment whose recordings are the design, by its name: {NAMED}; the file of that name when it "
                 "records the posterior's channels, else the one twin named after it, NAME-*.json, that does")
 
 

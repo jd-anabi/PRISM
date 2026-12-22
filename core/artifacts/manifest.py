@@ -172,12 +172,13 @@ def config_from_cfg(cfg) -> dict:
     recordings (its observation mode, its rotation switch, its frequency-response settings): a record's
     mode, where its kind has one, is its body's.
 
-    On a box that declares temperature in place of the force scale, the block also carries ``tier1``
-    -- the relation the force scale is derived by, Boltzmann's constant in the cell's units and the
-    temperature's range -- and ``assumed_params``, the parameters reported as assumed inputs. A reader
-    of the record then knows what every simulation behind it was driven at without the bounds file.
-    Both keys are absent on every other box. ``k_b_cell`` is read only on such a box, because it
-    raises for a units file with no force unit.
+    On a box that declares a temperature in place of a scale the model works out from it, the hair
+    bundle's force scale, the block also carries ``tier1`` -- the relation the scale is derived by,
+    Boltzmann's constant in the cell's units (absent on units that name no force, which such a scale
+    need not be) and the temperature's range, the first's where there are several -- and
+    ``assumed_params``, the parameters reported as assumed inputs. A reader of the record then knows
+    what every simulation behind it was driven at without the bounds file. Both keys are absent on
+    every other box.
     """
     from core.SBI import derived
     from core.SBI.reparam import resolved_log_params
@@ -193,14 +194,19 @@ def config_from_cfg(cfg) -> dict:
         "state_dep_drift": bool(cfg.state_dep_drift),
         "steady_idx": int(cfg.steady_idx), "dt_nd_min": float(cfg.dt_nd_min),
         "dt_exp": float(cfg.dt_exp), "t_min_exp": float(cfg.t_min_exp), "t_max_exp": float(cfg.t_max_exp),
-        "t_scale_bounds": [float(v) for v in cfg.t_scale_bounds], "n_grid": int(cfg.t.shape[0]),
+        "t_scale_bounds": [float(v) for v in cfg.t_scale_bounds], "n_grid": cfg.n_grid,
         "spontaneous_only": not cfg.has_forcing,
         "units": list(cfg.units_dict) if isinstance(cfg.units_dict, (list, tuple)) else None,
         "device": cfg.hw.device.type, "dtype": str(cfg.hw.dtype),
     }
-    if derived.uses_derived_f_scale(cfg.rescale_idx):
-        _, (t_lo, t_hi) = cfg.rescale_params[derived.TEMPERATURE_PARAM]
-        block["tier1"] = {"relation": "f_scale = N * beta * k_B * T / x_scale",
-                          "k_b_cell": float(cfg.k_b_cell), "T_range": [float(t_lo), float(t_hi)]}
-        block["assumed_params"] = list(cfg.assumed_params)
+    assumed = cfg.assumed_params
+    if assumed:
+        _, (t_lo, t_hi) = cfg.rescale_params[assumed[0]]
+        try:
+            constant = {"k_b_cell": float(cfg.k_b_cell)}
+        except ValueError:                  # units that name no force
+            constant = {}
+        block["tier1"] = {"relation": derived.relation(cfg.rescale_idx, cfg.entry_points), **constant,
+                          "T_range": [float(t_lo), float(t_hi)]}
+        block["assumed_params"] = list(assumed)
     return block

@@ -113,6 +113,10 @@ GROWTH_LIMIT = 50.0
 #: least ``FEWEST_FRAMES``.
 FRAME_TOLERANCE = 1e-9
 FEWEST_FRAMES = 2
+#: How far, relatively, a recording's frame interval may lie from the one trained for and be that interval: a rate typed
+#: as an interval of six digits is never the number an experiment holds, and an inference reads one this close
+#: (core/SBI/set_inference.py).
+INTERVAL_TOLERANCE = 0.01
 #: The folder, inside a model's folder of experiments, of its bench experiments (the module's account).
 BENCH_FOLDER = "bench"
 
@@ -406,10 +410,10 @@ def bench_experiment(name: str, *, trained_for: Experiment, recordings) -> Exper
     trained for the experiment ``trained_for`` (the module's account of the bench experiment): its model, channels,
     frame interval and family ``trained_for``'s, one condition each distinct drive, and its recordings the rows, in their
     order, each its drive's condition (None for a spontaneous one) at the length its frames take at the training's
-    frame interval. Refused under the recordings: no row, and a row at another frame interval than the training's, of a
-    number of frames that is not whole or fewer than ``FEWEST_FRAMES``, of a tone whose numbers are not finite or whose
-    frequency is not above 0, or of tones on a family that drives other than one entry point, each naming the row by
-    its place, from 1, and its file."""
+    frame interval. Refused under the recordings: no row, and a row at another frame interval than the training's
+    (further than ``INTERVAL_TOLERANCE`` from it), of a number of frames that is not whole or fewer than
+    ``FEWEST_FRAMES``, of a tone whose numbers are not finite or whose frequency is not above 0, or of tones on a family
+    that drives other than one entry point, each naming the row by its place, from 1, and its file."""
     rows, family, interval = list(recordings), trained_for.family, trained_for.frame_interval
     if not rows:
         raise Refusal("A bench experiment is written from at least one recording; none was given.", field="recordings")
@@ -418,10 +422,11 @@ def bench_experiment(name: str, *, trained_for: Experiment, recordings) -> Exper
     written = []
     for number, row in enumerate(rows, start=1):
         label = f"Recording {number} ('{row.path}')"
-        if not _is_number(row.frame_interval) or abs(row.frame_interval - interval) > FRAME_TOLERANCE * interval:
+        if not _is_number(row.frame_interval) or abs(row.frame_interval - interval) > INTERVAL_TOLERANCE * interval:
             raise Refusal(f"{label} is at a frame interval of {_said(row.frame_interval)} s, and the experiment "
                           f"'{trained_for.name}' the posterior was trained for records at {interval:g} s: its training "
-                          f"read recordings at that frame interval alone.", field="recordings")
+                          f"read recordings at that frame interval alone, within {100 * INTERVAL_TOLERANCE:g} %.",
+                          field="recordings")
         frames = _whole(row.frames)
         if frames is None or frames < FEWEST_FRAMES:
             raise Refusal(f"{label} holds {_said(row.frames)} frames, and a recording holds a whole number of frames, "

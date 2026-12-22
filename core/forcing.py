@@ -7,14 +7,13 @@ identical rescale logic (f_scale/f_offset from the rescale block if present, els
 t_scale). An index that names T and no f_scale -- a tier-1 box's inferred index -- raises RuntimeError instead
 (``require_simulator_index``).
 
-Kept light on purpose (torch, numpy, the helpers and ``core.SBI.derived``, which imports only torch;
-no sbi import) so the GUI and headless tests can import it without pulling the SBI stack.
+Kept light on purpose (torch, numpy and the helpers; no sbi import) so the GUI and headless tests can import it without
+pulling the SBI stack.
 """
 import numpy as np
 import torch
 
 from core.Helpers import helpers
-from core.SBI import derived as _derived
 
 # The kinds an older model file's per-variable forcing may name, and each kind's settings: the model file's reader
 # checks such a file against them before it migrates it (core/Helpers/model_store.py). An experiment's kinds are the
@@ -41,7 +40,7 @@ def require_simulator_index(rescale_idx: dict) -> None:
     a refusal, raised before anything is built or simulated. An index that names f_scale, or neither
     name (Hopf-style), passes.
     """
-    if _derived.uses_derived_f_scale(rescale_idx):
+    if "T" in rescale_idx and "f_scale" not in rescale_idx:
         raise RuntimeError(
             f"This rescale index names 'T' and no 'f_scale' ({dict(rescale_idx)}): temperature stands in "
             f"the force scale's column, and the force scale must be derived as "

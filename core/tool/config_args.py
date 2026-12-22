@@ -77,8 +77,19 @@ def model_for(args) -> str:
     return model_from_path(args.model, args.bounds)
 
 
-def make_cfg(args):
-    """The SimConfig the shared flags describe, and nothing else: no truth loaded, nothing printed.
+def read_experiment(model: str, name: str):
+    """The experiment ``name`` (``sets.experiment_name``'s) of ``model``: in its folder of experiments, or in its folder
+    of bench experiments for a name below it."""
+    from core import config, experiments
+    folder, _slash, stem = name.rpartition("/")
+    found = config.bench_experiments_folder(model) if folder else config.experiments_folder(model)
+    return experiments.read_experiment(found / f"{stem}.json")
+
+
+def make_cfg(args, experiment: "str | None" = None):
+    """The SimConfig the shared flags describe, and nothing else: no truth loaded, nothing printed. ``experiment``, the
+    name of the experiment it is for, gives it that experiment's frame interval, 1 ms with none: a command that reads its
+    experiment later, or whose posterior has its own, puts it at that one's itself.
 
     A model of one's own whose drives enter at its entry points is admitted, since every command's stages drive a
     model there; a name that is no registered model of one's own with at least one ND parameter is refused, answered
@@ -104,7 +115,8 @@ def make_cfg(args):
                              f"(detected {hw.device.type}).")
     else:
         hw = config.cpu_device() if args.device == "cpu" else None
-    return cli.make_sim_config(model, labels, registry.state_dep_drift(model), args.bounds, hw=hw)
+    given = {} if experiment is None else {"frame_interval": read_experiment(model, experiment).frame_interval}
+    return cli.make_sim_config(model, labels, registry.state_dep_drift(model), args.bounds, hw=hw, **given)
 
 
 def close_sink(title, fig) -> None:

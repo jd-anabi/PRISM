@@ -161,17 +161,6 @@ _WINDOWS_RESERVED = frozenset({"CON", "PRN", "AUX", "NUL"}
                               | {f"COM{i}" for i in range(1, 10)}
                               | {f"LPT{i}" for i in range(1, 10)})
 
-# Streaming feasibility ceiling for t_scale (seconds per ND unit) in versions 1 to 4, whose bounds DOUBLE t_scale,
-# and SimConfig.steady_idx = TRANSIENT_ND_UNITS / (DT_EXP_S / (2*t_scale)) must stay < N_ND_MAX or
-# every simulation stops at the steady_idx assert of core/sim_config.py after a clean save. The transient is those
-# steady_idx steps at the box's finest step, whatever the time scale; a recording then takes a whole
-# number of steps per frame, ceil(r) for a frame of r finest steps (core.SBI.clock), so one near the
-# box's top needs ceil(r)/r more recorded steps than r -- up to twice as many just above r = 1, where a
-# model at this ceiling has the least room left for its recording.
-T_SCALE_MAX_S = config.N_ND_MAX * config.DT_EXP_S / (2.0 * config.TRANSIENT_ND_UNITS)
-# The same ceiling for the upper limit of a time scale's range, which every later version gives.
-T_SCALE_TOP_S = 2 * T_SCALE_MAX_S
-
 
 def validate_name(name: str) -> str:
     """Canonicalize + validate a model name; returns the UPPERCASE canonical form or raises ValueError."""
@@ -271,8 +260,8 @@ def forcing_value_problem(var_name: str, pname: str, value: float) -> "str | Non
 
     The version-3 check (``_check_schema``) raises it, so that a version-1-to-3 file whose drive
     these rules refuse is refused at load and at save, in the words it always was, though the
-    migration to version 4 drops the drive's settings. A sentence rather than a raise, as
-    ``t_scale_problem`` is: PUBLIC, the one wording of the rule.
+    migration to version 4 drops the drive's settings. A sentence rather than a raise: PUBLIC, the
+    one wording of the rule.
 
     The amplitude is a magnitude (the comment above ``_POSITIVE_FORCING``), so a negative one is
     refused; 0 stays legal: "no drive".
@@ -286,28 +275,6 @@ def forcing_value_problem(var_name: str, pname: str, value: float) -> "str | Non
         return (f"Variable '{var_name}': forcing amp must be >= 0 (got {value:g}). An amplitude is a "
                 f"magnitude: a drive's sign is set by its phase (or, for an exponential drive, by its "
                 f"sign), and the amplitude's saved box starts at 0.")
-    return None
-
-
-def t_scale_problem(t_scale: float) -> "str | None":
-    """The sentence refusing a t_scale at or above ``T_SCALE_MAX_S``, or None when it is below.
-    ``t_scale`` must already be finite and positive. The version-3 check of the two scales raises it, so
-    that an older file is refused in the words it always was; a scale with a range of its own is held to
-    ``t_scale_top_problem``."""
-    if t_scale >= T_SCALE_MAX_S:
-        return (f"t_scale must be below {T_SCALE_MAX_S:g} s: slower models exceed the transient "
-                f"budget (N_ND_MAX={config.N_ND_MAX} fine steps at the {config.DT_EXP_S * 1e3:g} ms "
-                "sample rate) and could never stream.")
-    return None
-
-
-def t_scale_top_problem(top_s: float) -> "str | None":
-    """The sentence refusing a time scale whose upper limit, ``top_s`` in seconds, is at or above ``T_SCALE_TOP_S``, or
-    None when it is below: one rule for a model file's range and a bounds file's (``bounds_trouble``)."""
-    if top_s >= T_SCALE_TOP_S:
-        return (f"The upper limit of t_scale must be below {T_SCALE_TOP_S:g} s, and it is {top_s:g} s: a model that "
-                f"slow would settle for {config.N_ND_MAX:,} steps or more before its first frame, and a simulation "
-                f"takes fewer.")
     return None
 
 
@@ -444,9 +411,6 @@ def _check_rescale(rescale) -> None:
         if _finite(rescale[key], key) <= 0:
             raise ValueError(f"{key} must be > 0 (it redimensionalizes the model's output, and a model "
                              f"eligible for inference infers it within half to twice this value).")
-    problem = t_scale_problem(float(rescale["t_scale"]))
-    if problem:
-        raise ValueError(problem)
 
 
 def _listed(words) -> str:
@@ -704,7 +668,9 @@ def declared_scales(doc: dict) -> dict[str, str]:
 
 
 def _check_scales(doc: dict) -> None:
-    """The scales of a version-5 doc whose other parts are sound; raises ValueError naming the scale at fault."""
+    """The scales of a version-5 doc whose other parts are sound; raises ValueError naming the scale at fault. A time
+    scale of any length is sound: whether a simulation can settle at it follows from the frames an experiment records,
+    which are not the model's (core/SBI/frame_steps.py)."""
     scales = doc.get("rescale")
     if not isinstance(scales, dict):
         raise ValueError("'rescale' must be an object of scale -> {value, lo, hi, unit}.")
@@ -727,10 +693,6 @@ def _check_scales(doc: dict) -> None:
             if name in scales and name not in needed:
                 raise ValueError(f"'rescale' gives both '{entry['scale']}' and '{name}', which it is derived from: "
                                  f"with '{entry['scale']}' given, nothing reads '{name}'. Give one or the other.")
-    time = scales["t_scale"]
-    problem = t_scale_top_problem(unit_rules.to_cell(time["hi"], time["unit"], ("s",)))
-    if problem:
-        raise ValueError(problem)
 
 
 def _check_scale(name: str, held, declared: str, *, is_input: bool) -> None:
@@ -1169,23 +1131,25 @@ def _holds(path: Path, doc: dict) -> bool:
         return False
 
 
-def bounds_trouble(doc: dict, path, units) -> str:
+def bounds_trouble(doc: dict, path, units, frame_interval: "float | None" = None) -> str:
     """Why the bounds file ``path`` cannot be used with the model of ``doc``, in a sentence naming what is at fault; ""
     for a file a run takes. ``units`` are the units its numbers are in, as ``cli.make_sim_config`` takes them: the units
     file's words, or its path; None for the model's own units file.
 
     What a run refuses, and no more: a file it cannot read, and units it cannot; a parameter of the equations with no
-    limits, and one the equations do not name; limits that are no range, by the rule the Prior step holds them to before
-    a run starts; no time scale, or one too long to simulate; a scale whose range reaches 0, every draw of which on a
-    log scale would be no number (``prior_parts.build_rescale_prior``); and a temperature the units give no force for. A
-    scale left out, or one nothing reads, is no trouble: only a drive needs its scale, and says so. Whatever the file
-    and the units hold, the answer is a sentence. Raises ModelParseError for a ``doc`` that does not compile."""
+    limits, and one the equations do not name; limits that are no range, by the rule the Prior step holds them to
+    before a run starts; no time scale; a scale whose range reaches 0, every draw of which on a log scale would be no
+    number (``prior_parts.build_rescale_prior``); and a temperature the units give no force for. A scale left out, or
+    one nothing reads, is no trouble: only a drive needs its scale, and says so. A time scale too long to simulate is
+    told only with a ``frame_interval``, in seconds, the longest a run of the file can have: with none, an experiment
+    of longer frames may yet take it. Whatever the file and the units hold, the answer is a sentence. Raises
+    ModelParseError for a ``doc`` that does not compile."""
     from core import cli
     from core.SBI import derived
     compiled = compile_model(doc)
     try:
         cfg = cli.make_sim_config(doc["name"], list(compiled.param_names), compiled.state_dep_noise, str(path),
-                                  units_override=units, hw=config.cpu_device())
+                                  units_override=units, hw=config.cpu_device(), frame_interval=frame_interval)
     except (Refusal, FileNotFoundError) as e:
         return str(e)
     except Exception as e:                   # noqa: BLE001 -- pint alone raises several kinds, for a word it misreads
@@ -1209,16 +1173,10 @@ def bounds_trouble(doc: dict, path, units) -> str:
     for name, (_value, (lo, _hi)) in cfg.rescale_params.items():
         if "scale" in name and lo <= 0:
             return f"The lower limit of {name}, {lo:g}, must be above 0: a scale is drawn evenly on a log scale."
-    too_long = t_scale_top_problem(cfg.t_scale_bounds[1] * config.DT_EXP_S / cfg.dt_exp)
-    if too_long:
-        return too_long
-    if derived.uses_derived_f_scale(cfg.rescale_idx):
-        try:
-            cfg.k_b_cell
-        except ValueError:
-            return (f"It ranges the temperature {derived.TEMPERATURE_PARAM}, and the units, "
-                    f"{' '.join(cfg.units_dict)}, name no force and length, such as pN and nm, to give the force it "
-                    f"implies in.")
+    lost = derived.without_a_unit(cfg.rescale_idx, compiled.entry_points, compiled.constants, cfg.units_dict)
+    if lost:
+        return (f"It ranges the temperature {lost[0]}, and the units, {' '.join(cfg.units_dict)}, name no force and length, "
+                f"such as pN and nm, to give the force it implies in.")
     return ""
 
 

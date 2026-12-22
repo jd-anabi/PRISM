@@ -54,7 +54,7 @@ _SETS = "the generic set, whole, and for an experiment of several variables the 
 _CELLS = "every cell of the model's folder that holds every parameter of the box"
 
 _PER_LEAF = {
-    "prior": {**_CONFIG, **_NAMES,
+    "prior": {**_CONFIG, **_NAMES, "--experiment": (BEHAVIOUR, "none: frames of 1 ms"),
               **_value("--num-iterations", "--sweep-batch", "--max-sets", "--walk-step",
                        "--stability-units", "--min-cluster-size", "--min-samples")},
     # the family of sets of recordings: the trainer's budget is given in minutes and handed on in seconds, and its

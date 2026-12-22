@@ -271,6 +271,7 @@ prior only with that mark. No built-in model's prior is built here.
 - `--bounds PATH` — required; see [Configuration flags](#configuration-flags).
 - `--model NAME` — see [Configuration flags](#configuration-flags) (default the model folder the bounds file is in, upper-cased).
 - `--device auto|cpu|cuda` — see [Configuration flags](#configuration-flags) (default auto).
+- `--experiment NAME` — the experiment the prior is for, by its name, as [sets](#sets) reads one: its frame interval gives the screen the step a training on it takes. The record says the interval, and a training at another warns of it (default none: frames of 1 ms).
 - `--name NAME` — see [Naming flags](#naming-flags).
 - `--note TEXT` — see [Naming flags](#naming-flags).
 - `--num-iterations N` — rounds of the global census; each round screens its candidates over the whole stability duration, so rounds cost time (default 50).
@@ -292,13 +293,14 @@ both also in the record's `log.txt`
 ([The prior](science.md#the-prior) says what they mean).
 
 **Refuses**, before the sweep starts, a taken name, a model that is not a typed model of one's own
-`(--model)`, a bounds file of another model's folder or one that does not name the model's
-parameters `(--bounds)`, and any setting out of range, naming its flag: a count below 1, a
-`--min-cluster-size` below 2, a negative `--sweep-batch`, a `--walk-step` or `--stability-units`
-that is not positive, and a `--stability-units` that holds no fine step or more fine steps than the
-kernel counts exactly. On a box that declares the temperature `T` in place of the force scale it
-refuses, there too, units that name no force unit or no length unit, which the force scale is
-derived with; the line ends at the message, as the tool has no units flag.
+`(--model)`, a bounds file of another model's folder, one that does not name the model's parameters
+or one whose time scale is too long to simulate at the experiment's frames `(--bounds)`, and any
+setting out of range, naming its flag: a count below 1, a `--min-cluster-size` below 2, a negative
+`--sweep-batch`, a `--walk-step` or `--stability-units` that is not positive, and a
+`--stability-units` that holds no fine step or more fine steps than the kernel counts exactly. On a
+box that declares a temperature in place of the force scale it refuses, there too, units that name
+no force unit or no length unit, which the force scale is derived with; the line ends at the
+message, as the tool has no units flag.
 
 **Exit codes** as in [Exit codes](#exit-codes).
 

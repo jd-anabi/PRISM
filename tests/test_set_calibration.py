@@ -449,12 +449,13 @@ def test_the_line_is_four_binomial_errors_under_the_level():
 
 def test_the_floor_averages_the_spread_over_the_parameters_but_the_temperature():
     """The narrowing is each parameter's draws' standard deviation averaged over the observations read; the floor's
-    reading averages it over the box's parameters but the temperature ``T``, which is reported apart, and None when
-    the box holds none. Draws exactly as spread as the prior's, in the flow's coordinates, read 1."""
+    reading averages it over the box's parameters but those named as its temperatures, here ``T``, which is reported apart,
+    and None when the box holds none. Draws exactly as spread as the prior's, in the flow's coordinates, read 1."""
     names = ["k", "n", "T", "x_scale"]
     spreads = torch.tensor([[1.0, 0.5, 0.2, 0.3], [1.0, 0.7, 0.4, 0.3]], dtype=torch.float64)
     ranks = torch.full((2, 4), 20)
-    results = set_calibration.calibration_results(names, ranks, spreads, n_samples=40, simulated=2, redrawn=0)
+    results = set_calibration.calibration_results(names, ranks, spreads, n_samples=40, simulated=2, redrawn=0,
+                                                  temperatures=("T",))
     assert [entry["narrowing"] for entry in results["parameters"]] == pytest.approx([1.0, 0.6, 0.3, 0.3])
     floor = results["floor"]
     assert floor["parameters"] == ["k", "n", "x_scale"]
@@ -467,7 +468,7 @@ def test_the_floor_averages_the_spread_over_the_parameters_but_the_temperature()
     values = ((values - values.mean(dim=0)) / values.std(dim=0)).to(torch.float32)
     ranks, spreads, _finite = set_calibration.ranked(_Drawn(values), torch.zeros((5, 2)), torch.zeros((5, 3)), 1000)
     prior_like = set_calibration.calibration_results(["k", "T", "x_scale"], ranks, spreads, n_samples=1000,
-                                                     simulated=5, redrawn=0)
+                                                     simulated=5, redrawn=0, temperatures=("T",))
     assert prior_like["floor"]["spread"] == pytest.approx(1.0, abs=1e-6)
     assert prior_like["floor"]["temperature"] == pytest.approx(1.0, abs=1e-6)
 

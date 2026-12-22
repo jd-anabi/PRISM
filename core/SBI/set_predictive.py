@@ -87,8 +87,9 @@ variables ``variables`` names (every variable the posterior was trained on for N
 calibration at that subset keeps them, and its draws simulated at the same rows; read by the encoder
 (``set_calibration.read_observations``); one none of whose recordings is finite is left out and counted. With
 ``references``, three references are judged as observations are, reported and not judged: white noise, Gaussian at each
-recording's mean and spread, and a pure tone at the design's first tone frequency (``TONE`` hertz for a design with
-none), at each recording's mean and spread, each variable kept at its own, each for the first
+recording's mean and spread, and a pure tone at the design's first tone frequency (``reference_tone``'s, a fixed share
+of the highest frequency the frames show, for a design with none), at each recording's mean and spread, each variable
+kept at its own, each for the first
 ``REFERENCE_OBSERVATIONS`` observations read, their
 recordings reduced as an inference reduces a recorded observation's (``set_inference.observed_batch``); and the
 parameters outside the box, each parameter in turn ``OUTSIDE`` of its width past its high end (in the log on a log box)
@@ -179,10 +180,10 @@ TOP_UP_ROUNDS = 5
 #: flagged.
 OBSERVATIONS = 100
 PASS_SHARE = 0.04
-#: The observations of the white noise and of the pure tone each, and the pure tone's frequency, in hertz, at a design
-#: with no tone of its own.
+#: The observations of the white noise and of the pure tone each; and the pure tone's frequency, in hertz, at a design
+#: with no tone of its own and a frame every ``TONE_INTERVAL_S`` seconds, from which ``reference_tone`` follows the frames.
 REFERENCE_OBSERVATIONS = 5
-TONE = 31.64
+TONE, TONE_INTERVAL_S = 31.64, 0.001
 #: How far past its high end each parameter is put outside the box, as a share of the box's width.
 OUTSIDE = 0.25
 #: The most frames a batch of the readable statistics reads.
@@ -705,6 +706,12 @@ def _said(entry: dict, total: int, label: str = "observation") -> str:
 
 
 # ── the references ───────────────────────────────────────────────────────────────────────────────────────────────────
+def reference_tone(frame_interval: float) -> float:
+    """The pure tone's frequency, in hertz, at a design with no tone of its own whose frames are ``frame_interval`` seconds
+    apart: 0.0633 of half the frame rate, the highest frequency the frames show, which is ``TONE`` at 1 ms."""
+    return TONE * (TONE_INTERVAL_S / float(frame_interval))
+
+
 def _first_tone(designs) -> "float | None":
     tones = designs.tones()[0, :, :, 0].reshape(-1)
     tones = tones[torch.isfinite(tones)]
@@ -783,7 +790,7 @@ def _references(cfg, posterior, prior, design, designs, simulated, judging: _Jud
     mean, deviation = _levels(simulated, slots)
     chosen = torch.nonzero(simulated.readable).flatten().tolist()[:REFERENCE_OBSERVATIONS]
     frequency = _first_tone(designs)
-    frequency = TONE if frequency is None else frequency
+    frequency = reference_tone(interval) if frequency is None else frequency
     made = {"white_noise": [], "pure_tone": []}
     for row in chosen:
         noise, tone = [], []
@@ -932,6 +939,7 @@ def predictive_check_sets(cfg, posterior, *, design=None, observation=None, vari
     the posterior was trained from that cannot be read, under the posterior; and no card available, under the device.
     A recorded recording that reduces to numbers that are not all finite is refused under the observation once
     reduced, before anything is drawn."""
+    cfg = cfg.at_frame_interval(posterior.experiment.frame_interval)
     store = resolve_store(store)
     if design is None and observation is None:
         raise Refusal("A predictive check of a set posterior reads a design, the recordings an experiment gives, or "

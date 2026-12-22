@@ -356,8 +356,12 @@ def test_a_new_file_row_starts_blank_and_floatfield_accepts_none():
 
 def test_config_units_control_declares_units_and_validates_them(typed_listed):
     """Units DECLARE what the numbers in the files mean (never converting them). Typed units must reach
-    the built config, and unusable tokens must be rejected when the model is applied -- not mid-run."""
+    the built config, and unusable tokens must be rejected when the model is applied -- not mid-run. The hair bundle's
+    numbers read in seconds are a model a thousand times slower, which its experiment's frames cannot simulate: that is
+    refused under the bounds, and the configuration of no experiment holds the units all the same."""
+    import dataclasses
     from core.config import bounds_folder
+    from core.refusals import Refusal
     from tests._fixtures import TYPED_MODEL
 
     qt_app()
@@ -378,7 +382,10 @@ def test_config_units_control_declares_units_and_validates_them(typed_listed):
 
     bounds = bounds_folder(TYPED_MODEL) / "master.txt"      # the typed model is configured on its own files
     if bounds.exists():
-        cfg = draft.make_config(str(bounds))
+        with pytest.raises(Refusal, match="must be below 3 s, and it is 40 s") as refused:
+            draft.make_config(str(bounds))
+        assert refused.value.field == "bounds"
+        cfg = dataclasses.replace(draft, experiment="").make_config(str(bounds))
         assert (cfg.time_unit, cfg.freq_unit) == ("s", "Hz")
         # Hz alongside s IS self-consistent (unlike Hz alongside ms), so no warning
         assert cfg.check_unit_consistency() == []
@@ -1140,6 +1147,86 @@ def _own_folder_in(tmp_path, monkeypatch) -> Path:
     monkeypatch.setattr(config, "bounds_folder",
                         lambda model: folder if str(model).lower() == TYPED_MODEL.lower() else own(model))
     return folder
+
+
+def _own_experiments_in(tmp_path, monkeypatch) -> Path:
+    """A copy of the typed model's own folder of experiments, made under ``tmp_path`` and taken for that folder by the
+    window for the test, so that a test can write an experiment of its own there."""
+    import shutil
+    from core import config
+    folder = tmp_path / "own_experiments"
+    shutil.copytree(config.experiments_folder(TYPED_MODEL), folder)
+    monkeypatch.setattr(config, "experiments_folder", lambda model: folder)
+    return folder
+
+
+def _record_every(folder: Path, name: str, seconds: float) -> None:
+    """The experiment ``name`` of ``folder`` written with a frame every ``seconds``."""
+    import dataclasses, os
+    from core import experiments
+    path = folder / f"{name}.json"
+    held = experiments.read_experiment(path)
+    path.write_text(experiments.experiment_text(dataclasses.replace(held, frame_interval=seconds)), encoding="utf-8")
+    os.utime(path, ns=(path.stat().st_atime_ns, path.stat().st_mtime_ns + 10 ** 9))      # written since it was read
+
+
+def test_a_model_too_slow_for_the_experiments_frames_is_refused_under_the_ranges(tmp_path, store, typed_listed,
+                                                                                 monkeypatch):
+    """The page's configuration takes the frame interval of step 1's experiment, read from its file as it stands. A time
+    scale too long to simulate at those frames is refused under the list, with both numbers, and its block is one an
+    edit lifts; the experiment written with longer frames takes the same file, and one that cannot be read is told as
+    the experiment's trouble, not the bounds file's."""
+    bounds, held = _own_folder_in(tmp_path, monkeypatch), _own_experiments_in(tmp_path, monkeypatch)
+    text = (bounds / "master.txt").read_text(encoding="utf-8")
+    assert "t_scale in (1, 40)" in text
+    (bounds / "slow.txt").write_text(text.replace("t_scale in (1, 40)", "t_scale in (1, 4000)"), encoding="utf-8")
+    screen, page = _prior_step()
+    name = screen.session.draft.experiment
+    page.bounds_picker.repoint(bounds, "slow.txt")
+    page.read_facts()
+    kind, words = _line_of(page, "bounds")
+    assert kind == "err" and "At frames 1 ms apart" in words and "below 3 s, and it is 4 s" in words, words
+    assert page.foot.reason.text() == "Cannot start yet: the model is too slow for these frames."
+    _record_every(held, name, 0.01)
+    page.read_facts()
+    assert _line_of(page, "bounds") == ("", "") and page._candidate.frame_interval == 0.01, _line_of(page, "bounds")
+    assert page._candidate.dt_exp == 10.0
+    (held / f"{name}.json").write_text("{", encoding="utf-8")
+    page.read_facts()
+    kind, words = _line_of(page, "bounds")
+    assert kind == "err" and words.startswith(f"The experiment {name} cannot be read: "), words
+    assert page.foot.reason.text() == "Cannot start: the experiment cannot be read."
+
+
+def test_a_prior_screened_at_other_frames_is_said_and_loads(tmp_path, monkeypatch):
+    """A prior whose candidates were screened at another frame interval than step 1's experiment has is loaded as any is,
+    and said under Attention with both intervals: the one in use, and the saved one selected while it is another. One
+    of the same interval is said nothing of."""
+    from core.artifacts import default_store
+    from tests._fixtures import _prior_artifact, training_of_the_typed_model, typed_cfg
+    held = _own_experiments_in(tmp_path, monkeypatch)
+    with training_of_the_typed_model(tmp_path, monkeypatch) as (screen, _training, _cfg, _prior):
+        other = _prior_artifact(default_store(), typed_cfg(), name="another").id
+        page = screen.prior_panel
+        page.show_view("saved")
+        page.bounds_picker.restore_key("master.txt")
+        page.read_facts()
+
+        def said() -> list:
+            return [fact.sentence for fact in page.facts_from_form() if fact.kind == "warn" and "screened" in fact.sentence]
+
+        page.prior_picker.restore_key(other)
+        page.read_facts()
+        assert said() == []
+        _record_every(held, screen.session.draft.experiment, 0.01)
+        page.read_facts()
+        in_use, selected = said()
+        assert in_use.startswith("The prior in use was screened at") and selected.startswith("The saved prior selected was")
+        assert all("1 ms" in sentence and "10 ms" in sentence for sentence in (in_use, selected))
+        assert page.foot.main_button.isEnabled(), page.foot.reason.text()
+        page.prior_picker.restore_key(screen.session.inf_prior.id)
+        page.read_facts()
+        assert said() == [in_use], "one prior was said twice"
 
 
 @pytest.mark.parametrize("line, said", [
@@ -2571,11 +2658,12 @@ def _infer_calls(seen) -> list:
 
 
 def test_the_frame_interval_box_fills_every_file_and_a_file_can_differ(tmp_path, monkeypatch):
-    """"Frame interval of every recording" opens blank and fills every file's box as it is typed, in every group, and a
-    file row made after it opens at it; one file's own box can then differ, and the table reads each file at its own.
-    The box, in milliseconds, is the table's: a run reads every row's own box."""
+    """"Frame interval of every recording" opens at the interval of the experiment the posterior in use was trained
+    for, and fills every file's box as it is typed, in every group, and a file row made after it opens at it; one
+    file's own box can then differ, and the table reads each file at its own. The box, in milliseconds, is the table's:
+    a run reads every row's own box."""
     with _inference_on_sets(tmp_path, monkeypatch) as (_screen, page, _cfg, _posterior, _bench):
-        assert page.every.text() == "" and [entry.interval for entry in page.groups.entries()] == [None]
+        assert page.every.text() == "1" and [entry.interval for entry in page.groups.entries()] == [1.0]
         drive = page.groups.add_drive(1)
         page.every.setText("1")
         assert [entry.interval for entry in page.groups.entries()] == [1.0, 1.0]
@@ -2586,6 +2674,34 @@ def test_the_frame_interval_box_fills_every_file_and_a_file_can_differ(tmp_path,
         assert [entry.drive for entry in page.groups.entries()] == [0, 1, 1]
         page.every.setText("2")
         assert [entry.interval for entry in page.groups.entries()] == [2.0, 2.0, 2.0]
+
+
+def test_the_frame_interval_box_follows_the_posterior_until_it_is_typed_in(tmp_path, monkeypatch):
+    """The box follows the posterior that comes into use, one whose frames are no short decimal among them, and every file
+    box that holds what it held follows it; a file's box typed otherwise stands, and so does what is typed in the box
+    itself, whatever posterior follows. An inference takes the interval as it is shown."""
+    import dataclasses
+    from types import SimpleNamespace
+    from core import experiments
+    with _inference_on_sets(tmp_path, monkeypatch) as (screen, page, _cfg, posterior, _bench):
+
+        def use(seconds):
+            held = dataclasses.replace(posterior.experiment, frame_interval=seconds)
+            screen.session.posterior = SimpleNamespace(**{**vars(posterior), "experiment": held})
+            screen.refresh_gates()
+            return held
+
+        page.groups.add_file(page.groups.spontaneous)
+        page.groups.row_of(2).interval.setText("5")
+        held = use(1 / 2400)
+        assert page.every.text() == "0.416667"
+        assert [entry.interval for entry in page.groups.entries()] == [0.416667, 5.0]
+        row = experiments.BenchRecording("q.npy", 4800, (), page.every.value_or_none() / 1000.0)
+        made = experiments.bench_experiment("obs_1", trained_for=held, recordings=[row])
+        assert made.frame_interval == 1 / 2400
+        page.every.setText("2")
+        use(0.01)
+        assert page.every.text() == "2" and [entry.interval for entry in page.groups.entries()] == [2.0, 2.0]
 
 
 def _reads_of(monkeypatch, folder, held_back=None, *, counts: bool = False) -> list:

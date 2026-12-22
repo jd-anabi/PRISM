@@ -55,7 +55,7 @@ class SimConfig:
     dt: float = None
 
     # Experimental observation parameters (in cell file time units, set during setup)
-    dt_exp: float = None          # camera frame interval
+    dt_exp: float = None          # the experiment's frame interval (cli.make_sim_config, at_frame_interval)
     t_min_exp: float = None       # shortest expected recording
     t_max_exp: float = None       # longest expected recording
     T_obs: float = None           # ground-truth observation duration (user input)
@@ -77,12 +77,34 @@ class SimConfig:
     # manifest names its inputs by path AND content hash.
     sources: dict = field(default_factory=dict)
 
+    # The model's entry points (core.Models.user_model.EntryPoint), as its file declared them when this was built: what
+    # says which scale is worked out from what (core/SBI/derived.py). Kept here because a record is written and read of a
+    # configuration whose model the registry may no longer hold.
+    entry_points: tuple = ()
+
     # --- Derived properties ---
     @property
     def t_scale_bounds(self) -> tuple[float, float]:
         """(lo, hi) bounds on the t_scale rescaling parameter (λ/K_gs)."""
         _, (lo, hi) = self.rescale_params["t_scale"]
         return lo, hi
+
+    @property
+    def frame_interval(self) -> float:
+        """The frame interval in seconds, as an experiment gives it."""
+        return self.dt_exp / self.get_unit_conversion_factor("s")
+
+    def at_frame_interval(self, seconds: float) -> "SimConfig":
+        """This configuration at recordings of a frame every ``seconds``, the interval of the experiment a stage reads or
+        trains on: itself when it is at that interval, else a copy that shares every other field and makes its own time
+        grid. Its clock is then the training's own (``core.SBI.recordings.settling``), which reads the experiment."""
+        dt_exp = float(seconds) * self.get_unit_conversion_factor("s")
+        if dt_exp == self.dt_exp:
+            return self
+        made = copy.copy(self)
+        made.__dict__.pop("t", None)
+        made.dt_exp = dt_exp
+        return made
 
     @property
     def dt_nd_min(self) -> float:
@@ -106,13 +128,17 @@ class SimConfig:
         Cached: SimConfig is effectively immutable once built, so we
         allocate the 2.4M-point tensor once per config lifetime.
         """
-        if self.dt_exp is not None:
-            n_steps = int(self.t_nd_max / self.dt_nd_min)
-            return torch.linspace(0, self.t_nd_max, n_steps,
-                                  dtype=self.hw.dtype, device=self.hw.device)
-        # fallback for legacy usage
-        return torch.linspace(0, self.t_max, int(self.t_max / self.dt),
+        # the second for legacy usage
+        return torch.linspace(0, self.t_nd_max if self.dt_exp is not None else self.t_max, self.n_grid,
                               dtype=self.hw.dtype, device=self.hw.device)
+
+    @property
+    def n_grid(self) -> int:
+        """How many times ``t`` holds, told without making it: a record names the count alone, and at short frames of a
+        model whose time scale is short the grid is large."""
+        if self.dt_exp is not None:
+            return int(self.t_nd_max / self.dt_nd_min)
+        return int(self.t_max / self.dt)
 
     @property
     def steady_idx(self) -> int:
@@ -276,16 +302,17 @@ class SimConfig:
 
     @property
     def assumed_params(self) -> tuple[str, ...]:
-        """The inferred parameters reported as ASSUMED INPUTS, by key (never by plotting label):
-        ``("T",)`` on a box that declares temperature in place of the force scale, ``()`` on every
-        other box. Read off the box through core/SBI/derived.py, which owns the rule.
+        """The inferred parameters reported as ASSUMED INPUTS, by key (never by plotting label): the
+        temperatures the box declares in place of a scale the model works out from them, ``("T",)`` on
+        the hair bundle's box of the temperature, ``()`` on a box that declares none. Read off the box and
+        the model's entry points through core/SBI/derived.py, which owns the rule.
 
-        Temperature enters the simulation only through the derived force scale, so it is reported as
+        Such a temperature enters the simulation only through the derived scale, so it is reported as
         an input the analysis assumed rather than one it measured. It is still inferred, and it stays
         in every calibration test and every total; the reports only mark it. A consumer matches these
         keys by index through ``list(params_dict) + list(rescale_params)``."""
         from core.SBI import derived
-        return (derived.TEMPERATURE_PARAM,) if derived.uses_derived_f_scale(self.rescale_idx) else ()
+        return derived.temperatures(self.rescale_idx, self.entry_points)
 
     @property
     def report_labels(self) -> list[str]:

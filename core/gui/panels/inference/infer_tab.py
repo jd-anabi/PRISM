@@ -17,11 +17,13 @@ the run is handed them. With a posterior of one variable the row stands off the 
 bench experiment holds every variable of the posterior's experiment whichever are ticked: the observation's record says
 which its recordings record.
 
-The box "Frame interval of every recording" opens blank at every launch and fills every file's box; a file's own box can
-differ. The amplitudes open blank too. Nothing is remembered as it is typed: the mode, the table's drives (their kinds and
-frequencies) and its files, the cell file with its model, the design, and the variables recorded with those they were
-ticked among are remembered once an inference has started with them, and put back at the next launch; never an amplitude,
-a frame interval, a name, a note or a consent.
+The box "Frame interval of every recording" is blank at every launch, takes the interval of the experiment the
+posterior in use was trained for as it comes into use, the one an inference reads, and fills every file's box; what is
+typed there, or in a file's own box, stands whatever posterior follows. The amplitudes open blank. Nothing is
+remembered as it is typed: the mode, the table's drives (their kinds and frequencies) and its files, the cell file with
+its model, the design, and the variables recorded with those they were ticked among are remembered once an inference
+has started with them, and put back at the next launch; never an amplitude, a frame interval, a name, a note or a
+consent.
 
 Before it promises an inference, the page's reading builds the table as the run would: each file's frames read, for the
 variables ticked, the bench experiment made for the experiment the posterior was trained for and checked as its writer
@@ -84,7 +86,7 @@ SENTENCE = "Runs the posterior in use on recordings and gives the range of each 
 RUN_ON = "Run on"
 MODES = (("recordings", "Your recordings"), ("cell", "A simulated cell"))
 #: What stands under the box of every recording's frame interval, and under the table.
-EVERY_HINT = "Opens blank; fills every file's box below."
+EVERY_HINT = "Opens at the interval the posterior in use was trained for; fills every file's box below."
 NUMBERED_TEXT = "Numbered in the order they were made."
 #: The saved bench experiments a table can be filled from: the row's label, its list's hint and the button.
 BENCH_LABEL = "Fill the drives from a saved experiment"
@@ -277,6 +279,8 @@ class InferPanel(StepPage):
         self._frames_key = None              # the table, as typed, whose files' frames are being read
         self._frames_look = None             # the timer that looks for them, made at the first reading of a file
         self._remembered: dict = {}          # what the last inference started with, as the settings file gave it back
+        self._interval_given = ""            # the box of every recording's interval as this page filled it last
+        self._giving = False                 # whether the page is filling it now, not a person typing in it
         self._cell_looked = False            # whether a reading has listed the cell files of the model in use yet
         self._made = None                    # the inference a run of this page returned, until the run has ended
         self._read_back: dict = {}           # the observation that run made, read back on the run's own thread
@@ -330,7 +334,7 @@ class InferPanel(StepPage):
         self.check_button.setVisible(False)
         self.restore_settings(settings.settings())
         self.modes.changed.connect(self._mode_changed)
-        self.every.textChanged.connect(self.groups.fill_intervals)
+        self.every.textChanged.connect(self._every_changed)
         self.design_list.currentIndexChanged.connect(self.redraw)
         self.cell_picker.combo.currentIndexChanged.connect(self._a_stop_joined)
         # the cell chosen is checked, and the table built as the run would build it, by the page's reading: once the
@@ -403,6 +407,24 @@ class InferPanel(StepPage):
             row.set_usual(names)
             if self.variables.offer(names):
                 self._a_stop_joined()
+
+    def _give_the_interval(self) -> None:
+        """The box of every recording's frame interval filled with that of the experiment the posterior in use was trained
+        for, while the box is blank or holds what this page filled it with; a file's box typed otherwise stands."""
+        interval = getattr(getattr(self._set_posterior(), "experiment", None), "frame_interval", None)
+        if not isinstance(interval, float) or self.every.text().strip() not in ("", self._interval_given):
+            return
+        text = f"{interval * 1000.0:g}"
+        self._interval_given, self._giving = text, True
+        try:
+            self.every.setText(text)
+        finally:
+            self._giving = False
+
+    def _every_changed(self, text: str) -> None:
+        """The box of every recording's frame interval changed: typed, it fills every file's box; filled by the page, those
+        that hold no other."""
+        (self.groups.open_intervals if self._giving else self.groups.fill_intervals)(text)
 
     def _ticked(self) -> "tuple | None":
         """The variables ticked now, whether or not an inference could read them; None while the row is off the page."""
@@ -747,6 +769,7 @@ class InferPanel(StepPage):
         its next showing."""
         self._show_the_mode()
         self._show_the_variables()
+        self._give_the_interval()
         read = self._held_for
         if read is not None and any(now is not then for now, then in zip(self._held(), read)):
             self._held_for = None

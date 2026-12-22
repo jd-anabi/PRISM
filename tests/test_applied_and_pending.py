@@ -1049,9 +1049,10 @@ def test_a_units_file_chosen_is_the_third_choice_and_what_is_applied_reads_it(mo
     alphabet, the
     fold's summary naming it, the row changed against the model's file applied, and nothing applied. Applied, the draft
     holds the file, "In use" names it, a plan would hold its units as words, the run's history its path, the settings
-    file nothing, and the configuration made from it on a bounds file of the model's own folder reads the file, its
-    units and its bytes. A second file chosen takes the first one's place,
-    one third choice in the list, changed against the first."""
+    file nothing, and the configuration made from it on a bounds file of the model's own folder, with no experiment,
+    whose frames a model in seconds is too slow for, reads the file, its units and its bytes. A second file chosen
+    takes the first one's place, one third choice in the list, changed against the first."""
+    import dataclasses
     import hashlib
     from PySide6.QtCore import Qt
     from core import config
@@ -1084,7 +1085,7 @@ def test_a_units_file_chosen_is_the_third_choice_and_what_is_applied_reads_it(mo
     assert sorted(settings.settings().allKeys()) == remembered, "a file chosen, or its folder, was remembered"
     folder = config.bounds_folder(model)
     bounds_file = folder / (bounds or sorted(path.name for path in folder.glob("*.txt"))[0])
-    cfg = draft.make_config(str(bounds_file), hw=config.cpu_device())
+    cfg = dataclasses.replace(draft, experiment="").make_config(str(bounds_file), hw=config.cpu_device())
     assert (cfg.sources["units"], sorted(cfg.units_dict)) == (str(rig), ["Hz", "nm", "pN", "s"])
     assert inputs_from_cfg(cfg)["units"]["sha256"] == hashlib.sha256(rig.read_bytes()).hexdigest()
     answer_chooser(monkeypatch, str(bench))

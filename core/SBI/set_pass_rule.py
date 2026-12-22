@@ -26,8 +26,8 @@ floor judged with each. The rule passes when every design passes, and is stated 
 posterior was checked in its record: a design named alone is checked and judged, and the rule left unstated (None).
 
 THE FLOOR. The calibration's floor reading is its parameters' narrowing, each its draws' standard deviation in the
-flow's coordinates, the prior's being 1 there, averaged over the box's parameters but the temperature T, which is
-reported apart. It is judged at ``FLOOR_DESIGN`` alone, on a box whose parameters but T are tier-1's twelve
+flow's coordinates, the prior's being 1 there, averaged over the box's parameters but its temperature, which is
+reported apart. It is judged at ``FLOOR_DESIGN`` alone, on a box whose parameters but that are tier-1's twelve
 (``TIER_1``, in any order), of an amortized posterior: its bar, 0.69 of the prior's spread, is the narrowing the hybrid
 representation reached over those twelve from one spontaneous recording of 10 s, and a set posterior given two such
 recordings is to narrow at least as far. No bar was measured at the driven designs, nor on another box, so there the
@@ -303,6 +303,7 @@ def pass_rule_sets(cfg, posterior, *, design: "str | None" = None, observations:
     is not one of one's own, under the model; no file of a design whose channels are the posterior's, or two twins,
     under the design, naming the files read; a prior the posterior was trained from that cannot be read, under the
     posterior; and no card available, under the device."""
+    cfg = cfg.at_frame_interval(posterior.experiment.frame_interval)
     store = resolve_store(store)
     count = require_at_least("observations", observations, 1)
     n = require_at_least("n_samples", n_samples, 1)

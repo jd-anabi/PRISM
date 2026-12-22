@@ -313,6 +313,9 @@ UNLISTED_MODEL_BLOCKS = "this model is not listed"
 NO_BOUNDS_TEXT = "Choose a bounds file."
 NO_BOUNDS_BLOCKS = "no bounds file is chosen"
 BOUNDS_BLOCKS = "the bounds file cannot be read"
+#: A time scale too long to simulate at the frames of the experiment step 1 holds, which other limits or another
+#: experiment lifts.
+SLOW_BLOCKS = "the model is too slow for these frames"
 NO_PRIOR_TEXT = "Choose a saved prior."
 NO_PRIOR_BLOCKS = "no saved prior is chosen"
 NONE_SAVED_TEXT = "No prior is saved yet: build one with 'Build a new prior instead…'."

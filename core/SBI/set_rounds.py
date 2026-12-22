@@ -346,6 +346,7 @@ def round_sets(cfg, parent, prior, observation, *, hpd_level: float = truncate.D
     Refused before the region is drawn or anything trained, as the module says; a stop or a failure once a pass is kept
     leaves the kept round, which the exception carries as ``kept_fit``, and a round of an average carries the trainings
     finished as ``finished``."""
+    cfg = cfg.at_frame_interval(parent.experiment.frame_interval)
     store = resolve_store(store)
     level = require_between("hpd_level", hpd_level, 0.0, 1.0, open_lo=True, open_hi=True)
     p = len(cfg.params_dict) + len(cfg.rescale_params)

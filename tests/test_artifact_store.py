@@ -1716,12 +1716,17 @@ def _leg_infer_sets(case, monkeypatch, tmp_path):
     monkeypatch.setattr(set_inference, "read", lambda *a, **k: (torch.zeros((1, 8)), []))
     monkeypatch.setattr(set_inference, "draws", lambda c, posterior, representation, n: torch.zeros(
         (n, len(c.params_dict) + len(c.rescale_params))))
-    posterior = SimpleNamespace(id="posterior", name="", encoder=SimpleNamespace(width=8), spread=None)
+    posterior = SimpleNamespace(id="posterior", name="", encoder=SimpleNamespace(width=8), spread=None,
+                                experiment=_FRAMES)
     channel = SimpleNamespace(name="x", expr="x", scale="x_scale", offset=0.0, noise=0.0)
     experiment = SimpleNamespace(name="family", frame_interval=0.001, channels=(channel,))
     n_samples = 0 if case == "refusal" else 4
     return cfg, lambda: set_inference.infer_sets(cfg, posterior, experiment, [], n_samples=n_samples,
                                                  store=_EntryStore(case))
+
+
+#: The experiment of a posterior standing in: what a stage reads of it before anything else, its frame interval.
+_FRAMES = SimpleNamespace(name="family", frame_interval=0.001)
 
 
 def _leg_infer_cell_sets(case, monkeypatch, tmp_path):
@@ -1757,7 +1762,8 @@ def _leg_infer_cell_sets(case, monkeypatch, tmp_path):
     monkeypatch.setattr(set_inference, "observed_batch", lambda *a, **k: (None, None))
     monkeypatch.setattr(set_inference, "read", lambda *a, **k: (torch.zeros((1, 8)), []))
     monkeypatch.setattr(set_inference, "draws", lambda c, posterior, representation, count: torch.zeros((count, n)))
-    posterior = SimpleNamespace(id="posterior", name="", encoder=SimpleNamespace(width=8), spread=None)
+    posterior = SimpleNamespace(id="posterior", name="", encoder=SimpleNamespace(width=8), spread=None,
+                                experiment=_FRAMES)
     design = experiments.default_experiment(cfg.model, "x")
     n_samples = 0 if case == "refusal" else 4
     return cfg, lambda: set_inference.infer_cell_sets(cfg, posterior, design, str(cell), seed=1, n_samples=n_samples,
@@ -1793,7 +1799,7 @@ def _leg_calibrate_sets(case, monkeypatch, tmp_path):
     monkeypatch.setattr(set_calibration, "ranked", lambda *a, **k: (torch.zeros((2, n), dtype=torch.int64),
                                                                     torch.ones((2, n), dtype=torch.float64),
                                                                     torch.full((2,), 4, dtype=torch.int64)))
-    posterior = SimpleNamespace(id="posterior", name="", spread=None, estimator=None,
+    posterior = SimpleNamespace(id="posterior", name="", spread=None, estimator=None, experiment=_FRAMES,
                                 manifest=SimpleNamespace(parents={"prior": "prior"},
                                                          body={"training": {"batch_frames": 1, "call_frames": 1}}))
     observations = 0 if case == "refusal" else 2
@@ -1840,7 +1846,7 @@ def _leg_predictive_check_sets(case, monkeypatch, tmp_path):
     monkeypatch.setattr(set_calibration, "read_observations", lambda *a, **k: (torch.zeros((2, 8)), []))
     monkeypatch.setattr(set_predictive, "batch_readable", lambda batch, interval, *, slots, device: _statistics(2))
     monkeypatch.setattr(set_predictive, "Draws", _Draws)
-    posterior = SimpleNamespace(id="posterior", name="", encoder=None,
+    posterior = SimpleNamespace(id="posterior", name="", encoder=None, experiment=_FRAMES,
                                 manifest=SimpleNamespace(parents={"prior": "prior"},
                                                          body={"training": {"batch_frames": 1, "call_frames": 1}}))
     observations = 0 if case == "refusal" else 2
@@ -1914,7 +1920,7 @@ def _leg_step_check_sets(case, monkeypatch, tmp_path):
                         lambda *a, **k: SimpleNamespace(redrawn=0, past_at_the_step=0))
     monkeypatch.setattr(set_calibration, "simulated_at", lambda *a, **k: simulated)
     monkeypatch.setattr(set_calibration, "read_observations", lambda *a, **k: (torch.zeros((4, 8)), []))
-    posterior = SimpleNamespace(id="posterior", name="",
+    posterior = SimpleNamespace(id="posterior", name="", experiment=_FRAMES,
                                 estimator=SimpleNamespace(loss=lambda theta, given: torch.zeros(theta.shape[0])),
                                 manifest=SimpleNamespace(parents={"prior": "prior"},
                                                          body={"training": {"batch_frames": 1, "call_frames": 1}}))
@@ -1956,7 +1962,8 @@ def _leg_input_use_sets(case, monkeypatch, tmp_path):
     monkeypatch.setattr(set_checks, "_batches", lambda simulator, validation: iter(()))
     monkeypatch.setattr(set_checks.hybrid, "device_of", lambda module: torch.device("cpu"))
     posterior = SimpleNamespace(id="posterior", name="", encoder=SimpleNamespace(parts={"response": ()}),
-                                estimator=None, experiment=None, sets=(), family=None,
+                                estimator=None, experiment=_FRAMES, sets=(),
+                                family=SimpleNamespace(entry_points=()),
                                 manifest=SimpleNamespace(parents={"prior": "prior"},
                                                          body={"training": {"batch_frames": 1, "call_frames": 1}}))
     rows = 1 if case == "refusal" else 2
@@ -1983,7 +1990,7 @@ def _leg_round_sets(case, monkeypatch, tmp_path):
     monkeypatch.setattr(set_training, "trained_posterior", lambda *a, **k: SimpleNamespace(name="", id="posterior"))
     # its experiment of one channel, which a round reads its variables from and hands on to the stand-ins alone
     parent = SimpleNamespace(id="parent", name="", region=None, accepted=[], sets=(),
-                             experiment=SimpleNamespace(channels=(SimpleNamespace(name="x"),)),
+                             experiment=SimpleNamespace(channels=(SimpleNamespace(name="x"),), frame_interval=0.001),
                              encoder=SimpleNamespace(learned=False),
                              manifest=SimpleNamespace(config={"model": cfg.model}, parents={"prior": "prior"}))
     observation = SimpleNamespace(id="observation", name="", digest="0" * 16, recordings=(),
@@ -2018,7 +2025,8 @@ def _leg_average_sets(case, monkeypatch, tmp_path):
         def get(self, kind, ref):
             return SimpleNamespace(id=ref, name=ref, parents={"prior": "prior"}, fingerprints={},
                                    payloads={"set_posterior.pt": "0" * 64},
-                                   body={"mode": "sets", "conditioning": {}, "transform": {}, "amortized": True,
+                                   body={"mode": "sets", "conditioning": {"experiment": {"frame_interval": 0.001}},
+                                         "transform": {}, "amortized": True,
                                          "truncation": None, "training": {"batch_frames": 2, "call_frames": 4}})
 
     monkeypatch.setattr(set_records, "load_set_posterior", _loaded)
@@ -2043,7 +2051,7 @@ def _leg_train_averaged_sets(case, monkeypatch, tmp_path):
 
     monkeypatch.setattr(set_training, "train_sets", _trained)
     trainings = 0 if case == "refusal" else 1
-    return cfg, lambda: set_average.train_averaged_sets(cfg, _prior_stub(), SimpleNamespace(name="family"),
+    return cfg, lambda: set_average.train_averaged_sets(cfg, _prior_stub(), _FRAMES,
                                                         trainings=trainings, seed=1, store=_EntryStore(case))
 
 
@@ -2089,7 +2097,7 @@ def _leg_map_sets(case, monkeypatch, tmp_path):
     _stand_in_for_the_identifiability_report(monkeypatch, cfg, case, "set_calibration.design_of")
     monkeypatch.setattr(local_map.set_records, "load_training_prior", lambda store, c, ref: SimpleNamespace(id=ref))
     monkeypatch.setattr(local_map, "RepresentationReader", lambda *a, **k: "READER")
-    posterior = SimpleNamespace(id="posterior", name="", members=(), experiment=None, sets=None,
+    posterior = SimpleNamespace(id="posterior", name="", members=(), experiment=_FRAMES, sets=None,
                                 manifest=SimpleNamespace(parents={"prior": "prior"},
                                                          body={"training": {"batch_frames": 1}}))
     replicates = 7 if case == "refusal" else 8

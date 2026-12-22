@@ -43,7 +43,8 @@ from core.artifacts.provenance import file_ref
 from core.Helpers import file_manager, input_files
 from core.Helpers.input_files import limit_problems, two_limits
 from core.refusals import Refusal, default_clause, require_at_least, require_file, require_positive
-from core.SBI import set_models
+from core.experiments import ExperimentRefusal
+from core.SBI import frame_steps, set_models
 
 from ... import plans, record_words, settings, style, texts
 from ...chain import model_label
@@ -52,7 +53,8 @@ from ...remembered import SETS_BOUNDS_KEY, SETS_MODEL_KEY, SETS_PRIOR_KEY
 from ...run import history
 from ...run.controller import controller
 from ...run.model import RunSpec
-from ...step_facts import (LOAD_WORDS, NO_BOUNDS_BLOCKS, NO_BOUNDS_TEXT, NO_PRIOR_BLOCKS, NO_PRIOR_TEXT,
+from ...step_facts import (BOUNDS_BLOCKS, EXPERIMENT_UNREAD_BLOCKS, EXPERIMENT_UNREAD_TEXT, LOAD_WORDS,
+                           NO_BOUNDS_BLOCKS, NO_BOUNDS_TEXT, NO_PRIOR_BLOCKS, NO_PRIOR_TEXT, SLOW_BLOCKS,
                            NONE_SAVED_BLOCKS, NONE_SAVED_TEXT, PRIOR_BLOCKS,
                            NOT_HELD, NOTHING_HELD_TEXT, TYPED_BY_HAND, Fact, SelectionRow, bounds_words, build_words,
                            held_value, prior_facts, prior_in_use, saved_prior_words)
@@ -189,20 +191,42 @@ def _read_as_it_stands(path) -> tuple:
 
 def configuration_on(draft, **source) -> tuple:
     """The configuration of ``draft`` on the bounds given (``bounds_path``, a file, or ``bounds_dicts``, typed ones; and
-    ``hw`` as ``ConfigDraft.make_config`` takes it), with ""; or None, and what is wrong with them in a sentence. This
-    step and step 1's rough report make theirs so."""
+    ``hw`` as ``ConfigDraft.make_config`` takes it), at the frames of its experiment, with ""; or None, and what is wrong
+    with them in a sentence. This step and step 1's rough report make theirs so."""
+    return _configuration_on(draft, **source)[:2]
+
+
+def _configuration_on(draft, **source) -> tuple:
+    """``configuration_on``'s two, and the words beside the button when there is no configuration: which of the bounds, the
+    experiment and the two together is at fault."""
     if "bounds_path" in source:
         # The file's limits held to the page's own rule first, the file read as it stands: a parameter with limits no
         # rule allows is said in the page's words, and the builder's reader refuses a line it cannot read.
         _parts, trouble = _read_as_it_stands(source["bounds_path"])
         if trouble:
-            return None, trouble
+            return None, trouble, BOUNDS_BLOCKS
     try:
         made = draft.make_config(**source)
+    except ExperimentRefusal as refused:
+        return None, EXPERIMENT_UNREAD_TEXT.format(draft.experiment, refused.message), EXPERIMENT_UNREAD_BLOCKS
     except Exception as error:               # noqa: BLE001 -- a file the builder cannot read is its trouble, said
-        return None, _cannot_read(error)
+        return None, _cannot_read(error), SLOW_BLOCKS if isinstance(error, frame_steps.TooSlow) else BOUNDS_BLOCKS
     trouble = _limits_trouble(made)
-    return (None, FILE_UNUSABLE.format(trouble)) if trouble else (made, "")
+    return (None, FILE_UNUSABLE.format(trouble), BOUNDS_BLOCKS) if trouble else (made, "", "")
+
+
+def _written(path) -> "int | None":
+    """When the file at ``path`` was written last; None for one that is not there."""
+    try:
+        return Path(path).stat().st_mtime_ns
+    except OSError:
+        return None
+
+
+def _experiment_written(draft) -> "int | None":
+    """When the file of the experiment ``draft`` trains for was written last."""
+    path = getattr(draft, "experiment_path", None)
+    return None if path is None else _written(path())
 
 
 def bounds_in_use(cfg) -> "str | None":
@@ -349,6 +373,7 @@ class PriorPanel(StepPage):
         self.view = "build"
         self._view_chosen = False                # the view is chosen as the page first comes into sight
         self._candidate, self._candidate_key, self._candidate_error = None, None, ""
+        self._candidate_blocks = ""           # the words beside the button when there is no candidate
         # A configuration a caller hands a load (a kept training's, rebuilt from its record), while that load reads its
         # facts: it stands for the bounds, which the list may not hold (limits typed by hand, a file of another folder).
         self._standing = None
@@ -670,13 +695,36 @@ class PriorPanel(StepPage):
         if not self._typed() and not self.bounds_picker.key():
             return NO_BOUNDS_TEXT, NO_BOUNDS_BLOCKS
         if self._candidate_error:
-            return self._candidate_error, TYPED_BLOCKS if self._typed() else "the bounds file cannot be read"
+            return self._candidate_error, (TYPED_BLOCKS if self._typed() and self._candidate_blocks == BOUNDS_BLOCKS
+                                           else self._candidate_blocks)
         return "", ""
 
     def _attention(self) -> list:
-        """What the configuration in use asks a person to know: its units declared against the pipeline's own, and a
+        """What a person should know, before a press or after it: a prior screened at other frames than the experiment's
+        (``_screened_elsewhere``); then, of the configuration in use, its units declared against the pipeline's own, and a
         scale of the force no drive can move, said of what the configuration was built on: the file the list selects,
         else the limits typed by hand or the file by its path, as a Resume's configuration may hold. Never raises."""
+        return [*self._screened_elsewhere(), *self._attention_in_use()]
+
+    def _screened_elsewhere(self) -> list:
+        """The prior in use, and the saved one selected where it is another, when it was screened at another frame interval
+        than the experiment step 1 holds records at, each with both."""
+        cfg, prior = self._held()
+        now = self._candidate if self._candidate is not None else cfg
+        if now is None:
+            return []
+        said, selected = [], self._read.get("screened_at") if self.view == "saved" else None
+        try:
+            if getattr(prior, "manifest", None) is not None:
+                said.append(frame_steps.other_interval(frame_steps.screened_at(prior.manifest), now.frame_interval,
+                                                       "The prior in use"))
+            if selected is not None and self.prior_picker.key() != getattr(prior, "id", None):
+                said.append(frame_steps.other_interval(selected, now.frame_interval, "The saved prior selected"))
+        except Exception:                    # noqa: BLE001 -- what a session holds may be anything
+            pass
+        return [sentence for sentence in said if sentence]
+
+    def _attention_in_use(self) -> list:
         cfg, _prior = self._held()
         if cfg is None:
             return []
@@ -726,7 +774,8 @@ class PriorPanel(StepPage):
 
     def _build_candidate(self) -> None:
         """The configuration of the draft held and the bounds chosen, built again only when either changed, a file by
-        its path and the moment it was written; its trouble in a sentence when it cannot be built."""
+        its path and the moment it was written, the experiment's file among them; its trouble in a sentence when it
+        cannot be built, with the words beside the button."""
         draft = self._draft()
         if draft is None:
             self._candidate, self._candidate_key, self._candidate_error = None, None, ""
@@ -738,21 +787,18 @@ class PriorPanel(StepPage):
                 self._candidate, self._candidate_key, self._candidate_error = None, None, ""
                 return
             source = {"bounds_dicts": self.bounds_grid.to_dicts()}
-            key = ("typed", draft, repr(source["bounds_dicts"]))
+            key = ("typed", draft, repr(source["bounds_dicts"]), _experiment_written(draft))
         else:
             path = self.bounds_picker.selected_path()
             if not path:
                 self._candidate, self._candidate_key, self._candidate_error = None, None, ""
                 return
-            try:
-                written = Path(path).stat().st_mtime_ns
-            except OSError:
-                written = None
-            source, key = {"bounds_path": path}, ("file", draft, path, written)
+            source = {"bounds_path": path}
+            key = ("file", draft, path, _written(path), _experiment_written(draft))
         if key == self._candidate_key:
             return
         self._candidate_key = key
-        self._candidate, self._candidate_error = configuration_on(draft, **source)
+        self._candidate, self._candidate_error, self._candidate_blocks = _configuration_on(draft, **source)
 
     def _say_the_file(self) -> None:
         """What the bounds file is, under its list, from the candidate built on it: never what a posterior trained on it
@@ -787,6 +833,7 @@ class PriorPanel(StepPage):
         recorded = (manifest.inputs or {}).get("bounds")
         self._read["record_model"] = (manifest.config or {}).get("model")
         self._read["built_on"] = recorded_file(recorded)
+        self._read["screened_at"] = frame_steps.screened_at(manifest)
         path = self.bounds_picker.selected_path()
         if path and isinstance(recorded, dict) and self._read["built_on"] is not None:
             try:
