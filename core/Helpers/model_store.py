@@ -8,7 +8,8 @@ and cells from its folder: its units file is found by the folder's name.
 WHAT A SAVE LEAVES ALONE (``save_user_model``). It writes over no file but its own: a bounds or a cell file typed or
 changed by hand stands in its way and is named (``core.Helpers.input_files``). It never changes what another file's
 numbers mean: they are in the units the units file names, so the units stay while the model holds a bounds or a cell
-file the save does not write. And a file that holds what would be written, as text or as JSON, is not written.
+file the save does not write, or drives, whose limits carry no unit to convert them by. A file that holds what would be
+written, as text or as JSON, is not written. And a save that fails half way puts back every file it wrote.
 
 JSON schema (schema_version 5):
     {
@@ -38,8 +39,8 @@ JSON schema (schema_version 5):
                  "d0": {"value": 0.05, "lo": 0.01, "hi": 0.1, "box": "log"}},
       # every scale with its value, its range (0 < lo <= value <= hi, lo < hi) and its unit, whatever the units file
       # says: x_scale and t_scale always; then any the model declares (``declared_scales``), or a derived scale's own
-      # name, which a bounds file may range in place of what it is derived from. One left out has no value here, and
-      # the bounds file a save writes does not range it.
+      # name, which a bounds file may range in place of what it is derived from, never beside it. One left out has no
+      # value here, and the bounds file a save writes does not range it.
       "rescale": {"x_scale": {"value": 62.14, "lo": 10.0, "hi": 100.0, "unit": "nm"},
                   "t_scale": {"value": 3.73, "lo": 1.0, "hi": 40.0, "unit": "ms"},
                   "T": {"value": 300.0, "lo": 280.0, "hi": 310.0, "unit": "K"}}
@@ -74,8 +75,8 @@ refused wherever it was, in the same words. It is then migrated (``to_version_4`
 entry point on that variable, F_<variable>, on the default scale, written at the end of its drift as
 ``(<drift>) + F_<variable>``, and the drive's kind and settings go. Such a model is still refused by parameter
 inference, for it declares an entry point. A version-4 file, that one or one checked by the version-4 rules, migrates
-to version 5 (``to_version_5``): each scale keeps its value, with the range and the unit it has always had, and a scale
-version 4 gives no value for stays absent.
+to version 5 (``to_version_5``): each scale keeps its value, with the range and the unit it has always had, a scale
+version 4 gives no value for stays absent, and a start or a parameter's number given as text becomes the number.
 
 **What ``"box"`` does, and the thing it deliberately does NOT do.** ``"log"`` places that parameter's
 box bijection in log space -- it is the per-model source for ``reparam.nd_log_mask``'s ``log_params``,
@@ -117,6 +118,7 @@ _VERSION_4 = 4
 # The two scales every model has, each in the unit versions 1 to 4 give it in.
 _OWN_SCALES = {"x_scale": "nm", "t_scale": "s"}
 _SCALE_KEYS = ("value", "lo", "hi", "unit")
+_PARAM_NUMBERS = ("value", "lo", "hi")
 # The force a new units file names beside its scales' two units, so that a drive given as a force can be read in it.
 _FORCE_UNIT = "pN"
 # A version-4 file's keys, and a version-5 one's: the five every file holds, then the three parts a model may declare,
@@ -145,8 +147,13 @@ NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,23}$")
 # The name of a set of ranges, which names two files: none of the characters a file's name cannot hold on some
 # computer, and no space or point at an end, which Windows drops.
 _RANGES_NAME = re.compile(r"\w(?:[\w .-]*[\w-])?")
+# The most characters of one: far within what every computer takes for a file's name, and short enough to be read in a
+# list.
+RANGES_NAME_MOST = 64
 # The one name a model cannot have, for its model file would be units.json, its units file.
 _UNITS_NAME = "UNITS"
+# The endings of a model's bounds, cell and units files.
+_INPUT_ENDINGS = (".json", ".txt")
 # Windows reserved device names: creating Models/<name>/... would half-fail (mkdir 'nul' silently
 # does nothing on Windows), leaving a registered-but-broken model.
 _WINDOWS_RESERVED = frozenset({"CON", "PRN", "AUX", "NUL"}
@@ -201,11 +208,24 @@ def new_model_name(name: str) -> str:
 def _ranges_name(ranges) -> str:
     """``ranges``, refused under the ranges unless it can name a file on every computer."""
     name = str(ranges)
+    if len(name) > RANGES_NAME_MOST:
+        raise Refusal(f"The name of a model's ranges may have {RANGES_NAME_MOST} characters at most, and this one has "
+                      f"{len(name)}.", field="ranges")
     if not _RANGES_NAME.fullmatch(name) or name.split(".")[0].strip().upper() in _WINDOWS_RESERVED:
         raise Refusal(f"{name!r} cannot name a model's ranges: a name starts with a letter or a digit, holds letters, "
                       f"digits, spaces, points, - and _ alone, ends with no space and no point, and is none of the "
                       f"names Windows keeps for its devices.", field="ranges")
     return name
+
+
+def _as_spelt_there(name: str, ranges: str) -> str:
+    """``ranges`` as a bounds or a cell file of the model ``name`` already spells it, where one does in other capitals:
+    on Windows the two would be one file, and elsewhere two for one set of ranges."""
+    there = [path.stem for folder in (config.bounds_folder(name), config.cells_folder(name)) if folder.is_dir()
+             for path in sorted(folder.iterdir()) if path.suffix.lower() in _INPUT_ENDINGS and path.is_file()]
+    if ranges in there:
+        return ranges
+    return next((stem for stem in there if stem.casefold() == ranges.casefold()), ranges)
 
 
 def _finite(value, label: str) -> float:
@@ -450,6 +470,11 @@ def _finite_number(value) -> bool:
         return False
 
 
+def _number(value):
+    """``value``, which ``float`` is known to read, as a number: a number as it stands, and text as what it spells."""
+    return value if _finite_number(value) else float(value)
+
+
 def is_random_start(init) -> bool:
     """True when a version-4 variable's ``init`` is a range its start is drawn from, not a number."""
     return isinstance(init, dict)
@@ -623,9 +648,17 @@ def _check_version_4(doc: dict, version: int = _VERSION_4) -> None:
 
 
 def _check_version_5(doc: dict) -> None:
-    """The strict structural check of a version-5 doc: a version-4 one's in every part but the scales, then the scales,
-    which are told from the entry points. Raises ValueError naming what is at fault."""
+    """The strict structural check of a version-5 doc: a version-4 one's in every part but the scales; then its starts
+    and its parameters' numbers, which are numbers and not text that spells one, as an older file may hold; then the
+    scales, which are told from the entry points. Raises ValueError naming what is at fault."""
     _check_version_4(doc, SCHEMA_VERSION)
+    for variable in doc["variables"]:
+        if not is_random_start(variable["init"]) and not _finite_number(variable["init"]):
+            raise ValueError(f"Variable '{variable['name']}': init must be a finite number (got {variable['init']!r}).")
+    for name, held in doc["params"].items():
+        for key in _PARAM_NUMBERS:
+            if not _finite_number(held[key]):
+                raise ValueError(f"Parameter '{name}': its {key} must be a finite number (got {held[key]!r}).")
     _check_scales(doc)
 
 
@@ -635,12 +668,14 @@ def _derived_inputs(doc: dict) -> dict:
             for name, unit in entry.get("derived", {}).get("inputs", {}).items()}
 
 
-def _declared_units(doc: dict) -> dict:
-    """Each scale a model declares, in order, with the unit it is declared in: the two every model has, then for each
-    entry point its own scale, or what that is derived from. One that several share is told once."""
+def _declared_units(doc: dict, ranged=()) -> dict:
+    """Each scale a model needs of a bounds file, in order, with the unit it is declared in: the two every model has,
+    then for each entry point its own scale or, where that is derived, what it is derived from. A derived scale named in
+    ``ranged``, the scales a bounds file ranges, is needed itself in place of that. One that several share is told
+    once."""
     declared = dict(_OWN_SCALES)
     for entry in doc.get("entry_points", ()):
-        if "derived" in entry:
+        if _reads_inputs(entry, ranged):
             own = entry["derived"]["inputs"]
         else:
             own = {entry["scale"]: entry["unit"]} if "scale" in entry else {}
@@ -649,13 +684,24 @@ def _declared_units(doc: dict) -> dict:
     return declared
 
 
+def _reads_inputs(entry: dict, ranged) -> bool:
+    """Whether the scale of a doc's entry point is worked out from its inputs, on a bounds file that ranges the scales
+    named in ``ranged``: a derived one the file does not range itself (``core.drives.scale_source``)."""
+    return "derived" in entry and entry["scale"] not in ranged
+
+
 def declared_scales(doc: dict) -> dict[str, str]:
     """Each scale the model of a version-5 ``doc`` declares, in order, with its unit: x_scale and t_scale, then for each
     entry point its own scale or, where that is derived, each input of the expression, whether or not the doc gives it a
-    value. The unit is the one the doc gives the scale; for one it gives no value, the one the entry point declares, and
-    nm and s for the first two."""
+    value. A derived scale the doc itself gives a range is told in place of its inputs, which nothing reads then.
+
+    The unit is the one the doc gives the scale; for one it gives no value, the one the entry point declares, and nm and
+    s for the first two. A derived scale is told in its entry point's unit always, and the doc may give its numbers in
+    another of the same kind: read those with the unit beside them."""
     given = doc.get("rescale") or {}
-    return {name: given[name]["unit"] if name in given else unit for name, unit in _declared_units(doc).items()}
+    derived = {entry["scale"] for entry in doc.get("entry_points", ()) if "derived" in entry}
+    return {name: given[name]["unit"] if name in given and name not in derived else unit
+            for name, unit in _declared_units(doc, given).items()}
 
 
 def _check_scales(doc: dict) -> None:
@@ -676,6 +722,12 @@ def _check_scales(doc: dict) -> None:
         if name not in known:
             raise ValueError(f"Unknown scale '{name}' in 'rescale': the scales of this model are {', '.join(known)}.")
         _check_scale(name, held, known[name], is_input=name in inputs)
+    needed = _declared_units(doc, scales)
+    for entry in doc.get("entry_points", ()):
+        for name in entry.get("derived", {}).get("inputs", ()):
+            if name in scales and name not in needed:
+                raise ValueError(f"'rescale' gives both '{entry['scale']}' and '{name}', which it is derived from: "
+                                 f"with '{entry['scale']}' given, nothing reads '{name}'. Give one or the other.")
     time = scales["t_scale"]
     problem = t_scale_top_problem(unit_rules.to_cell(time["hi"], time["unit"], ("s",)))
     if problem:
@@ -754,9 +806,15 @@ def to_version_5(doc4: dict) -> dict:
     """The version-5 form of a version-4 doc already checked by the version-4 rules, built new, sharing nothing with
     ``doc4``, which is never changed. Each of its two scales keeps its value, in nm and in s, and gains the range its
     bounds file has always had, half to twice the value; one version 4 gives no value for, such as a temperature its
-    drive's scale is derived from, stays absent. Every other part is as it was."""
+    drive's scale is derived from, stays absent. A start or a parameter's number given as text, which versions 1 to 4
+    read as the number it spells, is that number. Every other part is as it was."""
     doc5 = copy.deepcopy(doc4)
     doc5["schema_version"] = SCHEMA_VERSION
+    for variable in doc5["variables"]:
+        if not is_random_start(variable["init"]):
+            variable["init"] = _number(variable["init"])
+    for held in doc5["params"].values():
+        held.update({key: _number(held[key]) for key in _PARAM_NUMBERS})
     doc5["rescale"] = {name: proposed_scale(doc4["rescale"][name], unit) for name, unit in _OWN_SCALES.items()}
     return doc5
 
@@ -856,15 +914,18 @@ def save_user_model(doc: dict, *, ranges: str = "default", units=None, drives=No
     first, so the file written is always version 5, every part of the model in it. ``units`` are the units file's words,
     a length, a time and a force among them; None keeps the model's own where they name its two scales' units, and
     otherwise gives those two and pN. A scale in another unit is converted into them, and one in the same unit keeps its
-    numbers to the last digit. ``drives``, a name to its two limits, is the section of drives of the bounds file the
-    ranges came from, carried over unchanged; a cell read with such a file must give each a value
-    (``SimConfig.inject_ground_truth``), so the cell gives each 0, a drive that is off.
+    numbers to the last digit. ``ranges`` in other capitals than a file of that name there takes the file's. ``drives``,
+    a name to its two limits, is the section of drives of the bounds file the ranges came from, carried over unchanged:
+    its numbers must be in the units saved, which this cannot tell for a model that has no units file yet. A cell read
+    with such a file must give each a value (``SimConfig.inject_ground_truth``), so the cell gives each 0, a drive that
+    is off.
 
     Before anything is written, refused: the name of the units file (``model``); units the model's scales cannot be
-    written in, a units file PRISM may not write over, and other units than the model's present ones while it holds a
-    bounds or a cell file this save does not write, whose numbers would come to mean something else (``units``); a
-    name of ranges whose bounds or cell file PRISM may not write over (``ranges``). A file that holds the same values
-    already, in either format, is not written, the model file among them.
+    written in, or that a derived scale's inputs are not declared in, a units file PRISM may not write over, units that
+    are not the model's present ones while drives are carried or a bounds or a cell file stands that this save does not
+    write, and any units while such a file stands with no units file beside it (``units``); a name of ranges whose
+    bounds or cell file PRISM may not write over (``ranges``). A file that holds the same values already, in either
+    format, is not written, the model file among them. A write that fails leaves every file as it was (``_write_all``).
 
     The parameter ORDER in the bounds file is ``parse_user_model``'s discovery order -- the model's own order, its
     parameters' column order in every simulation -- and the scales' is the doc's. Every discovered parameter must have a
@@ -880,9 +941,11 @@ def save_user_model(doc: dict, *, ranges: str = "default", units=None, drives=No
     if missing:
         raise ValueError(f"Missing value(s) for parameter(s): {missing}.")
 
-    ranges = _ranges_name(ranges)
-    words = _units_to_write(name, doc, ranges, units)
-    bounds, cell = _input_texts(doc, compiled.param_names, words, dict(drives or {}))
+    ranges = _as_spelt_there(name, _ranges_name(ranges))
+    drives = dict(drives or {})
+    words = _units_to_write(name, doc, ranges, units, drives)
+    _refuse_inputs_in_other_units(doc, words)
+    bounds, cell = _input_texts(doc, compiled.param_names, words, drives)
     model = json.dumps(doc, indent=2)
     # A file that holds the same values is left out, and is no reason to refuse, whoever wrote it.
     texts = [(path, text, field) for path, text, field in (
@@ -896,36 +959,118 @@ def save_user_model(doc: dict, *, ranges: str = "default", units=None, drives=No
         if why_not:
             raise Refusal(why_not, field=field)
 
-    # The JSON LAST: the registry loads models from the JSON alone, so the JSON write is the commit point -- a failure
-    # mid-way leaves at worst orphan files (fixed by re-saving), never a registered model whose triple is missing.
-    for path, text, _field in texts:
-        file_manager.atomic_write_text(path, text)
+    # The model file LAST: the registry loads a model from it alone, so of a new model nothing is listed until its other
+    # files are there. A model saved again is listed throughout, and its files say something together, the units above
+    # all, so a failed write puts back the ones before it; what stops the computer itself between two writes is the one
+    # thing that leaves the new beside the old.
     json_path = config.model_file(name)
+    writes = [(path, text) for path, text, _field in texts]
     if not _holds(json_path, doc):
-        file_manager.atomic_write_text(json_path, model)
+        writes.append((json_path, model))
+    _write_all(writes, config.model_folder(name))
     return json_path
 
 
-def _units_to_write(name: str, doc: dict, ranges: str, units) -> tuple:
-    """The units file's words for a save of the model ``name``, as ``save_user_model`` takes ``units``, refused under
-    the units when they are other than the model's present ones and a file the save does not write is in those."""
+def _write_all(writes: list, folder: Path) -> None:
+    """Write each ``(path, text)`` of ``writes``, all under ``folder``, in order, or none of them: when one fails, every
+    file is put back byte for byte, the files and the folders that were not there are taken out, and the failure goes
+    on. When a file cannot be put back either, an OSError names each such file with the failure, for it no longer
+    belongs with the rest."""
+    before = [(path, path.read_bytes() if path.exists() else None) for path, _text in writes]
+    made = {parent for path, _text in writes for parent in path.parents if not parent.exists()}
+    try:
+        for path, text in writes:
+            file_manager.atomic_write_text(path, text)
+    except BaseException as failure:
+        left = [path.relative_to(folder).as_posix() for path, held in before if not _put_back(path, held)]
+        for parent in sorted(made, key=lambda one: len(one.parts), reverse=True):
+            try:
+                parent.rmdir()
+            except OSError:                                     # never made, or something else is in it
+                pass
+        if left:
+            raise OSError(f"{str(failure).rstrip('.')}. What stood in {_listed(left)} before the save could not be put "
+                          f"back either, so the model's files no longer agree: save the model again before it is used."
+                          ) from failure
+        raise
+
+
+def _put_back(path: Path, held: "bytes | None") -> bool:
+    """Whether the file ``path`` holds ``held`` again, or is gone again for None."""
+    try:
+        if held is None:
+            path.unlink(missing_ok=True)
+        elif not path.exists() or path.read_bytes() != held:
+            file_manager._atomic_write(path, lambda fh: fh.write(held))
+    except OSError:
+        return False
+    return True
+
+
+def _units_to_write(name: str, doc: dict, ranges: str, units, drives: dict) -> tuple:
+    """The units file's words for a save of the model ``name``, as ``save_user_model`` takes ``units``. Refused under
+    the units when they are not the model's present ones and ``drives`` are carried over, or a file the save does not
+    write is read in those; and when such a file stands with no units file beside it."""
     path = config.units_file(name)
-    present = file_manager.parse_units_file(path) if path.is_file() else None
+    present = file_manager.parse_units_file(path) if path.is_file() else ()
     if units is None:
         own = [doc["rescale"][scale]["unit"] for scale in _OWN_SCALES]
         units = present if present and all(_is_word_of(unit, present) for unit in own) else (*own, _FORCE_UNIT)
     words = units if isinstance(units, str) else tuple(units)
     input_files.units_text(words)                               # its own refusals: a word twice, one text for a list
-    if not present:
-        return words
-    if sorted(words) == sorted(present):
-        return present                                          # the same units in another order: the file stays
     others = _other_files(name, ranges)
+    if not present:
+        if others:
+            raise Refusal(f"{name} has no units file, so nothing says what units the numbers in {_listed(others)} are "
+                          f"in, and this save would say {' '.join(words)}. Put its units file back, or save the model "
+                          f"under another name.", field="units")
+        return words
+    change = _units_change(present, words)
+    if not change:
+        return present                                          # as the file spells and orders them: it stays
+    if drives:
+        raise Refusal(f"The units of {name} stay {' '.join(present)}: {change}, and the limits of its drives, "
+                      f"{_listed(list(drives))}, carry no unit, so they cannot be converted.", field="units")
     if others:
-        raise Refusal(f"The units of {name} stay {' '.join(present)}: the numbers in {_listed(others)} are in them, "
-                      f"and would mean something else in {' '.join(words)}. Save the model under another name to give "
-                      f"it other units.", field="units")
+        raise Refusal(f"The units of {name} stay {' '.join(present)}: {_listed(others)} "
+                      f"{'is' if len(others) == 1 else 'are'} read in them, and {change}. Save the model under another "
+                      f"name to give it other units.", field="units")
     return words
+
+
+def _units_change(present: tuple, words: tuple) -> str:
+    """What a units file of ``present`` would undergo to say ``words``, in words: the units that would become others, be
+    added or be taken away. "" when both name the same units, however each is spelt and whatever their order."""
+    gone = [unit for unit in present if not any(_one_unit(unit, word) for word in words)]
+    new = [word for word in words if not any(_one_unit(word, unit) for unit in present)]
+    if gone and new:
+        return f"{_listed(gone)} would become {_listed(new)}"
+    return f"{_listed(new)} would be added" if new else f"{_listed(gone)} would be taken away" if gone else ""
+
+
+def _one_unit(unit: str, other: str) -> bool:
+    """Whether two words of units files are one unit. A word that is no unit is only itself."""
+    if unit == other:
+        return True
+    try:
+        return unit_rules.same_unit(unit, other)
+    except ValueError:
+        return False
+
+
+def _refuse_inputs_in_other_units(doc: dict, words: tuple) -> None:
+    """Refuse, under the units, an input of a derived scale declared in another unit than the units file's ``words``
+    give a value of its kind: the expression reads its number out of the bounds file as it stands, so a run refuses
+    every drive on such a scale (``core.drives``). A derived scale the doc gives a range itself reads none."""
+    for entry in doc.get("entry_points", ()):
+        if not _reads_inputs(entry, doc["rescale"]):
+            continue
+        for name, unit in entry["derived"]["inputs"].items():
+            cell = unit_rules.cell_unit(unit, words)
+            if not unit_rules.same_unit(unit, cell):
+                raise Refusal(f"The scale of '{entry['name']}' is derived from '{name}', declared in {unit}, and in "
+                              f"the units {' '.join(words)} its number would be in {cell}. Declare it in {cell}, or "
+                              f"give the model units that have it in {unit}.", field="units")
 
 
 def _is_word_of(unit: str, words: tuple) -> bool:
@@ -941,9 +1086,9 @@ def _other_files(name: str, ranges: str) -> list:
     in either format, those in folders of their own among them."""
     folder = config.model_folder(name)
     kinds = (config.bounds_folder(name), config.cells_folder(name))
-    own = {os.path.normcase(kind / f"{ranges}{ending}") for kind in kinds for ending in (".json", ".txt")}
+    own = {os.path.normcase(kind / f"{ranges}{ending}") for kind in kinds for ending in _INPUT_ENDINGS}
     return sorted(path.relative_to(folder).as_posix() for kind in kinds if kind.is_dir() for path in kind.rglob("*")
-                  if path.suffix.lower() in (".json", ".txt") and path.is_file() and os.path.normcase(path) not in own)
+                  if path.suffix.lower() in _INPUT_ENDINGS and path.is_file() and os.path.normcase(path) not in own)
 
 
 def _input_texts(doc: dict, param_names: list, words: tuple, drives: dict) -> tuple:
@@ -964,11 +1109,12 @@ def _input_texts(doc: dict, param_names: list, words: tuple, drives: dict) -> tu
 
 def _in_words(held: dict, words: tuple) -> tuple:
     """A scale's value and its two limits in the units file's ``words``: as they stand when its unit is the file's,
-    however each is spelt, and converted otherwise. Units that cannot hold it are refused under the units."""
+    however each is spelt, and converted otherwise, to the 15 digits a decimal number keeps for sure: 0.02 um is 20 nm,
+    and not the 19.999999999999996 the arithmetic leaves. Units that cannot hold it are refused under the units."""
     numbers = (held["value"], held["lo"], held["hi"])
     if unit_rules.same_unit(held["unit"], unit_rules.cell_unit(held["unit"], words)):
         return numbers
-    return tuple(unit_rules.to_cell(number, held["unit"], words) for number in numbers)
+    return tuple(float(f"{unit_rules.to_cell(number, held['unit'], words):.15g}") for number in numbers)
 
 
 def _holds(path: Path, doc: dict) -> bool:
@@ -988,11 +1134,11 @@ def bounds_trouble(doc: dict, path, units) -> str:
     file's words, or its path; None for the model's own units file.
 
     What a run refuses, and no more: a file it cannot read, and units it cannot; a parameter of the equations with no
-    limits, and one the equations do not name; limits that are no range, by the Prior step's rule; no time scale, or one
-    too long to simulate; a scale whose range reaches 0, every draw of which on a log scale would be no number
-    (``prior_parts.build_rescale_prior``); and a temperature the units give no force for. A scale left out, or one
-    nothing reads, is no trouble: only a drive needs its scale, and says so. Raises ModelParseError for a ``doc`` that
-    does not compile."""
+    limits, and one the equations do not name; limits that are no range, by the rule the Prior step holds them to before
+    a run starts; no time scale, or one too long to simulate; a scale whose range reaches 0, every draw of which on a
+    log scale would be no number (``prior_parts.build_rescale_prior``); and a temperature the units give no force for. A
+    scale left out, or one nothing reads, is no trouble: only a drive needs its scale, and says so. Whatever the file
+    and the units hold, the answer is a sentence. Raises ModelParseError for a ``doc`` that does not compile."""
     from core import cli
     from core.SBI import derived
     compiled = compile_model(doc)
@@ -1001,8 +1147,8 @@ def bounds_trouble(doc: dict, path, units) -> str:
                                   units_override=units, hw=config.cpu_device())
     except (Refusal, FileNotFoundError) as e:
         return str(e)
-    except (ValueError, OSError) as e:
-        return f"The bounds file {Path(path).name!r} cannot be read: {e}."
+    except Exception as e:                   # noqa: BLE001 -- pint alone raises several kinds, for a word it misreads
+        return _what_cannot_be_read(doc["name"], path, units, e)
     missing = [p for p in compiled.param_names if p not in cfg.params_dict]
     unknown = [p for p in cfg.params_dict if p not in compiled.param_names]
     told = []                                                   # both, for a name typed wrongly is one of each
@@ -1035,6 +1181,36 @@ def bounds_trouble(doc: dict, path, units) -> str:
     return ""
 
 
+def _what_cannot_be_read(name: str, path, units, failure: Exception) -> str:
+    """Which of a bounds file and its units kept a run's configuration from being built, in a sentence: the file when it
+    cannot be read by itself, else the units' words that are no unit, else ``failure``, as it was raised."""
+    try:
+        file_manager.parse_bounds_file(path)
+    except Exception as e:                                      # noqa: BLE001 -- said, not raised
+        return f"The bounds file {Path(path).name!r} cannot be read: {e}."
+    try:
+        if units is None or isinstance(units, (str, Path)):
+            units = file_manager.parse_units_file(config.units_file(name) if units is None else units)
+    except Exception as e:                                      # noqa: BLE001 -- said, not raised
+        return f"The units cannot be read: {e}."
+    words = [str(unit) for unit in units]
+    wrong = [repr(word) for word in words if not _is_unit(word)]
+    why = (f"{_listed(wrong)} {'is' if len(wrong) == 1 else 'are'} no unit" if wrong else
+           str(failure) or type(failure).__name__)
+    return f"The units {' '.join(words)} cannot be used: {why}."
+
+
+def _is_unit(word: str) -> bool:
+    """Whether ``word`` is a unit, one with no number in it, and not blank."""
+    if not word.strip():
+        return False
+    try:
+        unit_rules.dimension(word)
+    except ValueError:
+        return False
+    return True
+
+
 def delete_user_model(name: str) -> None:
     """Remove a user model's emitted bounds and cells folders and its units file, in either format, then its JSON, then
     its folder when nothing else is in it.
@@ -1049,7 +1225,7 @@ def delete_user_model(name: str) -> None:
     for folder in (config.bounds_folder(name), config.cells_folder(name)):
         if folder.is_dir():
             shutil.rmtree(folder)
-    for ending in (".json", ".txt"):
+    for ending in _INPUT_ENDINGS:
         (config.model_folder(name) / f"units{ending}").unlink(missing_ok=True)
     json_path = config.model_file(name)
     if json_path.exists():

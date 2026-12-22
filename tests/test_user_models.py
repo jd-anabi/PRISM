@@ -1974,7 +1974,7 @@ def test_a_scale_is_written_in_the_units_files_words(own_models):
     force["rescale"]["f_scale"] = {"value": 1.0, "lo": 0.5, "hi": 2.0, "unit": "nN"}
     before = _held(own_models)
     for units, needle in ((("nm", "s"), "force"), (("s", "pN"), "length"), (("nm", "pN"), "time"),
-                          (("nm", "s", "furlongs"), "furlongs"), ("nm s pN", "list"),
+                          (("nm", "s", "mz"), "mz"), ("nm s pN", "list"),
                           (("nm", "nm", "s", "pN"), "twice")):
         with pytest.raises(Refusal, match=needle) as refused:
             model_store.save_user_model(force, units=units)
@@ -2107,7 +2107,8 @@ def test_units_cannot_change_under_other_files(own_models):
     typed = small_typed_model(own_models, "SPRINGTEST2")
     text = own_models / typed.lower() / "units.txt"
     doc = model_store.load_user_model(config.model_file(typed))
-    for held, needle in (("# Units\nnm s\n", "units.txt"), ("# Units\nnm furlongs\n", "units.txt")):
+    for held, needle in (("# Units\nnm s\n", "units.txt"), ("# Units\nnm mz\n", "units.txt"),
+                         ("no units at all\n", "units.txt")):
         text.write_text(held, encoding="utf-8")
         before = _held(text.parent)
         with pytest.raises(Refusal, match=needle) as refused:
@@ -2120,6 +2121,324 @@ def test_units_cannot_change_under_other_files(own_models):
     assert refused.value.field == "units"
     model_store.delete_user_model(typed)
     assert not text.exists() and not twin.exists(), "a delete left one of the two units files"
+
+
+@pytest.mark.parametrize("written", [False, True], ids=["before it is written", "after it is written"])
+def test_a_save_that_fails_half_way_leaves_the_folder_as_it_was(written, own_models, monkeypatch):
+    """A save writes up to four files, and any of the writes may fail: another program holds the file, the disk is
+    full. Whichever fails, a model saved in other units than before is then what it was, byte for byte, no file or
+    folder of the save's left, and the failure is told; so is a folder that held no model at all. Otherwise limits in
+    one unit would stand beside a units file that says another, which nothing notices."""
+    write, calls, fail_at = file_manager._atomic_write, [], [0]
+
+    def failing(path, writer, **settings):
+        calls.append(Path(path).name)
+        fails = len(calls) == fail_at[0]
+        if fails and not written:
+            raise PermissionError(f"{Path(path).name} is held by another program")
+        made = write(path, writer, **settings)
+        if fails:
+            raise PermissionError(f"{Path(path).name} is held by another program")
+        return made
+
+    def everything() -> dict:
+        root = own_models.parent
+        return {path.relative_to(root).as_posix(): path.read_bytes() if path.is_file() else None
+                for path in root.rglob("*")}
+
+    monkeypatch.setattr(file_manager, "_atomic_write", failing)
+    micro = _small_doc(x_scale={"value": 0.01, "lo": 0.005, "hi": 0.02, "unit": "um"})
+    micro["variables"][0]["init"] = 0.2
+    micro["params"]["k1"]["value"] = 1.25
+    order = ["default.json", "default.json", "units.json", "UMTESTSMALL.json"]
+    for doc, units in ((_small_doc(), ("nm", "s", "pN")), (micro, ("um", "s", "pN"))):   # no folder; then a model there
+        before = everything()
+        for nth in range(1, 5):
+            calls.clear()
+            fail_at[0] = nth
+            with pytest.raises(PermissionError, match=f"{order[nth - 1]} is held"):
+                model_store.save_user_model(doc, units=units)
+            assert everything() == before, (units, nth)
+        calls.clear()
+        fail_at[0] = 0
+        model_store.save_user_model(doc, units=units)
+        assert calls == order, "the model file is no longer the last one written"
+    assert dict(_limits(own_models / "umtestsmall" / "bounds" / "default.json")[1])["x_scale"] == (0.005, 0.02)
+
+
+def test_a_file_a_failed_save_cannot_put_back_is_named(own_models, monkeypatch):
+    """When a write fails and a file written before it cannot be put back either, the save says so and names the file,
+    the one that holds other numbers than the rest; the others are put back all the same."""
+    model_store.save_user_model(_small_doc())
+    folder = own_models / "umtestsmall"
+    before = {name: held for name, (held, _time) in _held(folder).items()}
+    write, calls = file_manager._atomic_write, []
+
+    def failing(path, writer, **settings):
+        calls.append(path)
+        if len(calls) == 3 or (len(calls) > 3 and Path(path).parent.name == "cells"):
+            raise PermissionError("held by another program")
+        return write(path, writer, **settings)
+
+    monkeypatch.setattr(file_manager, "_atomic_write", failing)
+    micro = _small_doc(x_scale={"value": 0.01, "lo": 0.005, "hi": 0.02, "unit": "um"})
+    with pytest.raises(OSError, match="cells/default.json") as failed:
+        model_store.save_user_model(micro, units=("um", "s", "pN"))
+    assert "held by another program" in str(failed.value) and "bounds" not in str(failed.value), failed.value
+    after = {name: held for name, (held, _time) in _held(folder).items()}
+    assert {name for name in before if after[name] != before[name]} == {"cells/default.json"}
+
+
+def test_drives_are_never_carried_into_other_units(own_models):
+    """The limits of a bounds file's drives carry no unit: they are in the units file's. Carried over unchanged into
+    other units they would say something else, and nothing says what to convert them by, so such a save is refused under
+    the units, naming the drives, and nothing is written. In the same units, however spelt, they are carried; and
+    without drives the units change."""
+    from core.refusals import Refusal
+    drives = {"amp": (0.0, 6.0), "freq": (0.00226, 0.226)}
+    model_store.save_user_model(_small_doc(), units=("nm", "ms", "pN"), drives=drives)
+    folder = own_models / "umtestsmall"
+    before = _held(folder)
+    for units in (("nm", "s", "nN"), ("nm", "ms"), ("nm", "ms", "pN", "kHz")):
+        with pytest.raises(Refusal, match="amp and freq") as refused:
+            model_store.save_user_model(_small_doc(), units=units, drives=drives)
+        said = str(refused.value)
+        assert refused.value.field == "units" and "nm ms pN" in said and "no unit" in said, said
+    assert _held(folder) == before
+    model_store.save_user_model(_small_doc(), units=("nanometer", "ms", "pN"), drives=drives)
+    assert _held(folder) == before
+    model_store.save_user_model(_small_doc(), units=("nm", "s", "nN"))
+    assert file_manager.parse_units_file(folder / "units.json") == ("nm", "s", "nN")
+
+
+def test_numbers_no_units_file_speaks_for_are_given_none(own_models):
+    """A model's folder with a bounds or a cell file and no units file holds numbers nobody gave a unit, and a units
+    file written beside them would. The save is refused under the units, naming the files, and nothing is written; the
+    files of the ranges being saved do not count, for the save writes them."""
+    from core.refusals import Refusal
+    folder = own_models / "umtestsmall"
+    (folder / "bounds").mkdir(parents=True)
+    (folder / "bounds" / "old.txt").write_text(_OTHER_BOUNDS, encoding="utf-8")
+    before = _held(folder)
+    for units in (None, ("um", "ms", "pN")):
+        with pytest.raises(Refusal, match="bounds/old.txt") as refused:
+            model_store.save_user_model(_small_doc(), units=units)
+        assert refused.value.field == "units" and "no units file" in str(refused.value), refused.value
+        assert _held(folder) == before
+    (folder / "bounds" / "old.txt").unlink()
+    model_store.save_user_model(_small_doc())
+    (folder / "units.json").unlink()
+    model_store.save_user_model(_small_doc())
+    assert file_manager.parse_units_file(folder / "units.json") == ("nm", "s", "pN")
+
+
+def test_a_refusal_of_units_says_what_would_change(own_models):
+    """The reason units are refused under other files is true in each case: a unit put in another's place, one added,
+    one taken away. The same unit in another spelling is no change, and the units file stays as it is written."""
+    from core.refusals import Refusal
+    model_store.save_user_model(_small_doc(), units=("nm", "s"), ranges="wide")
+    folder = own_models / "umtestsmall"
+    model_store.save_user_model(_small_doc(), units=("nm", "s"))
+    before = _held(folder)
+    model_store.save_user_model(_small_doc(), units=("second", "nanometer"))
+    assert _held(folder) == before, "the same units in other words were taken for others"
+    for units, words in ((("um", "s"), "nm would become um"), (("nm", "s", "pN"), "pN would be added"),
+                         (("um", "s", "pN"), "nm would become um and pN")):
+        with pytest.raises(Refusal) as refused:
+            model_store.save_user_model(_small_doc(), units=units)
+        said = str(refused.value)
+        assert refused.value.field == "units" and words in said and "bounds/wide.json" in said, said
+        assert "mean something else" not in said, said
+    model_store.save_user_model(_small_doc("UMTESTTHREE"), units=("nm", "s", "pN"), ranges="wide")
+    with pytest.raises(Refusal, match="pN would be taken away"):
+        model_store.save_user_model(_small_doc("UMTESTTHREE"), units=("nm", "s"))
+    assert _held(folder) == before
+
+
+def test_a_converted_number_is_written_as_it_would_be_typed(own_models):
+    """A number converted into the units file's words is written to 15 digits, all that a decimal number keeps for sure,
+    so that 5 to 20 nm given in um is 5 to 20 and a file a person typed so holds the same values. Every thousandth up to
+    1 um, whose conversion mostly ends in a run of nines, comes out whole in nm."""
+    import json
+    for thousandths in range(2, 999):
+        three = (thousandths, thousandths - 1, thousandths + 1)
+        held = {**dict(zip(("value", "lo", "hi"), (number / 1000 for number in three))), "unit": "um"}
+        assert model_store._in_words(held, ("nm", "s")) == three
+    micro = _small_doc(x_scale={"value": 0.01, "lo": 0.005, "hi": 0.02, "unit": "um"})
+    folder = own_models / "umtestsmall"
+    (folder / "bounds").mkdir(parents=True)
+    typed = folder / "bounds" / "default.txt"
+    typed.write_text("# Parameters\nk1 in (0.5, 1.5)\nd0 in (0.01, 0.1)\n"
+                     "# Dimensional Parameters\nx_scale in (5, 20)\nt_scale in (0.005, 0.02)\n", encoding="utf-8")
+    model_store.save_user_model(micro, units=("nm", "s", "pN"))
+    assert sorted(_held(folder)) == ["UMTESTSMALL.json", "bounds/default.txt", "cells/default.json", "units.json"]
+    assert json.loads((folder / "cells" / "default.json").read_text(encoding="utf-8"))["scales"]["x_scale"] == 10.0
+
+
+def test_a_name_of_ranges_in_another_case_is_the_one_that_is_there(own_models):
+    """On Windows two names that differ in their capitals alone are one file, and elsewhere two. A save under the name
+    of ranges that are there, in other capitals, writes the files that are there, the bounds file and the cell alike,
+    under the name as it is spelt there; a text file so named stands in its way."""
+    from core.refusals import Refusal
+    model_store.save_user_model(_small_doc(), ranges="Weak noise")
+    folder = own_models / "umtestsmall"
+    names = sorted(_held(folder))
+    doc = _small_doc()
+    doc["params"]["k1"]["hi"] = 1.75                            # the bounds file alone changes, then the cell alone
+    model_store.save_user_model(doc, ranges="weak NOISE")
+    assert sorted(_held(folder)) == names
+    doc["params"]["k1"]["value"] = 1.25
+    model_store.save_user_model(doc, ranges="weak noise")
+    assert sorted(_held(folder)) == names
+    assert dict(_limits(folder / "bounds" / "Weak noise.json")[0])["k1"] == (0.5, 1.75)
+    assert file_manager.parse_values_file(folder / "cells" / "Weak noise.json")[1]["k1"] == 1.25
+    (folder / "cells" / "Typed.txt").write_text("# Parameters\nk1 = 1\n", encoding="utf-8")
+    with pytest.raises(Refusal, match="Typed.txt") as refused:
+        model_store.save_user_model(doc, ranges="typed")
+    assert refused.value.field == "ranges"
+
+
+def test_a_name_of_ranges_has_a_most_length(own_models):
+    """A name of ranges names two files, and a computer takes names of files only so long: one too long is refused under
+    the ranges in a sentence that says how long it is and how long it may be, not as a file that is not there."""
+    from core.refusals import Refusal
+    longest = "r" * model_store.RANGES_NAME_MOST
+    model_store.save_user_model(_small_doc(), ranges=longest)
+    assert (own_models / "umtestsmall" / "bounds" / f"{longest}.json").is_file()
+    before = _held(own_models)
+    with pytest.raises(Refusal) as refused:
+        model_store.save_user_model(_small_doc(), ranges=longest + "r")
+    said = str(refused.value)
+    assert refused.value.field == "ranges" and str(len(longest)) in said and str(len(longest) + 1) in said, said
+    assert _held(own_models) == before
+
+
+def _derived_doc(name="UMTESTDERIVED", *, width="nm"):
+    """A version-5 doc with one drive in newtons whose scale is derived from a stiffness and a width, in ``width``."""
+    doc = _small_doc(name)
+    doc["variables"][0]["drift"] = "-k1*x + F"
+    doc["entry_points"] = [{"name": "F", "unit": "N", "scale": "f_scale",
+                            "derived": {"expr": "kappa*w", "inputs": {"kappa": "pN/nm", "w": width}}}]
+    return doc
+
+
+def test_a_derived_scale_is_not_ranged_beside_what_it_is_derived_from(own_models, tmp_path):
+    """A bounds file may range a derived scale itself, in place of what it is derived from. With both, the drive is
+    divided by the scale and nothing reads the rest, which a training would infer for nothing: a model file that gives
+    both is refused, at load and at a save, naming the two. The scales the model declares are then the derived one, in
+    its entry point's unit, in place of what it is derived from. An input another derived scale still reads is given
+    beside it. A bounds file with both is still in no trouble, for a run takes it."""
+    import json
+    doc = _doc_version_5()
+    assert list(model_store.declared_scales(doc).items()) == [("x_scale", "nm"), ("t_scale", "ms"), ("T", "K")]
+    doc["rescale"]["f_scale"] = {"value": 10.0, "lo": 1.0, "hi": 100.0, "unit": "pN"}
+    path = tmp_path / "UMTESTFIVE.json"
+    path.write_text(json.dumps(doc), encoding="utf-8")
+    for refuse in (lambda: model_store.load_user_model(path), lambda: model_store.save_user_model(doc)):
+        with pytest.raises(ValueError) as refused:
+            refuse()
+        assert "'T'" in str(refused.value) and "'f_scale'" in str(refused.value), refused.value
+    assert not own_models.exists()
+    del doc["rescale"]["T"]
+    assert list(model_store.declared_scales(doc).items()) == [("x_scale", "nm"), ("t_scale", "ms"), ("f_scale", "N")]
+    model_store.save_user_model(doc)
+    assert [name for name, _ in _limits(own_models / "umtestfive" / "bounds" / "default.json")[1]] == [
+        "x_scale", "t_scale", "f_scale"]
+
+    two = _derived_doc()
+    two["variables"][0]["drift"] = "-k1*x + F + G"
+    two["entry_points"].append({"name": "G", "unit": "N", "scale": "g_scale",
+                                "derived": {"expr": "2*kappa*w", "inputs": {"kappa": "pN/nm", "w": "nm"}}})
+    two["rescale"].update({"f_scale": {"value": 10.0, "lo": 1.0, "hi": 100.0, "unit": "pN"},
+                           "kappa": {"value": 1.0, "lo": 0.5, "hi": 2.0, "unit": "pN/nm"},
+                           "w": {"value": 1.0, "lo": 0.5, "hi": 2.0, "unit": "nm"}})
+    assert list(model_store.declared_scales(two)) == ["x_scale", "t_scale", "f_scale", "kappa", "w"]
+    model_store.save_user_model(two)
+
+    typed = model_store.load_user_model(_TYPED_MODEL_FILE)
+    both = tmp_path / "both.txt"
+    both.write_text((_TYPED_MODEL_FILE.parent / "bounds" / "master_tier1.txt").read_text(encoding="utf-8").replace(
+        "T in (280,", "f_scale in (1, 100)\nT in (280,"), encoding="utf-8")
+    assert "f_scale" in both.read_text(encoding="utf-8")
+    assert model_store.bounds_trouble(typed, both, ("nm", "ms", "pN", "kHz")) == ""
+
+
+def test_an_input_in_another_unit_than_the_units_file_is_refused(own_models):
+    """A derived scale reads what it is derived from out of the bounds file as it stands, so an input declared in
+    another unit than the file's would put every drive off, and a run refuses each. The save refuses it first, under the
+    units, whether or not the model gives the input a value yet, naming the input and both units. In the file's own unit
+    it is written; and with the scale itself ranged, nothing reads it."""
+    from core.refusals import Refusal
+    doc = _derived_doc(width="um")
+    given = copy.deepcopy(doc)
+    given["rescale"]["w"] = {"value": 1.0, "lo": 0.5, "hi": 2.0, "unit": "um"}
+    for one in (doc, given):
+        with pytest.raises(Refusal) as refused:
+            model_store.save_user_model(one, units=("nm", "s", "pN"))
+        said = str(refused.value)
+        assert refused.value.field == "units" and "'w'" in said and "um" in said and "nm" in said, said
+    assert not own_models.exists()
+    model_store.save_user_model(_derived_doc())
+    doc["rescale"]["f_scale"] = {"value": 10.0, "lo": 1.0, "hi": 100.0, "unit": "pN"}
+    model_store.save_user_model({**doc, "name": "UMTESTRANGES"}, units=("nm", "s", "pN"))
+
+
+def test_numbers_given_as_text_in_an_older_file_are_numbers_in_version_5(own_models):
+    """Files of versions 1 to 4 may give a start and a parameter's numbers as text, which every PRISM so far has read as
+    the numbers they spell and saved so. Read as version 5 they are numbers, and the model saves; a number keeps its
+    kind. A version-5 file gives numbers alone, and one with text for a number is refused, naming what holds it."""
+    import json
+    folder = own_models / "umtesttext"
+    folder.mkdir(parents=True)
+    path = folder / "UMTESTTEXT.json"
+    whole = _doc_version_3("UMTESTTEXT")
+    del whole["variables"][1]
+    whole["variables"][0]["init"] = 1
+    whole["params"]["k1"]["hi"] = 2
+    current = {**{key: whole[key] for key in ("name", "params", "rescale")}, "schema_version": 4,
+               "variables": [{key: value for key, value in whole["variables"][0].items() if key != "forcing"}]}
+    for doc in (whole, current):
+        doc = copy.deepcopy(doc)
+        path.write_text(json.dumps(doc), encoding="utf-8")
+        plain = model_store.load_user_model(path)
+        assert isinstance(plain["variables"][0]["init"], int) and isinstance(plain["params"]["k1"]["hi"], int)
+        doc["variables"][0]["init"] = "1"
+        doc["params"]["k1"] = {"value": "1.0", "lo": "0.5", "hi": "2", "box": "linear"}
+        path.write_text(json.dumps(doc), encoding="utf-8")
+        loaded = model_store.load_user_model(path)
+        assert loaded == plain and loaded["schema_version"] == 5, loaded
+        model_store.save_user_model(doc)
+        assert file_manager.parse_values_file(folder / "cells" / "default.json")[0] == {"x_init": 1.0}
+    for change, needles in ((lambda five: five["variables"][0].update(init="1"), ("Variable 'x'", "init", "'1'")),
+                            (lambda five: five["params"]["k1"].update(lo="0.5"), ("Parameter 'k1'", "lo", "'0.5'"))):
+        five = _small_doc("UMTESTTEXT")
+        change(five)
+        path.write_text(json.dumps(five), encoding="utf-8")
+        with pytest.raises(ValueError) as refused:
+            model_store.load_user_model(path)
+        assert all(needle in str(refused.value) for needle in needles), refused.value
+
+
+def test_bounds_trouble_is_a_sentence_whatever_the_units_hold(own_models, tmp_path):
+    """Whatever a word of the units holds, a number, a bracket, nothing at all, the trouble is told in a sentence and
+    nothing is raised: one that names the units when the bounds file reads, and the file when that cannot be read."""
+    doc = model_store.load_user_model(_TYPED_MODEL_FILE)
+    path = _TYPED_MODEL_FILE.parent / "bounds" / "master_tier1.txt"
+    for word in ("3", "10 nm", "nm)", "(", "%", "1/0", "degC", "mz", "-", "inf", "nan", "2*ms", "ms^2", "None",
+                 "\u00e9", "'", "\\", "[length]", "nm nm", "0*ms", "", " "):
+        for units in ((word,), ("nm", "ms", "pN", word), (word, "nm", "ms", "pN"), ("nm", "pN", word)):
+            said = model_store.bounds_trouble(doc, path, units)
+            assert isinstance(said, str), (units, said)
+            assert said == "" or (said.endswith(".") and not said.endswith(": .")), (units, said)
+            assert "object has no attribute" not in said, (units, said)
+            assert "ms" in units or "ms" in word or said, f"no time among {units}, and no trouble"
+    for word in ("3", "nm)", "mz", " "):
+        said = model_store.bounds_trouble(doc, path, ("nm", "ms", "pN", word))
+        assert repr(word) in said and "units" in said and path.name not in said, said
+    broken = tmp_path / "typed.txt"
+    broken.write_bytes(b"\xff\xfe\x00 not text")
+    assert "bounds file" in model_store.bounds_trouble(doc, broken, ("nm", "ms", "3"))
+    assert "units" in model_store.bounds_trouble(doc, path, str(broken))
 
 
 def test_the_name_units_is_refused(own_models):
@@ -2156,12 +2475,16 @@ def test_bounds_trouble_names_what_is_missing(own_models, tmp_path):
     """Why a bounds file cannot be used with a model is told as a run would refuse it, in a sentence that names what is
     at fault: a parameter of the equations it leaves out, one they do not name, limits that are no range, a scale that
     may reach 0, no time scale or one too long to simulate, units that cannot give a temperature its force, and a file
-    that is not there or cannot be read. Each is a file a run fails on; and a file a run takes is in no trouble,
-    whatever scales it gives: each of the hair bundle's own three, one of which ranges neither its force scale nor its
-    temperature, one of which ranges the force scale itself, and a scale no equation names."""
+    that is not there or cannot be read. Each is a file a run fails on, one whose limits are no range before it starts,
+    at the Prior step; and a file a run takes is in no trouble, whatever scales it gives: each of the hair bundle's own
+    three, one of which ranges neither its force scale nor its temperature, one of which ranges the force scale itself,
+    and a scale no equation names."""
+    from types import SimpleNamespace
     from core import cli
-    from core.SBI import derived, prior_parts
+    from core.gui.panels.inference import prior_tab
+    from core.SBI import derived, prior_parts, set_prior
     doc = model_store.load_user_model(_TYPED_MODEL_FILE)
+    spec = SimpleNamespace(compiled=model_store.compile_model(doc))
     units = file_manager.parse_units_file(_TYPED_MODEL_FILE.parent / "units.txt")
     shipped = _TYPED_MODEL_FILE.parent / "bounds"
     path = tmp_path / "typed.txt"
@@ -2176,9 +2499,12 @@ def test_bounds_trouble_names_what_is_missing(own_models, tmp_path):
         return model_store.bounds_trouble(doc, path, units)
 
     def fails(units=units) -> bool:
-        """Whether a run fails on the file: at its configuration, its scales' draws, or its record's clock."""
+        """Whether a run fails on the file: at its configuration, the names a prior is built over, the limits the
+        Prior step takes, its scales' draws, or its record's clock."""
         try:
             cfg = cli.make_sim_config("UMTEST", [], True, str(path), units_override=units, hw=config.cpu_device())
+            set_prior._own_order(cfg, spec)
+            assert prior_tab._limits_trouble(cfg) == ""
             assert prior_parts.build_rescale_prior(cfg).sample((8,)).isfinite().all()
             assert cfg.steady_idx > 0
             if derived.uses_derived_f_scale(cfg.rescale_idx):
@@ -2193,12 +2519,13 @@ def test_bounds_trouble_names_what_is_missing(own_models, tmp_path):
     assert told(("T in", "y_scale in")) == "" and not fails(), "a scale a run accepts"
     assert told(("T in (280,", "T in (0,")) == "" and not fails(), "a temperature from 0 is drawn as any number"
     said = told(("beta in (0.5, 100)\n", ""))
-    assert "beta" in said and "k" not in said.replace("beta", "").split(), said
+    assert "beta" in said and "k" not in said.replace("beta", "").split() and fails(), said
     said = told(("tau_c in", "tau_d in"))
-    assert "tau_c" in said and "tau_d" in said, said
+    assert "tau_c" in said and "tau_d" in said and fails(), said
     said = told(("delta_E in (0, 30)\n", "delta_E in (0, 30)\ngamma in (0, 1)\n"))
-    assert "gamma" in said, said
-    assert "The lower limit of lam, 50, must be less" in told(("lam in (0.1, 50)", "lam in (50, 0.1)"))
+    assert "gamma" in said and fails(), said
+    said = told(("lam in (0.1, 50)", "lam in (50, 0.1)"))
+    assert "The lower limit of lam, 50, must be less" in said and fails(), said
     for change, needle in ((("t_scale in (1,", "t_scale in (0,"), "t_scale"),
                            (("x_scale in (10,", "x_scale in (-10,"), "x_scale"),
                            (("t_scale in (1, 40)\n", ""), "t_scale"),
@@ -2206,7 +2533,7 @@ def test_bounds_trouble_names_what_is_missing(own_models, tmp_path):
                            (("lam in (0.1, 50)", "lam in 0.1, 50"), "typed.txt")):
         assert needle in told(change) and fails(), change
     assert "force" in told(units=("nm", "ms")) and fails(units=("nm", "ms"))
-    assert "furlongs" in told(units=("nm", "ms", "furlongs")) and fails(units=("nm", "ms", "furlongs"))
+    assert "mz" in told(units=("nm", "ms", "mz")) and fails(units=("nm", "ms", "mz"))
     assert "gone.txt" in model_store.bounds_trouble(doc, tmp_path / "gone.txt", units)
     path.write_bytes(b"\xff\xfe\x00 not text")
     assert "typed.txt" in model_store.bounds_trouble(doc, path, units)
