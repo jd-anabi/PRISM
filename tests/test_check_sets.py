@@ -402,10 +402,11 @@ def test_a_set_equal_to_an_earlier_one_is_checked_once(cfg, held, tmp_path, monk
     assert _entry(rule, "bench")["same_as"] is None
 
 
-def test_the_measured_bar_is_judged_where_it_was_measured(cfg, held, tmp_path, monkeypatch):  # noqa: F811
+def test_the_measured_bar_is_judged_where_it_was_measured(cfg, held, tmp_path, monkeypatch, caplog):  # noqa: F811
     """0.69 is judged on tier-1's twelve parameters at two spontaneous recordings of 10 s, and says it was the bar
     measured. At a pair of 5 s it is not: that posterior must have learned something at its own experiment's recordings,
-    as must one of eleven of the parameters, and the pair says where its bar is judged."""
+    as must one of eleven of the parameters, and the pair says where its bar is judged. Of the first its record and the
+    log say that the bar was measured, and on what; of the second, that none was measured for its model."""
     _folder(tmp_path, monkeypatch)
     _Checks(held, spread={"spontaneous-pair": 0.69, "bench": 0.9}).install(monkeypatch)
     rule = set_pass_rule.pass_rule_sets(cfg, held.posterior, store=held.store, **_SMALL)
@@ -414,16 +415,27 @@ def test_the_measured_bar_is_judged_where_it_was_measured(cfg, held, tmp_path, m
     assert [(one["judged"], one["rule"], one["holds"], one["judged_at"]) for one in (bench, largest)] == [
         (False, None, None, "spontaneous-pair")] * 2
     assert pair["best"] == {"parameter": next(iter(cfg.params_dict)), "narrowing": 0.5} == bench["best"]
+    assert [one["measured_elsewhere"] for one in (pair, bench, largest)] == [None] * 3
+    caplog.set_level("INFO", logger="core")
+    learned = "must have learned something: "
+    none = f"no bar was measured for this model, which {learned}"
+    elsewhere = ("the bar of 0.69 was measured on two spontaneous recordings of 10 s, which this posterior's are not, "
+                 f"so it {learned}")
     trained = _by_hand("development")
     short = replace(trained, recordings=tuple(replace(one, length=5.0) for one in trained.recordings))
     eleven = [name for name in cfg.params_dict if name != "lam"] + list(cfg.rescale_params)
-    for experiment, names in ((short, None), (trained, eleven)):
+    for experiment, names, measured, said in ((short, None, {"bar": 0.69, "seconds": 10.0}, elsewhere),
+                                              (trained, eleven, None, none)):
         _Narrowed(held, names=names, spread={"spontaneous-pair": 0.5}).install(monkeypatch)
+        caplog.clear()
         rule = set_pass_rule.pass_rule_sets(cfg, _trained_for(held.posterior, experiment), store=held.store, **_SMALL)
         pair, bench, largest = (_entry(rule, name)["floor"] for name in check_sets.NAMES)
         assert (pair["judged"], pair["rule"], pair["holds"], pair["judged_at"]) == (False, None, None, "bench"), names
         assert (bench["judged"], bench["rule"], bench["bar"], bench["holds"]) == (True, "learned", 0.9, True), names
         assert (largest["judged"], largest["rule"], largest["holds"]) == (False, None, None), names
+        assert [one["measured_elsewhere"] for one in (pair, bench, largest)] == [measured] * 3, names
+        line, = (one.getMessage() for one in caplog.records if learned in one.getMessage())
+        assert f"; {said}k narrowed most, to 0.500 of its range's spread, against 0.9, held: passes." in line, line
         assert set_pass_rule.LEARNED_BAR == 0.9 and set_pass_rule.FLOOR_BAR == 0.69
 
 
@@ -608,6 +620,48 @@ def test_the_page_says_which_bar_a_posterior_was_held_to(tmp_path, monkeypatch):
             reading = set_readings.pass_rule_of([store.get("diagnostic", row.id) for row in store.list("diagnostic")],
                                                 posterior.id)
             assert reading.words == f"Passed at {2 if best <= 0.9 else 1} of 3 designs, no measured bar"
+
+
+def test_the_page_says_where_the_bar_was_measured_for_its_own_model(tmp_path, monkeypatch):
+    """A posterior of the parameters the bar was measured on, checked at two recordings that are not those it was
+    measured on: its page, the line over the designs and the saved posteriors' column say that the bar was measured on
+    others, and nowhere that none was measured for its model."""
+    from core.artifacts import default_store
+    from core.gui import set_readings
+    from tests._fixtures import write_diagnostic
+    measured_on = "was measured on two spontaneous recordings of 10 s, which this posterior's are not"
+
+    def entry(name):
+        judged = name == "bench"
+        return {"name": name, "sha256": "0" * 64, "text": "{}", "same_as": None, "calibration": "", "predictive": "",
+                "coverage_holds": True,
+                "least_coverage": {"level": 0.95, "parameter": "k_gs", "coverage": 0.953, "line": 0.92},
+                "floor": {"spread": 0.64, "temperature": 0.97, "judged": judged, "rule": "learned" if judged else None,
+                          "bar": 0.9 if judged else 0.69, "holds": True if judged else None, "judged_at": "bench",
+                          "best": {"parameter": "beta", "narrowing": 0.6}, "time_scale": None,
+                          "measured_elsewhere": {"bar": 0.69, "seconds": 10.0}},
+                "flagged": 0, "predictive_read": 100, "predictive_passes": True, "passes": True}
+
+    with _checks_of_a_set_posterior(tmp_path, monkeypatch) as (_screen, page, cfg_, prior, posterior):
+        write_diagnostic(default_store(), cfg_, diagnostic="sets", variant="pass rule",
+                         parents={"posterior": posterior.id, "prior": prior.id},
+                         results={"mode": "sets", "what": "set pass rule", "full_size": True, "seed": 1, "passes": True,
+                                  "designs": [entry(name) for name in check_sets.NAMES]})
+        page.read_facts()
+        headline = page.headline_sentence.plain_text()
+        assert headline.endswith(f" The bar of 0.69 on its narrowing {measured_on}, so it was held to having learned "
+                                 "something.")
+        page.blocks["pass_rule:bench"].name_link.click()
+        said = page.design_page.words()
+        page.back.click()
+        assert (f"The floor: Passed. The bar of 0.69 {measured_on}. It must have learned something: at least one "
+                "parameter's answers narrower than 0.9 of its range. beta narrowed most, to 0.600 of its range."
+                ) in said
+        store = default_store()
+        reading = set_readings.pass_rule_of([store.get("diagnostic", row.id) for row in store.list("diagnostic")],
+                                            posterior.id)
+        assert reading.words == "Passed at 3 of 3 designs, no bar measured on its recordings"
+        assert not any("for this model" in words for words in (headline, *said))
 
 
 def test_the_page_says_what_a_time_scale_drawn_again_is_read_against(tmp_path, monkeypatch):

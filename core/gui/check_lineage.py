@@ -210,8 +210,11 @@ RULE_ALL_PASSED_TEXT = "This posterior has passed the pass rule at every design.
 ROUND_ALL_PASSED_TEXT = "This posterior has passed the pass rule at its round's design."
 #: What follows any of them for a posterior whose ranges draw no drive, so that a pass is not read as more than it is.
 NEVER_DRIVEN_TEXT = "It was trained on spontaneous recordings alone, so it was never checked on driven ones."
-#: What follows any of them for a posterior no bar on its narrowing was measured for.
+#: What follows any of them for a posterior no bar on its narrowing was measured for; and for one of the parameters the
+#: bar was measured on, but on other recordings.
 LEARNED_TEXT = "No bar on its narrowing was measured for this model, so it was held to having learned something."
+LEARNED_ELSEWHERE_TEXT = ("The bar of {:g} on its narrowing was measured on two spontaneous recordings of {:g} s, "
+                          "which this posterior's are not, so it was held to having learned something.")
 #: The count the rail says.
 DESIGNS_COUNT_TEXT = "{} of {} designs passed"
 ROUND_COUNT_PASSED_TEXT = "its round's design passed"
@@ -579,12 +582,16 @@ def _set_second_line(deciding) -> str:
     return ""
 
 
-def _held_to_learning(row: CheckRow) -> bool:
-    """Whether the pass rule's record that decided the design's ``row`` held the posterior to having learned something,
-    no bar on its narrowing having been measured."""
+def _held_to_learning(row: CheckRow) -> str:
+    """What the headline says of a design's ``row`` whose deciding record of the pass rule held the posterior to having
+    learned something: that no bar on its narrowing was measured, or that it was on other recordings; "" for any
+    other."""
     entry = _rule_entry(row.record, design_of(row.key)) if row.record is not None else None
     floor = entry.get("floor") if entry is not None else None
-    return isinstance(floor, Mapping) and floor.get("rule") == set_readings.LEARNED_RULE
+    if not isinstance(floor, Mapping) or floor.get("rule") != set_readings.LEARNED_RULE:
+        return ""
+    elsewhere = set_readings.measured_elsewhere(floor)
+    return LEARNED_TEXT if elsewhere is None else LEARNED_ELSEWHERE_TEXT.format(*elsewhere)
 
 
 def set_summary(found: Sequence[CheckRow], *, held: SetHeld) -> ChecksSummary:
@@ -612,8 +619,9 @@ def set_summary(found: Sequence[CheckRow], *, held: SetHeld) -> ChecksSummary:
                     else RULE_OPEN_TEXT.format(len(still)))
     else:
         sentence = ROUND_ALL_PASSED_TEXT if narrowed else RULE_ALL_PASSED_TEXT
-    if held.posterior is not None and any(map(_held_to_learning, deciding)):
-        sentence = f"{sentence} {LEARNED_TEXT}"
+    learned = next(filter(None, map(_held_to_learning, deciding)), "")
+    if held.posterior is not None and learned:
+        sentence = f"{sentence} {learned}"
     if held.posterior is not None and not held.driven:
         sentence = f"{sentence} {NEVER_DRIVEN_TEXT}"
     return ChecksSummary(passed, of, bool(failed), False, bool(still),

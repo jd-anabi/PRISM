@@ -42,8 +42,10 @@ PASSED, FAILED, NOT_RUN, DOES_NOT_APPLY = "Passed", "Failed", "Not run yet", "Do
 #: The words of the saved view's column for a posterior the pass rule has read at no design.
 NOT_CHECKED = "Not checked"
 PASSED_AT = "Passed at {} of {} designs"
-#: What follows it for a posterior no bar on its narrowing was measured for.
+#: What follows it for a posterior no bar on its narrowing was measured for; and for one of the parameters the bar was
+#: measured on, but on other recordings.
 NO_MEASURED_BAR = ", no measured bar"
+MEASURED_ELSEWHERE = ", no bar measured on its recordings"
 PASSED_AT_ITS_ROUND = "Passed at its round's design"
 FAILED_AT_ITS_ROUND = "Failed at its round's design"
 VARIANT = "pass rule"
@@ -137,6 +139,15 @@ def variables_of(manifest) -> tuple:
                  and isinstance(channel.get("name"), str)) if isinstance(channels, (list, tuple)) else ()
 
 
+def measured_elsewhere(floor) -> "tuple[float, float] | None":
+    """The bar on narrowing a ``floor`` says was measured for a posterior's parameters on other recordings than its own,
+    and how many seconds each of those two spontaneous recordings lasted; None for a floor that says no such thing, as
+    every one of a posterior of other parameters, and of a record made before it was said."""
+    held = floor.get("measured_elsewhere") if isinstance(floor, dict) else None
+    figures = tuple(held.get(name) for name in ("bar", "seconds")) if isinstance(held, dict) else ()
+    return figures if figures and all(type(one) in (int, float) for one in figures) else None
+
+
 @dataclass(frozen=True)
 class DesignReading:
     """One design of the pass rule, as the last full-size reading that holds it says it: ``design`` as the record names
@@ -177,19 +188,24 @@ class PassRuleReading:
 
     @property
     def learned(self) -> bool:
-        """Whether no bar on narrowing was measured for the posterior, which was held to having learned something."""
+        """Whether no bar on narrowing was measured for the posterior at its recordings, so that it was held to having
+        learned something."""
         return any(isinstance(one.floor, dict) and one.floor.get("rule") == LEARNED_RULE for one in self.designs)
 
     @property
     def words(self) -> str:
-        """The saved view's column: "Passed at 3 of 3 designs", and that no bar on its narrowing was measured where none
-        was; "Not checked", or for a narrowed posterior whether it passed at its round's design."""
+        """The saved view's column: "Passed at 3 of 3 designs", and that no bar on its narrowing was measured, or none
+        on its recordings, where none was; "Not checked", or for a narrowed posterior whether it passed at its round's
+        design."""
         if self.of == 0:
             return NOT_CHECKED
         if self.narrowed:
             return PASSED_AT_ITS_ROUND if self.passed else FAILED_AT_ITS_ROUND
         said = PASSED_AT.format(self.passed, len([one for one in self.designs if one.deciding]))
-        return said + (NO_MEASURED_BAR if self.learned else "")
+        if not self.learned:
+            return said
+        return said + (MEASURED_ELSEWHERE if any(measured_elsewhere(one.floor) for one in self.designs) else
+                       NO_MEASURED_BAR)
 
 
 def _whole(value) -> "int | None":

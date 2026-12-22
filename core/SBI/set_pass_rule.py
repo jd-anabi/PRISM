@@ -36,9 +36,11 @@ amortized posterior is held to one of two bars (``check_sets.bar_of``), and the 
       box whose parameters but its temperature are tier-1's twelve (``TIER_1``, in any order). It is the narrowing the
       hybrid representation reached over those twelve from one such recording, and a set posterior given two is to
       narrow at least as far;
-    * ``"learned"``: no bar was measured for any other posterior, of another box or of another pair of recordings, so it
-      must have learned something: the parameter that narrowed most is at most ``LEARNED_BAR``, 0.9, of its starting
-      range's spread. It is judged at the experiment's own recordings, ``bench``, or at the earlier design they are.
+    * ``"learned"``: any other posterior must have learned something: the parameter that narrowed most is at most
+      ``LEARNED_BAR``, 0.9, of its starting range's spread. It is judged at the experiment's own recordings, ``bench``,
+      or at the earlier design they are. For another box no bar was measured. For one of those twelve parameters whose
+      pair is not two recordings of 10 s the bar was measured, but on other recordings, and each entry says so
+      (``measured_elsewhere``: that ``bar`` and the ``seconds`` of each of the two recordings; None for any other).
 At any other design the reading is reported and not judged (``judged`` False, ``rule`` and ``holds`` None), the design
 the posterior's bar is judged at named beside it (``judged_at``). A narrowed posterior's narrowing is against its
 region's spread, not the prior's, so its floor is reported and judged nowhere (``judged_at`` None).
@@ -74,16 +76,17 @@ seed, and for each design in its order its name, its text as the software writes
 what was checked whether a file held it or not, and that text's sha256 (``set_calibration.design_record``); the name of
 the earlier design whose recordings it holds, or None (``same_as``); the ids of its calibration and its predictive
 check, whether its coverage holds, its parameter of least coverage at 0.95 (``LEAST_LEVEL``) with its line, its floor
-(its reading, the temperature's, the parameter that narrowed most, the time scale's where any was drawn again, whether
-it is judged, by which rule, its bar and whether it holds, and the design the posterior's bar is judged at), its
-predictive check's flagged and read observations and whether it passes, and whether the design passes; then the rule's
-verdict. For a posterior of several variables each design's entry also names the experiment its twin holds
-(``experiment``) and holds, under ``subsets``, one such entry for each subset, its ``variables`` among it and neither
-the text nor the earlier design, which are the design's; the design's own fields are those of the subset that decides
-it, the first that fails, else the whole set's, its ``variables`` naming that subset, and it passes only when every
-subset passes. A record made before the text, the earlier design, the rule, the parameter that narrowed most and the
-time scale's were kept holds none of them, and is read without them. ``results.json`` is a copy of the results. A number
-that is not finite is recorded as None. A seed of None draws one, records it and hands it to every check.
+(its reading, the temperature's, the parameter that narrowed most, the time scale's where any was drawn again, where its
+bar was measured on other recordings, whether it is judged, by which rule, its bar and whether it holds, and the design
+the posterior's bar is judged at), its predictive check's flagged and read observations and whether it passes, and
+whether the design passes; then the rule's verdict. For a posterior of several variables each design's entry also names
+the experiment its twin holds (``experiment``) and holds, under ``subsets``, one such entry for each subset, its
+``variables`` among it and neither the text nor the earlier design, which are the design's; the design's own fields are
+those of the subset that decides it, the first that fails, else the whole set's, its ``variables`` naming that subset,
+and it passes only when every subset passes. A record made before the text, the earlier design, the rule, the parameter
+that narrowed most, the time scale's and where a bar was measured were kept holds none of them, and is read without
+them. ``results.json`` is a copy of the results. A number that is not finite is recorded as None. A seed of None draws
+one, records it and hands it to every check.
 
 Each check's record is written when it finishes, a line naming it by its kind and its id as soon as it is, and the
 rule's once every design is checked: a rule stopped partway, or failing at a later design, keeps the checks it finished,
@@ -325,10 +328,13 @@ def _floor(cfg, calibration: dict, experiment, judged_on) -> dict:
     held, time_scale = calibration["floor"], _time_scale(cfg, calibration)
     best = _best(calibration, time_scale)
     floor = {"spread": held["spread"], "temperature": held["temperature"], "best": best, "time_scale": time_scale,
-             "judged": False, "rule": None, "bar": FLOOR_BAR, "holds": None, "judged_at": None}
+             "measured_elsewhere": None, "judged": False, "rule": None, "bar": FLOOR_BAR, "holds": None,
+             "judged_at": None}
     if judged_on is None:
         return floor
     rule, floor["judged_at"] = check_sets.bar_of(held["parameters"], *judged_on)
+    if check_sets.measured_elsewhere(held["parameters"], judged_on[0]):
+        floor["measured_elsewhere"] = {"bar": FLOOR_BAR, "seconds": check_sets.MEASURED_S}
     if check_sets.judged(rule, experiment, judged_on[1]):
         reading, bar = ((held["spread"], FLOOR_BAR) if rule == check_sets.MEASURED else
                         (best["narrowing"], LEARNED_BAR))
@@ -376,7 +382,11 @@ def _said(label: str, entry: dict) -> str:
     else:
         of = ("its range's spread" if time_scale is None or best["parameter"] != time_scale["parameter"] else
               "the spread of the range these recordings leave it")
-        judged = ("no bar was measured for this model, which must have learned something: "
+        elsewhere = floor["measured_elsewhere"]
+        judged = (("no bar was measured for this model, which" if elsewhere is None else
+                   f"the bar of {elsewhere['bar']:g} was measured on two spontaneous recordings of "
+                   f"{elsewhere['seconds']:g} s, which this posterior's are not, so it")
+                  + " must have learned something: "
                   + ("no parameter's narrowing can be read" if best["parameter"] is None else
                      f"{best['parameter']} narrowed most, to {best['narrowing']:.3f} of {of}")
                   + f", against {floor['bar']:g}, {held}")

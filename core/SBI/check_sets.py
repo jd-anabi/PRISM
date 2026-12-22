@@ -31,9 +31,10 @@ could each stand for the set, are named in a warning.
 
 WHERE THE BAR ON NARROWING IS JUDGED (``bar_of``, ``judged``). The bar of 0.69 was measured on tier-1's twelve
 parameters (``TIER_1``) at two spontaneous recordings of ``MEASURED_S`` seconds, and is the bar of a posterior of those
-parameters whose spontaneous pair is that one, judged there. No bar was measured for any other posterior: it must have
-learned something, judged at its experiment's own recordings, its usual set, or at the earlier set they are, its time
-scale read against the part of its range they leave it (core/SBI/set_pass_rule.py).
+parameters whose spontaneous pair is that one, judged there. Any other posterior must have learned something, judged at
+its experiment's own recordings, its usual set, or at the earlier set they are, its time scale read against the part of
+its range they leave it (core/SBI/set_pass_rule.py): for one of other parameters no bar was measured, and for one of
+those twelve whose spontaneous pair is another the bar was measured on other recordings (``measured_elsewhere``).
 
 ``equal`` says whether two sets are the same recordings under the same drives, whatever they are named and in whatever
 order they stand: the pass rule checks such a set once (core/SBI/set_pass_rule.py).
@@ -422,6 +423,12 @@ def bar_of(parameters, pair: Experiment, usual: Experiment) -> tuple[str, str]:
     if sorted(parameters) == sorted(TIER_1) and _where_measured(pair):
         return MEASURED, PAIR
     return LEARNED, PAIR if equal(pair, usual) else USUAL
+
+
+def measured_elsewhere(parameters, pair: Experiment) -> bool:
+    """Whether the bar was measured on a posterior's ``parameters`` (the temperatures left out), but on other recordings
+    than its spontaneous pair ``pair``."""
+    return sorted(parameters) == sorted(TIER_1) and not _where_measured(pair)
 
 
 def judged(rule: str, experiment: Experiment, usual: Experiment) -> bool:

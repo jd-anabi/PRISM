@@ -17,7 +17,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from ... import check_readings
-from ...set_readings import LEARNED_RULE
+from ...set_readings import LEARNED_RULE, measured_elsewhere
 from ...step_facts import TableWords, variables_words
 
 #: The section of each of the design's checks, by its title, with the state it reads.
@@ -45,8 +45,11 @@ NO_CALIBRATION_TEXT = "Its calibration's record is not among the records read."
 FLOOR_READ_TEXT = "Narrowing averaged over the {} parameters but {}: {:.3f}."
 FLOOR_JUDGED_TEXT = "It is judged here, where it must be at most {:g}."
 FLOOR_REPORTED_TEXT = "It is judged at two spontaneous recordings; here it is reported, not judged."
-FLOOR_LEARNED_TEXT = ("No bar was measured for this model. It must have learned something: at least one parameter's "
-                      "answers narrower than {:g} of its range.")
+FLOOR_NO_BAR_TEXT = "No bar was measured for this model."
+FLOOR_ELSEWHERE_TEXT = ("The bar of {:g} was measured on two spontaneous recordings of {:g} s, which this "
+                        "posterior's are not.")
+FLOOR_LEARNED_TEXT = ("It must have learned something: at least one parameter's answers narrower than {:g} of its "
+                      "range.")
 FLOOR_BEST_TEXT = "{} narrowed most, to {:.3f} of {}."
 FLOOR_NONE_NARROWED_TEXT = "No parameter's narrowing could be read."
 FLOOR_REPORTED_AT_TEXT = "It is judged at the experiment's own recordings, {}; here it is reported, not judged."
@@ -236,8 +239,10 @@ def floor_section(design: str, entry: Mapping, manifest: "Mapping | None") -> tu
             parameter, best = check_readings.best_narrowing(floor)
             narrowest = (FLOOR_NONE_NARROWED_TEXT if parameter is None else
                          FLOOR_BEST_TEXT.format(parameter, best, _share_of(floor, parameter)))
-            return state, _said(state, " ".join(part for part in (FLOOR_LEARNED_TEXT.format(bar), too_long, narrowest)
-                                                if part))
+            elsewhere = measured_elsewhere(floor)
+            why = FLOOR_NO_BAR_TEXT if elsewhere is None else FLOOR_ELSEWHERE_TEXT.format(*elsewhere)
+            return state, _said(state, " ".join(part for part in (why, FLOOR_LEARNED_TEXT.format(bar), too_long,
+                                                                  narrowest) if part))
         judged = FLOOR_JUDGED_TEXT.format(bar) if bar is not None else ""
         return state, _said(state, " ".join(part for part in (read or FLOOR_NONE_TEXT, judged, too_long) if part))
     where = floor.get("judged_at")
