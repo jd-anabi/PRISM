@@ -123,7 +123,8 @@ class SimConfig:
     def t(self) -> torch.Tensor:
         """
         Pre-simulated ND time vector, dt_nd_min apart, over the longest duration: its length is the
-        training schedule's ceiling, and the prior's stability screens integrate on it.
+        training schedule's ceiling, and a prior's stability screen steps along its first times, which it
+        makes without it (core.SBI.set_prior.screen_grid).
 
         Cached: SimConfig is effectively immutable once built, so we
         allocate the 2.4M-point tensor once per config lifetime.

@@ -8,7 +8,8 @@ WHAT THESE LOCK DOWN.
     * a prior says the interval it was screened at, one made before it said any is read as screened at 1 ms, and a run
       at another interval says so with both;
     * the screen of a prior keeps a candidate only when every variable of it stays finite, over the whole length asked for
-      however slow the model, and keeps of the hair bundle what it always kept;
+      however slow the model, and keeps of the hair bundle what it always kept, along the same times bit for bit, made
+      without the configuration's whole grid;
     * a temperature is what the model declares, an input in kelvin of a scale worked out from it, whatever its name;
     * the predictive check's reference tone keeps under the highest frequency the frames can show, a table of bench
       recordings takes a frame interval typed to six digits, a model never driven has no drive among the parts of its
@@ -344,6 +345,30 @@ def test_the_hair_bundles_screen_keeps_what_it_kept(hair):
     assert (~kept).nonzero().flatten().tolist() == [42, 99, 222, 325]
     grid = set_prior.screen_grid(cfg, 40_000)
     assert torch.equal(grid, cfg.t[:40_000]) and grid.dtype == cfg.t.dtype
+
+
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
+def test_the_screens_grid_is_the_configurations_own_and_is_made_without_it(hair, tmp_path, device):
+    """The screen's grid is made from its step and its length alone, the configuration's, which can be a hundred times as
+    long, never made; and its times are the configuration's first, bit for bit, for the hair bundle's boxes, at frames of
+    no short decimal, for a slow model, whose screen passes the middle of that grid, and for the grid whole."""
+
+    def same(cfg, units=1000.0):
+        for n_fine in (int(units / cfg.dt_nd_min), cfg.n_grid):
+            grid = set_prior.screen_grid(cfg, n_fine)
+            assert "t" not in vars(cfg), "the configuration's whole grid was made"
+            whole = torch.linspace(0, cfg.t_nd_max, cfg.n_grid, dtype=cfg.hw.dtype, device=cfg.hw.device)
+            assert grid.dtype == whole.dtype and torch.equal(grid, whole[:n_fine]), (cfg.model, n_fine, cfg.n_grid)
+        assert torch.equal(cfg.t, whole)
+
+    for bounds in ("master.txt", "master_spont.txt", "master_tier1.txt"):
+        same(_config(TYPED_MODEL, config.bounds_folder(TYPED_MODEL) / bounds, device=device))
+    for at, (time, interval) in enumerate([((10.0, 5.0, 20.0), 1 / 2400), ((10.0, 3.0, 30.0), 1e-4),
+                                           ((50.0, 35.0, 90.0), 0.001), ((50.0, 41.0, 77.0), 1 / 2400)]):
+        with _typed(tmp_path / str(at), _doc(f"ANYGRID{at}", time=time)):
+            cfg = _config(f"ANYGRID{at}", device=device, frame_interval=interval)
+            assert (int(1000.0 / cfg.dt_nd_min) > cfg.n_grid // 2) == (at > 1)
+            same(cfg)
 
 
 def test_a_slow_model_is_screened_over_its_whole_length(tmp_path, monkeypatch):

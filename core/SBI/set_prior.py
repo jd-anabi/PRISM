@@ -62,11 +62,22 @@ SCREEN = "kernel"
 # ── the horizon ──────────────────────────────────────────────────────────────────────────────────────────────────────
 def screen_grid(cfg, n_fine: int) -> torch.Tensor:
     """The ``n_fine`` times of a screen of ``cfg``'s model, its fine step apart from 0: the first of the configuration's
-    own grid, which reaches the longest recording at the box's shortest time scale; past its end, where a slow model's
-    is shorter than the screen, a grid of the same step made for it."""
-    if n_fine <= cfg.n_grid:
-        return cfg.t[:n_fine]
-    return torch.linspace(0, (n_fine - 1) * cfg.dt_nd_min, n_fine, dtype=cfg.hw.dtype, device=cfg.hw.device)
+    own grid ``cfg.t``, bit for bit, made without it, since that one reaches the longest recording at the box's shortest
+    time scale and can be thousands of times as long as the screen. A time is computed as ``torch.linspace`` computes
+    that grid's: its place times the step, the step divided in the grid's own precision, and from the grid's middle on
+    counted back from its end, in two roundings on the processor and in one on a card. Past that grid's end, where a
+    slow model's is shorter than the screen, a grid of the same step."""
+    dtype, device, n_grid = cfg.hw.dtype, torch.device(cfg.hw.device), cfg.n_grid
+    if n_fine > n_grid:
+        return torch.linspace(0, (n_fine - 1) * cfg.dt_nd_min, n_fine, dtype=dtype, device=device)
+    end = torch.tensor(cfg.t_nd_max, dtype=dtype)
+    step = (end / (n_grid - 1)).item()                 # divided on the processor: a card divides by a number otherwise
+    places, middle = torch.arange(n_fine, device=device), n_grid // 2
+    grid = places.to(dtype) * step
+    if n_fine > middle:
+        back, end = (n_grid - 1 - places[middle:]).to(dtype), end.to(device)
+        grid[middle:] = torch.sub(end, back, alpha=step) if device.type == "cuda" else end - back * step
+    return grid
 
 
 def horizon(t: torch.Tensor, segs: int) -> tuple[int, float]:
