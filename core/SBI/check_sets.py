@@ -32,7 +32,8 @@ could each stand for the set, are named in a warning.
 WHERE THE BAR ON NARROWING IS JUDGED (``bar_of``, ``judged``). The bar of 0.69 was measured on tier-1's twelve
 parameters (``TIER_1``) at two spontaneous recordings of ``MEASURED_S`` seconds, and is the bar of a posterior of those
 parameters whose spontaneous pair is that one, judged there. No bar was measured for any other posterior: it must have
-learned something, judged at its experiment's own recordings, its usual set, or at the earlier set they are.
+learned something, judged at its experiment's own recordings, its usual set, or at the earlier set they are, its time
+scale read against the part of its range they leave it (core/SBI/set_pass_rule.py).
 
 ``equal`` says whether two sets are the same recordings under the same drives, whatever they are named and in whatever
 order they stand: the pass rule checks such a set once (core/SBI/set_pass_rule.py).

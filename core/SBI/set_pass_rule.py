@@ -42,6 +42,14 @@ amortized posterior is held to one of two bars (``check_sets.bar_of``), and the 
 At any other design the reading is reported and not judged (``judged`` False, ``rule`` and ``holds`` None), the design
 the posterior's bar is judged at named beside it (``judged_at``). A narrowed posterior's narrowing is against its
 region's spread, not the prior's, so its floor is reported and judged nowhere (``judged_at`` None).
+A time scale too short for a long recording is drawn again (the fine-step guard's, core/SBI/set_calibration.py), so the
+truths lie on a part of its range alone, and draws spread over that part are narrower than the range with nothing
+learned. Where any was drawn again, the time scale's narrowing is therefore read against the part its recordings leave
+it: divided by the share of its draws kept, the observations simulated over those and the time scales drawn again. So
+``best`` holds it, and so the ``"learned"`` bar reads it. The entry says what was so read (``time_scale``: the
+``parameter``, the share ``drawn_again`` and the ``narrowing`` as read; None with none drawn again, and for a narrowed
+posterior), and the rule's line says it too. Every other parameter's narrowing, the averaged reading and the measured
+bar stay as they stand, as does the calibration's own record.
 
 A NARROWED POSTERIOR (core/SBI/set_rounds.py). Its round was trained at one design, read from its region: the design
 ``ROUND``, the experiment the posterior was trained for with its round's recordings in their order, each under the
@@ -66,17 +74,16 @@ seed, and for each design in its order its name, its text as the software writes
 what was checked whether a file held it or not, and that text's sha256 (``set_calibration.design_record``); the name of
 the earlier design whose recordings it holds, or None (``same_as``); the ids of its calibration and its predictive
 check, whether its coverage holds, its parameter of least coverage at 0.95 (``LEAST_LEVEL``) with its line, its floor
-(its reading, the temperature's, the parameter that narrowed most, whether it is judged, by which rule, its bar and
-whether it holds, and the design the posterior's bar is judged at), its predictive check's flagged and
-read observations and whether it passes, and whether the design passes; then the rule's verdict. For a posterior of
-several variables each design's entry also names the experiment its twin holds (``experiment``) and holds, under
-``subsets``, one such entry for each subset, its ``variables`` among it and neither the text nor the earlier design,
-which are the design's; the design's own fields are those of the subset that decides it, the first that fails, else the
-whole set's, its ``variables`` naming that subset, and it passes only when every subset passes. A record made before the
-text, the earlier design, the rule and the parameter that narrowed most were kept holds none of them, and is read
-without them. ``results.json`` is a copy of the
-results. A number that is not finite is recorded as None. A seed of None draws one, records it and hands it to every
-check.
+(its reading, the temperature's, the parameter that narrowed most, the time scale's where any was drawn again, whether
+it is judged, by which rule, its bar and whether it holds, and the design the posterior's bar is judged at), its
+predictive check's flagged and read observations and whether it passes, and whether the design passes; then the rule's
+verdict. For a posterior of several variables each design's entry also names the experiment its twin holds
+(``experiment``) and holds, under ``subsets``, one such entry for each subset, its ``variables`` among it and neither
+the text nor the earlier design, which are the design's; the design's own fields are those of the subset that decides
+it, the first that fails, else the whole set's, its ``variables`` naming that subset, and it passes only when every
+subset passes. A record made before the text, the earlier design, the rule, the parameter that narrowed most and the
+time scale's were kept holds none of them, and is read without them. ``results.json`` is a copy of the results. A number
+that is not finite is recorded as None. A seed of None draws one, records it and hands it to every check.
 
 Each check's record is written when it finishes, a line naming it by its kind and its id as soon as it is, and the
 rule's once every design is checked: a rule stopped partway, or failing at a later design, keeps the checks it finished,
@@ -280,21 +287,45 @@ def _least(calibration: dict) -> dict:
     return least
 
 
-def _best(calibration: dict) -> dict:
-    """The parameter of the ``calibration`` that narrowed most and its narrowing, each None when none can be read."""
-    read = [(one["narrowing"], one["name"]) for one in calibration["parameters"]
-            if one.get("narrowing") is not None and math.isfinite(one["narrowing"])]
-    narrowing, name = min(read, key=lambda one: one[0], default=(None, None))
-    return {"parameter": name, "narrowing": narrowing}
+def _narrowings(calibration: dict) -> dict:
+    """The narrowing of each parameter of the ``calibration``, by its name, of those that can be read."""
+    return {one["name"]: one["narrowing"] for one in calibration["parameters"]
+            if one.get("narrowing") is not None and math.isfinite(one["narrowing"])}
 
 
-def _floor(calibration: dict, experiment, judged_on) -> dict:
+def _time_scale(cfg, calibration: dict) -> "dict | None":
+    """What the time scale of ``cfg``'s box, the dimensional parameter whose column the fine-step guard reads, is read
+    against in the ``calibration`` (the module's account): its name, the share of its draws ``drawn_again``, and its
+    narrowing against the rest of its range, None when it cannot be read. None where no time scale was drawn again, as
+    for a narrowed posterior, whose rows are drawn again whole."""
+    observations = calibration.get("observations") or {}
+    simulated, again = observations.get("simulated") or 0, observations.get("time_scales_redrawn") or 0
+    if not again:
+        return None
+    name = list(cfg.rescale_idx)[cfg.rescale_idx["t_scale"]]
+    narrowing, drawn = _narrowings(calibration).get(name), simulated + again
+    return {"parameter": name, "drawn_again": again / drawn,
+            "narrowing": None if narrowing is None or not simulated else narrowing * drawn / simulated}
+
+
+def _best(calibration: dict, time_scale: "dict | None") -> dict:
+    """The parameter of the ``calibration`` that narrowed most and its narrowing, each None when none can be read; the
+    time scale's as ``time_scale`` has it read, where any was drawn again."""
+    read = _narrowings(calibration)
+    if time_scale is not None and time_scale["narrowing"] is not None:
+        read[time_scale["parameter"]] = time_scale["narrowing"]
+    name = min(read, key=read.get, default=None)
+    return {"parameter": name, "narrowing": read.get(name)}
+
+
+def _floor(cfg, calibration: dict, experiment, judged_on) -> dict:
     """The floor at the design read from ``experiment`` (the module's account), judged where the posterior's bar is:
     ``judged_on`` the posterior's spontaneous pair and its usual set, None for a narrowed posterior's, which is judged
     at none."""
-    held, best = calibration["floor"], _best(calibration)
-    floor = {"spread": held["spread"], "temperature": held["temperature"], "best": best, "judged": False, "rule": None,
-             "bar": FLOOR_BAR, "holds": None, "judged_at": None}
+    held, time_scale = calibration["floor"], _time_scale(cfg, calibration)
+    best = _best(calibration, time_scale)
+    floor = {"spread": held["spread"], "temperature": held["temperature"], "best": best, "time_scale": time_scale,
+             "judged": False, "rule": None, "bar": FLOOR_BAR, "holds": None, "judged_at": None}
     if judged_on is None:
         return floor
     rule, floor["judged_at"] = check_sets.bar_of(held["parameters"], *judged_on)
@@ -306,15 +337,25 @@ def _floor(calibration: dict, experiment, judged_on) -> dict:
     return floor
 
 
-def _entry(name: str, digest: str, calibration, predictive, experiment, judged_on) -> dict:
+def _entry(cfg, name: str, digest: str, calibration, predictive, experiment, judged_on) -> dict:
     """One design's entry of the record (the module's account)."""
     read, checked = calibration.results, predictive.results
-    floor = _floor(read, experiment, judged_on)
+    floor = _floor(cfg, read, experiment, judged_on)
     coverage, passes = bool(read["passes"]), bool(checked["passes"])
     return {"name": name, "sha256": digest, "calibration": calibration.id, "predictive": predictive.id,
             "coverage_holds": coverage, "least_coverage": _least(read), "floor": floor,
             "flagged": int(checked["flagged"]), "predictive_read": int(checked["observations"]["read"]),
             "predictive_passes": passes, "passes": coverage and passes and floor["holds"] is not False}
+
+
+def _too_long(time_scale: dict, learned: bool) -> str:
+    """Why the narrowing of ``time_scale`` (``_time_scale``'s) is not the calibration's own where the bar on having
+    learned something is judged (``learned``), and at any other design that it reads low there."""
+    kept, narrowing = 1.0 - time_scale["drawn_again"], time_scale["narrowing"]
+    own = "" if narrowing is None else f", {narrowing * kept:.3f},"
+    return (f" (these recordings are too long for {100 * time_scale['drawn_again']:.3g} % of the range of "
+            f"{time_scale['parameter']}, so its narrowing{own} "
+            + ("is read against the rest)" if learned else "reads low there, whatever was learned of it)"))
 
 
 def _said(label: str, entry: dict) -> str:
@@ -327,15 +368,20 @@ def _said(label: str, entry: dict) -> str:
         f" ({entry['flagged']:,} of {entry['predictive_read']:,} observations flagged)")
     reading = "-" if floor["spread"] is None else f"{floor['spread']:.3f}"
     best, held = floor["best"], "held" if floor["holds"] else "not held"
+    time_scale, learned = floor["time_scale"], floor["rule"] == check_sets.LEARNED
     if not floor["judged"]:
         judged = f"the floor {reading}, not judged"
     elif floor["rule"] == check_sets.MEASURED:
         judged = f"the floor {reading} against its bar {floor['bar']:g}, {held}"
     else:
+        of = ("its range's spread" if time_scale is None or best["parameter"] != time_scale["parameter"] else
+              "the spread of the range these recordings leave it")
         judged = ("no bar was measured for this model, which must have learned something: "
                   + ("no parameter's narrowing can be read" if best["parameter"] is None else
-                     f"{best['parameter']} narrowed most, to {best['narrowing']:.3f} of its range's spread")
+                     f"{best['parameter']} narrowed most, to {best['narrowing']:.3f} of {of}")
                   + f", against {floor['bar']:g}, {held}")
+    if time_scale is not None:
+        judged += _too_long(time_scale, learned)
     subset = f" with {', '.join(entry['variables'])}" if "variables" in entry else ""
     return (f"[sets] the pass rule of the posterior '{label}' at the design '{entry['name']}'{subset}: {coverage}; "
             f"{predictive}; {judged}: " + ("passes." if entry["passes"] else "fails."))
@@ -435,7 +481,7 @@ def pass_rule_sets(cfg, posterior, *, design: "str | None" = None, observations:
                                                               observations=predictive_count, seed=seed,
                                                               device=device, note=note, store=store)
             log.info(f"[sets] the predictive check at {at} is written as calibration {predictive.id}.")
-            entry = _entry(at_design, record["sha256"], calibration, predictive, experiment, judged_on)
+            entry = _entry(cfg, at_design, record["sha256"], calibration, predictive, experiment, judged_on)
             if several:
                 entry["variables"] = list(subset)
             log.info(_said(label, entry))

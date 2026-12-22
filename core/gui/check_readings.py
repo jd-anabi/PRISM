@@ -198,6 +198,17 @@ def best_narrowing(floor) -> tuple:
     return (parameter, narrowing) if isinstance(parameter, str) and narrowing is not None else (None, None)
 
 
+def time_scale_drawn_again(floor) -> "tuple[str, float, float | None] | None":
+    """The time scale a ``floor`` says was drawn again, its recordings too long for a part of its range: its name, that
+    part as a share, and its narrowing read against the rest (None when it could not be read). None for a floor that
+    names none, as every one of a record made before one was named."""
+    held = floor.get("time_scale") if isinstance(floor, Mapping) else None
+    if not isinstance(held, Mapping):
+        return None
+    parameter, share = held.get("parameter"), _number(held.get("drawn_again"))
+    return (parameter, share, _number(held.get("narrowing"))) if isinstance(parameter, str) and share else None
+
+
 def _in_a_sentence(name: str) -> str:
     return name[:1].lower() + name[1:]
 

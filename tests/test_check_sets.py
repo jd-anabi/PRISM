@@ -11,7 +11,8 @@ WHAT THESE LOCK DOWN.
       otherwise the set is made. An experiment of any other name is read as it always was.
     * The pass rule checks a set equal to an earlier one once, and its entry names the earlier one.
     * 0.69 is judged where it was measured: tier-1's twelve parameters at two spontaneous recordings of 10 s. Any other
-      posterior is held to having learned something at its own experiment's recordings.
+      posterior is held to having learned something at its own experiment's recordings, its time scale read against the
+      part of its range that recordings of their length leave it.
     * Each record that names a set keeps the set's whole text, and a record that holds none of what this added reads as
       it did.
     * A posterior that confirms a claim is read at the report's own set.
@@ -35,7 +36,8 @@ from core.refusals import Refusal
 from core.SBI import check_sets, set_calibration, set_pass_rule, set_report
 from tests import test_artifact_store as legs
 from tests.test_checks import _checks_of_a_set_posterior
-from tests.test_set_pass_rule import _SMALL, _Checks, _entry, cfg, held, models, two  # noqa: F401 -- its fixtures
+from tests.test_set_pass_rule import _SMALL, _Checks, _entry, _narrowed_alike
+from tests.test_set_pass_rule import cfg, held, models, two  # noqa: F401 -- its fixtures
 
 _NAME = "HAIRBUNDLEGATINGSPRING3D"
 #: Where the hair bundle's experiments written by hand stand: the one place these tests read them from.
@@ -338,16 +340,20 @@ def test_a_file_over_the_same_is(cfg, held, two, tmp_path, monkeypatch):  # noqa
 # ── the pass rule at the sets ────────────────────────────────────────────────────────────────────────────────────────
 class _Narrowed(_Checks):
     """The two checks standing in, each parameter's narrowing read from ``narrowing``, by its name (``usual`` for one
-    not named)."""
+    not named), of ``simulated`` observations and ``redrawn`` drawn again, where given, whatever was asked for."""
 
-    def __init__(self, held_, *, narrowing=None, usual=0.5, **tables):
+    def __init__(self, held_, *, narrowing=None, usual=0.5, simulated=None, redrawn=0, **tables):
         super().__init__(held_, **tables)
         self.narrowing, self.usual = dict(narrowing or {}), usual
+        self.simulated, self.redrawn = simulated, redrawn
 
     def calibrate(self, cfg_, posterior, design, **kwargs):
         loaded = super().calibrate(cfg_, posterior, design, **kwargs)
         for parameter in loaded.results["parameters"]:
             parameter["narrowing"] = self.narrowing.get(parameter["name"], self.usual)
+        if self.simulated is not None:
+            loaded.results["observations"].update({"simulated": self.simulated,
+                                                   set_calibration.redrawn_key(posterior): self.redrawn})
         return loaded
 
 
@@ -456,6 +462,66 @@ def test_the_learning_bar_reads_the_parameter_that_narrowed_most(cfg, held, tmp_
     assert bench["same_as"] == "spontaneous-pair" and largest["floor"]["judged_at"] == "spontaneous-pair"
 
 
+def test_a_time_scale_is_read_against_the_range_its_recordings_leave_it(cfg, held, tmp_path,  # noqa: F811
+                                                                        monkeypatch, caplog):
+    """Recordings too long for 18 % of the time scale's range draw it from the rest, which alone narrows it to 0.815
+    with nothing learned: read against that rest it narrowed to 0.994, and the rule fails. Narrowed to 0.5, it is read
+    as 0.610 and passes, as does a time scale at 0.55, read as 0.671, beside a parameter at 0.6, which is read as it
+    stands and narrowed most. The log says so wherever a time scale was drawn again, and the calibration's own numbers
+    stay as they are. With none drawn again everything reads as it did, and the log's line word for word."""
+    _folder(tmp_path, monkeypatch)
+    others = [name for name in cfg.params_dict if name != "lam"] + list(cfg.rescale_params)
+    caplog.set_level("INFO", logger="core")
+    left = ("these recordings are too long for 18 % of the range of t_scale, so its narrowing, {}, is read against the "
+            "rest")
+    of_the_rest = "of the spread of the range these recordings leave it"
+    cases = (({"t_scale": 0.815}, 900, "t_scale", 0.815 / 0.82, False),
+             ({"t_scale": 0.5}, 900, "t_scale", 0.5 / 0.82, True),
+             ({"t_scale": 0.55, "k": 0.6}, 900, "k", 0.6, True),
+             ({"t_scale": None, "k": 0.95}, 900, "k", 0.95, False),
+             ({"t_scale": 0.815}, 0, "t_scale", 0.815, True))
+    for narrowing, redrawn, best, reading, holds in cases:
+        checks = _Narrowed(held, names=others, narrowing=narrowing, usual=1.0, simulated=4100, redrawn=redrawn)
+        checks.install(monkeypatch)
+        caplog.clear()
+        rule = set_pass_rule.pass_rule_sets(cfg, held.posterior, store=held.store, **_SMALL)
+        entry = _entry(rule, "bench")
+        floor, given = entry["floor"], (narrowing, redrawn)
+        assert floor["best"] == {"parameter": best, "narrowing": pytest.approx(reading, abs=1e-12)}, given
+        assert (floor["rule"], floor["holds"], entry["passes"], rule.results["passes"]) == ("learned", holds, holds,
+                                                                                             holds), given
+        said = {name: next(one.getMessage() for one in caplog.records if one.getMessage().startswith(
+            "[sets] the pass rule of the posterior") and f"at the design '{name}':" in one.getMessage())
+                for name in check_sets.NAMES}
+        judged = ("no bar was measured for this model, which must have learned something: "
+                  f"{best} narrowed most, to {reading:.3f} "
+                  + (of_the_rest if best == "t_scale" and redrawn else "of its range's spread")
+                  + f", against 0.9, {'held' if holds else 'not held'}")
+        ends = f": {'passes' if holds else 'fails'}."
+        if redrawn:
+            raw = narrowing["t_scale"]
+            assert floor["time_scale"] == {"parameter": "t_scale", "drawn_again": pytest.approx(0.18), "narrowing":
+                                           None if raw is None else pytest.approx(raw / 0.82)}, given
+            assert _entry(rule, "largest")["floor"]["time_scale"] == floor["time_scale"], given
+            sentence = left.format(f"{raw:.3f}") if raw is not None else left.replace(", {},", "")
+            assert said["bench"].endswith(f"{judged} ({sentence}){ends}"), said["bench"]
+            low = sentence.replace("is read against the rest", "reads low there, whatever was learned of it")
+            assert said["largest"].endswith(f"the floor 0.500, not judged ({low}): passes."), said["largest"]
+        else:
+            assert floor["time_scale"] is None, given
+            assert said["bench"].endswith(f"observations flagged); {judged}{ends}"), said["bench"]
+            assert said["largest"].endswith("observations flagged); the floor 0.500, not judged: passes.")
+    # the measured bar is read as it was; a narrowed posterior's rows are drawn again whole, its floor judged nowhere
+    _Narrowed(held, narrowing={"t_scale": 0.4}, simulated=4100, redrawn=900,
+              spread={"spontaneous-pair": 0.69}).install(monkeypatch)
+    pair = _entry(set_pass_rule.pass_rule_sets(cfg, held.posterior, store=held.store, **_SMALL),
+                  "spontaneous-pair")["floor"]
+    assert (pair["rule"], pair["spread"], pair["bar"], pair["holds"]) == ("measured", 0.69, 0.69, True)
+    rule = set_pass_rule.pass_rule_sets(cfg, _narrowed_alike(held), store=held.store, **_SMALL)
+    floor = _entry(rule, "round")["floor"]
+    assert floor["time_scale"] is None and floor["best"] == {"parameter": "t_scale", "narrowing": 0.4}
+
+
 # ── the pages ────────────────────────────────────────────────────────────────────────────────────────────────────────
 def test_a_record_made_before_reads_as_it_did(tmp_path, monkeypatch):
     """A pass rule's record of a build before the sets were made holds no text, no set it is the same as, and no word of
@@ -542,6 +608,81 @@ def test_the_page_says_which_bar_a_posterior_was_held_to(tmp_path, monkeypatch):
             reading = set_readings.pass_rule_of([store.get("diagnostic", row.id) for row in store.list("diagnostic")],
                                                 posterior.id)
             assert reading.words == f"Passed at {2 if best <= 0.9 else 1} of 3 designs, no measured bar"
+
+
+def test_the_page_says_what_a_time_scale_drawn_again_is_read_against(tmp_path, monkeypatch):
+    """Where recordings too long for a part of the time scale's range had it drawn again, a design's page says so: at
+    the set the bar is judged at, that its narrowing is read against the rest, with the number so read beside the
+    table's, whichever parameter narrowed most; at any other, that it reads low there. The table's number stays the
+    calibration's, and with nothing drawn again the page says what it did, word for word."""
+    from core.artifacts import default_store
+    from core.gui.panels.inference import check_results
+    from tests._fixtures import write_diagnostic
+    held_to = ("No bar was measured for this model. It must have learned something: at least one parameter's answers "
+               "narrower than 0.9 of its range.")
+    too_long = "These recordings are too long for 18 % of the range of t_scale, so its narrowing "
+
+    def floor(judged, best, narrowing, scale=None):
+        return {"spread": 0.64, "temperature": None, "judged": judged, "rule": "learned" if judged else None,
+                "bar": 0.9 if judged else 0.69, "holds": narrowing <= 0.9 if judged else None, "judged_at": "bench",
+                "best": {"parameter": best, "narrowing": narrowing},
+                "time_scale": None if scale is None else {"parameter": "t_scale", "drawn_again": 0.18,
+                                                          "narrowing": scale}}
+
+    def calibration(scale):
+        return {"body": {"results": {"parameters": [
+            {"name": name, "narrowing": narrowing, "coverage": []} for name, narrowing in (("k", 0.6),
+                                                                                           ("t_scale", scale))]}}}
+
+    cases = (("t_scale", 0.994, 0.994, 0.8151, f"{held_to} {too_long}is read against the rest: 0.994, where the table "
+              "has 0.82. t_scale narrowed most, to 0.994 of the range these recordings leave it."),
+             ("k", 0.6, 0.671, 0.55, f"{held_to} {too_long}is read against the rest: 0.671, where the table has 0.55. "
+              "k narrowed most, to 0.600 of its range."),
+             ("t_scale", 0.815, None, 0.815, f"{held_to} t_scale narrowed most, to 0.815 of its range."))
+    for best, narrowing, scale, raw, said in cases:
+        entry = {"floor": floor(True, best, narrowing, scale)}
+        state, sentence = check_results.floor_section("bench", entry, calibration(raw))
+        assert (state, sentence) == ("Passed" if narrowing <= 0.9 else "Failed", said), best
+        _state, _said, table = check_results.calibration_section({"coverage_holds": True}, calibration(raw))
+        assert table.rows[1][-1] == f"{raw:.2f}"
+        # one of several sets of variables, in its line
+        lines = check_results.subset_lines({"variables": ["x"], "subsets": [{"variables": ["x"], "passes": True,
+                                                                              **entry}]})
+        of = "the range these recordings leave it" if best == "t_scale" and scale is not None else "its range"
+        assert lines[0][1].endswith(f"{best} narrowed most, to {narrowing:.3f} of {of}, where one must be at most "
+                                    "0.9."), lines
+    # with no table to stand beside, no number of it; and where the time scale's narrowing cannot be read, none at all
+    _state, sentence = check_results.floor_section("bench", {"floor": floor(True, "t_scale", 0.994, 0.994)}, None)
+    assert f"{too_long}is read against the rest: 0.994. t_scale narrowed most" in sentence
+    unread = floor(True, "k", 0.6, 0.994)
+    unread["time_scale"]["narrowing"] = None
+    _state, sentence = check_results.floor_section("bench", {"floor": unread}, None)
+    assert f"{too_long}is read against the rest. k narrowed most" in sentence
+    reported = floor(False, "t_scale", 0.994, 0.994)
+    assert check_results.floor_section("largest", {"floor": reported}, None) == (
+        "Reported", "0.640. It is judged at the experiment's own recordings, the bench design; here it is reported, "
+                    f"not judged. {too_long}reads low here, whatever was learned of it.")
+    measured = {**reported, "judged": True, "rule": "measured", "holds": True, "judged_at": "spontaneous-pair"}
+    assert check_results.floor_section("spontaneous-pair", {"floor": measured}, None) == (
+        "Passed", "0.640. It is judged here, where it must be at most 0.69. "
+                  f"{too_long}reads low here, whatever was learned of it.")
+    # the page of the window says it as the record holds it
+    with _checks_of_a_set_posterior(tmp_path, monkeypatch) as (_screen, page, cfg_, prior, posterior):
+        write_diagnostic(default_store(), cfg_, diagnostic="sets", variant="pass rule",
+                         parents={"posterior": posterior.id, "prior": prior.id},
+                         results={"mode": "sets", "what": "set pass rule", "full_size": True, "seed": 1,
+                                  "passes": None, "designs": [
+                                      {"name": "bench", "sha256": "0" * 64, "text": "{}", "same_as": None,
+                                       "calibration": "", "predictive": "", "coverage_holds": True,
+                                       "least_coverage": {"level": 0.95, "parameter": "k_gs", "coverage": 0.953,
+                                                          "line": 0.92},
+                                       "floor": floor(True, "t_scale", 0.994, 0.994), "flagged": 0,
+                                       "predictive_read": 100, "predictive_passes": True, "passes": False}]})
+        page.read_facts()
+        page.blocks["pass_rule:bench"].name_link.click()
+        assert any(too_long in words for words in page.design_page.words())
+        page.back.click()
+        assert _floor_figure(page, "bench") == ("narrowing of t_scale, the narrowest", "0.994", "over 0.9")
 
 
 def test_a_design_not_run_says_where_its_bar_will_be_judged(tmp_path, monkeypatch):

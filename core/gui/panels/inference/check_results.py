@@ -32,6 +32,7 @@ UNREAD = "Not run yet"
 #: The coverage table: its columns, a coverage with its line, and the caption above it.
 COVERAGE_COLUMNS = ("Parameter", "Coverage at {:g}", "at {:g}", "at {:g}", "at {:g}", "Narrowing")
 COVERAGE_CELL = "{:.3f} ({:.3f})"
+NARROWING_CELL = "{:.2f}"
 NO_FIGURE = "-"
 COVERAGE_CAPTION = ("Coverage, its line in brackets. Each line lies four binomial errors under its level, and a "
                     "coverage under its line fails the calibration. Narrowing is the posterior's spread as a share of "
@@ -46,11 +47,22 @@ FLOOR_JUDGED_TEXT = "It is judged here, where it must be at most {:g}."
 FLOOR_REPORTED_TEXT = "It is judged at two spontaneous recordings; here it is reported, not judged."
 FLOOR_LEARNED_TEXT = ("No bar was measured for this model. It must have learned something: at least one parameter's "
                       "answers narrower than {:g} of its range.")
-FLOOR_BEST_TEXT = "{} narrowed most, to {:.3f} of its range."
+FLOOR_BEST_TEXT = "{} narrowed most, to {:.3f} of {}."
 FLOOR_NONE_NARROWED_TEXT = "No parameter's narrowing could be read."
 FLOOR_REPORTED_AT_TEXT = "It is judged at the experiment's own recordings, {}; here it is reported, not judged."
 FLOOR_ROUND_TEXT = "A narrowed posterior's floor is reported, not judged."
 FLOOR_NONE_TEXT = "Its narrowing could not be read."
+#: What a parameter's narrowing is a share of: its range, or, for a time scale some of whose range the recordings are
+#: too long for, the rest of it. And the sentence that says so of that time scale: where the bar on having learned
+#: something is judged, with the number so read and the table's, which is the calibration's own; at any other design,
+#: that the table's reads low.
+ITS_RANGE_WORDS = "its range"
+THE_REST_WORDS = "the range these recordings leave it"
+TOO_LONG_TEXT = "These recordings are too long for {:.3g} % of the range of {}, so its narrowing {}."
+AGAINST_THE_REST_WORDS = "is read against the rest"
+READ_AS_WORDS = ": {:.3f}"
+IN_THE_TABLE_WORDS = ", where the table has {}"
+READS_LOW_WORDS = "reads low here, whatever was learned of it"
 #: What a design says that was not checked again, its recordings being those of an earlier one, named as its row is.
 SAME_AS_TEXT = "Its recordings are those of '{}', so it was not checked again: what follows was read there."
 #: A line for each set of variables a design was decided for: the variables by name, the state, whether the design's
@@ -60,7 +72,7 @@ SUBSET_TEXT = "{}: {}."
 SUBSET_DECIDED_TEXT = "{}: {}, decided here."
 SUBSET_FLOOR_TEXT = "Its floor is {:.3f}, reported, not judged."
 SUBSET_FLOOR_JUDGED_TEXT = "Its floor is {:.3f}, where it must be at most {:g}."
-SUBSET_LEARNED_TEXT = "{} narrowed most, to {:.3f} of its range, where one must be at most {:g}."
+SUBSET_LEARNED_TEXT = "{} narrowed most, to {:.3f} of {}, where one must be at most {:g}."
 #: The predictive check's sentence, its references' table and the words of each reference.
 FLAGGED_TEXT = "{:,} of {:,} simulated cells flagged (at most {:,} pass)."
 NO_PREDICTIVE_TEXT = "Its predictive check's record is not among the records read."
@@ -123,6 +135,28 @@ def same_as_said(entry: "Mapping | None") -> str:
     return SAME_AS_TEXT.format(check_readings.design_words(earlier)) if isinstance(earlier, str) and earlier else ""
 
 
+def _share_of(floor: Mapping, parameter: str) -> str:
+    """What the narrowing the ``floor`` holds of ``parameter``, which narrowed most, is a share of."""
+    again = check_readings.time_scale_drawn_again(floor)
+    return THE_REST_WORDS if again is not None and again[0] == parameter and again[2] is not None else ITS_RANGE_WORDS
+
+
+def _too_long_said(floor: Mapping, learned: bool, parameters) -> str:
+    """The sentence of a time scale the recordings are too long for a part of, as the ``floor`` holds it: read against
+    the rest where the bar on having learned something is judged (``learned``), beside its number in the table of the
+    calibration's ``parameters``, else reading low. "" where no time scale was drawn again."""
+    again = check_readings.time_scale_drawn_again(floor)
+    if again is None:
+        return ""
+    name, share, narrowing = again
+    how = AGAINST_THE_REST_WORDS if learned else READS_LOW_WORDS
+    if learned and narrowing is not None:
+        own = next((_real(one.get("narrowing")) for one in parameters if one.get("name") == name), None)
+        how += READ_AS_WORDS.format(narrowing) + (
+            "" if own is None else IN_THE_TABLE_WORDS.format(NARROWING_CELL.format(own)))
+    return TOO_LONG_TEXT.format(100 * share, name, how)
+
+
 def subset_lines(entry: Mapping) -> tuple[tuple[str, str], ...]:
     """A line for each set of variables the design of ``entry`` was decided for, as its state and its sentence, in the
     record's order: the variables by name ("x alone", "x and p"), the state, whether it decided the design, its least
@@ -141,7 +175,8 @@ def subset_lines(entry: Mapping) -> tuple[tuple[str, str], ...]:
         parameter, best = check_readings.best_narrowing(floor)
         learned = floor.get("rule") == LEARNED_RULE and bar is not None
         read = (FLOOR_NONE_NARROWED_TEXT if learned and best is None else
-                SUBSET_LEARNED_TEXT.format(parameter, best, bar) if learned else FLOOR_NONE_TEXT if spread is None else
+                SUBSET_LEARNED_TEXT.format(parameter, best, _share_of(floor, parameter), bar) if learned else
+                FLOOR_NONE_TEXT if spread is None else
                 SUBSET_FLOOR_JUDGED_TEXT.format(spread, bar) if floor.get("judged") is True and bar is not None else
                 SUBSET_FLOOR_TEXT.format(spread))
         flagged = _flagged_said(one) if one.get("predictive_passes") is False else ""
@@ -170,7 +205,7 @@ def calibration_section(entry: Mapping, manifest: "Mapping | None") -> tuple[str
             share, its_line = _real(held.get("coverage")), _real(held.get("line"))
             cells.append(COVERAGE_CELL.format(share, its_line) if None not in (share, its_line) else NO_FIGURE)
         narrowing = _real(parameter.get("narrowing"))
-        cells.append(NO_FIGURE if narrowing is None else f"{narrowing:.2f}")
+        cells.append(NO_FIGURE if narrowing is None else NARROWING_CELL.format(narrowing))
         rows.append(tuple(cells))
     columns = (COVERAGE_COLUMNS[0], *(title.format(at) for title, at in zip(COVERAGE_COLUMNS[1:], levels)),
                COVERAGE_COLUMNS[-1])
@@ -181,31 +216,36 @@ def calibration_section(entry: Mapping, manifest: "Mapping | None") -> tuple[str
 def floor_section(design: str, entry: Mapping, manifest: "Mapping | None") -> tuple[str, str]:
     """The floor's section: its state (Passed or Failed where it is judged, a verdict that cannot be read said as such,
     else Reported) and its sentence, its narrowing averaged over every parameter but the temperature; for a posterior no
-    bar was measured for, judged, what it is held to and the parameter that narrowed most."""
+    bar was measured for, judged, what it is held to and the parameter that narrowed most; and, where a time scale was
+    drawn again, how its narrowing is to be read."""
     floor = entry.get("floor") if isinstance(entry.get("floor"), Mapping) else {}
     spread = _real(floor.get("spread"))
     held = _results(manifest).get("floor")
     held = held if isinstance(held, Mapping) else {}
     counted = held.get("parameters") if isinstance(held.get("parameters"), list) else []
-    named = [one.get("name") for one in _results(manifest).get("parameters") or () if isinstance(one, Mapping)]
-    left = [name for name in named if name not in counted]
+    parameters = [one for one in _results(manifest).get("parameters") or () if isinstance(one, Mapping)]
+    left = [one.get("name") for one in parameters if one.get("name") not in counted]
+    learned = floor.get("judged") is True and floor.get("rule") == LEARNED_RULE and _real(floor.get("bar")) is not None
+    too_long = _too_long_said(floor, learned, parameters)
     read = (FLOOR_READ_TEXT.format(len(counted), ", ".join(map(str, left)), spread)
             if spread is not None and counted and left else "" if spread is None else f"{spread:.3f}.")
     if floor.get("judged") is True:
         bar = _real(floor.get("bar"))
         state = _state(floor.get("holds"))
-        if floor.get("rule") == LEARNED_RULE and bar is not None:
+        if learned:
             parameter, best = check_readings.best_narrowing(floor)
-            narrowest = FLOOR_NONE_NARROWED_TEXT if parameter is None else FLOOR_BEST_TEXT.format(parameter, best)
-            return state, _said(state, f"{FLOOR_LEARNED_TEXT.format(bar)} {narrowest}")
+            narrowest = (FLOOR_NONE_NARROWED_TEXT if parameter is None else
+                         FLOOR_BEST_TEXT.format(parameter, best, _share_of(floor, parameter)))
+            return state, _said(state, " ".join(part for part in (FLOOR_LEARNED_TEXT.format(bar), too_long, narrowest)
+                                                if part))
         judged = FLOOR_JUDGED_TEXT.format(bar) if bar is not None else ""
-        return state, _said(state, " ".join(part for part in (read or FLOOR_NONE_TEXT, judged) if part))
+        return state, _said(state, " ".join(part for part in (read or FLOOR_NONE_TEXT, judged, too_long) if part))
     where = floor.get("judged_at")
     elsewhere = isinstance(where, str) and where not in ("", check_readings.FLOOR_DESIGN, design)
     reported = (FLOOR_ROUND_TEXT if design == check_readings.ROUND_DESIGN else
                 FLOOR_REPORTED_AT_TEXT.format(check_readings.design_words(where).lower()) if elsewhere else
                 FLOOR_REPORTED_TEXT)
-    return REPORTED, " ".join(part for part in (read or FLOOR_NONE_TEXT, reported) if part)
+    return REPORTED, " ".join(part for part in (read or FLOOR_NONE_TEXT, reported, too_long) if part)
 
 
 def predictive_section(entry: Mapping, manifest: "Mapping | None") -> tuple[str, str, "TableWords | None"]:
