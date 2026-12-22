@@ -1818,9 +1818,11 @@ def test_the_gui_control_table_matches_the_tabs_labels():
     place the table names and checks that each (place, label) entry is a label shown there. The rows
     are read the way Qt holds them, each row's QLabel, compared against labels.pretty_gui(label), which is
     what it was given. Every place is read off a built MainWindow: the window moves there, and
-    the rows read are those of the panel it then shows -- a step's page -- or, for Your own models, every
-    label in sight on the page a model is typed on, whose rows are tables under headings and no form: it holds one
-    variable, one parameter and one constant, because the constants' heading stands only over a constant. So a place that shows another place's panel,
+    the rows read are those of the panel it then shows -- a step's page -- or, for Your own models, whose page is
+    tables under headings and no form, the heading, the titles and the rows' own labels of the one table that holds the
+    field, and for a field beside its label that label: a word that stands anywhere else on the page, in another table or
+    a note, is none. The page holds one variable, one parameter and one constant, because the constants' heading stands
+    only over a constant. So a place that shows another place's panel,
     two steps' pages swapped among them, fails here, as does an entry that names the wrong place. The
     labels are held as one literal, the words each row shows today, so a row reworded in the table and
     on its page together is still seen as a change of what a person reads. And every control a sentence
@@ -1833,7 +1835,7 @@ def test_the_gui_control_table_matches_the_tabs_labels():
 
     The second half: the Inference page's registered rows are named by the table, through their field keys, never by a
     literal that happens to match today."""
-    from PySide6.QtWidgets import QAbstractButton, QFormLayout, QLabel
+    from PySide6.QtWidgets import QAbstractButton, QFormLayout, QGridLayout, QLabel
     from core.gui import fields as gui_fields, keys
     from core.gui.panels.inference.infer_tab import InferPanel
     from core.Helpers import labels
@@ -1890,12 +1892,25 @@ def test_the_gui_control_table_matches_the_tabs_labels():
         assert len(in_sight) == 1, (name, in_sight)
         return in_sight[0]
 
+    tables = {"equation": typed._variables, "init": typed._variables, "expression": typed._expressions,
+              "drive": typed._drives, "constant": typed.constants_box, "param_value": typed._found,
+              "param_min": typed._found, "param_max": typed._found, "scale": typed._found_scales}
+
     def read(name) -> list:
         """The labels shown at the place ``name`` once the window has moved there."""
-        panel = at(name)
-        if name == "models":
-            return [lab.text() for lab in panel.findChildren(QLabel) if lab.isVisibleTo(panel)]
-        return shown(panel)
+        return shown(at(name))
+
+    def of_the_builder(key) -> list:
+        """The labels of the one part of the builder's page that holds the field ``key``."""
+        part = at("models")
+        if key in tables:
+            assert tables[key].isVisibleTo(part), f"the table of {key} is not shown"
+            return [lab.text() for lab in tables[key].findChildren(QLabel)
+                    if lab.isVisibleTo(tables[key]) and not lab.wordWrap()]
+        field = {"ranges": typed.ranges_edit}[key]
+        grid = next(grid for grid in typed.findChildren(QGridLayout) if grid.indexOf(field) >= 0)
+        row, *_rest = grid.getItemPosition(grid.indexOf(field))
+        return [grid.itemAtPosition(row, 0).widget().text()]
 
     tuples = {k: e for k, e in gui_fields.CONTROL.items() if isinstance(e, tuple)}
     assert tuples, "the control table has no (place, label) entries"
@@ -1905,9 +1920,10 @@ def test_the_gui_control_table_matches_the_tabs_labels():
     seen, missing = {}, []
     for key, (place, text) in tuples.items():
         for name in (place if isinstance(place, tuple) else (place,)):   # a box may stand at several places
-            if name not in seen:
-                seen[name] = read(name)
-            if labels.pretty_gui(text) not in seen[name]:
+            spot = (name, key) if name == "models" else name
+            if spot not in seen:
+                seen[spot] = of_the_builder(key) if name == "models" else read(name)
+            if labels.pretty_gui(text) not in seen[spot]:
                 missing.append((key, name, text))
     assert not missing, f"CONTROL names labels no place shows: {missing}\nshown: {seen}"
     # the labels, as the window shows them today

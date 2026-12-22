@@ -145,11 +145,9 @@ def _no_inputs_written():
     the repository as they found it. A file a test left there would be read by the next launch as one of the person's
     own -- a model left there is listed among the person's models, a plan among the model's plans -- and the bytes are
     compared, as _settings_home compares the real settings file's, because a file written over leaves the listing as it
-    was and cannot be brought back. The suites do write there for a while: the test model (tests/_fixtures.py's
-    ``install_sbitest``) and the throwaway models of the user models' suite are saved there, so that the program can be
-    driven with real input files, and taken out as their tests end; a test that ends with one left fails the run, and
-    so does a file saved there by hand while the run is going, a model, an input file, a plan or an experiment. The
-    listing is tests/_settings_folder.py's and the check is ``check_inputs_kept`` above, which names the paths that
+    was and cannot be brought back. No suite writes there even for a while: a model is saved and deleted in a folder of
+    the test's own (``_no_model_saved_among_the_inputs``). A file saved there by hand while the run is going, a model, an
+    input file, a plan or an experiment, fails it. The listing is tests/_settings_folder.py's and the check is ``check_inputs_kept`` above, which names the paths that
     changed, never what a file holds."""
     from core import config
     from tests import _settings_folder
@@ -158,6 +156,53 @@ def _no_inputs_written():
     kept = {path: Path(path).read_bytes() for path in held or () if Path(path).is_file()}
     yield
     check_inputs_kept(folder, held, kept)
+
+
+#: Every model something asked to save or to delete among the real inputs, in order; nothing was written for any.
+SAVED_AMONG_THE_INPUTS: list = []
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _no_model_saved_among_the_inputs():
+    """A model saved in ``Resources/Models`` and taken out again leaves the folder as it was, so the guard above sees
+    nothing; but a run killed between the two leaves it on the person's list, and a model of theirs of that name would be
+    written over and then deleted. So for the whole session the store's two ways into a model's folder, ``write_all``,
+    through which every save goes, and ``delete_user_model``, refuse one in the real folder of every model's: the path is
+    kept in SAVED_AMONG_THE_INPUTS, nothing is touched, and an AssertionError is raised. A test that saves or deletes a
+    model binds ``config.MODELS_PATH`` to a folder of its own first."""
+    import functools
+    from core import config
+    from core.Helpers import model_store
+    real = Path(config.MODELS_PATH).resolve()
+
+    def guarded(does, folder_of):
+        @functools.wraps(does)
+        def refuses(*args, **kwargs):
+            folder = Path(folder_of(*args, **kwargs))
+            if folder.resolve().is_relative_to(real):
+                SAVED_AMONG_THE_INPUTS.append(str(folder))
+                raise AssertionError(f"a test asked to save or delete a model among the real inputs: {folder}. Bind "
+                                     f"config.MODELS_PATH to a folder of the test's own with monkeypatch first.")
+            return does(*args, **kwargs)
+        return refuses
+
+    mp = pytest.MonkeyPatch()
+    mp.setattr(model_store, "write_all", guarded(model_store.write_all, lambda writes, folder: folder))
+    mp.setattr(model_store, "delete_user_model",
+               guarded(model_store.delete_user_model, lambda name, **_how: config.model_folder(name)))
+    yield
+    mp.undo()
+
+
+@pytest.fixture(autouse=True)
+def _every_model_saved_in_a_folder_of_the_tests_own():
+    """SAVED_AMONG_THE_INPUTS holds this test's alone, and one asked for FAILS it here, at teardown: what the guard raised
+    may have been caught, by a page that told it as a refusal or by a test's own tidying."""
+    SAVED_AMONG_THE_INPUTS.clear()
+    yield
+    asked = list(SAVED_AMONG_THE_INPUTS)
+    SAVED_AMONG_THE_INPUTS.clear()
+    assert not asked, f"the test asked to save or delete a model among the real inputs: {asked}"
 
 
 @pytest.fixture

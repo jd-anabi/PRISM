@@ -2147,9 +2147,34 @@ def test_a_file_written_into_the_real_inputs_fails_the_run(request, tmp_path, mo
     assert [ast.unparse(one) for one in guard.decorator_list] == ["pytest.fixture(scope='session', autouse=True)"]
 
 
+def test_no_test_saves_or_deletes_a_model_among_the_real_inputs(request):
+    """With no folder of models of a test's own bound, a save and a delete of a model are refused before anything is
+    touched, though what they would leave behind is nothing: a killed run would leave the rest. The refusal is kept, so
+    that a test that swallowed it fails at its end."""
+    from core import config
+    from core.Helpers import model_store
+    from tests._fixtures import erased
+    guards = _guards(request)
+    folder = config.model_folder("UMTESTREAL")
+    assert not folder.exists() and folder.is_relative_to(config.RESOURCES_ROOT)
+    doc = {"schema_version": 1, "name": "UMTESTREAL", "params": {"k": 1.0}, "rescale": {"x_scale": 1.0, "t_scale": 1.0},
+           "variables": [{"name": "x", "drift": "-k*x", "D": "0", "init": 0.0, "forcing": None}]}
+    for does in (lambda: model_store.save_user_model(doc),
+                 lambda: model_store.delete_user_model("UMTESTREAL", recycle=erased)):
+        with pytest.raises(AssertionError, match="among the real inputs"):
+            does()
+        assert guards.SAVED_AMONG_THE_INPUTS == [str(folder)] and not folder.exists()
+        around = guards._every_model_saved_in_a_folder_of_the_tests_own.__wrapped__()
+        next(around)
+        guards.SAVED_AMONG_THE_INPUTS.append(str(folder))
+        with pytest.raises(AssertionError, match="UMTESTREAL|umtestreal"):
+            next(around)
+        assert guards.SAVED_AMONG_THE_INPUTS == []
+
+
 def test_the_test_model_is_taken_out_however_its_test_ends(tmp_path, monkeypatch):
-    """The test model the suites install among the program's inputs (tests/_fixtures.py's ``install_sbitest``), so that
-    the command-line tool can be driven with real input files, is taken out again however the test that installed it
+    """The test model a suite installs among its own copy of the inputs (tests/_fixtures.py's ``install_sbitest``), so
+    that the command-line tool can be driven with real files, is taken out again however the test that installed it
     ends: a block that installs it through ``sbitest_installed`` and raises leaves none of its files and no model
     registered, as one that ends well does; and an install that fails partway, its files written and the model not yet
     loaded, takes out what it wrote before its failure goes on. An install that finds the test model's files there

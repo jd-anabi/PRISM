@@ -440,8 +440,8 @@ def install_sbitest():
 
     A one-variable OU process with two ND parameters and no drive -- the smallest thing that can carry
     a real prior, a real flow and a real observation. ``save_user_model`` writes the model's folder,
-    ``Resources/Models/sbitest/``: ``bounds/``, ``cells/``, ``units.json`` and ``SBITEST.json``, so the
-    two paths returned are REAL INPUT FILES: that is what lets the command-line tool be driven with
+    ``sbitest/`` in the folder of every model's, which is one of the test's own (``inputs_of_your_own``):
+    ``bounds/``, ``cells/``, ``units.json`` and ``SBITEST.json``, so the two paths returned are REAL FILES: that is what lets the command-line tool be driven with
     ``--bounds``/``--cell`` exactly as an operator would drive it, instead of against a hand-built
     config no flag could have produced. ``teardown`` removes the files the install wrote, by name, then
     the folders left empty, and unregisters the model; call it from a ``finally``, or install through
@@ -450,8 +450,8 @@ def install_sbitest():
     a run killed partway leaves some, and a person may keep one -- refuses before it writes anything,
     naming what it found, so that it never writes over them nor takes them out with its own; an install
     that fails partway (its files written, the model not yet loaded) takes out what it wrote before its
-    failure goes on. The session's guard over the inputs' folder (tests/conftest.py's
-    ``_no_inputs_written``) fails a run that ends with any of it left.
+    failure goes on. Among the real inputs it writes nothing: tests/conftest.py's ``_no_model_saved_among_the_inputs``
+    refuses the save.
     """
     from core import config, registry
     from core.Helpers import model_store

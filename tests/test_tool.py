@@ -73,18 +73,21 @@ def _session_default_store():
 
 @pytest.fixture(scope="module")
 def tool_env(_session_default_store, tmp_path_factory):
-    """PRISM_ARTIFACTS at a temp root and SBITEST installed as real input files -- both restored at
-    module teardown. Yields ``(bounds, cell, root)``.
+    """PRISM_ARTIFACTS at a temp root, and SBITEST installed as input files of its own among a copy of the program's
+    inputs, which the module's tests read in place of the real ones -- all of it restored at module teardown. Yields
+    ``(bounds, cell, root)``.
 
     Depends on ``_session_default_store`` (even though it does not use the value) so the capture above
     is guaranteed to happen first even if pytest's scope/autouse ordering were ever in doubt."""
-    from tests._fixtures import sbitest_installed
+    from tests._fixtures import inputs_of_your_own, sbitest_installed
     root = tmp_path_factory.mktemp("tool_artifacts")
     # The test model is taken out however the module ends, and an install that fails halfway takes out what it wrote
     # itself; the variable set after it is put back by the context it is set in.
-    with pytest.MonkeyPatch.context() as mp, sbitest_installed() as (bounds, cell):
-        mp.setenv("PRISM_ARTIFACTS", str(root))
-        yield str(bounds), str(cell), root
+    with pytest.MonkeyPatch.context() as mp:
+        inputs_of_your_own(mp, tmp_path_factory.mktemp("tool_inputs"))
+        with sbitest_installed() as (bounds, cell):
+            mp.setenv("PRISM_ARTIFACTS", str(root))
+            yield str(bounds), str(cell), root
 
 
 @pytest.fixture(autouse=True)
