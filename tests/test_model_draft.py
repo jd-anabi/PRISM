@@ -16,7 +16,9 @@ Each test saves in a folder of models and a store of records of its own; the rea
 import dataclasses
 import json
 import math
+import re
 import shutil
+import time
 
 import pytest
 import torch
@@ -630,7 +632,7 @@ def test_a_scale_keeps_the_unit_its_file_gives_it(models):
     save_draft(draft)
     assert _held(models) == before
     draft.scales["f_scale"]["value"] = 25.0
-    save_draft(open_draft(name) if draft is None else draft)
+    save_draft(draft)
     assert json.loads(file.read_text(encoding="utf-8"))["rescale"]["f_scale"]["unit"] == "pN"
 
 
@@ -782,3 +784,511 @@ def test_ranges_alone_need_no_usual_value_of_a_scale(models):
     assert save_draft(draft) == HAIR
     limits = open_draft(HAIR, "warmer").scales["T"]
     assert (limits["lo"], limits["hi"]) == (290.0, 300.0)
+
+
+# ── what a person typed under a change around it ─────────────────────────────────────────────────────────────────────
+def test_a_typed_value_stays_under_other_units_and_an_untouched_proposal_does_not(models):
+    """PRISM proposes afresh, once the model has other units, only while the value is still the one it proposed. A value a
+    person typed stays, and so does its range, whether it followed the value or was typed; a range that followed goes on
+    following, and is still told as PRISM's."""
+    draft = _sound(_typed(variables=[_variable(drift="mu*x + F")], entry_points=[{**_FORCE, "unit": "pN"}])).filled
+    for name, value in (("x_scale", 62.14), ("f_scale", 55.0)):
+        draft.scales[name]["value"] = value
+        model_draft.follow_the_value(draft, "scales", name)
+    draft.units = ("um", "s", "nN")
+    changed = _sound(draft).filled
+    assert changed.scales["x_scale"] == {"value": 62.14, "lo": 31.07, "hi": 124.28}
+    assert changed.scales["f_scale"] == {"value": 55.0, "lo": 27.5, "hi": 110.0}
+    assert changed.scales["t_scale"] == {"value": 0.01, "lo": 0.005, "hi": 0.02}, "PRISM's own proposal did not follow"
+    changed.scales["x_scale"]["value"] = 5.0
+    model_draft.follow_the_value(changed, "scales", "x_scale")
+    assert (changed.scales["x_scale"]["lo"], changed.scales["x_scale"]["hi"]) == (2.5, 10.0)
+    assert "x_scale" in _said(read_draft(changed), "warn")
+    changed.scales["t_scale"]["hi"] = 0.03                              # a range typed about PRISM's own value
+    changed.units = ("um", "ms", "nN")
+    assert read_draft(changed).filled.scales["t_scale"] == {"value": 0.01, "lo": 0.005, "hi": 0.03}
+
+
+# ── the numbers of an experiment ─────────────────────────────────────────────────────────────────────────────────────
+def _write_experiment(model, name, *, bench=False, **parts):
+    """An experiment of ``model`` made of its default one, ``parts`` in place of its own."""
+    first = model_store.load_user_model(config.model_file(model))["variables"][0]["name"]
+    made = dataclasses.replace(experiments.default_experiment(model, first), name=name, **parts)
+    folder = config.bench_experiments_folder(model) if bench else config.experiments_folder(model)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f"{name}.json").write_text(experiments.experiment_text(made), encoding="utf-8")
+
+
+def _errors(draft) -> list:
+    return [line for line in read_draft(draft).lines if line.kind == "err"]
+
+
+def test_a_drives_unit_stays_while_an_experiment_gives_its_amplitudes_in_it(models):
+    """An experiment gives an amplitude as a bare number in its drive's unit. In place, another unit is refused under that
+    drive, naming every experiment that drives it, a bench one too, both units and the way out; so is a drive moved to the
+    model's own scale, whose drives are in metres per second. The same unit spelled otherwise is no change."""
+    folder = _owners(models)
+    (folder / "experiments" / "bench").mkdir()
+    shutil.copy(folder / "experiments" / "bench.json", folder / "experiments" / "bench" / "first.json")
+    before = _held(folder)
+    draft = open_draft(HAIR, "master_tier1")
+    entry = draft.entry_points[0]
+    for changed, now in (({**entry, "unit": "pN"}, "pN"), ({"name": "F"}, "m/s")):
+        draft.entry_points = [changed]
+        (line,) = _errors(draft)
+        assert (line.field, line.row) == ("drive", 0), line
+        for word in ("N", now, "development", "spontaneous-pair", "bench experiment first", "another name"):
+            assert word in line.sentence, (word, line)
+        with pytest.raises(Refusal) as refused:
+            save_draft(draft)
+        assert refused.value.field == "drive"
+    assert _held(folder) == before
+    draft.entry_points = [{**entry, "unit": "newton"}]
+    assert not _errors(draft)
+    shutil.rmtree(folder / "experiments")
+    draft.entry_points = [{**entry, "unit": "pN"}]
+    assert not _errors(draft), "no experiment drives it, and its unit was held"
+
+
+def test_an_experiments_noise_and_offset_hold_the_units(models):
+    """A noise or an offset is a bare number in the model's units, so an experiment that has one, a bench one too, is
+    counted among the files the units stay for, and other units are refused in place, naming it. A noise of what has no
+    scale is a pure number, and PRISM's own default experiment gives none: neither holds a unit."""
+    name = save_draft(_typed())
+    assert _sound(open_draft(name)).units_held == ""
+    pure = (experiments.Channel("x", "x", "x_scale"), experiments.Channel("mu", "mu", None, 0.5, 0.05))
+    family = dataclasses.replace(experiments.default_experiment(name, "x").family, keep={"x": 1.0, "mu": 1.0})
+    _write_experiment(name, "pure", channels=pure, family=family)
+    assert _sound(open_draft(name)).units_held == ""
+    _write_experiment(name, "noisy", channels=(experiments.Channel("x", "x", "x_scale", 0.0, 2.0),))
+    assert _sound(open_draft(name)).units_held.startswith("1 file holds numbers in these units")
+    _write_experiment(name, "shifted", bench=True, channels=(experiments.Channel("x", "x", "x_scale", 3.0, 0.0),))
+    draft = open_draft(name)
+    assert _sound(draft).units_held.startswith("2 files hold numbers in these units")
+    before = _held(models)
+    draft.units = ("um", "ms", "pN")
+    (line,) = _errors(draft)
+    assert line.field == "units" and "another name" in line.sentence, line
+    assert "experiments/noisy.json" in line.sentence and "experiments/bench/shifted.json" in line.sentence, line
+    assert "pure" not in line.sentence and "default" not in line.sentence
+    with pytest.raises(Refusal) as refused:
+        save_draft(draft)
+    assert refused.value.field == "units" and _held(models) == before
+
+
+def test_a_copy_takes_no_experiment_whose_numbers_would_mean_something_else(models):
+    """A copy may have other units. An experiment that gives a drive's amplitude in another unit than the copy's, or a
+    noise in one, is not copied, and is named with why; one that holds no such number is."""
+    _owners(models)
+    draft = open_draft(HAIR, "master_tier1")
+    draft.name = "INPICO"
+    draft.entry_points[0]["unit"] = "pN"
+    warned = _said(_sound(draft), "warn")
+    assert "The experiment development is not copied. It gives F's amplitude in N, and F is now given in pN." in warned
+    save_draft(draft)
+    assert [path.name for path in config.experiments_folder("INPICO").iterdir()] == ["default.json"]
+
+    name = save_draft(_typed())
+    _write_experiment(name, "noisy", channels=(experiments.Channel("x", "x", "x_scale", 0.0, 2.0),))
+    _write_experiment(name, "quiet")
+    draft = open_draft(name)
+    draft.name, draft.units = "INMICRO", ("um", "ms", "pN")
+    warned = _said(_sound(draft), "warn")
+    assert "The experiment noisy is not copied. It gives the noise of x in nm, and x_scale is now in um." in warned
+    save_draft(draft)
+    assert {path.stem for path in config.experiments_folder("INMICRO").iterdir()} == {"default", "quiet"}
+    draft.name, draft.units = "INNANO", ("nanometer", "ms", "nN")       # its force alone is another, which x has not
+    save_draft(draft)
+    assert "noisy" in {path.stem for path in config.experiments_folder("INNANO").iterdir()}
+
+
+# ── a scale the ranges shown do not give ─────────────────────────────────────────────────────────────────────────────
+def _with_and_without_t(models) -> str:
+    """A small driven model whose file gives T = 300, 280 to 310, saved with the ranges ``warm``, which give it, and with a
+    bounds file ``cold``, which does not."""
+    draft = _typed("DRIVEN", variables=[_variable(drift="k*x + F")], entry_points=[_DERIVED], ranges="warm",
+                   scales={"T": {"value": 300.0, "lo": 280.0, "hi": 310.0}})
+    name = save_draft(draft)
+    text = input_files.bounds_text({"k": (0.0, 2.0), "d0": (0.0, 2.0)}, {"x_scale": (5.0, 20.0), "t_scale": (5.0, 20.0)}, {})
+    (config.bounds_folder(name) / "cold.json").write_text(text, encoding="utf-8")
+    return name
+
+
+def _rescale(name) -> dict:
+    return json.loads(config.model_file(name).read_text(encoding="utf-8"))["rescale"]
+
+
+def test_a_scale_the_ranges_lack_stays_in_the_model_file(models):
+    """Ranges that do not give the temperature show the model file's usual value of it and no limits. Another number
+    changed under them and saved leaves the temperature in the model file, and out of the bounds file and the cell; nothing
+    says that it is not used. Its usual value typed there is kept with the range the model file gives it, and one outside
+    that range is refused under its row."""
+    name = _with_and_without_t(models)
+    draft = open_draft(name, "cold")
+    assert draft.scales["T"] == {"value": 300.0, "lo": None, "hi": None}
+    draft.params["k"]["value"] = 1.5
+    said = _said(_sound(draft))
+    assert "nothing here uses" not in said and "do not give T" in said, said
+    save_draft(draft)
+    whole = {"value": 300.0, "lo": 280.0, "hi": 310.0, "unit": "K"}
+    assert _rescale(name)["T"] == whole
+    assert "T" not in file_manager.parse_bounds_file(config.bounds_folder(name) / "cold.json")[1]
+    assert "T" not in file_manager.parse_values_file(config.cells_folder(name) / "cold.json")[2]
+    assert open_draft(name, "warm").scales["T"] == {"value": 300.0, "lo": 280.0, "hi": 310.0}
+
+    draft = open_draft(name, "cold")
+    draft.scales["T"]["value"] = 301.5
+    save_draft(draft)
+    assert _rescale(name)["T"] == {**whole, "value": 301.5}
+    for value, word in ((400.0, "280 to 310"), (None, "usual value")):
+        draft = open_draft(name, "cold")
+        draft.scales["T"]["value"] = value
+        (line,) = _errors(draft)
+        assert (line.field, line.row, line.part) == ("scale", "T", "value") and word in line.sentence, line
+
+
+def test_a_scale_leaves_the_model_file_with_the_equations_that_declare_it(models):
+    """A drive taken away takes its scale out of the model file, and the page says that nothing uses it."""
+    name = _with_and_without_t(models)
+    draft = open_draft(name, "cold")
+    draft.variables, draft.entry_points = [_variable(drift="k*x")], []
+    assert "T, which nothing here uses" in _said(_sound(draft), "warn")
+    save_draft(draft)
+    assert list(_rescale(name)) == ["x_scale", "t_scale"]
+
+
+def test_a_scale_that_is_worked_out_now_is_not_called_unused(models):
+    """A drive whose scale had numbers and is now an expression still uses that scale: a save leaves its numbers out, and
+    the page says why, for "nothing here uses it" would be untrue."""
+    drive = {"name": "F", "unit": "pN", "scale": "f_scale"}
+    name = save_draft(Draft(name="NAMED", variables=[_variable(drift="k*x + F")], entry_points=[drive]))
+    draft = open_draft(name)
+    draft.entry_points = [{**drive, "derived": {"expr": "k*k_B*T/x_scale", "inputs": {"T": "K"}}}]
+    said = _said(read_draft(draft), "warn")
+    assert "f_scale is worked out now, so a save leaves out the numbers the files of NAMED give it." in said, said
+    assert "nothing here uses" not in said, said
+
+
+def test_a_typed_usual_value_stays_when_other_ranges_are_shown(models):
+    """A usual value a person typed stays through ranges that do not give the scale, and back; one that PRISM proposed, the
+    middle of a range, does not stand in for one there."""
+    _owners(models)
+    draft = open_draft(HAIR, "master_tier1")
+    assert model_draft.with_ranges(draft, "master_spont").scales["T"] == {"value": None, "lo": None, "hi": None}
+    draft.scales["T"]["value"] = 301.5
+    away = model_draft.with_ranges(draft, "master_spont")
+    assert away.scales["T"] == {"value": 301.5, "lo": None, "hi": None}
+    said = _said(read_draft(dataclasses.replace(away, ranges="mine")))
+    assert "T has a usual value and no range" in said, said
+    for over in (away, model_draft.with_ranges(draft, "master")):
+        assert model_draft.with_ranges(over, "master_tier1").scales["T"] == {"value": 301.5, "lo": 280.0, "hi": 310.0}
+
+
+def test_no_ranges_of_the_owners_take_a_scale_out_of_the_model_file(models):
+    """Each of the owner's bounds files is opened in turn, one usual value changed, and saved: no scale the model file gave
+    goes. A file that ranges the drive's scale itself has its numbers in the bounds file and the cell alone while the
+    model file gives the temperature it is worked out from, which is said; and the other way round."""
+    _owners(models)
+    draft = open_draft(HAIR, "master_tier1")
+    draft.scales["T"]["value"] = 300.0
+    save_draft(draft)
+    for at, ranges in enumerate(("master", "master_spont", "master_tier1", "master")):
+        before = _rescale(HAIR)
+        draft = open_draft(HAIR, ranges)
+        draft.params["k"]["value"] = 0.5 + at / 10
+        draft.ranges = "mine" if ranges == "master_spont" else ranges
+        said = _said(_sound(draft), "warn")
+        assert ("the model file keeps T" in said) == (ranges == "master"), (ranges, said)
+        save_draft(draft)
+        assert _rescale(HAIR) == before and before["T"]["value"] == 300.0, ranges
+        assert json.loads(config.model_file(HAIR).read_text(encoding="utf-8"))["params"]["k"]["value"] == 0.5 + at / 10
+    cell = file_manager.parse_values_file(config.cells_folder(HAIR) / "master.json")
+    assert cell[2]["f_scale"] == 500.5 and "T" not in cell[2]
+
+
+def test_a_model_file_that_gives_a_drives_scale_itself_keeps_it(models):
+    """The other way round: saved first with ranges of the drive's own scale, the model file gives that one, and the
+    temperature of other ranges goes to their bounds file and cell alone, which is said."""
+    _owners(models)
+    draft = open_draft(HAIR, "master")
+    draft.params["k"]["value"] = 0.7
+    save_draft(draft)
+    assert set(_rescale(HAIR)) == {"x_scale", "t_scale", "f_scale"}
+    draft = open_draft(HAIR, "master_tier1")
+    draft.scales["T"]["value"] = 301.5
+    assert "the model file keeps f_scale" in _said(_sound(draft), "warn")
+    save_draft(draft)
+    assert set(_rescale(HAIR)) == {"x_scale", "t_scale", "f_scale"}
+    assert file_manager.parse_values_file(config.cells_folder(HAIR) / "master_tier1.json")[2]["T"] == 301.5
+
+
+# ── the cell of a copy ───────────────────────────────────────────────────────────────────────────────────────────────
+def test_a_copy_takes_the_cell_a_person_wrote_as_it_is(models):
+    """The cell of the ranges shown, typed by hand, goes with a copy byte for byte: every start, parameter, scale and drive
+    it has, in the format it is in. The lines say so, and count the cells that stay with the original."""
+    folder = _owners(models)
+    before = _held(folder)
+    draft = open_draft(HAIR, "master_spont")
+    draft.name = "COPYONE"
+    draft.params["k"]["value"] = 0.7
+    said = _said(_sound(draft), "ok")
+    assert "cells/master_spont.txt" in said and "the cell master_spont as it is" in said, said
+    assert "2 other bounds files" in said and "3 other cells" in said, said
+    save_draft(draft)
+    cells = config.cells_folder("COPYONE")
+    assert [path.name for path in cells.iterdir()] == ["master_spont.txt"]
+    assert (cells / "master_spont.txt").read_bytes() == before["cells/master_spont.txt"]
+    held = file_manager.parse_values_file(cells / "master_spont.txt")
+    assert list(held[0].values()) == [-0.11, -1.32, 0.5] and held[2]["f_scale"] == 10 and list(held[3].values()) == [0] * 4
+    assert _held(folder) == before
+
+
+@pytest.mark.parametrize("change, why", [
+    ({"drift": "-(x_gs + k*x) - q*x + F"}, "q"), ({"name": "z"}, "z"), ({"units": ("um", "ms", "pN")}, "um")])
+def test_a_cell_that_does_not_fit_a_copy_is_made_anew_and_named(change, why, models):
+    """A cell without a value for a parameter the copy has, with the starts of other variables, or in other units is not
+    the copy's: its own is made from the usual values, and the page names the one it does not take, with why."""
+    _owners(models)
+    draft = open_draft(HAIR, "master_spont")
+    draft.name, draft.units = "COPYTWO", change.pop("units", draft.units)
+    if "name" in change:                                                # x goes by z everywhere
+        for row in (*draft.variables, *draft.intermediates):
+            for key in ("drift", "D", "expr"):
+                if key in row:
+                    row[key] = " ".join("z" if one == "x" else one for one in _pieces(row[key]))
+    draft.variables[0].update(change)
+    warned = [line for line in _said(_sound(draft), "warn").splitlines() if "cell" in line]
+    assert len(warned) == 1 and "The cell master_spont does not fit" in warned[0] and why in warned[0], warned
+    save_draft(draft)
+    assert [path.name for path in config.cells_folder("COPYTWO").iterdir()] == ["master_spont.json"]
+
+
+def _pieces(text) -> list:
+    return re.findall(r"\w+|\W", text)
+
+
+def test_a_cell_prism_wrote_is_made_from_the_copys_own_values(models):
+    """A cell that is PRISM's own text, which nobody changed, is written for the copy from what the page shows; nothing is
+    said of it. Changed by hand since, it is a person's, and goes as it is."""
+    name = save_draft(_typed())
+    file = config.cells_folder(name) / "default.json"
+    draft = open_draft(name)
+    draft.name = "COPYOWN"
+    draft.params["mu"]["value"] = 1.5
+    assert "cell default" not in _said(_sound(draft))
+    save_draft(draft)
+    assert file_manager.parse_values_file(config.cells_folder("COPYOWN") / "default.json")[1]["mu"] == 1.5
+    file.write_text(file.read_text(encoding="utf-8").replace('"mu": 1.0', '"mu": 1.25'), encoding="utf-8")
+    draft.name = "COPYTHEIRS"
+    save_draft(draft)
+    assert (config.cells_folder("COPYTHEIRS") / "default.json").read_bytes() == file.read_bytes()
+
+
+# ── the page's own words ─────────────────────────────────────────────────────────────────────────────────────────────
+_BROKEN_BOUNDS = {
+    "entry": '{"parameters": {"mu": [1], "d0": [0, 1]}, "scales": {"x_scale": [1, 2], "t_scale": [1, 2]}}',
+    "word": '{"parameters": {"mu": ["a", 2], "d0": [0, 1]}, "scales": {"x_scale": [1, 2], "t_scale": [1, 2]}}',
+    "null": '{"parameters": null, "scales": {}}', "list": '[1, 2]', "missing": '{"parameters": {"mu": [0, 1]}}',
+    "misspelt": '{"paramters": {}, "scales": {}}', "twice": '{"parameters": {}, "parameters": {}, "scales": {}}',
+    "both": '{"parameters": {"mu": [0, 1], "x_scale": [1, 2]}, "scales": {"x_scale": [1, 2]}}',
+    "stamp": '{"parameters": {}, "scales": {}, "written_by_prism": "a", "written_by_prism": "b"}',
+    "comma": '{"parameters": {"mu": [0, 1],}, "scales": {}}', "empty": "", "words": "not json",
+    "name": '{"parameters": {"m u": [0, 1]}, "scales": {}}',
+    "crossed": '{"parameters": {"mu": [3, 2], "d0": [0, 1]}, "scales": {"x_scale": [1, 2], "t_scale": [1, 2]}}',
+    "other": '{"parameters": {"nu": [1, 2]}, "scales": {"x_scale": [1, 2], "t_scale": [1, 2]}}',
+    "timeless": '{"parameters": {"mu": [1, 2], "d0": [0, 1]}, "scales": {"x_scale": [1, 2]}}',
+    "slow": '{"parameters": {"mu": [1, 2], "d0": [0, 1]}, "scales": {"x_scale": [1, 2], "t_scale": [1, 1e9]}}',
+    "zero": '{"parameters": {"mu": [1, 2], "d0": [0, 1]}, "scales": {"x_scale": [0, 2], "t_scale": [1, 2]}}'}
+
+
+def test_what_no_longer_fits_is_said_in_the_pages_words(models):
+    """Whatever is wrong with another bounds file or an experiment, what the page says of it names the parts of a model as
+    the page does: no channel, no key of a file, no type of Python's and no number of the system's."""
+    name = save_draft(_typed(variables=[_variable(), _variable("y", "x - k*y", "0", 0.0)], ranges="first"))
+    for stem, text in _BROKEN_BOUNDS.items():
+        (config.bounds_folder(name) / f"{stem}.json").write_text(text, encoding="utf-8")
+    (config.bounds_folder(name) / "bytes.txt").write_bytes(b"\xff\xfe\x00")
+    (config.bounds_folder(name) / "line.txt").write_text("# Non-dimensional Parameters\nmu 1 2\n", encoding="utf-8")
+    recorded = {"gone": "y", "partly": "x - y", "scaled": "x*x_scale", "called": "foo(x)", "unread": "x +"}
+    for stem, expr in recorded.items():
+        _write_experiment(name, stem, channels=(experiments.Channel("x", expr, "x_scale"),))
+    draft = open_draft(name, "first")
+    draft.variables = [_variable()]
+    said = [line.sentence for line in read_draft(draft).lines if "no longer fits" in line.sentence]
+    named = {stem for stem in (*_BROKEN_BOUNDS, *recorded, "bytes", "line") if any(f" {stem} no longer" in one for one in said)}
+    assert named == {*_BROKEN_BOUNDS, *recorded, "bytes", "line"}
+    for sentence in said:
+        for word in ("hannel", "rescale", "'parameters'", "'scales'", "'drives'", "written_by_prism", "NoneType",
+                     "Error", "class '", "codec", "Errno", "ntermediate", "ntry point", "Expecting", "  ", ".."):
+            assert word not in sentence, sentence
+    told = "\n".join(said)
+    assert f"The experiment gone no longer fits. It records y, which {name} does not have." in told, told
+    assert f"The experiment partly no longer fits. It records x - y, and {name} has no y." in told, told
+    assert "two limits belong here" in told and "at mu:" in told, told
+    for stem in _BROKEN_BOUNDS:                                         # and so when one of them is opened
+        opened = read_draft(open_draft(name, stem))
+        for word in ("'parameters'", "'scales'", "'drives'", "written_by_prism", "Expecting"):
+            assert word not in _said(opened), _said(opened)
+
+
+@pytest.mark.parametrize("drift, said", [
+    ("I*x", "I cannot be used here"), ("t*x", "t cannot be used here"), ("x + 1/0", "divides by 0"),
+    ("sqrt(-1)*x", "no value"), ("x//2", "more than an equation"), ("x_scale*x", "the model's length scale"),
+    ("mu*x + f_scale + F", "f_scale is what F is divided by"), ("x + 9^9^9", "9^9^9 is past"),
+])
+def test_an_equation_the_reader_refuses_is_told_in_plain_words(drift, said, models):
+    """What the reader of equations says in words of its own is said in the page's, under the row it is about."""
+    force = {"entry_points": [{**_FORCE, "unit": "pN"}]} if "F" in drift else {}
+    draft = _typed(variables=[_variable("y", "-y", "0", 0.0), _variable(drift=drift)], **force)
+    (line,) = _errors(draft)
+    assert (line.field, line.row) == ("equation", 1) and said in line.sentence, line
+    for word in ("symbol", "construct", "zoo", "[", "parameters'", "entry"):
+        assert word not in line.sentence, line
+
+
+@pytest.mark.parametrize("unit", ("9^9^9", "nm^9^9^9", "N*10**10**10"))
+def test_a_unit_with_a_power_too_large_to_work_out_is_no_unit(models, unit):
+    """The unit fields take any text, and the reader of units works a power of whole numbers out to its last digit, as that
+    of the equations does: such a text is refused as no unit before it is asked, wherever a unit is given."""
+    begun = time.perf_counter()
+    drive = {"name": "F", "unit": unit, "scale": "f_scale"}
+    line, = _errors(Draft(name="own", variables=[_variable(drift="k*x + F")], entry_points=[drive]))
+    assert (line.field, line.row, line.sentence) == ("drive", 0, f"F is given in {unit}, which is no unit.")
+    line, = _errors(Draft(name="own", variables=[_variable(drift="k*x")], units=(unit, "ms", "")))
+    assert (line.field, line.sentence) == ("units", f"{unit} is no unit of length.")
+    assert time.perf_counter() - begun < 5.0
+
+
+@pytest.mark.parametrize("expr, said", [
+    ("k*k_B*T", "k*k_B*T does not come out in N"), ("k_B*T/x_scale + T", "do not work out"),
+    ("exp(T)*k_B*T/x_scale", "do not work out"), ("k*k_B*T/x_scale + t", "t cannot be used here"),
+    ("k*k_B*T/x_scale^x_scale", "do not work out")])
+def test_a_drives_expression_whose_units_do_not_work_out_is_told_in_plain_words(expr, said, models):
+    """No dimension in brackets: the sentence says that the units do not work out to the drive's own."""
+    entry = {**_FORCE, "derived": {"expr": expr, "inputs": {"T": "K"}}}
+    (line,) = _errors(_typed(variables=[_variable(drift="k*x + F")], entry_points=[entry]))
+    assert (line.field, line.row) == ("drive", 0) and said in line.sentence, line
+    assert "[" not in line.sentence and "dimension" not in line.sentence, line
+
+
+@pytest.mark.parametrize("drift, said", [
+    ("exp(1000)*x", "goes past the largest number"), ("asin(2)*x", "has no value")])
+def test_a_trial_that_cannot_be_run_says_why_in_plain_words(drift, said, models):
+    """The exception of a trial is Python's; what the page says is not."""
+    (line,) = _errors(_typed(variables=[_variable(drift=drift)]))
+    assert "100 steps" in line.sentence and said in line.sentence, line
+    for word in ("math", "domain", "range error", "Error"):
+        assert word not in line.sentence, line
+
+
+# ── files of an earlier PRISM, and models without a units file ───────────────────────────────────────────────────────
+def test_an_older_file_whose_noise_is_a_number_opens_and_saves(models):
+    """An earlier file may give a noise, or a whole equation, as a number and not as its text, and the reader takes it: the
+    page shows it as text, open, and saves it."""
+    name = small_typed_model(models, "SPRINGTEST2")
+    file = config.model_file(name)
+    older = {"schema_version": 3, "name": name, "params": {"k": {"value": 1.0, "lo": 0.0, "hi": 2.0, "box": "linear"}},
+             "rescale": {"x_scale": 1.0, "t_scale": 1.0}, "variables": [
+                 {"name": "x", "drift": "-k*x", "D": 0.05, "init": 0.1, "forcing": None},
+                 {"name": "v", "drift": 0, "D": 0, "init": 0.0, "forcing": None}]}
+    file.write_text(json.dumps(older), encoding="utf-8")
+    draft = open_draft(name)
+    assert draft.not_shown == ()
+    assert [(row["drift"], row["D"]) for row in draft.variables] == [("-k*x", "0.05"), ("0", "0")]
+    draft.params["k"]["value"] = 1.5
+    draft.ranges = "wide"
+    save_draft(draft)
+    saved = json.loads(file.read_text(encoding="utf-8"))
+    assert saved["schema_version"] == 5 and saved["variables"][0]["D"] == "0.05"
+
+
+def test_ranges_that_give_drives_are_saved_for_a_model_with_no_units_file(models):
+    """A model with no units file is read in the units its model file gives its scales. Its drives' limits are kept with
+    them, and its length and its time stay, named; the units it is read in are said."""
+    name = save_draft(_typed(drives={"amp": (0.0, 6.0)}))
+    config.units_file(name).unlink()
+    draft = open_draft(name)
+    assert draft.drives == {"amp": (0.0, 6.0)}
+    draft.variables = [_variable(drift="mu*x")]
+    reading = _sound(draft)
+    assert "no units file" in _said(reading, "warn") and "nm and ms" in _said(reading, "warn")
+    other = dataclasses.replace(draft, units=("um", "ms", ""))
+    (line,) = _errors(other)
+    assert line.field == "units" and "The units stay nm ms:" in line.sentence, line
+    save_draft(draft)
+    assert file_manager.parse_bounds_file(config.bounds_folder(name) / "default.json")[2]["amp"][1] == (0.0, 6.0)
+    assert file_manager.parse_units_file(config.units_file(name)) == ("nm", "ms")
+
+
+def test_ranges_are_added_to_a_used_model_with_no_units_file(models):
+    """New ranges of a used model with no units file are ranges alone, and are not refused as another change."""
+    name = save_draft(_typed())
+    config.units_file(name).unlink()
+    _use(name)
+    draft = open_draft(name)
+    draft.ranges = "narrow"
+    _sound(draft)
+    save_draft(draft)
+    assert (config.bounds_folder(name) / "narrow.json").is_file() and not config.units_file(name).exists()
+
+
+def test_what_is_only_shown_is_not_called_proposed(models):
+    """The middle of a range whose usual value no file gives is proposed where a save would keep it, and shown where none
+    would: on a used model, closed or open for its ranges alone. What a line says of a save is marked as such."""
+    _owners(models)
+    draft = open_draft(HAIR, "master_tier1")
+    assert "the middle of the range is proposed" in _said(read_draft(draft), "warn")
+    _use(HAIR)
+    for ranges in ("master_tier1", "narrow"):
+        draft = open_draft(HAIR, "master_tier1")
+        draft.ranges = ranges
+        said = _said(read_draft(draft), "warn")
+        assert "the middle of the range is shown" in said and "proposed" not in said, said
+    name = save_draft(_typed(variables=[_variable(), _variable("y", "x - k*y", "0", 0.0)]))
+    draft = open_draft(name)
+    draft.variables = [_variable()]
+    assert [line.of_save for line in read_draft(draft).lines if "nothing here uses" in line.sentence] == [True]
+
+
+def test_ranges_of_the_old_name_are_told_to_take_another(models):
+    """A used model whose ranges alone are open is told to give them another name, under that name: its own cannot be
+    changed there. With an equation changed too, the model's name is what must be another."""
+    _owners(models)
+    _use(HAIR)
+    draft = open_draft(HAIR, "master_tier1")
+    (line,) = _errors(draft)
+    assert line.field == "ranges" and "night run" in line.sentence and "another name" in line.sentence
+    assert "Save it under" not in line.sentence
+    draft.variables[0]["drift"] = "-(x_gs + k*x) + 2*F"
+    (line,) = _errors(draft)
+    assert line.field == "model" and "under another name" in line.sentence
+
+
+def test_a_unit_no_force_would_help_is_not_blamed_on_the_force(models):
+    """A drive in newtons needs a unit of force; one in amperes needs more than that, and is not told to choose one."""
+    typed = {"variables": [_variable(drift="k*x + F")], "units": ("nm", "ms", "")}
+    (line,) = _errors(_typed(entry_points=[_FORCE], **typed))
+    assert "no unit of force" in line.sentence
+    for units in (("nm", "ms", ""), ("nm", "ms", "pN")):
+        (line,) = _errors(_typed(entry_points=[{**_FORCE, "unit": "A"}], **{**typed, "units": units}))
+        assert "given in A" in line.sentence and "Choose one" not in line.sentence, line
+
+
+def test_what_prism_proposed_is_still_said_after_a_save(models):
+    """The page goes on with the model it saved: a range nobody gave is still told as PRISM's, still follows its value and
+    is still proposed afresh in other units; and so for a parameter that is out of the equations for a while."""
+    draft = _sound(_typed()).filled
+    draft.params["d0"].update(value=0.5, lo=0.1, hi=1.0)
+    draft.variables = [_variable(drift="-x^3")]                         # mu is out of the equations as it is saved
+    name = save_draft(draft)
+    after = model_draft.go_on_with(draft, name)
+    assert after.original == name and not after.used
+    warned = _said(read_draft(after), "warn")
+    assert "x_scale and t_scale still have the ranges PRISM proposed" in warned and "d0" not in warned, warned
+    after.variables = [_variable()]
+    assert "mu, x_scale and t_scale still have the ranges" in _said(read_draft(after), "warn")
+    after.params["mu"]["value"] = 4.0
+    model_draft.follow_the_value(after, "params", "mu")
+    assert (after.params["mu"]["lo"], after.params["mu"]["hi"]) == (0.0, 8.0)
+    after.units = ("um", "ms", "pN")
+    assert _sound(after).filled.scales["x_scale"]["value"] == 0.01

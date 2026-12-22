@@ -9,12 +9,19 @@ blank, a parameter that left the equations with the numbers it had. No window is
 reading changes nothing of the draft it is handed, so a page may hand a copy to a thread of its own.
 
 THE NUMBERS are in the model's units, a length, a time and a force and whatever else its units file names. A scale keeps
-the unit the model file gives it while its numbers are the ones that file gives, and takes the model's units otherwise.
+the unit the model file gives it while its numbers are the ones that file gives, and takes the model's units otherwise. An
+experiment's are bare numbers too, an amplitude in its drive's unit and a noise or an offset in its scale's: where other
+units would make them say something else, they are held in place as a bounds file's are, and no copy takes them.
+
+THE SCALES OF THE RANGES AND THE MODEL FILE'S are two sets. The bounds file and the cell give the scales whose limits the
+page shows. The model file keeps the entry of every scale the equations declare, one these ranges do not give among them,
+and gives none beside another that is worked out from it (``_scales_of``).
 
 WHAT A SAVE MAY DO. It makes a new model, writes one that was opened, or, under a changed name, makes a copy, with the
-experiments the copy can record. Of a model that a record in Records was made with it writes one thing, a bounds file of
-a new name: every other file of such a model stays byte for byte. It is refused once the model's file is not the one
-that was opened, and for a file that holds what the page has no field for, which a save would drop.
+experiments the copy can record and the cell of its ranges, as it is where a person wrote it. Of a model that a record
+in Records was made with it writes one thing, a bounds file of a new name: every other file of such a model stays byte
+for byte. It is refused once the model's file is not the one that was opened, and for a file that holds what the page has
+no field for, which a save would drop.
 
 NOTHING IS LOST UNSAID. A reading names each number a save would leave out of a file, each file that no longer fits the
 equations, and each range that is still the one PRISM proposed.
@@ -25,19 +32,22 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import logging
 import math
 import re
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import SimpleNamespace
 
-from core import config, experiments
+from core import config, drives, experiments
 from core.artifacts import used as records
 from core.Helpers import file_manager, input_files, model_import, model_store, units as unit_rules
 from core.Helpers.model_import import counted, listed
 from core.Models import user_model
 from core.Models.user_model import ModelParseError
 from core.refusals import Refusal
+
+log = logging.getLogger(__name__)
 
 #: The constants an expression may name without typing them, each with its value and its unit.
 KNOWN_CONSTANTS = {"k_B": {"value": 1.380649e-23, "unit": "J/K"}}
@@ -52,8 +62,8 @@ TRIAL_STEPS, TRIAL_SEED = 100, 0
 # every parameter at its proposal; for a temperature, one a cell can have; and 1 of the unit of any other.
 _FIRST_SCALES = {"x_scale": (10.0, "nm"), "t_scale": (10.0, "ms")}
 _FIRST_TEMPERATURE = 300.0
-# The scales every model has, whose names an equation may take for a parameter.
-_OWN_SCALES = ("x_scale", "t_scale")
+# The scales every model has, with what each is.
+_OWN_SCALES = {"x_scale": "the model's length scale", "t_scale": "the model's time scale"}
 # What each of a model's three units is one of, with the unit whose kind it is.
 _KINDS = (("length", "m"), ("time", "s"), ("force", "N"))
 _LIMITS = ("lo", "hi")
@@ -89,7 +99,8 @@ class Draft:
 
     ``original`` is the model it was opened from, None for a new one, and ``opened`` its files; ``used`` are the records
     made with that model, the newest first; and ``not_shown`` the parts of its file that no field here can hold.
-    ``proposed`` tells the numbers nobody gave: each by ("params" or "scales", its name), with why, and the numbers."""
+    ``proposed`` tells the numbers nobody gave: each by ("params" or "scales", its name), with why, and the numbers: those
+    it has, the value PRISM itself proposed, ``first``, which a typed one may have taken the place of, and their unit."""
     name: str = ""
     variables: list = field(default_factory=list)
     intermediates: list = field(default_factory=list)
@@ -114,12 +125,14 @@ class Line:
     ``sentence``; and for an error the ``field`` it is under, a refusal's, and the ``row`` it stands with: the place of a
     variable, a named expression or a drive, the name of a constant, a parameter or a scale, None for no one row. ``part``
     is which of its row's fields it is about where ``field`` does not tell: "name" or "noise" of a variable whose equation
-    is not at fault, "value", "lo" or "hi" of a scale."""
+    is not at fault, "value", "lo" or "hi" of a scale. ``of_save`` marks one that says what a save does, which a page where
+    nothing can be saved leaves out."""
     kind: str
     sentence: str
     field: str | None = None
     row: int | str | None = None
     part: str = ""
+    of_save: bool = False
 
 
 @dataclass(frozen=True)
@@ -150,11 +163,16 @@ def open_draft(name: str, ranges: str | None = None) -> Draft:
 
     A parameter and a scale have the model file's value and the bounds file's limits. Where the model file gives no
     value, the middle of the range is proposed; where the bounds file gives a parameter none, the model file's own
-    range; a scale it does not give is blank. A bounds file that does not read leaves the model file's ranges, and a
-    model with no such file has them too. A name that is no bounds file's is refused under the ranges, and a model file
-    that does not read as the store refuses it."""
+    range; a scale it does not give has the model file's value and no limits. A bounds file that does not read leaves the
+    model file's ranges, and a model with no such file has them too. A name that is no bounds file's is refused under the
+    ranges, and a model file that does not read as the store refuses it."""
     path = config.model_file(name)
     digest, doc = _digest(path), model_store.load_user_model(path)
+    return _opened(name, doc, digest, ranges)
+
+
+def _opened(name: str, doc: dict, digest: str, ranges: str | None) -> Draft:
+    """``open_draft`` of the model ``name`` whose file, of the digest ``digest``, holds ``doc``."""
     stems = ranges_of(name)
     if ranges is None:
         ranges = next((stem for stem in stems if stem.lower() == "default"), stems[0] if stems else "default")
@@ -188,23 +206,44 @@ def ranges_of(name: str) -> list[str]:
 
 def with_ranges(draft: Draft, ranges: str) -> Draft:
     """``draft`` with the ranges, the drives and the name of another bounds file of its model: the limits of each name
-    the file gives, and blanks for a scale it does not; the equations and the usual values as they stand on the page. A
-    new draft; ``draft`` is not changed."""
-    fresh, made = open_draft(draft.original, ranges), copy.deepcopy(draft)
+    the file gives, and none for a scale it does not; the equations and the usual values as they stand on the page, but
+    for one that was the middle of the range before. A new draft; ``draft`` is not changed. The model file is the one first
+    opened, whatever it holds by now, for a save is held to that one."""
+    made = copy.deepcopy(draft)
+    fresh = _opened(draft.original, draft.opened.doc, draft.opened.digest, ranges)
     for part in ("params", "scales"):
         mine, theirs = getattr(made, part), getattr(fresh, part)
         for name, held in theirs.items():
             before = mine.get(name) or dict.fromkeys(_NUMBERS)
-            blank = all(held[key] is None for key in _NUMBERS)
-            value = held["value"] if blank or before["value"] is None else before["value"]
-            mine[name] = {**held, **before, **{key: held[key] for key in _LIMITS}, "value": value}
+            stands = before["value"] is not None and not _still_proposed(made, part, [name], _MIDDLE)
+            mine[name] = {**held, **before, **{key: held[key] for key in _LIMITS},
+                          "value": before["value"] if stands else held["value"]}
             made.proposed.pop((part, name), None)
             if (part, name) in fresh.proposed:
                 made.proposed[part, name] = fresh.proposed[part, name]
-    # The model file is the one first opened, whatever it holds by now: a save is held to that one.
-    made.opened = replace(fresh.opened, doc=draft.opened.doc, digest=draft.opened.digest)
-    made.ranges, made.drives = fresh.ranges, fresh.drives
+    made.opened, made.ranges, made.drives = fresh.opened, fresh.ranges, fresh.drives
     return made
+
+
+def go_on_with(draft: Draft, name: str) -> Draft:
+    """The model ``name`` that ``draft`` was just saved as, opened as its files hold it now, for a second save to change.
+    What the files hold no place for stays as the draft had it: the numbers of what left the equations, a value the model
+    file could not take, and which of the numbers PRISM proposed."""
+    ranges = next((held for held in ranges_of(name) if held.casefold() == str(draft.ranges).casefold()), None)
+    fresh = open_draft(name, ranges)
+    for part in ("params", "scales"):
+        mine, theirs = getattr(draft, part), getattr(fresh, part)
+        for one, held in mine.items():
+            unread = one not in theirs
+            if unread:
+                theirs[one] = dict(held)
+            elif held["value"] is not None and (theirs[one]["value"] is None
+                                                or _still_proposed(fresh, part, [one], _MIDDLE)):
+                theirs[one]["value"] = held["value"]
+            why, numbers = draft.proposed.get((part, one), ("", {}))
+            if (unread or why == _NEW) and why and all(theirs[one][key] == numbers[key] for key in _NUMBERS):
+                fresh.proposed[part, one] = (why, dict(numbers))
+    return fresh
 
 
 def _digest(path: Path) -> str:
@@ -223,7 +262,7 @@ def _file_of_ranges(name: str, ranges: str) -> tuple:
         if any(None in limits for limits in drives.values()):
             raise ValueError("a drive's limits in it are not two numbers")
     except (ValueError, OSError) as error:
-        return None, None, {}, " ".join(str(error).split()).rstrip(".")
+        return None, None, {}, in_page_words(" ".join(str(error).split())).rstrip(".")
     return params, scales, drives, ""
 
 
@@ -258,7 +297,7 @@ def _open_params(draft: Draft, limits: dict | None) -> None:
 
 def _open_scales(draft: Draft, limits: dict | None) -> None:
     """Give ``draft`` each scale its model needs of its bounds file, with the limits that file gives, ``limits``, in the
-    model's units; blank for one it does not give, the model file's own for None. One of a model with no such file that
+    model's units; none for one it does not give, the model file's own for None. One of a model with no such file that
     the model file gives nothing for is left to be proposed."""
     opened = draft.opened
     for name in model_store.needed_scales(opened.doc, opened.itself):
@@ -268,7 +307,7 @@ def _open_scales(draft: Draft, limits: dict | None) -> None:
             if held is not None:
                 draft.scales[name] = {"value": value, "lo": lo, "hi": hi}
         elif name not in limits:
-            draft.scales[name] = dict.fromkeys(_NUMBERS)
+            draft.scales[name] = {"value": value, "lo": None, "hi": None}
         else:
             lo, hi = limits[name]
             draft.scales[name] = {"value": _middle(lo, hi) if value is None else value, "lo": lo, "hi": hi}
@@ -297,7 +336,7 @@ def follow_the_value(draft: Draft, part: str, name: str) -> None:
     held = getattr(draft, part)[name]
     if why == _NEW and held["value"] is not None and all(held[key] == numbers[key] for key in _LIMITS):
         held.update(zip(_LIMITS, _proposed_range(part, held["value"])))
-        _propose(draft, part, name, _NEW, numbers["unit"])
+        _propose(draft, part, name, _NEW, numbers["unit"], first=numbers["first"])
 
 
 def _proposed_range(part: str, value: float) -> tuple:
@@ -309,15 +348,20 @@ def _proposed_range(part: str, value: float) -> tuple:
     return held["lo"], held["hi"]
 
 
-def _propose(draft: Draft, part: str, name: str, why: str, unit: str = "") -> None:
+def _propose(draft: Draft, part: str, name: str, why: str, unit: str = "", *, first: float | None = None) -> None:
+    """Note that the numbers ``name`` has are proposed, for ``why``, in ``unit``; ``first`` is the value PRISM proposed
+    where a person has typed another since, which its range alone follows."""
     held = getattr(draft, part)[name]
-    draft.proposed[part, name] = (why, {**{key: held[key] for key in _NUMBERS}, "unit": unit})
+    draft.proposed[part, name] = (why, {**{key: held[key] for key in _NUMBERS}, "unit": unit,
+                                        "first": held["value"] if first is None else first})
 
 
 def _untouched(draft: Draft, name: str, unit: str) -> bool:
-    """Whether the scale ``name`` holds what was proposed for it in another unit than ``unit``, value and range."""
+    """Whether the scale ``name`` holds what PRISM proposed for it in another unit than ``unit``: the value, which no typed
+    one has taken the place of, and the range."""
     why, numbers = draft.proposed.get(("scales", name), ("", {}))
-    return why == _NEW and numbers["unit"] != unit and all(draft.scales[name][key] == numbers[key] for key in _NUMBERS)
+    return (why == _NEW and numbers["unit"] != unit and draft.scales[name]["value"] == numbers["first"]
+            and all(draft.scales[name][key] == numbers[key] for key in _LIMITS))
 
 
 def _fill(draft: Draft, parameters, scale_units: dict) -> None:
@@ -421,6 +465,7 @@ def _judge_texts(draft: Draft) -> list[Line]:
             if why:
                 lines.append(Line("err", why, field="init", row=at))
         seen.add(name)
+    lines += _judge_scales_named(draft)
     for at, row in enumerate(draft.intermediates):
         if _blank_row(row, "name", "expr"):
             continue
@@ -439,6 +484,21 @@ def _judge_texts(draft: Draft) -> list[Line]:
                _unit_trouble(f"The constant {name}", held.get("unit")))
         if why:
             lines.append(Line("err", why, field="constant", row=name))
+    return lines
+
+
+def _judge_scales_named(draft: Draft) -> list[Line]:
+    """Each text of the equations that names a scale, which none can: one of the two every model has, or one a drive is
+    divided by. It would be a parameter and a scale under one name, and no bounds file could hold both."""
+    lines, what = [], {name: f"{name} is {words}" for name, words in _OWN_SCALES.items()}
+    for entry in draft.entry_points:
+        scale = str(entry.get("scale") or "").strip()
+        if scale:
+            what.setdefault(scale, f"{scale} is what {str(entry.get('name') or '').strip() or 'a drive'} is divided by")
+    for name, said in what.items():
+        if name not in (*_names(draft, "variables"), *_names(draft, "intermediates")):
+            lines += [replace(line, sentence=f"{said}, and an equation, which has no units, names no scale. Give this "
+                                             f"another name.") for line in _reading(draft, name)]
     return lines
 
 
@@ -482,6 +542,8 @@ def _unit_trouble(what: str, unit) -> str:
     if not str(unit or "").strip():
         return f"{what} has no unit."
     try:
+        if not _may_be_a_unit(unit):
+            raise ValueError
         unit_rules.dimension(unit)
     except ValueError:
         return f"{what} is given in {unit}, which is no unit."
@@ -491,8 +553,34 @@ def _unit_trouble(what: str, unit) -> str:
 # Where the reader of the equations names a part of the model in what it refuses, and the field that part stands under.
 _PLACES = ((re.compile(r"^(?:d(\w+)/dt|D of (\w+))"), "variables"), (re.compile(r"ntermediates? '(\w+)'"), "intermediates"),
            (re.compile(r"ntry point '(\w+)'"), "entry_points"), (re.compile(r"constant '(\w+)'"), "constants"))
-# The reader speaks of the parts as the model file does; a page calls each by the name it has there.
+
+
+def _cannot_be_used(found: re.Match) -> str:
+    names = re.findall(r"'([^']*)'", found.group(1))
+    return f"{listed(names)} cannot be used here. Give {'it' if len(names) == 1 else 'each'} another name."
+
+
+# The readers speak of the parts as the files do; a page calls each by the name it has there, and names no key of a file,
+# no dimension and nothing of Python's. First what the readers of the files say, then the reader of the equations.
 _WORDS = tuple((re.compile(pattern, re.DOTALL), words) for pattern, words in (
+    (r" at '([^']*)' under '(?:parameters|scales|drives)'", r" at \1"),
+    (r" at '([^']*)': it is given under both 'parameters' and 'scales'", r": \1 is given twice, as a parameter and as a "
+                                                                         r"scale"),
+    (r"(cannot be read)\b.*?(?:'(?:parameters|scales|drives|written_by_prism)'|a bounds file holds).*$",
+     r"\1: it does not hold ranges the way a bounds file does."),
+    (r"(units file '[^']*' cannot be read)\b.*?(?:'units'|'written_by_prism').*$",
+     r"\1: it does not list units the way a units file does."),
+    (r"'[\w-]+' codec can't decode.*$", "it is not text that can be read."),
+    (r"this is not JSON \(.*?\)(?=\.|$)", "this is not JSON"), (r"\[Errno \d+\] ([^:]+)(?:: .*)?$", r"\1."),
+    (r"unknown (?:symbol|name)\(s\) \[([^\]]*)\].*$", _cannot_be_used),
+    (r"unsupported construct '(?:zoo|nan|-?oo|I)'\.$", "it has no value: it divides by 0, or asks a root or a function "
+                                                       "for one it does not have."),
+    (r"unsupported construct '(.*)'\.$", r"\1 is more than an equation can hold."),
+    (r": '(.*)' has the dimension .*, but the entry point's unit, (.*), has the dimension .*$",
+     r": \1 does not come out in \2, the unit the drive is given in."),
+    (r"^(Derived scale of entry point '[^']*'): .*\bdimensions?\b.*$",
+     r"\1: its units do not work out. What is added must be in like units, and a power and a function take plain "
+     r"numbers."),
     (r"^(.+?): could not parse '.*$", r"\1: this cannot be read. Look for a bracket that is not closed, a sign with "
                                       r"nothing after it, or two names with no sign between them."),
     (r"^d(\w+)/dt:", r"The equation of \1:"), (r"^D of (\w+):", r"The noise of \1:"),
@@ -504,12 +592,17 @@ _WORDS = tuple((re.compile(pattern, re.DOTALL), words) for pattern, words in (
     (r"entry point", "drive"), (r"\bdrift", "equation"), (r"state variable", "variable")))
 
 
+def in_page_words(said: str) -> str:
+    """What a reader of the equations or of a file says, in the page's words."""
+    for pattern, words in _WORDS:
+        said = pattern.sub(words, said)
+    return said
+
+
 def _placed(refused: ModelParseError, draft: Draft) -> Line:
     """What the reader of the equations refused, in the page's words, with the row it stands under."""
     message = str(refused)
-    said = message
-    for pattern, words in _WORDS:
-        said = pattern.sub(words, said)
+    said = in_page_words(message)
     part, name = next(((part, next(filter(None, found.groups()))) for pattern, part in _PLACES
                        if (found := pattern.search(message))), ("", ""))
     if not part:                                                # a name used twice, or one that cannot be a name
@@ -544,8 +637,20 @@ def _names(draft: Draft, part: str) -> list[str]:
 
 
 # ── the units and the numbers ────────────────────────────────────────────────────────────────────────────────────────
+def _may_be_a_unit(text) -> bool:
+    """Whether ``text``, which a person may have typed, can be handed to the reader of units. That one, too, works a power of
+    whole numbers out to its last digit, so a text with one that is too large never reaches it, and is no unit."""
+    try:
+        user_model.refuse_powers_too_large(str(text or "").replace("^", "**"), "The unit")
+    except ModelParseError:
+        return False
+    return True
+
+
 def _is_a(word: str, unit: str) -> bool:
     """Whether ``word`` is a unit of the kind of ``unit``."""
+    if not _may_be_a_unit(word):
+        return False
     try:
         return unit_rules.dimension(word) == unit_rules.dimension(unit)
     except ValueError:
@@ -553,10 +658,27 @@ def _is_a(word: str, unit: str) -> bool:
 
 
 def _words(draft: Draft) -> tuple:
-    """The words of the draft's units file: as the file it was opened from has them while they are the same words."""
-    words = tuple(str(word).strip() for word in (*draft.units, *draft.more_units) if str(word).strip())
+    """The words of the draft's units file: as the file it was opened from has them while they are the same words. A text
+    that can be no unit is left out: ``_judge_units`` says so."""
+    words = tuple(str(word).strip() for word in (*draft.units, *draft.more_units)
+                  if str(word).strip() and _may_be_a_unit(word))
     opened = draft.opened.words if draft.opened else ()
     return opened if sorted(words) == sorted(opened) else words
+
+
+def _units_were(draft: Draft) -> tuple:
+    """The units the numbers of the opened model's files are in: those its units file names, and for a model with none those
+    its model file gives the two scales every model has."""
+    opened = draft.opened
+    return opened.words or tuple(opened.doc["rescale"][scale]["unit"] for scale in _OWN_SCALES)
+
+
+def _units_changed(draft: Draft) -> str:
+    """What the units on the page change of those an opened model's numbers are in, in words; "" for nothing. A model with no
+    units file has a length and a time alone, and a unit of force chosen beside them changes neither."""
+    words = _words(draft) if draft.opened.words else tuple(str(word or "").strip() for word in draft.units[:2]
+                                                           if _may_be_a_unit(word))
+    return model_store.units_change(_units_were(draft), words)
 
 
 def _judge_units(draft: Draft) -> list[Line]:
@@ -568,9 +690,15 @@ def _judge_units(draft: Draft) -> list[Line]:
                          field="units")]
         if word and not _is_a(word, unit):
             return [Line("err", f"{word} is no unit of {kind}.", field="units")]
-    if draft.opened and draft.drives and model_store.units_change(draft.opened.words, _words(draft)):
-        return [Line("err", f"The units stay {' '.join(draft.opened.words)}: the limits these ranges give the drives, "
-                            f"{listed(draft.drives)}, carry no unit, so they cannot be converted.", field="units")]
+    if draft.opened and _units_changed(draft):
+        stay = f"The units stay {' '.join(_units_were(draft))}:"
+        if draft.drives:
+            return [Line("err", f"{stay} the limits these ranges give the drives, {listed(draft.drives)}, carry no unit, so "
+                                f"they cannot be converted.", field="units")]
+        others = _files_in_the_units(draft) if _same_model(draft) else ()
+        if others:
+            return [Line("err", f"{stay} {listed(others)} {'holds' if len(others) == 1 else 'hold'} numbers in them. Save "
+                                f"the model under another name to give it others.", field="units")]
     return []
 
 
@@ -586,30 +714,31 @@ def _judge_drive_units(draft: Draft, texts: dict) -> list[Line]:
     """Why a drive cannot be used in the draft's units: it is given in a unit they cannot express, or its scale reads a
     number they give in another unit; and so for a constant."""
     words, lines = _words(draft), []
-    no_force = not str(draft.units[2] or "").strip()
 
-    def held(unit) -> bool:
+    def held(unit, words=words) -> bool:
         try:
             unit_rules.cell_unit(unit, words)
         except ValueError:
             return False
         return True
 
-    why = ("the model has no unit of force. Choose one under Units." if no_force else
-           "a model's units are a length, a time and a force.")
+    def why(unit) -> str:
+        return ("the model has no unit of force. Choose one under Units." if held(unit, (*words, "N")) else
+                "a length, a time and a force, the units a model has, cannot give it.")
     for at, entry in enumerate(texts.get("entry_points", ())):
         name, inputs = entry["name"], entry.get("derived", {}).get("inputs", {})
         unheld = next((one for one in ((name, entry.get("unit")), *inputs.items()) if one[1] and not held(one[1])), None)
         other = next((one for one in inputs.items() if held(one[1]) and not unit_rules.same_unit(
             one[1], unit_rules.cell_unit(one[1], words))), None)
         if unheld:
-            lines.append(Line("err", f"{unheld[0]} is given in {unheld[1]}, and {why}", field="drive", row=at))
+            lines.append(Line("err", f"{unheld[0]} is given in {unheld[1]}, and {why(unheld[1])}", field="drive", row=at))
         elif other and entry["scale"] not in _itself(draft):
             lines.append(Line("err", f"{other[0]} is read in {unit_rules.cell_unit(other[1], words)}, the model's own "
                                      f"unit for it, so it cannot be given in {other[1]}.", field="drive", row=at))
     for name, constant in texts.get("constants", {}).items():
         if not lines and not held(constant["unit"]):
-            lines.append(Line("err", f"The constant {name} is in {constant['unit']}, and {why}", field="units"))
+            lines.append(Line("err", f"The constant {name} is in {constant['unit']}, and {why(constant['unit'])}",
+                              field="units"))
     return lines
 
 
@@ -653,16 +782,24 @@ def _judge_params(draft: Draft, names, *, ranges_alone: bool) -> list[Line]:
 
 
 def _judge_scales(draft: Draft, units: dict, *, ranges_alone: bool) -> list[Line]:
-    """The same for the scales, ``units`` giving each its unit. One with nothing given is left out of the ranges, which
-    only the two every model has may not be. Ranges alone hold no usual value, so there one that is blank is no error."""
+    """The same for the scales, ``units`` giving each its unit. One with no limits is left out of the ranges, which only the
+    two every model has may not be; its usual value then goes with the range the model file gives it. Ranges alone hold no
+    usual value, so there one that is blank is no error."""
     lines = []
     for name in units:
         held = draft.scales[name]
         value, lo, hi = (held[key] for key in _NUMBERS)
         why, part = "", "lo"
         blank = next((key for key in (_LIMITS if ranges_alone else _NUMBERS) if not _finite(held[key])), None)
-        if all(number is None for number in (value, lo, hi)):
-            why, part = f"{name} needs a usual value and a range." if name in _OWN_SCALES else "", "value"
+        if lo is None and hi is None and name not in _OWN_SCALES:
+            own, part = None if ranges_alone else _own_numbers(draft, name), "value"
+            if own and not _finite(value):
+                why = f"{name} has no usual value."
+            elif own and not own[1] <= value <= own[2]:
+                why = (f"The usual value of {name}, {_said(value)}, is outside the range the model file gives it, "
+                       f"{_said(own[1])} to {_said(own[2])}.")
+        elif all(number is None for number in (value, lo, hi)):
+            why, part = f"{name} needs a usual value and a range.", "value"
         elif blank:
             why, part = f"{name} needs {'' if ranges_alone else 'a usual value and '}both ends of its range.", blank
         elif lo <= 0:
@@ -687,20 +824,65 @@ def _in_seconds(value: float, unit: str) -> float:
 
 
 def _given(draft: Draft, names) -> list[str]:
-    """Those of the scales ``names`` that have numbers."""
-    return [name for name in names if any(draft.scales[name][key] is not None for key in _NUMBERS)]
+    """Those of the scales ``names`` that the ranges shown give, a limit at the least."""
+    return [name for name in names if any(draft.scales[name][key] is not None for key in _LIMITS)]
 
 
-def _document(draft: Draft, name: str, texts: dict, parameters, units: dict) -> dict:
-    """The model of a draft without an error as the store takes it. It is the document the draft was opened from where
-    nothing of it changed, so that its file is not written again for the order of its keys; and a scale whose numbers
-    did not change keeps the unit the file gives it."""
-    own, words = draft.opened.doc if draft.opened else {}, _words(draft)
-    scales = {}
-    for scale in _given(draft, units):
-        numbers, before = {key: draft.scales[scale][key] for key in _NUMBERS}, own.get("rescale", {}).get(scale)
-        same = before is not None and _in_the_words(before, words) == tuple(numbers.values())
-        scales[scale] = dict(before) if same else {**numbers, "unit": units[scale]}
+def _own_scales(draft: Draft) -> dict:
+    """The scales the model file of an opened draft gives, each with its numbers and its unit; none for a new model."""
+    return draft.opened.doc["rescale"] if draft.opened else {}
+
+
+def _own_numbers(draft: Draft, name: str) -> tuple | None:
+    """What the model file gives the scale ``name``, its value and its two limits in the draft's units; None for
+    nothing."""
+    held = _own_scales(draft).get(name)
+    return None if held is None else _in_the_words(held, _words(draft))
+
+
+def _scales_of(draft: Draft, texts: dict, units: dict) -> tuple[dict, dict, list[tuple[str, str]]]:
+    """The scales a save gives the model file; those it gives the bounds file and the cell, which are the ones whose limits
+    the page shows; and of these the ones the model file cannot hold, each with the scale it holds in place of it.
+
+    The model file keeps its own entry of each scale that the equations still declare and the ranges shown do not give,
+    with the usual value typed since: so ranges that lack a scale take nothing out of it. A drive's scale that is worked
+    out, and what it is worked out from, are never both in it: what it has stays, and the other's numbers go with the
+    ranges alone. A scale whose numbers did not change keeps the unit the file gives it."""
+    own, words, entries = _own_scales(draft), _words(draft), texts.get("entry_points", ())
+    declared = model_store.needed_scales(texts)
+    worked_out = {entry["scale"] for entry in (draft.opened.doc.get("entry_points", ()) if draft.opened else ())
+                  if "derived" in entry}
+    for entry in entries:                                       # its own scale's name, worked out before too
+        if "derived" in entry and entry["scale"] in worked_out:
+            declared.setdefault(entry["scale"], entry["unit"])
+    shown, kept = {}, {}
+    for name in _given(draft, units):
+        numbers = {key: draft.scales[name][key] for key in _NUMBERS}
+        same = _own_numbers(draft, name) == tuple(numbers.values())
+        shown[name] = dict(own[name]) if same else {**numbers, "unit": units[name]}
+    for name, held in own.items():
+        if name not in shown and name in declared and _is_a(held["unit"], declared[name]):
+            value, lo, hi = _own_numbers(draft, name)
+            typed = draft.scales[name]["value"] if name in units else value
+            kept[name] = held if typed == value else {"value": typed, "lo": lo, "hi": hi,
+                                                      "unit": _shown_unit(held["unit"], words)}
+    made, alone = {**kept, **shown}, []
+    for entry in entries:
+        for name in entry.get("derived", {}).get("inputs", ()):
+            scale = entry["scale"]
+            if scale in made and name in made and name not in model_store.needed_scales(texts, made):
+                gone, stays = (scale, name) if scale in shown else (name, scale)
+                del made[gone]
+                if gone in shown:
+                    alone.append((gone, stays))
+    return {name: made[name] for name in dict.fromkeys((*units, *declared)) if name in made}, shown, alone
+
+
+def _document(draft: Draft, name: str, texts: dict, parameters, scales: dict) -> dict:
+    """The model of a draft without an error as the store takes it, with the ``scales`` its file holds. It is the document
+    the draft was opened from where nothing of it changed, so that its file is not written again for the order of its
+    keys."""
+    own = draft.opened.doc if draft.opened else {}
     made = {"schema_version": model_store.SCHEMA_VERSION, "name": name, **texts,
             "params": {one: {key: draft.params[one][key] for key in (*_NUMBERS, "box")} for one in parameters},
             "rescale": scales}
@@ -713,8 +895,9 @@ def read_draft(draft: Draft) -> Reading:
     return _judge(draft)[0]
 
 
-def _judge(draft: Draft) -> tuple[Reading, list]:
-    """The reading of ``draft``, and the files a save would write beside those the store writes, each (path, text)."""
+def _judge(draft: Draft) -> tuple[Reading, dict]:
+    """The reading of ``draft``, and how it is saved: what the store is told beside the document, or, for ranges that are
+    added alone, the one file, (path, text), as ``alone``."""
     draft = copy.deepcopy(draft)
     name, lines = _judge_name(draft)
     adds_ranges = _adds_ranges(draft)
@@ -731,7 +914,7 @@ def _judge(draft: Draft) -> tuple[Reading, list]:
                                 if held != KNOWN_CONSTANTS.get(one)),
              "units_held": _units_held(draft)}
     if compiled is None:
-        return Reading(False, _ordered(lines), draft, **found), []
+        return Reading(False, _ordered(lines), draft, **found), {}
 
     words = _words(draft)
     units = {one: _shown_unit(unit, words) for one, unit in model_store.needed_scales(texts, _itself(draft)).items()}
@@ -739,35 +922,41 @@ def _judge(draft: Draft) -> tuple[Reading, list]:
     found.update(parameters=tuple(compiled.param_names), scales=tuple(units), scale_units=units)
     in_words = _judge_units(draft)
     lines += in_words or _judge_drive_units(draft, texts)
+    if _same_model(draft):
+        lines += _judge_drives_of_experiments(draft, texts)
     lines += _judge_params(draft, compiled.param_names, ranges_alone=adds_ranges)
     lines += _judge_scales(draft, units, ranges_alone=adds_ranges)
     lines.append(Line("ok", f"The equations read: {counted(len(compiled.var_names), 'variable')}, "
                             f"{counted(len(compiled.param_names), 'parameter')} and "
                             f"{counted(len(compiled.entry_points), 'drive')}. A recording measures "
                             f"{compiled.var_names[0]}."))
-    doc, also = None, []
+    scales, given, alone = _scales_of(draft, texts, units)
+    doc, how = None, {}
     if not any(line.kind == "err" for line in lines):
-        doc = _document(draft, name, texts, compiled.param_names, units)
+        doc = _document(draft, name, texts, compiled.param_names, scales)
         lines += _judge_trial(draft, compiled, doc, units)
         try:
             if adds_ranges:
-                writes, doc = [_ranges_alone(draft, compiled.param_names, units)], draft.opened.doc
+                how, doc = {"alone": _ranges_alone(draft, compiled.param_names, units)}, draft.opened.doc
+                writes = [how["alone"]]
             else:
-                also, said = _experiments(draft, name, compiled)
-                lines += said
-                writes = model_store.writes_of_save(doc, ranges=draft.ranges, units=words, drives=draft.drives)[1]
-            lines.append(_what_is_written(draft, name, [path for path, _text in (*writes, *also)]))
-            also = also if not adds_ranges else writes
+                also, said = _experiments(draft, name, texts, compiled)
+                cell, cell_said = _cell_to_copy(draft, name, compiled)
+                lines += [*said, *cell_said]
+                how = {"ranges": draft.ranges, "units": words, "drives": draft.drives, "scales": given, "cell": cell}
+                writes = [*model_store.writes_of_save(doc, **how)[1], *also]
+                how["also"] = also
+            lines.append(_what_is_written(draft, name, [path for path, _held in writes], how.get("cell")))
         except Refusal as refused:
             lines.append(Line("err", refused.message, field=refused.field or "model"))
         except ValueError as error:                             # a rule of the store's own that nothing above foresaw
             lines.append(Line("err", str(error), field="model"))
-    lines += _attention(draft, compiled.param_names, units, texts, name)
+    lines += _attention(draft, compiled.param_names, units, texts, scales, alone)
     if not adds_ranges and name == draft.original:
         lines += _files_that_no_longer_fit(draft, name, texts, compiled)
     if any(line.kind == "err" for line in lines):
         doc = None
-    return Reading(True, _ordered(lines), draft, doc=doc, **found), also
+    return Reading(True, _ordered(lines), draft, doc=doc, **found), how
 
 
 def _ordered(lines: list[Line]) -> tuple[Line, ...]:
@@ -827,12 +1016,12 @@ def _judge_name(draft: Draft) -> tuple[str, list[Line]]:
             model_store.new_model_name(name)
         except Refusal as refused:
             lines.append(Line("err", refused.message, field="model"))
-    elif draft.used and not _adds_ranges(draft):
-        lines.append(Line("err", f"{used_sentence(draft)} Save it under another name, or give it ranges of a new name.",
-                          field="model"))
     elif draft.used and _changed_beside_ranges(draft):
         lines.append(Line("err", f"{used_sentence(draft)} Only ranges can be added to it: save the other changes under "
                                  f"another name.", field="model"))
+    elif draft.used and not _adds_ranges(draft):
+        lines.append(Line("err", f"{used_sentence(draft)} Only ranges can be added to it: give these another name.",
+                          field="ranges"))
     blank = not str(draft.ranges or "").strip()
     why = ranges_trouble(name, draft.ranges) if blank or (not lines and _new_ranges(draft)) else ""
     if why:
@@ -868,22 +1057,28 @@ def _changed_beside_ranges(draft: Draft) -> bool:
     return any((doc.get(part) or None) != (texts.get(part) or None)
                for part in ("variables", "intermediates", "entry_points", "constants")) or any(
         (held["value"], held["box"]) != (draft.params[name]["value"], draft.params[name]["box"])
-        for name, held in doc["params"].items() if name in draft.params) or bool(
-        model_store.units_change(draft.opened.words, _words(draft)))
+        for name, held in doc["params"].items() if name in draft.params) or bool(_units_changed(draft))
 
 
 def _units_held(draft: Draft) -> str:
     """Why the units of ``draft`` stay as they are: how many other files hold numbers in them, or drives whose limits
-    carry none; "" when they may change, or have changed already, which is then what is wrong."""
-    if not draft.opened or model_store.units_change(draft.opened.words, _words(draft)):
+    carry none; "" when they may change, or have changed already, which is then what is wrong, and for a model with no
+    units file, which may have no unit of force yet that a drive of it needs."""
+    if not draft.opened or not draft.opened.words or _units_changed(draft):
         return ""
-    others = model_store.other_files(draft.original, draft.ranges) if _same_model(draft) else ()
+    others = _files_in_the_units(draft) if _same_model(draft) else ()
     if others:
         return (f"{len(others)} {'file holds' if len(others) == 1 else 'files hold'} numbers in these units, so they "
                 f"stay. Save the model under another name to give it others.")
     if draft.drives:
         return f"The limits of the drives, {listed(draft.drives)}, carry no unit, so the units stay."
     return ""
+
+
+# Why a trial cannot be run, by what Python raises.
+_TRIAL_WORDS = ((OverflowError, ": a number in it goes past the largest number there is"),
+                (ZeroDivisionError, ": something in it is divided by 0"),
+                (ValueError, ": a function in it is asked for a number that it has no value for"))
 
 
 def _judge_trial(draft: Draft, compiled, doc: dict, units: dict) -> list[Line]:
@@ -906,8 +1101,10 @@ def _judge_trial(draft: Draft, compiled, doc: dict, units: dict) -> list[Line]:
         path = stepping.integrate(compiled, starts, torch.tensor(values, dtype=torch.float64), TRIAL_STEPS, step,
                                   normals=normals, corrected=False)[0]
     except Exception as error:                                  # noqa: BLE001 -- any numeric failure is the model's
-        return [Line("err", f"A trial of {TRIAL_STEPS} steps cannot be run: {str(error).rstrip('.')}. {look}",
-                     field="equation")]
+        why = next((words for kind, words in _TRIAL_WORDS if isinstance(error, kind)), "")
+        if not why:
+            log.warning("A trial of a model could not be run.", exc_info=error)
+        return [Line("err", f"A trial of {TRIAL_STEPS} steps cannot be run{why}. {look}", field="equation")]
     ran_away = ~torch.isfinite(path.to(torch.float32))
     if bool(ran_away.any()):
         at = int(ran_away.any(dim=0).nonzero()[0])
@@ -918,19 +1115,31 @@ def _judge_trial(draft: Draft, compiled, doc: dict, units: dict) -> list[Line]:
                        f"under {_said(model_store.T_SCALE_TOP_S)} s, the most a run can take.")]
 
 
-def _attention(draft: Draft, parameters, units: dict, texts: dict, name: str) -> list[Line]:
-    """What a person should know before a save, though nothing stops it."""
+def _attention(draft: Draft, parameters, units: dict, texts: dict, scales: dict, alone: list) -> list[Line]:
+    """What a person should know before a save, though nothing stops it. ``scales`` are those a save gives the model file,
+    and ``alone`` the ones it cannot, as ``_scales_of`` tells them."""
     lines, opened = [], draft.opened
     new = [*_still_proposed(draft, "params", parameters, _NEW), *_still_proposed(draft, "scales", units, _NEW)]
     if new:
         have = "has the range" if len(new) == 1 else "have the ranges"
         lines.append(Line("warn", f"{listed(new)} still {have} PRISM proposed. A training searches the whole of a range: "
-                                  f"make each the one you mean."))
+                                  f"make each the one you mean.", of_save=True))
     middle = [*_still_proposed(draft, "params", parameters, _MIDDLE), *_still_proposed(draft, "scales", units, _MIDDLE)]
     if middle:
+        # No value of a used model's page is saved, nor of one that is only shown.
+        how = "shown" if draft.not_shown or (draft.used and _same_model(draft)) else "proposed"
         lines.append(Line("warn", f"The model file gives no usual value for {listed(middle)}: the middle of the range is "
-                                  f"proposed."))
+                                  f"{how}."))
     given = _given(draft, units)
+    for one in units:
+        if one not in (*given, *_OWN_SCALES, *_own_scales(draft)) and draft.scales[one]["value"] is not None:
+            lines.append(Line("warn", f"{one} has a usual value and no range, so a save keeps neither. Give it both ends of a "
+                                      f"range, or leave it.", of_save=True))
+    for one, stays in alone:
+        worked_out = any(entry.get("scale") == one for entry in texts.get("entry_points", ()))
+        lines.append(Line("warn", f"The numbers of {one} go to the bounds file and the cell alone: the model file keeps "
+                                  f"{stays}, which {'it is worked out from' if worked_out else 'is worked out from it'}.",
+                          of_save=True))
     for entry in texts.get("entry_points", ()):
         inputs = entry.get("derived", {}).get("inputs")
         needs = [entry["scale"]] if entry.get("scale") in units else list(inputs or ())
@@ -949,18 +1158,29 @@ def _attention(draft: Draft, parameters, units: dict, texts: dict, name: str) ->
                                   f"file's own. {opened.trouble}."))
     if not opened.words:
         lines.append(Line("warn", f"{draft.original} has no units file: its numbers are read in "
-                                  f"{listed(word for word in draft.units if word)}, as its model file gives them."))
+                                  f"{listed(_units_were(draft))}, as its model file gives them."))
     if draft.drives:
         lines.append(Line("ok", f"The limits {opened.ranges} gives its drives, {listed(draft.drives)}, are kept as they "
                                 f"are."))
     if not _adds_ranges(draft):
-        kept = {*parameters, *given}
-        held = {*opened.doc["params"], *opened.doc["rescale"], *(() if _new_ranges(draft) else opened.names)}
-        left = [one for one in dict.fromkeys((*opened.doc["params"], *opened.doc["rescale"], *opened.names))
-                if one in held and one not in kept]
+        ranged = [one for one in (() if _new_ranges(draft) else opened.names) if one not in (*parameters, *units)]
+        left = [one for one in dict.fromkeys((*opened.doc["params"], *opened.doc["rescale"], *ranged))
+                if one not in parameters and one not in scales and one not in given]
+        beside = [one for one in ranged if one in scales]
+        worked_out = [one for one in left if any(entry.get("scale") == one for entry in texts.get("entry_points", ()))]
+        left = [one for one in left if one not in worked_out]
+        if worked_out:
+            lines.append(Line("warn", f"{listed(worked_out)} {'is' if len(worked_out) == 1 else 'are'} worked out now, so a "
+                                      f"save leaves out the numbers the files of {draft.original} give "
+                                      f"{'it' if len(worked_out) == 1 else 'them'}.", of_save=True))
         if left:
             lines.append(Line("warn", f"The files of {draft.original} give {listed(left)}, which nothing here uses: a "
-                                      f"save leaves {'it' if len(left) == 1 else 'them'} out."))
+                                      f"save leaves {'it' if len(left) == 1 else 'them'} out.", of_save=True))
+        if beside:
+            lines.append(Line("warn", f"The bounds file {opened.ranges} gives {listed(beside)} beside the scale worked out "
+                                      f"from {'it' if len(beside) == 1 else 'them'}, so no run reads "
+                                      f"{'it' if len(beside) == 1 else 'them'} there: a save leaves "
+                                      f"{'it' if len(beside) == 1 else 'them'} out of these ranges.", of_save=True))
     return lines
 
 
@@ -976,16 +1196,10 @@ def _files_that_no_longer_fit(draft: Draft, name: str, texts: dict, compiled) ->
             if why:
                 lines.append(Line("warn", f"The bounds file {Path(file).stem} no longer fits. {why}"))
     rewritten = _own_default(draft)
-    for what, place in (("experiment", config.experiments_folder(name)),
-                        ("bench experiment", config.bench_experiments_folder(name))):
-        for path in _experiment_files(place):
-            try:
-                experiment = experiments.read_experiment(path, model=name)
-            except Refusal:                                     # it did not read before either
-                continue
-            why = _why(lambda: model_import.experiment_trouble(experiment, name, compiled))
-            if why and path != rewritten:
-                lines.append(Line("warn", f"The {what} {path.stem} no longer fits. {why}"))
+    for what, path, experiment in _experiments_of(name):
+        why = _why(lambda: model_import.experiment_trouble(experiment, name, compiled))
+        if why and path != rewritten:
+            lines.append(Line("warn", f"The {what} {path.stem} no longer fits. {why}"))
     return lines
 
 
@@ -995,14 +1209,100 @@ def _why(judge) -> str:
         said = judge()
     except ValueError as error:
         said = str(error)
-    for pattern, words in _WORDS:
-        said = pattern.sub(words, said)
-    return said
+    return in_page_words(said)
 
 
 def _experiment_files(folder: Path) -> list[Path]:
     """The experiments at the top of ``folder``, by name."""
     return sorted(path for path in folder.glob("*.json") if path.is_file()) if folder.is_dir() else []
+
+
+def _experiments_of(name: str) -> list[tuple[str, Path, experiments.Experiment]]:
+    """Each experiment of the model ``name`` that reads, its bench ones last, as (what it is called, its file, itself)."""
+    found = []
+    for what, place in (("experiment", config.experiments_folder(name)),
+                        ("bench experiment", config.bench_experiments_folder(name))):
+        for path in _experiment_files(place):
+            try:
+                found.append((what, path, experiments.read_experiment(path, model=name)))
+            except Refusal:                                     # nor did it before anything was typed here
+                pass
+    return found
+
+
+def _driven_by(experiment) -> set[str]:
+    """The drives ``experiment`` gives amplitudes for: those of its own conditions, and those a training draws."""
+    drawn = experiment.family.entry_points if experiment.family.kinds else ()
+    return {*drawn, *(one.entry_point for condition in experiment.conditions for one in condition.components)}
+
+
+def _given_otherwise(draft: Draft, texts: dict) -> dict[str, tuple[str, str]]:
+    """The drives that the model file of an opened draft and ``texts`` give in different units: each by its name, with the
+    unit it was given in and the one it is given in now. Two spellings of one unit are no difference."""
+    before = {entry["name"]: drives.given_in(entry) for entry in draft.opened.doc.get("entry_points", ())}
+    now = {entry["name"]: drives.given_in(entry) for entry in texts.get("entry_points", ())}
+    return {name: (before[name], unit) for name, unit in now.items()
+            if name in before and not model_store.one_unit(before[name], unit)}
+
+
+def _judge_drives_of_experiments(draft: Draft, texts: dict) -> list[Line]:
+    """Why a drive of the model that was opened cannot be given in another unit: its experiments give its amplitudes in the
+    one it had, as bare numbers, and are not written again."""
+    lines, changed = [], _given_otherwise(draft, texts)
+    held = _experiments_of(draft.original) if changed else []
+    for at, entry in enumerate(texts.get("entry_points", ())):
+        name = entry["name"]
+        which: dict[str, list] = {}
+        for what, path, experiment in held:
+            if name in changed and name in _driven_by(experiment):
+                which.setdefault(what, []).append(path.stem)
+        if which:
+            before, now = changed[name]
+            called = " and ".join(f"the {what}{'s' if len(names) > 1 else ''} {listed(names)}"
+                                  for what, names in which.items())
+            gives = "gives its amplitude" if sum(map(len, which.values())) == 1 else "give its amplitude"
+            lines.append(Line("err", f"{name} was given in {before} and is now given in {now}, and {called} {gives} in "
+                                     f"{before}. Give it in {before} again, or save the model under another name.",
+                              field="drive", row=at))
+    return lines
+
+
+def _units_of_scales(texts: dict, words: tuple) -> dict[str, str]:
+    """The unit each scale of the model of ``texts`` is in, in a model of the units ``words``, a scale that is worked out
+    among them."""
+    declared = {entry["scale"]: entry["unit"] for entry in texts.get("entry_points", ()) if "scale" in entry}
+    return {name: _shown_unit(unit, words) for name, unit in {**declared, **model_store.needed_scales(texts)}.items()}
+
+
+def _measured_in_units(experiment, scales) -> list[tuple[str, str, str]]:
+    """The noises and offsets of ``experiment`` that are numbers in the unit of one of ``scales``, each as (which of the two,
+    what is recorded, the scale). One of 0 is 0 in any unit, and one of what has no scale is a number without one."""
+    return [(which, channel.expr, channel.scale) for channel in experiment.channels if channel.scale in scales
+            for which, number in (("noise", channel.noise), ("offset", channel.offset))
+            if not isinstance(number, str) and number != 0]
+
+
+def _files_in_the_units(draft: Draft) -> list[str]:
+    """The files of the opened model that hold numbers in its units and that this save does not write, each by its path in
+    the model's folder: every other bounds file and cell, and each experiment with a noise or an offset."""
+    name, folder = draft.original, config.model_folder(draft.original)
+    scales = _units_of_scales(draft.opened.doc, _units_were(draft))
+    return [*model_store.other_files(name, draft.ranges),
+            *(path.relative_to(folder).as_posix() for _what, path, experiment in _experiments_of(name)
+              if _measured_in_units(experiment, scales))]
+
+
+def _in_other_units(draft: Draft, texts: dict, experiment) -> str:
+    """Why a copy cannot take ``experiment``, which it could record: a bare number of it would mean something else there;
+    "" when none would."""
+    for name, (before, now) in _given_otherwise(draft, texts).items():
+        if name in _driven_by(experiment):
+            return f"It gives {name}'s amplitude in {before}, and {name} is now given in {now}."
+    were, are = _units_of_scales(draft.opened.doc, _units_were(draft)), _units_of_scales(texts, _words(draft))
+    for which, what, scale in _measured_in_units(experiment, were):
+        if scale in are and not model_store.one_unit(were[scale], are[scale]):
+            return f"It gives the {which} of {what} in {were[scale]}, and {scale} is now in {are[scale]}."
+    return ""
 
 
 def _own_default(draft: Draft) -> Path | None:
@@ -1020,11 +1320,12 @@ def _default_text(name: str, variable: str) -> str:
     return experiments.experiment_text(experiments.default_experiment(name, variable))
 
 
-def _experiments(draft: Draft, name: str, compiled) -> tuple[list, list[Line]]:
+def _experiments(draft: Draft, name: str, texts: dict, compiled) -> tuple[list, list[Line]]:
     """The experiments a save writes, each (path, text), and what it does not take, said. A copy takes each experiment
-    of the original that it can record, under its own name. PRISM's own default is written again for a first variable
-    that has another name, and written for a model that would have no experiment, without which no training can be set up
-    for it. A file that is there in a folder no model stands in is refused, under the model."""
+    of the original that it can record and whose numbers mean there what they did, under its own name. PRISM's own default
+    is written again for a first variable that has another name, and written for a model that would have no experiment,
+    without which no training can be set up for it. A file that is there in a folder no model stands in is refused, under
+    the model."""
     place, first, writes, lines, stands = config.experiments_folder(name), compiled.var_names[0], {}, [], False
     if draft.original:
         own = _own_default(draft)
@@ -1038,11 +1339,12 @@ def _experiments(draft: Draft, name: str, compiled) -> tuple[list, list[Line]]:
             else:
                 try:
                     held = experiments.read_experiment(path, model=draft.original)
-                    why = _why(lambda: model_import.experiment_trouble(held, name, compiled))
+                    why = (_why(lambda: model_import.experiment_trouble(held, name, compiled))
+                           or _in_other_units(draft, texts, held))
                 except Refusal:
                     why = "It does not read as an experiment."
                 if why:
-                    lines.append(Line("warn", f"The experiment {path.stem} is not copied. {why}"))
+                    lines.append(Line("warn", f"The experiment {path.stem} is not copied. {why}", of_save=True))
                 else:
                     writes[place / path.name] = experiments.experiment_text(replace(held, model=name))
                     stands = True
@@ -1056,9 +1358,36 @@ def _experiments(draft: Draft, name: str, compiled) -> tuple[list, list[Line]]:
     return list(writes.items()), lines
 
 
+def _cell_to_copy(draft: Draft, name: str, compiled) -> tuple[Path | None, list[Line]]:
+    """The original's cell of the name of the ranges, where a copy takes it as it is, as a save in place would leave it: one
+    that a person wrote or changed, that starts each variable of the copy in its order, gives each parameter a value, and
+    is in the copy's units. None where the copy's is made from the usual values, with that said for a person's that does
+    not fit."""
+    if draft.original is None or _same_model(draft):
+        return None, []
+    there = [path for path in input_files.listed(config.cells_folder(draft.original))
+             if path.stem.casefold() == draft.ranges.casefold()]
+    if not there or input_files.is_prisms_own(there[0]):
+        return None, []
+    try:
+        starts = file_manager.parse_values_file(there[0])[0]
+        why = model_import.cell_trouble(there[0], name, compiled)
+    except (ValueError, OSError):
+        starts, why = {}, "It cannot be read."
+    if not why and list(starts) != [f"{one}_init" for one in compiled.var_names]:
+        why = f"It does not give the starts of {listed(compiled.var_names)}, in that order."
+    if not why and _units_changed(draft):
+        why = f"Its numbers are in {' '.join(_units_were(draft))}, and the copy's are in {' '.join(_words(draft))}."
+    if why:
+        return None, [Line("warn", f"The cell {there[0].stem} does not fit the copy, whose own is made from the usual values. "
+                                   f"{why}", of_save=True)]
+    return there[0], []
+
+
 # ── the save ─────────────────────────────────────────────────────────────────────────────────────────────────────────
-def _what_is_written(draft: Draft, name: str, paths: list[Path]) -> Line:
-    """What a save writes, by name, several experiments counted, and for a copy what stays with the original."""
+def _what_is_written(draft: Draft, name: str, paths: list[Path], cell: Path | None = None) -> Line:
+    """What a save writes, by name, several experiments counted, and for a copy the ``cell`` it takes as it is and what
+    stays with the original."""
     folder = config.model_folder(name)
     files = [path.relative_to(folder).as_posix() for path in paths]
     kept = [file for file in files if not file.startswith("experiments/")]
@@ -1070,13 +1399,15 @@ def _what_is_written(draft: Draft, name: str, paths: list[Path]) -> Line:
         return Line("ok", f"A save writes one file, {said}. Every other file of {name} stays as it is.")
     if draft.original is None or _same_model(draft):
         return Line("ok", f"A save writes {said}.")
-    others = [file for file in model_store.other_files(draft.original, draft.ranges) if file.startswith("bounds/")]
+    others = model_store.other_files(draft.original, draft.ranges)
+    bounds, cells = ([file for file in others if file.startswith(kind)] for kind in ("bounds/", "cells/"))
     plans = config.plans_folder(draft.original)
     stay = [counted(len(files), what) for what, files in (
-        ("other bounds file", others), ("plan", list(plans.glob("*.txt")) if plans.is_dir() else []),
+        ("other bounds file", bounds), ("other cell", cells), ("plan", list(plans.glob("*.txt")) if plans.is_dir() else []),
         ("bench experiment", _experiment_files(config.bench_experiments_folder(draft.original)))) if files]
-    return Line("ok", f"A save makes {name}, a copy of {draft.original}, and writes {said}. {draft.original} stays as it "
-                      f"is" + (f", and keeps {listed(stay)} to itself." if stay else "."))
+    takes = f" It takes the cell {cell.stem} as it is." if cell else ""
+    return Line("ok", f"A save makes {name}, a copy of {draft.original}, and writes {said}.{takes} {draft.original} stays as "
+                      f"it is" + (f", and keeps {listed(stay)} to itself." if stay else "."))
 
 
 def _ranges_alone(draft: Draft, parameters, units: dict) -> tuple[Path, str]:
@@ -1094,13 +1425,12 @@ def save_draft(draft: Draft) -> str:
     since a training may have ended while the draft was open. Nothing is changed by a save that is refused or fails."""
     if draft.original is not None:
         draft = replace(draft, used=records.records_of_model(draft.original))
-    reading, also = _judge(draft)
+    reading, how = _judge(draft)
     stops = next((line for line in reading.lines if line.kind == "err"), None)
     if stops is not None:
         raise Refusal(stops.sentence, field=stops.field)
-    if _adds_ranges(draft):
-        (path, text), = also
-        file_manager.atomic_write_text(path, text)
+    if "alone" in how:
+        file_manager.atomic_write_text(*how["alone"])
         return draft.original
-    model_store.save_user_model(reading.doc, ranges=draft.ranges, units=_words(draft), drives=draft.drives, also=also)
+    model_store.save_user_model(reading.doc, **how)
     return reading.doc["name"]
