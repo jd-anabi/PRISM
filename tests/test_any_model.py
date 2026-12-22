@@ -178,7 +178,7 @@ _STAGES = {
     "a calibration": lambda cfg, held: set_calibration.calibrate_sets(cfg, held, None),
     "a step check": lambda cfg, held: set_checks.step_check_sets(cfg, held, None),
     "an input use": lambda cfg, held: set_checks.input_use_sets(cfg, held),
-    "a predictive check": lambda cfg, held: set_predictive.predictive_check_sets(cfg, held),
+    "a predictive check": lambda cfg, held: set_predictive.predictive_check_sets(cfg, held, design=object()),
     "an inference": lambda cfg, held: set_inference.infer_sets(cfg, held, None, ()),
     "an inference of a cell": lambda cfg, held: set_inference.infer_cell_sets(cfg, held, None, None),
     "a pass rule": lambda cfg, held: set_pass_rule.pass_rule_sets(cfg, held),
@@ -193,7 +193,8 @@ _STAGES = {
 @pytest.mark.parametrize("stage", _STAGES)
 def test_every_record_is_of_the_experiments_frames(hair, monkeypatch, stage):
     """Each stage that writes a record puts its configuration at the frames of the experiment its posterior was trained
-    for, or that it trains on, before anything else, whatever interval step 1's experiment gave the configuration."""
+    for, or that it trains on, once its own arguments are checked and before the configuration is read, whatever interval
+    step 1's experiment gave it."""
 
     class _Asked(Exception):
         """Raised in place of the configuration at another interval, which it holds."""

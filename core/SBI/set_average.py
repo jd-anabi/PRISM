@@ -136,6 +136,7 @@ from torch import nn
 from core import experiments, rng
 from core.artifacts import earlier
 from core.artifacts.store import Accept, StoreError, check_if_name_taken, resolve_store
+from core.config import named_device
 from core.refusals import FEWEST_AVERAGED, MOST_TRAININGS, Refusal
 from core.runs import public_entry
 from core.SBI import frame_steps, set_fit_state, set_records, set_training
@@ -881,6 +882,7 @@ def train_averaged_sets(cfg, prior, experiment, *, trainings: int = 1, sets=None
         raise Refusal(f"The count of trainings is a whole number from 1 to {MAX_MEMBERS}; got {trainings!r}.",
                       field="trainings")
     trainings = int(trainings)
+    named_device(device)                        # before the experiment is read; what the device has to be is the trainer's
     cfg = cfg.at_frame_interval(experiment.frame_interval)
     check_if_name_taken(if_name_taken)
     refuse_resume_beside_continuation(resume_fit, continue_after)

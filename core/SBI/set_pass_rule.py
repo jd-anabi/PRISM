@@ -303,7 +303,6 @@ def pass_rule_sets(cfg, posterior, *, design: "str | None" = None, observations:
     is not one of one's own, under the model; no file of a design whose channels are the posterior's, or two twins,
     under the design, naming the files read; a prior the posterior was trained from that cannot be read, under the
     posterior; and no card available, under the device."""
-    cfg = cfg.at_frame_interval(posterior.experiment.frame_interval)
     store = resolve_store(store)
     count = require_at_least("observations", observations, 1)
     n = require_at_least("n_samples", n_samples, 1)
@@ -316,6 +315,7 @@ def pass_rule_sets(cfg, posterior, *, design: "str | None" = None, observations:
     seed = rng.require_seed(random.randrange(2 ** 31) if drawn_seed else seed)
     store.assert_name_free("diagnostic", name)
     check_if_name_taken(if_name_taken)
+    cfg = cfg.at_frame_interval(posterior.experiment.frame_interval)
     amortized = set_inference.narrowed_region(posterior) is None
     designs = _designs(cfg, posterior, design)
     label = posterior.name or posterior.id

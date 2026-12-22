@@ -970,7 +970,6 @@ def map_sets(cfg, posterior, design, *, variables=None, cells=None, prior_draws:
     refuses them (``set_calibration.design_of``); a prior the posterior was trained from that cannot be read, under the
     posterior; no card available; a cell that cannot be read or stands too near the box's edge or the guard, and no
     point at all, under the cell; and draws of the prior that stay too near them, under the draws."""
-    cfg = cfg.at_frame_interval(posterior.experiment.frame_interval)
     store = resolve_store(store)
     count, draws, card = _settled(cfg, "local map", replicates=replicates, route=route, prior_draws=prior_draws,
                                   step=step, cloud_calls=cloud_calls, cloud_spread=cloud_spread, device=device)
@@ -978,6 +977,7 @@ def map_sets(cfg, posterior, design, *, variables=None, cells=None, prior_draws:
     seed = rng.require_seed(random.randrange(2 ** 31) if drawn else seed)
     store.assert_name_free("diagnostic", name)
     check_if_name_taken(if_name_taken)
+    cfg = cfg.at_frame_interval(posterior.experiment.frame_interval)
     designs = set_calibration.design_of(cfg, posterior, design, variables=variables)
     subset = experiments.subset_of(design, variables)
     digest = set_calibration.design_digest(design)
@@ -1044,7 +1044,6 @@ def rough_sets(cfg, experiment, *, prior=None, variables=None, cells=None, prior
     prior over other parameters than the box's, under the prior; no card available; a cell that cannot be read or
     stands too near the box's edge or the guard, and no point at all, under the cell; and draws that stay too near
     them, under the draws."""
-    cfg = cfg.at_frame_interval(experiment.frame_interval)
     store = resolve_store(store)
     count, draws, card = _settled(cfg, "rough report", replicates=replicates, route=route, prior_draws=prior_draws,
                                   step=step, cloud_calls=cloud_calls, cloud_spread=cloud_spread, device=device)
@@ -1052,6 +1051,7 @@ def rough_sets(cfg, experiment, *, prior=None, variables=None, cells=None, prior
     seed = rng.require_seed(random.randrange(2 ** 31) if drawn else seed)
     store.assert_name_free("diagnostic", name)
     check_if_name_taken(if_name_taken)
+    cfg = cfg.at_frame_interval(experiment.frame_interval)
     spec = registry.get(cfg.model)
     if spec is None or not spec.is_user_model or spec.compiled is None:
         raise Refusal(f"The rough report simulates a model of one's own, compiled from its model file; {cfg.model!r} "

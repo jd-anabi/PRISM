@@ -326,7 +326,6 @@ def step_check_sets(cfg, posterior, design, *, variables=None, observations: int
     under the model; the variables as an inference refuses them, under the variables and the variables drawn; a prior
     the posterior was trained from that cannot be read, under the posterior; and no card available, under the
     device."""
-    cfg = cfg.at_frame_interval(posterior.experiment.frame_interval)
     store = resolve_store(store)
     count = _at_least("observations", observations, FEWEST_PAIRS, OBSERVATIONS)
     card = _card(device, "A step check")
@@ -334,6 +333,7 @@ def step_check_sets(cfg, posterior, design, *, variables=None, observations: int
     seed = rng.require_seed(random.randrange(2 ** 31) if drawn_seed else seed)
     store.assert_name_free("diagnostic", name)
     check_if_name_taken(if_name_taken)
+    cfg = cfg.at_frame_interval(posterior.experiment.frame_interval)
     designs = set_calibration.design_of(cfg, posterior, design, variables=variables)
     subset = experiments.subset_of(design, variables)
     digest = set_calibration.design_digest(design)
@@ -488,7 +488,6 @@ def input_use_sets(cfg, posterior, *, rows: int = ROWS, seed: "int | None" = Non
     Refused before anything is drawn: fewer than ``FEWEST_ROWS`` rows, under the rows; a device that is not a card,
     under the device; a seed out of its range; a name that is taken; a prior the posterior was trained from that cannot
     be read, under the posterior; and no card available, under the device."""
-    cfg = cfg.at_frame_interval(posterior.experiment.frame_interval)
     store = resolve_store(store)
     count = _at_least("rows", rows, FEWEST_ROWS, ROWS)
     card = _card(device, "An input use")
@@ -496,6 +495,7 @@ def input_use_sets(cfg, posterior, *, rows: int = ROWS, seed: "int | None" = Non
     seed = rng.require_seed(random.randrange(2 ** 31) if drawn_seed else seed)
     store.assert_name_free("diagnostic", name)
     check_if_name_taken(if_name_taken)
+    cfg = cfg.at_frame_interval(posterior.experiment.frame_interval)
     prior = _prior(store, cfg, posterior)
     _card_there("an input use")
     label = posterior.name or posterior.id

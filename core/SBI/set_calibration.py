@@ -868,7 +868,6 @@ def calibrate_sets(cfg, posterior, design, *, variables=None, observations: int 
     is not one of one's own, under the model; the variables as an inference refuses them, under the variables and the
     variables drawn; a prior the posterior was trained from that cannot be read, under the posterior; and no card
     available, under the device."""
-    cfg = cfg.at_frame_interval(posterior.experiment.frame_interval)
     store = resolve_store(store)
     count = require_at_least("observations", observations, 1)
     n = require_at_least("n_samples", n_samples, 1)
@@ -880,6 +879,7 @@ def calibrate_sets(cfg, posterior, design, *, variables=None, observations: int 
     seed = rng.require_seed(random.randrange(2 ** 31) if drawn else seed)
     store.assert_name_free("calibration", name)
     check_if_name_taken(if_name_taken)
+    cfg = cfg.at_frame_interval(posterior.experiment.frame_interval)
     designs = design_of(cfg, posterior, design, variables=variables)
     subset = experiments.subset_of(design, variables)
     digest = design_digest(design)

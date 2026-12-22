@@ -1218,10 +1218,10 @@ def infer_sets(cfg, posterior, experiment, recordings: Sequence[GivenRecording],
     of another design than its round's, under the recordings, and of another digest than its region's observation
     without the consent to read another observation, under that consent. Refused once reduced, before anything is
     drawn or written: a recording that reduces to numbers that are not all finite, under the recording."""
-    cfg = cfg.at_frame_interval(posterior.experiment.frame_interval)
     store = resolve_store(store)
     n = require_at_least("n_samples", N_SAMPLES if n_samples is None else n_samples, 1)
     _free_names(store, name, observation_name, if_name_taken)
+    cfg = cfg.at_frame_interval(posterior.experiment.frame_interval)
     observed = checked(cfg, posterior, experiment, recordings, frame_interval=frame_interval, variables=variables)
     subset = experiments.subset_of(experiment, variables)
     accepted = narrowed_reading(posterior, slots_of(observed), [one.label for one in observed],
@@ -1323,7 +1323,6 @@ def infer_cell_sets(cfg, posterior, design, cell, *, variables=None, seed: "int 
     finite, under the cell; and, for a narrowed posterior, recordings of another digest than its region's observation
     without the consent to read another observation, under that consent. Refused once reduced, before anything is
     drawn or written: a recording that reduces to numbers that are not all finite, under the cell."""
-    cfg = cfg.at_frame_interval(posterior.experiment.frame_interval)
     from core.SBI import set_calibration        # which imports this module
     store = resolve_store(store)
     n = require_at_least("n_samples", N_SAMPLES if n_samples is None else n_samples, 1)
@@ -1333,6 +1332,7 @@ def infer_cell_sets(cfg, posterior, design, cell, *, variables=None, seed: "int 
     drawn_seed = seed is None
     seed = rng.require_seed(random.randrange(2 ** 31) if drawn_seed else seed)
     _free_names(store, name, observation_name, if_name_taken)
+    cfg = cfg.at_frame_interval(posterior.experiment.frame_interval)
     truth, cell_file = _cell_truth(cfg, cell)
     designs = set_calibration.design_of(cfg, posterior, design, variables=variables)
     subset = experiments.subset_of(design, variables)

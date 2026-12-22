@@ -648,7 +648,6 @@ def report_sets(cfg, posterior, *, designs=None, threshold=None, confirming=(),
     the design, and a design the posterior cannot be read at as a calibration refuses it; a confirming posterior that
     cannot confirm (``_confirming``), under the confirming posterior; a prior the posterior was trained from that
     cannot be read, under the posterior; and no card available, under the device."""
-    cfg = cfg.at_frame_interval(posterior.experiment.frame_interval)
     store = resolve_store(store)
     count = require_at_least("observations", observations, 1)
     n = require_at_least("n_samples", n_samples, 1)
@@ -665,6 +664,7 @@ def report_sets(cfg, posterior, *, designs=None, threshold=None, confirming=(),
     seed = rng.require_seed(random.randrange(2 ** 31) if drawn else seed)
     store.assert_name_free("diagnostic", name)
     check_if_name_taken(if_name_taken)
+    cfg = cfg.at_frame_interval(posterior.experiment.frame_interval)
     every, drawn_sets = _subsets(posterior)
     chosen = _named(cfg, posterior, designs)
     planned = []

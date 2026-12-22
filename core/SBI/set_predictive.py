@@ -939,7 +939,6 @@ def predictive_check_sets(cfg, posterior, *, design=None, observation=None, vari
     the posterior was trained from that cannot be read, under the posterior; and no card available, under the device.
     A recorded recording that reduces to numbers that are not all finite is refused under the observation once
     reduced, before anything is drawn."""
-    cfg = cfg.at_frame_interval(posterior.experiment.frame_interval)
     store = resolve_store(store)
     if design is None and observation is None:
         raise Refusal("A predictive check of a set posterior reads a design, the recordings an experiment gives, or "
@@ -961,6 +960,7 @@ def predictive_check_sets(cfg, posterior, *, design=None, observation=None, vari
     seed = rng.require_seed(random.randrange(2 ** 31) if drawn_seed else seed)
     store.assert_name_free("calibration", name)
     check_if_name_taken(if_name_taken)
+    cfg = cfg.at_frame_interval(posterior.experiment.frame_interval)
     if at_design:
         designs = set_calibration.design_of(cfg, posterior, design, variables=variables)
         subset = experiments.subset_of(design, variables)
