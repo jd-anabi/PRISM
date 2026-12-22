@@ -12,6 +12,7 @@ import contextlib
 import inspect
 import subprocess
 import sys
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -843,29 +844,145 @@ def _said_of_the_design(page) -> list:
     return [words for words in said if "The design '" in words]
 
 
-def test_a_design_with_no_twin_is_refused_under_the_design(tmp_path, monkeypatch):
-    """A posterior of two variables, and a model's folder of experiments that holds the bench design of one variable
-    alone: the step check pressed is refused under the design, in the words the pass rule refuses it in, with where to
-    correct it, and so is a simulated cell on the Inference step, under its design's row. The words name the design and
-    the variables, so both pages say them alone, and neither says that the file cannot be read. Nothing starts, the page
-    says nothing of the designs it cannot read, and the file of one variable is never used."""
+def test_a_design_no_file_gives_is_made_from_the_posteriors_experiment(tmp_path, monkeypatch):
+    """A posterior of two variables, and a model's folder of experiments that holds no file of the three designs, or the
+    bench design's of one variable alone, or one that holds no experiment: nothing is refused. Each block says what the
+    design made from the posterior's own experiment is, and the step check and a simulated cell are handed the bench
+    design so made, never the file of one variable."""
     import shutil
     from core import config
-    from core.refusals import Refusal
-    from core.SBI import set_pass_rule
-    from tests._dialogs import asked, forget_asked
+    from core.SBI import check_sets, set_checks, set_inference
     from tests._fixtures import TYPED_MODEL, recording_dispatch
+    shipped = config.experiments_folder(TYPED_MODEL) / "bench.json"
+    with _checks_of_two_variables(tmp_path, monkeypatch) as (screen, page, _cfg, _prior, posterior):
+        folder = tmp_path / TYPED_MODEL / "experiments"     # an experiment is read from its own model's folder alone
+        folder.mkdir(parents=True)
+        monkeypatch.setattr(config, "experiments_folder", lambda _model: folder)
+        made = {name: check_sets.made(name, posterior.experiment) for name in check_sets.NAMES}
+        seen, infer = recording_dispatch(monkeypatch), screen.infer_panel
+        for held in ("nothing", "one variable", "no experiment"):
+            if held == "one variable":
+                shutil.copyfile(shipped, folder / "bench.json")
+            elif held == "no experiment":
+                (folder / "bench.json").write_text("{ not an experiment", encoding="utf-8")
+            page.read_facts()
+            assert {name: page.blocks[f"pass_rule:{name}"].about.plain_text() for name in made} == {
+                name: one.about for name, one in made.items()}, held
+            page.informing["step"].button.click()
+            infer.modes.set_value("cell")
+            infer.cell_picker.restore_key("master_spont_tier1.txt")
+            infer.read_facts()
+            assert _said_of_the_design(infer) == [], held
+            infer.main_pressed()
+            (step, step_args, _), (cell, cell_args, _) = seen
+            assert (step, cell) == (set_checks.step_check_sets, set_inference.infer_cell_sets), held
+            assert step_args[2] == cell_args[2] == made["bench"], held
+            seen.clear()
+
+
+def test_a_design_of_an_earlier_ones_recordings_says_so_and_a_posterior_never_driven_says_what_it_was_not_checked_on(
+        tmp_path, monkeypatch):
+    """A posterior trained for two spontaneous recordings, over ranges that draw no drive: the block of its own
+    experiment's design says that its recordings are the pair's, so that they are checked once, and its result page that
+    it was not checked again; the headline over the designs says that the posterior was never checked on driven
+    recordings. A posterior whose ranges draw a drive says none of it."""
+    from core.artifacts import default_store
+    from core.SBI import check_sets
+    from tests._fixtures import write_diagnostic
+    from tests.test_check_sets import _quiet
+
+    def entry(name, same_as):
+        return {"name": name, "sha256": "0" * 64, "text": "{}", "same_as": same_as, "calibration": "", "predictive": "",
+                "coverage_holds": True, "least_coverage": {"level": 0.95, "parameter": "k_gs", "coverage": 0.953,
+                                                           "line": 0.92},
+                "floor": {"spread": 0.6, "temperature": 0.97, "judged": True, "bar": 0.69, "holds": True},
+                "flagged": 0, "predictive_read": 100, "predictive_passes": True, "passes": True}
+
+    same = "The same recordings as 'Two spontaneous recordings', so the pass rule checks them once."
+    again = ("Its recordings are those of 'Two spontaneous recordings', so it was not checked again: what follows was "
+             "read there.")
+    with _checks_of_a_set_posterior(tmp_path, monkeypatch) as (screen, page, cfg, prior, posterior):
+        assert check_lineage.NEVER_DRIVEN_TEXT not in page.headline_sentence.plain_text()
+        assert not any("same recordings" in block.about.plain_text() for block in page.blocks.values())
+        experiment = _quiet()
+        posterior.experiment, posterior.family = experiment, experiment.family
+        write_diagnostic(default_store(), cfg, diagnostic="sets", variant="pass rule",
+                         parents={"posterior": posterior.id, "prior": prior.id},
+                         results={"mode": "sets", "what": "set pass rule", "full_size": True, "seed": 1, "passes": True,
+                                  "designs": [entry("spontaneous-pair", None), entry("bench", "spontaneous-pair"),
+                                              entry("largest", None)]})
+        page.read_facts()
+        assert page.headline.text() == "The pass rule: passed at 3 of 3 designs"
+        assert page.headline_sentence.plain_text().endswith(
+            "It was trained on spontaneous recordings alone, so it was never checked on driven ones.")
+        made = {name: check_sets.made(name, experiment).about for name in check_sets.NAMES}
+        assert {name: page.blocks[f"pass_rule:{name}"].about.plain_text() for name in made} == {
+            **made, "bench": f"{made['bench']} {same}"}
+        for name in made:
+            page.blocks[f"pass_rule:{name}"].name_link.click()
+            assert page.design_page.lead.plain_text().endswith(again) is (name == "bench"), name
+            page.back.click()
+
+
+def test_with_no_posterior_in_use_the_designs_are_those_of_the_experiment_in_step_1(tmp_path, monkeypatch):
+    """With no posterior in use the Checks step and a simulated cell on the Inference step say the three sets of the
+    experiment step 1 holds, the ones a posterior trained now would be checked on: the files written for its ranges,
+    else the sets made from it; none while no experiment is chosen, and none for one whose file cannot be read, which
+    the Inference step says."""
+    from core import config, experiments
+    from core.SBI import check_sets
+    from tests._fixtures import TYPED_MODEL
+    shipped = config.experiments_folder(TYPED_MODEL)
+    with _checks_of_a_set_posterior(tmp_path, monkeypatch) as (screen, page, _cfg, _prior, _posterior):
+        folder = tmp_path / TYPED_MODEL / "experiments"
+        folder.mkdir(parents=True)
+        for name in ("development", *check_sets.NAMES):
+            (folder / f"{name}.json").write_text((shipped / f"{name}.json").read_text(encoding="utf-8"),
+                                                 encoding="utf-8")
+        development = experiments.read_experiment(folder / "development.json")
+        fewer = replace(development, family=replace(development.family, spontaneous=(1, 3)))
+        (folder / "fewer.json").write_text(experiments.experiment_text(fewer), encoding="utf-8")
+        (folder / "broken.json").write_text("{ not an experiment", encoding="utf-8")
+        monkeypatch.setattr(config, "experiments_folder", lambda _model: folder)
+        screen.session.posterior = None
+        infer = screen.infer_panel
+        infer.modes.set_value("cell")
+        files = {name: experiments.read_experiment(folder / f"{name}.json").about for name in check_sets.NAMES}
+        made = {name: check_sets.made(name, fewer).about for name in check_sets.NAMES}
+        assert files != made
+        for held, said in (("development", files), ("fewer", made), ("", {}), ("broken", {})):
+            screen.session.draft = replace(screen.session.draft, experiment=held)
+            assert page._abouts_in_use() == {}, held        # what was read was another experiment's
+            page.read_facts()
+            infer.read_facts()
+            assert {name: page.blocks[f"pass_rule:{name}"].about.plain_text() for name in check_sets.NAMES} == {
+                name: said.get(name, "") for name in check_sets.NAMES}, held
+            assert infer.design_said.plain_text().startswith(said.get("bench", "Also ")), held
+            assert (len(_said_of_the_design(infer)) == 1) is (held == "broken"), held
+
+
+def _refusing_designs(monkeypatch, refusal) -> None:
+    """Every design refused from now on with ``refusal``, as the checks read one."""
+    from core.SBI import set_pass_rule
+
+    def refuse(_cfg, _posterior, _name):
+        raise refusal
+
+    monkeypatch.setattr(set_pass_rule, "read_design", refuse)
+
+
+def test_a_refused_design_is_refused_under_the_design(tmp_path, monkeypatch):
+    """A design the pass rule refuses in words that name it: the step check pressed is refused under the design in those
+    words, with where to correct it, and so is a simulated cell on the Inference step, under its design's row. Both
+    pages say the words alone, and neither says that the file cannot be read. Nothing starts, and the page says nothing
+    of the designs it cannot read."""
+    from core.refusals import Refusal
+    from tests._dialogs import asked, forget_asked
+    from tests._fixtures import recording_dispatch
     from tests._window_helpers import _line
-    with _checks_of_two_variables(tmp_path, monkeypatch) as (screen, page, cfg, _prior, posterior):
-        alone = tmp_path / TYPED_MODEL / "experiments"     # an experiment is read from its own model's folder alone
-        alone.mkdir(parents=True)
-        shutil.copyfile(config.experiments_folder(TYPED_MODEL) / "bench.json", alone / "bench.json")
-        monkeypatch.setattr(config, "experiments_folder", lambda _model: alone)
-        with pytest.raises(Refusal) as refused:
-            set_pass_rule.read_design(cfg, posterior, "bench")
-        words = refused.value.message
-        assert refused.value.field == "design" and "'bench.json'" in words and "(x, p)" in words
-        assert words.startswith("The design 'bench' is read from ") and "channel" not in words
+    with _checks_of_two_variables(tmp_path, monkeypatch) as (screen, page, _cfg, _prior, _posterior):
+        words = "The design 'bench' is read from the experiment whose observed variables are the posterior's (x, p)."
+        _refusing_designs(monkeypatch, Refusal(words, field="design"))
         seen = recording_dispatch(monkeypatch)
         page.read_facts()
         assert [page.blocks[f"pass_rule:{name}"].about.plain_text() for name in ("spontaneous-pair", "bench", "largest")
@@ -888,24 +1005,20 @@ def test_a_design_with_no_twin_is_refused_under_the_design(tmp_path, monkeypatch
         assert seen == []
 
 
-def test_a_design_whose_file_cannot_be_read_is_said_so(tmp_path, monkeypatch):
-    """The bench design's file missing, or holding no experiment: the step check's press says the reader's own sentence,
-    and the Inference step says that the design cannot be read, and then that sentence, which names no design."""
-    from core import config, experiments
+def test_a_design_refused_in_words_that_name_none_is_said_to_be_unreadable(tmp_path, monkeypatch):
+    """A design refused in a file reader's own words, which name no design, or in words of its ranges: the step check's
+    press says that sentence, and the Inference step says that the design cannot be read, and then that sentence."""
+    from core import experiments
+    from core.refusals import Refusal
     from tests._dialogs import asked, forget_asked
-    from tests._fixtures import TYPED_MODEL, recording_dispatch
+    from tests._fixtures import recording_dispatch
     with _checks_of_a_set_posterior(tmp_path, monkeypatch) as (screen, page, _cfg, _prior, _posterior):
-        folder = tmp_path / TYPED_MODEL / "experiments"
-        folder.mkdir(parents=True)
-        monkeypatch.setattr(config, "experiments_folder", lambda _model: folder)
         seen = recording_dispatch(monkeypatch)
         infer = screen.infer_panel
-        for text in (None, "{ not an experiment"):
-            if text is not None:
-                (folder / "bench.json").write_text(text, encoding="utf-8")
-            with pytest.raises(experiments.ExperimentRefusal) as refused:
-                experiments.read_experiment(folder / "bench.json")
-            words = str(refused.value)
+        for refusal in (experiments.ExperimentRefusal("This experiment cannot be used: it is not JSON.", ()),
+                        Refusal("The ranges hold no set of recordings.", field="design")):
+            _refusing_designs(monkeypatch, refusal)
+            words = str(refusal)
             page.read_facts()
             forget_asked()
             page.informing["step"].button.click()
@@ -1152,10 +1265,11 @@ def test_all_checks_hands_the_keyboard_back_to_the_designs_link(tmp_path, monkey
 
 
 def test_a_designs_own_sentence_passes_over_a_file_the_reader_refuses_and_nothing_else(tmp_path, monkeypatch):
-    """A design whose experiment file the reader refuses says nothing of itself; any other error in the reading is no
-    such file's, and is raised, never passed over in silence."""
+    """A design whose experiment file the reader refuses says what the design made in its place is, never the file's own
+    sentence; any other error in the reading is no such file's, and is raised, never passed over in silence."""
     from core import experiments
-    with _checks_of_a_set_posterior(tmp_path, monkeypatch) as (_screen, page, _cfg, _prior, _posterior):
+    from core.SBI import check_sets
+    with _checks_of_a_set_posterior(tmp_path, monkeypatch) as (_screen, page, _cfg, _prior, posterior):
         def refused(path):
             raise experiments.ExperimentRefusal(f"This experiment cannot be used in {path}.", ())
 
@@ -1163,7 +1277,8 @@ def test_a_designs_own_sentence_passes_over_a_file_the_reader_refuses_and_nothin
             raise TypeError("a fault of the reading's own")
 
         monkeypatch.setattr(experiments, "read_experiment", refused)
-        assert page._read_abouts() == {}
+        assert page._read_abouts() == {name: check_sets.made(name, posterior.experiment).about
+                                       for name in check_sets.NAMES}
         monkeypatch.setattr(experiments, "read_experiment", broken)
         with pytest.raises(TypeError):
             page._read_abouts()

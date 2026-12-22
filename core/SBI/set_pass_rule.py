@@ -3,19 +3,21 @@
 record, and, at the spontaneous pair, the floor; read into one record of kind ``diagnostic`` that names every check's
 record as its parent.
 
-THE RULE (``pass_rule_sets``). An amortized posterior is checked at three designs, named ``DESIGNS``, in their order;
-the shipped model's are ``spontaneous-pair``, two spontaneous recordings of 10 s, ``bench``, the typical bench design,
-two spontaneous recordings and two driven at a tone, and ``largest``, the largest design of its family, 32 recordings.
-Each design is read from its file among the model's experiments (``read_design``): the file named for it
-(``spontaneous-pair.json``) when its channels, each its name, its expression, its scale and its offset, in their order,
-are the posterior's; else the one file named after it (``spontaneous-pair-*.json``, its twins) whose channels are, a
-twin that cannot be read skipped with a warning naming it. A posterior of the shipped model's one variable, x, reads
-``spontaneous-pair.json``, as it always did, whatever else is saved beside it, and one of x and p reads its twin,
-``spontaneous-pair-two.json``. No such file, or two twins, is refused under the design, naming the files read. At each
-design, with each subset of the posterior's variables its training drew (``experiments.drawn_subsets``: the whole set
-first, then fewer; one subset, the one variable, for a posterior of one), a calibration and then a predictive check
-each handed the subset, each from the rule's seed, each written as the check writes its own, unnamed, under the rule's
-note.
+THE RULE (``pass_rule_sets``). An amortized posterior is checked at three designs, named ``DESIGNS``, in their order,
+the three sets of recordings made from the experiment it was trained for (core/SBI/check_sets.py): ``spontaneous-pair``,
+two spontaneous recordings; ``bench``, the experiment's own recordings, its usual set; and ``largest``, the largest set
+its ranges draw. Each is read (``read_design``) from the file named for it in the model's folder of experiments
+(``bench.json``), or from the one file named after it (``bench-*.json``, its twins), when that file records the
+posterior's variables over the posterior's ranges at its frame interval; else it is made. So a posterior of the hair
+bundle trained over the ranges its files were written for is checked on those files, one of x alone on ``bench.json``
+and one of x and p on its twin ``bench-two.json``, and one trained over any other ranges is never checked on them. A
+design whose recordings are those of an earlier one, under the same drives (``check_sets.equal``), as a usual set of two
+spontaneous recordings is, is not checked again: its entry names the earlier (``same_as``), holds what was read there,
+and passes with it. A posterior whose ranges draw no drive is checked on spontaneous recordings alone, and the rule's
+last line says so. At each design, with each subset of the posterior's variables its training drew
+(``experiments.drawn_subsets``: the whole set first, then fewer; one subset, the one variable, for a posterior of one),
+a calibration and then a predictive check each handed the subset, each from the rule's seed, each written as the check
+writes its own, unnamed, under the rule's note.
 The three designs' checks all draw from the rule's one seed, so they draw largely the same truths, and their verdicts
 are paired, not independent: three passes are not three independent pieces of evidence. A design passes when:
     * its calibration's coverage holds, every parameter at every level (its ``passes``);
@@ -55,18 +57,19 @@ variables after an at sign, joined by plus signs (``calibration_bench@x+p``), wh
 keys, so that no check the rule names can be deleted under it. Its body is the store's four parts: ``diagnostic``
 ``"sets"``, ``variant`` ``"pass rule"``, ``settings`` (the designs checked, the three sizes and the seed, copied into
 the record's configuration) and ``results``: ``mode`` ``"sets"``, ``what`` ``"set pass rule"``, ``full_size``, the
-seed, and for each design in its order its name and the sha256 of its text as the software writes it
-(``set_calibration.design_digest``; for ``ROUND``, which no file holds, of the round's experiment written so), the ids
-of its calibration and its predictive check, whether its coverage holds, its parameter of least coverage at 0.95
-(``LEAST_LEVEL``) with its line, its floor (its reading, the temperature's, whether it is judged, its bar and whether
-it holds), its predictive check's flagged and read observations and whether it passes, and whether the design passes;
-then the rule's verdict. For a posterior of several variables each design's entry also names the experiment its twin
-holds (``experiment``) and holds, under ``subsets``, one such entry for each subset, its ``variables`` among it; the
-design's own fields are those of the subset that decides it, the first that fails, else the whole set's, its
-``variables`` naming that subset, and it passes only when every subset passes. The entry of a posterior of one variable
-is as it always was.
-``results.json`` is a copy of the results. A number that is not finite is recorded as None. A seed of None draws one,
-records it and hands it to every check.
+seed, and for each design in its order its name, its text as the software writes it (``text``), so that the record says
+what was checked whether a file held it or not, and that text's sha256 (``set_calibration.design_record``); the name of
+the earlier design whose recordings it holds, or None (``same_as``); the ids of its calibration and its predictive
+check, whether its coverage holds, its parameter of least coverage at 0.95 (``LEAST_LEVEL``) with its line, its floor
+(its reading, the temperature's, whether it is judged, its bar and whether it holds), its predictive check's flagged and
+read observations and whether it passes, and whether the design passes; then the rule's verdict. For a posterior of
+several variables each design's entry also names the experiment its twin holds (``experiment``) and holds, under
+``subsets``, one such entry for each subset, its ``variables`` among it and neither the text nor the earlier design,
+which are the design's; the design's own fields are those of the subset that decides it, the first that fails, else the
+whole set's, its ``variables`` naming that subset, and it passes only when every subset passes. A record made before the
+text and the earlier design were kept holds neither, and is read without them. ``results.json`` is a copy of the
+results. A number that is not finite is recorded as None. A seed of None draws one, records it and hands it to every
+check.
 
 Each check's record is written when it finishes, a line naming it by its kind and its id as soon as it is, and the
 rule's once every design is checked: a rule stopped partway, or failing at a later design, keeps the checks it finished,
@@ -89,13 +92,13 @@ from core.config import named_device
 from core.Helpers import file_manager
 from core.refusals import Refusal, require_at_least
 from core.runs import public_entry
-from core.SBI import set_calibration, set_inference, set_predictive, set_records
+from core.SBI import check_sets, set_calibration, set_inference, set_predictive, set_records
 
 log = logging.getLogger(__name__)
 
-#: The designs an amortized posterior is checked at, in their order: the experiments of these names in the model's
-#: folder of experiments.
-DESIGNS = ("spontaneous-pair", "bench", "largest")
+#: The designs an amortized posterior is checked at, in their order: the three sets made from the experiment it was
+#: trained for.
+DESIGNS = check_sets.NAMES
 #: The design a narrowed posterior is checked at, its round's, read from its region.
 ROUND = "round"
 #: The design the floor is judged at, and its bar: the hybrid representation's narrowing over tier-1's twelve from one
@@ -146,16 +149,24 @@ def round_design(posterior) -> experiments.Experiment:
 
 
 def read_design(cfg, posterior, name: str) -> experiments.Experiment:
-    """The design ``name`` the posterior ``posterior`` is checked at, read from its file among the model's experiments
-    (the module's account), each file read once: the file named for it, ``name.json``, when its channels are the
-    posterior's (``set_inference.recorded_alike``, the experiment check's own match); else the one twin named after it,
-    ``name-*.json``, whose channels are, a twin that cannot be read skipped with a warning record naming it. The
-    command line's checks at a design read theirs so too (core/tool/sets.py). Refused under the design: the file named
-    for it when it cannot be read, or when it is not there and no twin is (the reader's own refusal, naming it); and no
-    file of either name whose channels are the posterior's, or two twins whose channels are, naming the files read, the
-    posterior's variables, and each twin that cannot be read with what is wrong in it, since the one the posterior needs
-    may be among them."""
+    """The design ``name`` the posterior ``posterior`` is checked at. One of ``DESIGNS`` is the set of that name of the
+    experiment the posterior was trained for (``check_sets.read``): from its file among the model's experiments where
+    one records that experiment's variables over its ranges at its frame interval, else made, so that no file is needed.
+
+    Any other name is an experiment's of the model's, each file read once: the file named for it, ``name.json``, when
+    its variables are the posterior's, recorded alike (``experiments.recorded_alike``); else the one twin named after
+    it, ``name-*.json``, whose variables are, a twin that cannot be read skipped with a warning record naming it.
+    Refused under the design: the file named for it when it cannot be read, or when it is not there and no twin is (the
+    reader's own refusal, naming it); and no file of either name whose variables are the posterior's, or two twins whose
+    variables are, naming the files read, the posterior's variables, and each twin that cannot be read with what is
+    wrong in it, since the one the posterior needs may be among them. The command line's checks at a design read theirs
+    so too (core/tool/sets.py)."""
     folder = config.experiments_folder(cfg.model)
+    if name in DESIGNS:
+        try:
+            return check_sets.read(folder, name, posterior.experiment)
+        except Refusal as error:
+            raise Refusal(str(error), field="design") from None
     named = folder / f"{name}.json"
     twins = sorted(path for path in folder.glob(f"{name}-*.json") if path.is_file())
     trained = posterior.experiment.channels
@@ -165,7 +176,7 @@ def read_design(cfg, posterior, name: str) -> experiments.Experiment:
             experiment = experiments.read_experiment(named)
         except experiments.ExperimentRefusal as error:
             raise Refusal(str(error), field="design") from None
-        if set_inference.recorded_alike(experiment.channels, trained):
+        if experiments.recorded_alike(experiment.channels, trained):
             return experiment
         read.append(named)
     matching, unread = [], []
@@ -179,7 +190,7 @@ def read_design(cfg, posterior, name: str) -> experiments.Experiment:
             unread.append(f"'{path.name}', named after it, cannot be read: {why.rstrip('.')}")
             continue
         read.append(path)
-        if set_inference.recorded_alike(experiment.channels, trained):
+        if experiments.recorded_alike(experiment.channels, trained):
             matching.append((path, experiment))
     if len(matching) == 1:
         return matching[0][1]
@@ -196,11 +207,26 @@ def read_design(cfg, posterior, name: str) -> experiments.Experiment:
                   f"its expression, its scale and its offset, in their order: {found_here}.", field="design")
 
 
+def confirming_design(cfg, other, name: str, experiment) -> experiments.Experiment:
+    """The recordings a posterior ``other``, trained without one of the variables, confirms a claim at that a report
+    made at its design ``name``, read as ``experiment``: the report's own, of the variables ``other`` was trained on,
+    over its ranges. The file ``other`` reads the design from by itself is taken where it holds those very recordings,
+    so that a report's record names that file's text; otherwise the report's set with the other variable left out."""
+    try:
+        own = read_design(cfg, other, name)
+    except Refusal:
+        own = None
+    if own is not None and check_sets.equal(own, experiment):
+        return own
+    return replace(experiment, channels=other.experiment.channels, family=other.experiment.family)
+
+
 def _designs(cfg, posterior, design: "str | None") -> list:
-    """The designs the rule checks the posterior at, each as ``(name, experiment, sha256)``: for a narrowed posterior,
+    """The designs the rule checks the posterior at, each as ``(name, experiment, record)``, its record its name, its
+    text and the text's sha256 (``set_calibration.design_record``): for a narrowed posterior,
     its round's alone, any name refused; for an amortized one, ``design`` alone when given, a name that is none of
-    ``DESIGNS`` refused, else every one of them, each read from its file (``read_design``). Each checked as the checks
-    check their design (``design_of``) and digested; each refused under the design, a model that is not one of one's
+    ``DESIGNS`` refused, else every one of them (``read_design``). Each checked as the checks check their design
+    (``design_of``) and written as its text; each refused under the design, a model that is not one of one's
     own under the model."""
     label = posterior.name or posterior.id
     if set_inference.narrowed_region(posterior) is not None:
@@ -218,7 +244,7 @@ def _designs(cfg, posterior, design: "str | None") -> list:
     held = []
     for name, experiment in chosen:
         set_calibration.design_of(cfg, posterior, experiment)
-        held.append((name, experiment, set_calibration.design_digest(experiment)))
+        held.append((name, experiment, set_calibration.design_record(experiment, name)))
     return held
 
 
@@ -274,13 +300,23 @@ def _said(label: str, entry: dict) -> str:
             f"{predictive}; {judged}: " + ("passes." if entry["passes"] else "fails."))
 
 
-def _decided(name: str, experiment, subsets: list) -> dict:
-    """The entry of the design ``name`` of a posterior of several variables, read from ``experiment``, its subsets'
-    entries ``subsets`` in their order (the module's account): the fields of the subset that decides it, the first that
-    fails, else the whole set's; the experiment; and every subset's entry."""
+def _decided(experiment, subsets: list) -> dict:
+    """The entry of a design of a posterior of several variables, read from ``experiment``, its subsets' entries
+    ``subsets`` in their order (the module's account): the fields of the subset that decides it, the first that fails,
+    else the whole set's; the experiment; and every subset's entry."""
     deciding = next((one for one in subsets if not one["passes"]), subsets[0])
     return {**deciding, "experiment": experiment.name, "subsets": subsets,
             "passes": all(one["passes"] for one in subsets)}
+
+
+def _same(record: dict, experiment, earlier: dict) -> dict:
+    """The entry of a design written ``record``, whose recordings are those of the design whose entry is ``earlier``:
+    what was read there, under this design's own name and text."""
+    own = {key: record[key] for key in ("name", "sha256")}
+    entry = {**earlier, **record, "same_as": earlier["name"]}
+    if "subsets" in earlier:
+        entry.update(experiment=experiment.name, subsets=[{**one, **own} for one in earlier["subsets"]])
+    return entry
 
 
 @public_entry
@@ -289,8 +325,8 @@ def pass_rule_sets(cfg, posterior, *, design: "str | None" = None, observations:
                    seed: "int | None" = None, device="cuda", name: str = "", note: str = "", store=None,
                    if_name_taken: str = "refuse"):
     """The pass rule of the set posterior ``posterior`` (a ``LoadedSetPosterior``) (the module's account): at every
-    design of it, or at ``design`` alone, each read from its file (``read_design``), and with each subset of its
-    variables its training drew, a calibration of ``observations`` observations of ``n_samples`` draws each and
+    design of it, or at ``design`` alone (``read_design``), and with each subset of its variables its training drew, a
+    calibration of ``observations`` observations of ``n_samples`` draws each and
     a predictive check of ``predictive_observations`` observations, simulated on the card ``device`` from the seed
     ``seed`` (one drawn and recorded when None), each written as its own record under ``note``. The rule's record is
     written to ``store`` (the process's store when None) under ``name``, with ``note`` (``if_name_taken`` says what is
@@ -298,10 +334,9 @@ def pass_rule_sets(cfg, posterior, *, design: "str | None" = None, observations:
 
     Refused before either check runs: a number of observations, of draws or of predictive observations below 1, each
     under its own key; a device that is not a card, under the device; a seed out of its range; a name that is taken; a
-    design that is none of the rule's, any design named for a narrowed posterior, a design file that cannot be read, a
-    design the posterior cannot be checked at or that cannot be written as its file, under the design, and a model that
-    is not one of one's own, under the model; no file of a design whose channels are the posterior's, or two twins,
-    under the design, naming the files read; a prior the posterior was trained from that cannot be read, under the
+    design that is none of the rule's, any design named for a narrowed posterior, a design the posterior cannot be
+    checked at or that cannot be written as its file, under the design, and a model that is not one of one's own, under
+    the model; a prior the posterior was trained from that cannot be read, under the
     posterior; and no card available, under the device."""
     store = resolve_store(store)
     count = require_at_least("observations", observations, 1)
@@ -328,7 +363,7 @@ def pass_rule_sets(cfg, posterior, *, design: "str | None" = None, observations:
     if not torch.cuda.is_available():
         raise Refusal("No card is available to this process, and the pass rule of a set posterior simulates its "
                       "checks on the card.", field="device")
-    names = [one for one, _experiment, _digest in designs]
+    names = [one for one, _experiment, _record in designs]
     subsets = experiments.drawn_subsets(replace(posterior.experiment, family=posterior.family))
     several = len(posterior.experiment.channels) > 1
     log.info(f"[sets] the pass rule of the posterior '{label}' at the design" + ("s " if len(names) > 1 else " ")
@@ -338,7 +373,15 @@ def pass_rule_sets(cfg, posterior, *, design: "str | None" = None, observations:
              + f": a calibration of {count:,} observations of {n:,} draws each and a predictive check of "
              f"{predictive_count:,} observations at each, seed {seed}" + (" (drawn)." if drawn_seed else "."))
     entries, parents = [], {"posterior": posterior.id, "prior": prior.id}
-    for at_design, experiment, digest in designs:
+    checked = []
+    for at_design, experiment, record in designs:
+        earlier = next((entry for entry, theirs in checked if check_sets.equal(experiment, theirs)), None)
+        if earlier is not None:
+            entries.append(_same(record, experiment, earlier))
+            log.info(f"[sets] the design '{at_design}' holds the recordings of the design '{earlier['name']}', under "
+                     f"the same drives, so it is not checked again: it {'passes' if earlier['passes'] else 'fails'} "
+                     "with it.")
+            continue
         read = []
         for subset in subsets:
             at = f"the design '{at_design}'" + (f" with {', '.join(subset)}" if several else "")
@@ -350,21 +393,25 @@ def pass_rule_sets(cfg, posterior, *, design: "str | None" = None, observations:
                                                               observations=predictive_count, seed=seed,
                                                               device=device, note=note, store=store)
             log.info(f"[sets] the predictive check at {at} is written as calibration {predictive.id}.")
-            entry = _entry(at_design, digest, calibration, predictive, amortized)
+            entry = _entry(at_design, record["sha256"], calibration, predictive, amortized)
             if several:
                 entry["variables"] = list(subset)
             log.info(_said(label, entry))
             read.append(entry)
             parents[parent_key("calibration", at_design, subset)] = calibration.id
             parents[parent_key("predictive", at_design, subset)] = predictive.id
-        entries.append(_decided(at_design, experiment, read) if several else read[0])
+        entries.append({**(_decided(experiment, read) if several else read[0]), "text": record["text"],
+                        "same_as": None})
+        checked.append((entries[-1], experiment))
     every = design is None
     passes = all(entry["passes"] for entry in entries) if every else None
     full_size = (count, n, predictive_count) == (CALIBRATION_OBSERVATIONS, CALIBRATION_DRAWS, PREDICTIVE_OBSERVATIONS)
     log.info(f"[sets] the pass rule of the posterior '{label}': "
              + (("passes" if passes else "fails") + (" at its design." if len(entries) == 1 else " at its designs.")
                 if every else f"not stated, the design '{names[0]}' checked alone.")
-             + ("" if full_size else " Read below the checks' full sizes, it is a reading, not a verdict."))
+             + ("" if full_size else " Read below the checks' full sizes, it is a reading, not a verdict.")
+             + ("" if posterior.family.conditions[1] else " It was never checked on driven recordings: the ranges the "
+                                                          "posterior was trained over draw no drive."))
     settings = {"designs": names, "observations": count, "n_samples": n, "predictive_observations": predictive_count,
                 "seed": seed}
     results = _plain({"mode": "sets", "what": WHAT, "full_size": full_size, "seed": seed,

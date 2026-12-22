@@ -20,11 +20,11 @@ On the processor, the two checks standing in, each writing its record as the che
       the store knows, so that no check it names is deleted under it; every refusal comes before any check runs;
     * a line names each check's record as it is written, before the next check runs, so that a rule that runs out of
       the card's memory at a later design leaves those written named;
-    * each design is read from the file of the model's experiments named for it when its channels are the
-      posterior's, else from the one named after it whose channels are: a posterior of x alone reads the files it
-      always read, whatever else is named after them, one of x and p their twins; a twin that cannot be read is
-      skipped with a warning; none, or two twins, refused under the design naming the files read, before anything is
-      checked;
+    * each design is read from the file of the model's experiments named for it when it is of the posterior's variables
+      and ranges, else from the one named after it that is, else made from the posterior's own experiment: a posterior
+      of x alone reads the files it always read, whatever else is named after them, one of x and p their twins; a twin
+      that cannot be read is skipped with a warning; an experiment that is none of the rule's three is read by its
+      variables, and none, or two twins, refused under the design naming the files read;
     * a posterior of two variables is checked at each design with every subset of its variables its training drew,
       each check's record named under a key the store knows; a design passes only when it passes with every subset,
       the floor judged at the spontaneous pair with each, and the rule passes only when every design passes.
@@ -49,8 +49,8 @@ from core.artifacts.store import _PARENT_KEYS, StoreError
 from core.experiments import Box, Recording, read_experiment
 from core.Helpers import file_manager
 from core.refusals import Refusal
-from core.SBI import (design_draws, set_calibration, set_inference, set_pass_rule, set_predictive, set_records,
-                      set_rounds, set_training, statistic_sets)
+from core.SBI import (check_sets, design_draws, set_calibration, set_inference, set_pass_rule, set_predictive,
+                      set_records, set_rounds, set_training, statistic_sets)
 from core.SBI.set_encoder import flags_of
 from core.SBI.set_inference import GivenRecording
 from tests._fixtures import _prior_artifact, two_variable_set_posterior
@@ -170,7 +170,7 @@ class _Checks:
             ranks[:, names.index(failing)] = 0
         spreads = torch.full((observations, len(names)), 0.5, dtype=torch.float64)
         results = {"mode": "sets", "check": "calibration",
-                   "design": {"name": design.name, "sha256": set_calibration.design_digest(design)}, "seed": seed,
+                   "design": set_calibration.design_record(design), "seed": seed,
                    **set_calibration.calibration_results(names, ranks, spreads, n_samples=n_samples,
                                                          simulated=observations, redrawn=0,
                                                          redrawn_as=set_calibration.redrawn_key(posterior),
@@ -204,7 +204,7 @@ class _Checks:
                     "flagged": not passing} for number in range(1, observations + 1)]
         flagged = 0 if passing else observations
         results = {"mode": "sets", "check": "predictive",
-                   "design": {"name": design.name, "sha256": set_calibration.design_digest(design)},
+                   "design": set_calibration.design_record(design),
                    "observation": None, "seed": seed, "draws": draws, "tests": tests, "level": set_predictive.LEVEL,
                    "statistics": {"names": list(set_predictive.STATISTICS),
                                   "spectrum_run": set_predictive.SPECTRUM_RUN,
@@ -410,8 +410,9 @@ def test_each_check_writes_its_record_and_the_rule_names_them(cfg, held, monkeyp
         calibration = held.store.load_calibration(entry["calibration"])
         predictive = held.store.load_calibration(entry["predictive"])
         assert (calibration.results["check"], predictive.results["check"]) == ("calibration", "predictive")
-        assert calibration.results["design"] == predictive.results["design"] == {"name": entry["name"],
-                                                                                 "sha256": entry["sha256"]}
+        assert calibration.results["design"] == predictive.results["design"] == {
+            key: entry[key] for key in ("name", "sha256", "text")}
+        assert entry["same_as"] is None
         assert calibration.name == predictive.name == ""
         parents[set_pass_rule.parent_key("calibration", entry["name"])] = calibration.id
         parents[set_pass_rule.parent_key("predictive", entry["name"])] = predictive.id
@@ -508,7 +509,8 @@ def test_every_refusal_is_made_before_anything_is_checked(cfg, held, monkeypatch
 
 
 # ── the designs' twins and the subsets ───────────────────────────────────────────────────────────────────────────────
-#: An entry of a design of a posterior of one variable, as the rule has always written it.
+#: What an entry holds of a design's checks with one set of variables, as the rule has always written it; beside them
+#: the design's own entry holds its text and the earlier design it is read as.
 _ONE_VARIABLE_ENTRY = {"name", "sha256", "calibration", "predictive", "coverage_holds", "least_coverage", "floor",
                        "flagged", "predictive_read", "predictive_passes", "passes"}
 
@@ -519,7 +521,7 @@ def test_the_twin_of_each_design_is_the_file_whose_channels_are_the_posteriors(c
     always read, ``spontaneous-pair.json``, ``bench.json`` and ``largest.json``, and one of x and p their twins,
     ``spontaneous-pair-two.json`` and the others. A channel's measurement noise is no part of the match. The rule of a
     posterior of x alone hands each check the design read from that file, the variables x alone, and writes each
-    design's entry as it always did."""
+    design's entry as it always did, with the design's text."""
     folder = config.experiments_folder(_NAME)
     for design in set_pass_rule.DESIGNS:
         assert set_pass_rule.read_design(cfg, held.posterior, design) == read_experiment(folder / f"{design}.json")
@@ -533,50 +535,51 @@ def test_the_twin_of_each_design_is_the_file_whose_channels_are_the_posteriors(c
         ("calibration", "bench", ("x",)), ("predictive", "bench", ("x",))]
     assert checks.calls[0][1] == read_experiment(folder / "bench.json")
     (entry,) = rule.results["designs"]
-    assert set(entry) == _ONE_VARIABLE_ENTRY and entry["name"] == "bench"
+    assert set(entry) == _ONE_VARIABLE_ENTRY | {"text", "same_as"} and entry["name"] == "bench"
     assert set(rule.manifest.parents) == {"posterior", "prior", "calibration_bench", "predictive_bench"}
 
 
 def test_a_design_with_no_twin_or_two_is_refused_naming_the_files(cfg, held, two, monkeypatch, tmp_path):
-    """A folder of experiments holding no file for a design whose channels are the posterior's, or two twins that are,
-    is refused under the design, naming each file read: a posterior of x and p where ``bench.json`` records x alone;
-    one of x alone where ``bench-two.json`` records x and p; one of x and p where ``bench-two.json`` and
-    ``bench-copy.json`` both record them, naming both. Those three open by naming the design, and say that the observed
-    variables are not the posterior's. A folder with no file named for the design at all is refused
-    under the design, naming it, and so is one whose file named for it cannot be read, each in the reader's own words.
-    Each before either check runs or anything is written."""
+    """A folder of experiments holding no file for a design that is none of the rule's three whose variables are the
+    posterior's, or two twins that are, is refused under the design, naming each file read: a posterior of x and p where
+    ``usual.json`` records x alone; one of x alone where ``usual-two.json`` records x and p; one of x and p where
+    ``usual-two.json`` and ``usual-copy.json`` both record them, naming both. Those three open by naming the design, and
+    say that the observed variables are not the posterior's. A folder with no file named for the design at all is
+    refused under the design, naming it, and so is one whose file named for it cannot be read, each in the reader's own
+    words. One of the rule's three needs no file: the same files, named for the bench design, leave the posterior its
+    set made from its own experiment, which the rule checks it at."""
     folder = config.experiments_folder(_NAME)
     shipped = {name: (folder / f"{name}.json").read_text(encoding="utf-8") for name in ("bench", "bench-two")}
     monkeypatch.setattr(set_pass_rule.config, "experiments_folder", lambda model: tmp_path)
-    checks = _Checks(held).install(monkeypatch)
-    before = len(held.store.list("calibration")), len(held.store.list("diagnostic"))
 
-    def holding(**files):
+    def holding(files: dict, name: str):
         for one in tmp_path.iterdir():
             one.unlink()
-        for name, text in files.items():
-            (tmp_path / f"{name}.json").write_text(text, encoding="utf-8")
+        for ending, text in files.items():
+            (tmp_path / f"{name}{ending}.json").write_text(text, encoding="utf-8")
 
-    for files, posterior, named in (({"bench": shipped["bench"]}, two.posterior, ["bench.json"]),
-                                    ({"bench-two": shipped["bench-two"]}, held.posterior, ["bench-two.json"]),
-                                    ({"bench": shipped["bench"], "bench-two": shipped["bench-two"],
-                                      "bench-copy": shipped["bench-two"]}, two.posterior,
-                                     ["bench-copy.json", "bench-two.json"]),
-                                    ({"spontaneous-pair": shipped["bench"]}, held.posterior, ["bench"]),
-                                    ({"bench": "{ not an experiment"}, held.posterior, ["bench.json"])):
-        holding(**files)
+    for files, posterior, named in (({"": shipped["bench"]}, two.posterior, ["usual.json"]),
+                                    ({"-two": shipped["bench-two"]}, held.posterior, ["usual-two.json"]),
+                                    ({"": shipped["bench"], "-two": shipped["bench-two"],
+                                      "-copy": shipped["bench-two"]}, two.posterior,
+                                     ["usual-copy.json", "usual-two.json"]),
+                                    ({}, held.posterior, ["usual"]),
+                                    ({"": "{ not an experiment"}, held.posterior, ["usual.json"])):
+        holding(files, "usual")
         with pytest.raises(Refusal) as refused:
-            set_pass_rule.read_design(cfg, posterior, "bench")
+            set_pass_rule.read_design(cfg, posterior, "usual")
         said = str(refused.value)
         assert refused.value.field == "design" and all(name in said for name in named), (files.keys(), said)
-        mismatched = files.get("bench") == shipped["bench"] or "bench-two" in files
-        assert said.startswith("The design 'bench' is read from ") == mismatched, (files.keys(), said)
+        mismatched = files.get("") == shipped["bench"] or "-two" in files
+        assert said.startswith("The design 'usual' is read from ") == mismatched, (files.keys(), said)
         assert ("whose observed variables are those the posterior " in said) == mismatched, (files.keys(), said)
         assert "channel" not in said, (files.keys(), said)
-        with pytest.raises(Refusal) as refused:
-            set_pass_rule.pass_rule_sets(cfg, posterior, design="bench", store=held.store, **_SMALL)
-        assert refused.value.field == "design", (files.keys(), str(refused.value))
-    assert checks.calls == [] and (len(held.store.list("calibration")), len(held.store.list("diagnostic"))) == before
+        holding(files, "bench")
+        made = check_sets.made("bench", posterior.experiment)
+        assert set_pass_rule.read_design(cfg, posterior, "bench") == made, files.keys()
+        checks = _Checks(held).install(monkeypatch)
+        set_pass_rule.pass_rule_sets(cfg, posterior, design="bench", store=held.store, **_SMALL)
+        assert all(design == made for _check, design, _kwargs in checks.calls) and checks.calls, files.keys()
 
 
 def test_a_design_whose_only_twin_cannot_be_read_is_refused_naming_it_with_why(cfg, held, two, monkeypatch, tmp_path):
@@ -595,7 +598,7 @@ def test_a_design_whose_only_twin_cannot_be_read_is_refused_naming_it_with_why(c
         for name, text in files.items():
             (tmp_path / f"{name}.json").write_text(text, encoding="utf-8")
         with pytest.raises(Refusal) as refused:
-            set_pass_rule.read_design(cfg, two.posterior, "bench")
+            set_pass_rule.read_design(cfg, two.posterior, "usual")
         assert refused.value.field == "design"
         return str(refused.value)
 
@@ -605,16 +608,16 @@ def test_a_design_whose_only_twin_cannot_be_read_is_refused_naming_it_with_why(c
         (problem,) = unread.value.problems
         return problem.message
 
-    said = refused_with(**{"bench": shipped["bench"], "bench-two": broken})
-    assert "of the files read ('bench.json'), none is" in said, said
-    assert "'bench-two.json', named after it, cannot be read" in said and why("bench-two").rstrip(".") in said, said
-    said = refused_with(**{"bench-two": broken})
+    said = refused_with(**{"usual": shipped["bench"], "usual-two": broken})
+    assert "of the files read ('usual.json'), none is" in said, said
+    assert "'usual-two.json', named after it, cannot be read" in said and why("usual-two").rstrip(".") in said, said
+    said = refused_with(**{"usual-two": broken})
     assert "of the files read" not in said, said
-    assert "'bench-two.json', named after it, cannot be read" in said and why("bench-two").rstrip(".") in said, said
-    said = refused_with(**{"bench": shipped["bench"], "bench-two": broken, "bench-again": "{ not an experiment"})
-    assert all(f"'{name}.json', named after it, cannot be read" in said for name in ("bench-again", "bench-two")), said
-    (tmp_path / "bench-third.json").write_text(shipped["bench-two"], encoding="utf-8")
-    assert set_pass_rule.read_design(cfg, two.posterior, "bench").name == "bench-third"
+    assert "'usual-two.json', named after it, cannot be read" in said and why("usual-two").rstrip(".") in said, said
+    said = refused_with(**{"usual": shipped["bench"], "usual-two": broken, "usual-again": "{ not an experiment"})
+    assert all(f"'{name}.json', named after it, cannot be read" in said for name in ("usual-again", "usual-two")), said
+    (tmp_path / "usual-third.json").write_text(shipped["bench-two"], encoding="utf-8")
+    assert set_pass_rule.read_design(cfg, two.posterior, "usual").name == "usual-third"
 
 
 def test_the_file_named_for_a_design_is_read_first_and_a_twin_that_cannot_be_read_is_skipped(cfg, held, two,
@@ -639,7 +642,7 @@ def test_the_file_named_for_a_design_is_read_first_and_a_twin_that_cannot_be_rea
 
     def warned():
         return [record.getMessage() for record in caplog.records
-                if record.name == set_pass_rule.__name__ and record.levelno == logging.WARNING]
+                if record.name in (set_pass_rule.__name__, check_sets.__name__) and record.levelno == logging.WARNING]
 
     broken = "{ not an experiment"
     for files, at, posterior, read, skipped in (

@@ -528,7 +528,8 @@ def test_an_unreadable_observation_is_out_of_n_and_counted(cfg, held, monkeypatc
     manifest = loaded.manifest
     assert manifest.kind == "calibration" and manifest.name == "unreadable"
     assert manifest.parents == {"posterior": held.posterior.id, "prior": held.prior.id}
-    digest = hashlib.sha256(experiments.experiment_text(design).encode("utf-8")).hexdigest()
+    text = experiments.experiment_text(design)
+    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
     assert set(manifest.body) == {"results"} and manifest.config["observations"] == 3
     assert manifest.config["n_samples"] == 40 and manifest.config["seed"] == 5
     results = loaded.results
@@ -536,7 +537,7 @@ def test_an_unreadable_observation_is_out_of_n_and_counted(cfg, held, monkeypatc
                             "floor", "non_finite_draws", "in_distribution"}
     assert results["non_finite_draws"] == {"draws": 0, "observations": 0, "unranked": 0}
     assert results["mode"] == "sets" and results["check"] == "calibration"
-    assert results["design"] == {"name": "design", "sha256": digest} and results["seed"] == 5
+    assert results["design"] == {"name": "design", "sha256": digest, "text": text} and results["seed"] == 5
     assert json.loads((loaded.path / "results.json").read_text(encoding="utf-8")) == results
     assert results["observations"] == {"simulated": 3, "read": 2, "left_out": 1, "time_scales_redrawn": 0}
     names = list(cfg.params_dict) + list(cfg.rescale_params)

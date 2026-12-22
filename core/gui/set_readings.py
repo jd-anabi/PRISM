@@ -17,7 +17,7 @@ from dataclasses import dataclass
 
 # The most trainings an averaged training averages, and the fewest saved trainings an average is made of: the engine's,
 # read where it reads them, in a module that loads no torch.
-from core.refusals import FEWEST_AVERAGED, MOST_TRAININGS  # noqa: F401  (read as set_readings' own)
+from core.refusals import FEWEST_AVERAGED, MOST_TRAININGS, Refusal  # noqa: F401  (the counts read as set_readings' own)
 
 #: The set trainer's built-in sizes: the rows of a pass, of the validation, the most passes, the time each training
 #: may take in seconds, and the passes without improvement after which a training stops.
@@ -45,6 +45,34 @@ PASSED_AT = "Passed at {} of {} designs"
 PASSED_AT_ITS_ROUND = "Passed at its round's design"
 FAILED_AT_ITS_ROUND = "Failed at its round's design"
 VARIANT = "pass rule"
+
+
+def sets_to_check(draft) -> dict:
+    """The three sets of recordings a posterior trained now would be checked on, by their names: those of the experiment
+    ``draft``, step 1's, holds, its file read as it stands, each read or made as the pass rule reads it
+    (``check_sets.read``). For one that cannot be made, the refusal's sentence, as for all three when the experiment's
+    file cannot be read. None at all while step 1 holds no experiment."""
+    if not getattr(draft, "experiment", ""):
+        return {}
+    from core.SBI import check_sets                  # here, not at the top: this module imports nothing of the set path
+    try:
+        trained = draft.read_experiment()
+    except Refusal as refused:
+        return dict.fromkeys(DESIGNS, refused.message)
+    found = {}
+    for name in DESIGNS:
+        try:
+            found[name] = check_sets.read(draft.experiment_path().parent, name, trained)
+        except Refusal as refused:
+            found[name] = refused.message
+    return found
+
+
+def draws_a_drive(posterior) -> bool:
+    """Whether the ranges the posterior in use was trained over draw a driven recording; True for one that holds no
+    ranges to read."""
+    counts = getattr(getattr(posterior, "family", None), "conditions", None)
+    return counts is None or counts[1] > 0
 
 
 def _members(manifest) -> "int | None":

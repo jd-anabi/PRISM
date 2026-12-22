@@ -43,6 +43,8 @@ FLOOR_JUDGED_TEXT = "It is judged here, where it must be at most {:g}."
 FLOOR_REPORTED_TEXT = "It is judged at two spontaneous recordings; here it is reported, not judged."
 FLOOR_ROUND_TEXT = "A narrowed posterior's floor is reported, not judged."
 FLOOR_NONE_TEXT = "Its narrowing could not be read."
+#: What a design says that was not checked again, its recordings being those of an earlier one, named as its row is.
+SAME_AS_TEXT = "Its recordings are those of '{}', so it was not checked again: what follows was read there."
 #: A line for each set of variables a design was decided for: the variables by name, the state, whether the design's
 #: own state and the sections under the lines are this one's, its least coverage (``LEAST_TEXT``) and its floor.
 ALONE_TEXT = "{} alone"
@@ -103,6 +105,13 @@ def _flagged_said(entry: Mapping) -> str:
     flagged, read = _whole(entry.get("flagged")), _whole(entry.get("predictive_read"))
     return (FLAGGED_TEXT.format(flagged, read, check_readings.flagged_at_most(read)) if None not in (flagged, read)
             else "")
+
+
+def same_as_said(entry: "Mapping | None") -> str:
+    """The sentence of a design whose ``entry`` names an earlier one it holds the recordings of; "" for any other, as
+    for every design of a record made before one was named."""
+    earlier = entry.get("same_as") if entry is not None else None
+    return SAME_AS_TEXT.format(check_readings.design_words(earlier)) if isinstance(earlier, str) and earlier else ""
 
 
 def subset_lines(entry: Mapping) -> tuple[tuple[str, str], ...]:

@@ -53,11 +53,13 @@ listed as not judged for Y. A variable no readable pair leaves out, none lacking
 judged, and is listed so, never claimed. A narrowed posterior is read with its whole set alone, so that no pair leaves
 a variable out: it makes no claim, every variable listed as not judged, and no posterior confirms one. A claim is
 unconfirmed until a posterior trained without Y, from the same prior, on the same experiment with Y alone taken out,
-is read at every design: confirmed when it narrows q to above t at every design, not confirmed when it narrows it to t
-or below at any, and unconfirmed while a design it could not read leaves the question open.
+is read at every design, at the report's own recordings: confirmed when it narrows q to above t at every design, not
+confirmed when it narrows it to t or below at any, and unconfirmed while a design it could not read leaves the question
+open.
 
-``LIMITS`` are written into every record of the report, word for word.
-"""
+THE RECORD names each design read, the report's and each confirming posterior's, by its name, its whole text and the
+text's sha256 (``set_calibration.design_record``). ``LIMITS`` are written into every record of the report, word for
+word."""
 from __future__ import annotations
 
 import itertools
@@ -463,15 +465,6 @@ def _subsets(posterior) -> tuple[list, set]:
     return every, set(experiments.drawn_subsets(replace(posterior.experiment, family=posterior.family)))
 
 
-def _recordings(experiment) -> list:
-    """Each recording of ``experiment``, in its order, as its condition's record and its frames."""
-    conditions = {condition.name: condition for condition in experiment.conditions}
-    interval = float(experiment.frame_interval)
-    return [(None if recording.condition is None
-             else set_inference.condition_record(conditions[recording.condition]),
-             round(recording.length / interval)) for recording in experiment.recordings]
-
-
 def _left_out(posterior, other) -> "str | None":
     """The variable the experiment of ``other`` takes out of the posterior's: None unless its channels are the
     posterior's, recorded alike in their order, with exactly one taken out, at the same frame interval, of the same
@@ -480,22 +473,23 @@ def _left_out(posterior, other) -> "str | None":
     names = [channel.name for channel in mine.channels]
     for variable in names:
         rest = tuple(channel for channel in mine.channels if channel.name != variable)
-        if not set_inference.recorded_alike(theirs.channels, rest):
+        if not experiments.recorded_alike(theirs.channels, rest):
             continue
         family = replace(posterior.family, keep={key: share for key, share in posterior.family.keep.items()
                                                  if key != variable})
-        if (theirs.model == mine.model and float(theirs.frame_interval) == float(mine.frame_interval)
+        if (theirs.model == mine.model and experiments.same_interval(theirs.frame_interval, mine.frame_interval)
                 and other.family == family):
             return variable
     return None
 
 
 def _confirming(cfg, posterior, confirming, chosen: list) -> list:
-    """Each confirming posterior, in its order, as ``(variable, posterior, [(name, experiment, designs, sha256)])``:
-    the variable it was trained without and the design of each name in ``chosen`` it reads, every variable of its own.
+    """Each confirming posterior, in its order, as ``(variable, posterior, [(name, experiment, designs, record)])``:
+    the variable it was trained without and each design of ``chosen``, read at the report's own recordings with every
+    variable of its own (``set_pass_rule.confirming_design``), with what the record keeps of it.
     Refused under the confirming posterior: a narrowed posterior read, or a narrowed one given; one from another prior;
-    one whose experiment is not the posterior's with exactly one variable taken out; a second for one variable; a
-    design it cannot read, or reads with other recordings than the posterior's, in their conditions or lengths."""
+    one whose experiment is not the posterior's with exactly one variable taken out; a second for one variable; and a
+    design it cannot be read at."""
     if confirming and set_inference.narrowed_region(posterior) is not None:
         raise Refusal(f"The posterior '{posterior.name or posterior.id}' is narrowed: it is read at its round's design "
                       f"with the whole set of its variables alone, so that no pair leaves a variable out, and it makes "
@@ -524,21 +518,7 @@ def _confirming(cfg, posterior, confirming, chosen: list) -> list:
         taken[variable] = label
         at = []
         for name, experiment in chosen:
-            try:
-                theirs = set_pass_rule.read_design(cfg, other, name)
-            except Refusal as error:
-                raise Refusal(f"The confirming posterior '{label}' cannot read the design '{name}': "
-                              f"{str(error).rstrip('.')}.", field="confirm") from None
-            mine, read = _recordings(experiment), _recordings(theirs)
-            if len(mine) != len(read):
-                raise Refusal(f"The confirming posterior '{label}' reads the design '{name}' as {len(read)} "
-                              f"recordings, where the posterior reads {len(mine)}: a claim is confirmed at the same "
-                              f"recordings.", field="confirm")
-            for number, (one, two) in enumerate(zip(mine, read), start=1):
-                if one != two:
-                    raise Refusal(f"Recording {number} of the design '{name}' as the confirming posterior '{label}' "
-                                  f"reads it is not the posterior's, in its condition or its length: a claim is "
-                                  f"confirmed at the same recordings.", field="confirm")
+            theirs = set_pass_rule.confirming_design(cfg, other, name, experiment)
             try:
                 rows = set_calibration.design_of(cfg, other, theirs)
             except Refusal as error:
@@ -546,7 +526,7 @@ def _confirming(cfg, posterior, confirming, chosen: list) -> list:
                     raise
                 raise Refusal(f"The confirming posterior '{label}' cannot read the design '{name}': "
                               f"{str(error).rstrip('.')}.", field="confirm") from None
-            at.append((name, theirs, rows, set_calibration.design_digest(theirs)))
+            at.append((name, theirs, rows, set_calibration.design_record(theirs, name)))
         held.append((variable, other, at))
     return held
 
@@ -669,10 +649,10 @@ def report_sets(cfg, posterior, *, designs=None, threshold=None, confirming=(),
     chosen = _named(cfg, posterior, designs)
     planned = []
     for design_name, experiment in chosen:
-        digest = set_calibration.design_digest(experiment)
+        record = set_calibration.design_record(experiment, design_name)
         rows = [(subset, set_calibration.design_of(cfg, posterior, experiment, variables=subset)
                  if subset in drawn_sets else None) for subset in every]
-        planned.append((design_name, experiment, digest, rows))
+        planned.append((design_name, experiment, record, rows))
     confirmed = _confirming(cfg, posterior, confirming, chosen)
     label = posterior.name or posterior.id
     reference = posterior.manifest.parents.get("prior")
@@ -694,7 +674,7 @@ def report_sets(cfg, posterior, *, designs=None, threshold=None, confirming=(),
     drawn = None
     with set_calibration.drawn_inside(posterior):
         draws = set_calibration.row_draws(cfg, posterior, prior)
-        for design_name, experiment, digest, rows in planned:
+        for design_name, experiment, record, rows in planned:
             prior_cov = None
             subsets = []
             for subset, designs_rows in rows:
@@ -718,7 +698,7 @@ def report_sets(cfg, posterior, *, designs=None, threshold=None, confirming=(),
                     rarely.add((design_name, subset))
             own = _spreads(prior_cov, names)         # every design reads the posterior's whole set at least
             spread = own if spread is None else spread
-            read_designs.append({"name": design_name, "sha256": digest, "subsets": subsets,
+            read_designs.append({**record, "subsets": subsets,
                                  **({} if own == spread else {"spread": own})})
     variables = [channel.name for channel in posterior.experiment.channels]
     claims, not_judged = (([], []) if threshold is None
@@ -729,7 +709,7 @@ def report_sets(cfg, posterior, *, designs=None, threshold=None, confirming=(),
         log.info(f"[identifiability] confirming the claims on {variable} with the posterior '{label_of}', trained "
                  f"without it.")
         entries, held = [], {}
-        for design_name, _experiment, designs_rows, digest in at:
+        for design_name, _experiment, designs_rows, record in at:
             _simulated, _representation, results, _hook = _simulated_read(cfg, other, prior, designs_rows, count=count,
                                                                          n=n, seed=seed, card=card, names=names)
             del _simulated, _representation
@@ -737,7 +717,7 @@ def report_sets(cfg, posterior, *, designs=None, threshold=None, confirming=(),
                                      f" of the posterior '{label_of}', trained without {variable}, at the design "
                                      f"'{design_name}'")
             parameters = [{"name": entry["name"], "narrowing": entry["narrowing"]} for entry in results["parameters"]]
-            entries.append({"name": design_name, "sha256": digest, "parameters": parameters})
+            entries.append({**record, "parameters": parameters})
             held[design_name] = (None if not results["observations"]["read"]
                                  else {entry["name"]: entry["narrowing"] for entry in parameters})
         confirming_read.append({"variable": variable, "posterior": other.id, "designs": entries})

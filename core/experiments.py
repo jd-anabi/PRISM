@@ -347,6 +347,26 @@ def default_experiment(model: str, first_variable: str) -> Experiment:
                       length=Box(SHORTEST_LENGTH_S, LONGEST_LENGTH_S, "log"), keep={first_variable: 1.0}))
 
 
+# ── two experiments beside each other ───────────────────────────────────────────────────────────────────────────────
+
+def recorded_as(channel: Channel) -> tuple:
+    """What of the channel ``channel`` a recording is read by: its name, its expression, its scale and its offset; its
+    measurement noise is no part of it."""
+    return channel.name, channel.expr, channel.scale, channel.offset
+
+
+def recorded_alike(channels, trained) -> bool:
+    """Whether the channels ``channels`` are recorded as the channels ``trained`` are: as many, each its name, its
+    expression, its scale and its offset the same, in their order; a channel's measurement noise is no part of it."""
+    return len(channels) == len(trained) and all(recorded_as(one) == recorded_as(held)
+                                                 for one, held in zip(channels, trained))
+
+
+def same_interval(one: float, other: float) -> bool:
+    """Whether the frame interval ``one`` is ``other``, both in seconds: within ``INTERVAL_TOLERANCE`` of it."""
+    return abs(one - other) <= INTERVAL_TOLERANCE * other
+
+
 # ── the variables ────────────────────────────────────────────────────────────────────────────────────────────────────
 
 def subset_of(experiment: Experiment, variables: Sequence[str] | None) -> tuple[str, ...]:

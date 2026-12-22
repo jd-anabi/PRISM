@@ -72,7 +72,7 @@ SET_CHECKS: tuple[CheckEntry, ...] = (
                "pass rule"),
     CheckEntry(DESIGN_KEY.format("bench"), 2, "The bench design",
                "Is the posterior honest about its uncertainty, and do its draws simulate recordings like the "
-               "observation's, at the bench design of spontaneous and driven recordings?",
+               "observation's, at the experiment's own recordings?",
                "The pass rule", "Decides", AT_THIS_DESIGN_WORDS, STOP_THE_RULE_WORDS, "diagnostic", "sets",
                "pass rule"),
     CheckEntry(DESIGN_KEY.format("largest"), 3, "The largest design",

@@ -172,19 +172,18 @@ class DesignPage(QWidget):
         box.addStretch(1)
 
     def show_design(self, key: str, row, *, about: str, posterior: str, records: Sequence) -> None:
-        """Show the design of the check ``key`` as its ``row`` has it decided: the state in the heading, ``about`` and
-        when it was read for the posterior named ``posterior`` under it, then each check of the design from the rule's
-        record and the two records it wrote there, found among ``records``. Each figure's file is read here, so the page
-        calls this at its readings alone."""
+        """Show the design of the check ``key`` as its ``row`` has it decided: the state in the heading, ``about``, when
+        it was read for the posterior named ``posterior`` and the earlier design it was read as under it, then each
+        check of the design from the rule's record and the two records it wrote there, found among ``records``. Each
+        figure's file is read here, so the page calls this at its readings alone."""
         self.key = key
         name = set_entry(key).name
         state = row.state if row is not None else "Not run yet"
         self.title.setText(RESULT_TITLE.format(name, state))
         when = date_text(row.when) if row is not None and row.when is not None else ""
-        self.lead.set_text(" ".join(part for part in (about, READ_FOR_TEXT.format(posterior, when) if when else "")
-                                    if part))
-        record = row.record if row is not None else None
-        entry = _entry_of(record, design_of(key))
+        entry = _entry_of(row.record if row is not None else None, design_of(key))
+        self.lead.set_text(" ".join(part for part in (about, READ_FOR_TEXT.format(posterior, when) if when else "",
+                                                      check_results.same_as_said(entry)) if part))
         self.subsets.set_lines(() if entry is None else check_results.subset_lines(entry))
         if entry is None:
             for region in (self.calibration, self.floor, self.predictive):

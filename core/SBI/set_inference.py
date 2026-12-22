@@ -104,8 +104,8 @@ is given them, at the design's frame interval, each named by its file in the obs
 not finite is refused under the cell. They are then read and drawn from as an inference reads and draws from its
 recordings, a recording that reduces to numbers not all finite refused under the cell, and written as an inference
 writes them: the observation's record holds each recording's file beside its recordings, its source of kind
-``"simulated"`` holds the truth (``params``, ``rescale``), the cell's file and its hash (``cell``), the design's name
-and the hash of its text (``design``) and the seed (``seed``); the inference's results hold each parameter's truth
+``"simulated"`` holds the truth (``params``, ``rescale``), the cell's file and its hash (``cell``), the design's name,
+its text and the hash of it (``design``) and the seed (``seed``); the inference's results hold each parameter's truth
 (``truth``) beside its quantiles. A narrowed posterior reads it as it reads recordings, its design under the design.
 The observation's recordings are the inference's own, so an inference given its files reads what this one read.
 
@@ -220,25 +220,10 @@ def _names(channels) -> str:
     return ", ".join(channel.name for channel in channels)
 
 
-def _recorded(channel) -> tuple:
-    """What of the channel ``channel`` a recording is read by: its name, its expression, its scale and its offset; its
-    measurement noise is no part of it."""
-    return channel.name, channel.expr, channel.scale, channel.offset
-
-
-def recorded_alike(channels, trained) -> bool:
-    """Whether the channels ``channels`` are recorded as the channels ``trained`` are: as many, each its name, its
-    expression, its scale and its offset the same, in their order; a channel's measurement noise is no part of it. The
-    experiment check's own match (``_refuse_another_experiment``), by which the pass rule also finds the file of each
-    of its designs (core/SBI/set_pass_rule.py)."""
-    return len(channels) == len(trained) and all(_recorded(one) == _recorded(held)
-                                                 for one, held in zip(channels, trained))
-
-
 def _refuse_another_experiment(cfg, posterior, experiment) -> None:
     """Refuse, under the experiment, an experiment that records otherwise than the posterior's training did: another
-    model, another count of channels, a channel, in its order, recorded otherwise (``recorded_alike``), or another
-    frame interval."""
+    model, another count of channels, a channel, in its order, recorded otherwise (``experiments.recorded_as``), or
+    another frame interval (``experiments.same_interval``)."""
     trained = posterior.experiment
     label = _posterior_label(posterior)
     if str(experiment.model).lower() != str(cfg.model).lower():
@@ -250,13 +235,13 @@ def _refuse_another_experiment(cfg, posterior, experiment) -> None:
                       f"{_counted(len(trained.channels), 'channel')} ({_names(trained.channels)}): a recording is read "
                       f"as the training's recordings were recorded.", field="experiment")
     for channel, held in zip(experiment.channels, trained.channels):
-        if _recorded(channel) != _recorded(held):
+        if experiments.recorded_as(channel) != experiments.recorded_as(held):
             raise Refusal(f"The experiment '{experiment.name}' records the channel {channel.name} as "
                           f"{channel.expr!r} (scale {channel.scale}, offset {channel.offset}), and the posterior "
                           f"'{label}' was trained on the channel {held.name} recorded as {held.expr!r} (scale "
                           f"{held.scale}, offset {held.offset}): a recording is read as the training's recordings were "
                           f"recorded.", field="experiment")
-    if abs(experiment.frame_interval - trained.frame_interval) > experiments.FRAME_TOLERANCE * trained.frame_interval:
+    if not experiments.same_interval(experiment.frame_interval, trained.frame_interval):
         raise Refusal(f"The experiment '{experiment.name}' records at a frame interval of "
                       f"{experiment.frame_interval:g} s, and the posterior '{label}' was trained at a frame interval "
                       f"of {trained.frame_interval:g} s.", field="experiment")
@@ -954,7 +939,7 @@ def write_set_observation(store, cfg, experiment, observed: Sequence[Observed], 
     them, its non-dimensional parameters under ``params`` and its dimensional ones under ``rescale``, by name. With
     ``own_files``, each recording is a file of the record too, ``recording_file_name``'s, holding ``recording_file``'s
     bytes, and its source names that file and its hash; ``cell``, ``design`` and ``seed``, what a cell simulated at a
-    design was simulated from (the cell's file and its hash, the design's name and the hash of its text, the seed),
+    design was simulated from (the cell's file and its hash, the design's name, its text and the hash of it, the seed),
     are held in the source under those keys when given. Returns its id. A ValueError, a caller's mistake, before
     anything is written, for a recording whose trace is not of its variables' columns: (frames,) for one variable,
     (frames, variables) for several."""
@@ -1336,7 +1321,7 @@ def infer_cell_sets(cfg, posterior, design, cell, *, variables=None, seed: "int 
     truth, cell_file = _cell_truth(cfg, cell)
     designs = set_calibration.design_of(cfg, posterior, design, variables=variables)
     subset = experiments.subset_of(design, variables)
-    design_record = {"name": design.name, "sha256": set_calibration.design_digest(design)}
+    held_design = set_calibration.design_record(design)
     set_calibration.truth_rows(cfg, posterior, designs, truth)
     if not torch.cuda.is_available():
         raise Refusal("No card is available to this process, and a cell is simulated at a design on the card.",
@@ -1360,7 +1345,7 @@ def infer_cell_sets(cfg, posterior, design, cell, *, variables=None, seed: "int 
                       f"cannot read: {error}", field="cell") from None
     return _inference_written(store, cfg, posterior, design, observed, drawn, n, accepted, name=name, note=note,
                               observation_name=observation_name, if_name_taken=if_name_taken, truth=truth,
-                              own_files=True, cell=cell_file, design=design_record, seed=seed, variables=subset)
+                              own_files=True, cell=cell_file, design=held_design, seed=seed, variables=subset)
 
 
 # ── the observation read back ────────────────────────────────────────────────────────────────────────────────────────

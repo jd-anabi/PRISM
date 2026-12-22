@@ -618,7 +618,7 @@ class InferPanel(StepPage):
         return tuple(facts)
 
     def _say_the_design(self, read) -> None:
-        """Under the design: what the design is, from its file, and the other designs offered."""
+        """Under the design: what the design is, and the other designs offered."""
         others = [self.design_list.itemText(at) for at in range(self.design_list.count())
                   if at != self.design_list.currentIndex()]
         about = getattr(read, "about", "") if read is not None and not isinstance(read, str) else ""
@@ -628,7 +628,7 @@ class InferPanel(StepPage):
     def read_disk(self) -> None:
         """The cell files and the saved bench experiments of the model in use listed again, the choices kept while the
         folders hold them; the cell chosen checked against the configuration in use and its values read; each design
-        read from its file; the table built as the run would build it; and the label of the observation a narrowed
+        read; the table built as the run would build it; and the label of the observation a narrowed
         posterior was narrowed around."""
         cfg, posterior = self._held()
         self._held_for = (cfg, posterior)
@@ -647,7 +647,7 @@ class InferPanel(StepPage):
                 self.bench_picker.repoint(bench, "")
             else:
                 self.bench_picker.refresh()
-            self._design_read = self._read_designs(cfg, model)
+            self._design_read = self._read_designs(cfg)
         path = self.cell_picker.selected_path()
         self._cell_problems, self._cell_values = [], ""
         if cfg is not None and path:
@@ -670,18 +670,18 @@ class InferPanel(StepPage):
             except Exception:                # noqa: BLE001 -- a record no longer in Records is said so
                 self._observation_label = NO_OBSERVATION_WORDS
 
-    def _read_designs(self, cfg, model: str) -> dict:
+    def _read_designs(self, cfg) -> dict:
         """Each design's experiment: with a set posterior in use, as its checks read it on the configuration ``cfg``
-        (``set_pass_rule.read_design``: for a posterior of several variables the design's twin of them); with none, the
-        file named for the design in the model's folder of experiments. For one that cannot be read, the refusal's
+        (``set_pass_rule.read_design``: the set of that name of the experiment it was trained for); with none, the set
+        of the experiment step 1 holds (``set_readings.sets_to_check``). For one that cannot be read, the refusal's
         sentence."""
         posterior, found = self._set_posterior(), {}
-        if posterior is not None:
-            from core.SBI import set_pass_rule       # here, not at the top: no window opens on the set path
+        if posterior is None:
+            return set_readings.sets_to_check(getattr(getattr(self._screen, "session", None), "draft", None))
+        from core.SBI import set_pass_rule       # here, not at the top: no window opens on the set path
         for name in DESIGNS:
             try:
-                found[name] = (experiments.read_experiment(config.experiments_folder(model) / f"{name}.json")
-                               if posterior is None else set_pass_rule.read_design(cfg, posterior, name))
+                found[name] = set_pass_rule.read_design(cfg, posterior, name)
             except Refusal as refused:
                 found[name] = str(refused)
         return found

@@ -12,25 +12,26 @@ simulated there (core/SBI/set_calibration.py); ``ppc`` checks one's draws agains
 can read, at a design or on one observation an inference wrote (core/SBI/set_predictive.py), ``--design`` and
 ``--observation`` one or the other, and ``--observations`` and ``--no-references`` a usage error beside
 ``--observation``; ``pass-rule`` judges one by the pass rule, a calibration and a predictive check at each of its
-designs and the floor at the spontaneous pair, each check's record written and the rule's naming them, reported in
-that order (core/SBI/set_pass_rule.py); ``step`` checks whether one reads observations simulated at half the step as it reads them at the
-step, at a design, and ``input-use`` how far its loss rises when each part of the input its encoder reads is replaced by
-its mean (core/SBI/set_checks.py); ``round`` narrows one at an observation an inference wrote, training a posterior
-on rows drawn from the prior inside a region along the posterior's own principal axes, at the observation's design,
-and an average into as many trainings as it holds, averaged, its trainings reported before it (core/SBI/set_rounds.py);
-``timing`` times a short set training, its preparation, one pass and its validation, and
-estimates the training's length up to its cap, keeping no training and no posterior (``set_training.time_sets``); and
-``smoke`` runs the sets of recordings end to end at small sizes on the card (THE CARD TEST below). Each mode is a parser
-of its own, as ``artifacts`` builds its modes (core/tool/browse.py), so a flag that means nothing to a mode is an
-argparse error rather than a setting silently ignored; every parser of the family is built with ``allow_abbrev=False``,
-so a prefix of a longer option is no option.
+designs, a design that is an earlier one's recordings read as that one and not checked again, each check's record
+written and the rule's naming them, reported once each, in that order (core/SBI/set_pass_rule.py); ``step`` checks
+whether one reads observations simulated at half the step as it reads them at the step, at a design, and ``input-use``
+how far its loss rises when each part of the input its encoder reads is replaced by its mean (core/SBI/set_checks.py);
+``round`` narrows one at an observation an inference wrote, training a posterior on rows drawn from the prior inside a
+region along the posterior's own principal axes, at the observation's design, and an average into as many trainings as
+it holds, averaged, its trainings reported before it (core/SBI/set_rounds.py); ``timing`` times a short set training,
+its preparation, one pass and its validation, and estimates the training's length up to its cap, keeping no training and
+no posterior (``set_training.time_sets``); and ``smoke`` runs the sets of recordings end to end at small sizes on the
+card (THE CARD TEST below). Each mode is a parser of its own, as ``artifacts`` builds its modes (core/tool/browse.py),
+so a flag that means nothing to a mode is an argparse error rather than a setting silently ignored; every parser of the
+family is built with ``allow_abbrev=False``, so a prefix of a longer option is no option.
 
 THE EXPERIMENT is named by its name: the file of that name, with ``.json``, in the model's folder of experiments, read
 when the handler runs; or by the bench folder's name, a slash and its name (a backslash read as the slash), the file of
 that name in the model's folder of bench experiments inside it (``config.bench_experiments_folder``). A name with any
 other folder in it is a usage error. ``sbc``'s, ``ppc``'s and ``step``'s ``--design``, and ``infer``'s beside
 ``--cell``, name one the same way; a design file the reader refuses is refused under the design, since there it is the
-design that is at fault.
+design that is at fault. The pass rule's three designs need no file: where the folder holds none of the posterior's
+variables and ranges, each is made from the experiment it was trained for (core/SBI/check_sets.py).
 
 THE FLAGS. Every flag is one keyword of its stage, given only when the flag is, so that each default stays with the
 stage that owns it. Three are not handed on as typed. ``--budget-minutes`` is given in minutes, and the handler hands
@@ -287,9 +288,9 @@ def _design(cfg, name: str):
 def design_for(cfg, posterior, name: str):
     """The design named ``name`` (``experiment_name``'s) the posterior ``posterior`` is checked at, or a cell is
     simulated at for it: for a name below the bench folder, the bench experiment of that name (``_design``); else read
-    from the model's folder of experiments as the pass rule reads each of its designs (``set_pass_rule.read_design``),
-    the file of that name when its channels are the posterior's, else the one twin named after it whose channels
-    are."""
+    as the pass rule reads each of its designs (``set_pass_rule.read_design``): from the model's folder of experiments,
+    the file of that name when it is of the posterior's variables, else the one twin named after it that is; and, for
+    one of the rule's three with no such file of the posterior's ranges, made from the experiment it was trained for."""
     if "/" in name:
         return _design(cfg, name)
     from core.SBI import set_pass_rule
@@ -527,6 +528,8 @@ def _pass_rule(args, store) -> int:
                                         store=store, **knobs(args, "design", "observations", "n_samples",
                                                              "predictive_observations", "seed"))
     for entry in rule.results["designs"]:
+        if entry.get("same_as"):                     # an earlier design's recordings: that one's checks, reported there
+            continue
         # A design of a posterior of several variables names the checks of each subset of them it was read with.
         for one in entry.get("subsets", [entry]):
             report(*(SimpleNamespace(kind="calibration", path=store.path("calibration", one[check]))
@@ -724,7 +727,9 @@ _EXPERIMENT_HELP = f"the experiment the recordings are made under, by its name: 
 #: The help of ``--design`` on a check at a design and on a cell's inference: a design is read as the pass rule reads
 #: each of its own.
 _DESIGN_HELP = (f"the experiment whose recordings are the design, by its name: {NAMED}; the file of that name when it "
-                "records the posterior's channels, else the one twin named after it, NAME-*.json, that does")
+                "records the posterior's variables, else the one twin named after it, NAME-*.json, that does; "
+                "spontaneous-pair, bench and largest need no file: with none of the posterior's ranges, each is made "
+                "from the experiment it was trained for")
 
 
 def accept_flags(p, *, other_observation: bool) -> None:
@@ -933,7 +938,7 @@ def _register_ppc(modes) -> None:
 
 def _register_pass_rule(modes) -> None:
     text = ("judge a set posterior by the pass rule: a calibration and a predictive check at each of its designs, and "
-            "the floor at the spontaneous pair")
+            "how far it narrowed its parameters at the design that is judged at")
     rule = modes.add_parser("pass-rule", help=text, description=text, allow_abbrev=False)
     add_config_flags(rule)
     add_name_flags(rule)

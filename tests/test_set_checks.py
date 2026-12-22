@@ -263,11 +263,12 @@ def test_a_step_check_leaves_out_and_counts_what_it_cannot_read(cfg, held, monke
     assert loaded.settings == {"design": "design", "observations": 8, "seed": 5, "variables": ["x"]}
     assert manifest.config["observations"] == 8 and manifest.config["seed"] == 5
     results = loaded.results
-    digest = hashlib.sha256(experiments.experiment_text(design).encode("utf-8")).hexdigest()
+    text = experiments.experiment_text(design)
+    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
     assert set(results) == {"mode", "what", "design", "seed", "step_divisor", "observations", "recordings_not_finite",
                             "classifier", "log_density"}
     assert (results["mode"], results["what"], results["seed"], results["step_divisor"]) == ("sets", "set step", 5, 2)
-    assert results["design"] == {"name": "design", "sha256": digest}
+    assert results["design"] == {"name": "design", "sha256": digest, "text": text}
     assert results["observations"] == {"simulated": 8, "read": 6, "left_out": 2, "time_scales_redrawn": 0,
                                        "time_scales_redrawn_at_the_step": 0}
     assert results["recordings_not_finite"] == {"step": 2, "half": 2}

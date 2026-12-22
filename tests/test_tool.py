@@ -8,12 +8,14 @@ knob tests read the keyword a recorder actually received rather than the run's o
 """
 import argparse
 import ast
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from core import config
+from core import config, experiments
+from core.SBI import check_sets
 from core.tool import build_parser, main
 
 
@@ -22,14 +24,20 @@ def _cfg(bounds):
     return ["--bounds", bounds, "--device", "cpu"]
 
 
-#: The one channel the stand-in posteriors were trained on and the stand-in designs record, so that a design is read
-#: from the file named for it, as the checks read a design whose channels are the posterior's.
-_CHANNELS = (SimpleNamespace(name="x", expr="x", scale=1.0, offset=0.0),)
+#: The experiment the stand-in posteriors were trained for, whose variables and ranges the stand-in designs hold, so
+#: that a design is read from the file named for it, as the checks read a design of the posterior's own ranges.
+_TRAINED_FOR = experiments.default_experiment("SBITEST", "x")
 
 
 def _trained(ref: str = "sp"):
-    """A set posterior standing in, by its reference ``ref``, trained on ``_CHANNELS``."""
-    return SimpleNamespace(id=ref, name="", experiment=SimpleNamespace(channels=_CHANNELS))
+    """A set posterior standing in, by its reference ``ref``, trained for ``_TRAINED_FOR``."""
+    return SimpleNamespace(id=ref, name="", experiment=_TRAINED_FOR)
+
+
+def _design_held(name: str, *conditions: str):
+    """A design standing in for the file named ``name``: ``_TRAINED_FOR``'s variables and ranges, with
+    ``conditions``."""
+    return replace(_TRAINED_FOR, name=name, conditions=tuple(SimpleNamespace(name=one) for one in conditions))
 
 
 def _typed_box() -> str:
@@ -87,6 +95,10 @@ def tool_env(_session_default_store, tmp_path_factory):
         inputs_of_your_own(mp, tmp_path_factory.mktemp("tool_inputs"))
         with sbitest_installed() as (bounds, cell):
             mp.setenv("PRISM_ARTIFACTS", str(root))
+            folder = config.experiments_folder("SBITEST")
+            folder.mkdir(exist_ok=True)
+            for name in ("spontaneous-pair", "bench"):       # the designs' files, of the stand-in posteriors' ranges
+                (folder / f"{name}.json").write_text(experiments.experiment_text(_design_held(name)), encoding="utf-8")
             yield str(bounds), str(cell), root
 
 
@@ -663,7 +675,7 @@ def _held_cell_inference(root, monkeypatch):
     recorders of the inference from recordings and of the cell's, and the experiment read."""
     from core import experiments
     from core.SBI import set_inference, set_records
-    held = SimpleNamespace(name="bench", conditions=(SimpleNamespace(name="tone"),), channels=_CHANNELS)
+    held = _design_held("bench", "tone")
     posterior = _trained()
     loads, read = [], []
     monkeypatch.setattr(set_records, "load_set_posterior", lambda store, cfg, ref, **kw: loads.append(ref) or posterior)
@@ -892,7 +904,7 @@ def test_identifiability_map_and_rough_hand_every_flag_to_their_stage(tool_env, 
     from core.SBI import local_map, set_records
     bounds, cell, root = tool_env
     posterior, prior = _trained(), SimpleNamespace(id="pr", name="")
-    held = SimpleNamespace(name="spontaneous-pair", conditions=(), channels=_CHANNELS)
+    held = _design_held("spontaneous-pair")
     loads, priors, read = [], [], []
     monkeypatch.setattr(set_records, "load_set_posterior",
                         lambda store, cfg, ref, **given: loads.append((ref, given)) or posterior)
@@ -1007,12 +1019,12 @@ def test_every_sets_sbc_flag_reaches_calibrate_sets_as_a_keyword(tool_env, monke
     --half-step hands on ``half_step=True``, and without it no ``half_step`` is handed on. The posterior is loaded by
     its reference and the design read by its name from the model's folder of experiments. A --design that cannot be
     one is a usage error, and nothing is loaded; a design file the reader refuses is refused under the design, and
-    nothing is calibrated."""
+    nothing is calibrated, but for one of the pass rule's three, which is made from the posterior's own experiment."""
     from core import experiments
     from core.SBI import set_calibration, set_records
     bounds, cell, root = tool_env
     posterior = _trained()
-    held = SimpleNamespace(name="spontaneous-pair", conditions=(), channels=_CHANNELS)
+    held = _design_held("spontaneous-pair")
     loads, read = [], []
     monkeypatch.setattr(set_records, "load_set_posterior", lambda store, cfg, ref: loads.append(ref) or posterior)
     monkeypatch.setattr(experiments, "read_experiment", lambda path: read.append(Path(path)) or held)
@@ -1048,12 +1060,14 @@ def test_every_sets_sbc_flag_reaches_calibrate_sets_as_a_keyword(tool_env, monke
     monkeypatch.setattr(experiments, "read_experiment", unreadable)
     calibrated.calls.clear()
     capsys.readouterr()
-    assert main(_sets_sbc_argv(bounds)) == 1
+    assert main(["sets", "sbc", *_cfg(bounds), "--posterior", "sp", "--design", "development"]) == 1
     err = capsys.readouterr().err
     refused = _refused_lines(err)
-    assert len(refused) == 1 and "spontaneous-pair.json" in refused[0], err
-    assert err.rstrip().endswith("spontaneous-pair.json'. (--design)") and "--experiment" not in err, err
+    assert len(refused) == 1 and "development.json" in refused[0], err
+    assert err.rstrip().endswith("development.json'. (--design)") and "--experiment" not in err, err
     assert calibrated.calls == []
+    assert main(_sets_sbc_argv(bounds)) == 0
+    assert calibrated.calls[0][0][2] == check_sets.made("spontaneous-pair", _TRAINED_FOR)
 
 
 def _sets_ppc_argv(bounds, *more):
@@ -1071,7 +1085,7 @@ def test_every_sets_ppc_flag_reaches_predictive_check_sets_as_a_keyword(tool_env
     from core.SBI import set_inference, set_predictive, set_records
     bounds, cell, root = tool_env
     posterior = _trained()
-    held = SimpleNamespace(name="spontaneous-pair", conditions=(), channels=_CHANNELS)
+    held = _design_held("spontaneous-pair")
     observation = SimpleNamespace(id="ob")
     loads, read, observed = [], [], []
     monkeypatch.setattr(set_records, "load_set_posterior", lambda store, cfg, ref: loads.append(ref) or posterior)
@@ -1125,7 +1139,8 @@ def test_every_sets_pass_rule_flag_reaches_pass_rule_sets_as_a_keyword(tool_env,
     posterior; --design is handed on as typed, the rule itself refusing a name that is no design of its own, under the
     design; without --seed none is handed on. The posterior is loaded by its reference, with the consent to read a
     narrowed posterior when --accept-truncated is given, a consent the rule is not handed. Every record the rule wrote
-    is reported, each design's calibration and then its predictive check, and the rule's own last."""
+    is reported, each design's calibration and then its predictive check, once where a design is read as an earlier one,
+    and the rule's own last."""
     from core.artifacts import Accept, ArtifactStore
     from core.refusals import Refusal
     from core.SBI import set_pass_rule, set_records
@@ -1140,6 +1155,8 @@ def test_every_sets_pass_rule_flag_reaches_pass_rule_sets_as_a_keyword(tool_env,
                         lambda store, cfg, ref, **kw: loads.append((ref, kw)) or posterior)
     rule = SimpleNamespace(kind="diagnostic", path=Path(root) / "diagnostics" / "rule__20260101T000002",
                            results={"designs": [{"name": "bench", "calibration": calibration,
+                                                 "predictive": predictive},
+                                                {"name": "largest", "same_as": "bench", "calibration": calibration,
                                                  "predictive": predictive}]})
     ruled = _Rec(rule)
     monkeypatch.setattr(set_pass_rule, "pass_rule_sets", ruled)
@@ -1185,12 +1202,13 @@ def test_every_sets_step_and_input_use_flag_reaches_its_function_as_a_keyword(to
     input use, given only when the flag is, so that each default stays with its check: without --seed none is handed
     on, and the check draws one and records it. The posterior is loaded by its reference; the step check's design is
     read by its name from the model's folder of experiments, a --design that cannot be one a usage error with nothing
-    loaded, and a design file the reader refuses refused under the design. The input use reads no design."""
+    loaded, and a design file the reader refuses refused under the design, but for one of the pass rule's three, which
+    is made from the posterior's own experiment. The input use reads no design."""
     from core import experiments
     from core.SBI import set_checks, set_records
     bounds, cell, root = tool_env
     posterior = _trained()
-    held = SimpleNamespace(name="spontaneous-pair", conditions=(), channels=_CHANNELS)
+    held = _design_held("spontaneous-pair")
     loads, read = [], []
     monkeypatch.setattr(set_records, "load_set_posterior", lambda store, cfg, ref: loads.append(ref) or posterior)
     monkeypatch.setattr(experiments, "read_experiment", lambda path: read.append(Path(path)) or held)
@@ -1241,11 +1259,13 @@ def test_every_sets_step_and_input_use_flag_reaches_its_function_as_a_keyword(to
 
     monkeypatch.setattr(experiments, "read_experiment", unreadable)
     capsys.readouterr()
-    assert main(step) == 1
+    assert main([*step[:-1], "development"]) == 1
     err = capsys.readouterr().err
     refused = _refused_lines(err)
-    assert len(refused) == 1 and err.rstrip().endswith("spontaneous-pair.json'. (--design)"), err
+    assert len(refused) == 1 and err.rstrip().endswith("development.json'. (--design)"), err
     assert stepped.calls == []
+    assert main(step) == 0
+    assert stepped.calls[0][0][2] == check_sets.made("spontaneous-pair", _TRAINED_FOR)
 
 
 def test_sbc_ppc_and_step_take_the_variables(tool_env, monkeypatch, capsys):
@@ -1258,7 +1278,7 @@ def test_sbc_ppc_and_step_take_the_variables(tool_env, monkeypatch, capsys):
     from core.SBI import set_calibration, set_checks, set_inference, set_predictive, set_records
     bounds, cell, root = tool_env
     posterior = _trained()
-    held = SimpleNamespace(name="spontaneous-pair", conditions=(), channels=_CHANNELS)
+    held = _design_held("spontaneous-pair")
     loads = []
     monkeypatch.setattr(set_records, "load_set_posterior", lambda store, cfg, ref: loads.append(ref) or posterior)
     monkeypatch.setattr(experiments, "read_experiment", lambda path: held)
@@ -1493,7 +1513,7 @@ def test_the_sets_consents_reach_the_loader_and_the_stage_only_when_given(tool_e
     from core.SBI import set_calibration, set_checks, set_inference, set_pass_rule, set_predictive, set_records
     bounds, cell, root = tool_env
     posterior = _trained()
-    held = SimpleNamespace(name="development", conditions=(SimpleNamespace(name="tone"),), channels=_CHANNELS)
+    held = _design_held("development", "tone")
     loads = []
     monkeypatch.setattr(set_records, "load_set_posterior",
                         lambda store, cfg, ref, **kw: loads.append(kw) or posterior)

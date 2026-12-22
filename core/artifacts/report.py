@@ -40,13 +40,16 @@ def _is_scalar(v) -> bool:
 def _fmt_scalar(v) -> str:
     """One manifest value as text. ``bool`` before ``int`` (it is a subclass), and the JSON spelling of
     it, so a line diffs against ``manifest.json`` itself; ``repr`` for a float, which is
-    shortest-round-trip and therefore exact."""
+    shortest-round-trip and therefore exact. A text of many lines, as the whole of a file a record keeps is, says how
+    many it has: ``manifest.json`` holds it, and printed here it would bury every line after it."""
     if v is None:
         return NONE
     if isinstance(v, bool):
         return "true" if v else "false"
     if isinstance(v, float):
         return repr(v)
+    if isinstance(v, str) and v.count("\n") > 1:
+        return f"(a text of {len(v.splitlines()):,} lines)"
     return str(v)
 
 

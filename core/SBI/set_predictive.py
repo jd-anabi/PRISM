@@ -114,7 +114,7 @@ is accepted, and one of another digest than its region's observation only with t
 
 THE RECORD. Kind ``calibration``, its parents the posterior, the prior it was trained from and, at a recorded
 observation, the observation; its body holds its results alone, as every calibration's does: ``mode`` ``"sets"`` and
-``check`` ``"predictive"``, the design's name and the sha256 of its file's text as the software writes it, or the
+``check`` ``"predictive"``, the design's name, its file's text as the software writes it and that text's sha256, or the
 observation's id; the seed, the draws and the tests; for a posterior of several variables, the variables read; the
 statistics' settings; the observations simulated, read and left out; for each observation read, its p-values by
 recording and statistic (recording by recording, each recording's variables in their order, for several variables),
@@ -965,7 +965,7 @@ def predictive_check_sets(cfg, posterior, *, design=None, observation=None, vari
         designs = set_calibration.design_of(cfg, posterior, design, variables=variables)
         subset = experiments.subset_of(design, variables)
         channels = len(design.channels)
-        digest = set_calibration.design_digest(design)
+        held_design = set_calibration.design_record(design)
         recordings = len(design.recordings)
         accepted = (None if set_inference.narrowed_region(posterior) is None
                     else set_inference.accepted_of(posterior))
@@ -1045,7 +1045,7 @@ def predictive_check_sets(cfg, posterior, *, design=None, observation=None, vari
     first = entries[0]["observation"] if entries else None
     most = judging.most["observation"] if judging.most is not None else None
     results = {"mode": "sets", "check": CHECK,
-               "design": {"name": design.name, "sha256": digest} if at_design else None,
+               "design": held_design if at_design else None,
                "observation": None if at_design else observation.id, "seed": seed, "draws": n, "tests": tests,
                **({"variables": list(subset)} if channels > 1 else {}), "level": LEVEL,
                "statistics": {"names": list(STATISTICS), "spectrum_run": SPECTRUM_RUN, "amplitude_bins": AMPLITUDE_BINS,

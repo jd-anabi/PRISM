@@ -1857,10 +1857,9 @@ def _leg_predictive_check_sets(case, monkeypatch, tmp_path):
 
 def _leg_pass_rule_sets(case, monkeypatch, tmp_path):
     """The pass rule of a set posterior's leg. It hands its working config to its check of each design before either
-    check runs, so the seam is there, as the calibration's is; for "success" the design's file, its digest, the card's
-    presence, the prior's loading and the two checks stand in too, each check giving back a record of the shape it
-    writes, and the rule's record is written to the store's stand-in. Its own pre-spend refusal is a number of
-    observations below 1."""
+    check runs, so the seam is there, as the calibration's is; for "success" the design's file, the card's presence, the
+    prior's loading and the two checks stand in too, each check giving back a record of the shape it writes, and the
+    rule's record is written to the store's stand-in. Its own pre-spend refusal is a number of observations below 1."""
     from core import experiments
     from core.SBI import set_calibration, set_pass_rule, set_predictive
 
@@ -1879,7 +1878,6 @@ def _leg_pass_rule_sets(case, monkeypatch, tmp_path):
     experiment = experiments.default_experiment(cfg.model, "x")
     monkeypatch.setattr(set_pass_rule, "read_design", lambda c, posterior, name: experiment)
     monkeypatch.setattr(set_calibration, "design_of", _design)
-    monkeypatch.setattr(set_calibration, "design_digest", lambda experiment: "digest")
     monkeypatch.setattr(set_pass_rule.set_records, "load_training_prior", lambda store, c, ref: SimpleNamespace(id=ref))
     monkeypatch.setattr(set_pass_rule.torch.cuda, "is_available", lambda: True)
     monkeypatch.setattr(set_calibration, "calibrate_sets", lambda *a, **k: calibration)
@@ -2143,10 +2141,9 @@ def _leg_report_sets(case, monkeypatch, tmp_path):
         _leak(c)
         if case == "boom":
             _raise_injected()
-        return SimpleNamespace(name=name)
+        return experiments.default_experiment(cfg.model, "x")
 
     monkeypatch.setattr(set_report.set_pass_rule, "read_design", _read)
-    monkeypatch.setattr(set_report.set_calibration, "design_digest", lambda experiment: "0" * 64)
     monkeypatch.setattr(set_report.set_calibration, "design_of", lambda *a, **k: "DESIGNS")
     monkeypatch.setattr(set_report.set_records, "load_training_prior", lambda store, c, ref: SimpleNamespace(id=ref))
     monkeypatch.setattr(set_report.torch.cuda, "is_available", lambda: True)

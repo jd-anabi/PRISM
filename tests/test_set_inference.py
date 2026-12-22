@@ -76,7 +76,7 @@ import numpy as np
 import pytest
 import torch
 
-from core import cli, config, registry, rng
+from core import cli, config, experiments, registry, rng
 from core.artifacts import ArtifactStore
 from core.experiments import SETTINGS, Box, ComponentSpec, Condition, read_experiment
 from core.Helpers import file_manager, units
@@ -1738,7 +1738,8 @@ def test_a_cell_simulated_at_a_design_is_written_with_its_truth_and_read_as_file
     assert source["kind"] == "simulated" and source["params"] == _TIER1 and source["rescale"] == _TIER1_RESCALE
     assert Path(source["cell"]["path"]).name == cell.name
     assert source["cell"]["sha256"] == hashlib.sha256(cell.read_bytes()).hexdigest()
-    assert source["design"] == {"name": "design", "sha256": set_calibration.design_digest(design)}
+    assert source["design"] == {"name": "design", "sha256": set_calibration.design_digest(design),
+                                "text": experiments.experiment_text(design)}
     assert source["seed"] == 7
     folder = store.path("observation", observation.id)
     files = [folder / f"recording-{number}.npy" for number in (1, 2)]

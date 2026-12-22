@@ -56,7 +56,7 @@ import numpy as np
 import pytest
 import torch
 
-from core import cli, config, registry, rng
+from core import cli, config, experiments, registry, rng
 from core.artifacts import Accept, ArtifactStore
 from core.experiments import Box, Recording, read_experiment
 from core.refusals import Refusal
@@ -933,9 +933,10 @@ def test_the_record_at_a_design_holds_each_observations_p_values_and_the_verdict
     assert (manifest.config["observations"], manifest.config["draws"], manifest.config["seed"]) == (3, 600, 5)
     results = loaded.results
     assert json.loads((loaded.path / "results.json").read_text(encoding="utf-8")) == results
-    digest = set_calibration.design_digest(design)
+    held_design = {"name": "design", "sha256": set_calibration.design_digest(design),
+                   "text": experiments.experiment_text(design)}
     assert (results["mode"], results["check"], results["design"], results["observation"], results["seed"]) == (
-        "sets", "predictive", {"name": "design", "sha256": digest}, None, 5)
+        "sets", "predictive", held_design, None, 5)
     assert (results["draws"], results["tests"], results["level"]) == (600, 6, 0.01)
     assert results["statistics"]["names"] == list(set_predictive.STATISTICS)
     assert results["observations"] == {"simulated": 3, "read": 2, "left_out": 1, "time_scales_redrawn": 0}

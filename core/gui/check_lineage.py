@@ -208,6 +208,8 @@ RULE_OPEN_TEXT = "Inference can be run now; {} designs are still to pass."
 ROUND_OPEN_TEXT = "Inference can be run now; its round's design is still to pass."
 RULE_ALL_PASSED_TEXT = "This posterior has passed the pass rule at every design."
 ROUND_ALL_PASSED_TEXT = "This posterior has passed the pass rule at its round's design."
+#: What follows any of them for a posterior whose ranges draw no drive, so that a pass is not read as more than it is.
+NEVER_DRIVEN_TEXT = "It was trained on spontaneous recordings alone, so it was never checked on driven ones."
 #: The count the rail says.
 DESIGNS_COUNT_TEXT = "{} of {} designs passed"
 ROUND_COUNT_PASSED_TEXT = "its round's design passed"
@@ -218,13 +220,14 @@ ROUND_COUNT_OPEN_TEXT = "its round's design not passed"
 class SetHeld:
     """What is in use for the checks of a set posterior, as plain values the screen worked out: the ids of the prior and
     of the set posterior in use (None for none); whether the posterior was narrowed in a round; how many trainings it
-    averages (0 for one training); and the experiment the Training step names, the one a timing is made for ("" for
-    any)."""
+    averages (0 for one training); the experiment the Training step names, the one a timing is made for ("" for any);
+    and whether the ranges the posterior was trained over draw a drive."""
     prior: str | None
     posterior: str | None
     narrowed: bool = False
     members: int = 0
     experiment: str = ""
+    driven: bool = True
 
 
 def _as_manifest(record: RecordRead) -> SimpleNamespace:
@@ -599,6 +602,8 @@ def set_summary(found: Sequence[CheckRow], *, held: SetHeld) -> ChecksSummary:
                     else RULE_OPEN_TEXT.format(len(still)))
     else:
         sentence = ROUND_ALL_PASSED_TEXT if narrowed else RULE_ALL_PASSED_TEXT
+    if held.posterior is not None and not held.driven:
+        sentence = f"{sentence} {NEVER_DRIVEN_TEXT}"
     return ChecksSummary(passed, of, bool(failed), False, bool(still),
                          held.prior is not None or held.posterior is not None, _set_second_line(deciding), said,
                          sentence, 0, count)

@@ -980,7 +980,7 @@ def map_sets(cfg, posterior, design, *, variables=None, cells=None, prior_draws:
     cfg = cfg.at_frame_interval(posterior.experiment.frame_interval)
     designs = set_calibration.design_of(cfg, posterior, design, variables=variables)
     subset = experiments.subset_of(design, variables)
-    digest = set_calibration.design_digest(design)
+    held_design = set_calibration.design_record(design)
     label = posterior.name or posterior.id
     reference = posterior.manifest.parents.get("prior")
     try:
@@ -1010,7 +1010,7 @@ def map_sets(cfg, posterior, design, *, variables=None, cells=None, prior_draws:
                                 cloud_spread=cloud_spread)
     finally:
         simulator.statistics.drop()
-    results = _results(cfg, what=VARIANT_MAP, design={"name": design.name, "sha256": digest}, subset=subset,
+    results = _results(cfg, what=VARIANT_MAP, design=held_design, subset=subset,
                        route=route, step=step, cloud_calls=cloud_calls, cloud_spread=cloud_spread, replicates=count,
                        seed=seed, spread=spread, points=records, angles=angles, limit=MAP_LIMIT)
     settings = {"posterior": posterior.id, "design": design.name, "variables": list(subset),
@@ -1068,7 +1068,7 @@ def rough_sets(cfg, experiment, *, prior=None, variables=None, cells=None, prior
     except ValueError as error:
         raise Refusal(f"The experiment '{experiment.name}' gives no design to read: {str(error).rstrip('.')}.",
                       field="experiment") from None
-    digest = set_calibration.design_digest(experiment)
+    held_design = set_calibration.design_record(experiment)
     bounds = cfg.sources.get("bounds")
     bounds_file = provenance.file_ref(bounds, relative_to=config.RESOURCES_ROOT) if bounds else None
     model_names = list(spec.compiled.param_names)
@@ -1104,8 +1104,8 @@ def rough_sets(cfg, experiment, *, prior=None, variables=None, cells=None, prior
                                 cloud_spread=cloud_spread)
     finally:
         simulator.statistics.drop()
-    named = {"name": experiment.name, "sha256": digest}
-    results = _results(cfg, what=VARIANT_ROUGH, design=named, subset=subset, route=route, step=step,
+    named = {key: held_design[key] for key in ("name", "sha256")}        # the results hold the text beside them
+    results = _results(cfg, what=VARIANT_ROUGH, design=held_design, subset=subset, route=route, step=step,
                        cloud_calls=cloud_calls, cloud_spread=cloud_spread, replicates=count, seed=seed, spread=spread,
                        points=records, angles=angles, limit=ROUGH_LIMIT)
     settings = {"experiment": named, "bounds": bounds_file, "prior": None if prior is None else prior.id,

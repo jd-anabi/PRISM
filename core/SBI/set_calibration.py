@@ -117,11 +117,11 @@ Without ``half_step`` a calibration is as it always was, bit for bit.
 
 THE RECORD. Kind ``calibration``, its parents the posterior and the prior it was trained from; its body holds its
 results alone, as every calibration's does (core/artifacts/manifest.py): ``mode`` ``"sets"`` and ``check``
-``"calibration"``, the design's name and the sha256 of its file's text as the software writes it
-(``experiments.experiment_text``), the seed, the number of draws, the observations simulated, read and left out with the
-time scales drawn again (for a narrowed posterior, the rows), each parameter's, whether the design passes, the floor,
-the flow's draws that were not finite, and the in-distribution check's shares; a narrowed posterior's results hold,
-under ``accepted``, the consents it was read under, and a calibration at half the step's its step divisor and its
+``"calibration"``, the design's name, its file's text as the software writes it (``experiments.experiment_text``) and
+that text's sha256 (``design_record``), the seed, the number of draws, the observations simulated, read and left out
+with the time scales drawn again (for a narrowed posterior, the rows), each parameter's, whether the design passes, the
+floor, the flow's draws that were not finite, and the in-distribution check's shares; a narrowed posterior's results
+hold, under ``accepted``, the consents it was read under, and a calibration at half the step's its step divisor and its
 control. Its configuration holds the observations, the draws and the seed, and, for a calibration at half the step,
 ``half_step`` true. ``results.json`` is a copy of the results to read. A seed of None draws one and records it.
 
@@ -227,14 +227,21 @@ def design_of(cfg, posterior, experiment, *, variables=None) -> Designs:
     return design_draws.designs_of(replace(experiment, family=posterior.family), slots, variables=variables)
 
 
-def design_digest(experiment) -> str:
-    """The sha256 of the design's file's text as the software writes it; a design that cannot be written as its file
-    refused under the design."""
+def design_record(experiment, name: str = "") -> dict:
+    """What a record keeps of the design ``experiment``: its name (``name``, the one it was asked for by, when given),
+    its file's whole text as the software writes it (``text``, ``experiments.experiment_text``), so that the record says
+    what was simulated whatever becomes of the file, and that text's sha256. A design that cannot be written as its file
+    is refused under the design."""
     try:
         text = experiments.experiment_text(experiment)
     except experiments.ExperimentRefusal as error:
         raise Refusal(str(error), field="design") from None
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+    return {"name": name or experiment.name, "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(), "text": text}
+
+
+def design_digest(experiment) -> str:
+    """The sha256 of the design's file's text, as a record names it (``design_record``)."""
+    return design_record(experiment)["sha256"]
 
 
 # ── the observations ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -882,7 +889,7 @@ def calibrate_sets(cfg, posterior, design, *, variables=None, observations: int 
     cfg = cfg.at_frame_interval(posterior.experiment.frame_interval)
     designs = design_of(cfg, posterior, design, variables=variables)
     subset = experiments.subset_of(design, variables)
-    digest = design_digest(design)
+    held_design = design_record(design)
     label = posterior.name or posterior.id
     reference = posterior.manifest.parents.get("prior")
     try:
@@ -930,7 +937,7 @@ def calibrate_sets(cfg, posterior, design, *, variables=None, observations: int 
                                               redrawn_as=redrawn_as, temperatures=cfg.assumed_params),
                              "in_distribution": in_distribution_shares(readings, posterior.spread is not None)}
                    for divisor, (representation, readings, _readable) in read.items()}
-    results = {"mode": "sets", "check": CHECK, "design": {"name": design.name, "sha256": digest}, "seed": seed}
+    results = {"mode": "sets", "check": CHECK, "design": held_design, "seed": seed}
     if at_half:
         # The reading at half the step decides; its control at the step is kept beside it.
         results["step_divisor"] = HALF_STEP

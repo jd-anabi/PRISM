@@ -53,7 +53,7 @@ import torch
 
 from core import cli, config, registry, rng
 from core.artifacts import ArtifactStore, earlier
-from core.experiments import read_experiment
+from core.experiments import experiment_text, read_experiment
 from core.Helpers import units
 from core.refusals import Refusal
 from core.SBI import (clock, design_draws, identifiability, local_map, recordings, set_average, set_calibration,
@@ -803,7 +803,8 @@ def test_the_map_and_rough_records_are_sets_diagnostics_listed_with_their_varian
     results = loaded.results
     assert (results["what"], results["route"], results["step"]) == ("local map", "differences", local_map.STEP)
     assert (results["replicates"], results["seed"], results["variables"]) == (_REPLICATES, _SEED, ["x", "p"])
-    assert results["design"] == {"name": records.design.name, "sha256": set_calibration.design_digest(records.design)}
+    assert results["design"] == {"name": records.design.name, "sha256": set_calibration.design_digest(records.design),
+                                 "text": experiment_text(records.design)}
     assert results["parameters"] == names and set(results["coordinates"]["spread"]) == set(names)
     assert results["coordinates"]["linear"] == ["s", "delta_E"]
     assert results["coordinates"]["logged"] == [name for name in names if name not in ("s", "delta_E")]
@@ -845,7 +846,7 @@ def test_the_map_and_rough_records_are_sets_diagnostics_listed_with_their_varian
     settings = rough.manifest.body["settings"]
     assert settings["experiment"] == {"name": bench.name, "sha256": set_calibration.design_digest(bench)}
     assert settings["prior"] is None and drawn.manifest.body["settings"]["prior"] == tiny.prior.id
-    assert rough.results["design"] == settings["experiment"]
+    assert rough.results["design"] == {**settings["experiment"], "text": experiment_text(bench)}
     assert (drawn.results["points"][0]["source"], drawn.results["points"][0]["draw"]) == ("prior", 1)
 
 

@@ -34,6 +34,7 @@ from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QPushButton, QVB
 
 from core import config, experiments
 from core.refusals import Refusal
+from core.SBI import check_sets
 
 from ... import check_lineage, check_readings, check_scratch, design, fonts, record_words, remembered, set_readings
 from ... import style
@@ -70,7 +71,9 @@ WRITES_TEXT = ("Each design writes its calibration's record, its predictive chec
                "Records.")
 #: What the round's block says of its design, which no experiment file names.
 ROUND_ABOUT_TEXT = "The design of the observation the round narrowed the posterior on."
-#: The design the step check is read at for an amortized posterior, as the model's folder of experiments names it.
+#: What the block of a design says whose recordings are those of a design before it.
+SAME_RECORDINGS_TEXT = "The same recordings as '{}', so the pass rule checks them once."
+#: The design the step check is read at for an amortized posterior.
 BENCH = "bench"
 #: A check's seed is drawn at the press, below this, and its record names it.
 DRAWN_SEED_BELOW = 2 ** 31
@@ -209,7 +212,7 @@ class ValidatePanel(StepPage):
         super().__init__(screen, TITLE, SENTENCE, step="checks", parent=parent)
         self.open_key: "str | None" = None
         self._abouts: dict = {}
-        self._abouts_for: "str | None" = None  # the posterior those were read for, by its id; None for none in use
+        self._abouts_for: "str | tuple | None" = None  # what those were read for (``_in_use``); None before any reading
         self._three: dict = {}               # each design of the rule as last read: (its experiment, why it is not read)
         self._told_for: "str | None" = None  # the posterior what follows was read for, by its id
         self._digests: dict = {}             # what each design's file looked at held then (None: not readable), by the
@@ -547,8 +550,8 @@ class ValidatePanel(StepPage):
         super().read_facts()
 
     def read_disk(self) -> None:
-        """What the checks need, read by the screen; each design's sentence, from the file it is read from for the
-        posterior in use; the designs' files as they are now, and what the report's page offers; then the blocks, the
+        """What the checks need, read by the screen; each design's sentence, for the posterior in use; the designs as
+        they are now, and what the report's page offers; then the blocks, the
         table and an open page drawn from them."""
         read = getattr(self._screen, "read_checks", None)
         if callable(read):
@@ -564,43 +567,57 @@ class ValidatePanel(StepPage):
         model = getattr(getattr(getattr(self._screen, "session", None), "cfg", None), "model", None)
         return model if isinstance(model, str) else ""
 
-    def _in_use(self) -> "str | None":
-        """The posterior in use, trained on sets of recordings, by its id; None for none."""
+    def _in_use(self) -> "str | tuple":
+        """What the designs are read for: the posterior in use, trained on sets of recordings, by its id; with none, the
+        experiment step 1 holds, by its model and its name."""
         posterior = self._set_posterior()
-        return None if posterior is None else posterior.id
+        if posterior is not None:
+            return posterior.id
+        draft = getattr(getattr(self._screen, "session", None), "draft", None)
+        return getattr(draft, "model", None), getattr(draft, "experiment", None)
 
     def _abouts_in_use(self) -> dict:
-        """Each design's own sentence, as last read; none while another posterior is in use than it was read for, whose
-        designs may be others, until the next reading."""
+        """Each design's own sentence, as last read; none while another posterior is in use than it was read for, or,
+        with none in use, another experiment is held, whose designs may be others, until the next reading."""
         return self._abouts if self._abouts_for == self._in_use() else {}
 
     def _read_abouts(self) -> dict:
-        """Each design's own sentence, from its experiment's file: with a set posterior in use, the file its checks read
-        the design from (``set_pass_rule.read_design``: for a posterior of several variables the design's twin of
-        them), and with none the file named for the design. None for a design that is refused (its file missing,
-        unreadable or not an experiment, or no twin of the posterior's variables). Any other error is no such file's,
-        and is raised. Each experiment read, or why it was not, is kept for what the report's page offers."""
+        """Each design's own sentence, what its recordings are: with a set posterior in use, the design as its checks
+        read it (``set_pass_rule.read_design``: the set of that name of the experiment it was trained for), and with
+        none, that of the experiment step 1 holds (``set_readings.sets_to_check``); and, of a design whose recordings
+        are those of one before it, which. None for a design that is refused. Any other error is raised. Each experiment
+        read, or why it was not, is kept for what the report's page offers."""
         model, self._three, self._abouts_for = self._model_held(), {}, self._in_use()
         if not model:
             return {}
-        posterior = self._set_posterior()
-        if posterior is not None:
+        posterior, session = self._set_posterior(), self._screen.session
+        if posterior is None:
+            self._three = {name: (None, read) if isinstance(read, str) else (read, "")
+                           for name, read in set_readings.sets_to_check(getattr(session, "draft", None)).items()}
+        else:
             from core.SBI import set_pass_rule       # here, not at the top: no window opens on the set path
-        for name in DESIGNS:
-            try:
-                read = (experiments.read_experiment(config.experiments_folder(model) / f"{name}.json")
-                        if posterior is None else set_pass_rule.read_design(self._screen.session.cfg, posterior, name))
-                self._three[name] = (read, "")
-            except Refusal as refused:               # a design that cannot be read says nothing of itself
-                self._three[name] = (None, refused.message)
-        return {name: read.about for name, (read, _why) in self._three.items() if read is not None}
+            for name in DESIGNS:
+                try:
+                    self._three[name] = (set_pass_rule.read_design(session.cfg, posterior, name), "")
+                except Refusal as refused:           # a design that cannot be read says nothing of itself
+                    self._three[name] = (None, refused.message)
+        abouts, before = {}, []
+        for name, (read, _why) in self._three.items():
+            if read is None:
+                continue
+            same = next((earlier for earlier, theirs in before if check_sets.equal(read, theirs)), None)
+            abouts[name] = read.about if same is None else (
+                f"{read.about} {SAME_RECORDINGS_TEXT.format(check_readings.design_words(same))}")
+            before.append((name, read))
+        return abouts
 
     # ── the report and the map ──
     def _read_designs(self) -> None:
-        """What the file of each design the posterior in use is told of, or can be read at, holds now, by the design's
-        name and by its experiment's: the rule's three, every other experiment of the model's folder, and any other its
-        reports and maps were read at; None for one that cannot be read, or records other variables. The designs that
-        confirmed a report's claims are read for the variables the confirming posterior reads, by the name and those.
+        """What each design the posterior in use is told of, or can be read at, holds now, by the design's name and by
+        its experiment's: the rule's three, every other experiment of the model's folder, and any other its reports and
+        maps were read at; None for one that cannot be read, or records other variables. The designs that confirmed a
+        report's claims are read at the report's own recordings, as the report reads them for the confirming posterior
+        (``set_pass_rule.confirming_design``), by the name and the variables it reads.
         With them, what the report's page offers: the folder's experiments the checks would read, each once and by the
         name it was read under, so that a design whose file has a twin of the posterior's variables is offered by the
         name a posterior trained without one of them, which confirms, reads it by too; and the posteriors that could
@@ -619,7 +636,8 @@ class ValidatePanel(StepPage):
         from core.SBI import set_pass_rule
         kept, held = getattr(self._screen, "checks_held", None), getattr(self._screen, "set_in_use", lambda: None)()
         told = check_lineage.designs_told(held, kept.records) if kept is not None and held is not None else ()
-        for name, (read, _why) in self._three.items():
+        designs = {name: read for name, (read, _why) in self._three.items()}
+        for name, read in designs.items():
             self._digests[name] = None if read is None else digest_of(read)
             if read is not None:
                 self._digests[read.name] = self._digests[name]
@@ -633,20 +651,22 @@ class ValidatePanel(StepPage):
             except Refusal:
                 self._digests[name] = None
                 continue
+            designs[name] = read
             offered = read.name != name and read.name in self._digests      # by its own name, or by a design's of the rule
             self._digests[name] = self._digests[read.name] = digest_of(read)
             if not offered:
                 others.append(name)
         for name, variables in (one for one in told if isinstance(one, tuple)):
-            channels = tuple(one for one in posterior.experiment.channels if one.name in variables)
-            reads_these = SimpleNamespace(id=posterior.id, name=posterior.name,
-                                          experiment=SimpleNamespace(channels=channels))
-            try:
-                read = set_pass_rule.read_design(self._screen.session.cfg, reads_these, name)
-            except Refusal:
+            if designs.get(name) is None:
                 self._digests[name, variables] = None
                 continue
-            self._digests[name, variables] = digest_of(read)
+            trained, family = posterior.experiment, posterior.experiment.family
+            alone = replace(trained, channels=tuple(one for one in trained.channels if one.name in variables),
+                            family=replace(family, keep={one: share for one, share in family.keep.items()
+                                                         if one in variables}))
+            confirms = SimpleNamespace(id=posterior.id, name=posterior.name, experiment=alone)
+            self._digests[name, variables] = digest_of(set_pass_rule.confirming_design(
+                self._screen.session.cfg, confirms, name, designs[name]))
         self._others = tuple(others)
         self._confirming = self._read_confirming(posterior, model) if _left_out(posterior) else ()
 

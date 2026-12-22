@@ -336,7 +336,7 @@ def step_check_sets(cfg, posterior, design, *, variables=None, observations: int
     cfg = cfg.at_frame_interval(posterior.experiment.frame_interval)
     designs = set_calibration.design_of(cfg, posterior, design, variables=variables)
     subset = experiments.subset_of(design, variables)
-    digest = set_calibration.design_digest(design)
+    held_design = set_calibration.design_record(design)
     prior = _prior(store, cfg, posterior)
     _card_there("a step check")
     label = posterior.name or posterior.id
@@ -380,7 +380,7 @@ def step_check_sets(cfg, posterior, design, *, variables=None, observations: int
                  f"observations" + ("; beyond three standard errors." if difference["beyond"] else "."))
     settings = {"design": design.name, "observations": count, "seed": seed, "variables": list(subset)}
     redrawn = set_calibration.redrawn_key(posterior)
-    results = _plain({"mode": "sets", "what": "set step", "design": {"name": design.name, "sha256": digest},
+    results = _plain({"mode": "sets", "what": "set step", "design": held_design,
                       "seed": seed, "step_divisor": set_calibration.HALF_STEP,
                       "observations": {"simulated": count, "read": n_read, "left_out": count - n_read,
                                        redrawn: int(drawn.redrawn),

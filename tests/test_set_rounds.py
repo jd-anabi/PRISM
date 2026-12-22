@@ -594,7 +594,7 @@ def test_a_round_reports_whether_a_simulated_cells_truth_lies_inside_its_region(
     truth = torch.tensor([value for value, _ in cfg.params_dict.values()]
                          + [value for value, _ in cfg.rescale_params.values()], dtype=torch.float64)
     cell = provenance.file_ref(config.cells_folder(_NAME) / "master_entrained.txt", relative_to=config.RESOURCES_ROOT)
-    design = {"name": held.experiment.name, "sha256": set_calibration.design_digest(held.experiment)}
+    design = set_calibration.design_record(held.experiment)
     written = set_inference.write_set_observation(held.store, cfg, held.experiment, observed,
                                                   width=held.parent.encoder.width, truth=truth, own_files=True,
                                                   cell=cell, design=design, seed=9)

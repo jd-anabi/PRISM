@@ -81,13 +81,13 @@ _NAME = "HAIRBUNDLEGATINGSPRING3D"
 _CPU = torch.device("cpu")
 #: The sizes the processor's reports read at: three observations of forty draws each, from seed 5.
 _SMALL = {"observations": 3, "n_samples": 40, "seed": 5}
-#: The fields of a report's results as they stood before the record held a spread, each by its name with the type of what
+#: The fields of a report's results but the spread, each by its name with the type of what
 #: it holds, a list's by what its entries hold: a report with a threshold, a claim and a confirming posterior, some subset
 #: of its designs never drawn.
 _BEFORE_SPREADS = {
     "mode": "str", "what": "str", "seed": "int", "observations": "int", "n_samples": "int", "threshold": "float",
     "coordinates": {"logged": ["str"], "linear": ["str"]},
-    "designs": [{"name": "str", "sha256": "str", "subsets": [
+    "designs": [{"name": "str", "sha256": "str", "text": "str", "subsets": [
         {"variables": ["str"], "readable": "bool", "drawn_share": "float", "drawn_share_of": "str", "rarely_drawn": "bool",
          "parameters": [{"name": "str", "narrowing": "float", "holds": "bool", "coverage": [
              {"level": "float", "coverage": "float", "line": "float", "holds": "bool"}]}],
@@ -100,7 +100,7 @@ _BEFORE_SPREADS = {
         {"design": "str", "variables": ["str"], "narrowing": "float", "rarely_drawn": "bool"}]}],
     "not_judged": [{"variable": "str", "reason": "str"}],
     "confirming": [{"variable": "str", "posterior": "str", "designs": [
-        {"name": "str", "sha256": "str", "parameters": [{"name": "str", "narrowing": "float"}]}]}],
+        {"name": "str", "sha256": "str", "text": "str", "parameters": [{"name": "str", "narrowing": "float"}]}]}],
     "limits": ["str"]}
 #: Pairs of a design and a subset of x and p, each parameter's narrowing there, or None where it cannot be read.
 PAIRS = {("bench", ("x", "p")): {"k": 0.3, "tau": 0.9}, ("bench", ("x",)): {"k": 0.6, "tau": 0.95},
@@ -566,7 +566,8 @@ def test_the_reports_coverage_and_narrowing_are_a_calibrations_at_the_same_seed(
     assert [design["name"] for design in loaded.results["designs"]] == ["spontaneous-pair", "bench"]
     for design in loaded.results["designs"]:
         experiment = set_pass_rule.read_design(cfg, held.two, design["name"])
-        assert design["sha256"] == set_calibration.design_digest(experiment)
+        assert (design["sha256"], design["text"]) == (set_calibration.design_digest(experiment),
+                                                      experiments.experiment_text(experiment))
         for variables in (("x", "p"), ("x",)):
             calibration = set_calibration.calibrate_sets(cfg, held.two, experiment, variables=variables,
                                                          store=held.store, **_SMALL)
@@ -582,9 +583,9 @@ def test_a_confirming_posterior_of_another_prior_or_experiment_is_refused_under_
                                                                                          monkeypatch):
     """A confirming posterior trained from another prior; of an experiment whose one channel is recorded otherwise
     (named v), so that neither of the posterior's variables is in it; of one with both variables taken out, no channel
-    left; of one with none taken out; a second for the same variable; and one whose design of a name holds other
-    recordings than the posterior's: each refused under the confirming posterior's key, saying which rule refused it,
-    before anything is simulated or written. A bench design's name is refused under the design."""
+    left; of one with none taken out; a second for the same variable; and one that cannot be read at the report's
+    recordings, its own ranges ending before them: each refused under the confirming posterior's key, saying which rule
+    refused it, before anything is simulated or written. A bench design's name is refused under the design."""
     (channel,) = held.one.experiment.channels
     otherwise = replace(held.one, experiment=replace(held.one.experiment, channels=(replace(channel, name="v"),)))
     both = replace(held.one, experiment=replace(held.one.experiment, channels=()))
@@ -597,17 +598,10 @@ def test_a_confirming_posterior_of_another_prior_or_experiment_is_refused_under_
                                    store=held.store, **_SMALL)
         assert refused.value.field == "confirm", (confirming, refused.value.field, str(refused.value))
         assert words in str(refused.value), (words, str(refused.value))
-    real = set_pass_rule.read_design
-
-    def other_recordings(c, posterior, name):
-        experiment = real(c, posterior, name)
-        if posterior.id != held.one.id:
-            return experiment
-        return replace(experiment, recordings=(Recording(None, 5.0),) + tuple(experiment.recordings[1:]))
-
-    monkeypatch.setattr(set_pass_rule, "read_design", other_recordings)
+    monkeypatch.setattr(set_report, "_left_out", lambda _posterior, _other: "p")
+    shorter = replace(held.one, family=replace(held.one.family, length=experiments.Box(1.0, 5.0, "log")))
     with pytest.raises(Refusal) as refused:
-        set_report.report_sets(cfg, held.two, designs=("spontaneous-pair",), threshold=0.5, confirming=(held.one,),
+        set_report.report_sets(cfg, held.two, designs=("spontaneous-pair",), threshold=0.5, confirming=(shorter,),
                                store=held.store, **_SMALL)
     assert refused.value.field == "confirm" and "Recording 1" in str(refused.value), str(refused.value)
     with pytest.raises(Refusal) as refused:

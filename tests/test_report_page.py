@@ -971,9 +971,9 @@ def test_what_the_pages_presses_cannot_read_is_refused_under_the_pages_own_rows(
 def test_the_map_runs_at_the_chosen_design_through_read_design(tmp_path, monkeypatch):
     """"Map at this design" hands the map the experiment the checks read the design from for this posterior, the bench
     design's twin of two variables, with eight draws and no cells named while all are ticked; with one unticked, those
-    left, by name. A design that cannot be read is refused under the page's own row."""
-    from core import config
-    from core.SBI import local_map
+    left, by name. A design that is refused is refused under the page's own row."""
+    from core.refusals import Refusal
+    from core.SBI import local_map, set_pass_rule
     with _checks_of_two_variables(tmp_path, monkeypatch) as (_screen, page, cfg, _prior, posterior):
         page.open_check("local_map")
         seen, held = recording_dispatch(monkeypatch), page.report_page
@@ -989,10 +989,11 @@ def test_the_map_runs_at_the_chosen_design_through_read_design(tmp_path, monkeyp
         left = tuple(name for name in cells.boxes if name != "master_weak")
         assert _the_calls(seen)[1][2] == {"prior_draws": 8, "cells": left, "device": "cuda"}
         held.map_form.rows["design"].set_value("bench")
-        alone = tmp_path / TYPED_MODEL / "experiments"
-        alone.mkdir(parents=True)
-        shutil.copyfile(config.experiments_folder(TYPED_MODEL) / "bench.json", alone / "bench.json")
-        monkeypatch.setattr(config, "experiments_folder", lambda _model: alone)
+
+        def refuse(_cfg, _posterior, name):
+            raise Refusal(f"The design '{name}' is read from no file of these variables.", field="design")
+
+        monkeypatch.setattr(set_pass_rule, "read_design", refuse)
         forget_asked()
         held.map_button.click()
         row = held.map_form.rows["design"]
