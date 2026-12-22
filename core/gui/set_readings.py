@@ -42,9 +42,13 @@ PASSED, FAILED, NOT_RUN, DOES_NOT_APPLY = "Passed", "Failed", "Not run yet", "Do
 #: The words of the saved view's column for a posterior the pass rule has read at no design.
 NOT_CHECKED = "Not checked"
 PASSED_AT = "Passed at {} of {} designs"
+#: What follows it for a posterior no bar on its narrowing was measured for.
+NO_MEASURED_BAR = ", no measured bar"
 PASSED_AT_ITS_ROUND = "Passed at its round's design"
 FAILED_AT_ITS_ROUND = "Failed at its round's design"
 VARIANT = "pass rule"
+#: How a record names what a posterior with no measured bar on its narrowing is held to, as the pass rule writes it.
+LEARNED_RULE = "learned"
 
 
 def sets_to_check(draft) -> dict:
@@ -172,14 +176,20 @@ class PassRuleReading:
         return sum(1 for one in self.designs if one.deciding and one.state in (PASSED, FAILED))
 
     @property
+    def learned(self) -> bool:
+        """Whether no bar on narrowing was measured for the posterior, which was held to having learned something."""
+        return any(isinstance(one.floor, dict) and one.floor.get("rule") == LEARNED_RULE for one in self.designs)
+
+    @property
     def words(self) -> str:
-        """The saved view's column: "Passed at 3 of 3 designs", "Not checked", or for a narrowed posterior whether it
-        passed at its round's design."""
+        """The saved view's column: "Passed at 3 of 3 designs", and that no bar on its narrowing was measured where none
+        was; "Not checked", or for a narrowed posterior whether it passed at its round's design."""
         if self.of == 0:
             return NOT_CHECKED
         if self.narrowed:
             return PASSED_AT_ITS_ROUND if self.passed else FAILED_AT_ITS_ROUND
-        return PASSED_AT.format(self.passed, len([one for one in self.designs if one.deciding]))
+        said = PASSED_AT.format(self.passed, len([one for one in self.designs if one.deciding]))
+        return said + (NO_MEASURED_BAR if self.learned else "")
 
 
 def _whole(value) -> "int | None":

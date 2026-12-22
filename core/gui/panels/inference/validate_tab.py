@@ -213,6 +213,8 @@ class ValidatePanel(StepPage):
         self.open_key: "str | None" = None
         self._abouts: dict = {}
         self._abouts_for: "str | tuple | None" = None  # what those were read for (``_in_use``); None before any reading
+        self._judged_at: "str | None" = None  # the design such a posterior's narrowing is judged at; None: not known
+        self._same: dict = {}               # by its name, the design before it whose recordings a design's are, or None
         self._three: dict = {}               # each design of the rule as last read: (its experiment, why it is not read)
         self._told_for: "str | None" = None  # the posterior what follows was read for, by its id
         self._digests: dict = {}             # what each design's file looked at held then (None: not readable), by the
@@ -381,9 +383,11 @@ class ValidatePanel(StepPage):
                            if readings is not None else None)
                 figures = check_readings.design_figures(
                     name, *((reading.least, reading.floor, reading.flagged, reading.read) if reading is not None
-                            else (None, None, None, None)))
-            block.show_row(row, about=abouts.get(name, ROUND_ABOUT_TEXT if name == ROUND else ""),
-                           figures=figures)
+                            else (None, None, None, None)), judged_at=self._judged_in(readings))
+            about = abouts.get(name, ROUND_ABOUT_TEXT if name == ROUND else "")
+            same = self._same.get(name) if about else None
+            block.show_row(row, about=about if same is None else (
+                f"{about} {SAME_RECORDINGS_TEXT.format(check_readings.design_words(same))}"), figures=figures)
             block.setVisible(name != ROUND or narrowed)
         for key, line in self.informing.items():
             line.show_row(by_key.get(key))
@@ -584,9 +588,10 @@ class ValidatePanel(StepPage):
     def _read_abouts(self) -> dict:
         """Each design's own sentence, what its recordings are: with a set posterior in use, the design as its checks
         read it (``set_pass_rule.read_design``: the set of that name of the experiment it was trained for), and with
-        none, that of the experiment step 1 holds (``set_readings.sets_to_check``); and, of a design whose recordings
-        are those of one before it, which. None for a design that is refused. Any other error is raised. Each experiment
-        read, or why it was not, is kept for what the report's page offers."""
+        none, that of the experiment step 1 holds (``set_readings.sets_to_check``). None for a design that is refused.
+        Any other error is raised. Each experiment read, or why it was not, is kept for what the report's page offers;
+        with it, of a design whose recordings are those of one before it, which, and the design the narrowing of such a
+        posterior is judged at."""
         model, self._three, self._abouts_for = self._model_held(), {}, self._in_use()
         if not model:
             return {}
@@ -601,15 +606,33 @@ class ValidatePanel(StepPage):
                     self._three[name] = (set_pass_rule.read_design(session.cfg, posterior, name), "")
                 except Refusal as refused:           # a design that cannot be read says nothing of itself
                     self._three[name] = (None, refused.message)
-        abouts, before = {}, []
+        abouts, self._same, before = {}, {}, []
         for name, (read, _why) in self._three.items():
             if read is None:
                 continue
-            same = next((earlier for earlier, theirs in before if check_sets.equal(read, theirs)), None)
-            abouts[name] = read.about if same is None else (
-                f"{read.about} {SAME_RECORDINGS_TEXT.format(check_readings.design_words(same))}")
+            abouts[name] = read.about
+            self._same[name] = next((earlier for earlier, theirs in before if check_sets.equal(read, theirs)), None)
             before.append((name, read))
+        self._judged_at = self._where_judged()
         return abouts
+
+    def _judged_in(self, readings) -> "str | None":
+        """The design a design not run yet says the narrowing is judged at: the one the posterior's records name, as
+        they were read (two spontaneous recordings for records that name none), else, with no record, by its sets."""
+        floor = next((one.floor for one in readings.designs if one.floor is not None), None) if readings else None
+        if floor is not None:
+            return floor.get("judged_at") or check_readings.FLOOR_DESIGN
+        return self._judged_at if self._abouts_in_use() else None
+
+    def _where_judged(self) -> "str | None":
+        """The design the narrowing of a posterior of the parameters in use is judged at, by its sets as last read
+        (``check_sets.bar_of``); None when the sets that say it cannot be read."""
+        cfg = self._screen.session.cfg
+        pair, usual = (self._three.get(name, (None, ""))[0] for name in (check_sets.PAIR, check_sets.USUAL))
+        if pair is None or usual is None:
+            return None
+        names = [name for name in (*cfg.params_dict, *cfg.rescale_params) if name not in cfg.assumed_params]
+        return check_sets.bar_of(names, pair, usual)[1]
 
     # ── the report and the map ──
     def _read_designs(self) -> None:

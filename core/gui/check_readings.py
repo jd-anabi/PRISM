@@ -15,6 +15,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from .check_catalogue import ALL_DESIGNS_KEY, DESIGN_KEY, DESIGNS, ROUND, set_entry
+from .set_readings import LEARNED_RULE
 from .texts import duration_text
 
 
@@ -80,7 +81,8 @@ PREDICTIVE_SHARE = 0.04
 #: How many standard errors the step check's paired difference may lie from nought before it asks for a closer look:
 #: the set path's own, held equal by a test.
 STEP_ERRORS = 3
-#: The design whose floor is judged for an amortized posterior, as the pass rule's record names it.
+#: The design whose floor is judged for an amortized posterior the bar was measured for, as the pass rule's record names
+#: it.
 FLOOR_DESIGN = "spontaneous-pair"
 #: The design a narrowed posterior is checked at, as the pass rule's record names it.
 ROUND_DESIGN = "round"
@@ -139,6 +141,10 @@ FLOOR_HELD_WORDS = "at most {:g}"
 FLOOR_OVER_WORDS = "over {:g}"
 FLOOR_REPORTED_WORDS = "narrowing, reported: judged at two recordings"
 FLOOR_ELSEWHERE_WORDS = "judged at two recordings"
+#: The same for a posterior with no measured bar, judged at another design by the parameter that narrowed most.
+FLOOR_REPORTED_AT_WORDS = "narrowing, reported: judged at {}"
+FLOOR_ELSEWHERE_AT_WORDS = "judged at {}"
+BEST_WORDS = "narrowing of {}, the narrowest"
 FLOOR_NARROWED_WORDS = "not judged for a narrowed posterior"
 FLAGGED_WORDS = "cells flagged of {:,}"
 FLAGGED_NOTHING_WORDS = "cells flagged"
@@ -183,12 +189,28 @@ def flagged_at_most(read: int) -> int:
     return math.floor(PREDICTIVE_SHARE * read)
 
 
-def design_figures(design: str, least, floor, flagged, read) -> tuple[tuple[str, str, str, str], ...]:
+def best_narrowing(floor) -> tuple:
+    """The parameter a ``floor`` says narrowed most and its narrowing; None and None for one that names none."""
+    best = floor.get("best") if isinstance(floor, Mapping) else None
+    if not isinstance(best, Mapping):
+        return None, None
+    parameter, narrowing = best.get("parameter"), _number(best.get("narrowing"))
+    return (parameter, narrowing) if isinstance(parameter, str) and narrowing is not None else (None, None)
+
+
+def _in_a_sentence(name: str) -> str:
+    return name[:1].lower() + name[1:]
+
+
+def design_figures(design: str, least, floor, flagged, read,
+                   judged_at: "str | None" = None) -> tuple[tuple[str, str, str, str], ...]:
     """A design's three figures as its block says them, a row each of what is read, how, the reading and what it is held
     against: the calibration's least coverage at 0.95 against its line (``least``, as the pass rule's record holds it);
-    the floor's narrowing (``floor``) against its bar where it is judged, reported where it is not; and the cells the
-    predictive check ``flagged`` of those it ``read`` against the most it may. "no reading" for each the design holds
-    none of; a design whose floor is judged elsewhere says where."""
+    the floor's narrowing (``floor``) against its bar where it is judged, reported where it is not, and for a posterior
+    no bar was measured for the narrowing of the parameter that narrowed most against that; and the cells the predictive
+    check ``flagged`` of those it ``read`` against the most it may. "no reading" for each the design holds none of; a
+    design whose floor is judged elsewhere says where: at the design its floor names, or, with no floor, at
+    ``judged_at`` (two spontaneous recordings where neither says)."""
     coverage, line = (least or {}).get("coverage"), (least or {}).get("line")
     if _number(coverage) is None:
         calibration = (CALIBRATION_WORDS, LEAST_COVERAGE_WORDS.format(LEAST_LEVEL), NO_READING_WORDS, "")
@@ -197,21 +219,28 @@ def design_figures(design: str, least, floor, flagged, read) -> tuple[tuple[str,
         calibration = (CALIBRATION_WORDS, LEAST_COVERAGE_WORDS.format(level), f"{coverage:.3f}",
                        LINE_WORDS.format(line) if _number(line) is not None else "")
     spread = _number((floor or {}).get("spread"))
+    where = (floor.get("judged_at") if floor is not None else judged_at) or FLOOR_DESIGN
+    at_two = where == FLOOR_DESIGN
     if floor is None or (spread is None and not floor.get("judged")):
         if design == ROUND_DESIGN:
             held = (FLOOR_WORDS, FLOOR_NARROWED_WORDS, "", "")
-        elif design == FLOOR_DESIGN:
+        elif design == where:
             held = (FLOOR_WORDS, NARROWING_WORDS, NO_READING_WORDS, "")
         else:
-            held = (FLOOR_WORDS, FLOOR_ELSEWHERE_WORDS, "", "")
+            held = (FLOOR_WORDS, FLOOR_ELSEWHERE_WORDS if at_two else
+                    FLOOR_ELSEWHERE_AT_WORDS.format(_in_a_sentence(design_words(where))), "", "")
     elif floor.get("judged") is True:
         bar = _number(floor.get("bar"))
         words = FLOOR_HELD_WORDS if floor.get("holds") is True else FLOOR_OVER_WORDS
         against = "" if bar is None else words.format(bar)
-        held = (FLOOR_WORDS, NARROWING_WORDS, NO_READING_WORDS if spread is None else f"{spread:.3f}", against)
+        how = NARROWING_WORDS
+        if floor.get("rule") == LEARNED_RULE:
+            parameter, spread = best_narrowing(floor)
+            how = NARROWING_WORDS if parameter is None else BEST_WORDS.format(parameter)
+        held = (FLOOR_WORDS, how, NO_READING_WORDS if spread is None else f"{spread:.3f}", against)
     else:
-        held = (FLOOR_WORDS, FLOOR_NARROWED_WORDS if design == ROUND_DESIGN else FLOOR_REPORTED_WORDS,
-                f"{spread:.3f}", "")
+        held = (FLOOR_WORDS, FLOOR_NARROWED_WORDS if design == ROUND_DESIGN else FLOOR_REPORTED_WORDS if at_two else
+                FLOOR_REPORTED_AT_WORDS.format(_in_a_sentence(design_words(where))), f"{spread:.3f}", "")
     if _is_whole(flagged) and _is_whole(read):
         predictive = (PREDICTIVE_WORDS, FLAGGED_WORDS.format(read), f"{flagged:,}",
                       AT_MOST_WORDS.format(flagged_at_most(read)))

@@ -18,7 +18,7 @@ from pathlib import Path, PurePosixPath
 from types import SimpleNamespace
 
 from . import check_readings, set_readings
-from .check_catalogue import DESIGN_KEY, DESIGNS, SET_DECIDING, set_entry
+from .check_catalogue import DESIGN_KEY, DESIGNS, SET_DECIDING, design_of, set_entry
 from .texts import date_text
 
 #: The file a record's manifest is in, under its folder.
@@ -210,6 +210,8 @@ RULE_ALL_PASSED_TEXT = "This posterior has passed the pass rule at every design.
 ROUND_ALL_PASSED_TEXT = "This posterior has passed the pass rule at its round's design."
 #: What follows any of them for a posterior whose ranges draw no drive, so that a pass is not read as more than it is.
 NEVER_DRIVEN_TEXT = "It was trained on spontaneous recordings alone, so it was never checked on driven ones."
+#: What follows any of them for a posterior no bar on its narrowing was measured for.
+LEARNED_TEXT = "No bar on its narrowing was measured for this model, so it was held to having learned something."
 #: The count the rail says.
 DESIGNS_COUNT_TEXT = "{} of {} designs passed"
 ROUND_COUNT_PASSED_TEXT = "its round's design passed"
@@ -577,6 +579,14 @@ def _set_second_line(deciding) -> str:
     return ""
 
 
+def _held_to_learning(row: CheckRow) -> bool:
+    """Whether the pass rule's record that decided the design's ``row`` held the posterior to having learned something,
+    no bar on its narrowing having been measured."""
+    entry = _rule_entry(row.record, design_of(row.key)) if row.record is not None else None
+    floor = entry.get("floor") if entry is not None else None
+    return isinstance(floor, Mapping) and floor.get("rule") == set_readings.LEARNED_RULE
+
+
 def set_summary(found: Sequence[CheckRow], *, held: SetHeld) -> ChecksSummary:
     """What the chain of steps and Home read of a set posterior's checks: the designs passed, of the three, or of the
     one a narrowed posterior is decided at; whether one failed; whether one is still open; the headline and the
@@ -602,6 +612,8 @@ def set_summary(found: Sequence[CheckRow], *, held: SetHeld) -> ChecksSummary:
                     else RULE_OPEN_TEXT.format(len(still)))
     else:
         sentence = ROUND_ALL_PASSED_TEXT if narrowed else RULE_ALL_PASSED_TEXT
+    if held.posterior is not None and any(map(_held_to_learning, deciding)):
+        sentence = f"{sentence} {LEARNED_TEXT}"
     if held.posterior is not None and not held.driven:
         sentence = f"{sentence} {NEVER_DRIVEN_TEXT}"
     return ChecksSummary(passed, of, bool(failed), False, bool(still),

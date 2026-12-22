@@ -1,7 +1,8 @@
 """What the result page of a design says, as words with no widget: from the pass rule's record of the posterior in use,
 its entry for the design, and the two records the rule wrote there, the calibration's and the predictive check's. The
 calibration's coverage of each parameter at its four levels, each against its line, and its narrowing; the floor,
-judged at two spontaneous recordings and reported at every other design; the predictive check's flagged count, its
+judged at two spontaneous recordings where its bar was measured, else at the experiment's own recordings by what the
+posterior must have learned, and reported at every other design; the predictive check's flagged count, its
 references reported and never judged, and the figures it drew of two of its cells.
 
 A design of a posterior of several variables is decided for each set of them its training drew, and a line for each says
@@ -16,6 +17,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from ... import check_readings
+from ...set_readings import LEARNED_RULE
 from ...step_facts import TableWords, variables_words
 
 #: The section of each of the design's checks, by its title, with the state it reads.
@@ -37,10 +39,16 @@ COVERAGE_CAPTION = ("Coverage, its line in brackets. Each line lies four binomia
 #: The calibration's sentence: its least coverage at the highest level, against its line.
 LEAST_TEXT = "The least coverage at {:g} is {:.3f}, against its line of {:.3f}."
 NO_CALIBRATION_TEXT = "Its calibration's record is not among the records read."
-#: The floor's sentences: judged at two spontaneous recordings, reported at any other design.
+#: The floor's sentences: judged at two spontaneous recordings, reported at any other design; and for a posterior no
+#: bar was measured for, what it is held to, the parameter that narrowed most, and where else it is judged.
 FLOOR_READ_TEXT = "Narrowing averaged over the {} parameters but {}: {:.3f}."
 FLOOR_JUDGED_TEXT = "It is judged here, where it must be at most {:g}."
 FLOOR_REPORTED_TEXT = "It is judged at two spontaneous recordings; here it is reported, not judged."
+FLOOR_LEARNED_TEXT = ("No bar was measured for this model. It must have learned something: at least one parameter's "
+                      "answers narrower than {:g} of its range.")
+FLOOR_BEST_TEXT = "{} narrowed most, to {:.3f} of its range."
+FLOOR_NONE_NARROWED_TEXT = "No parameter's narrowing could be read."
+FLOOR_REPORTED_AT_TEXT = "It is judged at the experiment's own recordings, {}; here it is reported, not judged."
 FLOOR_ROUND_TEXT = "A narrowed posterior's floor is reported, not judged."
 FLOOR_NONE_TEXT = "Its narrowing could not be read."
 #: What a design says that was not checked again, its recordings being those of an earlier one, named as its row is.
@@ -52,6 +60,7 @@ SUBSET_TEXT = "{}: {}."
 SUBSET_DECIDED_TEXT = "{}: {}, decided here."
 SUBSET_FLOOR_TEXT = "Its floor is {:.3f}, reported, not judged."
 SUBSET_FLOOR_JUDGED_TEXT = "Its floor is {:.3f}, where it must be at most {:g}."
+SUBSET_LEARNED_TEXT = "{} narrowed most, to {:.3f} of its range, where one must be at most {:g}."
 #: The predictive check's sentence, its references' table and the words of each reference.
 FLAGGED_TEXT = "{:,} of {:,} simulated cells flagged (at most {:,} pass)."
 NO_PREDICTIVE_TEXT = "Its predictive check's record is not among the records read."
@@ -129,7 +138,10 @@ def subset_lines(entry: Mapping) -> tuple[tuple[str, str], ...]:
         state = _state(one.get("passes"))
         floor = one.get("floor") if isinstance(one.get("floor"), Mapping) else {}
         spread, bar = _real(floor.get("spread")), _real(floor.get("bar"))
-        read = (FLOOR_NONE_TEXT if spread is None else
+        parameter, best = check_readings.best_narrowing(floor)
+        learned = floor.get("rule") == LEARNED_RULE and bar is not None
+        read = (FLOOR_NONE_NARROWED_TEXT if learned and best is None else
+                SUBSET_LEARNED_TEXT.format(parameter, best, bar) if learned else FLOOR_NONE_TEXT if spread is None else
                 SUBSET_FLOOR_JUDGED_TEXT.format(spread, bar) if floor.get("judged") is True and bar is not None else
                 SUBSET_FLOOR_TEXT.format(spread))
         flagged = _flagged_said(one) if one.get("predictive_passes") is False else ""
@@ -168,7 +180,8 @@ def calibration_section(entry: Mapping, manifest: "Mapping | None") -> tuple[str
 
 def floor_section(design: str, entry: Mapping, manifest: "Mapping | None") -> tuple[str, str]:
     """The floor's section: its state (Passed or Failed where it is judged, a verdict that cannot be read said as such,
-    else Reported) and its sentence, its narrowing averaged over every parameter but the temperature."""
+    else Reported) and its sentence, its narrowing averaged over every parameter but the temperature; for a posterior no
+    bar was measured for, judged, what it is held to and the parameter that narrowed most."""
     floor = entry.get("floor") if isinstance(entry.get("floor"), Mapping) else {}
     spread = _real(floor.get("spread"))
     held = _results(manifest).get("floor")
@@ -180,10 +193,18 @@ def floor_section(design: str, entry: Mapping, manifest: "Mapping | None") -> tu
             if spread is not None and counted and left else "" if spread is None else f"{spread:.3f}.")
     if floor.get("judged") is True:
         bar = _real(floor.get("bar"))
-        judged = FLOOR_JUDGED_TEXT.format(bar) if bar is not None else ""
         state = _state(floor.get("holds"))
+        if floor.get("rule") == LEARNED_RULE and bar is not None:
+            parameter, best = check_readings.best_narrowing(floor)
+            narrowest = FLOOR_NONE_NARROWED_TEXT if parameter is None else FLOOR_BEST_TEXT.format(parameter, best)
+            return state, _said(state, f"{FLOOR_LEARNED_TEXT.format(bar)} {narrowest}")
+        judged = FLOOR_JUDGED_TEXT.format(bar) if bar is not None else ""
         return state, _said(state, " ".join(part for part in (read or FLOOR_NONE_TEXT, judged) if part))
-    reported = FLOOR_ROUND_TEXT if design == check_readings.ROUND_DESIGN else FLOOR_REPORTED_TEXT
+    where = floor.get("judged_at")
+    elsewhere = isinstance(where, str) and where not in ("", check_readings.FLOOR_DESIGN, design)
+    reported = (FLOOR_ROUND_TEXT if design == check_readings.ROUND_DESIGN else
+                FLOOR_REPORTED_AT_TEXT.format(check_readings.design_words(where).lower()) if elsewhere else
+                FLOOR_REPORTED_TEXT)
     return REPORTED, " ".join(part for part in (read or FLOOR_NONE_TEXT, reported) if part)
 
 

@@ -1,7 +1,7 @@
 """The pass rule of a set posterior (core/SBI/set_records.py): at each of its designs, a calibration
 (core/SBI/set_calibration.py) and a readable predictive check (core/SBI/set_predictive.py), each written as its own
-record, and, at the spontaneous pair, the floor; read into one record of kind ``diagnostic`` that names every check's
-record as its parent.
+record, and, at the one it is judged at, how far it narrowed its parameters; read into one record of kind ``diagnostic``
+that names every check's record as its parent.
 
 THE RULE (``pass_rule_sets``). An amortized posterior is checked at three designs, named ``DESIGNS``, in their order,
 the three sets of recordings made from the experiment it was trained for (core/SBI/check_sets.py): ``spontaneous-pair``,
@@ -22,21 +22,26 @@ The three designs' checks all draw from the rule's one seed, so they draw largel
 are paired, not independent: three passes are not three independent pieces of evidence. A design passes when:
     * its calibration's coverage holds, every parameter at every level (its ``passes``);
     * its predictive check passes, no more of its observations flagged than its share allows (its ``passes``);
-    * and, where the floor is judged, the floor's reading is at or under ``FLOOR_BAR``.
-A design of a posterior of several variables passes only when it passes so with every subset its training drew, the
-floor judged with each. The rule passes when every design passes, and is stated only when every design of the
+    * and, where its narrowing is judged, it is at or under the bar it is held to.
+A design of a posterior of several variables passes only when it passes so with every subset its training drew, its
+narrowing judged with each. The rule passes when every design passes, and is stated only when every design of the
 posterior was checked in its record: a design named alone is checked and judged, and the rule left unstated (None).
 
 THE FLOOR. The calibration's floor reading is its parameters' narrowing, each its draws' standard deviation in the
 flow's coordinates, the prior's being 1 there, averaged over the box's parameters but its temperature, which is
-reported apart. It is judged at ``FLOOR_DESIGN`` alone, on a box whose parameters but that are tier-1's twelve
-(``TIER_1``, in any order), of an amortized posterior: its bar, 0.69 of the prior's spread, is the narrowing the hybrid
-representation reached over those twelve from one spontaneous recording of 10 s, and a set posterior given two such
-recordings is to narrow at least as far. No bar was measured at the driven designs, nor on another box, so there the
-reading is reported and not judged (``judged`` False, ``holds`` None); a narrowed posterior's narrowing is against its
-region's spread, not the prior's, so its floor is reported and not judged either. The design the floor is judged at is
-known by its name alone: whatever the model's file named ``spontaneous-pair`` holds is trusted to be the spontaneous
-pair, and the sha256 of its text is recorded beside the reading, so that a later look can tell which file it was.
+reported apart; beside it stands the parameter that narrowed most, of every one, with its narrowing (``best``). An
+amortized posterior is held to one of two bars (``check_sets.bar_of``), and the entry it is judged in says which
+(``rule``):
+    * ``"measured"``: the reading is at most 0.69 (``FLOOR_BAR``), judged at two spontaneous recordings of 10 s, on a
+      box whose parameters but its temperature are tier-1's twelve (``TIER_1``, in any order). It is the narrowing the
+      hybrid representation reached over those twelve from one such recording, and a set posterior given two is to
+      narrow at least as far;
+    * ``"learned"``: no bar was measured for any other posterior, of another box or of another pair of recordings, so it
+      must have learned something: the parameter that narrowed most is at most ``LEARNED_BAR``, 0.9, of its starting
+      range's spread. It is judged at the experiment's own recordings, ``bench``, or at the earlier design they are.
+At any other design the reading is reported and not judged (``judged`` False, ``rule`` and ``holds`` None), the design
+the posterior's bar is judged at named beside it (``judged_at``). A narrowed posterior's narrowing is against its
+region's spread, not the prior's, so its floor is reported and judged nowhere (``judged_at`` None).
 
 A NARROWED POSTERIOR (core/SBI/set_rounds.py). Its round was trained at one design, read from its region: the design
 ``ROUND``, the experiment the posterior was trained for with its round's recordings in their order, each under the
@@ -61,13 +66,15 @@ seed, and for each design in its order its name, its text as the software writes
 what was checked whether a file held it or not, and that text's sha256 (``set_calibration.design_record``); the name of
 the earlier design whose recordings it holds, or None (``same_as``); the ids of its calibration and its predictive
 check, whether its coverage holds, its parameter of least coverage at 0.95 (``LEAST_LEVEL``) with its line, its floor
-(its reading, the temperature's, whether it is judged, its bar and whether it holds), its predictive check's flagged and
+(its reading, the temperature's, the parameter that narrowed most, whether it is judged, by which rule, its bar and
+whether it holds, and the design the posterior's bar is judged at), its predictive check's flagged and
 read observations and whether it passes, and whether the design passes; then the rule's verdict. For a posterior of
 several variables each design's entry also names the experiment its twin holds (``experiment``) and holds, under
 ``subsets``, one such entry for each subset, its ``variables`` among it and neither the text nor the earlier design,
 which are the design's; the design's own fields are those of the subset that decides it, the first that fails, else the
 whole set's, its ``variables`` naming that subset, and it passes only when every subset passes. A record made before the
-text and the earlier design were kept holds neither, and is read without them. ``results.json`` is a copy of the
+text, the earlier design, the rule and the parameter that narrowed most were kept holds none of them, and is read
+without them. ``results.json`` is a copy of the
 results. A number that is not finite is recorded as None. A seed of None draws one, records it and hands it to every
 check.
 
@@ -101,12 +108,15 @@ log = logging.getLogger(__name__)
 DESIGNS = check_sets.NAMES
 #: The design a narrowed posterior is checked at, its round's, read from its region.
 ROUND = "round"
-#: The design the floor is judged at, and its bar: the hybrid representation's narrowing over tier-1's twelve from one
-#: spontaneous recording of 10 s, which two such recordings are to reach at least.
-FLOOR_DESIGN = "spontaneous-pair"
+#: The design the measured floor is judged at, and its bar: the hybrid representation's narrowing over tier-1's twelve
+#: from one spontaneous recording of 10 s, which two such recordings are to reach at least.
+FLOOR_DESIGN = check_sets.PAIR
 FLOOR_BAR = 0.69
+#: The bar of a posterior none was measured for, on its parameter that narrowed most: its answers at most this share of
+#: its starting range's spread, so that the posterior has learned something.
+LEARNED_BAR = 0.9
 #: Tier-1's twelve parameters, the box's but the temperature, on which the floor's bar was measured.
-TIER_1 = ("k", "n", "beta", "f_max", "s", "lam", "temp", "tau", "tau_c", "delta_E", "x_scale", "t_scale")
+TIER_1 = check_sets.TIER_1
 #: The level the least coverage is reported at.
 LEAST_LEVEL = 0.95
 #: The two checks at each design, in their order, as the record's parent keys name them.
@@ -248,6 +258,14 @@ def _designs(cfg, posterior, design: "str | None") -> list:
     return held
 
 
+def _judged_on(cfg, posterior, designs: list) -> tuple:
+    """The spontaneous pair and the usual set of the amortized posterior ``posterior``, which say which bar it is held
+    to and where: as ``designs`` holds them, else read (``read_design``)."""
+    held = {name: experiment for name, experiment, _record in designs}
+    return tuple(held[name] if name in held else read_design(cfg, posterior, name)
+                 for name in (check_sets.PAIR, check_sets.USUAL))
+
+
 def _least(calibration: dict) -> dict:
     """The parameter of least coverage at ``LEAST_LEVEL``, the first such in the box's order, with its line; one read
     over no observation (its coverage None) counts as the least."""
@@ -262,21 +280,36 @@ def _least(calibration: dict) -> dict:
     return least
 
 
-def _floor(calibration: dict, name: str, amortized: bool) -> dict:
-    """The floor at the design ``name``: its reading, the temperature's, and, judged at ``FLOOR_DESIGN`` on a box of
-    ``TIER_1`` alone for an amortized posterior, whether it is at or under ``FLOOR_BAR`` (None where not judged)."""
-    held = calibration["floor"]
-    spread = held["spread"]
-    judged = amortized and name == FLOOR_DESIGN and sorted(held["parameters"]) == sorted(TIER_1)
-    holds = (spread is not None and math.isfinite(spread) and spread <= FLOOR_BAR) if judged else None
-    return {"spread": spread, "temperature": held["temperature"], "judged": bool(judged), "bar": FLOOR_BAR,
-            "holds": holds}
+def _best(calibration: dict) -> dict:
+    """The parameter of the ``calibration`` that narrowed most and its narrowing, each None when none can be read."""
+    read = [(one["narrowing"], one["name"]) for one in calibration["parameters"]
+            if one.get("narrowing") is not None and math.isfinite(one["narrowing"])]
+    narrowing, name = min(read, key=lambda one: one[0], default=(None, None))
+    return {"parameter": name, "narrowing": narrowing}
 
 
-def _entry(name: str, digest: str, calibration, predictive, amortized: bool) -> dict:
+def _floor(calibration: dict, experiment, judged_on) -> dict:
+    """The floor at the design read from ``experiment`` (the module's account), judged where the posterior's bar is:
+    ``judged_on`` the posterior's spontaneous pair and its usual set, None for a narrowed posterior's, which is judged
+    at none."""
+    held, best = calibration["floor"], _best(calibration)
+    floor = {"spread": held["spread"], "temperature": held["temperature"], "best": best, "judged": False, "rule": None,
+             "bar": FLOOR_BAR, "holds": None, "judged_at": None}
+    if judged_on is None:
+        return floor
+    rule, floor["judged_at"] = check_sets.bar_of(held["parameters"], *judged_on)
+    if check_sets.judged(rule, experiment, judged_on[1]):
+        reading, bar = ((held["spread"], FLOOR_BAR) if rule == check_sets.MEASURED else
+                        (best["narrowing"], LEARNED_BAR))
+        floor.update(judged=True, rule=rule, bar=bar,
+                     holds=reading is not None and math.isfinite(reading) and reading <= bar)
+    return floor
+
+
+def _entry(name: str, digest: str, calibration, predictive, experiment, judged_on) -> dict:
     """One design's entry of the record (the module's account)."""
     read, checked = calibration.results, predictive.results
-    floor = _floor(read, name, amortized)
+    floor = _floor(read, experiment, judged_on)
     coverage, passes = bool(read["passes"]), bool(checked["passes"])
     return {"name": name, "sha256": digest, "calibration": calibration.id, "predictive": predictive.id,
             "coverage_holds": coverage, "least_coverage": _least(read), "floor": floor,
@@ -293,8 +326,16 @@ def _said(label: str, entry: dict) -> str:
     predictive = ("its predictive check passes" if entry["predictive_passes"] else "its predictive check fails") + (
         f" ({entry['flagged']:,} of {entry['predictive_read']:,} observations flagged)")
     reading = "-" if floor["spread"] is None else f"{floor['spread']:.3f}"
-    judged = (f"the floor {reading} against its bar {floor['bar']:g}, "
-              + ("held" if floor["holds"] else "not held") if floor["judged"] else f"the floor {reading}, not judged")
+    best, held = floor["best"], "held" if floor["holds"] else "not held"
+    if not floor["judged"]:
+        judged = f"the floor {reading}, not judged"
+    elif floor["rule"] == check_sets.MEASURED:
+        judged = f"the floor {reading} against its bar {floor['bar']:g}, {held}"
+    else:
+        judged = ("no bar was measured for this model, which must have learned something: "
+                  + ("no parameter's narrowing can be read" if best["parameter"] is None else
+                     f"{best['parameter']} narrowed most, to {best['narrowing']:.3f} of its range's spread")
+                  + f", against {floor['bar']:g}, {held}")
     subset = f" with {', '.join(entry['variables'])}" if "variables" in entry else ""
     return (f"[sets] the pass rule of the posterior '{label}' at the design '{entry['name']}'{subset}: {coverage}; "
             f"{predictive}; {judged}: " + ("passes." if entry["passes"] else "fails."))
@@ -353,6 +394,7 @@ def pass_rule_sets(cfg, posterior, *, design: "str | None" = None, observations:
     cfg = cfg.at_frame_interval(posterior.experiment.frame_interval)
     amortized = set_inference.narrowed_region(posterior) is None
     designs = _designs(cfg, posterior, design)
+    judged_on = _judged_on(cfg, posterior, designs) if amortized else None
     label = posterior.name or posterior.id
     reference = posterior.manifest.parents.get("prior")
     try:
@@ -393,7 +435,7 @@ def pass_rule_sets(cfg, posterior, *, design: "str | None" = None, observations:
                                                               observations=predictive_count, seed=seed,
                                                               device=device, note=note, store=store)
             log.info(f"[sets] the predictive check at {at} is written as calibration {predictive.id}.")
-            entry = _entry(at_design, record["sha256"], calibration, predictive, amortized)
+            entry = _entry(at_design, record["sha256"], calibration, predictive, experiment, judged_on)
             if several:
                 entry["variables"] = list(subset)
             log.info(_said(label, entry))

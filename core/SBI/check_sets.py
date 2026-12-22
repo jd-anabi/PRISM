@@ -29,6 +29,11 @@ the made set. So the files written by hand for the hair bundle are read as they 
 their ranges, and one trained over any other is never checked on them. A file that cannot be read, or two twins that
 could each stand for the set, are named in a warning.
 
+WHERE THE BAR ON NARROWING IS JUDGED (``bar_of``, ``judged``). The bar of 0.69 was measured on tier-1's twelve
+parameters (``TIER_1``) at two spontaneous recordings of ``MEASURED_S`` seconds, and is the bar of a posterior of those
+parameters whose spontaneous pair is that one, judged there. No bar was measured for any other posterior: it must have
+learned something, judged at its experiment's own recordings, its usual set, or at the earlier set they are.
+
 ``equal`` says whether two sets are the same recordings under the same drives, whatever they are named and in whatever
 order they stand: the pass rule checks such a set once (core/SBI/set_pass_rule.py).
 
@@ -51,6 +56,14 @@ log = logging.getLogger(__name__)
 
 #: The three sets, by the names the checks and their records hold them under, in the order they are checked in.
 NAMES = ("spontaneous-pair", "bench", "largest")
+#: The set the measured bar is judged at, and the usual set, any other posterior's.
+PAIR, USUAL = NAMES[0], NAMES[1]
+#: What a posterior's narrowing is held to: the bar measured, or that it learned something.
+MEASURED, LEARNED = "measured", "learned"
+#: What the measured bar was measured on: tier-1's twelve parameters, the hair bundle's but the temperature, at two
+#: spontaneous recordings of this many seconds.
+TIER_1 = ("k", "n", "beta", "f_max", "s", "lam", "temp", "tau", "tau_c", "delta_E", "x_scale", "t_scale")
+MEASURED_S = 10.0
 #: The kinds of drive that are tones, the first drawn taken.
 TONES = ("sin", "triangular")
 #: The figures a tone's frequency, and an amplitude read off the middle of its range, are rounded to.
@@ -392,6 +405,29 @@ def stands_for(experiment: Experiment, trained: Experiment) -> bool:
     return (experiments.recorded_alike(experiment.channels, trained.channels)
             and experiments.same_interval(experiment.frame_interval, trained.frame_interval)
             and same_ranges(experiment.family, trained.family))
+
+
+# ── the bar ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+def _where_measured(experiment: Experiment) -> bool:
+    """Whether the set ``experiment`` is the one the measured bar was measured at."""
+    frames = round(MEASURED_S / experiment.frame_interval)
+    return _held(experiment) == ((frames, frames), ())
+
+
+def bar_of(parameters, pair: Experiment, usual: Experiment) -> tuple[str, str]:
+    """What the narrowing of a posterior of ``parameters`` (the temperatures left out) is held to, ``MEASURED`` or
+    ``LEARNED``, and the name of the set it is judged at, given its spontaneous pair ``pair`` and its usual set
+    ``usual``."""
+    if sorted(parameters) == sorted(TIER_1) and _where_measured(pair):
+        return MEASURED, PAIR
+    return LEARNED, PAIR if equal(pair, usual) else USUAL
+
+
+def judged(rule: str, experiment: Experiment, usual: Experiment) -> bool:
+    """Whether the bar ``rule`` is judged at the set ``experiment`` of a posterior whose usual set is ``usual``: the
+    measured one at the recordings it was measured at, the other at the usual set's, whatever name they are checked
+    under."""
+    return _where_measured(experiment) if rule == MEASURED else equal(experiment, usual)
 
 
 # ── from a file, or made ─────────────────────────────────────────────────────────────────────────────────────────────

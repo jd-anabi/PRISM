@@ -920,7 +920,8 @@ def test_a_design_of_an_earlier_ones_recordings_says_so_and_a_posterior_never_dr
             **made, "bench": f"{made['bench']} {same}"}
         for name in made:
             page.blocks[f"pass_rule:{name}"].name_link.click()
-            assert page.design_page.lead.plain_text().endswith(again) is (name == "bench"), name
+            lead = page.design_page.lead.plain_text()
+            assert lead.startswith(made[name]) and lead.endswith(again) is (name == "bench") and same not in lead, name
             page.back.click()
 
 
