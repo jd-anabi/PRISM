@@ -1,6 +1,6 @@
 # The science behind the settings
 
-Checked against commit 98f5e582.
+Checked against commit f43dbebb.
 
 ## Nondimensionalisation
 
@@ -24,8 +24,8 @@ They are inferred with the other parameters, not derived from them, with two exc
 **Nothing nondimensionalises automatically.** A value in a bounds or cell file is used as written:
 a non-dimensional one as non-dimensional, a dimensional one in the unit the model's units file
 declares. The units file declares what the numbers mean and is never used to convert them
-([Input files](recordings.md#input-files)). A new model or cell has to be written in this form by
-hand.
+([Input files](recordings.md#input-files)). A new model or cell has to be given in this form, whether
+it is typed in the window or written in a file.
 
 **Frequency is inverse cell time, by construction.** The forcing evaluates sin(2π·freq·t) with t
 in cell time units, and the summary statistics index their spectra with a time step in cell time
@@ -92,7 +92,7 @@ which the typed hair-bundle model meets (its channel's noise depends on the bund
 never on the channel's own variable). A model of your own takes
 the corrected step unless the noise strength D of a variable names that variable itself, directly
 or through the named intermediates it reads
-([The model file's version 4](recordings.md#the-model-files-version-4)); such a model keeps the
+([The model file's version 5](recordings.md#the-model-files-version-5)); such a model keeps the
 plain Euler–Maruyama step, because averaging over the step a noise that depends on its own variable
 would integrate another equation than the one typed.
 The prior's stability screen keeps the plain step, so the prior stays as it was. For the linear test

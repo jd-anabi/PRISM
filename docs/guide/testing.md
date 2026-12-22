@@ -1,6 +1,6 @@
 # Testing
 
-Checked against commit 98f5e582.
+Checked against commit f43dbebb.
 
 This page is for whoever changes the code: the interpreter and the environment a check needs, the
 test gates and their markers, the card tests the fast gate runs, the command lines that run the
@@ -172,15 +172,29 @@ and the session guards).
   dispatches, with the settings it was handed, and what the step does with the record it returns. The shared stand-ins and builders are
   `tests/_fixtures.py` (`build_window`, `build_part`, `build_inference`, `build_run_host`),
   `tests/_runs.py` (the stand-in run and the window's clock moved by hand), `tests/_dialogs.py` (the
-  record of every question, plain Windows message, file chooser and opening),
+  record of every question, plain Windows message, chooser, opening and move to the Recycle Bin),
   `tests/_built.py` (the record of every window and part the builders made, deleted when the test
   ends) and `tests/_window_helpers.py`.
 - **The suites of models of your own.** `tests/test_user_models.py`: the compiler of a model's texts
   (the named intermediates, the entry points, the derived scales and the constants, with their
-  rules), the generated steps, the model file's versions (the strict reader of version 4, the check
-  and the migration of versions 1 to 3, the save, which writes version 4) and the model builder, its
-  read-only opening among them; it also holds tests of the program's look, its icons, its start and
-  the requests a run makes of Windows, its seven display-marked tests among them.
+  rules), the generated steps, the model file's versions (the strict readers of versions 4 and 5, the
+  check of versions 1 to 3 and the migrations), the save, which writes version 5 with JSON bounds, cell
+  and units files, what it refuses, and that one that fails half way leaves every file as it was, and
+  why a run could not use a bounds file; it also holds tests of the program's look, its icons, its start
+  and the requests a run makes of Windows, its seven display-marked tests among them.
+  `tests/test_input_files.py` (64 tests): the bounds, cell and units files as JSON: read back as their
+  text is, a file typed wrongly refused with its place, a name in both formats refused wherever it is
+  read, and PRISM writing over none but the files it wrote and nobody changed since.
+  `tests/test_model_draft.py` (118 tests): a model as the page it is typed on holds it, with no window:
+  the hair-bundle model typed in from nothing is the model of its file, down to the kernel's text; four
+  other models typed, saved and read back; what PRISM proposes and that nothing typed is lost; what a
+  save may change, what a copy takes, and what holds the units; the trial.
+  `tests/test_builder_page.py` (73 tests): that page itself: the tables following the equations as they
+  are typed, every part of a model through its control, each error under its own row, a save refused
+  while a run is live, a used model opening closed, and nothing cut at the window's least size.
+  `tests/test_model_import.py` (60 tests): a model's folder imported byte for byte, whole or not at all,
+  what is left out named with why, what used a model, and the delete, which sends the whole folder or
+  nothing. The list of your own models, its import and its delete are in `tests/test_shell.py`.
   `tests/test_registry.py`: the registry holds the models of your own alone, none until they are
   loaded from their files. `tests/test_model_store.py`: the names a model may be saved under, a name
   of a model an earlier PRISM shipped among them.
@@ -983,14 +997,19 @@ and the session guards).
     (`tests/_dialogs.py`) and returns at once with no answer, which the questions read as their safe
     answer, because offscreen a modal dialog nobody expected stalls the run instead of failing it; a test
     that wants an answer gives one with `tests/_dialogs.choose`;
-  - `_no_file_choosers`: the two file choosers the window calls, to save and to open, record the call
-    and answer "cancelled" unless the test answered them (`answer_chooser`), for the same reason;
+  - `_no_file_choosers`: the three choosers the window calls, to save a file, to open one and to pick a
+    folder, record the call and answer "cancelled" unless the test answered them (`answer_chooser`), for
+    the same reason;
   - `_no_native_boxes`: the plain Windows message the entry module shows when PRISM cannot start
     (`core.gui.__main__._native_box`) keeps its words and shows nothing, on the real screen as much as
     off it, since it waits for a person's OK;
   - `_no_folders_opened`: the window opens a file or a folder through one call, `QDesktopServices.openUrl`;
     for the whole session it is `tests/_dialogs.opener`, which keeps what would have been opened and
     opens nothing, so an "Open" button pressed in a test shows no window on the screen;
+  - `_nothing_recycled`: the one call that moves anything to the Recycle Bin
+    (`core.gui.recycle_bin.move_to_recycle_bin`) is `tests/_dialogs.recycle_guard`, which keeps the path,
+    moves nothing and raises, so that no test's delete reaches the Recycle Bin of whoever runs the
+    suites; a test that deletes a model puts a stand-in there with `monkeypatch`;
   - `_no_plans_written`: the window's own folder of plans is a folder of the session's, empty at the
     end, so that no test lists or writes the plans a person saved in the models' folders (a test that
     writes a plan binds a folder of its own with `monkeypatch`);
@@ -1021,12 +1040,14 @@ and the session guards).
   - `_memory_limit_put_back`: the memory limit the window assigns on `core.config`, the one setting it
     assigns there, is put back as the test found it, and the keep-awake switch is put back on.
 
-  The other ten fail a test at its teardown:
+  The other eleven fail a test at its teardown:
   - `_every_file_chooser_is_answered`: a file chooser the test opened and did not answer;
   - `_every_native_box_is_read`: a plain Windows message the test did not read
     (`tests/_dialogs.native_boxes()`), a start that failed where none was expected;
   - `_every_opening_is_read`: a file or folder the window handed to the computer to open that the
     test did not read (`tests/_dialogs.opened()`);
+  - `_every_recycling_is_stood_in_for`: a move to the Recycle Bin the test put no stand-in for, whether
+    or not what the guard raised was caught;
   - `_streams_put_back`: the standard streams left bound to a window's log, as the entry module binds
     them when PRISM starts with no console, or the window's folder of plans left bound to another
     than the session's; they are put back first;
@@ -1070,7 +1091,9 @@ and the session guards).
     pass rule `core/SBI/set_pass_rule.py`, the step check and the input use `core/SBI/set_checks.py`,
     the narrowing round `core/SBI/set_rounds.py`, the prior built on a model's own kernel
     `core/SBI/set_prior.py`, the identifiability report's local map `core/SBI/local_map.py` and its
-    trained report `core/SBI/set_report.py`, the fused simulator's two modules, and the command
+    trained report `core/SBI/set_report.py`, the fused simulator's two modules, the model as the page
+    it is typed on holds it `core/Helpers/model_draft.py`, which asks in what unit a run reads a drive
+    and simulates nothing with it, and the command
     line's `sets` family `core/tool/sets.py`, its `identifiability` family
     `core/tool/identifiability.py` and its `prior` `core/tool/prior.py` with, through them, the
     tool's package `core/tool/__init__.py` and its entry `core/__main__.py` (a module taken from a
@@ -1078,21 +1101,24 @@ and the session guards).
     package); the set simulation call, the set trainer and the inference are the files that import
     `core.SBI.recordings`, and the set trainer, the calibration, the predictive check and the local map
     are the four files that import the keys, so of the front ends the command line's
-    `sets` family and the window's steps run the fused simulator, and ten of the window's files
-    enter the path of `core.drives`, each where a press runs, and two of the steps, the plans and
+    `sets` family and the window's steps run the fused simulator, and twelve of the window's files
+    enter the path of `core.drives`: the page a model is typed on and the rows of its tables through
+    `core/Helpers/model_draft.py`, the page asking `core.drives` itself for that unit, neither of them
+    simulating with it; and ten each where a press runs, and two of the steps, the plans and
     the table of recordings where they read a file: the card test of sets of recordings through
     `core/SBI/set_records.py` and `core/tool/sets.py`; the Prior step through `core/SBI/set_records.py`; the Inference step
     through `core/SBI/set_inference.py`, `core/SBI/set_predictive.py` and, for the designs it reads,
     `core/SBI/set_pass_rule.py`; its table of recordings through `core/SBI/set_inference.py`, which
-    counts each file's frames; the Training step through `core/SBI/set_average.py`,
-    `core/SBI/set_records.py`, `core/SBI/set_rounds.py` and `core/SBI/set_inference.py`; the reading
-    of what a reopened window offers through `core/SBI/set_average.py`; step 1 through
+    counts each file's frames; the Training step through `core/SBI/set_average.py` and
+    `core/SBI/set_records.py`; the reading
+    of what a reopened window offers through `core/SBI/set_average.py`, `core/SBI/set_records.py` and
+    `core/SBI/set_inference.py`; step 1 through
     `core/SBI/local_map.py`; the Checks step through
     `core/SBI/set_pass_rule.py`, which also reads its designs, `core/SBI/set_checks.py`,
     `core/SBI/set_training.py`, `core/SBI/set_report.py`, `core/SBI/local_map.py` and
     `core/SBI/set_records.py`; the window's plans through `core/SBI/set_training.py`, for the words
     that refuse a set of pairs for an experiment of one variable; and the Narrowing round step
-    through `core/SBI/set_rounds.py`, `core/SBI/set_inference.py` and `core/SBI/set_records.py`
+    through `core/SBI/set_rounds.py` and `core/SBI/set_inference.py`
     ([The fused simulator](architecture.md#the-fused-simulator));
   - `tests/test_recordings.py::test_no_module_reads_another_modules_private_name`: no module of the
     path that trains a posterior on recordings simulated on the card (the list in that file, which
@@ -1589,15 +1615,18 @@ are in [The hybrid representation](architecture.md#the-hybrid-representation).
 - **The test model lives in the real `Resources/` while it is installed.** `install_sbitest`
   (`tests/_fixtures.py`) and `sbitest_installed`, through which
   `tests/test_tool.py`'s module fixture installs it, write a one-variable model, SBITEST, into its own
-  folder, `Resources/Models/sbitest/`: `bounds/`, `cells/`, `units.txt` and `SBITEST.json`, so that
-  the tool can be driven with real `--bounds` and `--cell` files. Its teardown removes them in a
-  `finally`, and the folder with them, `sbitest_installed` takes them out however its block ends, and
+  folder, `Resources/Models/sbitest/`: `bounds/`, `cells/`, `units.json` and `SBITEST.json`, so that
+  the tool can be driven with real `--bounds` and `--cell` files. Its teardown removes the files the
+  install wrote, by name, in a
+  `finally`, and each folder left empty with them, and leaves any other file where it is;
+  `sbitest_installed` takes them out however its block ends, and
   an install that fails partway takes out what it wrote. An install registers every model
   file on disk (`core.registry.load_user_models`), and its teardown takes out the test model alone,
   so the shipped model of one's own, the typed 3D hair-bundle model, stays registered for the rest
   of the process, and every model list a later test builds lists it, its name of 24 characters.
-  `tests/test_user_models.py` writes throwaway models there the same way, its UMTEST models. The
-  session guard `_no_inputs_written` fails a run that ends with any of them left. A killed run never reaches the `finally` and leaves them behind: delete whatever `git status`
+  Every other suite that saves, imports or deletes a model does so in a folder of models of the test's
+  own (`config.MODELS_PATH`, moved with `monkeypatch`), never there. The
+  session guard `_no_inputs_written` fails a run that ends with any of SBITEST's files left. A killed run never reaches the `finally` and leaves them behind: delete whatever `git status`
   lists as untracked under `Resources/`. They are not inputs. Until then every install of the test model
   refuses before it writes anything, naming the files it found there.
 - **A widget that was never shown** reports a placeholder size from `width()`: 640×480 for one built

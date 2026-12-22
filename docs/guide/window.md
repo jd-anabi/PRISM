@@ -1,6 +1,6 @@
 # The window
 
-Checked against commit 98f5e582.
+Checked against commit f43dbebb.
 
 This page describes the PySide6 window part by part: what each part is for, every setting of the six
 steps of parameter inference and what it really changes, what a run's page shows, what the window
@@ -25,7 +25,7 @@ The window opens on Home. A rail on the left lists the parts, in this order, eac
 | Home | Ctrl+1 | what to do next, where your work stands, the latest records and the last runs |
 | Parameter inference | Ctrl+2 | infer a cell's model parameters from recordings, in six steps, described below |
 | Records | Ctrl+3 | everything PRISM has written, and what each record was made from, as [Browsing the store](getting-started.md#browsing-the-store) describes |
-| Your own models | Ctrl+4 | the models of your own, with **Edit** and **Delete**, and the model builder, which [Defining a model of your own](recordings.md#defining-a-model-of-your-own) describes |
+| Your own models | Ctrl+4 | the models you typed or imported, each with **Open**, **Open the folder** and **Delete**; **Type a model**, **Import a model…**, and the page a model is typed on, which [Defining a model of your own](recordings.md#defining-a-model-of-your-own) describes |
 | Settings | Ctrl+5 | Appearance (Follow Windows, Light or Dark) and This computer: the memory limit and "Keep this computer awake while a run is live" |
 | Help | Ctrl+6, F1 | what each part's settings mean, and the keys |
 
@@ -103,8 +103,9 @@ Only one run can be live in the whole window, because a run's output is captured
 - Closing the window during a run asks "Close PRISM?". **Keep running** is the default; **Stop the
   run and close** stops the run and closes the window once it has stopped, and until then the run's
   page offers to withdraw the stop and the close. A run that fails instead leaves the window open.
-- The model builder refuses to validate or save, and Your own models refuses to delete a model,
-  while a run is live. Records has its own rule, in
+- While a run is live, Your own models saves, imports and deletes no model: each press is told "Wait
+  for the running task to finish", and what is typed stays on its page. A model can be opened and typed
+  meanwhile. Records has its own rule, in
   [Browsing the store](getting-started.md#browsing-the-store).
 
 ### The dialogs
@@ -181,7 +182,7 @@ the value. **Default** is the value a box opens at and a flag falls back to.
 
 | step | field | flag | argument | default | what it really changes |
 |---|---|---|---|---|---|
-| 1 | Model | `--model` | the configuration's model | the first model a training on sets of recordings trains, today HAIRBUNDLEGATINGSPRING3D, or the model applied last while it is still listed | Which model's equations are simulated and inferred. Each press of **Apply model and options** starts a new session, even with the same model; when the session holds work it asks first ([the dialogs](#the-dialogs)). |
+| 1 | Model | `--model` | the configuration's model | the first model a training on sets of recordings trains, HAIRBUNDLEGATINGSPRING3D as PRISM ships, or the model applied last while it is still listed | Which model's equations are simulated and inferred. Each press of **Apply model and options** starts a new session, even with the same model; when the session holds work it asks first ([the dialogs](#the-dialogs)). |
 | 1 | Experiment for training | `sets train --experiment` | `train_sets(experiment)` | development | The experiment file, at the top of the model's folder of experiments, whose family of recordings the posterior is trained on; the line under the list says that family in one sentence, then names the variables the experiment records. A bench experiment, in the folder `bench/` inside it, is not listed. The experiment is required: a model whose folder holds none cannot be applied. |
 | 1 | Statistic sets, the learned part (under "Rarely changed") | `sets train --set`, `--no-learned` | `train_sets(sets=, learned=)` | the generic numbers whole and the learned part; for an experiment of several variables, the numbers between variables too | What each recording is read by: the generic numbers, whole or some of their groups; the numbers between variables, read off each pair of them, which only an experiment of several variables can tick; the learned part, which reads each recording's trace and spectrogram; the hand-made features. "A choice with nothing to read" is refused. It opens at its default at every launch. The default follows the experiment, and so does the row until a hand or a plan chooses otherwise; that choice stays when another experiment is chosen, but an experiment of one variable leaves the numbers between variables out of it, and a sentence under the row says so until an experiment of several brings them back or the row is edited. |
 | 1 | Units (under "Rarely changed") | none: the tool reads the model's units file | the configuration's units | the model's units file | Declares what the numbers in the bounds and cell files mean, from the model's units file, typed here, or from a units file chosen with **Choose a units file…**. It never converts them, so a change reinterprets the files rather than rescaling them. |
@@ -189,7 +190,7 @@ the value. **Default** is the value a box opens at and a flag falls back to.
 | 1 | Bounds file (the rough report's page) | `identifiability rough --bounds` | `rough_sets(cfg)`, its bounds file | the bounds file used last | The limits the points stand inside, and the parameters read. It moves nothing in step 2. |
 | 1 | Variables (the rough report's page) | `identifiability rough --variables` | `rough_sets(variables=)` | every variable the experiment records | The variables whose statistics are read. The row stands only for an experiment of several. |
 | 1 | Points to read, Draws from the box (the rough report's page) | `identifiability rough --cell`, `--prior-draws` | `rough_sets(cells=, prior_draws=)` | every cell of the model that gives every parameter, and 8 draws | Where the recordings are read: each point is simulated many times. |
-| 2 | Bounds file, with **Edit the limits by hand** | `--bounds` | the configuration's bounds file | none | Which parameters are inferred, in what order and over what box. The list holds the bounds files of the model's own folder, for a model trained on sets of recordings, today the typed 3D model, as for any other: its prior is screened by its own simulator, each parameter under its own name, whatever order the file lists them in. Typed limits are not saved as a file. |
+| 2 | Bounds file, with **Edit the limits by hand** | `--bounds` | the configuration's bounds file | none | Which parameters are inferred, in what order and over what box. The list holds the bounds files of the model's own folder, JSON and text alike: its prior is screened by its own simulator, each parameter under its own name, whatever order the file lists them in. Typed limits are not saved as a file. |
 | 2 | Saved prior | `--prior` on `sets train` | `set_records.load_training_prior(store, cfg, ref)` | a saved one when one is saved, else a new build | On the step's view "Use a saved prior instead…", a saved prior to load with **Load this prior**; on its view "Build a new prior instead…", a new one. A build of a typed model's prior screens it on the model's own kernel over the file selected (`set_prior.build_set_prior(cfg, …)`), and the prior comes into use read as the model's set training takes it; a saved prior an earlier PRISM made is said so under the list and not loaded; **Before you start** says "The prior is screened by the model's own simulator, each parameter under its own name." |
 | 2 | Sweep rounds | `prior --num-iterations` | `build_set_prior(num_iterations=)` | 50 | The rounds of the global census; each round integrates its candidates over the whole stability test, so rounds cost time. |
 | 2 | Candidates per round | `prior --sweep-batch` | `build_set_prior(global_batch_size=)` | the hardware batch | Not a speed dial: see [below](#settings-that-are-not-speed-dials). |
@@ -528,16 +529,17 @@ reasons, one per rule:
 ## Supported models
 
 No model is built in. Every model of your own that loads is added to `core.config.VALID_MODELS`
-(`core.registry.load_user_models`): one saved in the model builder, one whose model file was written
+(`core.registry.load_user_models`): one typed in the window or imported, one whose folder was written
 by hand, and the one that ships with PRISM, the typed 3D hair-bundle model,
 HAIRBUNDLEGATINGSPRING3D ([The typed 3D hair-bundle model](recordings.md#the-typed-3d-hair-bundle-model)).
 Not every part accepts every model.
 
 | part | models of your own | on the command line |
 |---|---|---|
-| Parameter inference | only one a training on sets of recordings trains (`core.SBI.set_models.trainable_models`): one that runs at its entry points (today the typed 3D model) and has an experiment file at the top of its folder of experiments; a model no registry holds is refused. With none, step 1 says so | `prior` and the `sets` family take a model of your own whose drives enter at its entry points ([prior](command-line.md#prior), [sets](command-line.md#sets)); the commands of the earlier design, which took the built-in models, are gone ([Commands that are gone](command-line.md#commands-that-are-gone)) |
+| Parameter inference | only one a training on sets of recordings trains (`core.SBI.set_models.trainable_models`): one with at least one parameter and an experiment file at the top of its folder of experiments. The typed 3D model ships with its experiments, and a model saved from the page it is typed on gets a first one with its save; a model no registry holds is refused. With none, step 1 says so | `prior` and the `sets` family take a model of your own with at least one parameter, and drive it at its entry points ([prior](command-line.md#prior), [sets](command-line.md#sets)); the commands of the earlier design, which took the built-in models, are gone ([Commands that are gone](command-line.md#commands-that-are-gone)) |
 | Records | all | `artifacts` |
-| Your own models | all, each with **Edit** and **Delete**; **Edit** opens a model that uses random starts, named intermediates, entry points or constants read-only | none |
+| Your own models | all. **Open** shows every part of a model; one that a record was made with opens closed, and gains ranges or is copied | none |
 
-The model builder makes no model with a drive: it has no drive boxes, and a model it saves declares
-no entry point ([Defining a model of your own](recordings.md#defining-a-model-of-your-own)).
+A model may be typed with drives or without. Only one whose equations name a drive can be recorded
+under one: any other is recorded spontaneously
+([Defining a model of your own](recordings.md#defining-a-model-of-your-own)).

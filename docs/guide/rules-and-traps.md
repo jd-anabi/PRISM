@@ -1,6 +1,6 @@
 # Rules and traps
 
-Checked against commit 368b6782.
+Checked against commit f43dbebb.
 
 This page is for whoever changes the code. It holds the rules the code keeps, each with where it is
 enforced; the safety rules of a narrowing round, as a table, and of a set posterior's, as another;
@@ -55,6 +55,14 @@ given its bounds file, and no run looks one up from a cell alone. The formats an
 [Input files](recordings.md#input-files) and
 [Which bounds file a cell is checked against](recordings.md#which-bounds-file-a-cell-is-checked-against).
 Pinned by `tests/test_artifact_consistency.py::test_every_master_cell_injects_under_every_mode`.
+
+**JSON or text, one name one file.** Each of the three is read as JSON or as text, told by its ending
+(`core.Helpers.input_files` and `core.Helpers.file_manager`), and gives the same values either way. A
+name that stands in both formats is refused wherever it is read, naming both
+(`input_files.refuse_two_formats`, `named`), and PRISM writes over only a file it wrote that nobody
+changed since, told by the digest each of its files ends with (`input_files.may_write`). Pinned by
+`tests/test_input_files.py::test_the_hair_bundles_files_read_the_same_as_json`,
+`::test_a_name_in_both_formats_is_refused_naming_both` and `::test_prism_overwrites_only_what_it_wrote`.
 
 **Everything is non-dimensional.** Drift and noise are written without units. Physics enters only
 through the rescale parameters `x_scale`, `t_scale` and `f_scale`, which are inferred with the rest,
@@ -406,8 +414,8 @@ What the window remembers, and why, is in
   `tests/test_applied_and_pending.py::test_a_training_that_ends_any_way_but_well_leaves_what_was_held`.
 - **A rebuilt page asks through the one shared dialog, and a test cannot stall on a box.** A rebuilt
   page asks, tells and refuses through `core.gui.widgets.ask` alone and keeps no message box of the
-  toolkit's own. Records and Your own models still use instances of the toolkit's
-  message box. Guard: the session fixture `_no_modal_dialogs` records every message box and every
+  toolkit's own, and Your own models does as a rebuilt page does. Records still uses instances of the
+  toolkit's message box. Guard: the session fixture `_no_modal_dialogs` records every message box and every
   question with its words and answers each at once with no button, the safe answer, so an unexpected
   one cannot stall a run. A test reads what was asked with `tests/_dialogs.asked()`. Pinned by
   `tests/test_applied_and_pending.py::test_a_rebuilt_page_keeps_no_message_box`. A held Enter does not
@@ -454,10 +462,12 @@ What the window remembers, and why, is in
   (`core.gui.widgets.labeled_inputs`) read a blank or half-typed box as 0, a legal value for several
   boxes; `value_or_none()` returns None, which the tab refuses as blank. No guard: each tab must
   choose the call.
-- **Help text lives in the panel module's `HELP` dict.** Each badge takes it as `HELP[key]` through
-  `core.gui.widgets.help_badge.add_help_row`, and Help assembles its reference from each section
+- **Help text lives in the panel module's `HELP` dict.** Each row of a step's form takes its badge's
+  text as `HELP[key]` (`core.gui.widgets.form.Form.add`, its `help_text`), and Help assembles its
+  reference from each section
   module's `HELP`, so text written only into a call shows as a badge and never reaches that
-  reference. No guard: the panels follow the convention.
+  reference, as the one badge of the page a model is typed on does not. No guard: the panels follow the
+  convention.
 
 ### Labels and units
 
@@ -488,25 +498,79 @@ The rules themselves are in
   (`UserPrior.columns`), and the set path hands the simulation each parameter by its name
   (`core.SBI.set_training.to_typed`). Guard:
   `core.SBI.set_prior.build_set_prior`, which refuses a box that does not name the model's parameters.
-- **A save commits with its JSON.** The registry knows a model by its JSON alone, so a save that
-  failed part-way must never leave a JSON behind. Guard: `core.Helpers.model_store.save_user_model`
-  writes the bounds, cell and units files first and the JSON last.
+- **A save is whole or not at all.** The registry knows a model by its model file alone, and a bounds
+  file, a cell and a units file of one save beside a model file of another would read as one model. Guard:
+  `core.Helpers.model_store.save_user_model` writes the model file last, and a write that fails puts
+  every file back byte for byte (`_write_all`), or names each file it could not put back. Pinned by
+  `tests/test_user_models.py::test_a_save_that_fails_half_way_leaves_the_folder_as_it_was` and
+  `::test_a_file_a_failed_save_cannot_put_back_is_named`.
+- **A file a person wrote is never written over.** Its numbers may have taken a day to choose, and a
+  record names the file by its bytes. Guard: a save asks `core.Helpers.input_files.may_write` of its
+  bounds, cell and units files, and is refused, with another name of ranges to be chosen, for one that
+  was typed or changed by hand or that stands as text, unless it holds the same values already. Pinned by
+  `tests/test_input_files.py::test_prism_overwrites_only_what_it_wrote` and
+  `tests/test_model_draft.py::test_a_model_an_earlier_prism_saved_needs_another_name_for_changed_ranges`.
+- **A model a record was made with is never changed.** A prior, a posterior and a kept training name
+  their model by its name, and would tell of a model that is no longer there. Guard:
+  `core.Helpers.model_draft.save_draft` reads the records again (`core.artifacts.used`) and writes one
+  new bounds file of such a model, or refuses. Pinned by
+  `tests/test_model_draft.py::test_a_used_model_gains_ranges_and_nothing_else` and
+  `::test_a_model_used_since_it_was_opened_is_not_written_over`.
+- **A number is never left under another unit than the one it was typed in.** The bounds and cell
+  files and an experiment's amplitudes hold bare numbers, so a change of the model's units, or of a
+  drive's, would make every file that is not written in the same save say something else. Guard:
+  `core.Helpers.model_store.writes_of_save` refuses other units while other files are read in them or a
+  drive's limits are carried over, and `core.Helpers.model_draft` refuses another unit of a drive, or of
+  its scale, while a file holds numbers in it, and lets a copy take no experiment and no cell whose
+  numbers would mean something else there. Pinned by
+  `tests/test_user_models.py::test_units_cannot_change_under_other_files`,
+  `::test_drives_are_never_carried_into_other_units` and
+  `tests/test_model_draft.py::test_a_drives_unit_stays_while_an_experiment_gives_its_amplitudes_in_it`,
+  `::test_a_drives_scale_keeps_its_unit_while_a_file_holds_numbers_in_it` and
+  `::test_a_copy_takes_no_experiment_whose_numbers_would_mean_something_else`.
+- **What a person typed is remembered as typed, never told from the number.** A typed 10 looks like the
+  10 PRISM proposes, and a proposal made again would put another number in its place without a word.
+  Guard: `core.Helpers.model_draft.note_typed`, which the page calls for each number a person typed, and
+  which every later proposal asks. Pinned by
+  `tests/test_builder_page.py::test_a_number_a_person_typed_is_never_proposed_afresh`.
+- **An import takes a folder whole or not at all, and changes no byte.** A kept training is held to the
+  digest of the model file it was made from, and half a model would load. Guard:
+  `core.Helpers.model_import.import_folder` copies into a folder beside the model's place, holds each
+  copy to the digest its file was read with, and renames it. Pinned by
+  `tests/test_model_import.py::test_the_hair_bundles_folder_imports_byte_for_byte`,
+  `::test_a_copy_that_fails_leaves_nothing` and
+  `::test_a_file_that_changed_after_it_was_read_refuses_the_import`.
+- **A delete goes to the Recycle Bin, and what became of the folder is read from the folder.** What
+  Windows answers does not say whether all of a folder went. Guard:
+  `core.Helpers.model_store.delete_user_model` hands the whole folder over and looks at it before and
+  after; one that still stands is told, and its model stays on the list. In the suites nothing reaches
+  the Recycle Bin ([the session guards](testing.md#test-gates-and-markers)). Pinned by
+  `tests/test_model_import.py::test_a_delete_says_what_became_of_the_folder` and
+  `tests/test_shell.py::test_a_folder_that_still_stands_keeps_its_model_on_the_list`.
 - **Re-fire a panel's model hook only on a real change.** The hooks reset the pickers, so firing
   after every save or delete would discard picker selections across the window. Guard:
   `MainWindow._refresh_model_combos`.
-- **The builder refuses while a run is live.** A save registers the models of one's own again and
+- **No model is saved, imported or deleted while a run is live.** Each registers the models of one's own
+  again and
   refreshes every model list, which would fight the lock a run holds over the window's controls, and
-  that lock does not reach a screen that is not a panel; Validate refuses alike, so that the two
-  buttons answer the same. Guard: `ModelBuilderScreen._validate` and `_save` ask the run controller
-  (`controller().is_live()`), as Your own models does before it deletes a model.
+  that lock does not reach a screen that is not a panel; and the run may be reading the model's files.
+  Guard: `ModelBuilderScreen._save` and the import and the delete of `ModelsScreen` (`_held_off`) ask the
+  run controller (`controller().is_live()`), the last two again once their question is answered. Pinned
+  by `tests/test_builder_page.py::test_a_save_is_refused_while_a_run_is_live` and
+  `tests/test_shell.py::test_a_live_run_holds_off_an_import_and_a_delete_but_not_the_builder`.
 - **A misspelt part of a model file is refused, never read as a part left out.** A model read
   without its `entry_points` would read its drive's name as a parameter and take the drive per
   variable; an entry point read with its `unit` and without its `scale` would be
   on the default scale, its drive a length per time, a force read as a velocity. Guard:
-  `core.Helpers.model_store._check_version_4` refuses every key version 4 does not define, naming it,
+  `core.Helpers.model_store._check_version_4`, which version 5 is checked by too in every part but its
+  scales, refuses every key its version does not define, naming it,
   a variable's `forcing`, a drift or a noise strength that is not text, and an entry point that
-  declares a unit without a scale, a scale without a unit, or a derived scale without its scale.
-  Pinned by `tests/test_user_models.py::test_a_version_4_file_is_checked_strictly`.
+  declares a unit without a scale, a scale without a unit, or a derived scale without its scale; and
+  `_check_scales` a scale no part of the model declares, one without its range or its unit, and a
+  derived scale beside what it is derived from.
+  Pinned by `tests/test_user_models.py::test_a_version_4_file_is_checked_strictly`,
+  `::test_a_version_5_file_is_checked_strictly` and
+  `::test_a_derived_scale_is_not_ranged_beside_what_it_is_derived_from`.
 - **A derived scale of the wrong dimension is refused when the model is compiled.**
   `n*beta*k_B*T`, without its `/x_scale`, is an energy where a force is wanted, and would put every
   drive on its entry point off by the length scale's magnitude. Guard:
@@ -584,7 +648,8 @@ The rules themselves are in
   nothing.** Migrated first, a malformed driven drift would parse otherwise (the bracket the
   migration adds can close an unbalanced one), and the drive settings the old rules check would be
   gone. Guard: `core.Helpers.model_store._current_form` checks an older file by the version-3 rules
-  and compiles a driven one as it is written before `to_version_4` migrates it, in memory. Pinned by
+  and compiles a driven one as it is written before `to_version_4` and `to_version_5` migrate it, in
+  memory; a version-4 file is checked by its own rules before `to_version_5` does. Pinned by
   `tests/test_user_models.py::test_a_version_3_file_is_checked_by_its_own_rules_before_it_migrates`,
   `::test_a_version_3_drift_with_a_drive_is_compiled_as_written_before_it_migrates`,
   `::test_reading_a_model_file_rewrites_nothing_on_disk`,
@@ -594,17 +659,22 @@ The rules themselves are in
   That inference built no drive at an entry point, so a model that declares one was kept out. Guard:
   `core.registry.user_model_has_forcing`, true for a model that declares an entry point (a version-3
   drive is read as one), which `is_sbi_user_model` refuses. Pinned by
-  `tests/test_user_models.py::test_a_model_with_a_drive_is_still_refused_by_inference`. The command
+  `tests/test_user_models.py::test_a_model_with_a_drive_is_still_refused_by_inference`. Neither decides
+  what is trained now: the window's step 1 lists the models of
+  `core.SBI.set_models.trainable_models`, and the command
   line's [prior](command-line.md#prior) and [sets](command-line.md#sets) family, which drive a model
-  at its entry points, admit one (`core.tool.config_args.make_cfg(..., entry_points=True)`). Pinned by
+  at its entry points, admit one (`core.tool.config_args.make_cfg`). Pinned by
   `tests/test_tool.py::test_the_sets_family_runs_a_model_of_ones_own_whose_drives_enter_at_entry_points`.
-- **The builder never drops a part it cannot show.** A save writes only what the form holds, so a
-  model with random starts, intermediates, entry points or constants saved from it would lose them.
-  Guard: `model_store.builder_view` and `ModelBuilderScreen.load_existing` open such a model
-  read-only, every input, Validate and Save disabled, a drawn start shown in words in its box. Pinned
-  by `tests/test_user_models.py::test_the_builder_opens_a_model_that_uses_version_4_parts_read_only`,
-  `::test_a_random_start_opens_the_builder_read_only` and
-  `::test_the_builder_opens_a_version_4_file_without_those_parts_for_editing`.
+- **The page a model is typed on never drops a part it cannot show.** A save writes only what the page
+  holds. Every part of a model file has its field there now, random starts, named intermediates, entry
+  points and constants among them, and a model file that holds anything more opens closed, only shown.
+  Guard: `core.Helpers.model_draft.open_draft` compares what the page would hold with the file
+  (`Draft.not_shown`), and a save of such a draft is refused; what a save would leave out for another
+  reason, such as the numbers of a scale nothing uses any more, is said before it. Pinned by
+  `tests/test_builder_page.py::test_an_opened_model_is_shown_with_every_part`,
+  `::test_a_model_the_page_cannot_show_opens_closed`, and
+  `tests/test_model_draft.py::test_a_model_file_the_page_cannot_show_is_told_and_never_saved` and
+  `::test_what_a_save_leaves_out_of_a_file_is_told`.
 - **A drawn start is drawn in one call for the variables that share a form and a range, and a start
   that is a number draws nothing.** Drawn from another stream, or one variable at a time, a model
   would start otherwise under the same seed than the records made before; and a model whose

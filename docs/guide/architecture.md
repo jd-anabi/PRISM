@@ -1,6 +1,6 @@
 # Architecture
 
-Checked against commit 98f5e582.
+Checked against commit f43dbebb.
 
 This page is for whoever maintains the code: how `core/` is laid out, how a run flows through it,
 and why the load-bearing parts are built the way they are. Code is cited by module and function name.
@@ -39,7 +39,7 @@ when it holds nothing but a docstring.
 - `sim_config.py`: the `SimConfig` data carrier: the box, the observation mode, the indices of its
   parameters by name, Boltzmann's constant in the cell's units and `copy_for_run`.
 - `cli.py`: the configuration builder both front ends share (`make_sim_config`), the units file
-  found for a model, the unit conversion factors, and a cell file checked against the configuration in
+  found for a model in either format (`resolve_units_file`), the unit conversion factors, and a cell file checked against the configuration in
   use and its values put in (`validate_gt_file`, `load_and_validate_gt`).
 - `plans.py`: run plans (`read_plan`, `plan_text`, `Plan`, `PlanRefusal`): the reader of the text
   file of the inference steps' settings at `Resources/Models/<model>/plans/<name>.txt`, strict about
@@ -53,7 +53,9 @@ when it holds nothing but a docstring.
   one entry point), the recordings of one observation and the family of designs a training draws
   from, all in physical units, none of which it converts. The reader is strict, as a run plan's is:
   every problem is named by its place in the file (`channels[0].noise`), all of them in one
-  `ExperimentRefusal` (field `experiment`), and a value refused is not judged again. It checks the
+  `ExperimentRefusal` (field `experiment`), and a value refused is not judged again. A file's model is
+  the one whose folder it stands in, unless the caller names another, as an import does of a folder not
+  yet in its place. It checks the
   parts against each other (a whole number of frames in every recording, an onset inside every
   recording of its condition, a growing exponential within e^50, the stated design inside its
   family) and leaves what the model can take to the recordings path
@@ -78,7 +80,7 @@ when it holds nothing but a docstring.
 - `logging_root.py`: the one root-logger handler both front ends install, so a library's record is
   shown once and a `core` record is never shown twice.
 - `registry.py`: the model registry: the models of your own loaded from the inputs root (each model
-  file read in the version-4 form and compiled), and nothing else; `config.VALID_MODELS` and
+  file read in the version-5 form and compiled), and nothing else; `config.VALID_MODELS` and
   `config.VALID_LABELS` list the models it holds and their labels, empty until it loads them.
 - `forcing.py`: the tone builder (`build_nondim_force_tensor`, a sine or a triangle wave), the
   kinds an older model file's per-variable forcing may name and their settings (`FORCE_KINDS`,
@@ -107,7 +109,8 @@ when it holds nothing but a docstring.
   `bounds`, when it is handed a component. The window reaches it through its steps on sets of
   recordings (the Training, Checks, Inference and Narrowing round steps), and the command line's
   [sets](command-line.md#sets) family likewise, each through the recordings path
-  (`core.SBI.recordings`) and the set modules; so do the suites.
+  (`core.SBI.recordings`) and the set modules; so do the suites. The page a model is typed on asks it
+  one thing, the unit a drive is given in (`given_in`).
 
 ### `core/SBI`
 
@@ -466,8 +469,9 @@ when it holds nothing but a docstring.
   (`step`, and `integrate` for a whole path, `(rows, variables, steps + 1)`), the step one value or
   one for each row, in the state's dtype. The corrected step asked of a model whose noise names its
   own variable is a `ValueError`, as the kernel's build refuses it. The kernel's suites hold the
-  kernel to it, and the model builder's Validate and Save integrate a model with it, 100 plain steps
-  in double precision on seeded normals, before a model is saved.
+  kernel to it, and the trial of a model typed in the window runs on it
+  (`core.Helpers.model_draft`): 100 plain steps in double precision on seeded normals, at each
+  reading of a sound model and again before its save.
 
 ### `core/artifacts`
 
@@ -490,6 +494,10 @@ when it holds nothing but a docstring.
   the Prior step and the window's remembered prior.
 - `report.py`: the two text renderers, a record's manifest (`render_manifest`) and its lineage
   (`render_lineage`).
+- `used.py`: what used a model: the priors, the posteriors and the kept trainings whose record names
+  it, the newest first (`Use`, `records_of_model`, and `records_by_model` for every model at once). A
+  record an earlier PRISM made is no use. It reads manifests alone, each once for an answer. Your own
+  models counts by it, and the page a model is typed on opens a used model closed by it.
 
 ### `core/tool`
 
@@ -533,10 +541,16 @@ when it holds nothing but a docstring.
   `resume_kept`, `resume_set`, `resume_round`) and Home's "Continue with these"
   (`continue_with`).
 - `screens/artifact_screen.py`: the part Records, over `core.artifacts`.
-- `screens/models_screen.py`: Your own models: the list of the user models, and the model builder.
-- `screens/model_builder_screen.py`: the user-model builder. It has no drive boxes and writes the
-  model file's version 4; a model that uses random starts, named intermediates, entry points or
-  constants opens read-only (`model_store.builder_view`).
+- `screens/models_screen.py`: Your own models: the list of the models typed or imported, each with what
+  it holds and what used it, its import and its delete, over the page a model is typed on, one page of
+  the two at a time.
+- `screens/model_builder_screen.py`: the page a model is typed on (`ModelBuilderScreen`). It holds a
+  `model_draft.Draft`, hands a copy of it to a thread of its own a moment after the last key
+  (`model_draft.read_draft`), drops a reading that was overtaken, and shows what the reading found; Save
+  reads the page as it stands at the press. A used model opens closed, with **Save a copy…** and
+  **Add ranges…**.
+- `screens/model_rows.py`: the rows of that page and its two tables of numbers: a variable, a named
+  expression, a drive, a constant, and a parameter's or a scale's numbers.
 - `screens/settings_screen.py`: Settings: the appearance, and This computer: the memory limit and
   the keep-awake switch, each remembered for this computer (`memory_limit.py`), with the free
   graphics-card memory read on request and what the last run on this computer ran with.
@@ -723,7 +737,10 @@ when it holds nothing but a docstring.
   Windows' regional setting.
 - `record_words.py`: what a record is called on screen, the same in every list, table and sentence.
 - `reported.py`: drawing code that reports its own errors (`reported`).
-- `file_chooser.py`: the one place PRISM's own code opens a file chooser (`choose_file`).
+- `file_chooser.py`: the one place PRISM's own code opens a chooser, for a file (`choose_file`) or a
+  folder (`choose_folder`).
+- `recycle_bin.py`: the one place PRISM's own code moves anything to the Recycle Bin
+  (`move_to_recycle_bin`).
 - `fields.py`: which control answers each refusal field.
 - `settings.py`: the one `QSettings` store and its typed helpers.
 - `design.py`: the look's one table of colours, type and sizes, and the palette and style sheet built
@@ -800,15 +817,35 @@ when it holds nothing but a docstring.
 
 ### `core/Helpers`
 
-- `file_manager.py`: parsing the bounds, cell and units files (a model file is `model_store`'s);
-  atomic saves; listing an input folder; the prior's mixture on disk.
+- `file_manager.py`: parsing the bounds, cell and units files (`parse_bounds_file`,
+  `parse_values_file`, `parse_units_file`; a model file is `model_store`'s): the text format here, JSON
+  handed to `input_files`; atomic saves; listing an input folder; the prior's mixture on disk.
 - `helpers.py`: `rescale`, and `get_even_ids`, the segment boundaries.
+- `input_files.py`: the bounds, cell and units files as JSON: the strict readers (`read_json_bounds`,
+  `read_json_values`, `read_json_units`), which give what the text readers give; the texts PRISM writes
+  (`bounds_text`, `cell_text`, `units_text`), each held to the reader's own rules and ending with
+  `written_by_prism`, a digest of the rest; the refusal of a name that stands in both formats
+  (`refuse_two_formats`, `named`); and which file PRISM may write over (`may_write`: one that is its own
+  by that digest, or that holds the same values). It imports the standard library and
+  `core.refusals` only, but for the text readers, where it compares a file with another.
 - `labels.py`: the symbols and unit annotations of plots and the window.
-- `model_store.py`: the model file of a user model: the strict reader of version 4
-  (`_check_version_4`), the check of a version-1-to-3 file by the rules it always met and its
-  migration to version 4 in memory (`to_version_4`), the compile of a loaded file (`compile_model`),
-  the model builder's view (`builder_view`, which says why a model opens read-only) and the save,
-  which writes version 4 and the model's first bounds, cell and units files, the JSON last.
+- `model_draft.py`: a model as the page it is typed on holds it, with no window (`Draft`, its numbers
+  None while blank): opened from its files (`open_draft`, `with_ranges`), read and judged
+  (`read_draft`, which gives a `Reading`: the parameters and scales found, a proposal for each number
+  nobody gave, and the lines said before a save, each error with its row) and saved (`save_draft`).
+  What a save may change, what a copy takes, and what holds the units are decided here. It asks
+  `core.drives` in what unit a run reads a drive, and simulates none.
+- `model_import.py`: a model's folder brought in: `read_folder` reads alone and says what would come in
+  and what would not, each with why, and `import_folder` copies it, each file held to the digest it was
+  read with, into a folder beside its place that is then renamed, whole or not at all.
+- `model_store.py`: the model file of a user model: the strict reader of version 5
+  (`_check_version_5`) and of version 4 (`_check_version_4`), the check of a version-1-to-3 file by the
+  rules it always met, the migrations in memory (`to_version_4`, `to_version_5`), the compile of a
+  loaded file (`compile_model`), why a run could not use a bounds file with a model (`bounds_trouble`),
+  the save (`save_user_model`), which writes version 5 with a bounds file, a cell and a units
+  file, the model file last, and puts every file back when a write fails, and the delete
+  (`delete_user_model`), which hands the whole folder to what it is given, the window's Recycle Bin, and
+  looks at the folder afterwards to say what became of it.
 - `units.py`: physical dimensions and the cell's units, through pint (`config.unit_registry()`):
   `dimension` and `expression_dimension`, with which the compiler checks a derived scale against its
   entry point's unit, and `cell_unit` and `to_cell`, which put a physical value into the cell's units
@@ -1219,7 +1256,8 @@ stage without freezing, shows its output and stops it.
 - **`core/gui/fields.py`** is the window's half of the refusal-naming rule: which control answers each
   refusal field. On a step the refusal is told in the one shared question and stands on the page
   after it, on the row it names (`fix_sentence(key, here)` gives the sentence for the page the
-  control is on); Records and the model builder still show the yellow "Check your inputs" box.
+  control is on). The page a model is typed on says it under its own row and in "Before you save", and
+  in that question when a save fails. Records still shows the yellow "Check your inputs" box.
 - **Icons ship as PNGs.** The Qt here has no SVG image plugin, so an icon loaded from an SVG file is
   silently empty; `assets/app/build_app_icon.py` renders the SVG source to the PNGs `app_icon` loads,
   and the small glyphs are a bundled icon font.
@@ -1354,7 +1392,7 @@ front ends the command line's [sets train](command-line.md#sets-train) and the w
 step, whose averaged training runs the set trainer, run it, through the set trainer; the prior of a typed model, screened on its own kernel
 (`core.SBI.set_prior`), which the window's Prior step and the command line's
 [prior](command-line.md#prior) build, runs the fused simulator too. The earlier simulator went with the
-models PRISM once built in; the model builder's check of a model integrates it with the plain
+models PRISM once built in; the trial of a model typed in the window integrates it with the plain
 stepping (`core.Models.stepping`). `tests/test_recordings.py::test_only_the_recordings_path_reaches_the_drives_of_an_experiment`
 holds that line: under `core/`, the files that import `core.drives`, directly or through other
 files that do, are exactly `core/SBI/recordings.py`, the keys of a training's passes
@@ -1368,9 +1406,13 @@ own and simulates nothing, the prior of a model of one's own screened on its own
 `core/SBI/set_prior.py`, which runs the fused simulator with no drive, the identifiability
 report's local map `core/SBI/local_map.py`, which runs the set simulation call at one design and
 reads a set posterior as the calibration does, the trained identifiability report
-`core/SBI/set_report.py`, which reads a set posterior through the calibration, the fused
-simulator's two
-modules, and the command line's `sets` family `core/tool/sets.py`, its `identifiability` family
+`core/SBI/set_report.py`, which reads a set posterior through the calibration, what trains on, checks
+or averages those, `core/SBI/set_average.py`, `core/SBI/set_calibration.py`,
+`core/SBI/set_predictive.py`, `core/SBI/set_checks.py`, `core/SBI/set_pass_rule.py` and
+`core/SBI/set_rounds.py`, the fused simulator's two
+modules, the model as the page it is typed on holds it `core/Helpers/model_draft.py`, which asks
+`core.drives` in what unit a run reads a drive and simulates nothing with it, and the command line's
+`sets` family `core/tool/sets.py`, its `identifiability` family
 `core/tool/identifiability.py`, which runs the trained report, the local map and the rough report,
 and its `prior`
 `core/tool/prior.py`, which builds the prior on the model's own kernel, with, through them, the
@@ -1382,28 +1424,30 @@ family's settling as it does, and the inference, which reads each recording's dr
 times, are the files that import `core.SBI.recordings`, and the set trainer, the calibration, the
 predictive check and the local map, which draw their keys from them, are the four files that import
 the keys; so no
-file under `core/` but these imports the fused simulator. Ten of the
-window's files enter the path of `core.drives`, each where a press runs or a file is read: the card
+file under `core/` but these imports the fused simulator. Twelve of the
+window's files enter the path of `core.drives`, ten of them where a press runs or a file is read, and
+the page a model is typed on, with the rows of its tables, through `core/Helpers/model_draft.py` and
+for the unit a drive is read in (`core.drives.given_in`), which it says. The ten are the card
 test of sets of recordings through `core/tool/sets.py` (the command line's own run of it, in a scratch store); the
 Prior step through `core/SBI/set_prior.py`, as its build of a typed model's prior on the model's
 own kernel runs, which drives nothing, and `core/SBI/set_records.py`, as its load of the prior a set
 training draws from runs, which reads no drive; the Inference step through `core/SBI/set_inference.py` (its
-inference on recordings or on a simulated cell) and `core/SBI/set_predictive.py` (the predictive
-check of the observation it made); its table of recordings through `core/SBI/set_inference.py` (the
+inference on recordings or on a simulated cell), `core/SBI/set_predictive.py` (the predictive
+check of the observation it made) and `core/SBI/set_pass_rule.py` (the designs a cell can be simulated
+at); its table of recordings through `core/SBI/set_inference.py` (the
 count of each file's frames); the Training step through `core/SBI/set_average.py` (its averaged
-training and its average of saved trainings), `core/SBI/set_records.py` (its load of a set
-posterior), and `core/SBI/set_rounds.py` with `core/SBI/set_inference.py` (the Continue of a
-narrowing round's unfinished average, which reads the observation it narrows around); the reading
+training and its average of saved trainings) and `core/SBI/set_records.py` (its load of a set
+posterior); the reading
 of what a reopened window offers through `core/SBI/set_average.py`, which lists the averages begun
-and not finished; step 1 through `core/SBI/local_map.py` (its rough report); the Checks step through
+and not finished, and `core/SBI/set_records.py` with `core/SBI/set_inference.py`, which read the
+posterior a kept or unfinished round narrows and the observation it narrows around; step 1 through `core/SBI/local_map.py` (its rough report); the Checks step through
 `core/SBI/set_pass_rule.py`, `core/SBI/set_checks.py`, `core/SBI/set_training.py` (the timing of a short fit),
 `core/SBI/set_report.py` and `core/SBI/local_map.py` (the identifiability report and the local map),
 and `core/SBI/set_records.py` (its load of a posterior that could confirm a claim); the window's plans through
 `core/SBI/set_training.py` (the words that refuse a set of pairs for an experiment of one variable);
 and the Narrowing round step through
-`core/SBI/set_rounds.py` (its round, and its kept rounds' Resume and Continue),
-`core/SBI/set_inference.py` (its load of the observation a round narrows around) and
-`core/SBI/set_records.py` (the load of the posterior a kept round narrows). The rest of the window
+`core/SBI/set_rounds.py` (its round, and its kept rounds' Resume and Continue) and
+`core/SBI/set_inference.py` (its load of the observation a round narrows around). The rest of the window
 reaches it through those.
 
 - **One thread a recording.** A thread reads its row's parameters, its start, its drive's settings

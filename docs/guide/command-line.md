@@ -1,6 +1,6 @@
 # The command-line tool
 
-Checked against commit 98f5e582.
+Checked against commit f43dbebb.
 
 `python -m core <subcommand> [<mode>] <flags>` is PRISM's command-line tool (`core.tool`). It takes
 flags only and never prompts, so a run can be written down and repeated. This page lists every
@@ -191,16 +191,19 @@ Two more are set rather than read as settings:
 - **1, a refusal.** A refusal prints one line, `prism <subcommand>: refused: <message> (<flag>)`,
   ending with the flag that answers it, for example `(--n-samples)` (`core.tool.fields.FLAG`). A missing
   or blank `--bounds` or `--cell` file is such a refusal, and names its flag
-  (`core.refusals.require_file`), once the model is known, and so is a line of a bounds file's three
+  (`core.refusals.require_file`), once the model is known, and so is a line of a text bounds file's three
   sections that is not a parameter with its two limits, named by its number, ending `(--bounds)`
-  (`core.Helpers.file_manager.parse_bounds_file`). Without `--model`, the model is read from
+  (`core.Helpers.file_manager.parse_bounds_file`), whatever is wrong in a JSON one, named by its
+  place (`core.Helpers.input_files`), and a bounds or cell file whose name stands in both formats
+  ([Input files](recordings.md#input-files)). Without `--model`, the model is read from
   the file's folder: the one above `bounds/` for a file in a model's `Models/<model>/bounds/`, else
   its parent. So a `--bounds` that is blank or outside a folder named for a model is refused first
   as an unsupported model, ending `(--model)`; one in a folder named for a model, such as
   `elsewhere/duffing/`, is read as that model's, as `--model` says above. A refusal that carries no
   flag ends at the message: a record
   reference that resolves to nothing (`--prior`, `--posterior`, `--observation`, or an `artifacts`
-  mode's `<ref>`), a missing units file (the tool has no
+  mode's `<ref>`), a units file that is missing, that cannot be read, or that stands as both
+  `units.json` and `units.txt` (the tool has no
   units flag), and a rule two settings answer together. The posterior refusals of
   [sets infer](#sets-infer) and [sets average](#sets-average) end `(--posterior)`, a reference that
   resolves to nothing among them. A kept training that cannot be resumed for a reason no setting of the command
@@ -1396,7 +1399,7 @@ Fisher matrices, else by the posterior's own.
 - `--posterior REF` — required: the set posterior to map, by name or id, one `sets train` or `sets average` wrote over this bounds file.
 - `--design NAME` — required: the experiment whose recordings are the design, by its name, read as [sets sbc](#sets-sbc) reads its design.
 - `--variables NAME[,NAME...]` — the variables each recording at the design keeps, comma-separated, in any order, among those the posterior was trained on and a subset its training drew; the others are hidden, as a training hides a variable its design does not keep (default every variable the posterior was trained on).
-- `--cell NAME` — a cell to read at, by its name, the file `NAME.txt` in the model's `cells/` folder; give it once a cell (default every cell of the model's folder that holds every parameter of the box).
+- `--cell NAME` — a cell to read at, by its name, its file in the model's `cells/` folder without its ending, `NAME.json` or `NAME.txt`; give it once a cell (default every cell of the model's folder that holds every parameter of the box).
 - `--prior-draws N` — the points drawn from the posterior's prior beside the cells (default 8).
 - `--seed N` — the seed the prior's draws, the replicates' common random numbers and a cloud's offsets are drawn from; without it the stage draws one and records it (default none: one is drawn and recorded).
 - `--replicates N` — the replicates simulated at each point and at each of its steps, 8 at least (default 1024).
@@ -1477,7 +1480,7 @@ the recordings, and nothing here gates a training.
 - `--experiment NAME` — required: the experiment whose own recordings are simulated at each point, by its name, read as [sets train](#sets-train) reads its experiment.
 - `--prior REF` — the prior the points beside the cells are drawn from, by name or id, one [prior](#prior) built for the model on its own kernel over this bounds file (default none: the box drawn uniformly).
 - `--variables NAME[,NAME...]` — the variables each recording keeps, comma-separated, in any order, among those the experiment records (default every variable the experiment records).
-- `--cell NAME` — a cell to read at, by its name, the file `NAME.txt` in the model's `cells/` folder; give it once a cell (default every cell of the model's folder that holds every parameter of the box).
+- `--cell NAME` — a cell to read at, by its name, its file in the model's `cells/` folder without its ending, `NAME.json` or `NAME.txt`; give it once a cell (default every cell of the model's folder that holds every parameter of the box).
 - `--prior-draws N` — the points drawn from the prior, or from the box, beside the cells (default 8).
 - `--seed N` — the seed the draws, the replicates' common random numbers and a cloud's offsets are drawn from; without it the stage draws one and records it (default none: one is drawn and recorded).
 - `--replicates N` — the replicates simulated at each point and at each of its steps, 8 at least (default 1024).

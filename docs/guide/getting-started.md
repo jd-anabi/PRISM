@@ -1,6 +1,6 @@
 # Getting started
 
-Checked against commit 98f5e582.
+Checked against commit f43dbebb.
 
 This page takes you from a fresh installation to a first run in each front end, and shows where
 PRISM keeps what it reads and what it writes.
@@ -80,26 +80,33 @@ PRISM keeps its inputs apart from the records its runs generate.
 - **Inputs** live under `Resources/Models/`, one folder for each model, named for the model in lower
   case (`core.config.model_folder`). A model's folder holds every input of that model: `bounds/`
   (which parameters are inferred, in what order and over what box), `cells/` (one cell's initial
-  conditions and parameter values), `units.txt` (the unit system the model's files are written in),
+  conditions and parameter values), `units.json` or `units.txt` (the units the model's files are in),
   `plans/` (run plans: the settings of the six steps), `experiments/` (one experiment per file,
   `<name>.json`, `core.config.experiments_folder`: what is recorded of a model of your own, and
   under which drives) and, for a user-defined model, its definition, `<NAME>.json`, named for the
-  model in capitals. A model's `plans/` does not exist until its first plan is saved from the
-  window, and no plan ships; only the typed 3D model's folder holds `experiments/`, with its
+  model in capitals. The bounds, cell and units files are JSON or text, and one name means one file:
+  `wide.json` beside `wide.txt` is refused. A model's `plans/` does not exist until its first plan is
+  saved from the
+  window, and no plan ships; the typed 3D model's folder ships with its `experiments/`, its
   acceptance experiment, its development experiment and three designs of the development family,
   and the development experiment of two variables (the position and the open probability) with its
-  twins of those three designs;
+  twins of those three designs, and a model saved from the page it is typed on gets a first
+  experiment, `default.json`;
   the command line's [sets](command-line.md#sets) family reads an experiment by its name, and the
   window's step 1 lists them and trains for the one chosen. The window's step 5 writes a bench
   experiment, `experiments/bench/<observation>.json`, from its table of recordings as each inference
   on recordings starts ([The bench experiment](recordings.md#the-bench-experiment)).
   Bounds, cell, units, plan and experiment files are edited by hand, and are tracked in git like the
-  rest of the inputs: commit a plan you saved, and a bench experiment step 5 wrote, before a long run,
+  rest of the inputs: commit a model you saved or imported, a plan you saved, and a bench experiment
+  step 5 wrote, before a long run,
   or every record the run writes is stamped as made from a changed tree; the Training and Narrowing
-  round steps say each such file under "Before you start". The window's model
-  builder, under Your own models, writes a user model's definition, and a first bounds file, cell
-  file and units file for that model, into the model's folder
-  (`core.Helpers.model_store.save_user_model`). [Bringing recordings](recordings.md#input-files)
+  round steps say each such file under "Before you start". Under Your own models, the page a model is
+  typed on writes its definition, with a bounds file, a cell file, a units file and a first
+  experiment, into the model's folder (`core.Helpers.model_store.save_user_model`), and never over a
+  bounds, cell or units file a person wrote; **Import a model…** copies a whole folder in; and
+  **Delete** moves a model's whole folder to the Recycle Bin
+  ([Defining a model of your own](recordings.md#defining-a-model-of-your-own)).
+  [Bringing recordings](recordings.md#input-files)
   describes each format. An input where the earlier layout kept it, a model file directly in
   `Resources/Models/` or a file in a `Bounds/`, `Cells/`, `Units/` or `Plans/` folder beside it (an
   older clone, a backup, or a `PRISM_RESOURCES` root in that layout), is no longer read: move each
@@ -368,7 +375,8 @@ named in the singular, and its directory in the plural.
 
 - a figure window's **Save As…**, Records' **Save…** and **Lineage report…**, and `artifacts summary
   --out` each write where you choose;
-- the model builder writes into the inputs root, as described under
+- a save, an import or a delete under Your own models, a plan saved from the window and a bench
+  experiment step 5 writes change the inputs root, as described under
   [Inputs and records](#inputs-and-records).
 
 **What a record holds.** A record's directory holds:
