@@ -620,12 +620,13 @@ def test_delete_sends_the_whole_folder_or_nothing(own_models):
     assert len(handed) == 2
 
 
-@pytest.mark.parametrize("answer", [True, False])
+@pytest.mark.parametrize("answer", [True, False, OSError("The device is not ready")])
 @pytest.mark.parametrize("goes", ["nothing", "bounds", "all but its folders", "everything"])
 def test_a_delete_says_what_became_of_the_folder(goes, answer, own_models):
-    """What a delete says is what stands in the folder afterwards, whatever the move answered. A folder that still stands
-    is refused, under the model: with every file in it, nothing was deleted; with some gone, part of it went, and the
-    words name the Recycle Bin and the folder as the places to look. A folder that is gone is a delete that was made."""
+    """What a delete says is what stands in the folder afterwards, whatever the move answered, and when it failed outright.
+    A folder that still stands is refused, under the model: with every file in it, nothing was deleted; with some gone, part
+    of it went, and the words name the Recycle Bin and the folder as the places to look. A folder that is gone is a delete
+    that was made, and one the move did not say yes to may not be in the Recycle Bin, which is said."""
     small_typed_model(own_models, "SPRINGTEST2")
     folder = config.model_folder("SPRINGTEST2")
 
@@ -642,11 +643,14 @@ def test_a_delete_says_what_became_of_the_folder(goes, answer, own_models):
         return answer
 
     if goes == "everything":
-        model_store.delete_user_model("SPRINGTEST2", recycle=moves)
-        assert not folder.exists()
+        said = model_store.delete_user_model("SPRINGTEST2", recycle=moves)
+        assert not folder.exists() and said == ("" if answer is True else (
+            "The folder of SPRINGTEST2 is gone. It may not be in the Recycle Bin: look there."))
         return
     with pytest.raises(Refusal) as refused:
         model_store.delete_user_model("SPRINGTEST2", recycle=moves)
+        if isinstance(answer, Exception):
+            raise answer
     said = str(refused.value)
     assert refused.value.field == "model" and "Recycle Bin" in said and str(folder) in said, said
     assert ("nothing was deleted" in said) == (goes == "nothing"), said

@@ -96,6 +96,7 @@ by the t_scale LOWER bound.
 """
 import copy
 import json
+import logging
 import math
 import os
 import re
@@ -108,6 +109,8 @@ from core.forcing import FORCE_KINDS, FORCING_PARAM_NAMES
 from core.Helpers import file_manager, input_files, units as unit_rules
 from core.Models.user_model import CompiledUserModel, parse_user_model
 from core.refusals import Refusal
+
+log = logging.getLogger(__name__)
 
 SCHEMA_VERSION = 5
 # The version every older file is normalised to and checked as before it migrates: the last one in which a variable
@@ -1230,13 +1233,14 @@ def folder_files(folder) -> tuple[Path, ...]:
     return tuple((at / file).relative_to(folder) for at, files, _links in walk_folder(folder) for file in files)
 
 
-def delete_user_model(name: str, *, recycle: Callable[[Path], bool]) -> None:
+def delete_user_model(name: str, *, recycle: Callable[[Path], bool]) -> str:
     """Hand the whole folder of the model ``name`` to ``recycle``, which moves it where a person can put it back from
     (the window's is ``core.gui.recycle_bin.move_to_recycle_bin``): the model file, its units, bounds, cells, plans and
     experiments, and whatever else a person put there. Nothing is taken out of the folder here.
 
-    What ``recycle`` answers is not what is gone by: the folder is looked at before and after. One that is no longer
-    there was deleted. One that still stands is a ``Refusal`` under the model, which says that nothing was deleted when
+    What ``recycle`` answers, or raises, is not what is gone by: the folder is looked at before and after. One that is no
+    longer there was deleted: the answer is "", or, where ``recycle`` did not say that it moved it, a sentence that says
+    where it may not be. One that still stands is a ``Refusal`` under the model, which says that nothing was deleted when
     every file is still in it, and otherwise that part of it went and where to look. A folder that is a link, which leads
     to files that stand elsewhere, is refused too. A model whose folder is not there has nothing to hand over."""
     name = validate_name(name)
@@ -1245,11 +1249,15 @@ def delete_user_model(name: str, *, recycle: Callable[[Path], bool]) -> None:
         raise Refusal(f"The folder of {name} is a link to a folder elsewhere, which PRISM does not delete: {folder}. "
                       f"Nothing was deleted.", field="model")
     if not folder.exists():
-        return
+        return "" if moved else f"The folder of {name} is gone. It may not be in the Recycle Bin: look there."
     held = set(folder_files(folder))
-    recycle(folder)
+    try:
+        moved = recycle(folder)
+    except Exception as error:                                  # noqa: BLE001 -- what stands afterwards is what is said
+        log.warning("The folder of %s could not be handed to the Recycle Bin.", name, exc_info=error)
+        moved = False
     if not folder.exists():
-        return
+        return ""
     if held <= set(folder_files(folder)):
         raise Refusal(f"The folder of {name} could not be moved to the Recycle Bin, so nothing was deleted. A program "
                       f"may have one of its files open, or its drive may have no Recycle Bin: {folder}", field="model")

@@ -256,7 +256,7 @@ class ModelsScreen(QWidget):
     def _delete_user_model(self, name: str):
         """"Delete": asked first, in words that say what goes, where to, and what stays; then the whole folder is moved
         to the Recycle Bin. While any of it still stands the model stays on the list, and the page says what became of
-        it."""
+        it; so it does of a folder that is gone and may not be in the Recycle Bin, which the question promised."""
         if self._held_off("deleting"):
             return
         if not ask(self, "Delete model", f"Delete the model {name}?", KEEP_IT, DELETE_IT, loses_work=True,
@@ -266,7 +266,7 @@ class ModelsScreen(QWidget):
             return
         self._say_imported(None)
         try:
-            model_store.delete_user_model(name, recycle=recycle_bin.move_to_recycle_bin)
+            said = model_store.delete_user_model(name, recycle=recycle_bin.move_to_recycle_bin)
         except Exception as e:                       # noqa: BLE001
             self._tell("Delete failed", str(e), "warn")
             return
@@ -276,6 +276,8 @@ class ModelsScreen(QWidget):
         # after a move of this part, rather than whatever the toolkit finds next.
         self.first_focus().setFocus(Qt.OtherFocusReason)
         self._on_saved("")
+        if said:
+            self._tell("Model deleted", said, "warn")
 
     def _what_a_delete_takes(self, name: str) -> str:
         """What a delete of the model ``name`` does to its folder and to the records that used it, as things stand."""

@@ -3628,6 +3628,37 @@ def test_a_folder_that_still_stands_keeps_its_model_on_the_list(answer, goes, sa
         assert judged == []
 
 
+@pytest.mark.parametrize("fails", [False, True], ids=["answered no", "failed"])
+def test_a_folder_that_went_without_a_yes_is_told_and_leaves_the_list(fails, tmp_path, monkeypatch):
+    """The question promised the Recycle Bin. When the folder is gone though the move was not said to be made, the model
+    leaves the list, the window hears of it, and the page says that the folder may not be there."""
+    import shutil
+    from core import registry
+    from core.gui import recycle_bin
+    from tests._fixtures import all_asked, choose
+    qt_app()
+    with _own_models(tmp_path, monkeypatch, "SPRINGTEST2") as folder:
+        window = build_window()
+        window.go_to("models")
+        models, judged = window.part("models"), []
+        monkeypatch.setattr(window, "_refresh_model_combos", lambda: judged.append(1))
+
+        def move(path):
+            shutil.rmtree(path)
+            if fails:
+                raise OSError("The device is not ready")
+            return False
+
+        monkeypatch.setattr(recycle_bin, "move_to_recycle_bin", move)
+        choose(monkeypatch, other=True)
+        _button(_model_rows(models)[0], "Delete").click()
+        _question, told = all_asked()
+        assert (told.title, told.sentence) == (
+            "Model deleted", "The folder of SPRINGTEST2 is gone. It may not be in the Recycle Bin: look there.")
+        assert not (folder / "springtest2").exists() and judged == [1]
+        assert registry.user_model_names() == [] and _model_rows(models) == []
+
+
 def test_a_run_that_starts_while_the_page_asks_holds_the_answer_off(tmp_path, monkeypatch):
     """A run that starts while the folder to import is being chosen, or while Delete's question stands open, holds off
     what was asked for: the page says to wait, and nothing is copied and nothing is handed to the Recycle Bin."""
