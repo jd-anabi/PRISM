@@ -7,11 +7,11 @@ of ``NAMES`` over the experiment's ranges, recording its variables at its frame 
     ``bench``             the experiment's own recordings, its usual set;
     ``largest``           the most the ranges draw: as many spontaneous recordings as they allow, lowered until one
                           drive fits beside them where a drive is drawn at all; then as many drives as fit in what is
-                          left, at the fewest recordings each; then each drive recorded as many times as still fits;
-                          every recording of the longest length. Its drives are single tones spread evenly on a log
-                          scale over the frequency's range, both ends among them, the others at four figures, on the
-                          model's inputs in turn, at the amplitude the usual set drives an input with (the middle of its
-                          range with none).
+                          left, at the fewest recordings each; then each drive recorded as many times as still fits,
+                          the first drives once more each where that leaves some over; every recording of the longest
+                          length. Its drives are single tones spread evenly on a log scale over the frequency's range,
+                          both ends among them, the others at four figures, on the model's inputs in turn, at the
+                          amplitude the usual set drives an input with (the middle of its range with none).
 
 EACH LIES INSIDE THE RANGES, so that the checks never refuse it. Where the ranges hold no such set, or the usual set was
 typed for other ranges, the set is the nearest they hold: the number of drives nearest the one asked for, then the
@@ -135,16 +135,15 @@ def _drives(family: Family) -> int:
 
 def _most_counts(experiment: Experiment) -> tuple[int, list]:
     """The largest set's counts (the module's account): its spontaneous recordings, and the recordings of each drive, as
-    many of each; where that leaves fewer in all than the ranges draw, the first drives once more each."""
+    many of each as fit; where that leaves some over, the first drives once more each."""
     family, drawn = experiment.family, _drives(experiment.family)
     fewest, most = max(family.recordings[0], 1), family.recordings[1]
     for spontaneous in range(min(family.spontaneous[1], most), family.spontaneous[0] - 1, -1) if drawn else ():
         left = most - spontaneous
         for drives in range(min(drawn, left // family.repeats[0]), max(family.conditions[0], 1) - 1, -1):
             if spontaneous + drives * family.repeats[1] >= fewest:
-                each = min(family.repeats[1], left // drives)
-                short = fewest - spontaneous - drives * each      # fewer than the drives, each with room for one more
-                return spontaneous, [each + (at < short) for at in range(drives)]
+                each, over = divmod(min(left, drives * family.repeats[1]), drives)
+                return spontaneous, [each + (at < over) for at in range(drives)]
     return _nearest_counts(experiment, most, [])                     # no drive drawn, or none that fits
 
 

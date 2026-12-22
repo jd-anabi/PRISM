@@ -151,10 +151,11 @@ def test_every_made_set_lies_inside_its_ranges(cfg):  # noqa: F811
     """Over 200 ranges drawn at a fixed seed, each with a usual set of its own that lies inside them or, as often, was
     typed for other ranges, every one of the three sets is taken by the check of a design, with no refusal, and can be
     written as a file and read back. The largest holds the most spontaneous recordings that leave room for a drive, the
-    most drives beside them, and each as many times as fits, wherever that is a set the ranges draw; its recordings are
-    the longest of the three sets'."""
+    most drives beside them, and each as many times as fits, the first drives once more where that leaves some over,
+    wherever that is a set the ranges draw; its recordings are the longest of the three sets'."""
     draw = random.Random(20261222)
-    seen = {"undriven": 0, "always driven": 0, "one recording": 0, "changed": 0, "the rule's own": 0}
+    seen = {"undriven": 0, "always driven": 0, "one recording": 0, "changed": 0, "the rule's own": 0,
+            "one more for the first": 0}
     development = _by_hand("development")
     before = replace(development, family=_ranges(draw, 0.001))
     for at in range(200):
@@ -173,10 +174,11 @@ def test_every_made_set_lies_inside_its_ranges(cfg):  # noqa: F811
         most, drives = family.recordings[1], family.conditions[1]
         quiet = min(family.spontaneous[1], most - (family.repeats[0] if drives else 0))
         drives = min(drives, (most - quiet) // family.repeats[0])
-        times = min(family.repeats[1], (most - quiet) // drives) if drives else 0
-        if (quiet >= family.spontaneous[0] and drives >= family.conditions[0]
-                and quiet + drives * times >= family.recordings[0]):
-            assert _counts(sets["largest"]) == (quiet, (times,) * drives), (at, family)
+        driven = min(most - quiet, drives * family.repeats[1])
+        if quiet >= family.spontaneous[0] and drives >= family.conditions[0] and quiet + driven >= family.recordings[0]:
+            times = tuple(driven // drives + (one < driven % drives) for one in range(drives))
+            assert _counts(sets["largest"]) == (quiet, times), (at, family)
+            seen["one more for the first"] += len(set(times)) > 1
             seen["the rule's own"] += 1
         longest = {round(one.length / interval) for one in sets["largest"].recordings}
         assert len(longest) == 1 and min(longest) >= max(
@@ -245,6 +247,20 @@ def test_the_largest_set_makes_room_for_a_drive_and_spreads_its_tones():
     assert [one.entry_point for one in tones] == ["F", "G", "F", "G"]
     assert [one.settings["freq"] for one in tones] == [2.26, 10.49, 48.69, 226.0]
     assert {one.settings["amp"] for one in tones} == {float(f"{math.sqrt(1e-13 * 6e-12):.4g}")}
+
+
+def test_the_largest_set_holds_as_many_recordings_as_its_ranges_do():
+    """Where the recordings the ranges hold are no whole number of each drive's, the first drives take one more each, so
+    that no recording the ranges hold is left out: 40 of them are 8 spontaneous and 32 under 12 drives, 3 under each of
+    the first 8. The hair bundle's own ranges give 8 and 12 drives of 2, as they always did."""
+    trained = _by_hand("development")
+    assert _counts(check_sets.made("largest", trained)) == (8, (2,) * 12)
+    assert trained.family.repeats[1] >= 3
+    more = check_sets.made("largest", replace(trained, family=replace(trained.family, recordings=(1, 40))))
+    assert _counts(more) == (8, (3,) * 8 + (2,) * 4)
+    assert "40 recordings of 10 s, 8 spontaneous and 32 driven" in more.about
+    odd = check_sets.made("largest", replace(trained, family=replace(trained.family, recordings=(1, 33))))
+    assert _counts(odd) == (8, (3,) + (2,) * 11)
 
 
 def test_two_sets_are_equal_when_their_recordings_and_drives_are():
