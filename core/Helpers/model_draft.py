@@ -865,9 +865,11 @@ def _scales_of(draft: Draft, texts: dict, units: dict) -> tuple[dict, dict, list
     the page shows; and of these the ones the model file cannot hold, each with the scale it holds in place of it.
 
     The model file keeps its own entry of each scale that the equations still declare and the ranges shown do not give,
-    with the usual value typed since: so ranges that lack a scale take nothing out of it. A drive's scale that is worked
-    out, and what it is worked out from, are never both in it: what it has stays, and the other's numbers go with the
-    ranges alone. A scale whose numbers did not change keeps the unit the file gives it."""
+    with the usual value typed since: so ranges that lack a scale take nothing out of it. It never has a drive's scale
+    beside what that is worked out from, unless another drive reads it (``_not_both``). So what it has comes first: a scale
+    the ranges give beside it is taken in where that leaves none of its own out, and goes with the ranges alone where it
+    does not. Two of its own that changed equations no longer let stand together lose one, a scale the ranges give where
+    they give one of them. A scale whose numbers did not change keeps the unit the file gives it."""
     own, words, entries = _own_scales(draft), _words(draft), texts.get("entry_points", ())
     declared = model_store.needed_scales(texts)
     worked_out = {entry["scale"] for entry in (draft.opened.doc.get("entry_points", ()) if draft.opened else ())
@@ -886,16 +888,31 @@ def _scales_of(draft: Draft, texts: dict, units: dict) -> tuple[dict, dict, list
             typed = draft.scales[name]["value"] if name in units else value
             kept[name] = held if typed == value else {"value": typed, "lo": lo, "hi": hi,
                                                       "unit": _shown_unit(held["unit"], words)}
-    made, alone = {**kept, **shown}, []
-    for entry in entries:
-        for name in entry.get("derived", {}).get("inputs", ()):
-            scale = entry["scale"]
-            if scale in made and name in made and name not in model_store.needed_scales(texts, made):
-                gone, stays = (scale, name) if scale in shown else (name, scale)
-                del made[gone]
-                if gone in shown:
-                    alone.append((gone, stays))
+    made, alone = {name: held for name, held in {**kept, **shown}.items() if name in own}, []
+    while two := _not_both(texts, made):
+        gone, stays = two if two[1] not in shown or two[0] in shown else two[::-1]
+        del made[gone]
+        alone.append((gone, stays))
+    for name in shown:
+        if name in own:
+            continue
+        read = [one for entry in entries if entry.get("scale") == name for one in entry.get("derived", {}).get("inputs", ())]
+        beside = next((one for one in read if one in made), None)
+        two = None if beside else _not_both(texts, {**made, name: shown[name]})
+        if beside or two:
+            alone.append((name, beside or next(one for one in two if one != name)))
+        else:
+            made[name] = shown[name]
     return {name: made[name] for name in dict.fromkeys((*units, *declared)) if name in made}, shown, alone
+
+
+def _not_both(texts: dict, scales) -> tuple[str, str] | None:
+    """Two of ``scales`` that no model file gives together: a drive's scale, and what it is worked out from while no other
+    drive reads that. None where all of them can stand in it."""
+    needed = model_store.needed_scales(texts, scales)
+    return next(((entry["scale"], name) for entry in texts.get("entry_points", ())
+                 for name in entry.get("derived", {}).get("inputs", ())
+                 if entry["scale"] in scales and name in scales and name not in needed), None)
 
 
 def _document(draft: Draft, name: str, texts: dict, parameters, scales: dict) -> dict:
@@ -1155,11 +1172,13 @@ def _attention(draft: Draft, parameters, units: dict, texts: dict, scales: dict,
         if one not in (*given, *_OWN_SCALES, *_own_scales(draft)) and draft.scales[one]["value"] is not None:
             lines.append(Line("warn", f"{one} has a usual value and no range, so a save keeps neither. Give it both ends of a "
                                       f"range, or leave it.", of_save=True))
-    for one, stays in alone:
+    for one, stays in () if _adds_ranges(draft) else alone:
         worked_out = any(entry.get("scale") == one for entry in texts.get("entry_points", ()))
-        lines.append(Line("warn", f"The numbers of {one} go to the bounds file and the cell alone: the model file keeps "
-                                  f"{stays}, which {'it is worked out from' if worked_out else 'is worked out from it'}.",
-                          of_save=True))
+        keeps = f"the model file keeps {stays}, which {'it is worked out from' if worked_out else 'is worked out from it'}"
+        said = (f"The numbers of {one} go to the bounds file and the cell alone: {keeps}" if one in given else
+                f"T{keeps[1:]}")
+        leaves = f". It cannot give both here, so {one} leaves it" if one in _own_scales(draft) else ""
+        lines.append(Line("warn", f"{said}{leaves}.", of_save=True))
     for entry in texts.get("entry_points", ()):
         inputs = entry.get("derived", {}).get("inputs")
         needs = [entry["scale"]] if entry.get("scale") in units else list(inputs or ())
@@ -1185,7 +1204,7 @@ def _attention(draft: Draft, parameters, units: dict, texts: dict, scales: dict,
     if not _adds_ranges(draft):
         ranged = [one for one in (() if _new_ranges(draft) else opened.names) if one not in (*parameters, *units)]
         left = [one for one in dict.fromkeys((*opened.doc["params"], *opened.doc["rescale"], *ranged))
-                if one not in parameters and one not in scales and one not in given]
+                if one not in parameters and one not in scales and one not in given and one not in dict(alone)]
         beside = [one for one in ranged if one in scales]
         worked_out = [one for one in left if any(entry.get("scale") == one for entry in texts.get("entry_points", ()))]
         left = [one for one in left if one not in worked_out]

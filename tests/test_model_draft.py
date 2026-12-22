@@ -1085,6 +1085,60 @@ def test_other_ranges_are_not_taken_in_other_units(models):
         assert "f_scale in pN, and f_scale has no unit now" in refused.value.message, refused.value.message
 
 
+def test_ranges_added_alone_say_nothing_of_a_cell_or_the_model_file(models):
+    """Ranges alone are one bounds file: no line speaks of a cell, nor of what the model file keeps."""
+    _owners(models)
+    draft = open_draft(HAIR, "master_tier1")
+    draft.scales["T"]["value"] = 300.0
+    save_draft(draft)
+    assert "the model file keeps T" in _said(_sound(open_draft(HAIR, "master")))
+    _use(HAIR)
+    draft = open_draft(HAIR, "master")
+    draft.ranges = "narrow"
+    said = _said(_sound(draft))
+    assert "bounds/narrow.json" in said and "cell" not in said and "keeps" not in said, said
+
+
+def _two_drives_from_one_t() -> str:
+    """A model with two drives, each divided by a scale worked out from T, whose file gives T and the first of the two; with
+    a bounds file ``both`` that gives the two scales themselves."""
+    pull = {**_DERIVED, "unit": "pN"}
+    push = {**pull, "name": "G", "scale": "g_scale"}
+    doc = model_store.load_user_model(config.model_file(save_draft(_typed(
+        "TWODRIVES", variables=[_variable(drift="k*x + F + G")], entry_points=[pull, push]))))
+    doc["rescale"]["f_scale"] = {"value": 20.0, "lo": 10.0, "hi": 40.0, "unit": "pN"}
+    model_store.save_user_model(doc, units=("nm", "ms", "pN"))
+    scales = {"x_scale": (5.0, 20.0), "t_scale": (5.0, 20.0), "f_scale": (10.0, 40.0), "g_scale": (1.0, 4.0)}
+    (config.bounds_folder("TWODRIVES") / "both.json").write_text(
+        input_files.bounds_text({"k": (0.0, 2.0), "d0": (0.0, 2.0)}, scales, {}), encoding="utf-8")
+    return "TWODRIVES"
+
+
+def test_two_drives_worked_out_from_one_scale_leave_the_model_file_what_it_had(models):
+    """The model file gives T and the scale of one of the two drives worked out from it, since the other still reads T.
+    Ranges that give both drives' scales take neither out of it: the second's numbers go with the ranges alone. With the
+    second drive gone the file cannot give both, and the line says which one leaves it."""
+    name = _two_drives_from_one_t()
+    assert list(_rescale(name)) == ["x_scale", "t_scale", "T", "f_scale"]
+    draft = open_draft(name, "both")
+    draft.params["k"]["value"] = 1.5
+    said = _said(_sound(draft), "warn")
+    assert "The numbers of g_scale go to the bounds file and the cell alone: the model file keeps T" in said, said
+    assert "numbers of f_scale" not in said and "leaves it" not in said, said
+    save_draft(draft)
+    assert set(_rescale(name)) == {"x_scale", "t_scale", "T", "f_scale"}
+    held = file_manager.parse_bounds_file(config.bounds_folder(name) / "both.json")[1]
+    assert set(held) == {"x_scale", "t_scale", "f_scale", "g_scale"}
+
+    draft = open_draft(name, "both")
+    draft.variables, draft.entry_points = [_variable(drift="k*x + F")], draft.entry_points[:1]
+    said = _said(_sound(draft), "warn")
+    assert "The numbers of f_scale go to the bounds file and the cell alone: the model file keeps T" in said, said
+    assert "so f_scale leaves it" in said, said
+    save_draft(draft)
+    assert set(_rescale(name)) == {"x_scale", "t_scale", "T"}
+
+
 def test_no_ranges_of_the_owners_take_a_scale_out_of_the_model_file(models):
     """Each of the owner's bounds files is opened in turn, one usual value changed, and saved: no scale the model file gave
     goes. A file that ranges the drive's scale itself has its numbers in the bounds file and the cell alone while the
