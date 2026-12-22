@@ -965,6 +965,22 @@ def test_other_ranges_are_not_shown_in_other_units(page):
     assert _limits(page.scales)["x_scale"][1:] == ("30", "90")
 
 
+@pytest.mark.parametrize("table, name", [("parameters", "mu"), ("scales", "x_scale")])
+def test_a_comma_is_told_when_the_reading_comes_before_the_field_is_left(page, table, name):
+    """The reading that follows 6,5 says what is wrong with it, not that there is no number; so do leaving the field and a
+    Save after it; and with a point in its place the sentence is gone."""
+    _small(page)
+    row = getattr(page, table).rows[name]
+    comma = "Use a point as the decimal sign."
+    _keys(page, row.value, "6,5")
+    assert (row.value.text(), row.line.words, row.value.error()) == ("6,5", comma, comma)
+    row.value.editingFinished.emit()
+    page.save_button.click()
+    assert (row.value.text(), row.line.words, row.value.error()) == ("6,5", comma, comma) and page.told == []
+    _keys(page, row.value, "6.5")
+    assert not row.line.words and not row.value.error()
+
+
 def test_the_unit_of_a_drive_on_the_models_own_scale_is_the_one_a_run_reads_it_in(page):
     """The page names the unit such a drive is given in, and an amplitude in it is what a simulation takes: 5 of the unit
     named is 5 of it in the units of the cell too."""

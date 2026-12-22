@@ -43,7 +43,7 @@ from ..widgets.message_row import MessageRow
 from ..widgets.page import Columns, Page, PageHead, _may_wrap, _ring_room
 from ..widgets.ruled import Ruled, SectionHead
 from .model_rows import (FORCES, LENGTHS, NAME_W, TIMES, ConstantRow, DriveRow, ExpressionRow, NumberTable, StartField,
-                         UnitChoice, VariableRow, column_gap, flat, outline, table_title)
+                         UnitChoice, VariableRow, column_gap, comma_in, flat, outline, table_title)
 
 log = logging.getLogger(__name__)
 
@@ -721,8 +721,7 @@ class ModelBuilderScreen(QWidget):
             beside["model"] = ""
         for row in rows:
             sentence, field = said.get(row, ("", None))
-            own = getattr(field, "own_error", lambda: "")()      # a comma typed for a point is what is wrong, not a blank
-            row.say(own or sentence, field)
+            row.say(comma_in(field) or sentence, field)          # a comma typed for a point is what is wrong, not a blank
         for name, under, field in (("model", self.name_line, self.name_edit), ("ranges", self.ranges_line, self.ranges_edit),
                                    ("units", self.units_line, None)):
             self._say_line(under, "err", beside[name])

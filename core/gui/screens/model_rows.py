@@ -16,7 +16,7 @@ from core.Helpers import model_draft, model_store
 from .. import design, fonts, style
 from ..widgets.choice import Choice
 from ..widgets.form import _Line
-from ..widgets.labeled_inputs import FloatField
+from ..widgets.labeled_inputs import COMMA_SENTENCE, FloatField
 from ..widgets.marker import painted_icon
 from ..widgets.page import _may_wrap
 from ..widgets.ruled import Ruled
@@ -103,6 +103,12 @@ def _show_number(field: FloatField, value) -> None:
     yet, where there is none to show: a person may be in the middle of it."""
     if field.value_or_none() != value:
         field.setText(number_words(value))
+
+
+def comma_in(field: QWidget | None) -> str:
+    """What a comma typed for a point in ``field`` is told, from the moment it is there; "" for a field without one."""
+    boxes = field.shown() if isinstance(field, StartField) else (field,)
+    return COMMA_SENTENCE if any(isinstance(box, FloatField) and "," in box.text() for box in boxes) else ""
 
 
 def outline(field: QWidget, sentence: str) -> None:
