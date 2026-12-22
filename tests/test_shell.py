@@ -3386,7 +3386,6 @@ def test_your_own_models_lists_the_models_and_opens_the_builder_and_back(tmp_pat
         return kept(widget, *reason)
 
     monkeypatch.setattr(QWidget, "setFocus", set_focus)
-    builder.name_edit.setText("DRAFT")
     opener.click()
     assert (window.current_place(), builder.name_edit.text()) == (("models", "builder"), "")
     assert window.focusWidget() is builder.name_edit
@@ -3399,6 +3398,7 @@ def test_your_own_models_lists_the_models_and_opens_the_builder_and_back(tmp_pat
     window.go_to("records")
     window.go_to("models")
     assert window.current_place() == ("models", "list"), "a later opening is not at the page last shown"
+    builder.name_edit.setText("")                                 # nothing typed, so nothing is asked
     _button(_model_rows(models)[0], "Open").click()
     assert (window.current_place(), builder.name_edit.text()) == (("models", "builder"), names[0])
     window.go_to("home")
@@ -3428,6 +3428,49 @@ def _model_rows(models):
     """The rows of Your own models' list that stand for a model, in their order."""
     from core.gui.screens.models_screen import ModelRow
     return [row for row in models._model_rows if isinstance(row, ModelRow)]
+
+
+def test_what_was_typed_and_not_saved_is_asked_about_before_another_model_takes_the_page(tmp_path, monkeypatch):
+    """"Type a model" and "Open" would wipe what the builder holds. Where something was typed there since it was opened or
+    saved, they ask first, naming the model, or that it has no name yet: the safe answer, which is also Escape's, goes on
+    with it, every field as it was; the other shows what was pressed. The model already open is asked about too. Where
+    nothing was typed, or what was typed is saved, nothing is asked."""
+    from tests._fixtures import all_asked, asked, choose, forget_asked
+    qt_app()
+    with _own_models(tmp_path, monkeypatch, "SPRINGTEST", "SPRINGTEST2"):
+        window = build_window()
+        window.go_to("models")
+        models = window.part("models")
+        builder, typing = models.builder, _button(models, "&Type a model")
+
+        def opens(at):
+            window.go_to("models", "list")
+            forget_asked()
+            (typing if at is None else _button(_model_rows(models)[at], "Open")).click()
+            return [box.sentence for box in all_asked()]
+
+        assert opens(None) == opens(0) == opens(0) == opens(1) == opens(None) == [], "asked with nothing typed"
+        builder.add_variable.click()                               # a blank row is nothing typed
+        assert opens(None) == []
+        builder.variables[0].rate.setText("mu*x")
+        assert opens(0) == ["The page holds what you typed for a model with no name yet, which is not saved and goes if you "
+                            "leave it."]
+        told = asked()
+        assert (told.title, told.safe, told.default, set(told.answers)) == (
+            "Not saved yet", "Go on with it", "Go on with it", {"Go on with it", "Leave it and open SPRINGTEST"}), told
+        assert told.loses_work
+        assert window.current_place() == ("models", "builder") and builder.variables[0].rate.text() == "mu*x"
+        builder.name_edit.setText("half")
+        assert "for HALF, which" in opens(None)[0] and "Leave it and type a new one" in asked().answers
+        assert builder.name_edit.text() == "half"
+        choose(monkeypatch, other=True)
+        assert len(opens(0)) == 1 and builder.name_edit.text() == "SPRINGTEST"
+        builder.variables[0].rate.setText("2*v")
+        assert "for SPRINGTEST, which" in opens(0)[0], "the model already open is wiped without a word"
+        assert builder.variables[0].rate.text() == "v" and opens(0) == []
+        builder.variables[0].rate.setText("2*v")
+        builder.save_button.click()
+        assert "Saved SPRINGTEST." in builder.said.words and opens(None) == opens(1) == []
 
 
 @contextlib.contextmanager

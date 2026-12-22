@@ -3,8 +3,9 @@
 Two pages in one part. The list names each model over what it holds and how many records used it, with the buttons that
 open it in the builder, open its folder and delete it, and each file that failed to load with the reason and the button
 that opens its folder. Its two actions type a model, which opens the builder on a blank form, and import one from a
-folder. The builder's "Back to your models" returns to the list and keeps what the form holds. The part opens on the list
-in every launch and shows the page last shown after that; the page is never stored.
+folder. The builder's "Back to your models" returns to the list and keeps what the form holds; before another model takes
+the form, the list asks where something was typed there and not saved. The part opens on the list in every launch and shows
+the page last shown after that; the page is never stored.
 """
 import logging
 from collections import Counter
@@ -38,6 +39,9 @@ SENTENCE = ("The models you typed or imported. Each has a folder of its own, whi
             "experiments.")
 TYPE_WORDS, IMPORT_WORDS = "Type a model", "Import a model…"
 OPEN_WORDS, FOLDER_WORDS, DELETE_WORDS = "Open", "Open the folder", "Delete"
+NOT_SAVED_TITLE, GO_ON = "Not saved yet", "Go on with it"
+NOT_SAVED_TEXT = "The page holds what you typed for {}, which is not saved and goes if you leave it."
+LEAVE_AND_TYPE, LEAVE_AND_OPEN = "Leave it and type a new one", "Leave it and open {}"
 NONE_TEXT = "No model yet. Type one, or import a model's folder."
 CHOOSER_TITLE = "Import a model's folder"
 BUSY_TITLE, BUSY_TEXT = "A task is running", "Wait for the running task to finish before {} a model."
@@ -185,8 +189,19 @@ class ModelsScreen(QWidget):
         self.show_page(name)
         self.first_focus().setFocus(Qt.OtherFocusReason)
 
+    def _lets_go(self, leaves: str) -> bool:
+        """Whether the builder may show another model: at once while nothing typed on it is unsaved, else once the question
+        is answered with its other answer, ``leaves``. The safe one goes on with what is there."""
+        held = self.builder.unsaved()
+        if not held or ask(self, NOT_SAVED_TITLE, _may_wrap(NOT_SAVED_TEXT.format(held)), GO_ON, leaves, loses_work=True):
+            return True
+        self._turn_to("builder")
+        return False
+
     def _open_builder(self) -> None:
         """"Type a model": the builder on a blank form."""
+        if not self._lets_go(LEAVE_AND_TYPE):
+            return
         self._say_imported(None)
         self.builder.reset()
         self._turn_to("builder")
@@ -211,6 +226,8 @@ class ModelsScreen(QWidget):
 
     def _edit_user_model(self, name: str):
         """"Open": the builder on the model ``name``, or why its file will not open."""
+        if not self._lets_go(LEAVE_AND_OPEN.format(name)):
+            return
         try:
             self.builder.load_existing(name)
         except Exception as e:                       # noqa: BLE001 -- a corrupt file must not crash
