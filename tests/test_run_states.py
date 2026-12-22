@@ -2206,6 +2206,50 @@ def test_the_test_model_is_taken_out_however_its_test_ends(tmp_path, monkeypatch
             leftover.parent.rmdir()
 
 
+def test_the_test_model_takes_out_only_what_its_install_wrote(tmp_path, monkeypatch, request):
+    """Whatever stands in the test model's folder that its install did not write is nobody's to take out: an install
+    that finds any file there, a plan, a bench experiment or a file of no kind PRISM keeps, refuses, naming it, and
+    writes nothing; and a file a test wrote there while the model was installed still stands, byte for byte, when the
+    model is taken out, all the install wrote gone, so that the guard over the program's inputs fails the run and
+    names it. Tried with the program's inputs in a folder of this test's own."""
+    from core import config, registry
+    from tests._fixtures import install_sbitest, sbitest_installed
+    inputs = tmp_path / "inputs"
+    monkeypatch.setattr(config, "RESOURCES_ROOT", inputs)
+    monkeypatch.setattr(config, "MODELS_PATH", inputs / "Models")
+    monkeypatch.setattr(registry, "load_errors", [])
+    config.MODELS_PATH.mkdir(parents=True)
+    own = config.model_folder("SBITEST")
+    strays = (config.plans_folder("SBITEST") / "mine.txt", own / "experiments" / "bench" / "monday.json",
+              own / "bounds" / "mine.txt", own / "notes.docx")
+
+    def left() -> dict:
+        return {path.relative_to(inputs).as_posix(): path.read_bytes() for path in inputs.rglob("*") if path.is_file()}
+
+    def write(stray) -> None:
+        stray.parent.mkdir(parents=True, exist_ok=True)
+        stray.write_bytes(b"a person's own")
+
+    for stray in (strays[0], strays[1], strays[3]):
+        write(stray)
+        held = left()
+        with pytest.raises(AssertionError, match="already among the program's inputs") as refused:
+            install_sbitest()
+        assert stray.name in str(refused.value) and left() == held and registry.get("SBITEST") is None, refused.value
+        stray.unlink()
+
+    run = _guards(request)._no_inputs_written.__wrapped__()          # the function the fixture was made from
+    next(run)
+    with sbitest_installed():
+        for stray in strays:
+            write(stray)
+    assert left() == {stray.relative_to(inputs).as_posix(): b"a person's own" for stray in strays}
+    assert registry.get("SBITEST") is None
+    with pytest.raises(AssertionError, match="the suite changed what the real inputs folder") as failed:
+        next(run)
+    assert "sbitest" in str(failed.value), failed.value
+
+
 def test_the_computer_is_kept_awake_from_the_start_of_a_run_to_its_end(tmp_path, windows_asked):
     """Windows is asked to keep the computer awake as a run starts, and to let it sleep again as the run ends: once
     each, both from the window's thread, however the run ends -- finished, stopped or failed. The request stands

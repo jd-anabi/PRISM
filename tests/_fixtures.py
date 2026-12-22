@@ -37,7 +37,7 @@ import math
 import os
 import textwrap
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 import torch
@@ -443,21 +443,26 @@ def install_sbitest():
     ``Resources/Models/sbitest/``: ``bounds/``, ``cells/``, ``units.json`` and ``SBITEST.json``, so the
     two paths returned are REAL INPUT FILES: that is what lets the command-line tool be driven with
     ``--bounds``/``--cell`` exactly as an operator would drive it, instead of against a hand-built
-    config no flag could have produced. ``teardown`` removes the model's folder with all in it, which this
-    helper made, and unregisters the model; call it from a ``finally``, or install through ``sbitest_installed``,
-    which does. An install that finds any of those files there already -- a run killed partway leaves
-    them -- refuses before it writes anything, naming what it found, so that it never writes over them
-    nor takes them out with its own; an install that fails partway (its files written, the model not
-    yet loaded) takes out what it wrote before its failure goes on. The session's guard over the
-    inputs' folder (tests/conftest.py's ``_no_inputs_written``) fails a run that ends with any of it
-    left.
+    config no flag could have produced. ``teardown`` removes the files the install wrote, by name, then
+    the folders left empty, and unregisters the model; call it from a ``finally``, or install through
+    ``sbitest_installed``, which does. Any other file that stands there by then, one a test wrote among
+    them, is left where it is. An install that finds any file in that folder already, of whatever kind --
+    a run killed partway leaves some, and a person may keep one -- refuses before it writes anything,
+    naming what it found, so that it never writes over them nor takes them out with its own; an install
+    that fails partway (its files written, the model not yet loaded) takes out what it wrote before its
+    failure goes on. The session's guard over the inputs' folder (tests/conftest.py's
+    ``_no_inputs_written``) fails a run that ends with any of it left.
     """
     from core import config, registry
     from core.Helpers import model_store
     name = "SBITEST"
-    found = [str(path) for path in (config.model_file(name), config.bounds_folder(name), config.cells_folder(name),
-                                    config.units_file(name))
+    folder, wrote = config.model_folder(name), []
+    found = [path for path in (config.model_file(name), config.bounds_folder(name), config.cells_folder(name),
+                               config.units_file(name))
              if path.exists()]
+    found += [folder / file for file in model_store.folder_files(folder)
+              if not any((folder / file).is_relative_to(path) for path in found)]
+    found = [str(path) for path in found]
     if found:
         raise AssertionError(f"the test model's files are already among the program's inputs, most likely left by a "
                              f"run killed partway: {found}; look at them and remove them by hand. Nothing was "
@@ -467,14 +472,20 @@ def install_sbitest():
            "params": {"k": 1.0, "d0": 0.05}, "rescale": {"x_scale": 10.0, "t_scale": 0.01}}
 
     def teardown():
-        try:
-            model_store.delete_user_model(name, recycle=erased)
-        except Exception:                                    # noqa: BLE001 -- best-effort cleanup
-            pass
+        # Best-effort: what cannot be removed is left for the session's guard to name, not raised over a test's failure.
+        for file in wrote:
+            with suppress(OSError):
+                (folder / file).unlink()
+        for at, _files, _links in reversed(list(model_store.walk_folder(folder))):
+            with suppress(OSError):                          # it holds a file of someone else's
+                at.rmdir()
         registry.unregister(name)
 
     try:
-        model_store.save_user_model(doc)
+        try:
+            model_store.save_user_model(doc)
+        finally:
+            wrote.extend(model_store.folder_files(folder))   # the folder held no file before
         registry.load_user_models()
     except BaseException:
         teardown()
