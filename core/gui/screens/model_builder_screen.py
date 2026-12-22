@@ -15,11 +15,13 @@ or the record would tell of a model that is no longer there. "Save a copy…" op
 "Add ranges…" the ranges alone, under a name of their own. A model whose file holds what no field here shows opens closed
 and stays so: a save would drop it.
 
-The page asks nothing as it is left: what is typed stays on it until another model is opened or a new one begun.
+The page asks nothing as it is left: what is typed stays on it until another model is opened or a new one begun, which the
+list of models asks about first where something was typed since the page was opened or saved (``unsaved``).
 """
 import copy
 import logging
 import threading
+from dataclasses import replace
 
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
@@ -49,8 +51,8 @@ log = logging.getLogger(__name__)
 
 TITLE = "Your model"
 SENTENCE = "Type the equations. PRISM finds the parameters in them and asks for a range for each."
-EQUATIONS_NOTE = ("One row a variable. The first is what a recording measures. The rate is how fast the variable changes. "
-                  "The noise is its strength D: each step of a simulation scales its noise by the square root of 2D, "
+EQUATIONS_NOTE = ("One row a variable. The first is what a recording measures, unless the experiment says otherwise. The "
+                  "rate is how fast the variable changes. The noise is its strength D: each step of a simulation scales its noise by the square root of 2D, "
                   "and 0 is none.")
 #: The functions an equation may name, as a person writes them.
 FUNCTIONS = ("sin", "cos", "tan", "asin", "acos", "atan", "sinh", "cosh", "tanh", "exp", "log", "sqrt", "abs", "sign")
@@ -65,7 +67,10 @@ FOUND_NOTE = ("A training searches the whole of each range. Read as: this change
 NONE_FOUND = "None yet. Each name in the equations that is nothing else here becomes a parameter."
 UNITS_NOTE = ("The scales are in these, and a temperature is in K. A drive has a unit of its own. A change here leaves the "
               "numbers as you typed them.")
-RANGES_NOTE = "The ranges are saved under this name, so that a model can have several."
+RANGES_NOTE = ("The ranges are saved under this name as a bounds file, the usual values as a cell of the same name. The "
+               "Prior step lists them under it.")
+RANGES_ALONE_NOTE = "The ranges are saved under this name as a bounds file. The Prior step lists them under it."
+NO_NAME_YET = "a model with no name yet"
 SCALE_WORDS = {"x_scale": "one unit of length, in {}", "t_scale": "one unit of time, in {}"}
 NOT_IN_FILE = "; not in this file"
 BEFORE_TITLE, CLOSED_TITLE = "Before you save", "About this model"
@@ -313,11 +318,11 @@ class ModelBuilderScreen(QWidget):
             across.addLayout(column)
             self.unit_boxes.append(box)
         across.addStretch(1)
-        self._units_note = _note(UNITS_NOTE)
+        self._units_note, self._ranges_note = _note(UNITS_NOTE), _note(RANGES_NOTE)
         self._shown_label = QLabel("Ranges shown")
         rows = ((QLabel("Name"), self.name_edit), (None, self.name_line), (QLabel("Units"), units),
                 (None, self._units_note), (None, self.units_line), (self._shown_label, self.ranges_box),
-                (QLabel("Name of the ranges"), self.ranges_edit), (None, _note(RANGES_NOTE)), (None, self.ranges_line))
+                (QLabel("Name of the ranges"), self.ranges_edit), (None, self._ranges_note), (None, self.ranges_line))
         for at, (label, field) in enumerate(rows):
             if label is not None:
                 label.setMinimumHeight(design.scaled(design.SIZE["field_h"]))
@@ -422,7 +427,9 @@ class ModelBuilderScreen(QWidget):
         self.save_button = style.set_class(QPushButton(style.access_key(SAVE_WORDS)), cls="primary")
         self.save_button.clicked.connect(self._save)
         room = QVBoxLayout()                                 # it keeps its place at the left while there is nothing to say
+        room.addStretch(1)                                   # and stands in the middle of the buttons' height, marker and all
         room.addWidget(self.said)
+        room.addStretch(1)
         line.addLayout(room, 1)
         for button in (self.back_button, self.save_button):
             line.addWidget(button, 0, Qt.AlignTop)
@@ -459,7 +466,14 @@ class ModelBuilderScreen(QWidget):
     # ── opening ──
     @staticmethod
     def _new() -> model_draft.Draft:
-        return model_draft.Draft(variables=[dict(_NO_VARIABLE)])
+        return model_draft.begun(model_draft.Draft(variables=[dict(_NO_VARIABLE)]))
+
+    def unsaved(self) -> str:
+        """The model on the page, as a question names it, where something was typed since it was opened, saved or begun; ""
+        where nothing was."""
+        if not model_draft.has_changed(self._draft):
+            return ""
+        return self._draft.name.strip().upper() or NO_NAME_YET
 
     def reset(self) -> None:
         """A new model: every field as the page begins, with nothing left of the last."""
@@ -683,6 +697,7 @@ class ModelBuilderScreen(QWidget):
         """``lines`` before the save, the errors each under its own row too. Of a page that is closed nothing is said of a
         save: what its files hold that a person should know, and no more."""
         closed = self._mode == "closed"
+        lines = [self._told_by_its_comma(line) for line in lines]
         self._mark(() if closed else lines)
         if closed:
             lines = [line for line in lines if line.kind == "warn" and not line.of_save]
@@ -701,6 +716,19 @@ class ModelBuilderScreen(QWidget):
             self.lines[at].set_sentence(_may_wrap(line.sentence), lead=LEADS[kind])
         self.before_box.setVisible(bool(lines))
         self._stops = [line for line in lines if line.kind == "err"]
+
+    def _told_by_its_comma(self, line):
+        """``line``, or, for an error about a number typed with a comma, that a point is wanted: the draft holds a blank for
+        such a text, and a number that is there is not said to be missing."""
+        row, field = self._place(line) if line.kind == "err" else (None, None)
+        if not comma_in(field):
+            return line
+        boxes = field.shown() if isinstance(field, StartField) else (field,)
+        typed = next(box.text().strip() for box in boxes if "," in box.text())
+        part = line.part if line.field == "scale" else {"param_min": "lo", "param_max": "hi"}.get(line.field, "value")
+        what = (f"start of {row.name.text().strip()}" if line.field == "init" else
+                f"constant {line.row}" if line.field == "constant" else f"{NUMBER_NAMES[part]} of {line.row}")
+        return replace(line, sentence=f"The {what} is typed as {typed}. {comma_in(field)}")
 
     def _mark(self, lines) -> None:
         """Each error of ``lines`` under the row it is about, and none anywhere else. A field that is only blank yet is
@@ -790,13 +818,15 @@ class ModelBuilderScreen(QWidget):
         if everything and self._units_held and not self.units_line.says():
             self._say_line(self.units_line, "lock", self._units_held)
         self._units_note.setVisible(everything and not self._units_held)
+        self._ranges_note.setText(RANGES_ALONE_NOTE if self._mode == "ranges" else RANGES_NOTE)
         draft = self._draft
         self.used_box.setVisible(not everything)
         if everything:
             return
         if draft.not_shown:
             said = (f"The file of {draft.original} holds something in its {listed(draft.not_shown)} that this page has no "
-                    f"field for. A save would drop it, so the model is only shown.")
+                    f"field for. A save would drop it, so the model is only shown. Change it in the file, or leave the "
+                    f"model as it is.")
         else:
             said = model_draft.used_sentence(draft) + ("" if self._mode == "closed" else f" {RANGES_OPEN}")
         self.used_line.set_sentence(_may_wrap(said))
@@ -929,7 +959,7 @@ class ModelBuilderScreen(QWidget):
         fresh, at = model_draft.go_on_with(draft, name), self.scroller.verticalScrollBar().value()
         self._open(fresh)
         self.scroller.verticalScrollBar().setValue(at)
-        self._say_foot("fine", f"Saved the ranges {fresh.ranges} of {name}." if added else
-                       f"Saved {name}. It is in every list of models now.")
+        listed_now = " It is in every list of models now." if self.parameters.rows else ""   # step 1 lists none without
+        self._say_foot("fine", f"Saved the ranges {fresh.ranges} of {name}." if added else f"Saved {name}.{listed_now}")
         if self._on_saved:
             self._on_saved(name)

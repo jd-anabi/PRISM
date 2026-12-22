@@ -896,9 +896,9 @@ def save_user_model(doc: dict, *, ranges: str = "default", units=None, drives=No
     bounds file and its cell, each named ``ranges``, its units file and its model file, whose path is returned. What is
     written, and what is refused, is ``writes_of_save``'s; ``also`` are more files of the model's folder, each ``(path,
     text)``, written with them and before the model file. A write that fails leaves every file as it was
-    (``_write_all``)."""
+    (``write_all``)."""
     json_path, writes = writes_of_save(doc, ranges=ranges, units=units, drives=drives, scales=scales, cell=cell)
-    _write_all([*also, *writes], json_path.parent)
+    write_all([*also, *writes], json_path.parent)
     return json_path
 
 
@@ -989,12 +989,17 @@ def _cell_as_it_is(cell: Path, folder: Path, ranges: str) -> tuple[Path, bytes]:
     return folder / f"{ranges}{cell.suffix.lower()}", cell.read_bytes()
 
 
-def _write_all(writes: list, folder: Path) -> None:
+def write_all(writes: list, folder: Path) -> None:
     """Write each ``(path, text)`` of ``writes``, all under ``folder``, in order, or none of them; a file taken as it is
     comes as its bytes. When one fails, every file is put back byte for byte, the files and the folders that were not
-    there are taken out, and the failure goes on. When a file cannot be put back either, an OSError names each such file
-    with the failure, for it no longer belongs with the rest."""
-    before = [(path, path.read_bytes() if path.exists() else None) for path, _text in writes]
+    there are taken out, and the failure goes on, in words that name the file. When a file cannot be put back either, an
+    OSError names each such file with the failure, for it no longer belongs with the rest."""
+    before, path = [], folder
+    try:
+        for path, _text in writes:
+            before.append((path, path.read_bytes() if path.exists() else None))
+    except OSError as failure:
+        raise _named(failure, path, folder, " Nothing was saved.") from failure
     made = {parent for path, _text in writes for parent in path.parents if not parent.exists()}
     try:
         for path, held in writes:
@@ -1010,10 +1015,23 @@ def _write_all(writes: list, folder: Path) -> None:
             except OSError:                                     # never made, or something else is in it
                 pass
         if left:
-            raise OSError(f"{str(failure).rstrip('.')}. What stood in {_listed(left)} before the save could not be put "
+            raise OSError(f"{str(_named(failure, path, folder)).rstrip('.')}. What stood in {_listed(left)} before the save could not be put "
                           f"back either, so the model's files no longer agree: save the model again before it is used."
                           ) from failure
-        raise
+        told = _named(failure, path, folder, " Nothing was saved.")
+        if told is failure:
+            raise
+        raise told from failure
+
+
+def _named(failure: BaseException, path: Path, folder: Path, then: str = "") -> BaseException:
+    """``failure``, met as ``path`` was to be written, as one of its kind that names the file in the model's ``folder`` and
+    not in the system's words, with ``then`` after it; ``failure`` itself where it is none of the system's."""
+    if not isinstance(failure, OSError) or failure.errno is None:
+        return failure
+    why = " Another program may hold it open." if isinstance(failure, PermissionError) else (
+        f" {str(failure.strerror or '').rstrip('.')}.")
+    return type(failure)(f"{path.relative_to(folder).as_posix()} could not be written.{then}{why}")
 
 
 def _put_back(path: Path, held: "bytes | None") -> bool:

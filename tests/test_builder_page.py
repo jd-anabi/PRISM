@@ -572,6 +572,79 @@ def test_a_save_that_fails_is_told_and_the_page_keeps_what_it_holds(page, monkey
     assert page.told == [] and page.variables[0].rate.text() == "mu*x - x^3"
 
 
+def test_a_save_another_program_stops_names_the_file(page, models, monkeypatch):
+    """A file held open by another program is told by its name in the model's folder, with what may hold it and that nothing
+    was saved: none of the system's words, and no path of a file PRISM writes on the way."""
+    _small(page)
+    page.save_button.click()
+    before = _held(models)
+    write = file_manager._atomic_write
+
+    def held(path, writer, **settings):
+        if path.name == "TYPEDONE.json":
+            raise PermissionError(13, "Access is denied", f"{path}.tmp", 5, str(path))
+        return write(path, writer, **settings)
+
+    monkeypatch.setattr(file_manager, "_atomic_write", held)
+    _type(page.variables[0].rate, "mu*x - 2*x^3")
+    forget_asked()
+    page.save_button.click()
+    told = asked()
+    assert (told.title, told.sentence) == ("Model not saved", (
+        "TYPEDONE.json could not be written. Nothing was saved. Another program may hold it open."))
+    assert _held(models) == before and page.variables[0].rate.text() == "mu*x - 2*x^3"
+
+
+def test_a_model_with_no_parameter_is_not_said_to_be_in_every_list(page):
+    """Step 1 lists no model without a parameter: the foot says that it is saved, and the lines why it is not listed."""
+    _small(page, rate="x - x^3", noise="0.1")
+    assert "nothing to infer" in _said(page, "warn")
+    page.save_button.click()
+    assert page.told == ["TYPEDONE"] and page.said.words == "Saved TYPEDONE."
+
+
+def test_a_copy_just_saved_shows_no_error(page, models):
+    """A copy takes the cell a person wrote as it is, and PRISM writes over no file of a person's: with nothing typed since
+    the save that is no error, and the page says that a save writes nothing. What is typed next is told in words that say
+    which file, why, and which of the two names to change, under that name."""
+    _owners(models)
+    page.load_existing(HAIR)
+    _choose(page.ranges_box, "master_spont")
+    assert not _said(page, "err") and not page.ranges_line.says() and page.unsaved() == ""
+    _type(page.name_edit, "HAIR_C")
+    assert page.unsaved() == "HAIR_C"
+    page.save_button.click()
+    assert page.said.words.startswith("Saved HAIR_C.") and not _said(page, "err") and page.unsaved() == ""
+    assert "Nothing has changed, so a save writes no file." in _said(page, "fine")
+    _type(page.parameters.rows["k"].value, "0.7")
+    page.read_now()
+    said = ("The cell master_spont.txt holds other usual values or starts than this page, and PRISM does not write over a "
+            "file you wrote. Give the ranges another name.")
+    assert page.ranges_line.words == said and said in _said(page, "err")
+    assert page._ranges_note.text() == (
+        "The ranges are saved under this name as a bounds file, the usual values as a cell of the same name. The Prior step "
+        "lists them under it.")
+
+
+def test_the_mark_at_the_foot_stands_beside_its_sentence(models):
+    """What the last press did stands at the foot in one line, its marker level with it, in the window's own look."""
+    from core.gui.screens.model_builder_screen import ModelBuilderScreen
+    from tests._look_helpers import _the_look
+    with _the_look(False):
+        page = build_part(ModelBuilderScreen)
+        page.reset()
+        shown_off_screen(page, 1300, 820)
+        try:
+            page.save_button.click()
+            QApplication.processEvents()
+            line = page.said
+            assert line.says() and page.save_button.height() > line.label.sizeHint().height(), "the look is not in force"
+            marker, words = (part.mapTo(line, QPoint(0, part.height() // 2)).y() for part in (line.marker, line.label))
+            assert abs(marker - words) <= 2, (marker, words)
+        finally:
+            page.hide()
+
+
 # ── a model that is there ────────────────────────────────────────────────────────────────────────────────────────────
 def test_an_opened_model_is_shown_with_every_part(page, models):
     """The owner's model opened: every part in its control, the numbers in the units its units file names, the other files
@@ -666,6 +739,8 @@ def test_ranges_added_to_a_used_model_write_one_file(page, models, monkeypatch):
     assert asked().title == "Add ranges" and page.ranges_edit.text() == "narrow"
     row = page.parameters.rows[name]
     assert row.lo.isEnabled() and row.hi.isEnabled() and not row.value.isEnabled() and not row.read_as.isEnabled()
+    assert page._ranges_note.text() == ("The ranges are saved under this name as a bounds file. The Prior step lists them "
+                                        "under it.")
     assert not page.variables[0].rate.isEnabled() and not page.name_edit.isEnabled() and page.save_button.isEnabled()
     lo, hi = float(row.lo.text()), float(row.hi.text())
     _type(row.hi, repr(hi + (hi - lo)))
@@ -742,6 +817,7 @@ def test_a_model_the_page_cannot_show_opens_closed(page, models, monkeypatch):
     if not page.draft.not_shown:                            # the reader of the model file may refuse it before the page
         pytest.fail("the page would drop this constant and says nothing of it")
     assert "would drop it" in page.used_line.sentence.plain_text() and page.copy_button.isHidden()
+    assert "Change it in the file, or leave the model as it is." in page.used_line.sentence.plain_text()
     assert page.ranges_button.isHidden() and not page.save_button.isEnabled()
     assert page.first_focus() is page.back_button
 
@@ -977,8 +1053,25 @@ def test_a_comma_is_told_when_the_reading_comes_before_the_field_is_left(page, t
     row.value.editingFinished.emit()
     page.save_button.click()
     assert (row.value.text(), row.line.words, row.value.error()) == ("6,5", comma, comma) and page.told == []
+    said = _said(page, "err")
+    assert f"The usual value of {name} is typed as 6,5. {comma}" in said and "no usual value" not in said, said
+    _type(row.lo, "0,5")
+    page.read_now()
+    _keys(page, row.value, "6.5")
+    page.read_now()
+    assert f"The lower limit of {name} is typed as 0,5. {comma}" in _said(page, "err")
+    _keys(page, row.lo, "0.5")
     _keys(page, row.value, "6.5")
     assert not row.line.words and not row.value.error()
+
+
+def test_a_comma_in_a_start_is_told_before_the_save_too(page):
+    """A start typed with a comma is no number to the model, and is not said to be missing."""
+    row = _small(page)
+    _keys(page, row.start.shown()[0], "0,5")
+    page.read_now()
+    assert "The start of x is typed as 0,5. Use a point as the decimal sign." in _said(page, "err")
+    assert "is no number" not in _said(page, "err")
 
 
 def test_the_unit_of_a_drive_on_the_models_own_scale_is_the_one_a_run_reads_it_in(page):

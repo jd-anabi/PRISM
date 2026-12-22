@@ -1747,7 +1747,7 @@ def save_draft(draft: Draft) -> str:
     if "nothing" in how:
         return draft.original
     if "alone" in how:
-        file_manager.atomic_write_text(*how["alone"])
+        model_store.write_all([how["alone"]], config.model_folder(draft.original))
         return draft.original
     model_store.save_user_model(reading.doc, **how)
     return reading.doc["name"]
