@@ -37,6 +37,8 @@ recordings of 1 to 2 s, its networks fresh:
       the inference's leaves the observation;
     * the observation is written under the name given for it, unnamed when none is, and a name of it that is taken or
       no name is refused under the observation's name before any recording is read;
+    * the records of a set posterior trained for an experiment of other frames than the configuration handed, and of an
+      observation and an inference made with it, hold that experiment's frame interval;
     * an observation of sets reads back with its recordings, each with its condition, its frame interval, its frames,
       its length and its file, and one whose file of recordings no longer gives its digest or of another model is
       refused under the observation, one of another mode in the one sentence of a record an earlier PRISM made; so is one whose file of recordings is garbage, cut short or of another shape, or whose record
@@ -320,6 +322,28 @@ def test_the_observation_record_holds_each_recordings_file_hash_condition_interv
     assert len(rows) == 1 and "sets" in rows[0], listed
     assert main(["artifacts", "show", "inference", inference.id]) == 0
     assert inference.id in capsys.readouterr().out
+
+
+def test_the_records_of_an_experiment_of_other_frames_hold_its_interval(cfg, held, store, tmp_path):
+    """A set posterior of an experiment of a frame every 10 ms, written under a configuration of 1 ms, and the
+    observation and the inference made with it, each record its configuration at 10 ms, as its manifest is read back from
+    the disk; the configuration handed stays at 1 ms."""
+    parent, experiment = held.posterior, replace(_experiment(10.0, 20.0), frame_interval=0.01)
+    assert cfg.dt_exp == 1.0
+    prior = store.load_prior(cfg, _prior_artifact(store, cfg, name="p").id)
+    posterior = set_records.write_set_posterior(
+        store, cfg, prior=prior, experiment=experiment, chosen=_GENERIC, learned=True,
+        grid=design_draws.length_grid(experiment.family.length, experiment.frame_interval), encoder=parent.encoder,
+        estimator=parent.estimator, theta_mean=parent.theta_mean, theta_std=parent.theta_std, spread=parent.spread,
+        training={"passes": 1, "stop": "max_passes"}, name="ten")
+    path = _recording(tmp_path, "slow", 1500, interval=0.01)
+    inference = set_inference.infer_sets(cfg, posterior, experiment, [GivenRecording(str(path), None, 0.01)],
+                                         n_samples=4, store=store)
+    for kind, ident in (("posterior", posterior.id), ("observation", inference.manifest.parents["observation"]),
+                        ("inference", inference.id)):
+        block = json.loads((store.path(kind, ident) / "manifest.json").read_text(encoding="utf-8"))["config"]
+        assert (block["dt_exp"], block["dt_nd_min"], block["steady_idx"]) == (10.0, 0.25, 400), kind
+    assert cfg.dt_exp == 1.0
 
 
 def test_a_set_observation_loads_and_its_digest_is_checked(cfg, held, store, tmp_path):

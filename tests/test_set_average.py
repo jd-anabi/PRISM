@@ -9,6 +9,8 @@ own:
     * an average is written with its members as parents, in the order given, beside the prior; its record names each
       member by its id, its name and its file of states' digest, with its z-scoring; its batch sizes are the members'
       least divided by their count; it holds no file of its own, and it reads back by its name, holding its members;
+    * the average of trainings for an experiment of other frames than the configuration handed records that experiment's
+      frame interval;
     * an inference with an average reads each recording through every member's encoder, and writes an observation whose
       width is the sum of the members' widths, which the observation's loader and the predictive check's reading take;
     * the first member's draws are its own, bit for bit; another member's are put in the first member's coordinates;
@@ -276,6 +278,18 @@ def test_an_average_is_written_with_its_members_as_parents_and_read_back_by_name
     assert [one.names for one in loaded.sets] == [one.names for one in a.sets]
     assert torch.equal(loaded.spread.mean, loaded.members[0].spread.mean)
     assert loaded.region is None and loaded.accepted == []
+
+
+def test_the_average_of_trainings_at_other_frames_records_their_interval(cfg, tmp_path):
+    """The average of two set posteriors of an experiment of a frame every 10 ms, written under a configuration of 1 ms,
+    records its configuration at 10 ms, as its manifest is read back from the disk."""
+    store = ArtifactStore(tmp_path)
+    prior = store.load_prior(cfg, _prior_artifact(store, cfg, name="p").id)
+    _pair(store, cfg, prior, replace(_experiment(10.0, 20.0), frame_interval=0.01))
+    assert cfg.dt_exp == 1.0
+    made = set_average.average_sets(cfg, ["one", "two"], name="both", store=store)
+    block = json.loads((store.path("posterior", made.id) / "manifest.json").read_text(encoding="utf-8"))["config"]
+    assert (block["dt_exp"], block["dt_nd_min"], block["steady_idx"]) == (10.0, 0.25, 400)
 
 
 def test_the_fewest_and_the_most_trainings_of_an_average_are_one_number_each():
