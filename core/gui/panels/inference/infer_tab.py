@@ -18,12 +18,14 @@ bench experiment holds every variable of the posterior's experiment whichever ar
 which its recordings record.
 
 The box "Frame interval of every recording" is blank at every launch, takes the interval of the experiment the
-posterior in use was trained for as it comes into use, the one an inference reads, and fills every file's box; what is
-typed there, or in a file's own box, stands whatever posterior follows. The amplitudes open blank. Nothing is
-remembered as it is typed: the mode, the table's drives (their kinds and frequencies) and its files, the cell file with
-its model, the design, and the variables recorded with those they were ticked among are remembered once an inference
-has started with them, and put back at the next launch; never an amplitude, a frame interval, a name, a note or a
-consent.
+posterior in use was trained for as it comes into use, the one an inference reads, and fills every file's box. It
+follows the posterior only while the table holds no file, since a frame interval is a fact of the recording, which its
+file does not hold: with a file in the table no posterior moves an interval, and a recording of other frames than the
+training's is refused. What a person typed there, or in a file's own box, cleared, or filled from a saved experiment
+stands whatever posterior follows. The amplitudes open blank. Nothing is remembered as it is typed: the mode, the
+table's drives (their kinds and frequencies) and its files, the cell file with its model, the design, and the variables
+recorded with those they were ticked among are remembered once an inference has started with them, and put back at the
+next launch; never an amplitude, a frame interval, a name, a note or a consent.
 
 Before it promises an inference, the page's reading builds the table as the run would: each file's frames read, for the
 variables ticked, the bench experiment made for the experiment the posterior was trained for and checked as its writer
@@ -86,7 +88,8 @@ SENTENCE = "Runs the posterior in use on recordings and gives the range of each 
 RUN_ON = "Run on"
 MODES = (("recordings", "Your recordings"), ("cell", "A simulated cell"))
 #: What stands under the box of every recording's frame interval, and under the table.
-EVERY_HINT = "Opens at the interval the posterior in use was trained for; fills every file's box below."
+EVERY_HINT = ("Opens at the interval the posterior in use was trained for, until a file is chosen; fills every file's "
+              "box below.")
 NUMBERED_TEXT = "Numbered in the order they were made."
 #: The saved bench experiments a table can be filled from: the row's label, its list's hint and the button.
 BENCH_LABEL = "Fill the drives from a saved experiment"
@@ -279,7 +282,7 @@ class InferPanel(StepPage):
         self._frames_key = None              # the table, as typed, whose files' frames are being read
         self._frames_look = None             # the timer that looks for them, made at the first reading of a file
         self._remembered: dict = {}          # what the last inference started with, as the settings file gave it back
-        self._interval_given = ""            # the box of every recording's interval as this page filled it last
+        self._interval_typed = False         # whether a person set the box of every recording's interval, or cleared it
         self._giving = False                 # whether the page is filling it now, not a person typing in it
         self._cell_looked = False            # whether a reading has listed the cell files of the model in use yet
         self._made = None                    # the inference a run of this page returned, until the run has ended
@@ -410,21 +413,25 @@ class InferPanel(StepPage):
 
     def _give_the_interval(self) -> None:
         """The box of every recording's frame interval filled with that of the experiment the posterior in use was trained
-        for, while the box is blank or holds what this page filled it with; a file's box typed otherwise stands."""
+        for, while no person has set it and the table holds no file: a recording's interval is its own, and no choice
+        of a posterior changes it."""
         interval = getattr(getattr(self._set_posterior(), "experiment", None), "frame_interval", None)
-        if not isinstance(interval, float) or self.every.text().strip() not in ("", self._interval_given):
+        if not isinstance(interval, float) or self._interval_typed or self.groups.holds_a_file():
             return
-        text = f"{interval * 1000.0:g}"
-        self._interval_given, self._giving = text, True
+        self._giving = True
         try:
-            self.every.setText(text)
+            self.every.setText(f"{interval * 1000.0:g}")
         finally:
             self._giving = False
 
     def _every_changed(self, text: str) -> None:
-        """The box of every recording's frame interval changed: typed, it fills every file's box; filled by the page, those
-        that hold no other."""
-        (self.groups.open_intervals if self._giving else self.groups.fill_intervals)(text)
+        """The box of every recording's frame interval changed: set by a person, it fills every file's box, and the page
+        fills it no more; filled by the page, those no person set."""
+        if self._giving:
+            self.groups.open_intervals(text)
+        else:
+            self._interval_typed = True
+            self.groups.fill_intervals(text)
 
     def _ticked(self) -> "tuple | None":
         """The variables ticked now, whether or not an inference could read them; None while the row is off the page."""
@@ -803,7 +810,9 @@ class InferPanel(StepPage):
             return
         self.form.rows["bench"].set_line("", "")
         self.groups.fill_from(saved)
-        self.every.setText(f"{saved.frame_interval * 1000.0:g}")
+        interval = f"{saved.frame_interval * 1000.0:g}"
+        self.every.setText(interval)
+        self._every_changed(interval)        # its recordings' own, though the box held that number already
         phases = {component.settings.get("phase", 0.0) for condition in saved.conditions
                   for component in condition.components}
         if len(phases) == 1:

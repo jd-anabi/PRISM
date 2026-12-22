@@ -2657,6 +2657,30 @@ def _infer_calls(seen) -> list:
             for fn, args, kwargs in seen]
 
 
+def _use_frames_every(screen, posterior, seconds: float):
+    """Another posterior chosen: ``posterior`` as one trained for an experiment of a frame every ``seconds``. Its
+    experiment."""
+    import dataclasses
+    from types import SimpleNamespace
+    held = dataclasses.replace(posterior.experiment, frame_interval=seconds)
+    screen.session.posterior = SimpleNamespace(**{**vars(posterior), "experiment": held})
+    screen.refresh_gates()
+    return held
+
+
+def _type_over(field, text: str) -> None:
+    """What stands in ``field`` replaced from the keyboard by ``text``, or cleared with "", as a person does it: a text
+    equal to the one replaced is typed all the same."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    field.selectAll()
+    if text:
+        QTest.keyClicks(field, text)
+    else:
+        QTest.keyClick(field, Qt.Key_Delete)
+    assert field.text() == text
+
+
 def test_the_frame_interval_box_fills_every_file_and_a_file_can_differ(tmp_path, monkeypatch):
     """"Frame interval of every recording" opens at the interval of the experiment the posterior in use was trained
     for, and fills every file's box as it is typed, in every group, and a file row made after it opens at it; one
@@ -2680,28 +2704,113 @@ def test_the_frame_interval_box_follows_the_posterior_until_it_is_typed_in(tmp_p
     """The box follows the posterior that comes into use, one whose frames are no short decimal among them, and every file
     box that holds what it held follows it; a file's box typed otherwise stands, and so does what is typed in the box
     itself, whatever posterior follows. An inference takes the interval as it is shown."""
-    import dataclasses
-    from types import SimpleNamespace
     from core import experiments
     with _inference_on_sets(tmp_path, monkeypatch) as (screen, page, _cfg, posterior, _bench):
-
-        def use(seconds):
-            held = dataclasses.replace(posterior.experiment, frame_interval=seconds)
-            screen.session.posterior = SimpleNamespace(**{**vars(posterior), "experiment": held})
-            screen.refresh_gates()
-            return held
-
         page.groups.add_file(page.groups.spontaneous)
         page.groups.row_of(2).interval.setText("5")
-        held = use(1 / 2400)
+        held = _use_frames_every(screen, posterior, 1 / 2400)
         assert page.every.text() == "0.416667"
         assert [entry.interval for entry in page.groups.entries()] == [0.416667, 5.0]
         row = experiments.BenchRecording("q.npy", 4800, (), page.every.value_or_none() / 1000.0)
         made = experiments.bench_experiment("obs_1", trained_for=held, recordings=[row])
         assert made.frame_interval == 1 / 2400
         page.every.setText("2")
-        use(0.01)
+        _use_frames_every(screen, posterior, 0.01)
         assert page.every.text() == "2" and [entry.interval for entry in page.groups.entries()] == [2.0, 2.0]
+
+
+@pytest.mark.parametrize("interval", ["typed", "filled in"])
+def test_a_recording_in_the_table_keeps_its_interval_whatever_posterior_follows(tmp_path, monkeypatch, interval):
+    """A recording's frame interval is a fact of the recording, and its file does not hold it. With a file in the table
+    another posterior moves no interval there, one typed in the file's own box or one it opened at, nor the box of every
+    recording: a posterior of 2,400 frames a second refuses the recording of a frame a millisecond, naming both
+    intervals, and stops the start. With the file gone, the box follows the posterior again."""
+    with _inference_on_sets(tmp_path, monkeypatch) as (screen, page, _cfg, posterior, _bench):
+        row = page.groups.row_of(1)
+        row.path.set_value(_recording_file(tmp_path, "quiet", frames=5000))
+        if interval == "typed":
+            _type_over(row.interval, "1")
+        page._names.other_name.setText("obs_1")
+        page.read_facts()
+        _frames_come(page)
+        assert page.groups.reading(1) == ("", "") and page.foot.main_button.isEnabled(), page.foot.reason.text()
+        _use_frames_every(screen, posterior, 1 / 2400)
+        page.read_facts()
+        _frames_come(page)
+        assert (page.every.text(), row.interval.text()) == ("1", "1")
+        kind, said = page.groups.reading(1)
+        assert kind == "err" and "0.001 s" in said and "0.000416667 s" in said, (kind, said)
+        assert not page.foot.main_button.isEnabled()
+        assert page.groups.add_file().interval.text() == "1", "a row more opened at another interval than the box's"
+        row.path.set_value(None)
+        screen.refresh_gates()
+        assert page.every.text() == "0.416667"
+        assert row.interval.text() == ("1" if interval == "typed" else "0.416667")
+
+
+def test_an_interval_typed_equal_to_the_one_filled_in_stands(tmp_path, monkeypatch):
+    """What is typed stands whatever posterior follows, a number equal to the one the page had filled in among them: in a
+    file's own box, and in the box of every recording, whose number is then every file's."""
+    with _inference_on_sets(tmp_path, monkeypatch) as (screen, page, _cfg, posterior, _bench):
+        page.groups.add_file()
+        _type_over(page.groups.row_of(2).interval, "1")
+        _use_frames_every(screen, posterior, 0.01)
+        assert page.every.text() == "10" and [entry.interval for entry in page.groups.entries()] == [10.0, 1.0]
+        _type_over(page.every, "10")
+        assert [entry.interval for entry in page.groups.entries()] == [10.0, 10.0]
+        _use_frames_every(screen, posterior, 0.002)
+        assert page.every.text() == "10" and [entry.interval for entry in page.groups.entries()] == [10.0, 10.0]
+
+
+def test_a_frame_interval_cleared_stays_clear(tmp_path, monkeypatch):
+    """A box a person cleared is not filled in again, by the next refresh of the gates or by another posterior: a file's
+    own, and the box of every recording, which clears every file's."""
+    with _inference_on_sets(tmp_path, monkeypatch) as (screen, page, _cfg, posterior, _bench):
+        page.groups.add_file()
+        _type_over(page.groups.row_of(2).interval, "")
+        _use_frames_every(screen, posterior, 0.01)
+        assert page.every.text() == "10" and [entry.interval for entry in page.groups.entries()] == [10.0, None]
+        _type_over(page.every, "")
+        screen.refresh_gates()
+        assert page.every.text() == "" and [entry.interval for entry in page.groups.entries()] == [None, None]
+        _use_frames_every(screen, posterior, 0.002)
+        assert page.every.text() == "" and [entry.interval for entry in page.groups.entries()] == [None, None]
+
+
+def test_the_files_put_back_at_launch_wait_for_their_interval(tmp_path, monkeypatch):
+    """The files of the last inference come back at the next launch with no frame interval, which was never kept: the
+    posterior that comes into use says none for them, so each waits for a person to give it, and says so."""
+    from core.gui.panels.inference.infer_tab import InferPanel
+    from core.gui.step_facts import INTERVAL_BLANK_TEXT
+    from tests._fixtures import recording_dispatch
+    with _inference_on_sets(tmp_path, monkeypatch) as (screen, page, _cfg, _posterior, _bench):
+        recording_dispatch(monkeypatch)
+        _a_table(page, tmp_path)
+        page.main_pressed()
+        again = build_part(InferPanel, screen=screen)
+        again.refresh_local_gates()
+        again.read_facts()
+        assert [Path(entry.path).name for entry in again.groups.entries()] == ["quiet.npy", "tone.npy"]
+        assert again.every.text() == "" and [entry.interval for entry in again.groups.entries()] == [None, None]
+        assert again.groups.reading(1) == ("err", "Error. " + INTERVAL_BLANK_TEXT.format(1))
+        assert not again.foot.main_button.isEnabled()
+
+
+def test_a_table_filled_from_a_saved_experiment_keeps_its_intervals(tmp_path, monkeypatch):
+    """The frame interval of a saved bench experiment is its recordings' own: the table filled from one keeps it when
+    another posterior follows, though it is the interval the boxes held already, and no file is chosen yet."""
+    from core import experiments
+    with _inference_on_sets(tmp_path, monkeypatch) as (screen, page, _cfg, posterior, bench):
+        rows = [experiments.BenchRecording("q.npy", 2000, (), 0.001),
+                experiments.BenchRecording("a.npy", 2000, (experiments.Tone(31.64, 2e-12),), 0.001)]
+        experiments.write_bench_experiment(
+            experiments.bench_experiment("earlier", trained_for=posterior.experiment, recordings=rows), bench)
+        page.read_facts()
+        page.bench_picker.restore_key("earlier.json")
+        assert page.every.text() == "1"
+        page.fill_button.click()
+        _use_frames_every(screen, posterior, 0.01)
+        assert page.every.text() == "1" and [entry.interval for entry in page.groups.entries()] == [1.0, 1.0]
 
 
 def _reads_of(monkeypatch, folder, held_back=None, *, counts: bool = False) -> list:

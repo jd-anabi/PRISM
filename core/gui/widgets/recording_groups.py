@@ -16,7 +16,8 @@ being read, ``value`` says so (``FramesPending``) unless it is asked to wait. Th
 .csv, whose last are read whatever stands before them: ``say_what_is_read`` says under a file's row which of them are
 read as which variable, as a warning where they may hold another. ``entries`` says what the table holds as typed, for a
 page to judge and remember. Amplitudes and frame intervals are never handed out to be remembered (``remembered``): both are
-blank at every launch, and a page may open the intervals at one it knows (``open_intervals``).
+blank at every launch, and a page may open the intervals at one it knows (``open_intervals``), which moves none that a
+person typed or cleared.
 """
 import math
 import os
@@ -209,7 +210,7 @@ class FileRow(QWidget):
     def __init__(self, made: int) -> None:
         super().__init__()
         self.made = made
-        self._given = ""                     # the frame interval it opened at, which nobody typed in it
+        self.interval_typed = False          # whether a person set its frame interval, or cleared it, not the page
         self.number = QLabel("")
         self.number.setTextFormat(Qt.PlainText)
         self.number.setFixedWidth(design.scaled(design.SIZE["field_h"]))
@@ -234,7 +235,11 @@ class FileRow(QWidget):
         self._read.setVisible(False)
         column.addWidget(self._read)
         self.path.edit.textChanged.connect(self.changed)
-        self.interval.textChanged.connect(self.changed)
+        self.interval.textChanged.connect(self._interval_edited)
+
+    def _interval_edited(self) -> None:
+        self.interval_typed = True
+        self.changed.emit()
 
     def value(self) -> tuple:
         """The file and the frame interval in milliseconds, each None while blank: ``(path, ms)``."""
@@ -245,10 +250,11 @@ class FileRow(QWidget):
         self.path.set_value(path)
         self.interval.setText("" if interval is None else f"{interval:g}")
 
-    def open_at(self, interval: str) -> None:
-        """Its frame interval at ``interval``, as the page gives it: a row that holds no more is one nothing is typed in."""
-        self._given = interval
+    def open_at(self, interval: str, *, typed: bool = False) -> None:
+        """Its frame interval at ``interval``: as the page gives it, so that a row that holds no more is one nothing is
+        typed in, or, with ``typed``, as a person gave it for every recording."""
         self.interval.setText(interval)
+        self.interval_typed = typed
 
     def say_read(self, fact: "Fact | None") -> None:
         """``fact`` under the row, as information or as a warning: what its file's columns are read as; None says
@@ -259,7 +265,7 @@ class FileRow(QWidget):
         self._read.setVisible(fact is not None)
 
     def typed(self) -> bool:
-        return bool(self.path.edit.text().strip() or self.interval.text().strip() not in ("", self._given))
+        return bool(self.path.edit.text().strip() or (self.interval_typed and self.interval.text().strip()))
 
     def stops(self) -> list:
         return [*self.path.stops(), self.interval]
@@ -540,19 +546,24 @@ class RecordingGroups(QWidget):
 
     # ── the frame interval of every recording ──
     def fill_intervals(self, text: str) -> None:
-        """Every file row's frame interval set to ``text``, as the box of every recording's holds it, and a row made
-        from now on opens at it."""
+        """Every file row's frame interval set to ``text``, as a person gave it for every recording, and a row made from
+        now on opens at it."""
         self._every = text.strip()
         for row, _group in self.rows():
-            row.interval.setText(self._every)
+            row.open_at(self._every, typed=True)
 
     def open_intervals(self, text: str) -> None:
-        """Every file row's frame interval set to ``text`` where it is blank or holds what the box of every recording's
-        held, and a row made from now on opens at it; one typed otherwise stands."""
-        before, self._every = self._every, text.strip()
+        """Every file row's frame interval set to ``text``, as the page gives it, but one a person typed or cleared, which
+        stands; and a row made from now on opens at it. For a table that holds no file yet (``holds_a_file``): an
+        interval is a fact of the recording beside it."""
+        self._every = text.strip()
         for row, _group in self.rows():
-            if row.interval.text().strip() in ("", before):
+            if not row.interval_typed:
                 row.open_at(self._every)
+
+    def holds_a_file(self) -> bool:
+        """Whether any row names a file."""
+        return any(row.path.edit.text().strip() for row, _group in self.rows())
 
     # ── what the table holds ──
     def entries(self) -> list:
