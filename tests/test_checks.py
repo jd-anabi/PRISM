@@ -729,6 +729,23 @@ def test_each_row_and_the_all_three_button_dispatch_their_stage(tmp_path, monkey
                             "step")
 
 
+def test_the_timing_is_of_the_experiments_frames(tmp_path, monkeypatch):
+    """The timing of a short fit is handed the configuration at the frame interval of the experiment it trains on, as
+    its file stands at the press, when step 2 made its configuration for another; the one in use stays as it is."""
+    import dataclasses
+    from core.SBI import set_training
+    from tests._fixtures import recording_dispatch
+    with _checks_of_a_set_posterior(tmp_path, monkeypatch) as (screen, page, cfg, _prior, _posterior):
+        seen = recording_dispatch(monkeypatch)
+        slower = dataclasses.replace(screen.session.draft.read_experiment(), frame_interval=0.01)
+        monkeypatch.setattr(type(screen.session.draft), "read_experiment", lambda draft: slower)
+        page.informing["timing"].button.click()
+        ((timed, args, _kwargs),) = seen
+        assert timed is set_training.time_sets and args[2] is slower
+        assert args[0].frame_interval == 0.01 and (args[0].dt_exp, args[0].model) == (10.0, cfg.model)
+        assert screen.session.cfg is cfg and cfg.frame_interval == 0.001
+
+
 def test_the_training_and_the_timing_hand_the_drafts_sets(tmp_path, monkeypatch):
     """With the experiment of two variables chosen and applied on step 1, its statistic sets as they open, the averaged
     training of step 3 and the timing of a short fit on the Checks step are both handed the generic and the between

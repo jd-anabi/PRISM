@@ -861,7 +861,9 @@ class ValidatePanel(StepPage):
         knobs, seed = self._training_settings()
         experiment = draft.read_experiment()
         from core.SBI import set_training
-        self.dispatch(set_training.time_sets, session.cfg, prior, experiment, sets=draft.sets, learned=draft.learned,
+        # the timing takes its frames from the configuration, which step 2 made for the file as it stood then
+        cfg = session.cfg.at_frame_interval(experiment.frame_interval)
+        self.dispatch(set_training.time_sets, cfg, prior, experiment, sets=draft.sets, learned=draft.learned,
                       seed=random.randrange(DRAWN_SEED_BELOW) if seed is None else seed, device="cuda", **knobs)
 
     def _training_settings(self) -> tuple:
