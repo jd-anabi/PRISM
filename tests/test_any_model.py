@@ -7,6 +7,8 @@ WHAT THESE LOCK DOWN.
       always was, number for number; a time scale too long to simulate is told at the interval it is too long for;
     * a prior says the interval it was screened at, one made before it said any is read as screened at 1 ms, and a run
       at another interval says so with both;
+    * the screen of a prior keeps a candidate only when every variable of it stays finite, over the whole length asked for
+      however slow the model, and keeps of the hair bundle what it always kept;
     * a temperature is what the model declares, an input in kelvin of a scale worked out from it, whatever its name;
     * the predictive check's reference tone keeps under the highest frequency the frames can show, a table of bench
       recordings takes a frame interval typed to six digits, a model never driven has no drive among the parts of its
@@ -15,10 +17,12 @@ WHAT THESE LOCK DOWN.
 The models are typed here, small, and saved in a folder of each test's own; the hair bundle's is the one shipped.
 """
 import json
+import math
 from contextlib import contextmanager
 from dataclasses import replace
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 import torch
 
@@ -27,9 +31,12 @@ from core.artifacts import ArtifactStore
 from core.artifacts import manifest as mf
 from core.Helpers import model_store
 from core.refusals import Refusal
+from core.rng import seeded
 from core.SBI import (derived, frame_steps, local_map, set_average, set_calibration, set_checks, set_inference,
                       set_pass_rule, set_predictive, set_prior, set_records, set_report, set_rounds, set_training)
+from core.SBI.Priors import user_prior
 from core.sim_config import SimConfig
+from core.Solvers import cpu_kernel
 from tests._fixtures import TYPED_MODEL, _prior_artifact, models_of_your_own
 
 _UNITS = ("nm", "ms", "pN")
@@ -284,6 +291,71 @@ def test_a_training_on_a_prior_of_another_interval_warns(hair, tmp_path, monkeyp
         said = [record.getMessage() for record in caplog.records if "1 ms" in record.getMessage()]
         assert len(said) == warned, said
     assert trained == [1.0, 10.0], "the configuration trained on is at the experiment's frames"
+
+
+def _screened(spec, cfg, params, *, units: float, seed: int, spy=None):
+    """Which of the candidates ``params`` the screen keeps over ``units`` of model time on the processor, their starts and
+    noise under ``seed``; ``spy`` is handed each simulation's result."""
+    real = cpu_kernel.simulate
+
+    def watched(*args, **kwargs):
+        result = real(*args, **kwargs)
+        if spy is not None:
+            spy(result)
+        return result
+
+    n_fine = int(units / cfg.dt_nd_min)
+    with pytest.MonkeyPatch.context() as patched, seeded(seed, _CPU):
+        patched.setattr(cpu_kernel, "simulate", watched)
+        starts = user_prior.drawn_inits(spec, len(params), np.random.RandomState(seed), device=_CPU)
+        prior = user_prior.UserPrior(spec, torch.float32, _CPU, screen=set_prior.KernelScreen(spec.compiled),
+                                     param_keys=list(cfg.params_dict))
+        return prior.finite(params, starts, set_prior.screen_grid(cfg, n_fine), math.ceil(n_fine / config.CHUNK_LEN))
+
+
+def _uniform(cfg, n: int, seed: int) -> torch.Tensor:
+    """``n`` candidates drawn evenly in the box of ``cfg``."""
+    lo, hi = torch.tensor(cfg.nd_params_bounds, dtype=torch.float64).T
+    drawn = torch.rand(n, len(lo), dtype=torch.float64, generator=torch.Generator().manual_seed(seed))
+    return (lo + drawn * (hi - lo)).to(torch.float32)
+
+
+def test_a_model_whose_second_variable_alone_grows_is_screened_out(tmp_path):
+    """A variable that grows without end and that the first never reads is no model to train on, whatever the first does:
+    y' = a y keeps no candidate whose a is above 0, and every one whose a is below."""
+    grows = _doc("ANYGROWS", [_variable("x", "-k*x", "0.1"), _variable("y", "a*y")],
+                 params={"k": _parameter(1.0, 0.5, 2.0), "a": _parameter(0.0, -1.0, 1.0)})
+    with _typed(tmp_path, grows) as spec:
+        cfg, seen = _config("ANYGROWS"), []
+        params = torch.tensor([[1.0, 1.0], [1.0, -1.0], [2.0, 0.5], [0.5, -0.5]])
+        kept = _screened(spec, cfg, params, units=1000.0, seed=3, spy=lambda result: seen.append(result.final.cpu()))
+        assert torch.isfinite(torch.cat(seen)[:, 0]).all(), "x is finite in every one"
+        assert kept.tolist() == [False, True, False, True]
+
+
+def test_the_hair_bundles_screen_keeps_what_it_kept(hair):
+    """Looking at every variable moves no candidate of the hair bundle: of 512 at a fixed seed the screen keeps the 508 it
+    kept when it looked at the first alone, on the grid it always stepped along."""
+    cfg = _config(TYPED_MODEL, config.bounds_folder(TYPED_MODEL) / "master.txt")
+    seen = []
+    kept = _screened(hair, cfg, _uniform(cfg, 512, 7), units=1000.0, seed=7,
+                     spy=lambda result: seen.append(result.final.cpu()))
+    assert torch.equal(kept.cpu(), torch.isfinite(torch.cat(seen)[:, 0]))
+    assert (~kept).nonzero().flatten().tolist() == [42, 99, 222, 325]
+    grid = set_prior.screen_grid(cfg, 40_000)
+    assert torch.equal(grid, cfg.t[:40_000]) and grid.dtype == cfg.t.dtype
+
+
+def test_a_slow_model_is_screened_over_its_whole_length(tmp_path, monkeypatch):
+    """A time scale up to 1.4 s leaves the longest recording 86 units of model time, and the screen takes the 1,000 it is
+    asked for all the same, at the step of the box."""
+    with _typed(tmp_path, _doc("ANYLONG", time=(1000.0, 700.0, 1400.0))):
+        cfg = _config("ANYLONG", frame_interval=0.001)
+        assert cfg.t_nd_max == pytest.approx(85.7, abs=0.1)
+        _made, screened = _built(cfg, tmp_path, monkeypatch, stability_units=1000.0)
+        assert screened
+        for n_steps, step in screened:
+            assert step == pytest.approx(cfg.dt_nd_min, rel=1e-3) and n_steps * step == pytest.approx(1000.0, rel=1e-3)
 
 
 # ── the temperature ──────────────────────────────────────────────────────────────────────────────────────────────────

@@ -10,12 +10,13 @@ THE SCREEN (``KernelScreen``). Each candidate is simulated by the model's own ke
 its processor copy otherwise (core/Solvers/fused.py, core/Solvers/cpu_kernel.py), on the plain step, with no drive, one
 recording a candidate, from a start drawn as the model declares its starts (``user_prior.drawn_inits``: the sweep's
 drawn once for all its rounds, the walk's anew), over the screen's horizon, at its fine step (``horizon``): every
-interval of the screen's grid, ``STABILITY_SWEEP_ND_UNITS`` of model time by default, each the first segment's step as
-read from the grid. A candidate is kept when its first variable is finite at the end of the horizon, which it is exactly
-when it was finite at every fine step: the plain step adds the drift's and the noise's increments to the state, so a
-state that is not finite stays so. The noise is the kernel's own, keyed by a key drawn from torch's processor generator
-for each call; a build given a seed draws its Sobol points, its starts, its keys and its walk under it (``rng.seeded``),
-so that one seed builds one prior.
+interval of the screen's grid (``screen_grid``), ``STABILITY_SWEEP_ND_UNITS`` of model time by default, each the first
+segment's step as read from the grid. A candidate is kept when every one of its variables is finite at the end of the
+horizon, which it is exactly when it was finite at every fine step: the plain step adds the drift's and the noise's
+increments to the state, so a state that is not finite stays so. Every variable is looked at because one that no other
+reads can grow alone, and an experiment may record it. The noise is the kernel's own, keyed by a key drawn from torch's
+processor generator for each call; a build given a seed draws its Sobol points, its starts, its keys and its walk under
+it (``rng.seeded``), so that one seed builds one prior.
 
 ITS OWN ORDER. The box is the model's own bounds file, in the model's own folder, in whatever order it lists the
 parameters: the prior is built, drawn and recorded in that order, and the screen hands each candidate's columns to the
@@ -59,6 +60,15 @@ SCREEN = "kernel"
 
 
 # ── the horizon ──────────────────────────────────────────────────────────────────────────────────────────────────────
+def screen_grid(cfg, n_fine: int) -> torch.Tensor:
+    """The ``n_fine`` times of a screen of ``cfg``'s model, its fine step apart from 0: the first of the configuration's
+    own grid, which reaches the longest recording at the box's shortest time scale; past its end, where a slow model's
+    is shorter than the screen, a grid of the same step made for it."""
+    if n_fine <= cfg.n_grid:
+        return cfg.t[:n_fine]
+    return torch.linspace(0, (n_fine - 1) * cfg.dt_nd_min, n_fine, dtype=cfg.hw.dtype, device=cfg.hw.device)
+
+
 def horizon(t: torch.Tensor, segs: int) -> tuple[int, float]:
     """The fine steps and the step a screen integrates over the grid ``t`` cut into ``segs`` segments: every interval of
     the grid, ``len(t) - 1`` steps, each of the first segment's step, read from the first segment's single-precision
@@ -84,7 +94,7 @@ class KernelScreen:
     Called with candidates' parameters in the model's order, (rows, parameters), their starts, (rows, variables), the
     screen's grid ``t`` and its ``segs``, it simulates each candidate as one recording on the plain step with no drive,
     on the parameters' device (the fused simulator on a card, its processor copy otherwise), in single precision, over
-    ``horizon(t, segs)``, and returns (rows,) booleans on that device: whether each one's first variable is finite at
+    ``horizon(t, segs)``, and returns (rows,) booleans on that device: whether every variable of each is finite at
     the horizon's end, which it is exactly when it was finite at every fine step. A call draws one key for its noise
     (``fused.draw_key``) and is split by rows into calls the memory budget holds (``fused.rows_that_fit``), each at its
     rows' global place, which is the call run whole. Each device's kernel is built the first time it is asked for and
@@ -135,7 +145,7 @@ class KernelScreen:
                                   channel_offset=torch.zeros(n, 1, device=device),
                                   measurement_noise=torch.zeros(1, device=device), key=key, noise_key=(0, 0),
                                   row0=row0)
-                kept.append(torch.isfinite(result.final[:, 0]))
+                kept.append(torch.isfinite(result.final).all(dim=1))
         return torch.cat(kept).to(device=device)
 
 
@@ -247,7 +257,7 @@ def build_set_prior(cfg, *, global_batch_size: int | None = None, local_batch_si
     _refuse_units_with_no_force(cfg)
     log.info("Constructing the prior from scratch, each candidate screened on the model's own kernel.")
 
-    t_stab = cfg.t[:n_fine]
+    t_stab = screen_grid(cfg, n_fine)
     segs = max(1, math.ceil(n_fine / config.CHUNK_LEN))
     nd_log = nd_log_mask(cfg, log_params=prior_parts.log_params_for(cfg))
     prior = UserPrior(spec, cfg.hw.dtype, cfg.hw.device, screen=KernelScreen(spec.compiled), param_keys=keys)
