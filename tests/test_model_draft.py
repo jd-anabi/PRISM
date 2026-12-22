@@ -724,7 +724,8 @@ def test_a_model_file_the_page_cannot_show_is_told_and_never_saved(models):
 
 def test_what_a_save_leaves_out_of_a_file_is_told(models):
     """A bounds file and a model file may name what the equations do not, and a model file a scale these ranges do not
-    give: each is told by name, since a save leaves it out."""
+    give: each is told by name, since a save leaves it out. The limits a bounds file gives a drive are not left out: they
+    are said to be kept, and where the drive was taken out of the equations, that it was."""
     name = save_draft(_typed(variables=[_variable(drift="k*x + F")], entry_points=[_DERIVED]))
     file = config.model_file(name)
     doc = json.loads(file.read_text(encoding="utf-8"))
@@ -736,6 +737,14 @@ def test_what_a_save_leaves_out_of_a_file_is_told(models):
     warned = _said(_sound(open_draft(name, "short")), "warn")
     for left in ("unread", "old", "g_scale", "T"):
         assert left in warned, (left, warned)
+    _owners(models)
+    draft, gone = open_draft(HAIR, "master"), "The equations have no drive now. "
+    kept = "he limits master gives its drives, amp, freq, phase and offset, are kept as they are."
+    said = _said(read_draft(draft), "ok")
+    assert f"T{kept}" in said and gone not in said, said
+    draft.entry_points = []
+    draft.variables[0]["drift"] = draft.variables[0]["drift"].replace(" + F", "")
+    assert f"{gone}T{kept}" in _said(read_draft(draft), "ok"), _said(read_draft(draft))
 
 
 def test_a_file_of_ranges_that_cannot_be_read_does_not_keep_the_model_shut(models):
@@ -1663,6 +1672,7 @@ def test_a_trial_that_does_not_stay_finite_names_the_step_first(models):
     draft.scales["t_scale"]["hi"] = 40.0
     said = _said(_sound(draft), "ok")
     assert "at the longest step a run takes stays finite" in said and "finest" not in said and "A save writes" in said
+    assert "A recording measures x, unless the experiment says otherwise." in said      # the owner's own records c too
 
 
 # ── files of an earlier PRISM, and models without a units file ───────────────────────────────────────────────────────
