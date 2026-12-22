@@ -826,13 +826,9 @@ class ModelBuilderScreen(QWidget):
     # ── a model that is there ──
     def _other_ranges(self, _at: int) -> None:
         """The ranges of another of the model's files in place of the ones shown; asked first where a limit was typed. Where
-        they cannot be read, that is said at the foot, and the page stays as it was."""
+        they cannot be read, or are in other units than the page, that is said at the foot, and the page stays as it was."""
         name, before = self.ranges_box.currentText(), self._draft.opened.ranges
         if name == before:
-            return
-        if self._limits_typed and not ask(self, f"Show the ranges {name}?", "The limits you typed here go.",
-                                          "Keep mine", "Show them"):
-            self.ranges_box.setCurrentIndex(self.ranges_box.findText(before))
             return
         typed = self._draft.ranges if self._draft.ranges != before else ""
         try:
@@ -842,6 +838,10 @@ class ModelBuilderScreen(QWidget):
             why = model_draft.in_page_words(error.message) if isinstance(error, Refusal) else "Its files cannot be read."
             self.ranges_box.setCurrentIndex(self.ranges_box.findText(before))
             self._say_foot("err", f"The ranges {name} cannot be shown. {why}")
+            return
+        if self._limits_typed and not ask(self, f"Show the ranges {name}?", "The limits you typed here go.",
+                                          "Keep mine", "Show them"):
+            self.ranges_box.setCurrentIndex(self.ranges_box.findText(before))
             return
         draft.ranges = typed or draft.ranges
         self._show(draft)

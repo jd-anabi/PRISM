@@ -888,6 +888,54 @@ def test_an_experiments_noise_and_offset_hold_the_units(models):
     assert refused.value.field == "units" and _held(models) == before
 
 
+def test_a_drives_scale_keeps_its_unit_while_a_file_holds_numbers_in_it(models):
+    """A noise of what is recorded in a drive's scale is a bare number in that scale's unit, though the experiment drives
+    nothing; so are the numbers another bounds file and another cell give the scale. In place, a drive whose scale gets
+    another unit is refused under that drive, naming each such file, both units and the way out. A unit of the same kind
+    changes none of those numbers, and nothing is refused where no file has one."""
+    drive = {"name": "F", "unit": "pN", "scale": "f_scale"}
+    name = save_draft(_typed("NAMED", variables=[_variable(drift="k*x + F")], entry_points=[drive]))
+    draft = open_draft(name)
+    draft.entry_points = [{**drive, "unit": "nm"}]
+    draft.scales["f_scale"] = {"value": 1.5, "lo": 0.5, "hi": 3.0}
+    assert not _errors(draft)
+    _write_experiment(name, "still", channels=(experiments.Channel("x", "k*x", "f_scale", 0.0, 0.0),))
+    assert not _errors(draft), "a noise of 0 is 0 in any unit"
+    _write_experiment(name, "quiet", channels=(experiments.Channel("x", "k*x", "f_scale", 0.0, 2.0),))
+    before = _held(models)
+    (line,) = _errors(draft)
+    assert (line.field, line.row) == ("drive", 0), line
+    for word in ("the experiment quiet", "in pN", "in nm", "another name"):
+        assert word in line.sentence, (word, line)
+    assert "still" not in line.sentence
+    with pytest.raises(Refusal) as refused:
+        save_draft(draft)
+    assert refused.value.field == "drive" and _held(models) == before
+    draft.entry_points = [{**drive, "unit": "nN"}]
+    assert not _errors(draft)
+
+    shutil.rmtree(config.experiments_folder(name))
+    scales = {"x_scale": (5.0, 20.0), "t_scale": (5.0, 20.0), "f_scale": (10.0, 40.0)}
+    (config.bounds_folder(name) / "wide.json").write_text(
+        input_files.bounds_text({"k": (0.0, 2.0), "d0": (0.0, 2.0)}, scales, {}), encoding="utf-8")
+    (config.cells_folder(name) / "strong.json").write_text(input_files.cell_text(
+        {"x_init": 0.1}, {"k": 1.0, "d0": 1.0}, {"x_scale": 10.0, "t_scale": 10.0, "f_scale": 30.0}, {}), encoding="utf-8")
+    draft.entry_points = [{**drive, "unit": "nm"}]
+    (line,) = _errors(draft)
+    assert "the bounds file wide" in line.sentence and "the cell strong" in line.sentence, line
+
+
+def test_a_drive_divided_by_what_another_was_worked_out_from_is_refused_in_words(models):
+    """A new drive on the model's temperature, given in pN, where a cell gives the temperature in K: refused under that
+    drive, with the unit the scale had, for no drive gave it one."""
+    _owners(models)
+    draft = open_draft(HAIR, "master_tier1")
+    draft.entry_points = [{"name": "F", "unit": "pN", "scale": "T"}]
+    (line,) = [line for line in _errors(draft) if "T was in" in line.sentence]
+    assert (line.field, line.row) == ("drive", 0) and "T was in K and is now in pN" in line.sentence, line
+    assert "Divide F by another scale" in line.sentence, line
+
+
 def test_a_copy_takes_no_experiment_whose_numbers_would_mean_something_else(models):
     """A copy may have other units. An experiment that gives a drive's amplitude in another unit than the copy's, or a
     noise in one, is not copied, and is named with why; one that holds no such number is."""
@@ -1007,6 +1055,34 @@ def test_a_typed_usual_value_that_is_the_middle_of_the_range_is_a_typed_one(mode
     away = model_draft.with_ranges(draft, "master_spont")
     assert away.scales["T"] == {"value": 295.0, "lo": None, "hi": None}
     assert model_draft.with_ranges(away, "master_tier1").scales["T"] == {"value": 295.0, "lo": 280.0, "hi": 310.0}
+
+
+def test_other_ranges_are_not_taken_in_other_units(models):
+    """Another bounds file's numbers are in the units of the model's files. Where the draft has others, or a drive's scale
+    another, that file is refused by name, with both units and the way out; spelled otherwise, a unit is no other."""
+    name = _with_and_without_t(models)
+    draft = open_draft(name, "warm")
+    draft.name, draft.units = "INMICRO", ("um", "ms", "pN")
+    with pytest.raises(Refusal) as refused:
+        model_draft.with_ranges(draft, "cold")
+    for word in ("cold", "nm ms pN", "um ms pN", "Put the units back", "then change the units"):
+        assert word in refused.value.message, (word, refused.value.message)
+    draft.units = ("nanometer", "ms", "pN")
+    assert model_draft.with_ranges(draft, "cold").scales["x_scale"]["lo"] == 5.0
+
+    text = input_files.bounds_text({"k": (0.0, 2.0), "d0": (0.0, 2.0)},
+                                   {"x_scale": (5.0, 20.0), "t_scale": (5.0, 20.0), "f_scale": (10.0, 40.0)}, {})
+    (config.bounds_folder(name) / "own.json").write_text(text, encoding="utf-8")
+    draft.entry_points = [{"name": "F", "unit": "nm", "scale": "f_scale"}]
+    with pytest.raises(Refusal) as refused:
+        model_draft.with_ranges(draft, "own")
+    for word in ("own", "f_scale in pN", "now in nm"):
+        assert word in refused.value.message, (word, refused.value.message)
+    for half_typed in ({"name": "F", "scale": "f_scale"}, {"name": "F", "unit": "", "scale": "f_scale"}):
+        draft.entry_points = [half_typed]
+        with pytest.raises(Refusal) as refused:
+            model_draft.with_ranges(draft, "own")
+        assert "f_scale in pN, and f_scale has no unit now" in refused.value.message, refused.value.message
 
 
 def test_no_ranges_of_the_owners_take_a_scale_out_of_the_model_file(models):

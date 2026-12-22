@@ -934,6 +934,37 @@ def test_a_typed_number_is_remembered_through_other_ranges(page, monkeypatch):
     assert _limits(page.scales)["f_scale"] == ("1.5", "0.5", "2")
 
 
+def test_other_ranges_are_not_shown_in_other_units(page):
+    """A copy whose length is in um does not take another file's 30 to 90 nm: the foot of the page names the file, both units
+    and the way out, nothing is asked, the list is back on the ranges shown, and no file of the copy has those numbers.
+    With the units put back, that way out works."""
+    page.load_existing(_with_wide())
+    _type(page.name_edit, "COPYONE")
+    _rest(page)
+    _keys(page, page.parameters.rows["mu"].hi, "3")
+    _choose(page.unit_boxes[0], "um")
+    _rest(page)
+    before = (_limits(page.parameters), _limits(page.scales), page.ranges_edit.text())
+    forget_asked()
+    _choose(page.ranges_box, "wide")
+    said = page.said.words
+    for word in ("The ranges wide cannot be shown.", "nm ms pN", "um ms pN", "Put the units back"):
+        assert word in said, (word, said)
+    assert page.ranges_box.currentText() == "default" and not all_asked()
+    assert (_limits(page.parameters), _limits(page.scales), page.ranges_edit.text()) == before
+    page.save_button.click()
+    assert page.told == ["COPYONE"], _said(page, "err")
+    held = [path for path in config.model_folder("COPYONE").rglob("*") if path.is_file()]
+    assert not [path for path in held if re.search(r"\b(30|90)(\.0)?\b", path.read_text(encoding="utf-8"))], held
+
+    page.load_existing("TYPEDONE")
+    _type(page.name_edit, "COPYTWO")
+    _choose(page.unit_boxes[0], "um")
+    _choose(page.unit_boxes[0], "nm")
+    _choose(page.ranges_box, "wide")
+    assert _limits(page.scales)["x_scale"][1:] == ("30", "90")
+
+
 def test_the_unit_of_a_drive_on_the_models_own_scale_is_the_one_a_run_reads_it_in(page):
     """The page names the unit such a drive is given in, and an amplitude in it is what a simulation takes: 5 of the unit
     named is 5 of it in the units of the cell too."""

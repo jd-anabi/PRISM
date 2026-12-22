@@ -210,9 +210,19 @@ def with_ranges(draft: Draft, ranges: str) -> Draft:
     """``draft`` with the ranges, the drives and the name of another bounds file of its model: the limits of each name
     the file gives, and none for a scale it does not; the equations and the usual values as they stand on the page, but
     for one that was the middle of the range before. A new draft; ``draft`` is not changed. The model file is the one first
-    opened, whatever it holds by now, for a save is held to that one."""
+    opened, whatever it holds by now, for a save is held to that one. The file's numbers are in the units of the model's
+    files, so it is refused, under the ranges, where the draft has others."""
     made = copy.deepcopy(draft)
     fresh = _opened(draft.original, draft.opened.doc, draft.opened.digest, ranges)
+    if _units_changed(draft):
+        here = " ".join(word for word in (str(unit or "").strip() for unit in (*draft.units, *draft.more_units)) if word)
+        raise Refusal(f"The bounds file {ranges} gives its numbers in {' '.join(_units_were(draft))}, and the units here "
+                      f"are {here}. Put the units back, choose the ranges, then change the units.", field="ranges")
+    for name, (before, now) in _scales_otherwise(draft, _texts(draft)).items():
+        if name in fresh.opened.names:
+            is_now = f"is now in {now}" if now else "has no unit now"
+            raise Refusal(f"The bounds file {ranges} gives {name} in {before}, and {name} {is_now}. Put that unit back, "
+                          f"choose the ranges, then change it.", field="ranges")
     for part in ("params", "scales"):
         mine, theirs = getattr(made, part), getattr(fresh, part)
         for name, held in theirs.items():
@@ -433,7 +443,8 @@ def _texts(draft: Draft) -> dict:
     named, constants, entries = _named(draft), {}, []
     for entry in draft.entry_points:
         made = {"name": str(entry.get("name") or "").strip()}
-        made.update({key: str(entry[key] or "").strip() for key in ("unit", "scale") if key in entry})
+        if any(key in entry for key in ("unit", "scale", "derived")):        # one of them blank is still to be typed
+            made.update({key: str(entry.get(key) or "").strip() for key in ("unit", "scale")})
         if "derived" in entry:
             given = entry["derived"].get("inputs", {})
             inputs, read = _read_by_scale(draft, entry, named)
@@ -711,9 +722,10 @@ def _judge_units(draft: Draft) -> list[Line]:
 
 
 def _shown_unit(unit: str, words: tuple) -> str:
-    """The unit a value in ``unit`` is in, in a model of the units ``words``; ``unit`` where they cannot hold it."""
+    """The unit a value in ``unit`` is in, in a model of the units ``words``; ``unit`` where they cannot hold it or it is
+    none."""
     try:
-        return unit_rules.cell_unit(unit, words)
+        return unit_rules.cell_unit(unit, words) if unit and _may_be_a_unit(unit) else unit
     except ValueError:
         return unit
 
@@ -931,7 +943,7 @@ def _judge(draft: Draft) -> tuple[Reading, dict]:
     in_words = _judge_units(draft)
     lines += in_words or _judge_drive_units(draft, texts)
     if _same_model(draft):
-        lines += _judge_drives_of_experiments(draft, texts)
+        lines += _judge_drives_of_files(draft, texts)
     lines += _judge_params(draft, compiled.param_names, ranges_alone=adds_ranges)
     lines += _judge_scales(draft, units, ranges_alone=adds_ranges)
     lines.append(Line("ok", f"The equations read: {counted(len(compiled.var_names), 'variable')}, "
@@ -1253,26 +1265,64 @@ def _given_otherwise(draft: Draft, texts: dict) -> dict[str, tuple[str, str]]:
             if name in before and not model_store.one_unit(before[name], unit)}
 
 
-def _judge_drives_of_experiments(draft: Draft, texts: dict) -> list[Line]:
-    """Why a drive of the model that was opened cannot be given in another unit: its experiments give its amplitudes in the
-    one it had, as bare numbers, and are not written again."""
-    lines, changed = [], _given_otherwise(draft, texts)
-    held = _experiments_of(draft.original) if changed else []
+def _judge_drives_of_files(draft: Draft, texts: dict) -> list[Line]:
+    """Why a drive of the model that was opened cannot be given in another unit: files this save does not write hold bare
+    numbers in the one it had. Its experiments give its amplitudes in it; and where its scale has another unit then, an
+    experiment has a noise or an offset of what it records in that scale, or a bounds file or a cell gives the scale."""
+    lines, changed, scales = [], _given_otherwise(draft, texts), _scales_otherwise(draft, texts)
+    held = _experiments_of(draft.original) if changed or scales else []
+    given_in = {entry["scale"]: drives.given_in(entry) for entry in draft.opened.doc.get("entry_points", ())
+                if "scale" in entry}
     for at, entry in enumerate(texts.get("entry_points", ())):
-        name = entry["name"]
-        which: dict[str, list] = {}
-        for what, path, experiment in held:
-            if name in changed and name in _driven_by(experiment):
-                which.setdefault(what, []).append(path.stem)
-        if which:
+        name, scale = entry["name"], entry.get("scale")
+        driving = [(what, path.stem) for what, path, experiment in held
+                   if name in changed and name in _driven_by(experiment)]
+        if driving:
             before, now = changed[name]
-            called = " and ".join(f"the {what}{'s' if len(names) > 1 else ''} {listed(names)}"
-                                  for what, names in which.items())
-            gives = "gives its amplitude" if sum(map(len, which.values())) == 1 else "give its amplitude"
-            lines.append(Line("err", f"{name} was given in {before} and is now given in {now}, and {called} {gives} in "
-                                     f"{before}. Give it in {before} again, or save the model under another name.",
-                              field="drive", row=at))
+            lines.append(Line("err", f"{name} was given in {before} and is now given in {now}, and {_called(driving)} "
+                                     f"{'gives' if len(driving) == 1 else 'give'} its amplitude in {before}. Give it in "
+                                     f"{before} again, or save the model under another name.", field="drive", row=at))
+        measured = [(what, path.stem) for what, path, experiment in held
+                    if scale in scales and _measured_in_units(experiment, (scale,)) and (what, path.stem) not in driving]
+        measured += _files_that_give(draft, scale) if scale in scales else []
+        if measured:
+            before, now = scales[scale]
+            back = f"Give {name} in {given_in[scale]} again" if scale in given_in else f"Divide {name} by another scale"
+            lines.append(Line("err", f"{scale} was in {before} and is now in {now}, and {_called(measured)} "
+                                     f"{'has' if len(measured) == 1 else 'have'} numbers in {before}. {back}, or save the "
+                                     f"model under another name.", field="drive", row=at))
     return lines
+
+
+def _called(files: list[tuple[str, str]]) -> str:
+    """``files``, each (what it is, its name), in words: those of one kind together."""
+    kinds = dict.fromkeys(what for what, _name in files)
+    names = {kind: [name for what, name in files if what == kind] for kind in kinds}
+    return listed(f"the {kind}{'s' if len(names[kind]) > 1 else ''} {listed(names[kind])}" for kind in kinds)
+
+
+def _files_that_give(draft: Draft, scale: str) -> list[tuple[str, str]]:
+    """The other bounds files and cells of the opened model that give ``scale`` a number, each (what it is, its name)."""
+    folder, found = config.model_folder(draft.original), []
+    for file in model_store.other_files(draft.original, draft.ranges):
+        what, read, at = (("bounds file", lambda path: file_manager.parse_bounds_file(str(path), strict=False), 1)
+                          if file.startswith("bounds/") else ("cell", file_manager.parse_values_file, 2))
+        try:
+            if scale in read(folder / file)[at]:
+                found.append((what, Path(file).stem))
+        except (ValueError, OSError):                           # nor does any run read it
+            pass
+    return found
+
+
+def _scales_otherwise(draft: Draft, texts: dict) -> dict[str, tuple[str, str]]:
+    """The scales that the model file of an opened draft and ``texts`` declare in different units: each by its name, with the
+    unit the files' numbers of it are in and the one they would be read in now. Both are told in the units of the files:
+    what another unit under the model's name changes is ``_units_changed``'s."""
+    words = _units_were(draft)
+    before, now = _units_of_scales(draft.opened.doc, words), _units_of_scales(texts, words)
+    return {name: (before[name], unit) for name, unit in now.items()
+            if name in before and not (_may_be_a_unit(unit) and model_store.one_unit(before[name], unit))}
 
 
 def _units_of_scales(texts: dict, words: tuple) -> dict[str, str]:
