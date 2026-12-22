@@ -1124,6 +1124,17 @@ def test_a_model_file_that_gives_a_drives_scale_itself_keeps_it(models):
 
 
 # ── the cell of a copy ───────────────────────────────────────────────────────────────────────────────────────────────
+def _read_together(name, ranges) -> None:
+    """The bounds file and the cell ``ranges`` of the model ``name`` read as a run reads them: refused where the cell lacks
+    what the bounds file gives, or is outside it."""
+    registry.load_user_models()
+    names = model_store.compile_model(model_store.load_user_model(config.model_file(name))).param_names
+    bounds, cell = (str(input_files.named(folder(name), ranges, "ranges"))
+                    for folder in (config.bounds_folder, config.cells_folder))
+    cfg = cli.make_sim_config(name, names, True, bounds, hw=config.cpu_device())
+    cli.load_and_validate_gt(cfg, cell)
+
+
 def test_a_copy_takes_the_cell_a_person_wrote_as_it_is(models):
     """The cell of the ranges shown, typed by hand, goes with a copy byte for byte: every start, parameter, scale and drive
     it has, in the format it is in. The lines say so, and count the cells that stay with the original."""
@@ -1142,6 +1153,43 @@ def test_a_copy_takes_the_cell_a_person_wrote_as_it_is(models):
     held = file_manager.parse_values_file(cells / "master_spont.txt")
     assert list(held[0].values()) == [-0.11, -1.32, 0.5] and held[2]["f_scale"] == 10 and list(held[3].values()) == [0] * 4
     assert _held(folder) == before
+    _read_together("COPYONE", "master_spont")
+
+
+def _give_t(draft):
+    draft.scales["T"] = {"value": 300.0, "lo": 280.0, "hi": 310.0}
+
+
+def _give_f_in_nm(draft):
+    draft.entry_points = [{"name": "F", "unit": "nm", "scale": "f_scale"}]
+    draft.scales["f_scale"] = {"value": 8.0, "lo": 5.0, "hi": 20.0}
+
+
+def _give_k_another_range(draft):
+    draft.params["k"].update(value=2.0, lo=1.0, hi=5.0)
+
+
+@pytest.mark.parametrize("ranges, change, why", [
+    ("master_spont", _give_t, "It gives no value for T"),
+    ("master_spont", _give_f_in_nm, "f_scale in pN, and f_scale is now in nm"),
+    ("master_spont", _give_k_another_range, "It gives k as 0.8, outside its range here, 1 to 5"),
+    ("master", lambda draft: None, "It gives no value for amp, freq, phase and offset")])
+def test_a_cell_the_copys_ranges_cannot_be_used_with_is_made_anew_and_named(ranges, change, why, models):
+    """A run reads a bounds file and a cell together, and refuses a cell that lacks a scale or a drive the bounds file gives,
+    or lies outside it. A copy never has such a pair: its cell is made from the usual values, and the page says why. A
+    scale that has another unit in the copy is no value of it either."""
+    folder = _owners(models)
+    if ranges == "master":                                              # a person's cell of these ranges, without its drives
+        text = (folder / "cells" / "master_spont.txt").read_text(encoding="utf-8")
+        (folder / "cells" / "master.txt").write_text(text.split("# Forcing")[0], encoding="utf-8")
+    draft = open_draft(HAIR, ranges)
+    draft.name = "COPYFIT"
+    change(draft)
+    warned = [line for line in _said(_sound(draft), "warn").splitlines() if line.startswith("The cell")]
+    assert len(warned) == 1 and f"The cell {ranges} does not fit" in warned[0] and why in warned[0], warned
+    save_draft(draft)
+    assert [path.name for path in config.cells_folder("COPYFIT").iterdir()] == [f"{ranges}.json"]
+    _read_together("COPYFIT", ranges)
 
 
 @pytest.mark.parametrize("change, why", [

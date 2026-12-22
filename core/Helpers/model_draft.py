@@ -961,7 +961,7 @@ def _judge(draft: Draft) -> tuple[Reading, dict]:
                 writes = [how["alone"]]
             else:
                 also, said = _experiments(draft, name, texts, compiled)
-                cell, cell_said = _cell_to_copy(draft, name, compiled)
+                cell, cell_said = _cell_to_copy(draft, name, texts, compiled, given)
                 lines += [*said, *cell_said]
                 how = {"ranges": draft.ranges, "units": words, "drives": draft.drives, "scales": given, "cell": cell}
                 writes = [*model_store.writes_of_save(doc, **how)[1], *also]
@@ -1416,11 +1416,11 @@ def _experiments(draft: Draft, name: str, texts: dict, compiled) -> tuple[list, 
     return list(writes.items()), lines
 
 
-def _cell_to_copy(draft: Draft, name: str, compiled) -> tuple[Path | None, list[Line]]:
+def _cell_to_copy(draft: Draft, name: str, texts: dict, compiled, given) -> tuple[Path | None, list[Line]]:
     """The original's cell of the name of the ranges, where a copy takes it as it is, as a save in place would leave it: one
-    that a person wrote or changed, that starts each variable of the copy in its order, gives each parameter a value, and
-    is in the copy's units. None where the copy's is made from the usual values, with that said for a person's that does
-    not fit."""
+    that a person wrote or changed, that starts each variable of the copy in its order, gives each parameter a value, is in
+    the copy's units, and can be read together with the copy's bounds file, which gives the scales ``given``. None where
+    the copy's is made from the usual values, with that said for a person's that does not fit."""
     if draft.original is None or _same_model(draft):
         return None, []
     there = [path for path in input_files.listed(config.cells_folder(draft.original))
@@ -1436,10 +1436,33 @@ def _cell_to_copy(draft: Draft, name: str, compiled) -> tuple[Path | None, list[
         why = f"It does not give the starts of {listed(compiled.var_names)}, in that order."
     if not why and _units_changed(draft):
         why = f"Its numbers are in {' '.join(_units_were(draft))}, and the copy's are in {' '.join(_words(draft))}."
+    why = why or _cell_beside_ranges(draft, texts, compiled, given, there[0])
     if why:
         return None, [Line("warn", f"The cell {there[0].stem} does not fit the copy, whose own is made from the usual values. "
                                    f"{why}", of_save=True)]
     return there[0], []
+
+
+def _cell_beside_ranges(draft: Draft, texts: dict, compiled, given, cell: Path) -> str:
+    """Why the cell file ``cell`` of the original cannot be read together with the bounds file of a copy, which gives the
+    scales ``given``; "" when it can. It is what a run asks (``SimConfig.inject_ground_truth``): a value for each parameter
+    and scale, inside its limits, and one for each drive. A scale's value has to be in the unit it had."""
+    _starts, params, scales, driven = file_manager.parse_values_file(cell)
+    missing = [one for one in given if one not in scales] or [one for one in draft.drives if one not in driven]
+    if missing:
+        return f"It gives no value for {listed(missing)}, which these ranges give."
+    other = _scales_otherwise(draft, texts)
+    known = _units_of_scales(draft.opened.doc, _units_were(draft))
+    for one in given:
+        if one in other:
+            return f"It gives {one} in {other[one][0]}, and {one} is now in {other[one][1]}."
+        if one not in known:
+            return f"It gives {one}, which {draft.original} does not have, so its unit is not known."
+    for one, value, held in (*((one, params[one], draft.params[one]) for one in compiled.param_names),
+                             *((one, scales[one], draft.scales[one]) for one in given)):
+        if not held["lo"] <= value <= held["hi"]:
+            return f"It gives {one} as {_said(value)}, outside its range here, {_said(held['lo'])} to {_said(held['hi'])}."
+    return ""
 
 
 # ── the save ─────────────────────────────────────────────────────────────────────────────────────────────────────────
