@@ -1,6 +1,6 @@
 # Rules and traps
 
-Checked against commit f43dbebb.
+Checked against commit 056379b6.
 
 This page is for whoever changes the code. It holds the rules the code keeps, each with where it is
 enforced; the safety rules of a narrowing round, as a table, and of a set posterior's, as another;
@@ -501,15 +501,24 @@ The rules themselves are in
 - **A save is whole or not at all.** The registry knows a model by its model file alone, and a bounds
   file, a cell and a units file of one save beside a model file of another would read as one model. Guard:
   `core.Helpers.model_store.save_user_model` writes the model file last, and a write that fails puts
-  every file back byte for byte (`_write_all`), or names each file it could not put back. Pinned by
+  every file back byte for byte (`write_all`), or names each file it could not put back. Pinned by
   `tests/test_user_models.py::test_a_save_that_fails_half_way_leaves_the_folder_as_it_was` and
   `::test_a_file_a_failed_save_cannot_put_back_is_named`.
 - **A file a person wrote is never written over.** Its numbers may have taken a day to choose, and a
   record names the file by its bytes. Guard: a save asks `core.Helpers.input_files.may_write` of its
   bounds, cell and units files, and is refused, with another name of ranges to be chosen, for one that
-  was typed or changed by hand or that stands as text, unless it holds the same values already. Pinned by
-  `tests/test_input_files.py::test_prism_overwrites_only_what_it_wrote` and
-  `tests/test_model_draft.py::test_a_model_an_earlier_prism_saved_needs_another_name_for_changed_ranges`.
+  was typed or changed by hand or that stands as text, unless it holds the same values already; and
+  `core.Helpers.model_draft` refuses a save once the model file or the bounds file of the ranges shown is
+  not the one it opened. Where nothing was typed, there is nothing to write and no refusal. Pinned by
+  `tests/test_input_files.py::test_prism_overwrites_only_what_it_wrote`,
+  `tests/test_model_draft.py::test_a_model_an_earlier_prism_saved_needs_another_name_for_changed_ranges`,
+  `::test_a_save_is_refused_once_the_bounds_file_is_not_the_one_opened` and
+  `::test_a_cell_or_bounds_file_a_person_wrote_is_no_error_until_something_is_typed`.
+- **A comment never hides a line of a bounds file.** In a text file any `#` line ends the section above it, so
+  a comment above a scale would leave that scale out of the box without a word. Guard:
+  `core.Helpers.file_manager.parse_bounds_file` refuses a name with brackets under a `#` line that names no
+  section, naming both lines, in its strict way of reading and in the other. Pinned by
+  `tests/test_input_files.py::test_a_comment_inside_a_part_of_a_text_bounds_file_hides_no_name`.
 - **A model a record was made with is never changed.** A prior, a posterior and a kept training name
   their model by its name, and would tell of a model that is no longer there. Guard:
   `core.Helpers.model_draft.save_draft` reads the records again (`core.artifacts.used`) and writes one
@@ -520,7 +529,8 @@ The rules themselves are in
   files and an experiment's amplitudes hold bare numbers, so a change of the model's units, or of a
   drive's, would make every file that is not written in the same save say something else. Guard:
   `core.Helpers.model_store.writes_of_save` refuses other units while other files are read in them or a
-  drive's limits are carried over, and `core.Helpers.model_draft` refuses another unit of a drive, or of
+  drive's limits are carried over, and `core.Helpers.model_draft` refuses them under a run plan that names
+  units too, another unit of a drive, or of
   its scale, while a file holds numbers in it, and lets a copy take no experiment and no cell whose
   numbers would mean something else there. Pinned by
   `tests/test_user_models.py::test_units_cannot_change_under_other_files`,
@@ -543,10 +553,12 @@ The rules themselves are in
 - **A delete goes to the Recycle Bin, and what became of the folder is read from the folder.** What
   Windows answers does not say whether all of a folder went. Guard:
   `core.Helpers.model_store.delete_user_model` hands the whole folder over and looks at it before and
-  after; one that still stands is told, and its model stays on the list. In the suites nothing reaches
+  after; one that still stands is told, and its model stays on the list, and one that is gone without
+  Windows' yes is told too, since it may not be in the Recycle Bin. In the suites nothing reaches
   the Recycle Bin ([the session guards](testing.md#test-gates-and-markers)). Pinned by
-  `tests/test_model_import.py::test_a_delete_says_what_became_of_the_folder` and
-  `tests/test_shell.py::test_a_folder_that_still_stands_keeps_its_model_on_the_list`.
+  `tests/test_model_import.py::test_a_delete_says_what_became_of_the_folder`,
+  `tests/test_shell.py::test_a_folder_that_still_stands_keeps_its_model_on_the_list` and
+  `::test_a_folder_that_went_without_a_yes_is_told_and_leaves_the_list`.
 - **Re-fire a panel's model hook only on a real change.** The hooks reset the pickers, so firing
   after every save or delete would discard picker selections across the window. Guard:
   `MainWindow._refresh_model_combos`.

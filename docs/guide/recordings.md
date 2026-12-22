@@ -1,6 +1,6 @@
 # Bringing recordings
 
-Checked against commit f43dbebb.
+Checked against commit 056379b6.
 
 This page is for a lab member who brings a preparation and its recordings to PRISM. It covers the
 files that describe a cell, which bounds file a cell is checked against, what a bench recording must
@@ -109,7 +109,8 @@ offset in (-50, 50)
   ([Conventions](command-line.md#conventions)).
 - The third part declares a drive. It is not inferred, and a training on sets of recordings draws
   no drive from it: its drives are its experiment's ([The experiment file](#the-experiment-file)). A
-  cell's third part names the drive its recording is simulated at by a command that reads one.
+  cell's third part gives each of these a value, which no simulation reads: a recording's drive is its
+  experiment's, or its design's.
 - **What cannot be read is refused, never passed over.** In a text file that is a line of any other
   shape in one of the three sections, or one whose brackets hold other than two numbers, named by its
   number and its words (`core.Helpers.file_manager.parse_bounds_file`); in a JSON file, everything the
@@ -119,18 +120,22 @@ offset in (-50, 50)
   bounds file cannot be used. The limits of k must both be numbers."). Its **Edit the limits by hand**
   shows a name whose limits cannot be read as a blank row, so that it can be mended there, and nothing
   is built until both its limits are typed.
-- **In a text file, a `#` line is always read as a header**, by the words it contains: one that names
-  no section ends the current one, so the lines under it are
-  skipped without a word, and a misspelt header can file the lines under it in the wrong section. A
-  comment line or a misspelt header can therefore drop parameters or misfile them silently: write no
-  comments, and
-  compare the order the `[cfg]` lines print with the file. A JSON file has neither trap: a misspelt
+- **In a text file, a `#` line is always read as a header**, by the words it contains, and ends the
+  section above it. So a comment inside a section would hide the names under it, a scale or a drive
+  among them: a file with a line `name in (lo, hi)` under a `#` line that names no section, or under none
+  at all, is refused, naming both lines and what to do. A comment may stand above a header or at the
+  file's end. A misspelt header that still holds another section's words files the lines under it there,
+  so compare the order the `[cfg]` lines print with the file. A JSON file has neither trap: a misspelt
   part is refused, and JSON has no comments.
 - No units are written here. The model's units file declares them once for all its files; in a text
   file, a unit written after a name, as in `x_scale (nm) in (10, 100)`, is read and ignored.
 - `master_tier1.txt` is `master.txt` with `T in (280, 310)`, a temperature in kelvin, in place of
   `f_scale`: the force scale is then derived from the temperature instead of inferred
-  ([The tier-1 constraint and temperature](science.md#the-tier-1-constraint-and-temperature)).
+  ([The tier-1 constraint and temperature](science.md#the-tier-1-constraint-and-temperature)). A bounds
+  file typed by hand for such a model may give either: `T` is the temperature the force scale is worked
+  out from, with the parameters and `x_scale`, and `f_scale` is that force itself, one unit of the
+  model's force in pN, inferred with no word on the temperature. It gives one of the two: beside
+  `f_scale`, no run reads `T`; and with neither, as in `master_spont.txt`, no recording can be driven.
 
 **Cell files**, `Resources/Models/<model>/cells/<name>.json` or `<name>.txt`, hold one preparation's
 values: its initial conditions and one value per parameter. As JSON:
@@ -470,8 +475,10 @@ can be mended or taken away there. At the top, **Type a model** opens a blank pa
 **Import a model…** asks for a folder ([Importing a model](#importing-a-model)).
 
 The part opens on its list at each launch and, within a launch, on the page you left it on. **Back to
-your models** asks nothing and loses nothing: the page keeps what is typed until you open a model or
-type a new one, or close PRISM.
+your models** asks nothing, and the page keeps what is typed. Where something was typed there and not
+saved, **Type a model** and **Open** ask before they show another model: **Go on with it** leads back to
+the page as it was, and "Leave it and type a new one", or "Leave it and open NAME", lets it go. Closing
+PRISM lets it go without a question.
 
 ### The page a model is typed on
 
@@ -487,8 +494,12 @@ tables stay as they were.
    and the force may be "none". The scales are in these, and a temperature is in K; a drive has a unit
    of its own. A change leaves the numbers as you typed them, and converts none: 62.14 under nm is
    62.14 under um. Only a scale still at PRISM's own proposal is proposed again in the new unit.
-3. **Equations**, one row a variable (**Add a variable**). The first variable is the observable: the
-   quantity a recording measures.
+3. **Name of the ranges**, under Units, `default` at first. The ranges are saved as a bounds file of this
+   name and the usual values as a cell of the same name, so that a model can have several; the Prior
+   step lists them under it. When it has, **Ranges shown** lists its bounds files and shows another's
+   limits in place of these; where you typed a limit it asks first.
+4. **Equations**, one row a variable (**Add a variable**). The first variable is the observable: the
+   quantity a recording measures, unless the experiment says otherwise.
    - **Rate** is the right-hand side of its equation dx/dt. The equations are non-dimensional, and
      nothing converts them. A second-order equation is written as two first-order ones. An expression
      may use names, numbers, `+ - * / ^ ( )`, the functions
@@ -497,9 +508,9 @@ tables stay as they were.
      noise, a state variable makes it state-dependent, and 0 is none.
    - **Starts at** is "a number", "a whole number from" one end "to" another, or "any number from" one
      end "to" another; the last two are drawn at random for each simulation.
-4. **Named expressions** (**Add an expression**) are shorthands the equations use, each read from the
+5. **Named expressions** (**Add an expression**) are shorthands the equations use, each read from the
    variables, the parameters and the expressions above it.
-5. **Drives** (**Add a drive**) are what acts on the model from outside, such as a force on the bundle.
+6. **Drives** (**Add a drive**) are what acts on the model from outside, such as a force on the bundle.
    A drive has the name the equations call it by, the unit it is given in, and what it is divided by to
    enter an equation, which has no units:
    - "the model's own scale", x_scale / t_scale; the drive is then a length per time, and the page says
@@ -509,17 +520,14 @@ tables stay as they were.
    - "an expression", such as `n*k_B*T/x_scale`, which works the scale out. The page asks of each new
      name in it whether it is "a scale with a range", as a temperature `T` is, or "a constant", and in
      which unit. Boltzmann's constant, `k_B`, is known and is never typed.
-6. **Parameters found.** Each name in the equations that is nothing else here is a parameter, with its
+7. **Parameters found.** Each name in the equations that is nothing else here is a parameter, with its
    usual value, the range a training searches, and how the training reads it: "plain", or "on a log
    scale", which needs a lower limit above 0. A parameter whose name leaves the equations and comes
-   back has the numbers it had.
-7. **Scales.** `x_scale` is one unit of length and `t_scale` one unit of time, in the model's units,
+   back has the numbers it had. One you want held fixed is no parameter: write its number in the
+   equation.
+8. **Scales.** `x_scale` is one unit of length and `t_scale` one unit of time, in the model's units,
    and each drive's own scale, or what its expression reads, follows. The upper limit of `t_scale`
    must be below 3 s, whatever its unit.
-8. **Name of the ranges.** The ranges are saved as a bounds file of this name and the usual values as a
-   cell of the same name, so that a model can have several. When it has, **Ranges shown** lists
-   its bounds files and shows another's limits in place of these; where you typed a limit it asks
-   first.
 
 **What PRISM proposes.** A number nobody gave is proposed: a parameter's value 1, with a range as wide
 as the value on either side of it and 1 at the least; `x_scale` 10 nm, `t_scale` 10 ms, a temperature
@@ -533,7 +541,10 @@ of the range.
 **Before you save** lists, under the page, what stops the save, what is worth knowing, and which files
 a save would write, by name. What stops it also stands under its own row. Once the equations and the
 numbers are sound, PRISM runs a trial of 100 steps on the processor, undriven, at the usual values and the
-finest step the time scale's range reaches, and a model that does not stay finite is not saved.
+longest step a run takes, 1 ms over the upper limit of `t_scale`, and a model that does not stay finite is
+not saved. A higher upper limit makes that step finer: try it before you look for a fault in the
+equations. The typed 3D model with `t_scale` to 7.46 ms, PRISM's proposal about 3.73, is refused so, and
+runs with the limit at 40.
 
 **Save model** writes, in the model's folder `Resources/Models/<name>/`:
 
@@ -544,11 +555,15 @@ finest step the time scale's range reaches, and a model that does not stay finit
 - `units.json`;
 - `experiments/default.json`, for a model that has no experiment: spontaneous recordings of the first
   variable ([The writer and the default experiment](#the-writer-and-the-default-experiment)). A
-  training needs one, so the model is listed in step 1 at once.
+  training needs one, so the model is listed in step 1 at once. A model with no parameter is saved too,
+  and step 1 does not list it: there is nothing in it to infer.
 
-A file that already holds the same values is not written again, whether JSON or text. After a save the
-page goes on with the saved model. **Save model** is refused while a run is live. Then choose the bounds
-file in step 2, and the cell is checked against it
+A file that already holds the same values is not written again, whether JSON or text. A folder of the
+model's name that holds no model file, as one left behind does, becomes the new model's with what is in
+it, which the page names before the save. After a save the
+page goes on with the saved model. **Save model** is refused while a run is live. To train the model,
+choose it and its experiment in step 1 and press **Apply model and options**, then choose the bounds file
+in step 2, and the cell is checked against it
 ([Which bounds file a cell is checked against](#which-bounds-file-a-cell-is-checked-against)).
 
 ### What a save leaves alone
@@ -560,10 +575,13 @@ sentence says what to do instead.
   hand since PRISM wrote it, and a text file always stands in the way of the JSON file of its name.
   Give the changed ranges another name under **Name of the ranges**. The typed 3D model shows it: with
   the ranges `master_spont` shown and one usual value changed, the save is refused with "The cell
-  master_spont.txt is already there, and one name means one file: choose another name." New ranges need
+  master_spont.txt holds other usual values or starts than this page, and PRISM does not write over a file
+  you wrote. Give the ranges another name." While nothing is typed there is nothing to save, and no
+  refusal: "Nothing has changed, so a save writes no file." New ranges need
   a name no bounds file and no cell has, in either format and in any capitals.
 - **The model's units stay while other files hold numbers in them**: the other bounds files, the other
-  cells, and an experiment whose noise or offset is in a scale's unit. The unit boxes are then closed,
+  cells, an experiment whose noise or offset is in a scale's unit, and a run plan that names units. The
+  unit boxes are then closed,
   and the page counts the files ("6 files hold numbers in these units, so they stay. Save the model
   under another name to give it others."). They stay too where the ranges give limits to a drive,
   which carry no unit.
@@ -576,25 +594,27 @@ sentence says what to do instead.
   lead on. **Save a copy…** opens every field under another name. **Add ranges…** opens the ranges
   alone, under a new name of their own, and its save writes that one bounds file: no cell, and nothing
   else changes.
-- **A model file that changed on disk, or went, since the page opened it** is not saved over: open the
-  model again.
+- **A model file, or the bounds file of the ranges shown, that changed on disk or went since the page
+  opened it** is not saved over: open the model again. One that another program holds is told as that.
 - **A model file that holds something the page has no field for** opens closed, with neither button,
-  since a save would drop it. It is only shown.
+  since a save would drop it. It is only shown: change it in the file, or leave the model as it is.
 
 **A copy.** To save an opened model under another name, change **Name**: the save makes a copy, and no
 byte of the original changes. The copy takes the ranges shown, the units, and each experiment at the top
 of the original's `experiments/` that it can record and whose numbers mean there what they did; one it
 cannot take is named, with why. It takes the cell of the ranges' name as it is, byte for byte, where a
-person wrote that cell and it fits the copy's variables, ranges and units; otherwise its cell is
-made from the usual values, and the page says why. Everything else stays with the original: the other
+person wrote that cell and it fits the copy's variables, ranges and units, and the page names each usual
+value and start that cell has otherwise; otherwise its cell is
+made from the usual values; where a person's cell does not fit, the page says why. Everything else stays with the original: the other
 bounds files, the other cells, the plans and the bench experiments, which the page counts. The rule
 above holds for the copy too: once a usual value of it changes, a cell it took from a person stays,
 and the ranges need another name.
 
 **Whole or not at all.** The model file is written last, and a save that fails part-way puts every file
-back as it was. What a save would leave out of a file, such as the numbers of a scale that nothing uses
+back as it was, and names the file it could not write, which another program may hold open. What a save would leave out of a file, such as the numbers of a scale that nothing uses
 any more, is named before it, and so is each other bounds file and experiment that no longer fits the
-changed equations; both stay as they are.
+changed equations; both stay as they are, and a run with one is refused until it is changed or deleted in
+the model's folder.
 
 ### Importing a model
 
@@ -612,15 +632,15 @@ from as it was. An older model file comes in as it is written.
   that cannot be read, or with no bounds file the model can be used with; nor when a model of that
   name is there already, or a folder of that name that holds a file. The page says which, and which
   folder to pick where another one is meant.
-- **The name is the model file's.** To bring a model in under another, change the name in that file, and
-  the file's own name with it.
+- **The name is the model file's.** To bring a model in under another, change the name in that file and in
+  each of its experiments, and the file's own name with it.
 - An import that fails part-way leaves nothing behind. It is refused while a run is live.
 
 ### The model's folder, and deleting a model
 
-**Open the folder** shows the model's folder in Windows' file window. That is where a bounds file, a cell
-or an experiment is typed by hand, in either format ([Input files](#input-files)), and where one that is
-no longer wanted is taken away.
+**Open the folder** shows the model's folder in Windows' file window. That is where a bounds file or a
+cell is typed by hand, in either format ([Input files](#input-files)), or an experiment, as JSON
+([The experiment file](#the-experiment-file)), and where one that is no longer wanted is taken away.
 
 **Delete** asks first, counting what goes and what stays: "Its whole folder goes to the Recycle Bin, with
 its model file, its units file, 3 bounds files, 4 cell files and 9 experiments. Records holds 3
@@ -628,7 +648,8 @@ trainings and one prior of it, which stay but need a model of this name to be us
 goes, whatever else you put in it, and can be put back from the Recycle Bin. When Windows will not move
 it, because a program has one of its files open or the drive has no Recycle Bin, nothing is deleted and
 the page says so; when only part of it went, the page says to look in the Recycle Bin, and the model
-stays on the list. A folder that is a link to one elsewhere is not deleted. A delete is refused while a
+stays on the list; and when all of it is gone though Windows did not say that it moved it, the model
+leaves the list and the page says that the folder may not be in the Recycle Bin. A folder that is a link to one elsewhere is not deleted. A delete is refused while a
 run is live.
 
 ### How a model is simulated
@@ -655,7 +676,8 @@ The rules a model's texts and files keep (`core.Models.user_model.parse_user_mod
 - **`E` is an ordinary parameter**, not Euler's number, because physics uses the name for a modulus,
   a field or an energy. The only constant is `pi`; write `exp(1)` for Euler's number. The function
   names, `pi`, `t`, `force` and `I` are reserved, and so are `Symbol`, `Integer`, `Float`, `Rational`
-  and `Function`, the parser's own names: none can name a parameter.
+  and `Function`, the parser's own names: none can name a parameter. On the page nothing can be named
+  with a word Python keeps for itself, such as `lambda` or `in`, nor `x_scale` or `t_scale`.
 - **The parameter order is part of the model.** Parameters are ordered by first appearance: the
   first variable's equation, then its noise, then the next variable's, and then the named
   expressions', in their order. A save writes the
@@ -672,7 +694,8 @@ The rules a model's texts and files keep (`core.Models.user_model.parse_user_mod
 
 A model file holds the model itself: its texts, its usual values and one set of ranges. The page writes
 version 5, and a model file may also be written by hand, with its bounds, cell and units files beside it
-in its folder, and then imported, or typed in place and read when PRISM next starts. This is the file of the typed
+in its folder, and then imported, or typed in place and read when PRISM next starts. In a file of this
+version a name given twice in one part is refused, as in the other JSON files. This is the file of the typed
 3D hair-bundle model ([below](#the-typed-3d-hair-bundle-model)) as a save from the page writes it with the
 ranges of `master_tier1.txt` shown, printed here with each short part on one line. The file that ships
 with PRISM is of version 4, and differs in `schema_version` and `rescale` alone:

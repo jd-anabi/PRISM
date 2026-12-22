@@ -1,6 +1,6 @@
 # Architecture
 
-Checked against commit f43dbebb.
+Checked against commit 056379b6.
 
 This page is for whoever maintains the code: how `core/` is laid out, how a run flows through it,
 and why the load-bearing parts are built the way they are. Code is cited by module and function name.
@@ -543,7 +543,8 @@ when it holds nothing but a docstring.
 - `screens/artifact_screen.py`: the part Records, over `core.artifacts`.
 - `screens/models_screen.py`: Your own models: the list of the models typed or imported, each with what
   it holds and what used it, its import and its delete, over the page a model is typed on, one page of
-  the two at a time.
+  the two at a time. It asks before another model takes that page where something was typed there and not
+  saved (`ModelBuilderScreen.unsaved`, which asks `model_draft.has_changed`).
 - `screens/model_builder_screen.py`: the page a model is typed on (`ModelBuilderScreen`). It holds a
   `model_draft.Draft`, hands a copy of it to a thread of its own a moment after the last key
   (`model_draft.read_draft`), drops a reading that was overtaken, and shows what the reading found; Save
@@ -832,7 +833,8 @@ when it holds nothing but a docstring.
 - `model_draft.py`: a model as the page it is typed on holds it, with no window (`Draft`, its numbers
   None while blank): opened from its files (`open_draft`, `with_ranges`), read and judged
   (`read_draft`, which gives a `Reading`: the parameters and scales found, a proposal for each number
-  nobody gave, and the lines said before a save, each error with its row) and saved (`save_draft`).
+  nobody gave, and the lines said before a save, each error with its row) and saved (`save_draft`); and
+  whether anything was typed since it was opened or saved (`has_changed`).
   What a save may change, what a copy takes, and what holds the units are decided here. It asks
   `core.drives` in what unit a run reads a drive, and simulates none.
 - `model_import.py`: a model's folder brought in: `read_folder` reads alone and says what would come in
@@ -843,7 +845,7 @@ when it holds nothing but a docstring.
   rules it always met, the migrations in memory (`to_version_4`, `to_version_5`), the compile of a
   loaded file (`compile_model`), why a run could not use a bounds file with a model (`bounds_trouble`),
   the save (`save_user_model`), which writes version 5 with a bounds file, a cell and a units
-  file, the model file last, and puts every file back when a write fails, and the delete
+  file, the model file last, and puts every file back when a write fails (`write_all`), and the delete
   (`delete_user_model`), which hands the whole folder to what it is given, the window's Recycle Bin, and
   looks at the folder afterwards to say what became of it.
 - `units.py`: physical dimensions and the cell's units, through pint (`config.unit_registry()`):

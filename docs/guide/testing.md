@@ -1,6 +1,6 @@
 # Testing
 
-Checked against commit f43dbebb.
+Checked against commit 056379b6.
 
 This page is for whoever changes the code: the interpreter and the environment a check needs, the
 test gates and their markers, the card tests the fast gate runs, the command lines that run the
@@ -182,17 +182,19 @@ and the session guards).
   and units files, what it refuses, and that one that fails half way leaves every file as it was, and
   why a run could not use a bounds file; it also holds tests of the program's look, its icons, its start
   and the requests a run makes of Windows, its seven display-marked tests among them.
-  `tests/test_input_files.py` (64 tests): the bounds, cell and units files as JSON: read back as their
-  text is, a file typed wrongly refused with its place, a name in both formats refused wherever it is
+  `tests/test_input_files.py` (68 tests): the bounds, cell and units files as JSON: read back as their
+  text is, a file typed wrongly refused with its place, a text bounds file with a comment that would hide a
+  name refused, a name in both formats refused wherever it is
   read, and PRISM writing over none but the files it wrote and nobody changed since.
-  `tests/test_model_draft.py` (118 tests): a model as the page it is typed on holds it, with no window:
+  `tests/test_model_draft.py` (146 tests): a model as the page it is typed on holds it, with no window:
   the hair-bundle model typed in from nothing is the model of its file, down to the kernel's text; four
   other models typed, saved and read back; what PRISM proposes and that nothing typed is lost; what a
-  save may change, what a copy takes, and what holds the units; the trial.
-  `tests/test_builder_page.py` (73 tests): that page itself: the tables following the equations as they
+  save may change, what a copy takes, and what holds the units; what was typed since a model was opened;
+  the advice on an equation that cannot be read; the trial.
+  `tests/test_builder_page.py` (78 tests): that page itself: the tables following the equations as they
   are typed, every part of a model through its control, each error under its own row, a save refused
   while a run is live, a used model opening closed, and nothing cut at the window's least size.
-  `tests/test_model_import.py` (60 tests): a model's folder imported byte for byte, whole or not at all,
+  `tests/test_model_import.py` (65 tests): a model's folder imported byte for byte, whole or not at all,
   what is left out named with why, what used a model, and the delete, which sends the whole folder or
   nothing. The list of your own models, its import and its delete are in `tests/test_shell.py`.
   `tests/test_registry.py`: the registry holds the models of your own alone, none until they are
@@ -1017,10 +1019,14 @@ and the session guards).
     `Resources/` (the inputs' root, `core.config.RESOURCES_ROOT`, which holds `Resources/Models`
     alone), every model's folder whole, hold at the end of the session exactly what they held at its
     start, the same paths with the same bytes, so that a model, an input file, a plan or an experiment
-    saved by hand while a suite runs fails it, and so does a test model a test left there
-    ([Writing tests](#writing-tests)), or a file a test wrote beside `Resources/Models`, in a folder
+    saved by hand while a suite runs fails it, and so does a file a test wrote beside `Resources/Models`, in a folder
     of the earlier layout such as `Resources/Bounds`; a failure names the root and the paths that
     changed, never what a file holds;
+  - `_no_model_saved_among_the_inputs`: a model saved or deleted in the real `Resources/Models` is refused
+    before anything is touched, though a test that took it out again would leave the folder as it was: a
+    run killed in between would not. A test that saves or deletes one binds `config.MODELS_PATH` to a
+    folder of its own first ([Writing tests](#writing-tests)), and one that did not fails at its end
+    (`_every_model_saved_in_a_folder_of_the_tests_own`), whatever caught the refusal;
   - `_no_sbi_logs`: `<repo>/sbi-logs` must not exist, checked at setup as well as teardown, so a
     leftover tree makes every run error before its first test.
 - **One session fixture is no guard and sets nothing**, `_long_lived_objects_set_aside`: it takes one
@@ -1106,7 +1112,7 @@ and the session guards).
     `core/Helpers/model_draft.py`, the page asking `core.drives` itself for that unit, neither of them
     simulating with it; and ten each where a press runs, and two of the steps, the plans and
     the table of recordings where they read a file: the card test of sets of recordings through
-    `core/SBI/set_records.py` and `core/tool/sets.py`; the Prior step through `core/SBI/set_records.py`; the Inference step
+    `core/tool/sets.py`; the Prior step through `core/SBI/set_prior.py` and `core/SBI/set_records.py`; the Inference step
     through `core/SBI/set_inference.py`, `core/SBI/set_predictive.py` and, for the designs it reads,
     `core/SBI/set_pass_rule.py`; its table of recordings through `core/SBI/set_inference.py`, which
     counts each file's frames; the Training step through `core/SBI/set_average.py` and
@@ -1612,11 +1618,13 @@ are in [The hybrid representation](architecture.md#the-hybrid-representation).
   hand (`Clock`) and the event loop turned until something is so (`turn_until`), never by a sleep;
   `build_run_host` (`tests/_fixtures.py`) makes a bare page to host it, and the window's suites share
   their other helpers in `tests/_window_helpers.py`.
-- **The test model lives in the real `Resources/` while it is installed.** `install_sbitest`
+- **The test model lives in a copy of the inputs.** `install_sbitest`
   (`tests/_fixtures.py`) and `sbitest_installed`, through which
   `tests/test_tool.py`'s module fixture installs it, write a one-variable model, SBITEST, into its own
-  folder, `Resources/Models/sbitest/`: `bounds/`, `cells/`, `units.json` and `SBITEST.json`, so that
-  the tool can be driven with real `--bounds` and `--cell` files. Its teardown removes the files the
+  folder, `sbitest/`: `bounds/`, `cells/`, `units.json` and `SBITEST.json`, so that
+  the tool can be driven with real `--bounds` and `--cell` files. The folder stands in the copy of every
+  model's folder that the fixture made first (`inputs_of_your_own`), and the module's tests read the copy.
+  Its teardown removes the files the
   install wrote, by name, in a
   `finally`, and each folder left empty with them, and leaves any other file where it is;
   `sbitest_installed` takes them out however its block ends, and
@@ -1625,10 +1633,9 @@ are in [The hybrid representation](architecture.md#the-hybrid-representation).
   so the shipped model of one's own, the typed 3D hair-bundle model, stays registered for the rest
   of the process, and every model list a later test builds lists it, its name of 24 characters.
   Every other suite that saves, imports or deletes a model does so in a folder of models of the test's
-  own (`config.MODELS_PATH`, moved with `monkeypatch`), never there. The
-  session guard `_no_inputs_written` fails a run that ends with any of SBITEST's files left. A killed run never reaches the `finally` and leaves them behind: delete whatever `git status`
-  lists as untracked under `Resources/`. They are not inputs. Until then every install of the test model
-  refuses before it writes anything, naming the files it found there.
+  own too (`config.MODELS_PATH`, moved with `monkeypatch`), so a killed run leaves nothing under
+  `Resources/`; the session guard `_no_model_saved_among_the_inputs` refuses a save or a delete there. An
+  install that finds any file in the test model's folder refuses before it writes anything, naming it.
 - **A widget that was never shown** reports a placeholder size from `width()`: 640×480 for one built
   without a parent, 100×30 for one built inside another. The suites run offscreen and show nothing,
   so assert on `sizeHint()`, `minimumSizeHint()` or `maximumWidth()`, or show the widget, resize it
