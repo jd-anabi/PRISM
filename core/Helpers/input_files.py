@@ -355,7 +355,7 @@ def may_write(path, text: str) -> "str | None":
     file has one name alone, so another cannot be chosen for it."""
     path = Path(path)
     kind, wanted = _of_text(text)
-    advice = "Rename or remove it first." if kind is _UNITS else "Give the ranges another name."
+    advice = ": rename or remove it first." if kind is _UNITS else ". Give the ranges another name."
     twin = _twin(path)
     there = twin if twin is not None and twin.is_file() else path if path.exists() else None
     if there is None:
@@ -364,12 +364,12 @@ def may_write(path, text: str) -> "str | None":
         try:
             held, own = _held(kind, path)
         except OSError:
-            return f"{path.name} is there and cannot be read, so PRISM leaves it as it is. {advice}"
+            return f"{path.name} is there and cannot be read, so PRISM leaves it as it is{advice}"
         if own or held == wanted:
             return None
     otherwise = {_BOUNDS: "other ranges", _CELL: "other usual values or starts", _UNITS: "other units"}[kind]
     yours = "you wrote or changed by hand" if there == path else "you wrote"
-    return f"{there.name} holds {otherwise} than this page, and PRISM does not write over a file {yours}. {advice}"
+    return f"{there.name} holds {otherwise} than this page, and PRISM does not write over a file {yours}{advice}"
 
 
 def is_prisms_own(path) -> bool:
