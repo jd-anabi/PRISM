@@ -129,6 +129,63 @@ def test_user_model_parser_rejects_bad_input():
             raise AssertionError(f"not rejected: {variables}")
 
 
+def test_a_power_of_numbers_past_what_a_simulation_holds_is_refused_at_once():
+    """A power of numbers alone is worked out as the equation is read, and one of 370 million digits would hold the
+    process for minutes. One whose result is past the largest number there is, or would take as many digits to write out,
+    is refused before it is worked out, naming it and the text it stands in: written plainly, as an exponent, in brackets,
+    under a minus, through a function of a number, and in a noise, a named expression, a drive's scale and a recorded
+    channel."""
+    import time
+
+    def model(drift="k*x", noise="0", **parts):
+        return {"variables": [{"name": "x", "drift": drift, "D": noise}], **parts}
+
+    force = {"name": "F", "unit": "N", "scale": "f_scale"}
+    refused = [
+        (model("x + 9^9^9"), "dx/dt", "9^9^9"), (model("x + 10^10^10"), "dx/dt", "10^10^10"),
+        (model("(2^9999)^9999"), "dx/dt", "2^9999"), (model("x + 9**9**9"), "dx/dt", "9^9^9"),
+        (model("x^(9^9^9)"), "dx/dt", "9^9^9"), (model("sin(x*(1 + 8)^(9^9))"), "dx/dt", "(1 + 8)^(9^9)"),
+        (model("x*9^(-9^9)"), "dx/dt", "9^(-9^9)"), (model("x*(1/9)^9^9"), "dx/dt", "(1/9)^9^9"),
+        (model("x + sqrt(81)^9^9"), "dx/dt", "sqrt(81)^9^9"), (model("x + abs(-9)^9^9"), "dx/dt", "abs(-9)^9^9"),
+        (model("x + (1 + 1/10^9)^10^9"), "dx/dt", "(1 + 1/10^9)^10^9"), (model("x + 10^400"), "dx/dt", "10^400"),
+        (model("x + 2.5^9^9"), "dx/dt", "2.5^9^9"),
+        (model(noise="9^9^9"), "D of x", "9^9^9"),
+        (model("a", intermediates=[{"name": "a", "expr": "x + 9^9^9"}]), "Intermediate 'a'", "9^9^9"),
+        (model("k*x + F", entry_points=[{**force, "derived": {"expr": "9^9^9*u", "inputs": {"u": "N"}}}]),
+         "Derived scale of entry point 'F'", "9^9^9")]
+    for doc, where, power in refused:
+        begun = time.monotonic()
+        with pytest.raises(ModelParseError) as told:
+            parse_user_model(**doc)
+        assert time.monotonic() - begun < 1.0, (where, power)
+        assert str(told.value).startswith(where) and power in str(told.value), told.value
+        assert "simulation can hold" in str(told.value), told.value
+    with pytest.raises(ModelParseError, match="simulation can hold"):
+        compile_channel(parse_user_model(**model()), "x", "x + 9^9^9")
+
+
+def test_every_other_power_reads_as_it_did(monkeypatch):
+    """What the reader refuses of powers changes no equation it reads: with that rule taken out, each of these, and each
+    text of the hair bundle's, compiles to the same expressions and the same parameters."""
+    from core.Models import user_model
+    texts = ["mu*x - x^3", "x**2", "x^2.5", "2^3*x", "2^3^2*x", "10^300*x", "10^-300*x", "x*10^-400", "x^9^9", "(x^2)^0.5",
+             "2^0.5*x", "2^(1/2)*x", "(1/2)^10*x", "(-2)^3*x", "-2^2*x", "(-8)^(1/3)*x", "0^0*x", "1^9^9*x", "(-1)^(9^9)*x",
+             "0.5^9^9*x", "e1^2*x", "1e3^2*x", "0x1F^2*x", "exp(2)^3*x", "pi^2*x", "sqrt(4)^3*x", "k^(n + 1)*x^-n",
+             "2^k^2*x", "(x - x + 2)^3", "x" + " + x^2" * 400, "(" * 40 + "x^2" + ")" * 40]
+    doc = model_store.load_user_model(_TYPED_MODEL_FILE)
+    models = [([{"name": "x", "drift": text, "D": "d0^2"}], (), (), None) for text in texts]
+    models.append((doc["variables"], doc["intermediates"], doc["entry_points"], doc["constants"]))
+
+    def read(model):
+        made = parse_user_model(*model)
+        return (made.param_names, made.drift_exprs, made.diff_exprs, made.intermediate_exprs, made.entry_points,
+                made.state_dep_noise)
+
+    now = [read(model) for model in models]
+    monkeypatch.setattr(user_model, "refuse_powers_too_large", lambda text, where: None)
+    assert now == [read(model) for model in models]
+
+
 def test_state_dependent_noise_detection_and_gx():
     """A D that references state -> state_dep_noise True, g(x) = sqrt(2 D(x)) per column, a transient negative D
     clamped to no noise rather than NaN, and a path stepped under such a noise finite. An additive model's g reads no

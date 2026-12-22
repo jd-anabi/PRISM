@@ -20,12 +20,16 @@ intermediates it needs elementwise over the frames.
 
 Parsing is sandboxed: a token pre-filter rejects everything outside identifiers/numbers/operators, the
 sympy namespace is locked to an explicit whitelist, and evaluation of the parsed tree is a hand-rolled
-walk over a fixed set of node types -- no eval of arbitrary Python anywhere.
+walk over a fixed set of node types -- no eval of arbitrary Python anywhere. A power of numbers too large to be
+worked out is refused before the parser, which would work it out to its last digit (``refuse_powers_too_large``).
 """
+import ast
 import math
 import re
+import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from fractions import Fraction
 
 import sympy
 import torch
@@ -85,6 +89,93 @@ _NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
 _NUMBER_RE = re.compile(r"(?<![A-Za-z0-9_.])(?:0[xX][0-9A-Fa-f]+|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)")
 
 
+# A power of numbers alone: the largest result, as a power of ten, the largest number a computer's double precision has;
+# the most digits worked out for one that is smaller, such as 10^-400, which is 0 to a simulation; and the most of its
+# text a refusal shows.
+_MOST_POWER, _MOST_DIGITS, _MOST_SAID = math.log10(sys.float_info.max), 100_000, 60
+
+
+class _PowerTooLarge(Exception):
+    """A power of numbers alone that is not to be worked out."""
+
+
+def refuse_powers_too_large(text: str, where: str) -> None:
+    """Refuse a power of numbers alone in ``text``, Python's ``**`` its sign, whose result is past what a simulation can
+    hold, or which takes more than ``_MOST_DIGITS`` digits to work out.
+
+    sympy works a power of whole numbers out as it parses it, to the last digit: 9^9^9 has 370 million, and until they
+    are found nothing else in the process runs, whatever thread it is asked for on. So the numbers of the text are
+    followed here first, from the innermost out, through its shape as Python's own grammar gives it; nothing of the text
+    is run. A text with no such shape is left for the parser to refuse."""
+    text = " ".join(text.split())
+    try:
+        nodes = list(ast.walk(ast.parse(text, mode="eval")))
+    except (SyntaxError, ValueError, MemoryError, RecursionError):
+        return
+    known: dict = {}                                           # each part's number, None for one that is not a number
+    for node in reversed(nodes):                               # a part comes before what it is a part of
+        try:
+            known[node] = _number_of(node, known)
+        except _PowerTooLarge:
+            said = (ast.get_source_segment(text, node) or text).replace("**", "^")
+            said = said if len(said) <= _MOST_SAID else said[:_MOST_SAID - 3] + "..."
+            raise ModelParseError(f"{where}: {said} is past what a simulation can hold.") from None
+
+
+def _number_of(node: ast.AST, known: dict) -> "Fraction | float | None":
+    """The number a part of an expression is, its own parts' in ``known``: exact where sympy keeps it exact, a float where
+    it does not, and None where it is no number or none can be told. Raises ``_PowerTooLarge``."""
+    if isinstance(node, ast.Constant):
+        if type(node.value) is int:
+            return Fraction(node.value)
+        return node.value if type(node.value) is float and math.isfinite(node.value) else None
+    if isinstance(node, ast.Name):
+        return math.pi if node.id == "pi" else None
+    try:
+        if isinstance(node, ast.UnaryOp) and known[node.operand] is not None:
+            return {ast.USub: lambda one: -one, ast.UAdd: lambda one: one}[type(node.op)](known[node.operand])
+        if isinstance(node, ast.BinOp) and None not in (known[node.left], known[node.right]):
+            left, right = known[node.left], known[node.right]
+            if isinstance(node.op, ast.Pow):
+                return _power_of(left, right)
+            return {ast.Add: lambda: left + right, ast.Sub: lambda: left - right, ast.Mult: lambda: left * right,
+                    ast.Div: lambda: left / right}[type(node.op)]()
+        if isinstance(node, ast.Call) and len(node.args) == 1 and known[node.args[0]] is not None:
+            given, name = known[node.args[0]], node.func.id
+            value = _FUNCS[name][2](float(given))
+            # Of an exact number, a root, an absolute value and a sign may be exact, and any other function where it is
+            # a whole number.
+            exact = isinstance(given, Fraction) and (name in ("sqrt", "abs", "Abs", "sign") or value.is_integer())
+            return Fraction(value) if exact else float(value)
+    except (ArithmeticError, AttributeError, KeyError, ValueError):   # no such number, or a sign or a name of no use here
+        pass
+    return None
+
+
+def _power_of(base, exponent) -> "Fraction | float | None":
+    """``base`` to the power ``exponent``, two numbers as ``_number_of`` gives them, as it gives one. Raises
+    ``_PowerTooLarge`` in place of working out one that is past the limits."""
+    whole = isinstance(exponent, Fraction) and exponent.denominator == 1
+    if base == 0:
+        return None if exponent < 0 else Fraction(int(exponent == 0))
+    if abs(base) == 1:
+        return base if base > 0 else base ** (int(exponent) % 2) if whole else None
+    exact = isinstance(base, Fraction) and isinstance(exponent, Fraction)
+    top, under = (abs(base.numerator), base.denominator) if isinstance(base, Fraction) else (abs(base), 1)
+    try:
+        times = float(exponent)
+    except OverflowError:
+        times = math.copysign(math.inf, exponent)
+    size, digits = math.log10(top) - math.log10(under), max(math.log10(top), math.log10(under))
+    if times * size > _MOST_POWER or (exact and abs(times) * digits > _MOST_DIGITS):
+        raise _PowerTooLarge
+    if exact and whole:
+        return base ** int(exponent)
+    if base < 0 and not float(exponent).is_integer():
+        return None
+    return float(base) ** float(exponent)
+
+
 def _parse_one(text: str, where: str, local_dict: dict) -> sympy.Expr:
     """Parse a single user expression inside the locked-down namespace, or raise ModelParseError."""
     text = (text or "").strip()
@@ -94,6 +185,7 @@ def _parse_one(text: str, where: str, local_dict: dict) -> sympy.Expr:
         raise ModelParseError(f"{where}: only names, numbers and + - * / ^ ( ) are allowed.")
     if _ATTR_DOT_RE.search(text):
         raise ModelParseError(f"{where}: '.' is only allowed inside a number (e.g. 0.5).")
+    refuse_powers_too_large(text.replace("^", "**"), where)
     try:
         expr = parse_expr(text.replace("^", "**"), local_dict=local_dict, global_dict=_GLOBAL_DICT)
     except ModelParseError:
