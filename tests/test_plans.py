@@ -376,7 +376,7 @@ def test_every_registered_key_is_allowed_or_refused_for_a_stated_reason():
         "it is a consent": 2, "it is a pick, not a setting": 18, "it is the folder the plan stands in": 1,
         "it is measured on the card for each training on sets of recordings": 2,
         "it is a size of the pass rule's checks, which decide a design only at their full sizes": 2,
-        "it is not a setting of the inference steps": 14,
+        "it is not a setting of the inference steps": 12,
         "it is a setting of the local map that no step of the window holds": 2,
         "it is chosen anew for each identifiability report and map": 2}
     assert reasons["it is a setting of the local map that no step of the window holds"] == {"replicates", "route"}
@@ -811,7 +811,9 @@ def test_nothing_outside_the_window_reads_a_plan():
     assert [path.relative_to(REPO).as_posix() for path in files if _names_a_plan(path)] == []
     for held in windows_own:
         assert [path.relative_to(REPO).as_posix() for path in files if _imports(path, held.stem)] == []
-    assert _imports(core / "gui" / "screens" / "models_screen.py", "model_import")      # the question can say yes
+    screens = core / "gui" / "screens"
+    assert _imports(screens / "models_screen.py", "model_import")                       # the question can say yes
+    assert _imports(screens / "model_builder_screen.py", "model_draft")
 
 
 def test_the_plan_key_names_the_file_to_correct_on_screen(tmp_path):

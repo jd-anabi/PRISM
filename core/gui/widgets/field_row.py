@@ -3,7 +3,7 @@
 `_GridRow` (a sweep grid's min/max/n, on a page since removed), `_ChiRangeRow` (an inference page's lo/hi
 multipliers, since removed), `_BoundsRow` (param_grid: min/max -- whose own docstring admitted it was "the _GridRow
 pattern") and
-`_ParamRow` (model builder: value/min/max + an auto checkbox) were the same widget four times: a
+`_ParamRow` (the model builder's value/min/max and a tick box, since removed) were the same widget four times: a
 zero-margin QHBoxLayout alternating a caption QLabel with a stretch-1 field.
 
 Collapsing them is not only tidiness -- it is the single place the composite rows' sizing lives.
@@ -17,7 +17,7 @@ class LabeledFieldRow(QWidget):
     """A row of ``(caption, widget)`` pairs, captions at their natural width, fields sharing the rest.
 
     :param pairs: iterable of ``(caption, widget)``. A falsy caption omits the label, so a row can
-                  hold an unlabelled control (the model builder's "auto" checkbox) alongside
+                  hold an unlabelled control (a tick box) alongside
                   labelled ones.
     :param spacing: inter-item spacing; the default matches the hand-rolled rows this replaces.
     """

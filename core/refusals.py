@@ -161,8 +161,6 @@ FIELDS: dict[str, Field] = {f.key: f for f in (
     Field("drive", "a drive of the model", None),
     Field("constant", "a constant of the model", None),
     Field("scale", "a scale of the model", None),
-    Field("x_scale", "the length scale, in nm per non-dimensional unit", None),
-    Field("t_scale", "the time scale, in seconds per non-dimensional time unit", None),
     # the use of each part of a set posterior's input: the held-out rows it reads
     Field("rows", "the number of rows", "8192"),                                       # input_use_sets
     # the identifiability report's map and rough report (core/SBI/local_map.py): the replicates simulated at each

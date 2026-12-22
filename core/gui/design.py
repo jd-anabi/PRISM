@@ -322,8 +322,6 @@ FIELD_MIN_W = 96          # a numeric field must show ~8 characters; "0.033333" 
                           # a 3-6 character box and could not be read back without clicking into it
 PATH_FIELD_MIN_W = 220    # path fields hold absolute paths, so they need materially more
 HELP_VIEWER_MIN_H = 260   # Help's text: tall enough to be usable, it scrolls itself
-LABEL_MAX_W = 190         # ceiling on a form's label column: one long option name (e.g. "F0 (ND
-                          # forcing amplitude)") used to narrow every field in the same form
 
 
 def tokens(dark: bool) -> dict[str, str]:
@@ -427,6 +425,7 @@ QLineEdit[state="error"] { min-height: ${px_fld_in_err}px; padding: 0px ${px_fld
 QLineEdit[state="error"]:disabled {
     min-height: ${px_fld_in}px; padding: 0px ${px_fld_pad}px; border: 1px solid $disabled_line; }
 QComboBox { padding: 0px ${px_combo_r}px 0px ${px_combo_l}px; }
+QComboBox QLineEdit { min-height: 0px; padding: 0px; border: none; background: transparent; }
 QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: center right; width: ${px_marker}px;
                        border: none; }
 QComboBox QAbstractItemView { border: 1px solid $field_line; background: $field; color: $ink;

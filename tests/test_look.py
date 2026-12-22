@@ -1079,7 +1079,7 @@ def test_the_sheet_keeps_its_rules_and_only_the_named_interim_selectors_break_th
         for banned in ("$", "url(", "font-family", "letter-spacing", ":default", "::indicator", "*"):
             assert banned not in qss, (dark, banned)
         rules = _rules(qss)
-        assert len(rules) == 84, len(rules)
+        assert len(rules) == 85, len(rules)
         first = next(i for i, (selectors, _) in enumerate(rules) if selectors[0] in design.INTERIM_SELECTORS)
         final, interim = rules[:first], rules[first:]
         assert [s for selectors, _ in interim for s in selectors] == list(design.INTERIM_SELECTORS)
@@ -1125,11 +1125,14 @@ def test_the_sheets_lengths_follow_the_text_factor_and_its_line_weights_do_not()
     for built in (one, two):
         assert built[button]["border"] == "1px solid #6B6B6B" and built[button]["border-radius"] == "3px"
         assert built[bad]["border"] == "2px solid #C24E00"
+        # the field inside a drop-down that can be typed in, a unit's, has no frame of its own: the drop-down's is there
+        assert built[("QComboBox QLineEdit",)] == {"min-height": "0px", "padding": "0px", "border": "none",
+                                                   "background": "transparent"}
         assert built[("QScrollBar:vertical",)]["width"] == "8px"
         assert built[("QScrollBar::handle:horizontal",)]["min-width"] == "28px"
 
 
-SHEET_DIGEST = "a7d19c97267bda7bb3f8c407b3c03e6b9c7a961515650042a92ad6ee884cebd3"
+SHEET_DIGEST = "7b8c28ed59847b5bf7903c7b51d93f297cc3e8c3ba167fd654980487a559f5e5"
 
 
 def test_every_rule_of_both_sheets_is_the_recorded_one():

@@ -38,7 +38,7 @@ BASE_KEYS = (
     "seed",
     "artifact", "note",
     # the model builder
-    "param_value", "param_min", "param_max", "init", "x_scale", "t_scale", "ranges",
+    "param_value", "param_min", "param_max", "init", "ranges",
     # a model as it is typed: the part of it a sentence stands under
     "equation", "expression", "drive", "constant", "scale",
     # a run plan: the file to correct
@@ -110,7 +110,7 @@ def test_the_registry_holds_exactly_the_initial_keys_with_neutral_descriptions()
     reader and refuses an unknown key with a KeyError: a message can only be built for a field a
     front end can map."""
     assert set(FIELDS) == set(BASE_KEYS) | set(SETS_KEYS) | set(IDENTIFIABILITY_KEYS)
-    assert len(FIELDS) == len(BASE_KEYS) + len(SETS_KEYS) + len(IDENTIFIABILITY_KEYS) == 70, \
+    assert len(FIELDS) == len(BASE_KEYS) + len(SETS_KEYS) + len(IDENTIFIABILITY_KEYS) == 68, \
         "a key is listed twice above"
     control_words = re.compile(r"\b(tab|box|flag|button|click|tick|dialog)\b")
     for key, f in FIELDS.items():
@@ -219,25 +219,23 @@ def test_a_blank_is_refused_by_every_rule_with_the_default_in_the_sentence():
 
 
 def test_require_positive_refuses_zero_negative_and_non_finite_and_returns_a_float():
-    """The two scales and the walk step: "finite, > 0". A zero is refused -- a blank read as 0 once reached
+    """A scale of a model and the walk step: "finite, > 0". A zero is refused -- a blank read as 0 once reached
     math.log(0.0) after a simulation was spent -- and NaN and the infinities are refused by the same
     sentence, because ``nan > 0`` is False and ``inf`` is not a length. The value comes back as a
     float so the stage binds the coerced number, formatted with :g so 5000.0 reads as 5000."""
-    assert require_positive("x_scale", 4.5) == 4.5
-    assert isinstance(require_positive("x_scale", 3), float)
+    assert require_positive("scale", 4.5) == 4.5
+    assert isinstance(require_positive("scale", 3), float)
     for bad, shown in ((0, "0"), (-2.5, "-2.5"), (0.0, "0"), (float("nan"), "nan"), (float("inf"), "inf"),
                        (-math.inf, "-inf")):
         with pytest.raises(Refusal) as e:
-            require_positive("x_scale", bad)
-        assert _shape(e.value, "x_scale") == (
-            f"The length scale, in nm per non-dimensional unit must be greater than 0; got {shown}.")
+            require_positive("scale", bad)
+        assert _shape(e.value, "scale") == f"A scale of the model must be greater than 0; got {shown}."
     with pytest.raises(Refusal) as e:
         require_positive("walk_step", 0)
     assert _shape(e.value, "walk_step") == "The random-walk step must be greater than 0; got 0 (default 0.01)."
     with pytest.raises(Refusal) as e:
-        require_positive("t_scale", -1)
-    assert _shape(e.value, "t_scale") == (
-        "The time scale, in seconds per non-dimensional time unit must be greater than 0; got -1.")
+        require_positive("param_value", -1)
+    assert _shape(e.value, "param_value") == "The parameter's value must be greater than 0; got -1."
 
 
 def test_require_at_least_refuses_below_the_minimum_and_returns_an_int():
@@ -1167,8 +1165,7 @@ def test_every_field_key_has_a_flag_and_every_key_literal_under_core_is_register
         "accept_other_observation": "--accept-other-observation", "name": "--name",
         "observation_name": "--observation-name",
         "artifact": None, "note": "--note", "param_value": None,
-        "param_min": None, "param_max": None, "init": None, "x_scale": None, "t_scale": None,
-        "ranges": None,
+        "param_min": None, "param_max": None, "init": None, "ranges": None,
         "equation": None, "expression": None, "drive": None, "constant": None, "scale": None,
         "seed": "--seed", "bounds": "--bounds", "cell": "--cell", "units": None, "model": "--model",
         "device": "--device", "prior": "--prior", "posterior": "--posterior", "drive_phase": None, "rows": "--rows",

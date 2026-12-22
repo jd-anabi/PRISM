@@ -15,12 +15,14 @@ Each test saves in a folder of models and a store of records of its own; the rea
 """
 import dataclasses
 import json
+import math
 import shutil
 
 import pytest
+import torch
 
 from core import config, drives, experiments, registry
-from core.artifacts import ArtifactStore, use_store
+from core.artifacts import ArtifactStore, default_store, use_store
 from core.Helpers import file_manager, input_files, model_draft, model_store
 from core.Helpers.model_draft import Draft, open_draft, read_draft, save_draft
 from core.Models import cuda_model
@@ -92,7 +94,6 @@ def _owners(models, name=HAIR):
 
 def _use(name) -> None:
     """A record of a training of the model ``name`` in the test's own store."""
-    from core.artifacts import default_store
     build_set_fit_record(default_store(), model=name, posterior_name="night run")
 
 
@@ -635,13 +636,15 @@ def test_a_scale_keeps_the_unit_its_file_gives_it(models):
 
 def test_the_trial_is_short_fixed_and_on_the_processor(models, monkeypatch):
     """A model is run for 100 steps at its finest step before it is saved, on the processor and from the same starts each
-    time; one that runs away is refused, and one whose noise is finite only in double precision too."""
+    time; one that runs away is refused, and so is one that ends past single precision's largest number, the precision a
+    simulation runs in, though the trial's own double precision holds it: at a step of 0.05, 40 x triples x."""
     from core.Models import stepping
     seen = []
     real = stepping.integrate
 
     def watched(compiled, starts, params, steps, dt, **how):
         seen.append((starts.clone(), steps, dt, str(starts.device), str(params.device), str(how["normals"].device)))
+        assert starts.dtype == params.dtype == torch.float64
         return real(compiled, starts, params, steps, dt, **how)
 
     monkeypatch.setattr(stepping, "integrate", watched)
@@ -655,6 +658,15 @@ def test_the_trial_is_short_fixed_and_on_the_processor(models, monkeypatch):
     for drift, start in (("mu*x^9", 1e9), ("mu*x^3", 1e30)):
         reading = read_draft(_typed(variables=[_variable(drift=drift, start=start)]))
         assert "100 steps" in _said(reading, "err") and reading.doc is None
+    assert torch.finfo(torch.float32).max < 3.0 ** 100 < math.inf
+    grows = _typed(variables=[_variable(drift="mu*x", noise="0", start=1.0)],
+                   params={"mu": {"value": 40.0, "lo": 20.0, "hi": 60.0, "box": "linear"}},
+                   scales={"t_scale": {"value": 10.0, "lo": 5.0, "hi": 20.0}})
+    reading = read_draft(grows)
+    assert seen[-1][2] == pytest.approx(0.05) and "100 steps" in _said(reading, "err") and reading.doc is None
+    with pytest.raises(Refusal):
+        save_draft(grows)
+    assert not models.exists()
 
 
 def test_the_first_variables_new_name_reaches_the_default_experiment(models):
@@ -734,3 +746,39 @@ def test_nothing_typed_is_read_by_python():
               if isinstance(node, ast.Call)}
     assert "re.compile" in called and not {name for name in called - {"re.compile"} if name.split(".")[-1] in (
         "eval", "exec", "sympify", "parse_expr", "compile", "literal_eval")}
+
+
+# ── what the page asks of a name, and of ranges alone ────────────────────────────────────────────────────────────────
+def test_a_name_for_new_ranges_is_judged_before_it_is_taken(models):
+    """The page asks for the name of new ranges in a question, and judges it as a save does: a blank, a name no file can
+    have, and one that a bounds file or a cell has already, in either format and any case."""
+    folder = _owners(models)
+    (folder / "cells" / "Lone.json").write_text("{}", encoding="utf-8")
+    assert model_draft.ranges_trouble(HAIR, " ") == "The ranges have no name yet."
+    assert "cannot name a model's ranges" in model_draft.ranges_trouble(HAIR, "a/b")
+    assert model_draft.ranges_trouble(HAIR, "MASTER") == "master.txt is there already. Give these ranges another name."
+    assert "Lone.json is there already" in model_draft.ranges_trouble(HAIR, "lone")
+    assert model_draft.ranges_trouble(HAIR, "narrow") == ""
+
+
+def test_the_names_of_a_models_ranges_are_told_once_each(models):
+    """The page offers every bounds file of a model by its name without the ending, one name once."""
+    _owners(models)
+    assert model_draft.ranges_of(HAIR) == sorted({path.stem for path in (REAL / "bounds").iterdir()})
+    assert model_draft.ranges_of("NOSUCH") == []
+
+
+def test_ranges_alone_need_no_usual_value_of_a_scale(models):
+    """Ranges added to a model that was used hold limits alone: a scale the file they start from does not give takes two
+    limits, and no usual value, which nothing would keep."""
+    _owners(models)
+    build_set_fit_record(default_store(), model=HAIR)
+    without = next(name for name in model_draft.ranges_of(HAIR)
+                   if open_draft(HAIR, name).scales.get("T", {"lo": 0.0})["lo"] is None)
+    draft = open_draft(HAIR, without)
+    draft.ranges = "warmer"
+    draft.scales["T"].update(lo=290.0, hi=300.0)
+    assert not _said(read_draft(draft), "err"), _said(read_draft(draft), "err")
+    assert save_draft(draft) == HAIR
+    limits = open_draft(HAIR, "warmer").scales["T"]
+    assert (limits["lo"], limits["hi"]) == (290.0, 300.0)

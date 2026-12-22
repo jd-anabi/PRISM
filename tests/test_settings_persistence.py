@@ -943,7 +943,10 @@ def test_no_suite_builds_a_window_a_part_or_a_step_by_hand():
                  # the identifiability report's page and the rough report's, which their steps build inside themselves
                  "ReportPage", "RoughPage",
                  # a model's row on the list of Your own models, which that part builds inside itself
-                 "ModelRow"}
+                 "ModelRow",
+                 # the rows of the page a model is typed on, their choices of a unit and of a start, and its tables of
+                 # numbers, which that page builds inside itself
+                 "VariableRow", "ExpressionRow", "DriveRow", "ConstantRow", "UnitChoice", "StartField", "NumberTable"}
     placed = built | by_hand_still | no_window
     gui = Path(__file__).resolve().parents[1] / "core" / "gui"
     folders = sorted(p.name for p in gui.iterdir() if p.is_dir() and p.name != "__pycache__")

@@ -16,7 +16,7 @@ WHAT THESE LOCK DOWN
     * model_store reads the model file's versions 1 to 5 -- an older file checked by the rules it has
       always been checked by, then migrated in memory, nothing on disk rewritten; a version-4 and a
       version-5 file checked strictly -- and writes version 5, which gives every scale a value, a range and
-      a unit; the builder opens a model that uses a part it cannot show yet read-only.
+      a unit.
     * A save drops no part of a model, writes over no file PRISM did not write, and never changes what the
       numbers of another file mean.
 
@@ -51,8 +51,7 @@ from core.Helpers import file_manager, model_store                # noqa: E402
 from core.Models import stepping                                  # noqa: E402
 from core.Models.user_model import (ModelParseError,              # noqa: E402
                                     compile_channel, parse_user_model)
-from tests._fixtures import (SMALL_MODELS, build_part, build_window, erased, qt_app,  # noqa: E402
-                             small_typed_model)
+from tests._fixtures import SMALL_MODELS, build_window, erased, qt_app, small_typed_model  # noqa: E402
 
 #: The typed hair-bundle model's file, among the real inputs: read, never written.
 _TYPED_MODEL_FILE = config.model_file("HAIRBUNDLEGATINGSPRING3D")
@@ -607,8 +606,8 @@ def test_the_unit_helpers_read_dimensions():
 
 def test_user_model_constant_and_zero_noise_normalization():
     """Constant/param-only expressions come back as scalars -- they must normalize to (batch,), zero-D
-    channels must zero-pad g, and a negative constant D yields NaN g (so the SBI stability screen / builder smoke
-    test drops that parameter set, rather than raising per-batch)."""
+    channels must zero-pad g, and a negative constant D yields NaN g (so the SBI stability screen and the
+    trial before a save drop that parameter set, rather than raising per-batch)."""
     compiled = parse_user_model([{"name": "x", "drift": "-x", "D": "0"},
                                  {"name": "y", "drift": "1.5", "D": "d0"}])
     d0 = 0.02
@@ -1126,242 +1125,6 @@ def test_a_zero_drive_frequency_is_refused():
     assert not config.model_file(name).exists()
 
 
-def test_the_builders_noise_help_says_what_the_simulation_does_with_d():
-    """The builder's help on the noise strength says what the simulation does with it, each step's noise scaled by
-    sqrt(2*D), as the plain stepping of a typed model does; it names no solver, which the model's simulation is not."""
-    from core.gui.screens import model_builder_screen
-    said = model_builder_screen.HELP["D"]
-    assert "each step of the simulation scales its noise by sqrt(2*D)" in said
-    assert "solver" not in said.lower() and "solver" not in model_builder_screen.__doc__.lower()
-
-
-def test_builder_param_row_preserves_and_defaults():
-    """The builder's per-parameter row: 'auto' reproduces nd_bounds, a custom (min,max) AND the box
-    coordinate survive a re-detect, and _validate refuses a value outside its bounds."""
-    from core.gui.screens.model_builder_screen import ModelBuilderScreen, _ParamRow
-    from core.refusals import Refusal
-    qt_app()
-    r = _ParamRow(0.05)                                            # auto -> placeholder box
-    assert r.auto.isChecked() and r.spec() == (0.05, *model_store.nd_bounds(0.05), "linear")
-    r.set_spec(0.05, 0.01, 0.1)                                    # a custom box turns auto off
-    assert not r.auto.isChecked() and r.spec() == (0.05, 0.01, 0.1, "linear")
-    r.set_spec(0.05, 0.01, 0.1, "log")
-    assert r.spec() == (0.05, 0.01, 0.1, "log")
-
-    mb = build_part(ModelBuilderScreen)
-    mb.vars_edit.setText("x")
-    mb._set_variables()
-    mb._var_rows[0].drift.setText("-k*x")
-    mb._var_rows[0].noise.setText("d0")
-    mb.name_edit.setText("UMTESTROW")
-    mb._detect_params()
-    assert set(mb._param_fields) == {"k", "d0"}
-    mb._param_fields["d0"].set_spec(0.05, 0.01, 0.1, "log")
-    mb._detect_params()                                            # re-detect preserves box AND coordinate
-    assert mb._param_fields["d0"].spec() == (0.05, 0.01, 0.1, "log")
-    mb._param_fields["k"].set_spec(5.0, 0.0, 1.0)                  # value outside its box
-    # A field problem is a Refusal; the click handler is what shows it.
-    with pytest.raises(Refusal) as ei:
-        mb._validate()
-    assert ei.value.field == "param_value" and "outside its bounds" in ei.value.message
-
-
-def test_builder_refuses_a_blank_bound_instead_of_reading_it_as_zero():
-    """A blank min/max box must be a MESSAGE, not a silent bound of 0.0.
-
-    FloatField.value() cannot tell "0" from "" (it returns 0.0 for both), which widgets/param_grid
-    guards against and _ParamRow did not -- so clearing 'min' on a parameter whose real lower bound
-    is positive used to save a box starting at 0, and for a log parameter that is the difference
-    between a valid box and one reparam._log_mask silently downgrades to linear.
-    """
-    from core.gui.screens.model_builder_screen import ModelBuilderScreen
-    from core.refusals import Refusal
-    qt_app()
-    mb = build_part(ModelBuilderScreen)
-    mb.vars_edit.setText("x")
-    mb._set_variables()
-    mb._var_rows[0].drift.setText("-k*x")
-    mb._var_rows[0].noise.setText("d0")
-    mb.name_edit.setText("UMTESTBLANK")
-    mb._detect_params()
-    row = mb._param_fields["k"]
-    row.set_spec(1.0, 0.5, 1.5)                                    # a custom box, so the fields are live
-    row.lo.setText("")                                             # ...then clear the minimum
-    assert row.spec()[1] is None, row.spec()                       # not 0.0
-    with pytest.raises(Refusal) as ei:
-        mb._validate()
-    assert ei.value.field == "param_min", ei.value.field
-    assert "the minimum is blank" in ei.value.message, ei.value.message
-
-
-def test_builder_refuses_a_log_box_with_a_non_positive_minimum():
-    """The GUI must refuse it, not lean on reparam._log_mask's silent downgrade -- that warning goes
-    to warnings.warn, which the GUI never surfaces, so the run would train in a linear coordinate
-    while the form still said 'log'."""
-    from core.gui.screens.model_builder_screen import ModelBuilderScreen
-    from core.refusals import Refusal
-    qt_app()
-    mb = build_part(ModelBuilderScreen)
-    mb.vars_edit.setText("x")
-    mb._set_variables()
-    mb._var_rows[0].drift.setText("-k*x")
-    mb._var_rows[0].noise.setText("d0")
-    mb.name_edit.setText("UMTESTLOGBAD")
-    mb._detect_params()
-    mb._param_fields["k"].set_spec(1.0, -1.0, 2.0, "log")
-    with pytest.raises(Refusal) as ei:
-        mb._validate()
-    assert ei.value.field == "param_min", ei.value.field
-    assert "log coordinate needs a minimum above 0" in ei.value.message, ei.value.message
-
-
-def test_a_log_box_under_automatic_bounds_is_refused_with_a_fix_that_can_be_done():
-    """The automatic box is ``nd_bounds(v) = (v - pad, v + pad)`` with ``pad = max(|v|, 1)``, so its
-    minimum is at or below 0 for EVERY value: a log parameter under 'auto' is always refused. The
-    sentence said "raise the minimum" -- and the fix line under it points at the 'min' box, which
-    'auto' has just disabled. Under 'auto' the sentence says to turn the automatic bounds off first
-    (or go back to linear)."""
-    from core.gui.screens.model_builder_screen import ModelBuilderScreen
-    from core.refusals import Refusal
-    qt_app()
-    mb = build_part(ModelBuilderScreen)
-    mb.vars_edit.setText("x")
-    mb._set_variables()
-    mb._var_rows[0].drift.setText("-k*x")
-    mb._var_rows[0].noise.setText("d0")
-    mb.name_edit.setText("UMTESTLOGAUTO")
-    mb._detect_params()
-    mb._param_fields["d0"].set_spec(0.01, 0.001, 0.1)
-    row = mb._param_fields["k"]
-    row.set_spec(5.0, None, None, "log")                           # automatic bounds: (0, 10)
-    assert row.auto.isChecked() and not row.lo.isEnabled(), "the premise: the min box is disabled"
-    with pytest.raises(Refusal) as ei:
-        mb._validate()
-    msg = ei.value.message
-    assert ei.value.field == "param_min", ei.value.field
-    assert "automatic bounds" in msg and "turn the automatic bounds off" in msg, msg
-    assert "'linear'" in msg, msg
-
-
-def test_the_builder_shows_a_field_refusal_in_the_yellow_box():
-    """The model builder shows a field refusal in the same yellow box as the panels, but it is a plain
-    QWidget rather than a run host -- it has no ``_refusal`` and no log pane -- so its refusals go
-    through the shared ``refusal_box.show_refusal`` and are recorded on its own status line instead. Before this, every one of its input problems was a status-line
-    sentence only: a form a full screen tall could refuse to save with a message at the bottom of it,
-    and the wording was this screen's alone, so the same mistake read differently here and everywhere
-    else.
-
-    Each of its numeric fields now carries a registry key, so the box's informative line names the
-    box in THIS part -- "in Your own models", not "in step 5, Inference", which is why the table
-    names parts as well as steps. Four are checked here, one per shape: a blank bound
-    (FloatField.value() reads a blank as 0.0, the hazard _ParamRow's own docstring warns about), a
-    cleared value (read through value_or_none for the same reason), an inverted pair, and a
-    non-positive display scale.
-    """
-    from core.gui import fields as gui_fields
-    from core.gui.screens.model_builder_screen import ModelBuilderScreen
-    from core.refusals import Refusal
-    from tests._fixtures import asked, forget_asked, qt_app
-
-    qt_app()
-    mb = build_part(ModelBuilderScreen)
-    mb.vars_edit.setText("x")
-    mb._set_variables()
-    mb._var_rows[0].drift.setText("-k*x")
-    mb._var_rows[0].noise.setText("d0")
-    mb.name_edit.setText("UMTESTYELLOW")
-    mb._detect_params()
-    mb._param_fields["k"].set_spec(1.0, 0.5, 1.5)
-    mb._param_fields["d0"].set_spec(0.01, 0.001, 0.1)
-
-    def _refused(field):
-        forget_asked()
-        mb._validate_clicked()
-        box = asked()
-        assert (box.kind, box.marker) == ("refusal", "warn")
-        assert box.detail == "", box.detail
-        assert box.beneath == gui_fields.fix_sentence(field), box.beneath
-        assert box.sentence in mb.status.text(), mb.status.text()
-        return box.sentence
-
-    # (a) a blank minimum: refused as blank, never read as a bound of 0.0
-    mb._param_fields["k"].lo.setText("")
-    assert mb._param_fields["k"].spec()[1] is None
-    assert "'k'" in _refused("param_min")
-    with pytest.raises(Refusal) as ei:
-        mb._validate()
-    assert ei.value.field == "param_min"
-
-    # (a') a cleared value: refused as blank, never read as a value of 0.0 -- 0.0 sits inside
-    # this row's (-1, 1) box, so value() would have let it through as a value nobody typed
-    mb._param_fields["k"].set_spec(0.5, -1.0, 1.0)
-    mb._param_fields["k"].value.setText("")
-    assert "'k'" in _refused("param_value")
-
-    # (b) an inverted pair
-    mb._param_fields["k"].set_spec(1.0, 0.5, 1.5)
-    mb._param_fields["k"].lo.setText("2.0")
-    assert "minimum must be below the maximum" in _refused("param_min")
-
-    # (c) a display scale at zero
-    mb._param_fields["k"].set_spec(1.0, 0.5, 1.5)
-    mb.x_scale.setText("0")
-    assert "must be greater than 0" in _refused("x_scale")
-    mb.x_scale.setText("10.0")
-
-    # the screen names every one of its own boxes, and on the right surface
-    for key in ("param_value", "param_min", "param_max", "init", "x_scale", "t_scale"):
-        assert gui_fields.fix_sentence(key).endswith(" in Your own models."), key
-
-
-@pytest.mark.usefixtures("own_models")
-def test_the_builder_refuses_at_validate_what_save_would_refuse():
-    """Validate refuses every value Save refuses, in the yellow box naming the box.
-
-    ``model_store``'s save refuses a value the builder's own checks let through: a t_scale at or
-    above ``T_SCALE_MAX_S``, the transient budget. Validate passed it -- its smoke integration runs
-    at any t_scale -- so the form said "valid", and Save then failed with "Save failed: ..." on the
-    status line alone, naming no box. It is now the same rule in the same words, raised as a
-    Refusal keyed to the box, so both buttons reach the yellow box and nothing is saved.
-    """
-    from core.gui import fields as gui_fields
-    from core.gui.screens.model_builder_screen import ModelBuilderScreen
-    from tests._fixtures import all_asked, asked, forget_asked
-
-    qt_app()
-    name = "UMTESTSAVEREF"
-    try:
-        mb = build_part(ModelBuilderScreen)
-        mb.name_edit.setText(name)
-        mb.vars_edit.setText("x")
-        mb._set_variables()
-        row = mb._var_rows[0]
-        row.drift.setText("-k*x")
-        row.noise.setText("d0")
-        mb._detect_params()
-        mb._param_fields["k"].set_spec(1.0, 0.5, 1.5)
-        mb._param_fields["d0"].set_spec(0.01, 0.001, 0.1)
-
-        def _refused(field, needle):
-            for click in (mb._validate_clicked, mb._save):
-                forget_asked()
-                click()
-                assert len(all_asked()) == 1, \
-                    f"{click.__name__} showed {len(all_asked())} boxes; the status line: {mb.status.text()}"
-                box = asked()
-                assert (box.kind, box.marker) == ("refusal", "warn")
-                assert box.beneath == gui_fields.fix_sentence(field), box.beneath
-                assert needle in box.sentence, box.sentence
-                assert box.sentence in mb.status.text(), mb.status.text()
-            assert not config.model_file(name).exists(), "a refused model was saved"
-
-        # a t_scale AT the ceiling: the rule is "below", so the ceiling itself is refused
-        mb.t_scale.setText(repr(model_store.T_SCALE_MAX_S))
-        _refused("t_scale", "t_scale must be below")
-    finally:
-        _remove_user_model(name)
-
-
 def test_a_negative_drive_amplitude_is_refused_at_load(tmp_path):
     """A drive amplitude is a magnitude -- its sign is the phase's (or, for an exponential drive, its
     ``sign``'s) -- so a version-1-to-3 file whose drive has a negative one is refused at load, by the
@@ -1457,7 +1220,7 @@ def test_a_version_3_drift_with_a_drive_is_compiled_as_written_before_it_migrate
     """The migration writes a driven variable's drift as (drift) + F_x, which would change how a malformed one parses:
     the bracket it adds would close an unbalanced one, and an empty drift would be refused in other words, naming a
     name its author never wrote. So a version-3 file with a drive is compiled as it is written before it migrates: a
-    drift of -k1*x) + (y, or an empty one, is refused at load, in the model builder's view and at save, each in the
+    drift of -k1*x) + (y, or an empty one, is refused at load and at save, each in the
     words today's compile of the file gives, and nothing is saved. A version-3 file without a drive is compiled once,
     as it always was: reading it takes it, and compiling it refuses it in the same words."""
     import json
@@ -1473,8 +1236,7 @@ def test_a_version_3_drift_with_a_drive_is_compiled_as_written_before_it_migrate
             assert (today == "dx/dt: expression is empty." if not drift
                     else today.startswith("dx/dt: could not parse '-k1*x) + (y' (")), today
             path.write_text(json.dumps(doc), encoding="utf-8")
-            for read in (lambda: model_store.load_user_model(path), lambda: model_store.builder_view(path),
-                         lambda: model_store.save_user_model(doc)):
+            for read in (lambda: model_store.load_user_model(path), lambda: model_store.save_user_model(doc)):
                 with pytest.raises(ModelParseError) as refused:
                     read()
                 assert str(refused.value) == today, (drift, str(refused.value))
@@ -1484,7 +1246,6 @@ def test_a_version_3_drift_with_a_drive_is_compiled_as_written_before_it_migrate
         undriven["variables"][0]["drift"] = "-k1*x) + (y"
         path.write_text(json.dumps(undriven), encoding="utf-8")
         loaded = model_store.load_user_model(path)
-        assert model_store.builder_view(path)[1] is None
         with pytest.raises(ModelParseError) as compiled:
             model_store.compile_model(loaded)
         assert str(compiled.value).startswith("dx/dt: could not parse '-k1*x) + (y' ("), compiled.value
@@ -1494,8 +1255,7 @@ def test_a_version_3_drift_with_a_drive_is_compiled_as_written_before_it_migrate
 
 def test_reading_a_model_file_rewrites_nothing_on_disk(tmp_path):
     """Reading a model file never writes it: loading a copy of the typed hair-bundle model, shipped with PRISM in
-    version 4, which every start reads, and the two small test models' version-1 files, compiling each and taking its
-    view for the model builder leave its bytes and its modification time as they were, and so do those of a version-3
+    version 4, which every start reads, and the two small test models' version-1 files, and compiling each leave its bytes and its modification time as they were, and so do those of a version-3
     file with a drive. An older file becomes version 5 only when it is saved."""
     import json
     import shutil
@@ -1514,7 +1274,6 @@ def test_reading_a_model_file_rewrites_nothing_on_disk(tmp_path):
         held = (path.read_bytes(), path.stat().st_mtime_ns)
         doc = model_store.load_user_model(path)
         model_store.compile_model(doc)
-        model_store.builder_view(path)
         assert (path.read_bytes(), path.stat().st_mtime_ns) == held, f"reading {path.name} rewrote it"
     assert sorted(p.name for p in tmp_path.iterdir() if p.is_file()) == sorted(
         ["HAIRBUNDLEGATINGSPRING3D.json", *(f"{name}.json" for name in SMALL_MODELS), "UMTESTTHREE.json"])
@@ -2535,64 +2294,6 @@ def test_bounds_trouble_names_what_is_missing(own_models, tmp_path):
                                       None) == ""
 
 
-def test_the_builder_opens_a_model_whose_scales_it_cannot_show_read_only(own_models):
-    """The builder's form holds one number for the length scale, in nm, and one for the time scale, in s, and a save
-    from it ranges each from half to twice its number. A model it would show wrongly opens read-only, the reason said
-    with its other parts: a scale in another unit, whose box then says the unit with the number; a range of its own; a
-    scale beyond the two. A model whose scales the form can hold opens for editing."""
-    import json
-    from core.gui.screens.model_builder_screen import ModelBuilderScreen
-    qt_app()
-    in_ms = {"t_scale": {"value": 10.0, "lo": 5.0, "hi": 20.0, "unit": "ms"}}
-    ranged = {"x_scale": {"value": 10.0, "lo": 1.0, "hi": 20.0, "unit": "nm"}}
-    beyond = _small_doc("UMTESTBEYOND")
-    beyond["variables"][0]["drift"] = "-k1*x + F"
-    beyond["entry_points"] = [{"name": "F", "unit": "N", "scale": "f_scale"}]
-    beyond["rescale"]["f_scale"] = {"value": 1.0, "lo": 0.5, "hi": 2.0, "unit": "pN"}
-    unit_words, range_words = "a scale in another unit than nm or s", "a scale with a range of its own"
-    cases = ((_small_doc("UMTESTMS", **in_ms), unit_words, ("10.0", "10.0 ms")),
-             (_small_doc("UMTESTRANGED", **ranged), range_words, ("10.0", "0.01")),
-             (_small_doc("UMTESTBOTH", **in_ms, **ranged), f"{unit_words} and {range_words}", ("10.0", "10.0 ms")),
-             (beyond, "entry points and a scale beyond those of length and time", ("10.0", "0.01")))
-    mb = build_part(ModelBuilderScreen)
-    for doc, parts, shown in cases:
-        path = config.model_file(doc["name"])
-        path.parent.mkdir(parents=True)
-        path.write_text(json.dumps(doc), encoding="utf-8")
-        before = _held(own_models)
-        mb.load_existing(doc["name"])
-        assert mb.status.text() == (f"This model uses {parts}, which the model builder cannot show yet. It is open "
-                                    f"read-only, so that a save cannot drop them."), mb.status.text()
-        assert _live_inputs(mb) == [] and (mb.x_scale.text(), mb.t_scale.text()) == shown, doc["name"]
-        mb._save()
-        assert _held(own_models) == before
-    plain = _small_doc("UMTESTPLAIN")
-    path = config.model_file("UMTESTPLAIN")
-    path.parent.mkdir(parents=True)
-    path.write_text(json.dumps(plain), encoding="utf-8")
-    mb.load_existing("UMTESTPLAIN")
-    assert model_store.builder_view(path) == (plain, None) and mb.btn_save.isEnabled()
-    assert (mb.x_scale.text(), mb.t_scale.text()) == ("10.0", "0.01") and mb._assemble_doc() == plain
-
-
-def test_the_builder_saves_nothing_while_a_task_runs(own_models):
-    """Save refuses while a task runs anywhere in the window, and nothing is written; once it ends, Save writes."""
-    from core.gui.screens.model_builder_screen import ModelBuilderScreen
-    from tests._runs import running
-    qt_app()
-    mb = _typed_in(ModelBuilderScreen, "UMTESTLIVE", "-k*x", "0", "0.5", {"k": (1.0, 0.5, 2.0)})
-    try:
-        with running():
-            mb._save()
-            assert "task is running" in mb.status.text() and not own_models.exists()
-        mb._save()
-        assert mb.status.text().startswith("Saved 'UMTESTLIVE'"), mb.status.text()
-        assert sorted(_held(own_models / "umtestlive")) == ["UMTESTLIVE.json", "bounds/default.json",
-                                                            "cells/default.json", "units.json"]
-    finally:
-        registry.unregister("UMTESTLIVE")
-
-
 def test_a_model_with_a_drive_is_still_refused_by_inference(tmp_path, monkeypatch):
     """A model of one's own with a drive is registered but refused by parameter inference, whichever version declares
     it: a version-3 file with a drive, as the builder used to save it, whose drive is read as an entry point now, and
@@ -2627,322 +2328,6 @@ def test_a_model_with_a_drive_is_still_refused_by_inference(tmp_path, monkeypatc
         for name in names:
             _remove_user_model(name)
         registry.load_user_models()
-
-
-@pytest.mark.usefixtures("own_models")
-def test_a_model_round_trips_through_the_builder_and_back():
-    """Build a model in the screen, save it, load it back, and the form assembles the SAME document.
-
-    The builder is the one surface where a user types a model from nothing, and every field it drops
-    on the way back is silent: a box coordinate or an initial condition that quietly reverts to its
-    default would be discovered only by a later run that behaved differently from the form the
-    operator was looking at. The pieces are individually tested -- ``_ParamRow`` preserves a custom
-    box across a re-detect, ``model_store`` emits a parseable triple -- but nothing has ever asserted
-    that the WHOLE path is lossless.
-
-    Exercises the fields most likely to be lost: a log box with a positive lower bound, a non-default
-    initial condition, and both display scales, each with the range the form gives it, half to twice its
-    value. The document the form assembles is version 5, its variables carrying no forcing key.
-
-    Every typed value differs from its box's default, and the model is read back into a FRESH
-    screen: ``reset()`` never clears the scales, so a reload into the screen that saved -- or a
-    value equal to the default -- would pass even if ``load_existing`` never set it.
-    """
-    from core.gui.screens.model_builder_screen import ModelBuilderScreen
-
-    qt_app()
-    name = "UMTESTRT"
-    try:
-        mb = build_part(ModelBuilderScreen)
-        mb.name_edit.setText(name)
-        mb.vars_edit.setText("x, y")
-        mb._set_variables()
-        mb._var_rows[0].drift.setText("-k1*x")
-        mb._var_rows[0].noise.setText("d0")
-        mb._var_rows[0].init.setText("0.1")
-        mb._var_rows[1].drift.setText("-y + x")
-        mb._var_rows[1].noise.setText("0")
-        mb._var_rows[1].init.setText("0.0")
-        mb.x_scale.setText("25.0")                    # not the boxes' 10.0 / 0.01 defaults
-        mb.t_scale.setText("0.02")
-        mb._detect_params()
-        assert list(mb._param_fields) == ["k1", "d0"], list(mb._param_fields)
-        mb._param_fields["k1"].set_spec(1.0, 0.5, 1.5, "linear")
-        mb._param_fields["d0"].set_spec(0.05, 0.01, 0.1, "log")   # a log box needs min > 0
-
-        before = mb._assemble_doc()
-        assert before["schema_version"] == 5, before["schema_version"]
-        assert before["rescale"] == {"x_scale": {"value": 25.0, "lo": 12.5, "hi": 50.0, "unit": "nm"},
-                                     "t_scale": {"value": 0.02, "lo": 0.01, "hi": 0.04, "unit": "s"}}, before["rescale"]
-        assert [sorted(v) for v in before["variables"]] == [["D", "drift", "init", "name"]] * 2, before["variables"]
-        mb._save()
-        assert mb.status.text().startswith(f"Saved '{name}'"), mb.status.text()
-
-        reloaded = build_part(ModelBuilderScreen)     # shares no state with the screen that saved
-        reloaded.load_existing(name)
-        after = reloaded._assemble_doc()
-        assert after == before, \
-            [k for k in set(before) | set(after) if before.get(k) != after.get(k)]
-    finally:
-        _remove_user_model(name)
-
-
-def _live_inputs(builder) -> list:
-    """The model builder's controls a person could type into or press now: its boxes, pickers, check boxes and
-    buttons, the way back to the list aside (the help badges are no input)."""
-    from PySide6.QtWidgets import QCheckBox, QComboBox, QLineEdit, QPushButton
-    found = (builder.findChildren(QLineEdit) + builder.findChildren(QComboBox) + builder.findChildren(QCheckBox)
-             + [b for b in builder.findChildren(QPushButton) if b.text() != "Back to your models"])
-    return [w for w in found if w.isEnabled()]
-
-
-def test_the_builder_has_no_drive_boxes():
-    """A drive is no longer declared per variable, so a variable's row in the model builder holds its drift, its noise
-    strength and its initial condition, and nothing else; and the document the builder assembles is version 5, its
-    variables carrying no forcing key."""
-    from PySide6.QtWidgets import QAbstractButton, QComboBox, QLineEdit
-    from core.gui.screens.model_builder_screen import ModelBuilderScreen
-    qt_app()
-    mb = build_part(ModelBuilderScreen)
-    mb.name_edit.setText("UMTESTNODRIVE")
-    mb.vars_edit.setText("x, y")
-    mb._set_variables()
-    for row in mb._var_rows:
-        assert set(row.findChildren(QLineEdit)) == {row.drift, row.noise, row.init}, row.var_name
-        assert row.findChildren(QComboBox) == [], row.var_name
-        assert [b for b in row.findChildren(QAbstractButton) if b.objectName() != "helpBadge"] == [], row.var_name
-    mb._var_rows[0].drift.setText("-k*x + y")
-    mb._var_rows[0].noise.setText("d0")
-    mb._var_rows[1].drift.setText("x - y")
-    mb._detect_params()
-    doc = mb._assemble_doc()
-    assert doc["schema_version"] == 5, doc["schema_version"]
-    assert doc["variables"] == [{"name": "x", "drift": "-k*x + y", "D": "d0", "init": 0.0},
-                                {"name": "y", "drift": "x - y", "D": "0", "init": 0.0}], doc["variables"]
-
-
-def test_the_builder_opens_a_model_that_uses_version_4_parts_read_only(tmp_path, monkeypatch):
-    """A model that uses a part the builder cannot show yet opens read-only, for a save from the builder writes only
-    what its form holds, and would drop the part. A hand-written model with a named intermediate opens with its fields
-    filled from its file, its parameters as the file lists them; every input, Validate and Save are disabled, and the
-    status line says why. Save and Validate pressed all the same do nothing: the status line stays and nothing is
-    saved. reset() makes the form editable again, and a model typed then validates. A version-3 file with a drive
-    opens read-only too, its drive an entry point now, and neither file is rewritten. A model that uses every part
-    names the three. The two files are written by hand into a folder of models of this test's own, so that the real
-    inputs are never touched."""
-    import json
-    from core.gui.screens.model_builder_screen import ModelBuilderScreen
-    qt_app()
-    saves = []
-    monkeypatch.setattr(model_store, "save_user_model", saves.append)
-    monkeypatch.setattr(config, "MODELS_PATH", tmp_path / "Models")
-    four, three = "UMTESTREADONLY", "UMTESTREADTHREE"
-    paths = {name: config.model_file(name) for name in (four, three)}
-    box = {"value": 1.0, "lo": 0.5, "hi": 2.0, "box": "linear"}
-    with_intermediate = {"schema_version": 4, "name": four,
-                         "variables": [{"name": "x", "drift": "-k*q", "D": "d0", "init": 0.1}],
-                         "intermediates": [{"name": "q", "expr": "x - c0"}],
-                         "params": {"k": dict(box), "d0": {**box, "value": 0.05, "lo": 0.01, "hi": 0.1},
-                                    "c0": dict(box)},
-                         "rescale": {"x_scale": 10.0, "t_scale": 0.01}}
-    try:
-        for path in paths.values():
-            path.parent.mkdir(parents=True, exist_ok=True)
-        paths[four].write_text(json.dumps(with_intermediate, indent=2), encoding="utf-8")
-        paths[three].write_text(json.dumps(_doc_version_3(three, _SIN_DRIVE), indent=2), encoding="utf-8")
-        held = {name: (path.read_bytes(), path.stat().st_mtime_ns) for name, path in paths.items()}
-        mb = build_part(ModelBuilderScreen)
-        assert mb.name_edit in _live_inputs(mb), "the premise: a fresh form takes input"
-        for name, parts in ((four, "named intermediates"), (three, "entry points")):
-            reason = (f"This model uses {parts}, which the model builder cannot show yet. It is open read-only, so "
-                      f"that a save cannot drop them.")
-            mb.load_existing(name)
-            assert mb.status.text() == reason, mb.status.text()
-            assert _live_inputs(mb) == [], [(type(w).__name__, getattr(w, "text", lambda: "")()) for w in _live_inputs(mb)]
-            assert not mb.btn_validate.isEnabled() and not mb.btn_save.isEnabled()
-            on_disk = model_store.load_user_model(paths[name])
-            assert mb.name_edit.text() == name
-            assert [row.drift.text() for row in mb._var_rows] == [v["drift"] for v in on_disk["variables"]]
-            assert {p: row.spec() for p, row in mb._param_fields.items()} == {
-                p: (e["value"], e["lo"], e["hi"], e["box"]) for p, e in on_disk["params"].items()}
-            assert list(mb._param_fields) == list(on_disk["params"]), "the parameters are not the file's"
-            mb._save()
-            mb._validate_clicked()
-            assert mb.status.text() == reason, f"a press did something on a read-only form: {mb.status.text()}"
-            assert saves == []
-            assert (paths[name].read_bytes(), paths[name].stat().st_mtime_ns) == held[name], f"{name} was rewritten"
-        assert mb._var_rows[0].drift.text() == "(-k1*x) + F_x"
-
-        mb.reset()
-        live = _live_inputs(mb)
-        assert {mb.name_edit, mb.vars_edit} <= set(live) and mb.btn_validate in live and mb.btn_save in live
-        assert mb.status.text() == ""
-        mb.name_edit.setText("UMTESTAFTER")
-        mb.vars_edit.setText("x")
-        mb._set_variables()
-        mb._var_rows[0].drift.setText("-k*x")
-        mb._detect_params()
-        assert mb._var_rows[0].drift in _live_inputs(mb)
-        mb._validate_clicked()
-        assert mb.status.text().startswith("'UMTESTAFTER' is valid"), mb.status.text()
-    finally:
-        for name in paths:
-            _remove_user_model(name)
-
-    every = tmp_path / "UMTESTFOUR.json"
-    every.write_text(json.dumps(_doc_version_4()), encoding="utf-8")
-    assert model_store.builder_view(every)[1] == (
-        "This model uses named intermediates, entry points and constants, which the model builder cannot show yet. "
-        "It is open read-only, so that a save cannot drop them.")
-
-
-def test_the_builder_opens_a_version_4_file_without_those_parts_for_editing(tmp_path):
-    """A version-4 file that uses none of the parts the builder cannot show opens for editing, as an older file does,
-    the form assembling the version-5 form of the document the file holds, and its Save writes that. An older file
-    becomes version 5 only when it is saved there: a version-1 file, as an older builder wrote it, is opened without a
-    byte or a modification time changing, and, saved, is version 5. The two models written here are written into a
-    folder of models of this test's own, so that the real inputs are never touched."""
-    import json
-    from core.gui.screens.model_builder_screen import ModelBuilderScreen
-    qt_app()
-    name, older = "UMTESTEDITFOUR", "UMTESTEDITONE"
-    doc = {"schema_version": 4, "name": name,
-           "variables": [{"name": "x", "drift": "-k1*x", "D": "d0", "init": 0.1},
-                         {"name": "y", "drift": "-y + x", "D": "0", "init": 0.0}],
-           "params": _doc_version_3()["params"], "rescale": {"x_scale": 10.0, "t_scale": 0.01}}
-    with pytest.MonkeyPatch.context() as patched:
-        patched.setattr(config, "MODELS_PATH", tmp_path / "Models")
-        json_path, older_path = (config.model_file(n) for n in (name, older))
-        try:
-            for path in (json_path, older_path):
-                path.parent.mkdir(parents=True, exist_ok=True)
-            json_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
-            mb = build_part(ModelBuilderScreen)
-            mb.load_existing(name)
-            assert mb.status.text() == f"Editing '{name}'. Renaming saves a copy under the new name.", mb.status.text()
-            live = _live_inputs(mb)
-            assert {mb.name_edit, mb.vars_edit, mb._var_rows[0].drift} <= set(live)
-            assert mb.btn_validate in live and mb.btn_save in live
-            assert mb._assemble_doc() == model_store.to_version_5(doc)
-            mb._save()
-            assert mb.status.text().startswith(f"Saved '{name}'"), mb.status.text()
-            assert json.loads(json_path.read_text(encoding="utf-8")) == model_store.to_version_5(doc)
-
-            older_path.write_text(json.dumps(_doc(older), indent=2), encoding="utf-8")     # version 1
-            held = (older_path.read_bytes(), older_path.stat().st_mtime_ns)
-            mb.load_existing(older)
-            assert mb.status.text() == f"Editing '{older}'. Renaming saves a copy under the new name.", (
-                mb.status.text())
-            assert mb.name_edit in _live_inputs(mb)
-            assert (older_path.read_bytes(), older_path.stat().st_mtime_ns) == held, (
-                "opening a version-1 file rewrote it")
-            mb._save()
-            assert mb.status.text().startswith(f"Saved '{older}'"), mb.status.text()
-            written = json.loads(older_path.read_text(encoding="utf-8"))
-            assert written["schema_version"] == 5, written["schema_version"]
-            assert [sorted(v) for v in written["variables"]] == [["D", "drift", "init", "name"]] * 2, written
-        finally:
-            _remove_user_model(name)
-            _remove_user_model(older)
-            registry.load_user_models()
-
-
-def test_a_model_opened_after_a_read_only_one_is_editable_and_shows_its_own_fields(tmp_path, monkeypatch):
-    """The list's Edit opens a model in the one builder Your own models holds, with no blank form between two
-    openings. So a model the builder may edit, opened after one it opens read-only, must take back every input the
-    read-only one disabled and show its own fields, none left from the first: Edit pressed on the typed hair-bundle
-    model, which opens read-only, then on the small test model SPRINGTEST2 leaves the form exactly as Edit on
-    SPRINGTEST2 alone leaves it, every input taking typing again, Validate and Save among them, and each box holding
-    SPRINGTEST2's name, variables, equations, parameters and scales. Both files, a copy of the typed model's and the
-    small model's, in a folder of models of this test's own, are only read."""
-    import shutil
-    from PySide6.QtWidgets import QComboBox
-    from core.gui.screens.models_screen import ModelsScreen
-    qt_app()
-    typed = config.model_file("HAIRBUNDLEGATINGSPRING3D")
-    monkeypatch.setattr(config, "MODELS_PATH", tmp_path / "Models")
-    config.model_file("HAIRBUNDLEGATINGSPRING3D").parent.mkdir(parents=True)
-    shutil.copy2(typed, config.model_file("HAIRBUNDLEGATINGSPRING3D"))
-    small_typed_model(config.MODELS_PATH, "SPRINGTEST2")
-
-    def form(builder) -> list:
-        """What a person could type into or press on the builder now, each with what it shows."""
-        return sorted((type(w).__name__, w.currentText() if isinstance(w, QComboBox) else w.text())
-                      for w in _live_inputs(builder))
-
-    paths = [config.model_file(name) for name in ("HAIRBUNDLEGATINGSPRING3D", "SPRINGTEST2")]
-    held = [(path.read_bytes(), path.stat().st_mtime_ns) for path in paths]
-    models = build_part(ModelsScreen, on_saved=lambda name: None)
-    builder = models.builder
-    models._edit_user_model("HAIRBUNDLEGATINGSPRING3D")
-    assert models.current_page() == "builder" and _live_inputs(builder) == [], "the premise: it opens read-only"
-    models._edit_user_model("SPRINGTEST2")
-    alone = build_part(ModelsScreen, on_saved=lambda name: None)
-    alone._edit_user_model("SPRINGTEST2")
-
-    editing = "Editing 'SPRINGTEST2'. Renaming saves a copy under the new name."
-    assert builder.status.text() == alone.builder.status.text() == editing, builder.status.text()
-    assert form(builder) == form(alone.builder), "the form is not what Edit on SPRINGTEST2 alone gives"
-    live = set(_live_inputs(builder))
-    assert {builder.name_edit, builder.vars_edit, builder.x_scale, builder.t_scale, builder.btn_validate,
-            builder.btn_save} <= live, "an input the read-only model disabled stayed disabled"
-    assert all({row.drift, row.noise, row.init} <= live for row in builder._var_rows)
-    assert (builder.name_edit.text(), builder.vars_edit.text()) == ("SPRINGTEST2", "x, v")
-    assert [(row.drift.text(), row.noise.text(), row.init.text()) for row in builder._var_rows] == [
-        ("v", "0", "1.0"), ("-k/m * x", "0", "1.0")]
-    assert list(builder._param_fields) == ["k", "m"] and builder._param_fields["k"].value in live
-    assert builder._assemble_doc() == alone.builder._assemble_doc()
-    assert [(path.read_bytes(), path.stat().st_mtime_ns) for path in paths] == held, "opening a model rewrote it"
-
-
-def test_a_random_start_opens_the_builder_read_only(tmp_path, monkeypatch):
-    """The builder's form holds one number for a variable's start, so a model whose start is drawn at random opens
-    read-only, as a model that uses another part the form cannot show: version_4_parts names its random starts, first,
-    since the variables come first in the file, and builder_view's sentence carries them. Opened, the form shows a
-    drawn start in words in its box and a number as it is; every input, Validate and Save are disabled, a press of
-    either does nothing, and the file is not rewritten. A model whose starts are all numbers names no random starts.
-    The file is written by hand into a folder of models of this test's own, so that the real inputs are never
-    touched."""
-    import json
-    from core.gui.screens.model_builder_screen import ModelBuilderScreen
-    qt_app()
-    saves = []
-    monkeypatch.setattr(model_store, "save_user_model", saves.append)
-    monkeypatch.setattr(config, "MODELS_PATH", tmp_path / "Models")
-    name = "UMTESTRANDOMSTART"
-    path = config.model_file(name)
-    box = {"value": 1.0, "lo": 0.5, "hi": 2.0, "box": "linear"}
-    drawn = {"draw": "uniform", "lo": -1.0, "hi": 1.0}
-    doc = {"schema_version": 4, "name": name,
-           "variables": [{"name": "x", "drift": "-k*x + y", "D": "d0", "init": drawn},
-                         {"name": "y", "drift": "x - 2*y", "D": "0", "init": 0.0}],
-           "params": {"k": dict(box), "d0": {**box, "value": 0.05, "lo": 0.01, "hi": 0.1}},
-           "rescale": {"x_scale": 10.0, "t_scale": 0.01}}
-    every = _doc_version_4()
-    every["variables"][0]["init"] = {"draw": "whole", "lo": 0, "hi": 9}
-    assert model_store.version_4_parts(doc) == ["random starts"]
-    assert model_store.version_4_parts(every) == ["random starts", "named intermediates", "entry points", "constants"]
-    assert model_store.version_4_parts(_doc_version_4()) == ["named intermediates", "entry points", "constants"]
-    reason = ("This model uses random starts, which the model builder cannot show yet. It is open read-only, so that a "
-              "save cannot drop them.")
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
-        held = (path.read_bytes(), path.stat().st_mtime_ns)
-        assert model_store.builder_view(path)[1] == reason
-        mb = build_part(ModelBuilderScreen)
-        mb.load_existing(name)
-        assert mb.status.text() == reason, mb.status.text()
-        live = _live_inputs(mb)
-        assert live == [], [(type(w).__name__, getattr(w, "text", lambda: "")()) for w in live]
-        assert [row.init.text() for row in mb._var_rows] == ["uniform from -1 to 1", "0.0"]
-        mb._save()
-        mb._validate_clicked()
-        assert mb.status.text() == reason, f"a press did something on a read-only form: {mb.status.text()}"
-        assert saves == []
-        assert (path.read_bytes(), path.stat().st_mtime_ns) == held, "opening the model rewrote it"
-    finally:
-        _remove_user_model(name)
 
 
 @pytest.mark.usefixtures("own_models")
@@ -3022,115 +2407,6 @@ def test_combo_refresh_preserves_picker_selections(monkeypatch):
     window._on_user_models_changed()
     assert first.model_combo.currentText() == "HAIRBUNDLEGATINGSPRING3D" and fired == ["HAIRBUNDLEGATINGSPRING3D"]
     window.close()
-
-
-# ── the model builder's check: a short integration on the plain stepping ────────────────────────────────────────────
-@pytest.fixture
-def builder_screen(tmp_path, monkeypatch):
-    """The model builder's screen class, every model's folder a folder of the test's own, put back after."""
-    from core.gui.screens.model_builder_screen import ModelBuilderScreen
-    monkeypatch.setattr(config, "MODELS_PATH", tmp_path / "Models")
-    qt_app()
-    return ModelBuilderScreen
-
-
-def _typed_in(screen_class, name: str, drift: str, noise: str, init: str, boxes: dict):
-    """A builder with one variable x typed in: its drift, its noise strength, its start and each parameter's value and
-    box, at the builder's own time scale."""
-    mb = build_part(screen_class)
-    mb.name_edit.setText(name)
-    mb.vars_edit.setText("x")
-    mb._set_variables()
-    mb._var_rows[0].drift.setText(drift)
-    mb._var_rows[0].noise.setText(noise)
-    mb._var_rows[0].init.setText(init)
-    mb._detect_params()
-    assert sorted(mb._param_fields) == sorted(boxes), list(mb._param_fields)
-    for name_, (value, lo, hi) in boxes.items():
-        mb._param_fields[name_].set_spec(value, lo, hi, "linear")
-    return mb
-
-
-def _spied(monkeypatch) -> list:
-    """Each call of the plain stepping's ``integrate``, recorded as (its starts' dtype, its steps, its step), and run."""
-    from core.Models import stepping
-    calls, integrate = [], stepping.integrate
-
-    def spy(compiled, inits, params, n_steps, dt, **kwargs):
-        calls.append((inits.dtype, n_steps, dt))
-        return integrate(compiled, inits, params, n_steps, dt, **kwargs)
-
-    monkeypatch.setattr(stepping, "integrate", spy)
-    return calls
-
-
-def test_a_model_whose_short_integration_diverges_is_refused(builder_screen, monkeypatch):
-    """dx/dt = k x^2 from x = 1 at k = 1 runs off to infinity within the check's 100 steps of 0.05 (the frame interval
-    over twice the builder's time scale, 0.01 s): Save refuses it with the check's sentence and writes nothing, the
-    check run on the plain stepping in double precision."""
-    calls = _spied(monkeypatch)
-    name = "UMTESTBLOWUP"
-    mb = _typed_in(builder_screen, name, "k*x^2", "0", "1", {"k": (1.0, 0.5, 2.0)})
-    try:
-        mb._save()
-        assert "Validation integration diverged (NaN/inf)" in mb.status.text(), mb.status.text()
-        assert calls == [(torch.float64, 100, pytest.approx(0.05))], calls
-        assert not config.model_file(name).exists() and registry.get(name) is None
-    finally:
-        _remove_user_model(name)
-
-
-def test_a_model_whose_short_integration_overflows_single_precision_is_refused(builder_screen,
-                                                                               monkeypatch):
-    """dx/dt = k x at k = 40, noiseless, from x = 1: at the check's step of 0.05 each plain step triples x, and the 100
-    steps reach 3^100, about 5e47, finite in double precision but past single precision's largest number, the precision
-    the simulation kernel runs in. Save refuses it with the check's sentence and writes nothing, though the check
-    integrates in double precision."""
-    assert math.isfinite(3.0 ** 100) and 3.0 ** 100 > torch.finfo(torch.float32).max
-    calls = _spied(monkeypatch)
-    name = "UMTESTSINGLE"
-    mb = _typed_in(builder_screen, name, "k*x", "0", "1", {"k": (40.0, 20.0, 60.0)})
-    try:
-        mb._save()
-        assert "Validation integration diverged (NaN/inf)" in mb.status.text(), mb.status.text()
-        assert calls == [(torch.float64, 100, pytest.approx(0.05))], calls
-        assert not config.model_file(name).exists() and registry.get(name) is None
-    finally:
-        _remove_user_model(name)
-
-
-def test_a_sound_model_saves(builder_screen, monkeypatch):
-    """dx/dt = -k x with a noise strength d0, from x = 0.5: the check's short integration on the plain stepping stays
-    finite, and Save writes the model and registers it."""
-    calls = _spied(monkeypatch)
-    name = "UMTESTSOUND"
-    mb = _typed_in(builder_screen, name, "-k*x", "d0", "0.5",
-                   {"k": (1.0, 0.5, 2.0), "d0": (0.05, 0.01, 0.1)})
-    try:
-        mb._save()
-        assert mb.status.text().startswith(f"Saved '{name}'"), mb.status.text()
-        assert calls == [(torch.float64, 100, pytest.approx(0.05))], calls
-        assert config.model_file(name).exists() and registry.get(name) is not None
-    finally:
-        _remove_user_model(name)
-
-
-def test_builder_validate_refuses_while_a_task_runs():
-    """Validate refuses while a task runs anywhere in the app, as Save does, and checks the model again once the
-    app is idle."""
-    from core.gui.screens.model_builder_screen import ModelBuilderScreen
-    from tests._runs import running
-    qt_app()
-    mb = build_part(ModelBuilderScreen)
-    mb.vars_edit.setText("x")
-    mb._set_variables()
-    mb._var_rows[0].drift.setText("-x")
-    mb.name_edit.setText("UMTESTGUARD")
-    mb._detect_params()
-    with running():
-        assert mb._validate() is None
-        assert "task is running" in mb.status.text()
-    assert mb._validate() is not None                              # and works again once idle
 
 
 # ── appearance: the palette and the sheet from the look's table; the application's font ──
@@ -3661,15 +2937,3 @@ def test_on_a_real_windows_display_windows_question_is_answered_block_only_while
         watch.remove()
     assert this_computer.watching() is None
     assert not window.isVisible() and not user32.IsWindowVisible(handle) and user32.GetForegroundWindow() == front
-
-
-def test_the_builders_empty_variables_box_shows_a_hint_that_cannot_be_an_entry():
-    """The hint in an empty box is dark enough to be read, so a hint that is itself a valid entry looks as if
-    it had been typed: "x, y" in the variables box read as two variables already declared. With "e.g." before
-    it the hint cannot be taken for an entry, and it is worded as the other examples on the forms are. The
-    box itself is empty."""
-    from core.gui.screens.model_builder_screen import ModelBuilderScreen
-    qt_app()
-    mb = build_part(ModelBuilderScreen)
-    assert mb.vars_edit.text() == "", "the box is not empty, so its hint does not show"
-    assert mb.vars_edit.placeholderText() == "e.g. x, y"

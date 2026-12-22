@@ -656,12 +656,16 @@ def test_every_field_key_has_a_window_control_and_the_fix_sentences_name_it():
         "sets": "Set it in the 'Statistic sets' box in step 1, Model and options.",
         "learned": "Set it in the 'Statistic sets' box in step 1, Model and options.",
         # a part by its name alone
-        "param_value": "Set it in the 'value' box in Your own models.",
-        "param_min": "Set it in the 'min' box in Your own models.",
-        "param_max": "Set it in the 'max' box in Your own models.",
-        "init": "Set it in the 'init' box in Your own models.",
-        "x_scale": "Set it in the 'x_scale (nm)' box in Your own models.",
-        "t_scale": "Set it in the 't_scale (s)' box in Your own models.",
+        "equation": "Set it in the 'Equations' box in Your own models.",
+        "init": "Set it in the 'Starts at' box in Your own models.",
+        "expression": "Set it in the 'Named expressions' box in Your own models.",
+        "drive": "Set it in the 'Drives' box in Your own models.",
+        "constant": "Set it in the 'Constants' box in Your own models.",
+        "param_value": "Set it in the 'Usual value' box in Your own models.",
+        "param_min": "Set it in the 'Range searched' box in Your own models.",
+        "param_max": "Set it in the 'Range searched' box in Your own models.",
+        "scale": "Set it in the 'Scales' box in Your own models.",
+        "ranges": "Set it in the 'Name of the ranges' box in Your own models.",
         # the thing to correct is the file, so the sentence names no box
         "plan": "Correct the file, then choose the plan again.",
         # a kept training refused: where the kept trainings and the kept rounds are listed, each with why it cannot be
@@ -680,9 +684,6 @@ def test_every_field_key_has_a_window_control_and_the_fix_sentences_name_it():
     assert gui_fields.ON_TRAINING_ALONE == set()
     assert {k for k, e in gui_fields.CONTROL.items() if e is None} == {
         "device",
-        # the name a model's ranges are saved under, which the model builder does not ask for, and the parts of a
-        # model a draft of it is judged by, each of which its sentence names
-        "ranges", "equation", "expression", "drive", "constant", "scale",
         # the frames of a call and of a batch, measured on the card for each training on sets of recordings
         "batch_frames", "call_frames",
         # the predictive check's sizes, which only the command line sets
@@ -691,6 +692,14 @@ def test_every_field_key_has_a_window_control_and_the_fix_sentences_name_it():
         "replicates", "route"}
     assert gui_fields.CONTROL["resume_fit"] == ("Look at the kept trainings in step 3, Training, or the kept narrowing "
                                                 "rounds in step 6, Narrowing round.")
+    # a model being typed has a name and units of its own, on the page it is typed on, and none of its refusals sends a
+    # person to a step
+    assert [gui_fields.fix_sentence(key, here="models") for key in ("model", "units", "bounds")] == [
+        "Set it in 'Name' on this page.", "Set it in 'Units' on this page.",
+        "Correct that file, or move it out of the model's folder."]
+    assert not [key for key in ("model", "units", "bounds", "cell", "experiment", "ranges", "equation", "init",
+                                "expression", "drive", "constant", "param_value", "param_min", "param_max", "scale")
+                if "step" in gui_fields.fix_sentence(key, here="models")]
 
     # (e) the table's row names every refusal of the table; a design and the bench experiment on their own steps
     table = {key for key, entry in gui_fields.CONTROL.items() if entry == ("infer", "Recordings, grouped by drive")}
@@ -1807,12 +1816,11 @@ def test_the_gui_control_table_matches_the_tabs_labels():
     in the 'Posterior draws' box in step 5, Inference."), and the panels build their
     rows FROM it (label(key)), so the two cannot drift -- this reads back the form rows shown at every
     place the table names and checks that each (place, label) entry is a label shown there. The rows
-    are read the way Qt holds them: the QLabel inside each help_label holder (help_badge.py), or the
-    plain QLabel of a row added without help text, compared against labels.pretty_gui(label), which is
-    what the holder was given. Every place is read off a built MainWindow: the window moves there, and
-    the rows read are those of the panel it then shows -- a step's page -- or, for Your own models, those
-    of the whole part with its builder, which has one variable declared and its parameter detected,
-    because four of the boxes it names exist only then. So a place that shows another place's panel,
+    are read the way Qt holds them, each row's QLabel, compared against labels.pretty_gui(label), which is
+    what it was given. Every place is read off a built MainWindow: the window moves there, and
+    the rows read are those of the panel it then shows -- a step's page -- or, for Your own models, every
+    label in sight on the page a model is typed on, whose rows are tables under headings and no form: it holds one
+    variable, one parameter and one constant, because the constants' heading stands only over a constant. So a place that shows another place's panel,
     two steps' pages swapped among them, fails here, as does an entry that names the wrong place. The
     labels are held as one literal, the words each row shows today, so a row reworded in the table and
     on its page together is still seen as a change of what a person reads. And every control a sentence
@@ -1828,7 +1836,6 @@ def test_the_gui_control_table_matches_the_tabs_labels():
     from PySide6.QtWidgets import QAbstractButton, QFormLayout, QLabel
     from core.gui import fields as gui_fields, keys
     from core.gui.panels.inference.infer_tab import InferPanel
-    from core.gui.widgets.field_row import LabeledFieldRow
     from core.Helpers import labels
     from tests._fixtures import code_only, qt_app
 
@@ -1850,21 +1857,29 @@ def test_the_gui_control_table_matches_the_tabs_labels():
     qt_app()
     window = build_window()
     install_config(window.part("inference"), _forced_cfg())
-    # The model builder's init row exists once per declared variable and its value/min/max boxes once
-    # per detected parameter (the control table names all four), so a freshly built builder shows
-    # none of them: declare one variable and detect its parameter before reading the part back. The
-    # parameter row's boxes are captioned inside a LabeledFieldRow, not a form row, so read those
-    # captions too.
-    mb = window.part("models").builder
-    mb.vars_edit.setText("x")
-    mb._set_variables()
-    mb._var_rows[0].drift.setText("-k*x")
-    mb._detect_params()
+    # A model typed as far as the table's words go: a parameter, and a constant, which the expression a drive is divided
+    # by reads.
+    typed = window.part("models").builder
+    typed.variables[0].name.setText("x")
+    typed.variables[0].rate.setText("-k*x + F")
+    typed.add_drive.click()
+    drive = typed.drives[0]
+    drive.name.setText("F")
+    drive.divided.setCurrentText("an expression")
+    drive.divided.activated.emit(drive.divided.currentIndex())
+    drive.expression.setText("gain*k_B*T/x_scale")
+    typed.read_now()
+    drive.asked["gain"].kind.setCurrentText("a constant")
+    drive.asked["gain"].kind.activated.emit(drive.asked["gain"].kind.currentIndex())
+    typed.read_now()
+    typed.constants["gain"].value.setText("2")
+    typed.constants["gain"].unit.setEditText("nm/nm")
+    typed.read_now()
     steps = {step.key for step in keys.STEPS}
 
     def at(name):
-        """The panel the window shows at the place ``name`` once it has moved there; Your own models whole."""
-        part, page = ("inference", name) if name in steps else (*name.split("/"),) if "/" in name else (name, None)
+        """The panel the window shows at the place ``name`` once it has moved there; Your own models at its builder."""
+        part, page = ("inference", name) if name in steps else (name, "builder" if name == "models" else None)
         window.go_to(part, page)
         now = window.current_place()
         assert now[0] == part and page in (None, now[1]), (name, now)
@@ -1879,8 +1894,7 @@ def test_the_gui_control_table_matches_the_tabs_labels():
         """The labels shown at the place ``name`` once the window has moved there."""
         panel = at(name)
         if name == "models":
-            return shown(panel) + [lab.text() for row in panel.findChildren(LabeledFieldRow)
-                                   for lab in row.findChildren(QLabel)]
+            return [lab.text() for lab in panel.findChildren(QLabel) if lab.isVisibleTo(panel)]
         return shown(panel)
 
     tuples = {k: e for k, e in gui_fields.CONTROL.items() if isinstance(e, tuple)}
@@ -1916,8 +1930,9 @@ def test_the_gui_control_table_matches_the_tabs_labels():
         "variables": "Variables recorded", "variables_drawn": "Variables recorded",
         "experiment": "Experiment for training",
         "sets": "Statistic sets", "learned": "Statistic sets",
-        "param_value": "value", "param_min": "min", "param_max": "max", "init": "init", "x_scale": "x_scale (nm)",
-        "t_scale": "t_scale (s)",
+        "equation": "Equations", "init": "Starts at", "expression": "Named expressions", "drive": "Drives",
+        "constant": "Constants", "param_value": "Usual value", "param_min": "Range searched",
+        "param_max": "Range searched", "scale": "Scales", "ranges": "Name of the ranges",
         "observations": "Observations at each step", "rows": "Held-out rows", "seed": "Seed",
         "threshold": "Threshold", "confirm": "Confirming", "prior_draws": "Draws from the prior",
     }

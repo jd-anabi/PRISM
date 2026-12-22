@@ -433,8 +433,8 @@ class ArtifactScreen(QWidget):
     def _build_actions(self) -> QWidget:
         """The Note box and the Delete/Sweep buttons: one row under the listing.
 
-        A plain group box, not the model builder's sticky action bar -- this screen does not scroll a
-        form of unbounded length, so nothing can fall below the fold.
+        A plain group box, not a foot that stays in sight as the model builder's does -- this screen does not
+        scroll a form of unbounded length, so nothing can fall below the fold.
         """
         box = QGroupBox("Actions")
         row = QHBoxLayout(box)
@@ -535,8 +535,7 @@ class ArtifactScreen(QWidget):
     def _refuse_while_running(self, doing: str) -> bool:
         """True when a run is live: the status line says so and the caller returns.
 
-        Every WRITE goes through this and nothing that only READS does. The wording is the window's
-        own, from the two model-builder sites (ModelBuilderScreen._validate and _save); the status
+        Every WRITE goes through this and nothing that only READS does. The status
         line is this screen's surface, so there is no dialog to dismiss either.
         """
         if controller().is_live():
@@ -870,7 +869,7 @@ class ArtifactScreen(QWidget):
                            error=bool(failed or files_failed or legacy_failed or problems))
 
     def _set_status(self, text: str, error: bool = False) -> None:
-        """One line, with a ⚠ prefix when it is trouble -- ModelBuilderScreen._set_status's pattern."""
+        """One line, with a ⚠ prefix when it is trouble."""
         self.status.setText(("⚠ " if error else "") + text)
 
     def _resolved_store(self):

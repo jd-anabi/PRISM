@@ -23,7 +23,7 @@ import sympy
 import torch
 
 from core import config, registry
-from core.Helpers import file_manager, model_store
+from core.Helpers import file_manager, model_draft
 from core.Models import stepping
 
 _NAME = "HAIRBUNDLEGATINGSPRING3D"
@@ -66,15 +66,14 @@ def test_the_typed_model_loads_with_its_parts(typed):
     entry point F, whose drive is a force divided by the box's f_scale or, on a box that declares the bath temperature T
     in kelvin instead, by n*beta*k_B*T/x_scale; and Boltzmann's constant, in SI. Its noise depends on the state, the
     channels' reading their open probability, but no variable's noise on that variable itself, so it admits the
-    corrected step. The model builder opens it read-only, naming its random starts with its other parts, and parameter
+    corrected step. The page a model is typed on shows every part of it, and parameter
     inference refuses it, as it refuses every model with a drive."""
     compiled = typed.compiled
     assert _NAME in config.VALID_MODELS and typed.spec_path == config.model_file(_NAME)
     assert compiled.var_names == ["x", "xa", "c"] and typed.n_vars == 3
     assert [v["init"] for v in typed.variables] == [_DRAWN, _DRAWN, 0]
-    assert model_store.builder_view(typed.spec_path)[1] == (
-        "This model uses random starts, named intermediates, entry points and constants, which the model builder "
-        "cannot show yet. It is open read-only, so that a save cannot drop them.")
+    held = model_draft.open_draft(_NAME, "master")
+    assert held.not_shown == () and [v["name"] for v in held.variables] == compiled.var_names
     assert compiled.intermediate_names == ["a", "p", "x_gs"]
     assert compiled.param_names == _ORDER and typed.labels == _ORDER
     assert sorted(compiled.param_names) == sorted(_box(_FOLDER)[0]), "not its master box's parameter names"

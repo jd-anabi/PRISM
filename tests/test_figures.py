@@ -30,7 +30,7 @@ import torch                                                      # noqa: E402
 from tqdm import tqdm                                             # noqa: E402
 
 from core.gui.worker import WorkerSignals                         # noqa: E402
-from tests._fixtures import CODE_ROOTS, build_part, qt_app, pump  # noqa: E402
+from tests._fixtures import CODE_ROOTS, qt_app, pump  # noqa: E402
 import contextlib                                                  # noqa: E402
 
 # ── interactive "Pop out" for figures ────────────────────────────────────────────────────────────
@@ -673,21 +673,6 @@ def test_simconfig_units_and_inferred_labels_are_latex():
     assert model == list(cfg.params_dict), "a model of one's own's labels are its parameters' names"
     assert scales and all(l.startswith("$") for l in scales), scales
     assert any("nm/ND" in l for l in scales), "x_scale should carry nm/ND"
-
-def test_gui_form_labels_are_prettified(monkeypatch):
-    from PySide6.QtWidgets import QLabel
-    from core.Helpers import labels
-    from core.gui.widgets.help_badge import help_label
-
-    qt_app()
-    # no label a page passes has a rich form today, so the table is handed one of its own here
-    monkeypatch.setitem(labels.GUI_HTML, "F0 (ND forcing amplitude)", "F<sub>0</sub> (ND forcing amplitude)")
-    holder = help_label("F0 (ND forcing amplitude)", "help text")
-    lbl = holder.findChild(QLabel)
-    assert lbl is not None and "F<sub>0</sub>" in lbl.text()
-    # a panel still builds with the prettify hook in place
-    from core.gui.panels.inference_tabs import InferPanel
-    build_part(InferPanel, screen=None)
 
 def test_a_theme_flip_between_build_and_save_cannot_split_a_figure():
     """THE 2026-08-25 RENDERING FAILURE, pinned, with its own counterfactual.

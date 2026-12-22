@@ -2,11 +2,10 @@
 
 A ``Refusal`` names the setting at fault by a key from ``core.refusals.FIELDS`` and never a box,
 tab, button or flag. A step's page puts ``fix_sentence(exc.field, here=...)`` beneath the message in the shared
-question (``StepPage._refusal``), Records and the model builder put it in the yellow "Check your inputs" box
-(``widgets/refusal_box.py``), and a step's form labels each row ``label(key)`` (``Form.add``), as the model builder
-labels its scale rows -- ``add_help_row(sform, label("x_scale"), ...)`` -- so a control is named in ONE place
-and a renamed one cannot leave a stale sentence behind. ``add_help_row`` and a form's row apply
-``labels.pretty_gui`` to whatever they are given (``core/gui/widgets/help_badge.py``), so the strings
+question (``StepPage._refusal``), the page a model is typed on puts it in the question a save that failed shows, and
+Records in the yellow "Check your inputs" box (``widgets/refusal_box.py``). A step's form labels each row ``label(key)``
+(``Form.add``), so a control is named in ONE place and a renamed one cannot leave a stale sentence behind. A form's row
+applies ``labels.pretty_gui`` to whatever it is given (``core/gui/widgets/form.py``), so the strings
 here are the plain forms, a unit standing beside its field and never in its label, and the read-back
 pin compares ``pretty_gui(label(key))`` against the QLabels shown at the place a tuple names.
 
@@ -115,9 +114,6 @@ CONTROL: dict[str, tuple[str | tuple[str, ...], str] | str | None] = {
     "units": ("model", "Units"),
     "model": ("model", "Model"),
     "device": None,
-    # the name a model's ranges are saved under, which the builder does not ask for: the refusal says what stands
-    # in the way
-    "ranges": None,
     "prior": ("prior", "Saved prior"),
     "posterior": ("training", "Saved posterior"),
     # the drive's phase at the first frame of a table of recordings
@@ -131,16 +127,18 @@ CONTROL: dict[str, tuple[str | tuple[str, ...], str] | str | None] = {
     "learned": ("model", "Statistic sets"),
     # the random seed of a training's run; a check's run draws its own, which its record names
     "seed": (_TRAINS, "Seed"),
-    # the model builder, in Your own models. The parameter rows repeat per parameter, so the label is
-    # the row's own ("value" / "min" / "max") and the message names which parameter.
-    "param_value": ("models", "value"),
-    "param_min": ("models", "min"),
-    "param_max": ("models", "max"),
-    "init": ("models", "init"),
-    "x_scale": ("models", "x_scale (nm)"),
-    "t_scale": ("models", "t_scale (s)"),
-    # the parts of a model as a draft of it is judged, each named by its own row where it is typed
-    "equation": None, "expression": None, "drive": None, "constant": None, "scale": None,
+    # the page a model is typed on, in Your own models. Its rows repeat, a variable, a parameter, a scale to each, so the
+    # label is the column's title or the table's heading, and the message names which row.
+    "equation": ("models", "Equations"),
+    "init": ("models", "Starts at"),
+    "expression": ("models", "Named expressions"),
+    "drive": ("models", "Drives"),
+    "constant": ("models", "Constants"),
+    "param_value": ("models", "Usual value"),
+    "param_min": ("models", "Range searched"),
+    "param_max": ("models", "Range searched"),
+    "scale": ("models", "Scales"),
+    "ranges": ("models", "Name of the ranges"),
     # the checks' own settings, on the Checks step's form: the step check's observations at each step, and the rows
     # the use of each part of the input reads
     "observations": ("checks", "Observations at each step"),
@@ -185,7 +183,13 @@ _RECORDED = ("prior", "training", "infer", "narrowing")
 ASKED_ON = {"accept_truncated": ("training",),
             "accept_other_observation": ("infer",), "name": _RECORDED, "note": _RECORDED, "resume_fit": ("narrowing",)}
 #: What a part says of a setting it holds itself, where the table's sentence lists every place that holds it.
-ON_A_PART = {("note", "records"): f"Edit it in the Note box {_in('records')}."}
+ON_A_PART = {("note", "records"): f"Edit it in the Note box {_in('records')}.",
+             # a model being typed has its own name and its own units there, and a file of its folder that cannot be
+             # read is corrected in the folder, whichever step the table names for choosing one
+             ("model", "models"): "Set it in 'Name' on this page.",
+             ("units", "models"): "Set it in 'Units' on this page.",
+             **{(kind, "models"): "Correct that file, or move it out of the model's folder."
+                for kind in ("bounds", "cell", "experiment")}}
 #: What a step says of a refusal of its own run under a setting the table names on another step's form: one its page
 #: does not show, or one a page of its own holds under another label.
 ON_A_STEP = {("design", "checks"): "Correct the design's file in the model's folder of experiments.",

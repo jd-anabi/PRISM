@@ -43,10 +43,6 @@ CHOOSER_TITLE = "Import a model's folder"
 BUSY_TITLE, BUSY_TEXT = "A task is running", "Wait for the running task to finish before {} a model."
 OK_TEXT = "OK"
 
-# How far in from the part's edges the builder stands, at the ordinary text size. The list is a page of the look and
-# keeps the look's own margin; the builder is a plain form, which brings none.
-_BUILDER_MARGIN = 12
-
 
 def used_words(uses) -> str:
     """The records ``uses`` (``used.Use``) counted in words: the trainings, finished or kept partway, the averages of
@@ -120,8 +116,6 @@ class ModelsScreen(QWidget):
         super().__init__(parent)
         self._on_saved = on_saved
         self.builder = ModelBuilderScreen(on_saved=self._saved, on_back=lambda: self._turn_to("list"))
-        margin = design.scaled(_BUILDER_MARGIN)
-        self.builder.setContentsMargins(margin, margin, margin, margin)
 
         self.page = Page()
         head = PageHead(TITLE, SENTENCE)
@@ -159,8 +153,9 @@ class ModelsScreen(QWidget):
         layout.addWidget(self._pages)
 
     def set_small(self, on: bool) -> None:
-        """The form of the low window, or the usual one, for the list; the builder has one form."""
+        """The form of the low window, or the usual one, for both pages."""
         self.page.set_small(on)
+        self.builder.set_small(on)
 
     @reported()
     def showEvent(self, event):
@@ -181,9 +176,9 @@ class ModelsScreen(QWidget):
         return PAGES[self._pages.currentIndex()]
 
     def first_focus(self) -> QWidget:
-        """Where the keyboard starts: on the builder its first setting, the model's name; on the list, which has
-        no setting, the button that opens the builder, which starts no run."""
-        return self.builder.name_edit if self.current_page() == "builder" else self.type_button
+        """Where the keyboard starts: on the builder where that page says, the model's name unless it opened closed; on
+        the list, which has no setting, the button that opens the builder, which starts no run."""
+        return self.builder.first_focus() if self.current_page() == "builder" else self.type_button
 
     def _turn_to(self, name: str) -> None:
         """Show a page from a button of this part, and give its first stop the keyboard, as a move does."""

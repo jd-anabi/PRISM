@@ -59,7 +59,7 @@ working across every bump, and reading a file never rewrites it: an older file b
 saved.
 
   v1  each param a bare scalar; ``nd_bounds`` auto-generated a placeholder box.
-  v2  per-parameter ``(lo, hi)``, so the builder can set a tighter SBI box than the placeholder.
+  v2  per-parameter ``(lo, hi)``, so that a model can have a tighter SBI box than the placeholder.
       The emitted ND Bounds carry the user's box verbatim.
   v3  per-parameter ``"box"``, one of ``BOX_KINDS``. A variable may declare a drive of its own,
       ``"forcing": null | {"kind": "sin|step|triangular|exponential", "params": {"amp": 1.0, ...},
@@ -135,8 +135,6 @@ _START_DRAWS = ("whole", "uniform")
 # 32 bits wide on Windows, so a bound past these would pass the reader and fail at the first draw, in numpy's words.
 WHOLE_START_LIMITS = (-2 ** 31, 2 ** 31 - 1)
 _ENTRY_POINT_KEYS = ("name", "unit", "scale", "derived")
-# The parts of version 4, each in the words the model builder's read-only sentence names it by.
-_PART_WORDS = (("intermediates", "named intermediates"), ("entry_points", "entry points"), ("constants", "constants"))
 # An identifier in an expression's text: what a migrated entry point's name must not be.
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 # Per-parameter box COORDINATE. "linear" is the historical (and still default) behaviour; "log" makes
@@ -250,9 +248,8 @@ def list_user_models() -> list:
 
 def nd_bounds(v: float) -> tuple:
     """The placeholder inference box for a parameter whose bounds the user has not set: (v-pad, v+pad)
-    with pad = max(|v|, 1). PUBLIC because the model builder's 'auto' checkbox has to reproduce it
-    exactly (one rule, two callers) -- it used to be reached through the underscore across a module
-    boundary, which is what got it promoted."""
+    with pad = max(|v|, 1). PUBLIC because a model being typed is proposed the same range
+    (``model_draft.follow_the_value``): one rule, two callers."""
     pad = max(abs(v), 1.0)
     return (v - pad, v + pad)
 
@@ -291,10 +288,9 @@ def forcing_value_problem(var_name: str, pname: str, value: float) -> "str | Non
 
 def t_scale_problem(t_scale: float) -> "str | None":
     """The sentence refusing a t_scale at or above ``T_SCALE_MAX_S``, or None when it is below.
-    ``t_scale`` must already be finite and positive. PUBLIC and a sentence because it has two callers
-    that must say the same thing: the save's check of the display scales raises it as a ValueError,
-    and the model builder's Validate raises it as a Refusal keyed to the t_scale box -- before this,
-    Validate passed the value and only Save refused it, on the status line. One rule, one wording."""
+    ``t_scale`` must already be finite and positive. The version-3 check of the two scales raises it, so
+    that an older file is refused in the words it always was; a scale with a range of its own is held to
+    ``t_scale_top_problem``."""
     if t_scale >= T_SCALE_MAX_S:
         return (f"t_scale must be below {T_SCALE_MAX_S:g} s: slower models exceed the transient "
                 f"budget (N_ND_MAX={config.N_ND_MAX} fine steps at the {config.DT_EXP_S * 1e3:g} ms "
@@ -845,27 +841,6 @@ def _current_form(doc) -> dict:
     return to_version_5(to_version_4(doc))
 
 
-def version_4_parts(doc4: dict) -> list:
-    """The parts of version 4 a doc uses, in words and in the file's order: "random starts", when a variable's start is
-    drawn at random (the variables come first), then "named intermediates", "entry points", "constants". A part
-    declared empty is not used."""
-    drawn = ["random starts"] if any(is_random_start(v.get("init")) for v in doc4.get("variables", ())) else []
-    return drawn + [words for key, words in _PART_WORDS if doc4.get(key)]
-
-
-def _scales_not_shown(doc5: dict) -> list:
-    """What of a version-5 doc's scales the model builder's form cannot hold, in words: it holds one number in nm and
-    one in s, and a save from it ranges each from half to twice its number."""
-    scales, words = doc5["rescale"], []
-    if any(scales[name]["unit"] != unit for name, unit in _OWN_SCALES.items()):
-        words.append("a scale in another unit than nm or s")
-    if any(scales[name] != proposed_scale(scales[name]["value"], scales[name]["unit"]) for name in _OWN_SCALES):
-        words.append("a scale with a range of its own")
-    if len(scales) > len(_OWN_SCALES):
-        words.append("a scale beyond those of length and time")
-    return words
-
-
 def compile_model(doc: dict) -> CompiledUserModel:
     """Compile a version-4 or 5 doc's texts -- its variables, intermediates, entry points and constants -- with
     ``parse_user_model``; raises ModelParseError naming the names at fault."""
@@ -889,21 +864,6 @@ def load_user_model(path) -> dict:
         raise ValueError(f"File name '{path.stem}' does not match model name '{doc['name']}'.")
     doc["name"] = doc["name"].upper()
     return doc
-
-
-def builder_view(path) -> tuple:
-    """``(doc, reason)``: the model file at ``path`` in the version-5 form (``load_user_model``), with None when the
-    model builder may edit it, or with the sentence saying why it opens read-only: it uses a part the builder cannot
-    show yet, which a save from the builder, writing only what its form holds, would drop. A version-3 file with a drive
-    uses one, its entry point, and so does a model whose start is drawn at random, the form holding one number for a
-    start, and one whose scales are not two numbers in nm and s, each ranged from half to twice (``_scales_not_shown``).
-    The file is only read."""
-    doc = load_user_model(path)
-    parts = version_4_parts(doc) + _scales_not_shown(doc)
-    if not parts:
-        return doc, None
-    return doc, (f"This model uses {_listed(parts)}, which the model builder cannot show yet. It is open read-only, "
-                 f"so that a save cannot drop them.")
 
 
 def save_user_model(doc: dict, *, ranges: str = "default", units=None, drives=None, also=()) -> Path:

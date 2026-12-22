@@ -1593,7 +1593,7 @@ def test_ctrl_r_opens_the_run_whenever_the_foot_is_a_button(tmp_path):
 def test_during_a_run_every_setting_is_locked_but_appearance_and_every_page_reads(tmp_path, monkeypatch):
     """From a run's start to its end every setting of every page that starts runs is locked, and in Settings the memory
     limit and the reading of the free memory; Records' note, its delete and its clearing of leftovers, and Your own
-    models' validate, save and delete, are refused after the click, each with its own sentence, as they are today, and
+    models' save and delete, are refused after the click, each with its own sentence, as they are today, and
     change nothing; while the rail, every part and every step, Home, Help, Records' lists, the choice of appearance and
     the keep-awake switch stay usable. At the run's end every setting is free again."""
     from core.artifacts import ArtifactStore, use_store
@@ -1628,16 +1628,11 @@ def test_during_a_run_every_setting_is_locked_but_appearance_and_every_page_read
                 refused, ("setting a note", "deleting an artifact", "removing leftovers"))] == [True] * 3, refused
             assert (store.get("prior", ids["prior"]).note, leftover.is_dir()) == (note, True), (
                 "a refused action changed the store")
-            builder = models.builder
-            builder._validate()
-            validating = builder.status.text()
-            builder._save()
-            assert (validating, builder.status.text()) == (
-                "⚠ A task is running -- wait for it to finish before validating.",
-                "⚠ A task is running -- wait for it to finish before saving.")
+            models.builder.save_button.click()
             models._delete_user_model("BROKEN")
             assert [(told.title, told.sentence) for told in all_asked()] == [
-                ("A task is running", "Wait for the running task to finish before deleting a model.")]
+                ("A task is running", f"Wait for the running task to finish before {doing} a model.")
+                for doing in ("saving", "deleting")]
             for place in keys.PARTS:
                 window.go_to(place.key)
                 assert window.current_place()[0] == place.key and window.shell.rail.row(place.key).isEnabled()
@@ -3794,28 +3789,6 @@ def test_the_list_of_your_own_models_fits_the_window_at_its_least_size(tmp_path,
                 window.hide()
 
 
-def test_the_builder_sends_a_taken_name_back_to_your_own_models(monkeypatch):
-    """A new model saved under the name of one that exists is refused before anything is written, and the sentence
-    sends the person to Your own models, where the list of models stands."""
-    from core.Helpers import model_store
-    from core.gui.screens.model_builder_screen import ModelBuilderScreen
-    qt_app()
-    saved = []
-    monkeypatch.setattr(model_store, "save_user_model", saved.append)
-    builder = build_part(ModelBuilderScreen)
-    builder.vars_edit.setText("x")
-    builder._set_variables()
-    builder._var_rows[0].drift.setText("-k*x")
-    builder._var_rows[0].noise.setText("d0")
-    builder.name_edit.setText(TYPED_MODEL)                        # a model shipped with PRISM
-    builder._detect_params()
-    builder._save()
-    assert saved == [], "a taken name was written over"
-    said = builder.status.text()
-    assert said.endswith(f"A model named '{TYPED_MODEL}' already exists -- edit it from Your own models or pick another "
-                         "name."), said
-
-
 def test_a_delete_leaves_the_keyboard_on_the_lists_first_stop(tmp_path, monkeypatch):
     """A model deleted from the list takes its row away, and with it the Delete that was pressed and held the
     keyboard: the keyboard goes to the list's first stop, the button that opens the builder, given as a move of
@@ -3943,12 +3916,12 @@ def _margins(window, part):
 
 
 def test_every_place_but_home_stands_the_same_margin_from_the_rail_and_the_windows_edges(monkeypatch):
-    """Records, Help and the builder of Your own models stand their first frame or their first line twelve pixels in
+    """Records and Help stand their first frame or their first line twelve pixels in
     from the rail, from the window's right edge, from its top and from its bottom, at the ordinary text size, and as
     much more as a larger text size scales it, opened first in the usual layout and in the small one: each by what its
-    own layout holds. Home, Settings, the list of Your own models and every step of Parameter inference are pages of the
-    look, which keep its page margin and stand alike, and the window gives them none: the first step and the last are
-    measured."""
+    own layout holds. Home, Settings, both pages of Your own models and every step of Parameter inference are pages of
+    the look, which keep its page margin and stand alike, and the window gives them none: the first step and the last
+    are measured."""
     from PySide6.QtCore import QMargins
     from core import registry
     from tests._look_helpers import text_size
@@ -3971,11 +3944,9 @@ def test_every_place_but_home_stands_the_same_margin_from_the_rail_and_the_windo
                     models = window.part("models")
                     window.go_to("models", "builder")
                     QApplication.processEvents()
-                    stands = _inside(models.builder, models)
-                    assert (stands.left(), stands.top(), models.width() - stands.right() - 1,
-                            models.height() - stands.bottom() - 1) == (design.scaled(12),) * 4, (factor, low)
+                    assert _inside(models.builder, models) == models.rect(), (factor, low)
                     settings, home = window.part("settings"), window.part("home")
-                    for part in (home, settings, models):
+                    for part in (home, settings, models, models.builder):
                         assert part.contentsMargins() == QMargins(0, 0, 0, 0), "a page was given the old margin"
                         assert part.page.box.contentsMargins() == home.page.box.contentsMargins()
                     for step in (window.part("inference").config_panel, window.part("inference").tsnpe_panel):

@@ -112,11 +112,14 @@ class Draft:
 class Line:
     """One thing said before a save: ``kind`` "err", which keeps the model from being saved, "warn" or "ok"; the
     ``sentence``; and for an error the ``field`` it is under, a refusal's, and the ``row`` it stands with: the place of a
-    variable, a named expression or a drive, the name of a constant, a parameter or a scale, None for no one row."""
+    variable, a named expression or a drive, the name of a constant, a parameter or a scale, None for no one row. ``part``
+    is which of its row's fields it is about where ``field`` does not tell: "name" or "noise" of a variable whose equation
+    is not at fault, "value", "lo" or "hi" of a scale."""
     kind: str
     sentence: str
     field: str | None = None
     row: int | str | None = None
+    part: str = ""
 
 
 @dataclass(frozen=True)
@@ -152,7 +155,7 @@ def open_draft(name: str, ranges: str | None = None) -> Draft:
     that does not read as the store refuses it."""
     path = config.model_file(name)
     digest, doc = _digest(path), model_store.load_user_model(path)
-    stems = list(dict.fromkeys(file.stem for file in input_files.listed(config.bounds_folder(name))))
+    stems = ranges_of(name)
     if ranges is None:
         ranges = next((stem for stem in stems if stem.lower() == "default"), stems[0] if stems else "default")
     elif ranges not in stems:
@@ -176,6 +179,11 @@ def open_draft(name: str, ranges: str | None = None) -> Draft:
         ("variables", "equations"), ("intermediates", "named expressions"), ("entry_points", "drives"),
         ("constants", "constants")) if (doc.get(part) or None) != (held.get(part) or None))
     return draft
+
+
+def ranges_of(name: str) -> list[str]:
+    """The bounds files of the model ``name``, each by its name without the ending, in order; one name once."""
+    return list(dict.fromkeys(file.stem for file in input_files.listed(config.bounds_folder(name))))
 
 
 def with_ranges(draft: Draft, ranges: str) -> Draft:
@@ -406,7 +414,8 @@ def _judge_texts(draft: Draft) -> list[Line]:
         elif not str(row.get("drift") or "").strip():
             lines.append(Line("err", f"{name} has no equation yet.", field="equation"))
         elif name in seen:
-            lines.append(Line("err", f"There is a variable {name} above already.", field="equation", row=at))
+            lines.append(Line("err", f"There is a variable {name} above already.", field="equation", row=at,
+                              part="name"))
         else:
             why = _start_trouble(name, row.get("init"))
             if why:
@@ -507,6 +516,9 @@ def _placed(refused: ModelParseError, draft: Draft) -> Line:
         found = re.search(r"'([^']*)'", message)
         name = found.group(1) if found else ""
         part = next((part for part in ("intermediates", "entry_points", "variables") if name in _names(draft, part)), "")
+        if name and not part:                                    # a name a parameter cannot have, in the text it is in
+            return next((replace(line, sentence=said) for line in _reading(draft, name)),
+                        Line("err", said, field="equation"))
     if part == "constants":
         return Line("err", said, field="constant", row=name)
     row = _names(draft, part).index(name) if part and name in _names(draft, part) else None
@@ -514,7 +526,17 @@ def _placed(refused: ModelParseError, draft: Draft) -> Line:
         return Line("err", said, field="expression", row=row)
     if part == "entry_points":
         return Line("err", said, field="drive", row=row)
-    return Line("err", said, field="equation", row=row)
+    return Line("err", said, field="equation", row=row, part=(
+        "noise" if message.startswith("D of ") else "name" if "variable name" in message else ""))
+
+
+def _reading(draft: Draft, name: str):
+    """A line, saying nothing yet, for each text of ``draft`` that reads ``name``, in the order the page has them."""
+    for part, key, field_name, which in (("variables", "drift", "equation", ""), ("variables", "D", "equation", "noise"),
+                                         ("intermediates", "expr", "expression", "")):
+        for at, row in enumerate(getattr(draft, part)):
+            if name in user_model.identifiers(str(row.get(key) or "")):
+                yield Line("err", "", field=field_name, row=at, part=which)
 
 
 def _names(draft: Draft, part: str) -> list[str]:
@@ -632,29 +654,31 @@ def _judge_params(draft: Draft, names, *, ranges_alone: bool) -> list[Line]:
 
 def _judge_scales(draft: Draft, units: dict, *, ranges_alone: bool) -> list[Line]:
     """The same for the scales, ``units`` giving each its unit. One with nothing given is left out of the ranges, which
-    only the two every model has may not be."""
+    only the two every model has may not be. Ranges alone hold no usual value, so there one that is blank is no error."""
     lines = []
     for name in units:
         held = draft.scales[name]
         value, lo, hi = (held[key] for key in _NUMBERS)
-        why = ""
+        why, part = "", "lo"
+        blank = next((key for key in (_LIMITS if ranges_alone else _NUMBERS) if not _finite(held[key])), None)
         if all(number is None for number in (value, lo, hi)):
-            why = f"{name} needs a usual value and a range." if name in _OWN_SCALES else ""
-        elif not all(map(_finite, (value, lo, hi))):
-            why = f"{name} needs a usual value and both ends of its range."
+            why, part = f"{name} needs a usual value and a range." if name in _OWN_SCALES else "", "value"
+        elif blank:
+            why, part = f"{name} needs {'' if ranges_alone else 'a usual value and '}both ends of its range.", blank
         elif lo <= 0:
             why = f"The lower limit of {name} must be above 0: it is {_said(lo)}."
         elif not lo < hi:
             why = f"The range of {name} must go up: it is {_said(lo)} to {_said(hi)}."
-        elif not lo <= value <= hi:
-            why = f"The usual value of {name}, {_said(value)}, is outside its range, {_said(lo)} to {_said(hi)}."
+        elif value is not None and not lo <= value <= hi:
+            why, part = (f"The usual value of {name}, {_said(value)}, is outside its range, {_said(lo)} to {_said(hi)}.",
+                         "value")
             if ranges_alone:
                 lines.append(Line("warn", why))
                 continue
         elif name == "t_scale" and _is_a(units[name], "s"):
-            why = model_store.t_scale_top_problem(_in_seconds(hi, units[name])) or ""
+            why, part = model_store.t_scale_top_problem(_in_seconds(hi, units[name])) or "", "hi"
         if why:
-            lines.append(Line("err", why, field="scale", row=name))
+            lines.append(Line("err", why, field="scale", row=name, part=part))
     return lines
 
 
@@ -809,14 +833,25 @@ def _judge_name(draft: Draft) -> tuple[str, list[Line]]:
     elif draft.used and _changed_beside_ranges(draft):
         lines.append(Line("err", f"{used_sentence(draft)} Only ranges can be added to it: save the other changes under "
                                  f"another name.", field="model"))
-    if not str(draft.ranges or "").strip():
-        lines.append(Line("err", "The ranges have no name yet.", field="ranges"))
-    elif not lines and _new_ranges(draft):
-        taken = next((path.name for folder in (config.bounds_folder(name), config.cells_folder(name))
-                      for path in input_files.listed(folder) if path.stem.casefold() == draft.ranges.casefold()), None)
-        if taken:
-            lines.append(Line("err", f"{taken} is there already. Give these ranges another name.", field="ranges"))
+    blank = not str(draft.ranges or "").strip()
+    why = ranges_trouble(name, draft.ranges) if blank or (not lines and _new_ranges(draft)) else ""
+    if why:
+        lines.append(Line("err", why, field="ranges"))
     return name, lines
+
+
+def ranges_trouble(model: str, ranges: str) -> str:
+    """Why ``ranges`` cannot be the name of new ranges of ``model``: it is blank, it can name no file, or a bounds file or
+    a cell has it already, in either format and any case; "" when it can."""
+    if not str(ranges or "").strip():
+        return "The ranges have no name yet."
+    try:
+        model_store.ranges_name(ranges)
+    except Refusal as refused:
+        return refused.message
+    taken = next((path.name for folder in (config.bounds_folder(model), config.cells_folder(model))
+                  for path in input_files.listed(folder) if path.stem.casefold() == ranges.casefold()), None)
+    return f"{taken} is there already. Give these ranges another name." if taken else ""
 
 
 def _file_now(draft: Draft) -> str:

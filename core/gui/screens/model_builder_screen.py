@@ -1,569 +1,919 @@
-"""The user-defined model builder (reached from the list under Your own models).
+"""The page a model is typed on, reached from the list under Your own models.
 
-Declare state variables, then per variable type the deterministic RHS of dx/dt and the white-noise
-strength D (each step of the simulation scales its noise by g = sqrt(2*D); parameters and numbers give additive
-noise, a state variable multiplicative noise). Equations are NONDIMENSIONAL (nothing auto-nondimensionalizes). x_scale /
-t_scale redimensionalize the model's displacement and time, and for a model eligible for inference (at least
-one parameter) both are also inferred, within half to twice the values given. Variable 1 is the observable,
-the one a recording measures. The builder writes the model file's version 5.
+The equations stand at the left, with the expressions they name and the drives that act on them; what PRISM found in them
+at the right, each parameter and each scale with its usual value and the range a training searches; and under both, what
+a save would do and what stands in its way. The model itself, half typed or wrong, is a ``model_draft.Draft``: the page
+shows it, keeps it as the fields stand, and hands it to ``read_draft`` and ``save_draft``, which judge it. No rule about
+models is written here.
 
-A saved model that uses a part the builder cannot show yet -- a start drawn at random, named intermediates, entry
-points or constants, and a version-3 model's drive per variable is an entry point now; a scale in another unit than
-nm or s, with a range other than half to twice its value, or beyond the two -- opens read-only
-(``model_store.builder_view``): a save writes only what the form holds, and would drop the part.
+READING AS TYPED. The equations are read a moment after the last key, on a thread of their own that touches nothing of
+the toolkit, so typing never waits; a reading that something was typed since is dropped, and the next is shown. A save
+reads the page itself first, as it stands at the press. While an equation does not read, the tables stay as they were.
 
-Everything here is light (sympy parse + a 100-step batch-1 smoke integration, milliseconds), so it all
-runs on the GUI thread -- no run host, no dispatch. Saving is refused while a task runs anywhere in the
-app (refreshing the model combos mid-run would fight the app-wide control lock), and persistence goes
-through core/Helpers/model_store.py (the JSON + the bounds/cells/units triple, in the model's own folder).
+A MODEL THAT WAS USED. One that a record in Records was made with opens closed, saying which: its files stay as they are,
+or the record would tell of a model that is no longer there. "Save a copy…" opens every field under another name, and
+"Add ranges…" the ranges alone, under a name of their own. A model whose file holds what no field here shows opens closed
+and stays so: a save would drop it.
+
+The page asks nothing as it is left: what is typed stays on it until another model is opened or a new one begun.
 """
-import math
+import copy
+import logging
+import threading
 
-import torch
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QFormLayout, QGroupBox, QHBoxLayout, QLabel,
-                               QLineEdit, QPushButton, QScrollArea, QStackedWidget,
-                               QVBoxLayout, QWidget)
+from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
-from core import config, registry
-from core.config import DT_EXP_S
-from core.Helpers import model_store
-from core.Models import stepping
-from core.Models.user_model import ModelParseError, parse_user_model
-from core.refusals import Refusal, refuse, require_positive
+from core import registry
+from core.artifacts import used
+from core.Helpers import model_draft, model_store
+from core.Helpers.model_import import listed
+from core.Models import user_model
+from core.refusals import Refusal
 
-from .. import fields as gui_fields
-from ..design import SPACE
+from .. import design, fields, style
 from ..run.controller import controller
-from ..widgets.refusal_box import show_refusal
-from ..widgets.help_badge import add_help_row
-from ..widgets.labeled_inputs import FloatField
-from ..widgets.field_row import LabeledFieldRow
-from ..widgets.forms import make_form
+from ..run.view import WordsAndButtons
+from ..step_facts import LEADS
+from ..widgets.ask import ask, ask_text
+from ..widgets.choice import Choice
+from ..widgets.form import READ_AFTER_MS, _Line
+from ..widgets.help_badge import HelpBadge
+from ..widgets.message_row import MessageRow
+from ..widgets.page import Columns, Page, PageHead, _may_wrap, _ring_room
+from ..widgets.ruled import Ruled, SectionHead
+from .model_rows import (FORCES, LENGTHS, NAME_W, TIMES, ConstantRow, DriveRow, ExpressionRow, NumberTable, StartField,
+                         UnitChoice, VariableRow, column_gap, flat, outline, table_title)
 
-HELP = {
-    "name": "The model's name as it appears in every model dropdown. Letters/digits/_ (max 24).",
-    "variables": "Comma-separated state variable names, e.g. `x, y`. One first-order equation per "
-                 "variable; the FIRST variable is the observable, the one a recording measures. A "
-                 "2nd-order system "
-                 "must be written as two first-order equations.",
-    "drift": "The deterministic right-hand side of dx/dt (nondimensional; may be nonlinear). Use the "
-             "declared variables, parameters (any new name), numbers, + - * / ^ ( ) and "
-             "sin cos tan asin acos atan sinh cosh tanh exp log sqrt abs sign, pi.",
-    "D": "White-noise strength D (<xi(t)xi(t')> = 2 D delta): each step of the simulation scales its "
-         "noise by sqrt(2*D). Use parameters/numbers for additive noise, or reference state variables for "
-         "multiplicative (state-dependent) noise; 0 = noiseless.",
-    "init": "Initial condition for this variable (nondimensional).",
-    "x_scale": "Length scale (nm per ND unit). It redimensionalizes the model's displacement, and "
-               "for a model eligible for inference (at least one parameter) it is also inferred, "
-               "within half to twice this value.",
-    "t_scale": "Time scale (seconds per ND time unit). It maps ND time to seconds, and "
-               "for a model eligible for inference (at least one parameter) it is also inferred, "
-               "within half to twice this value.",
-}
+log = logging.getLogger(__name__)
 
-_SMOKE_STEPS = 100          # validation integration length (batch 1 -- milliseconds)
-_SMOKE_SEED = 0             # the validation integration's unit normals: the same draws at every check
+TITLE = "Your model"
+SENTENCE = "Type the equations. PRISM finds the parameters in them and asks for a range for each."
+EQUATIONS_NOTE = ("One row a variable. The first is what a recording measures. The rate is how fast the variable changes. "
+                  "The noise is its strength D: each step of a simulation scales its noise by the square root of 2D, "
+                  "and 0 is none.")
+#: The functions an equation may name, as a person writes them.
+FUNCTIONS = ("sin", "cos", "tan", "asin", "acos", "atan", "sinh", "cosh", "tanh", "exp", "log", "sqrt", "abs", "sign")
+EQUATION_HELP = ("An equation holds the variables, the named expressions, the drives, numbers, pi, + - * / ^ ( ), and "
+                 f"{', '.join(FUNCTIONS[:-1])} and {FUNCTIONS[-1]}. Any other name in it is a parameter. It has no units: "
+                 "the scales give it a length and a time.")
+EXPRESSIONS_NOTE = "Shorthands the equations use. Leave empty if you have none."
+DRIVES_NOTE = "What acts on the model from outside, such as a force on the bundle. Leave empty if you have none."
+FOUND_TITLE = "Parameters found ({})"
+FOUND_NOTE = ("A training searches the whole of each range. Read as: this changes how the training reads the parameter. "
+              "Draws stay even across the range.")
+NONE_FOUND = "None yet. Each name in the equations that is nothing else here becomes a parameter."
+UNITS_NOTE = "The scales and the drives are in these. A change here leaves the numbers as you typed them."
+RANGES_NOTE = "The ranges are saved under this name, so that a model can have several."
+SCALE_WORDS = {"x_scale": "one unit of length, in {}", "t_scale": "one unit of time, in {}"}
+NOT_IN_FILE = "; not in this file"
+BEFORE_TITLE, CLOSED_TITLE = "Before you save", "About this model"
 
+SAVE_WORDS, BACK_WORDS = "Save model", "Back to your models"
+COPY_WORDS, ADD_RANGES_WORDS = "Save a copy…", "Add ranges…"
+COPY_TITLE, COPY_SENTENCE = "Save a copy", ("The copy opens here with every field open. {} stays as it is, and nothing is "
+                                            "written until you save.")
+RANGES_TITLE, RANGES_SENTENCE = "Add ranges", ("The ranges open here, to be changed and saved under a name of their own. "
+                                               "Nothing else of {} changes.")
+RANGES_OPEN = "Only its ranges are open here, to be saved as new ones."
+KEEP_IT, REMOVE_IT = "Keep it", "Remove it"
+BUSY_TITLE, BUSY_TEXT, OK_TEXT = "A task is running", "Wait for the running task to finish before saving a model.", "OK"
+NOT_SAVED = "Model not saved"
 
-class _VarRow(QGroupBox):
-    """One state variable's definition: drift | D | init."""
-
-    def __init__(self, var_name: str, parent=None):
-        super().__init__(f"d{var_name}/dt", parent)
-        self.var_name = var_name
-        form = make_form(self)
-
-        self.drift = QLineEdit()
-        self.drift.setPlaceholderText(f"e.g. mu*{var_name} - {var_name}^3")
-        self.noise = QLineEdit("0")
-        self.init = FloatField(0.0)
-
-        add_help_row(form, "drift", self.drift, HELP["drift"])
-        add_help_row(form, "D", self.noise, HELP["D"])
-        add_help_row(form, "init", self.init, HELP["init"])
-
-    def values(self) -> dict:
-        """The variable as a model file holds it: exactly its name, drift, noise strength and initial condition."""
-        return {"name": self.var_name, "drift": self.drift.text(), "D": self.noise.text() or "0",
-                "init": self.init.value()}
-
-    def populate(self, v: dict) -> None:
-        self.drift.setText(str(v.get("drift", "")))
-        self.noise.setText(str(v.get("D", "0")))
-        init = v.get("init", 0.0)
-        if model_store.is_random_start(init):
-            # The box holds one number, so a model with a start drawn at random opens read-only
-            # (model_store.builder_view); its box says the range in words.
-            self.init.setText(f"{init['draw']} from {init['lo']:g} to {init['hi']:g}")
-        else:
-            self.init.setText(repr(float(init)))
+#: A blank row of each kind, as the page begins with one.
+_NO_VARIABLE = {"name": "", "drift": "", "D": "0", "init": 0.0}
+_NO_EXPRESSION = {"name": "", "expr": ""}
+#: The widest name a model can have: a question that says why a name is taken keeps the room for it.
+_WIDEST_NAME = "M" * 24
+#: How often a reading under way is looked at, in milliseconds.
+_LOOK_MS = 20
+_KINDS = {"err": "err", "warn": "warn", "ok": "fine"}
 
 
-class _ParamRow(QWidget):
-    """One parameter's ground-truth value, its SBI inference box, and that box's coordinate.
+class _Rows(QWidget):
+    """A heading whose link adds a row, a note, the rows with their columns' titles, and a rule under them. Where
+    ``blank`` is given, one row is always there, that one while nothing is typed."""
 
-    TWO lines, deliberately: ``value | auto | min | max`` then ``box``. The first line already packs
-    3 fields + 4 labels + a checkbox -- the most crowded composite row in the app, the worst
-    offender for splitting an already-narrow controls column N ways; a fifth control on it
-    would leave each field a few characters wide again. Both lines are ``LabeledFieldRow``, so the
-    minimum widths and growth policy stay in the one place that owns them.
+    changed = Signal()
+    joined = Signal()                                        # a row came or went: the keyboard's way goes through others
 
-    'auto' reproduces the placeholder box ``model_store.nd_bounds`` (v - pad, v + pad); unchecking it
-    exposes an editable (min, max) for a tighter, physical prior. ``spec()`` returns
-    (value, lo, hi, box) and is the single reuse of the placeholder rule when auto is on.
-    """
+    def __init__(self, heading: str, add_words: str, note: str, make, blank: dict | None, titles=None) -> None:
+        super().__init__()
+        self._make, self._blank, self._open = make, blank, True
+        self.rows: list = []
+        lines = QVBoxLayout(self)
+        flat(lines)
+        lines.setSpacing(design.scaled(design.GAP["field_message"]))
+        head = SectionHead(heading)
+        self.add_button = link(add_words)
+        self.add_button.clicked.connect(self._add_pressed)
+        head.add_right(self.add_button)
+        lines.addWidget(head)
+        lines.addWidget(_note(note))
+        room = design.scaled(design.GAP["side_block"])
+        table = Ruled(bottom=design.SIZE["rule"], gap_top=0 if titles is not None else room, gap_bottom=room)
+        if titles is not None:
+            table.box.addWidget(titles)
+        self._box = QVBoxLayout()
+        flat(self._box)
+        self._box.setSpacing(design.scaled(design.GAP["side_block"]))
+        table.box.addLayout(self._box)
+        lines.addWidget(table)
 
-    def __init__(self, value=1.0, lo=None, hi=None, box=None, parent=None):
-        super().__init__(parent)
-        self.value = FloatField(value)
-        self.auto = QCheckBox("auto")
-        self.lo = FloatField(0.0)
-        self.hi = FloatField(0.0)
-        self.box = QComboBox()
-        self.box.addItems(list(model_store.BOX_KINDS))
-        self.box.setToolTip(
-            "The coordinate this parameter's box bijection works in.\n"
-            "'log' linearizes a multiplicative parameter before the Fisher rotation and needs min > 0.\n"
-            "It changes the coordinate the flow trains in — NOT where the prior puts its mass.")
-        # A falsy caption omits the label, so the unlabelled "auto" checkbox sits in the same row
-        # machinery as the labelled fields.
-        top = LabeledFieldRow((("value", self.value), ("", self.auto),
-                               ("min", self.lo), ("max", self.hi)))
-        bottom = LabeledFieldRow((("box", self.box),))
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(SPACE[0])
-        layout.addWidget(top)
-        layout.addWidget(bottom)
-        self.auto.toggled.connect(self._on_auto)
-        self.set_spec(value, lo, hi, box)
+    def _made(self, value: dict | None) -> QWidget:
+        row = self._make()
+        if value is not None:
+            row.show_value(value)
+        row.number(len(self.rows))
+        row.setEnabled(self._open)
+        self._box.addWidget(row)
+        self.rows.append(row)
+        row.changed.connect(self.changed)
+        row.remove.clicked.connect(lambda _checked=False: self._remove(row))
+        return row
 
-    def _on_auto(self, checked: bool) -> None:
-        # Disable the fields under auto, and (re)seed them with the placeholder box so unchecking leaves
-        # a sensible editable starting point rather than a blank/zero range.
-        self.lo.setEnabled(not checked)
-        self.hi.setEnabled(not checked)
-        lo, hi = model_store.nd_bounds(self.value.value())
-        self.lo.setText(repr(lo))
-        self.hi.setText(repr(hi))
+    def show_rows(self, values) -> None:
+        """A row for each of ``values`` in place of the ones there, and a blank one for none where one is always
+        there."""
+        while self.rows:
+            self._drop(self.rows[0])
+        for value in values or ([self._blank] if self._blank is not None else []):
+            self._made(value)
+        self.joined.emit()
 
-    def spec(self) -> tuple:
-        """(value, lo, hi, box). lo/hi are None when the box is on but a field does not parse -- a
-        blank "min" used to come back as a real bound of 0.0 (FloatField.value()'s documented hazard,
-        which widgets/param_grid guards against and this row did not). _validate turns the None into
-        a message; it must never reach model_store as a number the user did not type."""
-        v = self.value.value()
-        box = self.box.currentText()
-        if self.auto.isChecked():
-            lo, hi = model_store.nd_bounds(v)
-            return v, lo, hi, box
-        return v, self.lo.value_or_none(), self.hi.value_or_none(), box
+    def _drop(self, row) -> None:
+        self.rows.remove(row)
+        self._box.removeWidget(row)
+        row.hide()
+        row.deleteLater()
 
-    def set_spec(self, value, lo=None, hi=None, box=None) -> None:
-        value = float(value)
-        auto = lo is None or hi is None or (float(lo), float(hi)) == model_store.nd_bounds(value)
-        self.value.setText(repr(value))
-        self.auto.setChecked(auto)                 # fires _on_auto (seeds the placeholder box) if it flips
-        if auto:
-            alo, ahi = model_store.nd_bounds(value)
-            self.lo.setText(repr(alo))
-            self.hi.setText(repr(ahi))
-        else:
-            self.lo.setText(repr(float(lo)))
-            self.hi.setText(repr(float(hi)))
-        self.lo.setEnabled(not auto)
-        self.hi.setEnabled(not auto)
-        idx = self.box.findText(str(box or "linear"))
-        self.box.setCurrentIndex(idx if idx >= 0 else 0)
+    def _add_pressed(self) -> None:
+        row = self._made(self._blank)
+        self.joined.emit()
+        self.changed.emit()
+        row.name.setFocus(Qt.TabFocusReason)
+
+    def _remove(self, row) -> None:
+        """The row goes: at once when nothing is typed in it, else once the question is answered with its other
+        answer."""
+        title, goes = row.ASKED
+        if row.is_typed() and not ask(self, title, goes, KEEP_IT, REMOVE_IT):
+            return
+        self._drop(row)
+        if not self.rows and self._blank is not None:
+            self._made(self._blank)
+        for at, left in enumerate(self.rows):
+            left.number(at)
+        self.add_button.setFocus(Qt.TabFocusReason)
+        self.joined.emit()
+        self.changed.emit()
+
+    def values(self) -> list:
+        return [row.value() for row in self.rows]
+
+    def open_for(self, on: bool) -> None:
+        self._open = on
+        for part in (self.add_button, *self.rows):
+            part.setEnabled(on)
+
+    def stops(self) -> list:
+        return [self.add_button, *(stop for row in self.rows for stop in row.stops())]
+
+
+class _Body(QWidget):
+    """The middle of the page, which hands the width the page gives it on to its two columns."""
+
+    def __init__(self, above: QWidget, columns: Columns, below: QWidget) -> None:
+        super().__init__()
+        self._columns = columns
+        lines = QVBoxLayout(self)
+        lines.setContentsMargins(0, _ring_room(), 0, 0)      # the first field's focus ring stands whole
+        lines.setSpacing(design.scaled(design.GAP["block"]))
+        for part in (above, columns, below):
+            lines.addWidget(part)
+
+    def fit(self, width: int) -> None:
+        self._columns.fit(width)
+
+
+def link(words: str) -> QPushButton:
+    """A button that reads as a link."""
+    button = style.set_class(QPushButton(words), cls="link")
+    button.setCursor(Qt.PointingHandCursor)
+    return button
+
+
+def _note(words: str) -> QLabel:
+    note = style.set_class(QLabel(words), cls="small")
+    note.setTextFormat(Qt.PlainText)
+    note.setWordWrap(True)
+    return note
+
+
+def _titles(first: str, second: str, help_text: str = "") -> QWidget:
+    """The titles over a table whose first column holds names, over a light rule."""
+    held = Ruled(bottom=design.SIZE["hair"], gap_bottom=design.scaled(design.GAP["field_message"]))
+    line = QHBoxLayout()
+    flat(line)
+    line.setSpacing(column_gap())
+    name = table_title(first)
+    name.setFixedWidth(design.scaled(NAME_W))
+    line.addWidget(name)
+    line.addWidget(table_title(second))
+    if help_text:
+        line.addWidget(HelpBadge(help_text))
+    line.addStretch(1)
+    held.box.addLayout(line)
+    whole = QWidget()                                        # room between the light rule and the first row
+    lines = QVBoxLayout(whole)
+    flat(lines)
+    lines.setSpacing(0)
+    lines.addWidget(held)
+    lines.addSpacing(design.scaled(design.GAP["side_block"]))
+    return whole
 
 
 class ModelBuilderScreen(QWidget):
-    """The user-model builder: equations, variables, parameters, validate + save.
+    """The page. ``on_saved(name)`` is called after a save, once the model is registered; ``on_back()`` when the list of
+    models is asked for."""
 
-    Drives sympy compilation, a short on-thread smoke integration, and model_store persistence (the
-    bounds/cells/units triple plus the registry JSON -- written triple-first, JSON last, since the
-    JSON is the commit point). Persists no QSettings of its own; a saved model IS the artifact.
-    """
-
-    def __init__(self, on_saved=None, on_back=None, parent=None):
-        """``on_saved(name)`` fires after a successful save (the list of your own models names it and MainWindow
-        refreshes the model combos); ``on_back()`` returns to that list."""
+    def __init__(self, on_saved=None, on_back=None, parent=None) -> None:
         super().__init__(parent)
-        self._on_saved = on_saved
-        self._on_back = on_back
-        self._editing_name = None                 # set by load_existing(); None = creating new
-        self._read_only = False                   # set by load_existing() for a model the form cannot hold
-        self._var_rows = []                       # [_VarRow] in declared order
-        self._param_fields = {}                   # name -> _ParamRow (rebuilt by _detect_params)
+        self._on_saved, self._on_back = on_saved, on_back
+        self._draft = model_draft.Draft()
+        self._mode = "open"                                  # or "closed", or "ranges" while those alone are open
+        self._units_held = ""
+        self._showing = False                                # while the page itself fills its fields
+        self._limits_typed = False                           # a limit was typed since the ranges were shown
+        self._chained: list = []
+        self._constants_left: dict = {}                      # a constant made a scale: what it held, if it comes back
+        self._typed_at = 0                                   # counts what was typed, to tell a reading that was overtaken
+        self._thread, self._answer, self._read_at = None, [], 0
+        self._after = QTimer(self)
+        self._after.setSingleShot(True)
+        self._after.timeout.connect(self._read_beside)
+        self._look = QTimer(self)
+        self._look.setInterval(_LOOK_MS)
+        self._look.timeout.connect(self._look_at_it)
+        self.lines: list = []                                # the rows of "Before you save"
 
-        heading = QLabel("Model builder")
-        heading.setProperty("type", "heading")
+        self.left, self.right = self._left(), self._right()
+        self.columns = Columns(self.left, self.right, stretch=(1, 0))
+        self.page = Page()
+        self.page.add_fixed(PageHead(TITLE, SENTENCE))
+        self.page.add_gap(design.scaled(design.GAP["head_to_body"]), design.scaled(design.GAP["head_to_body_small"]))
+        self.scroller = self.page.add_scrolling(_Body(self._used(), self.columns, self._before()))
+        self.page.add_gap(design.scaled(design.GAP["action"]))
+        self.page.add_fixed(self._foot())
+        outer = QVBoxLayout(self)
+        flat(outer)
+        outer.addWidget(self.page)
 
-        # The three boxes of inputs are kept, as the variables' rows and the Validate and Save buttons are: a
-        # read-only model disables every one of them (_set_read_only).
-        definition = self._definition = QGroupBox("Definition")
-        dform = make_form(definition)
-        self.name_edit = QLineEdit()
-        self.vars_edit = QLineEdit()
-        self.vars_edit.setPlaceholderText("e.g. x, y")
-        btn_vars = QPushButton("Set variables")
-        btn_vars.clicked.connect(self._set_variables)
-        vrow = QHBoxLayout()
-        vrow.addWidget(self.vars_edit, 1)
-        vrow.addWidget(btn_vars)
-        add_help_row(dform, "name", self.name_edit, HELP["name"])
-        vrow_w = QWidget()
-        vrow_w.setLayout(vrow)
-        add_help_row(dform, "variables", vrow_w, HELP["variables"])
+        for table in (self._variables, self._expressions, self._drives, self.parameters, self.scales):
+            table.changed.connect(self._typed)
+        for table in (self._variables, self._expressions, self._drives):
+            table.joined.connect(self._chain)
+        for field in (self.name_edit, self.ranges_edit):
+            field.textChanged.connect(self._typed)
+        for box in self.unit_boxes:
+            box.changed.connect(self._typed)
+        self.reset()
 
-        self._rows_host = QVBoxLayout()           # the per-variable _VarRow stack
+    # ── the parts ──
+    def _left(self) -> QWidget:
+        """The names and the units, then the equations, the named expressions and the drives."""
+        held = QWidget()
+        lines = QVBoxLayout(held)
+        flat(lines)
+        lines.setSpacing(design.scaled(design.GAP["block"]))
+        form = QGridLayout()
+        form.setHorizontalSpacing(design.scaled(design.SIZE["row_gap"]))
+        form.setVerticalSpacing(design.scaled(design.GAP["field_message"]))
+        form.setColumnStretch(1, 1)
+        self.name_edit, self.ranges_edit = QLineEdit(), QLineEdit()
+        self.name_edit.setAccessibleName("Name of the model")
+        self.ranges_edit.setAccessibleName("Name of the ranges")
+        self.name_line, self.units_line, self.ranges_line = _Line(), _Line(), _Line()
+        self.ranges_box = Choice(most=300)
+        self.ranges_box.setAccessibleName("Ranges shown")
+        self.ranges_box.activated.connect(self._other_ranges)
+        self.unit_boxes, units, across = [], QWidget(), QHBoxLayout()
+        units.setLayout(across)
+        flat(across)
+        across.setSpacing(design.scaled(design.SIZE["row_gap"]))
+        for kind, words in (("Length", LENGTHS), ("Time", TIMES), ("Force", FORCES)):
+            column, box = QVBoxLayout(), UnitChoice(words, f"Unit of {kind.lower()}")
+            column.setSpacing(design.scaled(design.GAP["head_lead"]))
+            column.addWidget(style.set_class(QLabel(kind), cls="small"))
+            column.addWidget(box)
+            across.addLayout(column)
+            self.unit_boxes.append(box)
+        across.addStretch(1)
+        self._units_note = _note(UNITS_NOTE)
+        self._shown_label = QLabel("Ranges shown")
+        rows = ((QLabel("Name"), self.name_edit), (None, self.name_line), (QLabel("Units"), units),
+                (None, self._units_note), (None, self.units_line), (self._shown_label, self.ranges_box),
+                (QLabel("Name of the ranges"), self.ranges_edit), (None, _note(RANGES_NOTE)), (None, self.ranges_line))
+        for at, (label, field) in enumerate(rows):
+            if label is not None:
+                label.setMinimumHeight(design.scaled(design.SIZE["field_h"]))
+                form.addWidget(label, at, 0, Qt.AlignBottom if field is units else Qt.AlignTop)
+            if field is self.ranges_box:
+                form.addWidget(field, at, 1, Qt.AlignLeft)
+            else:
+                form.addWidget(field, at, 1)
+        lines.addLayout(form)
+        self._variables = _Rows("Equations", "Add a variable", EQUATIONS_NOTE, VariableRow, _NO_VARIABLE,
+                                _titles("Variable", "Its equation", EQUATION_HELP))
+        self._expressions = _Rows("Named expressions", "Add an expression", EXPRESSIONS_NOTE, ExpressionRow,
+                                  _NO_EXPRESSION, _titles("Name", "Stands for"))
+        self._drives = _Rows("Drives", "Add a drive", DRIVES_NOTE, self._drive_row, None)
+        self.add_variable, self.add_expression, self.add_drive = (
+            table.add_button for table in (self._variables, self._expressions, self._drives))
+        for table in (self._variables, self._expressions, self._drives):
+            lines.addWidget(table)
+        lines.addStretch(1)
+        return held
 
-        params_box = self._params_box = QGroupBox("Parameter values")
-        pv = QVBoxLayout(params_box)
-        btn_detect = QPushButton("Detect parameters")
-        btn_detect.clicked.connect(self._detect_params)
-        self._params_form = make_form()
-        pv.addWidget(btn_detect)
-        pv.addLayout(self._params_form)
+    def _drive_row(self) -> DriveRow:
+        row = DriveRow()
+        row.unit.show_unit(self._draft.units[2] or self._draft.units[0])
+        row.constant_asked.connect(self._constant_asked)
+        return row
 
-        scales_box = self._scales_box = QGroupBox("Display scales")
-        sform = make_form(scales_box)
-        self.x_scale = FloatField(10.0)
-        self.t_scale = FloatField(0.01)
-        add_help_row(sform, gui_fields.label("x_scale"), self.x_scale, HELP["x_scale"])
-        add_help_row(sform, gui_fields.label("t_scale"), self.t_scale, HELP["t_scale"])
+    def _right(self) -> QWidget:
+        """What was found: the parameters, the scales, and the constants typed by hand."""
+        held = QWidget()
+        lines = QVBoxLayout(held)
+        flat(lines)
+        lines.setSpacing(design.scaled(design.GAP["field_message"]))
+        gap = design.scaled(design.GAP["block"])
+        self.found_head = SectionHead(FOUND_TITLE.format(0))
+        self.parameters = NumberTable(("Parameter", "Usual value", "Range searched", "Read as"), read_as=True)
+        self.scales = NumberTable(("Scale", "Usual value", "Range searched"))
+        self._none_found = _note(NONE_FOUND)
+        self._found, self._found_scales = self._under(self.parameters), QWidget()
+        lines.addWidget(self.found_head)
+        lines.addWidget(_note(FOUND_NOTE))
+        lines.addWidget(self._none_found)
+        lines.addWidget(self._found)
+        scales = QVBoxLayout(self._found_scales)
+        flat(scales)
+        scales.setSpacing(design.scaled(design.GAP["field_message"]))
+        scales.addSpacing(gap)
+        scales.addWidget(SectionHead("Scales"))
+        scales.addWidget(self._under(self.scales))
+        lines.addWidget(self._found_scales)
+        self.constants_box, self.constants = QWidget(), {}
+        self._constants = QVBoxLayout(self.constants_box)
+        flat(self._constants)
+        self._constants.setSpacing(design.scaled(design.GAP["field_message"]))
+        self._constants.addSpacing(gap)
+        self._constants.addWidget(SectionHead("Constants"))
+        lines.addWidget(self.constants_box)
+        lines.addStretch(1)
+        # The room a parameter's row needs is kept from the start: the equations beside it would move under the typing as
+        # the first parameter is found.
+        self.parameters.show_names(("x",))
+        held.setMinimumWidth(self.parameters.minimumSizeHint().width())
+        self.parameters.show_names(())
+        return held
 
-        self.status = QLabel("")
-        self.status.setWordWrap(True)
+    @staticmethod
+    def _under(table: QWidget) -> Ruled:
+        """``table`` over a rule."""
+        held = Ruled(bottom=design.SIZE["rule"], gap_bottom=design.scaled(design.GAP["side_block"]))
+        held.box.addWidget(table)
+        return held
 
-        self.btn_validate = QPushButton("Validate")
-        self.btn_validate.clicked.connect(self._validate_clicked)
-        self.btn_save = QPushButton("Save model")
-        self.btn_save.setProperty("accent", True)              # primary CTA (Fluent accent)
-        self.btn_save.clicked.connect(self._save)
-        btn_back = QPushButton("Back to your models")
-        btn_back.clicked.connect(lambda: self._on_back and self._on_back())
-        btns = QHBoxLayout()
-        btns.addWidget(self.btn_validate)
-        btns.addWidget(self.btn_save)
-        btns.addStretch(1)
-        btns.addWidget(btn_back)
+    def _used(self) -> QWidget:
+        """Why a model opened closed, with what can be done with it."""
+        self.used_line = MessageRow("lock", "")
+        self.copy_button, self.ranges_button = QPushButton(COPY_WORDS), QPushButton(ADD_RANGES_WORDS)
+        self.copy_button.clicked.connect(self._copy_pressed)
+        self.ranges_button.clicked.connect(self._ranges_pressed)
+        self.used_box = WordsAndButtons(self.used_line, [self.copy_button, self.ranges_button])
+        return self.used_box
 
-        inner = QWidget()
-        iv = QVBoxLayout(inner)
-        iv.addWidget(heading)
-        iv.addWidget(definition)
-        iv.addLayout(self._rows_host)
-        iv.addWidget(params_box)
-        iv.addWidget(scales_box)
-        iv.addWidget(self.status)
-        iv.addStretch(1)
+    def _before(self) -> QWidget:
+        """What a save would do and what stands in its way."""
+        self.before_box = QWidget()
+        self._before_lines = QVBoxLayout(self.before_box)
+        flat(self._before_lines)
+        self._before_lines.setSpacing(0)
+        self._before_head = SectionHead(BEFORE_TITLE)
+        self._before_lines.addWidget(self._before_head)
+        self._before_lines.addSpacing(design.scaled(design.GAP["head_table"]))
+        return self.before_box
 
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setWidget(inner)
+    def _foot(self) -> QWidget:
+        """What the last press of Save did, the way back, and Save."""
+        held = QWidget()
+        line = QHBoxLayout(held)
+        flat(line)
+        line.setSpacing(design.scaled(design.GAP["action"]))
+        self.said = _Line()
+        self.back_button = QPushButton(BACK_WORDS)
+        self.back_button.clicked.connect(lambda _checked=False: self._on_back() if self._on_back else None)
+        self.save_button = style.set_class(QPushButton(style.access_key(SAVE_WORDS)), cls="primary")
+        self.save_button.clicked.connect(self._save)
+        room = QVBoxLayout()                                 # it keeps its place at the left while there is nothing to say
+        room.addWidget(self.said)
+        line.addLayout(room, 1)
+        for button in (self.back_button, self.save_button):
+            line.addWidget(button, 0, Qt.AlignTop)
+        return held
 
-        # STICKY ACTION BAR, outside the scroll area. Validate/Save used to be the last thing INSIDE
-        # the scrolled column, below one _VarRow per state variable and one _ParamRow per parameter --
-        # both unbounded. With ~15 parameters they sat a full screen below the fold, which is why the
-        # Save button was reported as missing entirely. Actions must not be something you have to
-        # hunt for.
-        action_bar = QWidget()
-        action_bar.setObjectName("actionBar")
-        ab = QHBoxLayout(action_bar)
-        ab.setContentsMargins(8, 6, 8, 6)
-        ab.addLayout(btns)
+    # ── what stands on the page ──
+    @property
+    def variables(self) -> list:
+        """The rows of the variables, in order; so for the named expressions and the drives."""
+        return self._variables.rows
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(scroll, 1)
-        layout.addWidget(action_bar)
+    @property
+    def expressions(self) -> list:
+        return self._expressions.rows
 
-    # ── dynamic rows ──────────────────────────────────────────────────────────
-    def _set_variables(self):
-        names = [n.strip() for n in self.vars_edit.text().split(",") if n.strip()]
-        if not names:
-            self._set_status("Type at least one variable name (e.g. `x` or `x, y`).", error=True)
-            return
-        old = {row.var_name: row.values() for row in self._var_rows}
-        for row in self._var_rows:
-            self._rows_host.removeWidget(row)
-            row.setParent(None)
-            row.deleteLater()
-        self._var_rows = []
-        for name in names:
-            row = _VarRow(name)
-            if name in old:
-                row.populate(old[name])           # keep typed content across a variable-list edit
-            self._rows_host.addWidget(row)
-            self._var_rows.append(row)
-        self._set_status(f"{len(names)} variable(s): fill in each equation, then Detect parameters.")
+    @property
+    def drives(self) -> list:
+        return self._drives.rows
 
-    def _detect_params(self):
-        variables = [row.values() for row in self._var_rows]
-        if not variables:
-            self._set_status("Set the variables first.", error=True)
-            return
-        try:
-            compiled = parse_user_model(variables)
-        except ModelParseError as e:
-            self._set_status(str(e), error=True)
-            return
-        old = {name: row.spec() for name, row in self._param_fields.items()}
-        self._clear_params()
-        for name in compiled.param_names:
-            # keep typed (value, lo, hi, box) -- spec() and __init__ are positionally matched, so a
-            # field added to one has to be added to the other or a re-detect silently drops it.
-            row = _ParamRow(*old[name]) if name in old else _ParamRow(1.0)
-            self._param_fields[name] = row
-            self._params_form.addRow(name, row)
-        self._set_status(f"Found {len(compiled.param_names)} parameter(s): "
-                         f"{', '.join(compiled.param_names) or '(none)'}. Set values, then Validate.")
-        return compiled
+    @property
+    def draft(self) -> model_draft.Draft:
+        """The model as the page holds it now."""
+        return self._draft
 
-    def _clear_params(self) -> None:
-        while self._params_form.rowCount():
-            self._params_form.removeRow(0)
-        self._param_fields = {}
+    def set_small(self, on: bool) -> None:
+        """The form of the low window, or the usual one."""
+        self.page.set_small(on)
 
-    def _show_params(self, params: dict) -> None:
-        """One parameter row per entry of ``params``, in its order, each holding that entry: the rows of a read-only
-        model, whose equations name parts the form does not hold, so that detecting the parameters would read those
-        names as parameters."""
-        self._clear_params()
-        for name, e in params.items():
-            row = _ParamRow(float(e["value"]), float(e["lo"]), float(e["hi"]), e["box"])
-            self._param_fields[name] = row
-            self._params_form.addRow(name, row)
+    def first_focus(self) -> QWidget:
+        """Where the keyboard starts: the model's name; on a page that opened closed, the first thing that can be done."""
+        return next((part for part in (self.name_edit, self.copy_button) if part.isEnabled() and not part.isHidden()),
+                    self.back_button)
 
-    # ── validate / save ───────────────────────────────────────────────────────
-    def _assemble_doc(self) -> dict:
-        return {
-            "schema_version": model_store.SCHEMA_VERSION,
-            "name": self.name_edit.text().strip(),
-            "variables": [row.values() for row in self._var_rows],
-            "params": {name: dict(zip(("value", "lo", "hi", "box"), row.spec()))
-                       for name, row in self._param_fields.items()},
-            "rescale": {"x_scale": model_store.proposed_scale(self.x_scale.value(), "nm"),
-                        "t_scale": model_store.proposed_scale(self.t_scale.value(), "s")},
-        }
-
-    def _validate(self):
-        """Parse + compile + a short batch-1 smoke integration. Returns the doc, or None (status set).
-
-        A problem with one numeric box RAISES a ``Refusal`` keyed to that box, which the two click
-        entries route to ``_refusal``; the problems no one box answers -- a task running, no
-        variables, a bad name, a parse or integration failure -- stay status-line sentences and
-        return None."""
-        if controller().is_live():
-            # Refused while a task runs anywhere in the app, as Save is, so that the two buttons
-            # answer alike while a worker holds the app.
-            self._set_status("A task is running -- wait for it to finish before validating.", error=True)
-            return None
-        if not self._var_rows:
-            self._set_status("Set the variables first.", error=True)
-            return None
-        try:
-            name = model_store.validate_name(self.name_edit.text())
-        except ValueError as e:
-            self._set_status(str(e), error=True)
-            return None
-        # Read the numeric boxes through value_or_none BEFORE assembling the document: value()
-        # returns 0.0 for a blank, so a check written against the assembled doc would judge a blank
-        # box as a typed zero.
-        require_positive("x_scale", self.x_scale.value_or_none())
-        # The transient budget is model_store's own save-time rule, asked here in its words: the smoke
-        # integration below runs at any t_scale, so without it Validate passed a form that Save then
-        # refused on the status line alone, naming no box.
-        budget = model_store.t_scale_problem(require_positive("t_scale", self.t_scale.value_or_none()))
-        if budget:
-            refuse("t_scale", budget)
-        for row in self._var_rows:
-            v = row.init.value_or_none()
-            if v is None or not math.isfinite(v):
-                refuse("init", f"The initial condition for '{row.var_name}' is blank or not a "
-                               f"finite number.")
-        doc = self._assemble_doc()
-        doc["name"] = name
-        try:
-            compiled = parse_user_model(doc["variables"])
-        except ModelParseError as e:
-            self._set_status(str(e), error=True)
-            return None
-        missing = [p for p in compiled.param_names if p not in self._param_fields]
-        if missing:
-            self._set_status(f"New parameter(s) {missing} have no value yet -- "
-                             "click 'Detect parameters' first.", error=True)
-            return None
-        doc["params"] = {p: doc["params"][p] for p in compiled.param_names}
-        t_scale = doc["rescale"]["t_scale"]["value"]
-        for p, e in doc["params"].items():         # UX pre-check; model_store's save re-enforces it
-            # None means the field did not parse -- a blank box, or "-" mid-typing. Refused here so
-            # it is a message about THAT parameter rather than model_store rejecting a 0.0 the user
-            # never typed. The parameter's NAME is in every sentence because these rows repeat: one
-            # key names the kind of field, the sentence names which row. The value is read off its
-            # box through value_or_none, not off e["value"]: spec() reads it through value(), which
-            # turns a cleared box into a 0.0 this check could never refuse.
-            for key, which, v in (("param_value", "value", self._param_fields[p].value.value_or_none()),
-                                  ("param_min", "minimum", e["lo"]),
-                                  ("param_max", "maximum", e["hi"])):
-                if v is None or not math.isfinite(v):
-                    refuse(key, f"Parameter '{p}': the {which} is blank or not a finite number.")
-            if not e["lo"] < e["hi"]:
-                refuse("param_min", f"Parameter '{p}': the minimum must be below the maximum "
-                                    f"(got {e['lo']:g} and {e['hi']:g}).")
-            if not e["lo"] <= e["value"] <= e["hi"]:
-                refuse("param_value", f"Parameter '{p}': the value {e['value']:g} is outside its "
-                                      f"bounds ({e['lo']:g}, {e['hi']:g}).")
-            # A log coordinate needs a positive lower bound. reparam._log_mask would otherwise
-            # downgrade it to linear with a warnings.warn that never reaches the GUI, so the model
-            # would train in a coordinate the user did not pick, silently. model_store's save
-            # re-enforces this.
-            if e["box"] == "log" and e["lo"] <= 0:
-                if self._param_fields[p].auto.isChecked():
-                    # The automatic box starts at or below 0 for EVERY value (nd_bounds pads by at
-                    # least |v|), so "raise the minimum" named a box 'auto' has disabled; the fix is to
-                    # leave the automatic bounds first.
-                    refuse("param_min", f"Parameter '{p}': a log coordinate needs a minimum above 0, "
-                                        f"and its automatic bounds always start at or below 0 (here "
-                                        f"{e['lo']:g}); turn the automatic bounds off and raise the "
-                                        f"minimum, or set this parameter back to 'linear'.")
-                refuse("param_min", f"Parameter '{p}': a log coordinate needs a minimum above 0 "
-                                    f"(got {e['lo']:g}); raise the minimum, or set this parameter "
-                                    f"back to 'linear'.")
-
-        # Smoke integration at the stream's fine ND step (dt_exp over the t_scale upper bound): the
-        # plain step of the plain stepping, in double precision, undriven, on seeded unit normals.
-        try:
-            n_vars = len(compiled.var_names)
-            params = torch.tensor([[doc["params"][p]["value"] for p in compiled.param_names]], dtype=torch.float64)
-            inits = torch.tensor([[float(v["init"]) for v in doc["variables"]]], dtype=torch.float64)
-            normals = torch.randn((_SMOKE_STEPS, 1, n_vars), dtype=torch.float64,
-                                  generator=torch.Generator().manual_seed(_SMOKE_SEED))
-            dt_nd = DT_EXP_S / (2.0 * t_scale)
-            res = stepping.integrate(compiled, inits, params, _SMOKE_STEPS, dt_nd, normals=normals,
-                                     corrected=False)
-            # Every state must be finite in single precision too, the simulation kernel's precision:
-            # a path past float32's largest number is finite in double and infinite in the kernel.
-            if not bool(torch.isfinite(res.to(torch.float32)).all()):
-                self._set_status("Validation integration diverged (NaN/inf) -- check the drift/noise "
-                                 "expressions or the initial conditions.", error=True)
-                return None
-        except Exception as e:                       # noqa: BLE001 -- any numeric failure is user-facing
-            self._set_status(f"Validation integration failed: {e}", error=True)
-            return None
-        return doc
-
-    def _validate_clicked(self):
-        if self._read_only:
-            return                                   # its button is disabled: a read-only model is not checked
-        try:
-            doc = self._validate()
-        except Refusal as e:
-            self._refusal(e)
-            return
-        if doc is not None:
-            self._set_status(f"'{doc['name']}' is valid: {len(doc['variables'])} variable(s), "
-                             f"{len(doc['params'])} parameter(s). Ready to save.")
-
-    def _save(self):
-        if self._read_only:
-            return                                   # its button is disabled: a save would drop the model's parts
-        if controller().is_live():
-            self._set_status("A task is running -- wait for it to finish before saving.", error=True)
-            return
-        try:
-            doc = self._validate()
-        except Refusal as e:
-            self._refusal(e)
-            return
-        if doc is None:
-            return
-        json_path = config.model_file(doc["name"])
-        if doc["name"] != self._editing_name and json_path.exists():
-            self._set_status(f"A model named '{doc['name']}' already exists -- edit it from Your own models "
-                             "or pick another name.", error=True)
-            return
-        try:
-            model_store.save_user_model(doc)
-        except Exception as e:                       # noqa: BLE001 -- surface, keep the screen alive
-            self._set_status(f"Save failed: {e}", error=True)
-            return
-        registry.load_user_models()                  # (re-)register; combos are refreshed by on_saved
-        self._editing_name = doc["name"]
-        self._set_status(f"Saved '{doc['name']}'. It is now in every model list.")
-        if self._on_saved:
-            self._on_saved(doc["name"])
-
-    # ── edit / reset ─────────────────────────────────────────────────────────
-    def load_existing(self, name: str) -> None:
-        """Populate the form from a saved model (the list's 'Edit'). Renaming saves a copy.
-
-        A model that uses a part the builder cannot show yet opens read-only, with the sentence
-        ``model_store.builder_view`` gives: its fields are filled from the file as it stands, its parameters as the
-        file lists them rather than detected from its equations (which name parts the form does not hold), and
-        every input, Validate and Save are disabled, until ``reset`` or the opening of another model. The file
-        is only read either way."""
-        doc, reason = model_store.builder_view(config.model_file(name))
-        self._set_read_only(False)
-        self._editing_name = doc["name"]
-        self.name_edit.setText(doc["name"])
-        self.vars_edit.setText(", ".join(v["name"] for v in doc["variables"]))
-        self._set_variables()
-        for row, v in zip(self._var_rows, doc["variables"]):
-            row.populate(v)
-        for box, name, unit in ((self.x_scale, "x_scale", "nm"), (self.t_scale, "t_scale", "s")):
-            # Each box's label names its unit, so a number in another one, in a read-only model, says its own.
-            held = doc["rescale"][name]
-            value = repr(float(held["value"]))
-            box.setText(value if held["unit"] == unit else f"{value} {held['unit']}")
-        if reason is not None:
-            self._show_params(doc["params"])
-            self._set_read_only(True)
-            self._set_status(reason)
-            return
-        self._detect_params()
-        for pname, row in self._param_fields.items():
-            if pname in doc["params"]:
-                # builder_view has already migrated an older file: each entry is {value, lo, hi, box}
-                e = doc["params"][pname]
-                row.set_spec(float(e["value"]), float(e["lo"]), float(e["hi"]), e["box"])
-        self._set_status(f"Editing '{doc['name']}'. Renaming saves a copy under the new name.")
-
-    def _set_read_only(self, on: bool) -> None:
-        """Disable every input of the form, Validate and Save (``on``), or enable them again; the way back to the
-        list stays."""
-        self._read_only = on
-        for widget in (self._definition, *self._var_rows, self._params_box, self._scales_box, self.btn_validate,
-                       self.btn_save):
-            widget.setEnabled(not on)
+    # ── opening ──
+    @staticmethod
+    def _new() -> model_draft.Draft:
+        return model_draft.Draft(variables=[dict(_NO_VARIABLE)])
 
     def reset(self) -> None:
-        """Blank the form (the list's 'Open model builder'), editable again after a read-only model."""
-        self._set_read_only(False)
-        self._editing_name = None
-        self.name_edit.clear()
-        self.vars_edit.clear()
-        for row in self._var_rows:
-            self._rows_host.removeWidget(row)
-            row.setParent(None)
+        """A new model: every field as the page begins, with nothing left of the last."""
+        self._open(self._new())
+
+    def load_existing(self, name: str) -> None:
+        """The model ``name``, read from its files; one that was used, or that holds what the page cannot show, closed. An
+        error reading it goes to the caller, and the page keeps what it held."""
+        self._open(model_draft.open_draft(name))
+
+    def _open(self, draft: model_draft.Draft) -> None:
+        self._mode = "closed" if draft.used or draft.not_shown else "open"
+        self._constants_left = {}
+        self._show(draft)
+        self.scroller.verticalScrollBar().setValue(0)
+        self.read_now()
+
+    def _show(self, draft: model_draft.Draft) -> None:
+        """``draft`` in the fields. What is found in its equations follows with its reading."""
+        self._draft, self._showing, self._limits_typed = draft, True, False
+        try:
+            self.name_edit.setText(draft.name)
+            for box, unit in zip(self.unit_boxes, draft.units):
+                box.show_unit(unit)
+            held = model_draft.ranges_of(draft.original) if draft.original else []
+            self.ranges_box.clear()
+            self.ranges_box.addItems(held)
+            self.ranges_box.setCurrentIndex(held.index(draft.opened.ranges) if held else -1)
+            for part in (self._shown_label, self.ranges_box):
+                part.setVisible(len(held) > 1)
+            self.ranges_edit.setText(draft.ranges)
+            self._variables.show_rows(draft.variables)
+            self._expressions.show_rows(draft.intermediates)
+            self._drives.show_rows(draft.entry_points)
+            for table in (self.parameters, self.scales):
+                table.show_names(())
+            self._show_constants(())
+            self._say_foot("", "")
+        finally:
+            self._showing = False
+
+    def _show_constants(self, names) -> None:
+        """A row for each constant typed by hand that an expression reads; one that stays keeps the keyboard."""
+        for name in [name for name in self.constants if name not in names]:
+            row = self.constants.pop(name)
+            self._constants.removeWidget(row)
+            row.hide()
             row.deleteLater()
-        self._var_rows = []
-        self._clear_params()
-        self._set_status("")
+        for name in names:
+            if name not in self.constants:
+                row = self.constants[name] = ConstantRow(name)
+                row.show_value(self._draft.constants[name])
+                row.changed.connect(self._typed)
+                self._constants.addWidget(row)
+        self.constants_box.setVisible(bool(self.constants))
 
-    def _refusal(self, exc: Refusal) -> None:
-        """Show a refusal the way every other surface does: the yellow "Check your inputs" box with
-        the core's neutral sentence and this front end's "where to fix it" under it.
+    # ── reading as typed ──
+    def _typed(self, *_said) -> None:
+        """Something was typed or chosen: the draft takes it at once, and a reading comes once the typing rests."""
+        if self._showing:
+            return
+        self._gather()
+        self._typed_at += 1
+        self._say_foot("", "")
+        self._after.start(READ_AFTER_MS)
 
-        Through ``refusal_box.show_refusal`` rather than ``RunHost._refusal`` because this screen
-        is a plain QWidget: a run host enrols in ``RunHost._instances``, and a run in any panel
-        would then grey out the builder's own controls. It has no log pane either, so the status
-        line is this screen's record of the sentence -- the same role the pane plays for a panel and
-        the status line plays for Records.
-        """
-        self._set_status(f"{exc.message} {gui_fields.fix_sentence(exc.field)}".rstrip(), error=True)
-        show_refusal(self, exc)
+    def _gather(self) -> None:
+        """The draft as the fields stand. A parameter or a scale that has no row keeps the numbers it had."""
+        draft = self._draft
+        draft.name, draft.ranges = self.name_edit.text(), self.ranges_edit.text()
+        draft.units = tuple(box.unit() for box in self.unit_boxes)
+        draft.variables, draft.intermediates, draft.entry_points = (
+            table.values() for table in (self._variables, self._expressions, self._drives))
+        for name, row in self.constants.items():
+            if name in draft.constants:
+                draft.constants[name] = row.held()
+        for part, table in (("params", self.parameters), ("scales", self.scales)):
+            for name, row in table.rows.items():
+                self._gather_numbers(part, name, row)
 
-    def _set_status(self, text: str, error: bool = False) -> None:
-        self.status.setText(("⚠ " if error else "") + text)
+    def _gather_numbers(self, part: str, name: str, row) -> None:
+        held, new = getattr(self._draft, part)[name], row.held()
+        moved = new["value"] != held["value"]
+        self._limits_typed |= any(new[key] != held[key] for key in ("lo", "hi"))
+        held.update(new)
+        if moved:
+            model_draft.follow_the_value(self._draft, part, name)
+            if any(new[key] != held[key] for key in ("lo", "hi")):
+                self._showing = True
+                try:
+                    row.show(held)
+                finally:
+                    self._showing = False
+
+    def _read_beside(self) -> None:
+        """A reading of the draft as it stands, on a thread of its own; while one is under way, the next waits for it."""
+        if self._thread is not None:
+            self._after.start(_LOOK_MS)
+            return
+        draft, answer = copy.deepcopy(self._draft), []
+
+        def read() -> None:
+            try:
+                answer.append(model_draft.read_draft(draft))
+            except Exception as error:                       # noqa: BLE001 -- told on the page, by the window's thread
+                answer.append(error)
+
+        self._answer, self._read_at = answer, self._typed_at
+        self._thread = threading.Thread(target=read, name="model-reading", daemon=True)
+        self._thread.start()
+        self._look.start()
+
+    def _look_at_it(self) -> None:
+        """What the reading under way found, once it has ended; dropped when something was typed since it began."""
+        if self._thread is not None and self._thread.is_alive():
+            return
+        self._look.stop()
+        self._thread, answer = None, self._answer
+        if self._read_at == self._typed_at and answer:
+            self._take(answer[0])
+
+    def read_now(self) -> None:
+        """Read the draft as it stands, here and now; what a reading under way finds is dropped."""
+        self._after.stop()
+        self._typed_at += 1
+        try:
+            found = model_draft.read_draft(self._draft)
+        except Exception as error:                           # noqa: BLE001 -- told on the page
+            found = error
+        self._take(found)
+
+    def _take(self, found) -> None:
+        """Show what a reading of the draft found."""
+        if isinstance(found, Exception):
+            log.error("The model on the page could not be read.", exc_info=found)
+            self._say((model_draft.Line("err", f"The model could not be read: {found}"),))
+            return
+        # The reading gives a proposal for each number nobody gave; everything else in it is the draft as it stands.
+        self._draft, self._units_held = copy.deepcopy(found.filled), found.units_held
+        draft, self._showing = self._draft, True
+        try:
+            for row, names in zip(self.drives, found.asked):
+                row.ask_about(names, draft.constants)
+            self._show_constants(found.constants)
+            if found.reads:
+                for part, table, names in (("params", self.parameters, found.parameters),
+                                           ("scales", self.scales, found.scales)):
+                    table.show_names(names)
+                    for name, row in table.rows.items():
+                        row.show(getattr(draft, part)[name])
+                for name, row in self.scales.rows.items():
+                    row.say_about(self._about_scale(name, found.scale_units[name]))
+            for at, row in enumerate(self.drives):
+                row.say_note(self._about_drive(draft.entry_points[at], found.asked[at]))
+        finally:
+            self._showing = False
+        # An entry an expression gained since is in the row and not in the draft it was read from.
+        draft.entry_points = self._drives.values()
+        shown = len(self.parameters.rows)
+        self.found_head.set_text(FOUND_TITLE.format(shown))
+        self._none_found.setVisible(not shown)
+        self._found.setVisible(bool(shown))
+        self._found_scales.setVisible(bool(self.scales.rows))
+        self._say(found.lines)
+        self._dress()
+        self._chain()
+        self.scroller.fit_body()                             # what was found may need more room than it had
+
+    def _about_scale(self, name: str, unit: str) -> str:
+        """What the scale ``name`` is, in ``unit``; and that the ranges shown do not give it, while it is blank."""
+        draft = self._draft
+        divides = [str(entry["name"]).strip() for entry in draft.entry_points if entry.get("scale", "").strip() == name]
+        said = (SCALE_WORDS[name].format(unit) if name in SCALE_WORDS else
+                f"what {listed(divides)} is divided by, in {unit}" if divides else
+                f"a temperature, in {unit}" if unit == model_draft.FIRST_INPUT_UNIT else f"in {unit}")
+        blank = all(draft.scales[name][key] is None for key in ("value", "lo", "hi"))
+        return said + (NOT_IN_FILE if blank and draft.opened and name not in draft.opened.names else "")
+
+    def _about_drive(self, entry: dict, asked) -> str:
+        """What is worth knowing of a drive as it stands: the unit it is given in on the model's own scale, the constants
+        of its expression that are known, and which of its names are scales."""
+        name = str(entry["name"]).strip() or "The drive"
+        if "scale" not in entry:
+            return f"{name} is then given in {self._draft.units[0]}/{self._draft.units[1]}."
+        if "derived" not in entry:
+            return ""
+        if self._draft.opened and entry["scale"] in self._draft.opened.itself:
+            return f"The ranges shown give {entry['scale']} itself, in place of what it is worked out from."
+        read = user_model.identifiers(entry["derived"]["expr"])
+        said = [f"{one} is Boltzmann's constant, already known." for one in model_draft.KNOWN_CONSTANTS
+                if one in read and one not in asked]
+        scales = [one for one in asked if one not in self._draft.constants]
+        if scales:
+            said.append(f"{listed(scales)} {'is' if len(scales) == 1 else 'are'} then under Scales, with a range.")
+        return " ".join(said)
+
+    def _constant_asked(self, name: str, constant: bool) -> None:
+        """A name a drive's expression reads was made a constant, or a scale again, in the unit it had; what a constant
+        held is there when it is one again."""
+        if constant:
+            unit = next((entry["derived"]["inputs"][name] for entry in self._draft.entry_points
+                         if name in entry.get("derived", {}).get("inputs", {})), model_draft.FIRST_INPUT_UNIT)
+            self._draft.constants[name] = self._constants_left.pop(name, None) or {"value": None, "unit": unit}
+        elif name in self._draft.constants:
+            held = self._constants_left[name] = self._draft.constants.pop(name)
+            for row in self.drives:                          # the scale is in the unit the constant was in
+                row.give_unit(name, held["unit"])
+        self._typed()
+
+    # ── what is said ──
+    def _say(self, lines) -> None:
+        """``lines`` before the save, the errors each under its own row too. Of a page that is closed nothing is said of a
+        save: what its files hold that a person should know, and no more."""
+        closed = self._mode == "closed"
+        self._mark(() if closed else lines)
+        if closed:
+            lines = [line for line in lines if line.kind == "warn"]
+        self._before_head.set_text(CLOSED_TITLE if closed else BEFORE_TITLE)
+        while len(self.lines) > len(lines):
+            row = self.lines.pop()
+            self._before_lines.removeWidget(row)
+            row.hide()
+            row.deleteLater()
+        for at, line in enumerate(lines):
+            kind = _KINDS[line.kind]
+            if at == len(self.lines):
+                self.lines.append(MessageRow(kind, ""))
+                self._before_lines.addWidget(self.lines[at])
+            self.lines[at].set_kind(kind)
+            self.lines[at].set_sentence(_may_wrap(line.sentence), lead=LEADS[kind])
+        self.before_box.setVisible(bool(lines))
+        self._stops = [line for line in lines if line.kind == "err"]
+
+    def _mark(self, lines) -> None:
+        """Each error of ``lines`` under the row it is about, and none anywhere else. A field that is only blank yet is
+        left alone: what is missing is said before the save."""
+        rows = [*self.variables, *self.expressions, *self.drives, *self.parameters.rows.values(),
+                *self.scales.rows.values(), *self.constants.values()]
+        said: dict = {}
+        beside = {"model": "", "ranges": "", "units": ""}
+        for line in lines:
+            if line.kind != "err":
+                continue
+            if line.field in beside:
+                beside[line.field] = beside[line.field] or line.sentence
+            row, field = self._place(line)
+            if row is not None and row not in said:
+                said[row] = (line.sentence, field)
+        if not self.name_edit.text().strip():
+            beside["model"] = ""
+        for row in rows:
+            sentence, field = said.get(row, ("", None))
+            own = getattr(field, "own_error", lambda: "")()      # a comma typed for a point is what is wrong, not a blank
+            row.say(own or sentence, field)
+        for name, under, field in (("model", self.name_line, self.name_edit), ("ranges", self.ranges_line, self.ranges_edit),
+                                   ("units", self.units_line, None)):
+            self._say_line(under, "err", beside[name])
+            if field is not None:
+                outline(field, beside[name])
+
+    def _place(self, line) -> tuple:
+        """The row an error is about and its field; None and None for one about no one row."""
+        at = line.row
+        if at is None:
+            return None, None
+        if line.field in ("equation", "init"):
+            row = self.variables[at]
+            return row, row.start if line.field == "init" else {"name": row.name, "noise": row.noise}.get(line.part, row.rate)
+        if line.field == "expression":
+            return self.expressions[at], self.expressions[at].text
+        if line.field == "drive":
+            return self.drives[at], None
+        if line.field == "constant":
+            row = self.constants.get(at)
+            return row, None if row is None else row.value
+        table = self.scales if line.field == "scale" else self.parameters
+        row = table.rows.get(at)
+        if row is None:
+            return None, None
+        return row, getattr(row, line.part if line.field == "scale" else line.field.replace("param_", "")
+                            .replace("min", "lo").replace("max", "hi"))
+
+    def _missing(self, line) -> "QWidget | None":
+        """The field that is still blank, of an error about no one row; None for one that is about none."""
+        at_first = {"model": self.name_edit, "ranges": self.ranges_edit, "units": self.unit_boxes[0]}
+        if line.field in at_first:
+            return at_first[line.field]
+        if line.field == "equation":
+            return next((field for row in self.variables for field in (row.name, row.rate) if not field.text().strip()),
+                        None)
+        if line.field == "expression":
+            return next((field for row in self.expressions if row.is_typed() for field in (row.name, row.text)
+                         if not field.text().strip()), None)
+        if line.field == "drive":
+            return next((row.name for row in self.drives if not row.name.text().strip()), None)
+        return None
+
+    @staticmethod
+    def _say_line(line: _Line, kind: str, sentence: str) -> None:
+        line.say(kind if sentence else "", sentence)
+        line.setVisible(line.says())
+
+    def _say_foot(self, kind: str, sentence: str) -> None:
+        self._say_line(self.said, kind, sentence)
+
+    def _dress(self) -> None:
+        """What is open and what is closed, as the page stands: all of it, none of it, or the ranges alone."""
+        everything, limits = self._mode == "open", self._mode != "closed"
+        self.name_edit.setEnabled(everything)
+        for box in self.unit_boxes:
+            box.setEnabled(everything and not self._units_held)
+        self.ranges_edit.setEnabled(limits)
+        for table in (self._variables, self._expressions, self._drives):
+            table.open_for(everything)
+        for row in (*self.parameters.rows.values(), *self.scales.rows.values()):
+            row.open_for(value=everything, limits=limits)
+        for row in self.constants.values():
+            row.setEnabled(everything)
+        self.save_button.setEnabled(limits)
+        if everything and self._units_held and not self.units_line.says():
+            self._say_line(self.units_line, "lock", self._units_held)
+        self._units_note.setVisible(everything and not self._units_held)
+        draft = self._draft
+        self.used_box.setVisible(not everything)
+        if everything:
+            return
+        if draft.not_shown:
+            said = (f"The file of {draft.original} holds something in its {listed(draft.not_shown)} that this page has no "
+                    f"field for. A save would drop it, so the model is only shown.")
+        else:
+            said = model_draft.used_sentence(draft) + ("" if self._mode == "closed" else f" {RANGES_OPEN}")
+        self.used_line.set_sentence(_may_wrap(said))
+        for button in (self.copy_button, self.ranges_button):
+            button.setVisible(self._mode == "closed" and not draft.not_shown)
+        self.used_box.fit()
+
+    def _chain(self) -> None:
+        """The Tab key's way: down the left column, down the right, then the foot. The toolkit chains only what takes the
+        Tab key at that moment, so each is made to, and put back."""
+        stops = [self.copy_button, self.ranges_button, self.name_edit, *self.unit_boxes, self.ranges_box, self.ranges_edit,
+                 *(stop for table in (self._variables, self._expressions, self._drives, self.parameters, self.scales,
+                                      *self.constants.values()) for stop in table.stops()),
+                 self.scroller, self.back_button, self.save_button]
+        if stops == self._chained:
+            return
+        self._chained = stops
+        policies = [(stop, stop.focusPolicy()) for stop in stops]
+        for stop, policy in policies:
+            stop.setFocusPolicy(policy | Qt.TabFocus)
+        for before, after in zip(stops, stops[1:]):
+            QWidget.setTabOrder(before, after)
+        for stop, policy in policies:
+            stop.setFocusPolicy(policy)
+
+    # ── a model that is there ──
+    def _other_ranges(self, _at: int) -> None:
+        """The ranges of another of the model's files in place of the ones shown; asked first where a limit was typed."""
+        name, before = self.ranges_box.currentText(), self._draft.opened.ranges
+        if name == before:
+            return
+        if self._limits_typed and not ask(self, f"Show the ranges {name}?", "The limits you typed here go.",
+                                          "Keep mine", "Show them"):
+            self.ranges_box.setCurrentIndex(self.ranges_box.findText(before))
+            return
+        typed = self._draft.ranges if self._draft.ranges != before else ""
+        draft = model_draft.with_ranges(self._draft, name)
+        draft.ranges = typed or draft.ranges
+        self._show(draft)
+        self.read_now()
+
+    def _copy_pressed(self) -> None:
+        """"Save a copy…": its name is asked for, and every field opens under it."""
+
+        def trouble(name: str) -> "str | None":
+            try:
+                model_store.new_model_name(name)
+            except Refusal as refused:
+                return refused.message
+            return None
+
+        draft = self._draft
+        name = ask_text(self, COPY_TITLE, COPY_SENTENCE.format(draft.original), "Its name", "Open the copy", check=trouble,
+                        room=(trouble("-"), f"A model named {_WIDEST_NAME} is already there. Choose another name."))
+        if name:
+            self._go_on("open", self.name_edit, name.upper())
+
+    def _ranges_pressed(self) -> None:
+        """"Add ranges…": their name is asked for, and the ranges alone open under it."""
+        draft = self._draft
+        name = ask_text(self, RANGES_TITLE, RANGES_SENTENCE.format(draft.original), "Their name", "Open the ranges",
+                        check=lambda name: model_draft.ranges_trouble(draft.original, name) or None,
+                        room=(model_draft.ranges_trouble(draft.original, "/"),))
+        if name:
+            self._go_on("ranges", self.ranges_edit, name)
+
+    def _go_on(self, mode: str, field: QLineEdit, name: str) -> None:
+        """Open what ``mode`` opens, ``field`` holding ``name``, the keyboard at the first thing that can be changed."""
+        self._mode = mode
+        field.setText(name)
+        self.read_now()
+        first = self.name_edit if mode == "open" else next(
+            (row.lo for row in (*self.parameters.rows.values(), *self.scales.rows.values())), self.ranges_edit)
+        first.setFocus(Qt.TabFocusReason)
+
+    # ── the save ──
+    def _save(self) -> None:
+        """Save the page as it stands: refused while a run is live, and shown what is wrong when something is."""
+        if self._mode == "closed":
+            return
+        if controller().is_live():
+            ask(self, BUSY_TITLE, BUSY_TEXT, OK_TEXT, marker="info")
+            return
+        try:
+            if self._draft.original:                         # a training may have ended since the model was opened
+                self._draft.used = used.records_of_model(self._draft.original)
+            self.read_now()
+            if self._stops:
+                self._show_what_stops_it()
+                return
+            draft = self._draft
+            name = model_draft.save_draft(draft)
+        except Refusal as refused:
+            self._not_saved(f"{refused.message} {fields.fix_sentence(refused.field, here='models')}".rstrip())
+            return
+        except Exception as error:                           # noqa: BLE001 -- told, and the page keeps what it holds
+            log.exception("The model on the page could not be saved.")
+            self._not_saved(str(error) or type(error).__name__)
+            return
+        self._go_on_with(draft, name)
+
+    def _not_saved(self, why: str) -> None:
+        ask(self, NOT_SAVED, _may_wrap(why), OK_TEXT, marker="err")
+
+    def _show_what_stops_it(self) -> None:
+        """The first error brought into sight with the keyboard in its field, and how many there are at the foot."""
+        count, line = len(self._stops), self._stops[0]
+        row, field = self._place(line)
+        field = field or (row.name if row is not None else self._missing(line))
+        first = field.shown()[0] if isinstance(field, StartField) else field
+        if first is not None:
+            first.setFocus(Qt.TabFocusReason)
+        for part in (first or self.before_box, *([row.line] if row is not None else [])):
+            self.scroller.bring_into_view(part)
+        self._say_foot("err", f"{'One thing stops' if count == 1 else f'{count} things stop'} the save. See \"{BEFORE_TITLE}\".")
+
+    def _go_on_with(self, draft: model_draft.Draft, name: str) -> None:
+        """The model just saved, as its files hold it now: a second save changes it. What left the equations keeps its
+        numbers; the page stays where it was."""
+        registry.load_user_models()
+        ranges = next((held for held in model_draft.ranges_of(name) if held.casefold() == draft.ranges.casefold()), None)
+        added = self._mode == "ranges"
+        fresh, at = model_draft.open_draft(name, ranges), self.scroller.verticalScrollBar().value()
+        for part in ("params", "scales"):
+            held = getattr(fresh, part)
+            held.update({one: numbers for one, numbers in getattr(draft, part).items() if one not in held})
+        self._open(fresh)
+        self.scroller.verticalScrollBar().setValue(at)
+        self._say_foot("fine", f"Saved the ranges {fresh.ranges} of {name}." if added else
+                       f"Saved {name}. It is in every list of models now.")
+        if self._on_saved:
+            self._on_saved(name)

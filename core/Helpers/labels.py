@@ -40,7 +40,7 @@ def rescale_axis_label(name: str, *, length_unit: str | None = None, time_unit: 
 
 
 # ── Qt GUI rich text (Unicode + <sub>) ────────────────────────────────────────────────────────────
-# Keyed by the EXACT label strings the pages pass to a form's row or to add_help_row. No label a page
+# Keyed by the EXACT label strings the pages pass to a form's row. No label a page
 # passes today needs one: every label is passthrough, and an entry here is the place for the first that does.
 GUI_HTML: dict[str, str] = {}
 

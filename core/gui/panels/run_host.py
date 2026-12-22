@@ -229,10 +229,9 @@ class RunHost:
         (_on_error). The same sentence goes to the page's own lines at warning, so it outlives the click
         that dismisses the box.
 
-        THE BOX ITSELF lives in ../widgets/refusal_box.py, shared with Records and the
-        model builder, which show the same box and are deliberately not run hosts. What stays here
-        is the page's own line, because only a page has those -- those two screens record the
-        sentence on their own status lines instead.
+        THE BOX ITSELF lives in ../widgets/refusal_box.py, shared with Records, which shows the same
+        box and is deliberately not a run host. What stays here is the page's own line, because only
+        a page has those -- Records records the sentence on its own status line instead.
         """
         fix = gui_fields.fix_sentence(exc.field)
         self.own_line(f"{exc.message} {fix}".rstrip(), "warning")

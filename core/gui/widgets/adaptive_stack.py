@@ -2,12 +2,8 @@
 
 Qt's default QStackedWidget size hint is the maximum over all pages, because every page keeps its
 size policy while hidden. That is right when the pages are similar and wrong when they are not, and
-in this app they are not:
-
-  * Parameter inference holds its six steps in one stack, and they differ widely in height -- so a short
-    step reserved the tallest step's height and left a large dead gap;
-  * the model builder creates one forcing stack PER STATE VARIABLE, whose "None" page is empty and
-    whose "exponential" page is three fields plus a radio row.
+in this app they are not: Parameter inference holds its six steps in one stack, and they differ widely in
+height -- so a short step reserved the tallest step's height and left a large dead gap.
 
 Setting every hidden page to Ignored means only the current page contributes a size hint, so the
 container collapses to fit what is actually on screen.
