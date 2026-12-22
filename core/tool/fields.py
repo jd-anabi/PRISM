@@ -59,6 +59,7 @@ FLAG: dict[str, str | None] = {
     # the model builder: a window-only screen, so no option string answers any of these
     "param_value": None, "param_min": None, "param_max": None, "init": None,
     "x_scale": None, "t_scale": None, "ranges": None,
+    "equation": None, "expression": None, "drive": None, "constant": None, "scale": None,
     # --seed: the sets family's
     "seed": "--seed",
     # inputs

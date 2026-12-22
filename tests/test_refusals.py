@@ -39,6 +39,8 @@ BASE_KEYS = (
     "artifact", "note",
     # the model builder
     "param_value", "param_min", "param_max", "init", "x_scale", "t_scale", "ranges",
+    # a model as it is typed: the part of it a sentence stands under
+    "equation", "expression", "drive", "constant", "scale",
     # a run plan: the file to correct
     "plan",
     # an experiment file: the file to correct
@@ -108,7 +110,7 @@ def test_the_registry_holds_exactly_the_initial_keys_with_neutral_descriptions()
     reader and refuses an unknown key with a KeyError: a message can only be built for a field a
     front end can map."""
     assert set(FIELDS) == set(BASE_KEYS) | set(SETS_KEYS) | set(IDENTIFIABILITY_KEYS)
-    assert len(FIELDS) == len(BASE_KEYS) + len(SETS_KEYS) + len(IDENTIFIABILITY_KEYS) == 65, \
+    assert len(FIELDS) == len(BASE_KEYS) + len(SETS_KEYS) + len(IDENTIFIABILITY_KEYS) == 70, \
         "a key is listed twice above"
     control_words = re.compile(r"\b(tab|box|flag|button|click|tick|dialog)\b")
     for key, f in FIELDS.items():
@@ -1167,6 +1169,7 @@ def test_every_field_key_has_a_flag_and_every_key_literal_under_core_is_register
         "artifact": None, "note": "--note", "param_value": None,
         "param_min": None, "param_max": None, "init": None, "x_scale": None, "t_scale": None,
         "ranges": None,
+        "equation": None, "expression": None, "drive": None, "constant": None, "scale": None,
         "seed": "--seed", "bounds": "--bounds", "cell": "--cell", "units": None, "model": "--model",
         "device": "--device", "prior": "--prior", "posterior": "--posterior", "drive_phase": None, "rows": "--rows",
         "plan": None,

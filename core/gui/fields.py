@@ -139,6 +139,8 @@ CONTROL: dict[str, tuple[str | tuple[str, ...], str] | str | None] = {
     "init": ("models", "init"),
     "x_scale": ("models", "x_scale (nm)"),
     "t_scale": ("models", "t_scale (s)"),
+    # the parts of a model as a draft of it is judged, each named by its own row where it is typed
+    "equation": None, "expression": None, "drive": None, "constant": None, "scale": None,
     # the checks' own settings, on the Checks step's form: the step check's observations at each step, and the rows
     # the use of each part of the input reads
     "observations": ("checks", "Observations at each step"),

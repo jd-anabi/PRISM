@@ -2254,7 +2254,7 @@ def test_a_converted_number_is_written_as_it_would_be_typed(own_models):
     for thousandths in range(2, 999):
         three = (thousandths, thousandths - 1, thousandths + 1)
         held = {**dict(zip(("value", "lo", "hi"), (number / 1000 for number in three))), "unit": "um"}
-        assert model_store._in_words(held, ("nm", "s")) == three
+        assert model_store.in_words(held, ("nm", "s")) == three
     micro = _small_doc(x_scale={"value": 0.01, "lo": 0.005, "hi": 0.02, "unit": "um"})
     folder = own_models / "umtestsmall"
     (folder / "bounds").mkdir(parents=True)

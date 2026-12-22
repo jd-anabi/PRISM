@@ -110,7 +110,7 @@ def _parse_one(text: str, where: str, local_dict: dict) -> sympy.Expr:
     return expr
 
 
-def _identifiers(text: str) -> list[str]:
+def identifiers(text: str) -> list[str]:
     """Identifiers in TEXT order (first appearance), with numeric literals stripped first -- the
     user-visible parameter discovery order."""
     return [m.group(0) for m in _IDENT_RE.finditer(_NUMBER_RE.sub(" ", text or ""))]
@@ -310,7 +310,7 @@ def _derived_scale(name: str, unit, want, derived: dict, inputs: dict, param_nam
                                   f"the scale reads it from the bounds file as it stands, and a bounds file gives a "
                                   f"temperature in kelvin; declare it in {units.KELVIN}.")
     text = str(derived.get("expr", ""))
-    named = _identifiers(text.replace("^", "**"))
+    named = identifiers(text.replace("^", "**"))
     for scale_name, (what, _) in _SCALES.items():
         if scale_name in named and scale_name in param_names:
             raise ModelParseError(f"{where}: '{scale_name}' is both a parameter of the model and {what}, so the "
@@ -433,7 +433,7 @@ def parse_user_model(variables: list, intermediates=(), entry_points=(), constan
     param_names: list[str] = []
 
     def discover(text, where: str, kind: str, position: int | None = None) -> None:
-        for ident in _identifiers(str(text).replace("^", "**")):
+        for ident in identifiers(str(text).replace("^", "**")):
             if ident in var_names or ident in param_names:
                 continue
             if ident in inter_position:
@@ -646,7 +646,7 @@ def compile_channel(compiled: CompiledUserModel, name: str, expr: str) -> Channe
     except ModelParseError as e:
         raise refused(e.message) from e
 
-    for ident in _identifiers(expr.replace("^", "**")):
+    for ident in identifiers(expr.replace("^", "**")):
         if ident in _SCALES:
             raise refused(f"{where} names '{ident}', {_SCALES[ident][0]}, but a channel's expression is in the "
                           f"model's own units, the channel's scale giving it a unit, and {_CHANNEL_NAMES}.")

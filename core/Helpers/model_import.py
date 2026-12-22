@@ -92,7 +92,7 @@ def read_folder(folder) -> ModelFolder:
             experiment = experiments.read_experiment(path, model=name)
         except experiments.ExperimentRefusal:
             return _no_experiment(path, name)
-        return _experiment_trouble(experiment, name, compiled)
+        return experiment_trouble(experiment, name, compiled)
 
     judged: dict[str, Callable] = {
         "bounds": lambda path: model_store.bounds_trouble(doc, path, units),
@@ -298,7 +298,7 @@ def _no_experiment(path: Path, name: str) -> str:
     return "It does not read as an experiment: something in it is missing, misspelt or not allowed."
 
 
-def _experiment_trouble(experiment, name: str, compiled) -> str:
+def experiment_trouble(experiment, name: str, compiled) -> str:
     """Why ``experiment``, one of the model ``name``, records or drives what the model has not; "" when it does not."""
     from core.Models.user_model import compile_channel
     for channel in experiment.channels:

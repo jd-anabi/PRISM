@@ -156,6 +156,11 @@ FIELDS: dict[str, Field] = {f.key: f for f in (
     Field("param_min", "the parameter's lower bound", None),
     Field("param_max", "the parameter's upper bound", None),
     Field("init", "the initial condition", None),
+    Field("equation", "an equation of the model", None),
+    Field("expression", "a named expression of the model", None),
+    Field("drive", "a drive of the model", None),
+    Field("constant", "a constant of the model", None),
+    Field("scale", "a scale of the model", None),
     Field("x_scale", "the length scale, in nm per non-dimensional unit", None),
     Field("t_scale", "the time scale, in seconds per non-dimensional time unit", None),
     # the use of each part of a set posterior's input: the held-out rows it reads

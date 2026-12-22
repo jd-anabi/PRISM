@@ -133,7 +133,7 @@ _START_KEYS = ("draw", "lo", "hi")
 _START_DRAWS = ("whole", "uniform")
 # The whole numbers a whole start may be drawn from, on every computer alike: numpy's randint draws a C long, which is
 # 32 bits wide on Windows, so a bound past these would pass the reader and fail at the first draw, in numpy's words.
-_WHOLE_START_LIMITS = (-2 ** 31, 2 ** 31 - 1)
+WHOLE_START_LIMITS = (-2 ** 31, 2 ** 31 - 1)
 _ENTRY_POINT_KEYS = ("name", "unit", "scale", "derived")
 # The parts of version 4, each in the words the model builder's read-only sentence names it by.
 _PART_WORDS = (("intermediates", "named intermediates"), ("entry_points", "entry points"), ("constants", "constants"))
@@ -205,7 +205,7 @@ def new_model_name(name: str) -> str:
     return canonical
 
 
-def _ranges_name(ranges) -> str:
+def ranges_name(ranges) -> str:
     """``ranges``, refused under the ranges unless it can name a file on every computer."""
     name = str(ranges)
     if len(name) > RANGES_NAME_MOST:
@@ -483,7 +483,7 @@ def is_random_start(init) -> bool:
 def _check_start(name, init) -> None:
     """A version-4 variable's ``init``: a finite number, as every version reads one, or a range its start is drawn
     from at random, exactly ``{"draw", "lo", "hi"}`` -- a whole draw between whole numbers lo <= hi, each
-    within ``_WHOLE_START_LIMITS``, or a uniform one between finite numbers lo < hi. Raises ValueError naming the
+    within ``WHOLE_START_LIMITS``, or a uniform one between finite numbers lo < hi. Raises ValueError naming the
     variable and the key at fault."""
     if not is_random_start(init):
         try:
@@ -514,7 +514,7 @@ def _check_start(name, init) -> None:
         if draw == "whole" and not float(bound).is_integer():
             raise ValueError(f"Variable '{name}': a whole random start's {key!r} must be a whole number "
                              f"(got {bound!r}).")
-        lowest, highest = _WHOLE_START_LIMITS
+        lowest, highest = WHOLE_START_LIMITS
         if draw == "whole" and not lowest <= bound <= highest:
             raise ValueError(f"Variable '{name}': a whole random start's {key!r} must lie from {lowest} to {highest}, "
                              f"the whole numbers a start can be drawn from on every computer (got {bound!r}).")
@@ -668,7 +668,7 @@ def _derived_inputs(doc: dict) -> dict:
             for name, unit in entry.get("derived", {}).get("inputs", {}).items()}
 
 
-def _declared_units(doc: dict, ranged=()) -> dict:
+def needed_scales(doc: dict, ranged=()) -> dict:
     """Each scale a model needs of a bounds file, in order, with the unit it is declared in: the two every model has,
     then for each entry point its own scale or, where that is derived, what it is derived from. A derived scale named in
     ``ranged``, the scales a bounds file ranges, is needed itself in place of that. One that several share is told
@@ -701,7 +701,7 @@ def declared_scales(doc: dict) -> dict[str, str]:
     given = doc.get("rescale") or {}
     derived = {entry["scale"] for entry in doc.get("entry_points", ()) if "derived" in entry}
     return {name: given[name]["unit"] if name in given and name not in derived else unit
-            for name, unit in _declared_units(doc, given).items()}
+            for name, unit in needed_scales(doc, given).items()}
 
 
 def _check_scales(doc: dict) -> None:
@@ -714,7 +714,7 @@ def _check_scales(doc: dict) -> None:
         raise ValueError(f"'rescale' gives no {_listed(missing)}: every model gives x_scale and t_scale, each with a "
                          f"value, a range and a unit.")
     inputs = _derived_inputs(doc)
-    known = _declared_units(doc)
+    known = needed_scales(doc)
     for entry in doc.get("entry_points", ()):
         if "scale" in entry:                    # a derived one too: a bounds file may range it in place of its inputs
             known.setdefault(entry["scale"], entry["unit"])
@@ -722,7 +722,7 @@ def _check_scales(doc: dict) -> None:
         if name not in known:
             raise ValueError(f"Unknown scale '{name}' in 'rescale': the scales of this model are {', '.join(known)}.")
         _check_scale(name, held, known[name], is_input=name in inputs)
-    needed = _declared_units(doc, scales)
+    needed = needed_scales(doc, scales)
     for entry in doc.get("entry_points", ()):
         for name in entry.get("derived", {}).get("inputs", ()):
             if name in scales and name not in needed:
@@ -906,9 +906,21 @@ def builder_view(path) -> tuple:
                  f"so that a save cannot drop them.")
 
 
-def save_user_model(doc: dict, *, ranges: str = "default", units=None, drives=None) -> Path:
+def save_user_model(doc: dict, *, ranges: str = "default", units=None, drives=None, also=()) -> Path:
     """Validate, compile-check, and persist a model as version 5, into its own folder (``config.model_folder``): its
-    bounds file and its cell, each named ``ranges``, its units file and its model file, whose path is returned.
+    bounds file and its cell, each named ``ranges``, its units file and its model file, whose path is returned. What is
+    written, and what is refused, is ``writes_of_save``'s; ``also`` are more files of the model's folder, each ``(path,
+    text)``, written with them and before the model file. A write that fails leaves every file as it was
+    (``_write_all``)."""
+    json_path, writes = writes_of_save(doc, ranges=ranges, units=units, drives=drives)
+    _write_all([*also, *writes], json_path.parent)
+    return json_path
+
+
+def writes_of_save(doc: dict, *, ranges: str = "default", units=None, drives=None) -> tuple[Path, list]:
+    """What a save of ``doc`` would write, each ``(path, text)`` in the order it is written, with the path of the model
+    file, which is the last of them where it is written at all. Nothing is written here, so a page can say what a save
+    writes, and what it would refuse, before it is asked for one.
 
     ``doc`` may be of any version the reader takes: an older one is checked by its version's rules and migrated
     first, so the file written is always version 5, every part of the model in it. ``units`` are the units file's words,
@@ -925,7 +937,7 @@ def save_user_model(doc: dict, *, ranges: str = "default", units=None, drives=No
     are not the model's present ones while drives are carried or a bounds or a cell file stands that this save does not
     write, and any units while such a file stands with no units file beside it (``units``); a name of ranges whose
     bounds or cell file PRISM may not write over (``ranges``). A file that holds the same values already, in either
-    format, is not written, the model file among them. A write that fails leaves every file as it was (``_write_all``).
+    format, is not written, the model file among them.
 
     The parameter ORDER in the bounds file is ``parse_user_model``'s discovery order -- the model's own order, its
     parameters' column order in every simulation -- and the scales' is the doc's. Every discovered parameter must have a
@@ -941,34 +953,33 @@ def save_user_model(doc: dict, *, ranges: str = "default", units=None, drives=No
     if missing:
         raise ValueError(f"Missing value(s) for parameter(s): {missing}.")
 
-    ranges = _as_spelt_there(name, _ranges_name(ranges))
+    ranges = _as_spelt_there(name, ranges_name(ranges))
     drives = dict(drives or {})
     words = _units_to_write(name, doc, ranges, units, drives)
     _refuse_inputs_in_other_units(doc, words)
     bounds, cell = _input_texts(doc, compiled.param_names, words, drives)
     model = json.dumps(doc, indent=2)
     # A file that holds the same values is left out, and is no reason to refuse, whoever wrote it.
-    texts = [(path, text, field) for path, text, field in (
-        (config.bounds_folder(name) / f"{ranges}.json", bounds, "ranges"),
-        (config.cells_folder(name) / f"{ranges}.json", cell, "ranges"),
-        (config.model_folder(name) / "units.json", input_files.units_text(words), "units"))
+    texts = [(path, text, what, field) for path, text, what, field in (
+        (config.bounds_folder(name) / f"{ranges}.json", bounds, "bounds file", "ranges"),
+        (config.cells_folder(name) / f"{ranges}.json", cell, "cell", "ranges"),
+        (config.model_folder(name) / "units.json", input_files.units_text(words), "units file", "units"))
         if not input_files.already_holds(path, text)]
     # The units are asked about first: where they cannot change, they are why the numbers of the other two would.
-    for path, text, field in sorted(texts, key=lambda one: one[2] != "units"):
+    for path, text, what, field in sorted(texts, key=lambda one: one[3] != "units"):
         why_not = input_files.may_write(path, text)
         if why_not:
-            raise Refusal(why_not, field=field)
+            raise Refusal(f"The {what} {why_not}", field=field)
 
     # The model file LAST: the registry loads a model from it alone, so of a new model nothing is listed until its other
     # files are there. A model saved again is listed throughout, and its files say something together, the units above
     # all, so a failed write puts back the ones before it; what stops the computer itself between two writes is the one
     # thing that leaves the new beside the old.
     json_path = config.model_file(name)
-    writes = [(path, text) for path, text, _field in texts]
+    writes = [(path, text) for path, text, _what, _field in texts]
     if not _holds(json_path, doc):
         writes.append((json_path, model))
-    _write_all(writes, config.model_folder(name))
-    return json_path
+    return json_path, writes
 
 
 def _write_all(writes: list, folder: Path) -> None:
@@ -1018,14 +1029,14 @@ def _units_to_write(name: str, doc: dict, ranges: str, units, drives: dict) -> t
         units = present if present and all(_is_word_of(unit, present) for unit in own) else (*own, _FORCE_UNIT)
     words = units if isinstance(units, str) else tuple(units)
     input_files.units_text(words)                               # its own refusals: a word twice, one text for a list
-    others = _other_files(name, ranges)
+    others = other_files(name, ranges)
     if not present:
         if others:
             raise Refusal(f"{name} has no units file, so nothing says what units the numbers in {_listed(others)} are "
                           f"in, and this save would say {' '.join(words)}. Put its units file back, or save the model "
                           f"under another name.", field="units")
         return words
-    change = _units_change(present, words)
+    change = units_change(present, words)
     if not change:
         return present                                          # as the file spells and orders them: it stays
     if drives:
@@ -1038,7 +1049,7 @@ def _units_to_write(name: str, doc: dict, ranges: str, units, drives: dict) -> t
     return words
 
 
-def _units_change(present: tuple, words: tuple) -> str:
+def units_change(present: tuple, words: tuple) -> str:
     """What a units file of ``present`` would undergo to say ``words``, in words: the units that would become others, be
     added or be taken away. "" when both name the same units, however each is spelt and whatever their order."""
     gone = [unit for unit in present if not any(_one_unit(unit, word) for word in words)]
@@ -1081,7 +1092,7 @@ def _is_word_of(unit: str, words: tuple) -> bool:
         return False
 
 
-def _other_files(name: str, ranges: str) -> list:
+def other_files(name: str, ranges: str) -> list:
     """The bounds and cell files of the model ``name`` other than those named ``ranges``, by their paths in its folder,
     in either format, those in folders of their own among them."""
     folder = config.model_folder(name)
@@ -1094,7 +1105,7 @@ def _other_files(name: str, ranges: str) -> list:
 def _input_texts(doc: dict, param_names: list, words: tuple, drives: dict) -> tuple:
     """The texts of a model's bounds file and of its cell, its scales in the units file's ``words``."""
     params = {p: doc["params"][p] for p in param_names}
-    scales = {scale: _in_words(held, words) for scale, held in doc["rescale"].items()}
+    scales = {scale: in_words(held, words) for scale, held in doc["rescale"].items()}
     bounds = input_files.bounds_text({p: (held["lo"], held["hi"]) for p, held in params.items()},
                                      {scale: (lo, hi) for scale, (_value, lo, hi) in scales.items()}, drives)
     # A cell is one preparation, with one starting point, so a start drawn at random writes its range's lo: a start
@@ -1107,7 +1118,7 @@ def _input_texts(doc: dict, param_names: list, words: tuple, drives: dict) -> tu
     return bounds, cell
 
 
-def _in_words(held: dict, words: tuple) -> tuple:
+def in_words(held: dict, words: tuple) -> tuple:
     """A scale's value and its two limits in the units file's ``words``: as they stand when its unit is the file's,
     however each is spelt, and converted otherwise, to the 15 digits a decimal number keeps for sure: 0.02 um is 20 nm,
     and not the 19.999999999999996 the arithmetic leaves. Units that cannot hold it are refused under the units."""

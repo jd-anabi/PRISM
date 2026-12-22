@@ -481,7 +481,7 @@ The rules themselves are in
 - **Numbers are stripped before parameter names are found.** Otherwise the `e` of a number's
   exponent (`1e-3`) or the `x1F` of a hex literal becomes a dead parameter that shifts every
   positional binding after it. Guard:
-  `core.Models.user_model._identifiers`.
+  `core.Models.user_model.identifiers`.
 - **`E` is an ordinary parameter; `pi` is the only constant.** Guard: `user_model._CONSTANTS`.
 - **A typed model's parameters are bound by name, never by place.** A bounds file may list them in
   any order: the prior screens each candidate with its columns put in the model's own order by name
