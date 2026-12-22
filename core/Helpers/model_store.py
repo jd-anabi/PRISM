@@ -770,8 +770,9 @@ def to_version_4(doc3: dict) -> dict:
     F_<variable>, F_<variable>_2, ... that nothing in the model uses, so that the name means one thing -- on the
     default scale (no unit, no scale), and its drift becomes ``(<drift>) + F_<variable>``: the drive is added after
     the drift, as version 3 adds it. The drive's kind and settings are dropped, and every variable loses its forcing
-    key. A drift or a noise given as a number is the text the compiler has always read it as. Only what the version-3 rules read is carried over (name, variables, params, rescale): a key a version-3 file
-    holds besides them was never read, and is not read now."""
+    key. A drift or a noise given as a number is the text the compiler has always read it as. Only what the version-3
+    rules read is carried over (name, variables, params, rescale): a key a version-3 file holds besides them was never
+    read, and is not read now."""
     taken = {"x_scale", "t_scale", *map(str, doc3["params"])}
     for v in doc3["variables"]:
         taken.add(str(v["name"]))

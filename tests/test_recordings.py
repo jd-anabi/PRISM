@@ -214,7 +214,10 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
     core/SBI/set_training.py, whose words refuse a plan that names a set of pairs of variables for an experiment of one
     variable, and which simulates nothing there; and the Narrowing round step, through core/SBI/set_rounds.py, which its
     round and its kept rounds' Resume and Continue run, and core/SBI/set_inference.py, which its load of the observation
-    a round narrows around runs. The rest of the window reaches it through those. A module taken from a package names
+    a round narrows around runs. The page a model is typed on enters it beside those, with the rows of its tables and the
+    module that reads and saves what is typed, core/Helpers/model_draft.py: they ask core.drives in what unit a run reads
+    a drive (``given_in``), to say it and to keep an experiment's amplitudes in it, and hand it no drive to simulate. The
+    rest of the window reaches it through those. A module taken from a package names
     that
     module alone, so the tool's other modules, which
     take their siblings from the package, are not counted through it, and one that imported the drives' path itself
@@ -242,6 +245,8 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
         "core/gui/panels/inference/config_tab.py": ["core.SBI.local_map"],
         "core/gui/panels/inference/prior_tab.py": ["core.SBI.set_prior", "core.SBI.set_records"],
         "core/gui/plans.py": ["core.SBI.set_training"],
+        "core/gui/screens/model_builder_screen.py": ["core.Helpers.model_draft", "core.drives"],
+        "core/gui/screens/model_rows.py": ["core.Helpers.model_draft"],
         "core/gui/panels/inference/infer_tab.py": ["core.SBI.set_inference", "core.SBI.set_pass_rule",
                                                    "core.SBI.set_predictive"],
         "core/gui/panels/inference/posterior_tab.py": ["core.SBI.set_average", "core.SBI.set_records"],
@@ -255,7 +260,7 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
     reach_the_drives = [name for name in reach_the_drives if not name.startswith("core/gui/")]
     reach_the_path = sorted(name for name, modules in imported.items() if "core.SBI.recordings" in modules)
     reach_the_keys = sorted(name for name, modules in imported.items() if "core.SBI.training_rows" in modules)
-    want = ["core/SBI/design_draws.py", "core/SBI/local_map.py", "core/SBI/recordings.py", "core/SBI/set_average.py",
+    want = ["core/Helpers/model_draft.py", "core/SBI/design_draws.py", "core/SBI/local_map.py", "core/SBI/recordings.py", "core/SBI/set_average.py",
             "core/SBI/set_calibration.py", "core/SBI/set_checks.py", "core/SBI/set_inference.py",
             "core/SBI/set_pass_rule.py", "core/SBI/set_predictive.py", "core/SBI/set_prior.py",
             "core/SBI/set_records.py", "core/SBI/set_report.py",
