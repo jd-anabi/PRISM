@@ -770,7 +770,7 @@ def to_version_4(doc3: dict) -> dict:
     F_<variable>, F_<variable>_2, ... that nothing in the model uses, so that the name means one thing -- on the
     default scale (no unit, no scale), and its drift becomes ``(<drift>) + F_<variable>``: the drive is added after
     the drift, as version 3 adds it. The drive's kind and settings are dropped, and every variable loses its forcing
-    key. Only what the version-3 rules read is carried over (name, variables, params, rescale): a key a version-3 file
+    key. A drift or a noise given as a number is the text the compiler has always read it as. Only what the version-3 rules read is carried over (name, variables, params, rescale): a key a version-3 file
     holds besides them was never read, and is not read now."""
     taken = {"x_scale", "t_scale", *map(str, doc3["params"])}
     for v in doc3["variables"]:
@@ -779,7 +779,7 @@ def to_version_4(doc3: dict) -> dict:
             taken.update(_IDENTIFIER.findall(str(v[key])))
     variables, entry_points = [], []
     for v in doc3["variables"]:
-        drift = v["drift"]
+        drift = str(v["drift"])
         if v.get("forcing"):
             base = name = f"F_{v['name']}"
             n = 1
@@ -789,7 +789,8 @@ def to_version_4(doc3: dict) -> dict:
             taken.add(name)
             entry_points.append({"name": name})
             drift = f"({drift}) + {name}"
-        variables.append({"name": v["name"], "drift": drift, "D": v["D"], "init": v["init"]})
+        noise = v["D"] if isinstance(v["D"], str) else str(v["D"] or 0)
+        variables.append({"name": v["name"], "drift": drift, "D": noise, "init": v["init"]})
     doc4 = {"schema_version": _VERSION_4, "name": doc3["name"], "variables": variables}
     if entry_points:
         doc4["entry_points"] = entry_points
@@ -866,18 +867,20 @@ def load_user_model(path) -> dict:
     return doc
 
 
-def save_user_model(doc: dict, *, ranges: str = "default", units=None, drives=None, also=()) -> Path:
+def save_user_model(doc: dict, *, ranges: str = "default", units=None, drives=None, scales=None, cell=None,
+                    also=()) -> Path:
     """Validate, compile-check, and persist a model as version 5, into its own folder (``config.model_folder``): its
     bounds file and its cell, each named ``ranges``, its units file and its model file, whose path is returned. What is
     written, and what is refused, is ``writes_of_save``'s; ``also`` are more files of the model's folder, each ``(path,
     text)``, written with them and before the model file. A write that fails leaves every file as it was
     (``_write_all``)."""
-    json_path, writes = writes_of_save(doc, ranges=ranges, units=units, drives=drives)
+    json_path, writes = writes_of_save(doc, ranges=ranges, units=units, drives=drives, scales=scales, cell=cell)
     _write_all([*also, *writes], json_path.parent)
     return json_path
 
 
-def writes_of_save(doc: dict, *, ranges: str = "default", units=None, drives=None) -> tuple[Path, list]:
+def writes_of_save(doc: dict, *, ranges: str = "default", units=None, drives=None, scales=None,
+                   cell=None) -> tuple[Path, list]:
     """What a save of ``doc`` would write, each ``(path, text)`` in the order it is written, with the path of the model
     file, which is the last of them where it is written at all. Nothing is written here, so a page can say what a save
     writes, and what it would refuse, before it is asked for one.
@@ -891,6 +894,12 @@ def writes_of_save(doc: dict, *, ranges: str = "default", units=None, drives=Non
     its numbers must be in the units saved, which this cannot tell for a model that has no units file yet. A cell read
     with such a file must give each a value (``SimConfig.inject_ground_truth``), so the cell gives each 0, a drive that
     is off.
+
+    ``scales`` are the scales the bounds file and the cell give, in the form the doc gives its own and held to the same
+    rules, where they are not the doc's: ranges may lack a scale the model file has a value of, or range a derived scale
+    itself beside a model file that gives what it is derived from. None gives them the doc's. ``cell`` is the file of a
+    cell to take as it is, byte for byte, in place of one made from the doc: it goes under the ranges' name, in the format
+    it is in.
 
     Before anything is written, refused: the name of the units file (``model``); units the model's scales cannot be
     written in, or that a derived scale's inputs are not declared in, a units file PRISM may not write over, units that
@@ -916,15 +925,18 @@ def writes_of_save(doc: dict, *, ranges: str = "default", units=None, drives=Non
     ranges = _as_spelt_there(name, ranges_name(ranges))
     drives = dict(drives or {})
     words = _units_to_write(name, doc, ranges, units, drives)
-    _refuse_inputs_in_other_units(doc, words)
-    bounds, cell = _input_texts(doc, compiled.param_names, words, drives)
+    ranged = doc if scales is None else {**doc, "rescale": dict(scales)}
+    if scales is not None:
+        _check_scales(ranged)
+    _refuse_inputs_in_other_units(ranged, words)
+    bounds, made = _input_texts(ranged, compiled.param_names, words, drives)
     model = json.dumps(doc, indent=2)
     # A file that holds the same values is left out, and is no reason to refuse, whoever wrote it.
     texts = [(path, text, what, field) for path, text, what, field in (
         (config.bounds_folder(name) / f"{ranges}.json", bounds, "bounds file", "ranges"),
-        (config.cells_folder(name) / f"{ranges}.json", cell, "cell", "ranges"),
+        (config.cells_folder(name) / f"{ranges}.json", made if cell is None else None, "cell", "ranges"),
         (config.model_folder(name) / "units.json", input_files.units_text(words), "units file", "units"))
-        if not input_files.already_holds(path, text)]
+        if text is not None and not input_files.already_holds(path, text)]
     # The units are asked about first: where they cannot change, they are why the numbers of the other two would.
     for path, text, what, field in sorted(texts, key=lambda one: one[3] != "units"):
         why_not = input_files.may_write(path, text)
@@ -937,21 +949,36 @@ def writes_of_save(doc: dict, *, ranges: str = "default", units=None, drives=Non
     # thing that leaves the new beside the old.
     json_path = config.model_file(name)
     writes = [(path, text) for path, text, _what, _field in texts]
+    if cell is not None:
+        writes.append(_cell_as_it_is(Path(cell), config.cells_folder(name), ranges))
     if not _holds(json_path, doc):
         writes.append((json_path, model))
     return json_path, writes
 
 
+def _cell_as_it_is(cell: Path, folder: Path, ranges: str) -> tuple[Path, bytes]:
+    """The file ``cell`` as a save writes it into ``folder``, the cells of a model, under the name ``ranges``: its bytes, in
+    the format it is in. Refused under the ranges when a cell of that name is there, in either format."""
+    there = next((path.name for path in input_files.listed(folder) if path.stem.casefold() == ranges.casefold()), None)
+    if there:
+        raise Refusal(f"The cell {there} is already there, and it is not written over: choose another name.",
+                      field="ranges")
+    return folder / f"{ranges}{cell.suffix.lower()}", cell.read_bytes()
+
+
 def _write_all(writes: list, folder: Path) -> None:
-    """Write each ``(path, text)`` of ``writes``, all under ``folder``, in order, or none of them: when one fails, every
-    file is put back byte for byte, the files and the folders that were not there are taken out, and the failure goes
-    on. When a file cannot be put back either, an OSError names each such file with the failure, for it no longer
-    belongs with the rest."""
+    """Write each ``(path, text)`` of ``writes``, all under ``folder``, in order, or none of them; a file taken as it is
+    comes as its bytes. When one fails, every file is put back byte for byte, the files and the folders that were not
+    there are taken out, and the failure goes on. When a file cannot be put back either, an OSError names each such file
+    with the failure, for it no longer belongs with the rest."""
     before = [(path, path.read_bytes() if path.exists() else None) for path, _text in writes]
     made = {parent for path, _text in writes for parent in path.parents if not parent.exists()}
     try:
-        for path, text in writes:
-            file_manager.atomic_write_text(path, text)
+        for path, held in writes:
+            if isinstance(held, bytes):
+                file_manager._atomic_write(path, lambda fh, held=held: fh.write(held))
+            else:
+                file_manager.atomic_write_text(path, held)
     except BaseException as failure:
         left = [path.relative_to(folder).as_posix() for path, held in before if not _put_back(path, held)]
         for parent in sorted(made, key=lambda one: len(one.parts), reverse=True):
@@ -1012,14 +1039,14 @@ def _units_to_write(name: str, doc: dict, ranges: str, units, drives: dict) -> t
 def units_change(present: tuple, words: tuple) -> str:
     """What a units file of ``present`` would undergo to say ``words``, in words: the units that would become others, be
     added or be taken away. "" when both name the same units, however each is spelt and whatever their order."""
-    gone = [unit for unit in present if not any(_one_unit(unit, word) for word in words)]
-    new = [word for word in words if not any(_one_unit(word, unit) for unit in present)]
+    gone = [unit for unit in present if not any(one_unit(unit, word) for word in words)]
+    new = [word for word in words if not any(one_unit(word, unit) for unit in present)]
     if gone and new:
         return f"{_listed(gone)} would become {_listed(new)}"
     return f"{_listed(new)} would be added" if new else f"{_listed(gone)} would be taken away" if gone else ""
 
 
-def _one_unit(unit: str, other: str) -> bool:
+def one_unit(unit: str, other: str) -> bool:
     """Whether two words of units files are one unit. A word that is no unit is only itself."""
     if unit == other:
         return True

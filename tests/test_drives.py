@@ -478,6 +478,19 @@ def test_physical_units_convert_into_the_cells_by_dimension():
         assert refused.value.field == "units"
 
 
+def test_the_unit_a_drive_is_given_in_is_told_as_a_run_reads_it():
+    """One place says the unit a drive's amplitude is given in, of an entry point compiled or as a model file has it: its
+    own, or metres per second on the model's own scale. An amplitude in that unit comes to the cell's as it is converted."""
+    compiled = parse_user_model([{"name": "x", "drift": "-x + F + G", "D": "0"}],
+                                entry_points=[{"name": "F", "unit": "nN", "scale": "f_scale"}, {"name": "G"}])
+    tokens = ("nm", "ms", "pN")
+    for entry, held, unit in zip(compiled.entry_points, ({"name": "F", "unit": "nN", "scale": "f_scale"}, {"name": "G"}),
+                                 ("nN", "m/s")):
+        assert drives.given_in(entry) == drives.given_in(held) == unit
+        step = drives.Component(entry.name, "step", {"amp": 5.0, "onset": 0.0})
+        assert drives.component_in_cell_units(step, entry, tokens).settings["amp"] == units.to_cell(5.0, unit, tokens)
+
+
 def test_a_frequency_converts_bit_for_bit_as_the_cells_frequency_factor_does(tmp_path):
     """A frequency in hertz converts into the cell's exactly as SimConfig.freq_si_to_cell converts one, bit for bit,
     for the typed model's units file (nm ms pN kHz) and for units files of the test's own of the other shapes a model's

@@ -1761,6 +1761,62 @@ def test_every_part_of_a_model_survives_a_save(own_models):
     assert cli.load_and_validate_gt(cfg, str(folder / "cells" / "default.json")) == []
 
 
+def test_the_ranges_may_give_other_scales_than_the_model_file(own_models):
+    """A save is told apart what scales its bounds file and its cell give, each with its numbers and its unit; the model
+    file holds the document's. They are held to the same rules, so that no bounds file ranges a derived scale beside what
+    it is derived from. Left out, they are the document's, as ever."""
+    import json
+    doc = {**_doc_version_5(), "name": "UMTESTAPART"}
+    given = {name: held for name, held in doc["rescale"].items() if name != "T"}
+    for ranges, scales, order in (
+            ("cold", given, ["x_scale", "t_scale"]),
+            ("own", {**given, "f_scale": {"value": 2e-11, "lo": 1e-11, "hi": 4e-11, "unit": "N"}},
+             ["x_scale", "t_scale", "f_scale"]),
+            ("warm", None, ["x_scale", "t_scale", "T"])):
+        path = model_store.save_user_model(doc, ranges=ranges, units=("nm", "ms", "pN"), scales=scales)
+        assert json.loads(path.read_text(encoding="utf-8"))["rescale"] == doc["rescale"], ranges
+        assert [name for name, _limits_of in _limits(own_models / "umtestapart" / "bounds" / f"{ranges}.json")[1]] == order
+        assert list(file_manager.parse_values_file(own_models / "umtestapart" / "cells" / f"{ranges}.json")[2]) == order
+    assert dict(_limits(own_models / "umtestapart" / "bounds" / "own.json")[1])["f_scale"] == (10.0, 40.0)
+    before = _held(own_models)
+    with pytest.raises(ValueError, match="'T'"):
+        model_store.save_user_model(doc, ranges="both", units=("nm", "ms", "pN"), scales={
+            **doc["rescale"], "f_scale": {"value": 20.0, "lo": 10.0, "hi": 40.0, "unit": "pN"}})
+    assert _held(own_models) == before
+
+
+def test_a_save_takes_a_cell_that_is_there_as_it_is(own_models, tmp_path):
+    """Handed a cell's file, a save writes its bytes under the name of its ranges, in the format it is in, in place of the
+    cell it would make; and never over a cell of that name, in either format."""
+    from core.refusals import Refusal
+    cell = tmp_path / "mine.txt"
+    held = "# Initial Conditions\r\nx_init = -0.5\r\n# Parameters\r\nk1 = 2\r\nd0 = 0.1\r\n".encode()
+    cell.write_bytes(held)
+    model_store.save_user_model(_small_doc(), ranges="wide", cell=cell)
+    folder = own_models / "umtestsmall" / "cells"
+    assert [(path.name, path.read_bytes()) for path in folder.iterdir()] == [("wide.txt", held)]
+    (folder / "other.json").write_text("{}", encoding="utf-8")
+    before = _held(own_models)
+    with pytest.raises(Refusal, match="other.json") as refused:
+        model_store.save_user_model(_small_doc(), ranges="other", cell=cell)
+    assert refused.value.field == "ranges" and _held(own_models) == before
+
+
+def test_a_noise_an_older_file_gives_as_a_number_is_its_text(own_models):
+    """Versions 1 to 3 took a number for an equation or a noise, which the compiler reads as the text that spells it.
+    Migrated, it is that text, which a version-5 file holds, so the model can be saved again."""
+    doc = _doc_version_3("UMTESTNUMBER")
+    doc["variables"][0]["D"] = 0.05
+    given = copy.deepcopy(doc)
+    model_store.save_user_model(doc)
+    assert doc == given, "a save changed the document it was handed"
+    loaded = model_store.load_user_model(config.model_file("UMTESTNUMBER"))
+    assert loaded["variables"][0]["D"] == "0.05"
+    for number, text in ((0, "0"), (0.0, "0"), (1e-05, "1e-05"), ("d0*0", "d0*0")):
+        doc["variables"][0]["D"] = number
+        assert model_store.to_version_4(doc)["variables"][0]["D"] == text, number
+
+
 def test_a_scale_is_written_in_the_units_files_words(own_models):
     """A bounds file's numbers are in the units its model declares, so a scale held in another unit is converted as it
     is written, and one in the same unit, however that is spelt, is written as it stands, to the last digit. Units that

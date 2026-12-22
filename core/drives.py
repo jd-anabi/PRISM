@@ -52,6 +52,7 @@ GUI and no sbi import.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import torch
@@ -130,6 +131,14 @@ def _drive_unit(entry: EntryPoint) -> str:
         raise ValueError(f"Entry point '{entry.name}' declares {has} and not {lacks}: an entry point declares both, or "
                          f"neither for the default scale, x_scale / t_scale.")
     return str(entry.unit)
+
+
+def given_in(entry) -> str:
+    """The physical unit a drive on ``entry`` is given in, ``entry`` compiled or as a model file holds it: what an
+    experiment's amplitudes are read in (``component_in_cell_units``), for a page that names it."""
+    if isinstance(entry, dict):
+        entry = SimpleNamespace(name=entry.get("name"), unit=entry.get("unit"), scale=entry.get("scale"))
+    return _drive_unit(entry)
 
 
 def scale_source(entry: EntryPoint, rescale_idx: dict) -> str:

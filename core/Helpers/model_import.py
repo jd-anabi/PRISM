@@ -96,7 +96,7 @@ def read_folder(folder) -> ModelFolder:
 
     judged: dict[str, Callable] = {
         "bounds": lambda path: model_store.bounds_trouble(doc, path, units),
-        "cells": lambda path: _cell_trouble(path, name, compiled),
+        "cells": lambda path: cell_trouble(path, name, compiled),
         "plans": lambda path: plans.read_plan(path) and "",
         "experiments": of_the_model, "bench": of_the_model}
     files, digests, left_out = [], [], []
@@ -272,7 +272,7 @@ def _unread(error: OSError, what: str = "It") -> str:
     return f"{what} could not be read ({error.strerror or type(error).__name__}). Another program may hold it open."
 
 
-def _cell_trouble(path: Path, name: str, compiled) -> str:
+def cell_trouble(path: Path, name: str, compiled) -> str:
     """Why the cell file ``path`` cannot be used with the model ``name``; "" when it can: it gives a start, and a value
     for every parameter of the equations. What else it gives is read by no equation, and a scale it lacks is one the
     bounds file chosen with it may not range."""
@@ -300,9 +300,12 @@ def _no_experiment(path: Path, name: str) -> str:
 
 def experiment_trouble(experiment, name: str, compiled) -> str:
     """Why ``experiment``, one of the model ``name``, records or drives what the model has not; "" when it does not."""
-    from core.Models.user_model import compile_channel
+    from core.Models.user_model import ModelParseError, compile_channel
     for channel in experiment.channels:
-        compile_channel(compiled, channel.name, channel.expr)
+        try:
+            compile_channel(compiled, channel.name, channel.expr)
+        except ModelParseError:
+            return _cannot_record(channel.expr, name, compiled)
     driven = [component.entry_point for condition in experiment.conditions for component in condition.components]
     unknown = [drive for drive in dict.fromkeys((*driven, *experiment.family.entry_points))
                if drive not in compiled.entry_names]
@@ -311,6 +314,18 @@ def experiment_trouble(experiment, name: str, compiled) -> str:
     return f"It drives {listed(unknown)}, and {name} has " + (
         f"the drives {listed(compiled.entry_names)} alone." if len(compiled.entry_names) > 1 else
         f"one drive, {compiled.entry_names[0]}." if compiled.entry_names else "no drives.")
+
+
+def _cannot_record(what: str, name: str, compiled) -> str:
+    """Why nothing of the model ``name`` can be recorded as ``what``, an expression its reader refused: the names in it that
+    are no quantity a recording is made of, or that it does not read. The reader's own words are those of the file."""
+    from core.Models.user_model import RESERVED_NAMES, identifiers
+    has = {*compiled.var_names, *compiled.param_names, *compiled.intermediate_names, *RESERVED_NAMES}
+    missing = listed(dict.fromkeys(one for one in identifiers(what) if one not in has))
+    if not missing:
+        return f"It records {what.strip() or 'nothing'}, which cannot be read."
+    return (f"It records {missing}, which {name} does not have." if missing == what.strip() else
+            f"It records {what.strip()}, and {name} has no {missing}.")
 
 
 # ── what stands in a model's folder ──────────────────────────────────────────────────────────────────────────────────

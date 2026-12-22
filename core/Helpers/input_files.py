@@ -361,16 +361,32 @@ def may_write(path, text: str) -> "str | None":
     if not path.exists():
         return None
     try:
-        document = _document(kind, path)
-        held = _values(kind, document, "")       # strict: a name given twice hides behind a digest that fits
+        held, own = _held(kind, path)
     except OSError:
         return f"{path.name} is there and cannot be read, so PRISM leaves it as it is: {advice}."
-    except Refusal:                              # nothing PRISM wrote reads wrongly
-        pass
-    else:
-        if document.get(STAMP) == _digest(document) or held == wanted:
-            return None
+    if own or held == wanted:
+        return None
     return f"{path.name} was typed or changed by hand, so PRISM leaves it as it is: {advice}."
+
+
+def is_prisms_own(path) -> bool:
+    """Whether the cell file ``path`` is one PRISM wrote that nobody changed since; False for one that is not there or
+    cannot be read."""
+    try:
+        return is_json(path) and _held(_CELL, path)[1]
+    except OSError:
+        return False
+
+
+def _held(kind: _Kind, path) -> tuple:
+    """The values the JSON file ``path`` holds, None where it does not read as one of ``kind``, and whether PRISM wrote it
+    and nobody changed it since."""
+    try:
+        document = _document(kind, path)
+        held = _values(kind, document, "")       # strict: a name given twice hides behind a digest that fits
+    except Refusal:                              # nothing PRISM wrote reads wrongly
+        return None, False
+    return held, document.get(STAMP) == _digest(document)
 
 
 def already_holds(path, text: str) -> bool:

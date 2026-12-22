@@ -473,6 +473,19 @@ def test_prism_overwrites_only_what_it_wrote(kind, tmp_path):
         assert why and "default.txt" in why and advice in why and other not in why, why
 
 
+def test_a_file_is_prisms_own_until_a_person_changes_it(tmp_path):
+    """A cell PRISM wrote is its own, saved again with other line ends too; one changed by hand, one typed by hand in
+    either format, one that does not read and one that is not there are not."""
+    path = tmp_path / "default.json"
+    assert not input_files.is_prisms_own(path)
+    for text, own in ((_written("cell"), True), (_written("cell").replace("\n", "\r\n"), True),
+                      (_written("cell").replace("0.8", "0.7"), False), (_TYPED["cell"], False), ("{", False), ("[]", False)):
+        path.write_text(text, encoding="utf-8", newline="")
+        assert input_files.is_prisms_own(path) is own, text
+    _file(tmp_path, "typed.txt", _AS_TEXT["cell"])
+    assert not input_files.is_prisms_own(tmp_path / "typed.txt")
+
+
 def test_a_file_changed_without_its_values_seeming_to_change_is_still_a_persons(tmp_path):
     """Three changes by hand that a careless mark would miss: the order of the parameters, which decides each one's
     column; a name given twice, whose last value Python's reader keeps, so that the values read are PRISM's; and a word

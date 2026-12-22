@@ -182,7 +182,8 @@ def test_an_import_names_what_it_leaves_out(bundle, own_models):
         "experiments/torn.json", "experiments/unseen.json", "figures", "old.json", "plans/retrain.txt"]), left
     for name, needle in (("bounds/no_beta.txt", "beta"), ("cells/no_beta.txt", "beta"),
                          ("experiments/torn.json", "not JSON"), ("experiments/anothers.json", "SPRINGTEST2"),
-                         ("experiments/unseen.json", "speed"), ("experiments/pulled.json", "PULL"),
+                         ("experiments/unseen.json", f"It records speed, which {TYPED_MODEL} does not have."),
+                         ("experiments/pulled.json", "PULL"),
                          ("plans/retrain.txt", "no_such_setting"), ("bounds/twice.txt", "twice.json"),
                          ("bounds/twice.json", "twice.txt"), ("old.json", "model")):
         assert needle in left[name], (name, left[name])
