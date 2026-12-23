@@ -717,11 +717,10 @@ def smoke_sets(cfg, experiment, *, prior: "str | None" = None, seed: int = 0, de
     run("ppc", lambda: kept(set_predictive.predictive_check_sets(
         cfg, posterior, observation=observation, seed=seeds["ppc"], device=device, store=store)))
     if "round" in smoke_stages(experiment):
-        parameters = len(cfg.params_dict) + len(cfg.rescale_params)
-        fewer = {} if parameters >= truncate.DEFAULT_N_DIRECTIONS else {"n_directions": parameters}
+        directions = truncate.usual_directions(len(cfg.params_dict) + len(cfg.rescale_params))
         rounded = run("round", lambda: kept(set_rounds.round_sets(
-            cfg, posterior, loaded_prior, observation, seed=seeds["round"], device=device, store=store, **fewer,
-            **SMOKE_ROUND)))
+            cfg, posterior, loaded_prior, observation, n_directions=directions, seed=seeds["round"], device=device,
+            store=store, **SMOKE_ROUND)))
         # The narrowed posterior is read with the consent to read one, which its inference then records.
         run("infer narrowed", lambda: inferred(
             set_records.load_set_posterior(store, cfg, rounded.id, accept=Accept(truncated=True)), recordings, written,

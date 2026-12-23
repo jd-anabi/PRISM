@@ -165,6 +165,8 @@ class TSNPEPanel(StepPage):
         form.add("hpd_level", FloatField(truncate.DEFAULT_HPD), usual=truncate.DEFAULT_HPD, help_text=HELP["tsnpe_hpd"])
         form.add("n_directions", IntField(truncate.DEFAULT_N_DIRECTIONS, grouped=True),
                  usual=truncate.DEFAULT_N_DIRECTIONS, help_text=HELP["tsnpe_dirs"])
+        self._directions_typed = False       # whether the directions stand at a number a person set, or a plan
+        form.rows["n_directions"].widget.textChanged.connect(self._directions_changed)
         self.directions_line = form.add_sentence("", under="n_directions")
         self.directions_line.setVisible(False)
         self.trainings_row = form.add_text("trainings", "", "")
@@ -570,6 +572,20 @@ class TSNPEPanel(StepPage):
         except Exception:                    # noqa: BLE001 -- a configuration that cannot say counts nothing
             return None
 
+    def _directions_changed(self, _text: str) -> None:
+        row = self.form.rows["n_directions"]
+        self._directions_typed = not row.at_usual()
+
+    def _open_directions(self) -> None:
+        """The directions narrowed at their usual number, the default or as many as the model in use has parameters when
+        that is fewer, and usual there; a number a person set, or a plan, stays."""
+        row, usual = self.form.rows["n_directions"], truncate.usual_directions(self._parameters())
+        if usual == row.usual():
+            return
+        row.set_usual(usual)
+        if not self._directions_typed:
+            row.set_value(usual)
+
     def facts_from_form(self) -> tuple:
         """The facts of the step as the form, the session and the last reading stand. Reads nothing."""
         _cfg, prior, posterior = self._held()
@@ -618,8 +634,9 @@ class TSNPEPanel(StepPage):
                            plan_lines=self.plan_lines())
 
     def refresh_local_gates(self) -> None:
-        """What the step holds and what follows from it, and the trainings the round would train: the posterior in
-        use's own count."""
+        """What the step holds and what follows from it: the directions it opens at, and the trainings the round would
+        train, the posterior in use's own count."""
+        self._open_directions()
         count = self._trainings()
         self.trainings_row.set_value(ROUND_TRAININGS_TEXT.format(count) if count else "")
         self.trainings_row.set_shown(count is not None)

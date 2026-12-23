@@ -11,6 +11,7 @@ WHAT THESE LOCK DOWN.
     * the box of every recording's frame interval follows the posterior in use as soon as no row holds a file;
     * steps 1 and 2 say a frame that is a coarse step for the model, and step 2 that a drive's scale changes nothing only
       where the experiment draws no such drive; how long a prior takes to build is said from a build of the same model;
+    * step 6 opens at no more directions than the model has parameters;
     * the card test runs on the model, its ranges and the experiment in use, at the pair and the usual set made from that
       experiment; for one of several variables it leaves out its narrowing round, and says so.
 
@@ -769,6 +770,42 @@ def test_why_a_model_cannot_be_taken_is_never_that_it_has_a_drive(models, monkey
     page.read_facts()
     assert page.cannot_take("BARE") == ("the model BARE has no free parameters to infer, so parameter inference cannot use "
                                         "it")
+
+
+# ── step 6's directions ─────────────────────────────────────────────────────────────────────────────────────────────
+def test_the_directions_narrowed_open_at_no_more_than_the_model_has(models):
+    """A region narrows at most as many directions as the model has parameters, so the number the step opens at is that
+    where it is fewer than its own five, marked usual, and is no error nobody typed. A number a person typed stays,
+    whatever comes into use, and is judged."""
+    small, large = _saved("QUIET"), two_drives_model("N")                 # of 4 parameters, and of 6
+    used = _in_use(small, _experiment(small))
+    page = used.screen.tsnpe_panel
+    row = page.form.rows["n_directions"]
+    page.read_facts()
+    assert (row.widget.text(), row.usual(), row.at_usual()) == ("4", 4, True)
+    assert not row.line.says() and page.directions_line.isVisibleTo(page)
+
+    def hold(model, experiment):
+        install_draft(used.screen, sets_draft(model, experiment.name))
+        install_config(used.screen, used.screen.session.draft.make_config(
+            str(config.bounds_folder(model) / "default.json"), hw=config.cpu_device()))
+        used.screen.refresh_gates()
+        page.read_facts()
+
+    both = _experiment(large, ("F", "G"))
+    hold(large, both)
+    assert (row.widget.text(), row.usual(), row.at_usual()) == ("5", 5, True)
+    row.widget.setText("4")
+    hold(small, _experiment(small))
+    assert (row.widget.text(), row.usual()) == ("4", 4)
+    hold(large, both)
+    assert (row.widget.text(), row.at_usual()) == ("4", False), "a number typed moved"
+    row.widget.setText("6")
+    hold(small, _experiment(small))
+    assert row.widget.text() == "6" and (row.line.kind, row.line.words) == ("err", "At most 4: the model has 4 parameters.")
+    row.widget.setText("4")                                             # back at the usual one, it follows again
+    hold(large, both)
+    assert row.widget.text() == "5"
 
 
 # ── the card test ────────────────────────────────────────────────────────────────────────────────────────────────────
