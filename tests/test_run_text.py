@@ -1219,7 +1219,7 @@ def test_a_window_built_during_a_run_closes_no_history_and_recalls_no_end(tmp_pa
         assert held.status == waiting, "an end was recalled in the place of the end that waits to be seen"
 
 
-def test_home_counts_only_the_runs_of_the_records_folder_in_use(tmp_path):
+def test_home_counts_only_the_runs_of_the_records_folder_in_use(tmp_path, typed_listed):
     """Home counts the runs of the records folder in use alone: with runs of another records folder only, no record
     and nothing chosen, Home opens on its first-time page and lists no run; a run of the folder in use ends that page
     and is the one run "Last runs" lists."""

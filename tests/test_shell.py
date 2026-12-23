@@ -4245,7 +4245,7 @@ def _shown_words(page):
     return words
 
 
-def test_a_part_that_fails_to_build_shows_its_error_page_and_the_rest_works(monkeypatch, caplog):
+def test_a_part_that_fails_to_build_shows_its_error_page_and_the_rest_works(monkeypatch, caplog, typed_listed):
     """A part whose construction raises -- here once its six steps were built -- shows its error page in its place,
     in the look of a page, and its row of the rail is marked: the Error marker beside "Parameter inference could
     not be opened." and the error's message, "The rest of PRISM still works.", "Try again" and "Show the full
@@ -4583,7 +4583,7 @@ def test_the_rail_marks_a_part_before_it_is_built_and_the_pointer_waits_while_it
         window.hide()
 
 
-def test_a_part_first_opened_during_a_run_comes_up_locked_and_is_freed_at_its_end():
+def test_a_part_first_opened_during_a_run_comes_up_locked_and_is_freed_at_its_end(typed_listed):
     """A part first opened while a run is live comes up locked as the parts built already are: the controls of
     each of its panels are greyed, those of the six steps of Parameter inference, while the rail still opens every
     part, and the keyboard, which no locked setting can take, goes to the place's row of the rail instead of staying
@@ -7300,7 +7300,7 @@ def _stand_in_step(window, monkeypatch):
     return step
 
 
-def test_the_step_shown_hears_the_low_window_and_names_where_the_keyboard_starts(monkeypatch):
+def test_the_step_shown_hears_the_low_window_and_names_where_the_keyboard_starts(monkeypatch, typed_listed):
     """A step built on the look's page is told when the window is low and when it is not, through its screen, and the
     keyboard starts on the control it names, as the first step names its list of models and the narrowing round its
     first setting, its list of observations."""
@@ -9340,7 +9340,7 @@ def _a_kept_round_left(store, tmp_path, monkeypatch, *, name="retrain_round1", p
     return held, kept
 
 
-def test_a_kept_rounds_row_on_its_page_offers_resume_and_delete(store, tmp_path, monkeypatch):
+def test_a_kept_rounds_row_on_its_page_offers_resume_and_delete(store, tmp_path, monkeypatch, typed_listed):
     """After a reopening the Narrowing round step lists a kept round on sets of recordings under what is in use: its
     label and how it stopped, what it says (what it trains around, narrowed from what, on which prior, and what a Resume
     does), then "Resume" and "Delete", stops of the Tab key after the heading's buttons and before the form, and no
@@ -9416,7 +9416,7 @@ def _whole_in_view(page, part) -> bool:
     return top >= 0 and top + part.height() <= viewport.height()
 
 
-def test_home_leads_to_a_kept_round_on_its_page(store, tmp_path, monkeypatch):
+def test_home_leads_to_a_kept_round_on_its_page(store, tmp_path, monkeypatch, typed_listed):
     """A kept narrowing round after a reopening: Home names it and offers "Open Narrowing round", which opens the
     Narrowing round step with the round's row in sight and the keyboard on its "Resume", and resumes nothing: no run
     starts and nothing is loaded. A kept training on sets of recordings still resumes from Home."""
@@ -9451,7 +9451,7 @@ def test_home_leads_to_a_kept_round_on_its_page(store, tmp_path, monkeypatch):
     assert (home.next.action, home.next.offer.kept, home.next_button.text()) == ("resume", training, "&Resume")
 
 
-def test_the_past_view_of_a_reopened_kept_round_offers_its_resume(store, tmp_path, monkeypatch):
+def test_the_past_view_of_a_reopened_kept_round_offers_its_resume(store, tmp_path, monkeypatch, typed_listed):
     """The page of a narrowing round that failed in its fit, opened from "Last runs" after a reopening, offers "Resume
     the training" for the round it kept, as Home and the round's list do, and neither "Discard" nor "Continue"; a kept
     round on sets of recordings keeps no simulation set and its row says what a Resume does, so nothing more is said
@@ -9525,7 +9525,8 @@ def test_a_rounds_unfinished_average_is_continued_on_the_narrowing_round_page(mo
 
 
 @pytest.mark.parametrize("gone", ["the posterior it narrows", "its prior", "its observation"])
-def test_a_kept_round_whose_records_are_gone_is_offered_nowhere_and_says_why(gone, store, tmp_path, monkeypatch):
+def test_a_kept_round_whose_records_are_gone_is_offered_nowhere_and_says_why(gone, store, tmp_path, monkeypatch,
+                                                                             typed_listed):
     """A kept narrowing round whose posterior it narrows, whose prior or whose observation is no longer in Records,
     after a reopening, a run's history naming it: Home passes over it; its row on the Narrowing round step offers no
     "Resume" and says why before any press, in the words its Resume's refusal says, says nothing of what a resume does,
