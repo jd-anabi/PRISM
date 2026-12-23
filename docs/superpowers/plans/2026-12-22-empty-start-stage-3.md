@@ -43,6 +43,19 @@ mechanism for the suites is the workspace's `audit-tests.md`; M9 and M12 are `au
 - One pytest process at a time; no source edit while one runs; commits on `main`, short messages.
 - `CLAUDE.md` is not touched; a sentence this stage makes untrue is added to the workspace's `claude-md-lines.md`.
 
+## Gone over again on 23 December, for what stage 2 changed
+
+- `sets smoke` already takes `--model`, `--bounds` and `--experiment`, all three or none, and the window's card test runs on
+  the model, the ranges and the experiment in use. What is left is its default, the hair bundle's three names. (Task 3)
+- A posterior's record already holds its experiment's whole text, and every check's record its set's: a loader, the checks
+  and "used" go on reading those. The copy of the experiment's file lies beside them, for a person. (Task 2)
+- The two typed pages share `core/gui/screens/typed_page.py`, and with it the question asked before what was typed is lost:
+  closing PRISM asks through it. (Task 3)
+- `check_readings.TIMED_MODEL` and `check_sets`' twelve parameter names stay: they say what a time and a bar were measured
+  on, not what is shipped. (Task 3)
+- `tests/test_four_models.py` and `tests/_four_models.py` go through every step on the card for four typed models: Task 2 runs
+  them, since each of their records then holds its copies.
+
 ## Held for the owner
 
 Emptying or changing `Resources/Models/` on disk; every line of `CLAUDE.md`; opening PRISM on the real screen; the push.
@@ -149,8 +162,10 @@ that commit with no `Resources/`, run `test_suite_inputs.py`, `test_shell.py`, `
 - **Records and Help with none** say what they will hold, and that a record can be read without its model.
 - **Closing PRISM** with something typed in the builder or the experiment form and not saved asks, with the words the
   page itself asks with: keep typing, or close without saving. Not at the end of a Windows session.
-- **`sets smoke`** takes its model, ranges and experiment from its flags, and with none of them refuses, naming them.
-- No name of a shipped model stays in `core/` (`chain.py:28` and what a search finds), except inside protected code.
+- **`sets smoke`** with none of `--model`, `--bounds` and `--experiment` refuses, naming them: its default was the shipped
+  model's three names. Whoever ran it bare (the runbook, `CLAUDE.md`'s pointer, the tests) names them now.
+- No name of a shipped model stays in `core/` (`chain.py:28` and what a search finds), except inside protected code and
+  where it says what a number was measured on.
 
 - [ ] **Step 1: Write the failing tests:** `test_an_empty_prism_opens_on_the_two_ways_in`;
   `test_from_nothing_to_the_start_of_a_training`: by keys, a model typed, an experiment typed, step 1, a prior and the
