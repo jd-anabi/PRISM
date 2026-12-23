@@ -14,6 +14,7 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
+from core.experiments import length_in
 from core.refusals import MOST_TRAININGS, default_clause
 
 from .chain import model_label
@@ -1106,9 +1107,9 @@ def set_outside(spontaneous: int, drives: Sequence, family) -> list:
 def length_outside(number: int, length: float, family, interval: float) -> str:
     """That the recording ``number`` lasts ``length`` seconds, which none of ``family`` does, and what to do: to cut its
     file to as many of its frames, ``interval`` seconds apart, as the range takes, where it takes any; "" for one that
-    may."""
+    may. Each length is held to the range as the experiment written of the table holds it (``length_in``)."""
     def outside(seconds: float) -> str:
-        return _outside_a_box(f"Recording {number}", "its length", seconds, family.length, "s")
+        return _outside_a_box(f"Recording {number}", "its length", length_in(family.length, seconds), family.length, "s")
 
     said = outside(length)
     if not said:
@@ -1117,7 +1118,7 @@ def length_outside(number: int, length: float, family, interval: float) -> str:
     if length < low:
         return f"{said} {ONLY_LONGER_TEXT}"
     most = math.floor(high / interval) + 1
-    while most > 0 and most * interval > high:                  # as a length is held to the range, however the quotient rounds
+    while most > 0 and length_in(family.length, most * interval) > high:      # however the quotient rounds
         most -= 1
     return said if most < 1 or outside(most * interval) else f"{said} {CUT_TEXT.format(most)}"
 

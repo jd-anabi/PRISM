@@ -645,6 +645,26 @@ def test_a_recording_too_long_says_how_many_of_its_frames_to_keep(models, monkey
     assert _stopped_by(page) == []
 
 
+@pytest.mark.parametrize("length", [Box(0.23, 2.3, "log"), Fixed(2.3)])
+def test_a_recording_exactly_as_long_as_the_usual_one_is_taken(models, monkeypatch, length):
+    """A recording of 2,300 frames of 1 ms is as long as the longest the posterior was trained on, 2.3 s, and is taken,
+    though its frames times their interval are a rounding more; so it is where that is the one length it was trained on.
+    One frame more is refused, and the frames to keep are those 2,300."""
+    model = _saved("PUSHED", (("v", None),))
+    used = _in_use(model, _experiment(model, ("v",)))
+    used.posterior.experiment = _trained_on(used.posterior.experiment, length=length)
+    page = _step5(used)
+    row, = page.groups.spontaneous.table.rows()
+    page._names.other_name.setText("usual")
+    row.path.set_value(_recording(models, "longer", 2_301))
+    said, = _stopped_by(page)
+    assert said.startswith("Recording 1: its length, 2.301 s, is "), said
+    assert said.endswith("trained on. Cut its file to its first 2,300 frames, the most that range takes."), said
+    assert _drives_handed(page, monkeypatch) == []
+    row.path.set_value(_recording(models, "as_long", 2_300))
+    assert _stopped_by(page) == []
+
+
 def test_a_length_the_range_holds_no_whole_frames_of_says_nothing_of_a_cut():
     """A cut is spoken of only where one would do: at frames 3 s apart, no recording is as long as a range of 10 to 11 s, or
     of 10 s alone, asks for."""

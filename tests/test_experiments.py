@@ -6,6 +6,7 @@ that hold it against the configuration import it inside the test. Every file is 
 and every case starts from one experiment that reads (``_base``) and changes one thing, so that each rule is met alone.
 """
 import ast
+import hashlib
 import json
 import math
 import shutil
@@ -809,6 +810,42 @@ def test_a_bench_row_at_another_frame_interval_is_refused_naming_its_place(tmp_p
         write_bench_experiment(longer, folder)
     assert refused.value.field == "experiment", str(refused.value)
     assert list(folder.iterdir()) == [], "a refused bench experiment left a file"
+
+
+@pytest.mark.parametrize("interval, length, frames, end, past", [
+    (0.001, Box(0.23, 2.3, "log"), 2_300, 2.3, 2_301), (0.001, Box(0.07, 0.7, "log"), 700, 0.7, 701),
+    (0.001, Box(0.51, 5.1, "log"), 5_100, 5.1, 5_101), (0.001, Fixed(2.3), 2_300, 2.3, 2_301),
+    (1 / 3000, Box(1.1, 11.0, "log"), 3_300, 1.1, 3_299)])
+def test_a_bench_recording_as_long_as_an_end_of_the_range_is_taken(interval, length, frames, end, past):
+    """A recording of as many frames as an end of the family's range of lengths holds, at either end or at the one length
+    of a range of one, is that long, spontaneous or driven, whatever its frames times their interval round to: 2,300
+    frames of 1 ms are 2.3 s and not a rounding more, which no range that ends at 2.3 s would hold. The range is no wider
+    for it: a recording one frame past that end is refused."""
+    from core.experiments import BenchRecording, Tone, bench_experiment
+    development = _development()
+    trained_for = replace(development, frame_interval=interval, family=replace(development.family, length=length))
+
+    def made(count):
+        return bench_experiment("bench_1", trained_for=trained_for, recordings=[
+            BenchRecording("q.npy", count, (), interval),
+            BenchRecording("t.npy", count, (Tone(31.64, 2e-12),), interval)])
+
+    assert frames * interval != end, "a length no rounding moves tells nothing here"
+    held = made(frames)
+    assert [one.length for one in held.recordings] == [end, end]
+    assert experiments.read_text(experiment_text(held), "bench_1") == held
+    with pytest.raises(ExperimentRefusal) as refused:
+        experiment_text(made(past))
+    assert _places(refused.value) == ["recordings[0].length", "recordings[1].length"], str(refused.value)
+
+
+def test_a_bench_experiment_of_ten_second_recordings_is_written_as_it_always_was():
+    """The text of a bench experiment of 10 s recordings, letter for letter: an inference made with it before finds its
+    file again, and does not find another of its name."""
+    from core.experiments import bench_experiment
+    held = bench_experiment("bench_1", trained_for=_development(), recordings=_bench_rows()[:2])
+    assert hashlib.sha256(experiment_text(held).encode("utf-8")).hexdigest() == (
+        "2c29504b0fe80c904c7da4212c16ca1c3a0aa619402f7af772e0f446c94094e4")
 
 
 def test_a_bench_recordings_tone_says_which_drive_it_is_on():

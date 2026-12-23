@@ -443,16 +443,26 @@ def _hz(frequency: float) -> str:
     return text.replace(".", "p").replace("-", "m").replace("+", "")
 
 
+def length_in(box: Box | Fixed, length: float) -> float:
+    """``length``, in seconds, as the range of lengths ``box`` holds it: the end it lies within ``FRAME_TOLERANCE`` of,
+    else as it is. A recording's frames times their interval may lie a rounding past the end they are: 2,300 frames of
+    1 ms are 2.3000000000000003 s."""
+    for end in (_least(box), _most(box)):
+        if abs(length - end) <= FRAME_TOLERANCE * end:
+            return end
+    return length
+
+
 def bench_experiment(name: str, *, trained_for: Experiment, recordings) -> Experiment:
     """The experiment named ``name`` of a table of bench ``recordings`` (each a ``BenchRecording``), for a posterior
     trained for the experiment ``trained_for`` (the module's account of the bench experiment): its model, channels,
     frame interval and family ``trained_for``'s, one condition each distinct drive, and its recordings the rows, in their
     order, each its drive's condition (None for a spontaneous one) at the length its frames take at the training's
-    frame interval. Refused under the recordings: no row, and a row at another frame interval than the training's
-    (further than ``INTERVAL_TOLERANCE`` from it), of a number of frames that is not whole or fewer than
-    ``FEWEST_FRAMES``, of a tone whose numbers are not finite or whose frequency is not above 0, or of a tone on an entry
-    point the family draws no drive on, one that names none among them where it draws drives on several, each naming the
-    row by its place, from 1, and its file."""
+    frame interval, an end of the family's range where it is that (``length_in``). Refused under the recordings: no row,
+    and a row at another frame interval than the training's (further than ``INTERVAL_TOLERANCE`` from it), of a number of
+    frames that is not whole or fewer than ``FEWEST_FRAMES``, of a tone whose numbers are not finite or whose frequency
+    is not above 0, or of a tone on an entry point the family draws no drive on, one that names none among them where it
+    draws drives on several, each naming the row by its place, from 1, and its file."""
     rows, family, interval = list(recordings), trained_for.family, trained_for.frame_interval
     if not rows:
         raise Refusal("A bench experiment is written from at least one recording; none was given.", field="recordings")
@@ -470,9 +480,10 @@ def bench_experiment(name: str, *, trained_for: Experiment, recordings) -> Exper
         if frames is None or frames < FEWEST_FRAMES:
             raise Refusal(f"{label} holds {_said(row.frames)} frames, and a recording holds a whole number of frames, "
                           f"at least {FEWEST_FRAMES}.", field="recordings")
+        length = length_in(family.length, frames * interval)
         tones = tuple(row.tones)
         if not tones:
-            written.append(Recording(None, frames * interval))
+            written.append(Recording(None, length))
             continue
         driven = f"{label} was driven by {len(tones)} tone{'' if len(tones) == 1 else 's'}"
         if not family.driven:
@@ -503,7 +514,7 @@ def bench_experiment(name: str, *, trained_for: Experiment, recordings) -> Exper
             drives[drive] = Condition(named, tuple(
                 ComponentSpec("sin", entry, {"amp": amplitude, "freq": frequency, "phase": phase, "offset": 0.0}, 1)
                 for frequency, amplitude, phase, entry in drive))
-        written.append(Recording(drives[drive].name, frames * interval))
+        written.append(Recording(drives[drive].name, length))
     # the words a bench experiment of one channel was written with before experiments recorded several, kept
     channels = "channel" if len(trained_for.channels) == 1 else "channels"
     return Experiment(name=name, model=trained_for.model,
