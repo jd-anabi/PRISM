@@ -281,6 +281,78 @@ def test_a_number_half_typed_stays_through_a_reading(page, text):
         assert not _said(page, "err"), (field.accessibleName(), _said(page, "err"))
 
 
+def test_a_number_half_typed_goes_with_the_experiment_it_was_typed_in(page):
+    """A number left half typed stands while its experiment does. Another experiment shown in its place, a new one or one of
+    a file, holds nothing of it, on any field."""
+    for shown in (lambda: page.begin(HAIR), lambda: page.load(HAIR, "acceptance")):
+        page.begin(HAIR)
+        _usual(page)
+        page.fold.set_open(True)
+        for field in (page.interval_edit, page.spontaneous.length, page.ranges["freq"].lo, page.ranges["amp"].hi,
+                      page.ranges["length"].lo, page.ranges["offset"].lo):
+            field.setFocus()
+            _keys(field, "1e-")
+        _rest(page)
+        shown()
+        _rest(page)
+        left = [one.accessibleName() for one in page.left.findChildren(QLineEdit) if one.text() == "1e-"]
+        assert left == [] and not page.unsaved(), left
+    assert not _said(page, "err"), _said(page, "err")
+
+
+def test_a_number_typed_in_one_unit_and_read_in_another_is_said(page, models):
+    """An amplitude and its range typed under a drive in newtons are the same numbers under one in piconewtons. Each is said
+    before the save, with the number, until it is typed again; neither stops the save. A range PRISM proposes follows the
+    usual set, and is said nothing of; nor is the amplitude of an experiment opened from its file."""
+    model = two_drives_model("pN")
+    page.begin(model)
+    drive = _usual(page, amp="2")
+    _type(page.ranges["amp"].hi, "50")
+    page.read_now()
+
+    def told() -> list:
+        page.read_now()
+        return [said.removeprefix("Attention. ") for said in _said(page, "warn").split("\n") if "typed in" in said]
+
+    assert told() == []
+    drive.entry.setCurrentIndex(1)
+    amplitude = "The amplitude 2 was typed in N, and G is given in pN: the number stands as it was typed."
+    range_ = ("The range of the drive amplitude, 0.1 to 50, was typed in N, and is in pN now: its numbers stand as they were "
+              "typed.")
+    assert told() == [amplitude, range_] and page.save_button.isEnabled() and not _said(page, "err")
+    _type(drive.amp, "3")
+    assert told() == [range_]
+    _type(page.ranges["amp"].lo, "0.15")
+    assert told() == []
+    _type(page.ranges["amp"].lo, "0.1")
+    page.save_button.click()
+    assert page.told == [(model, "typedone")]
+    page.load(model, "typedone")
+    assert told() == []
+    page.drives[0].entry.setCurrentIndex(0)
+    assert [said.split(",")[0] for said in told()] == ["The amplitude 3 was typed in pN", "The range of the drive amplitude"]
+
+
+def test_an_amplitude_range_that_outlives_its_drive_says_the_unit_it_was_typed_in(page, models, monkeypatch):
+    """The drive an amplitude range was typed for is taken away, and the range that stands is of the other drive, in its own
+    unit: that is said."""
+    model = two_drives_model("pN")
+    page.begin(model)
+    _usual(page, amp="2")
+    _type(page.ranges["amp"].hi, "50")
+    page.read_now()
+    choose(monkeypatch, other=True)
+    page.drives[0].remove.click()
+    page.usual.add_button.click()
+    page.drives[0].entry.setCurrentIndex(1)
+    _type(page.drives[0].freq, "30")
+    _type(page.drives[0].amp, "2")
+    page.read_now()
+    said = _said(page, "warn")
+    assert "The range of the drive amplitude, 0.1 to 50, was typed in N, and is in pN now" in said, said
+    assert "The amplitude 2 was typed" not in said
+
+
 def test_a_long_interval_is_shown_short_and_kept_whole(page):
     """An interval of 1/2400 s is shown in six figures and stays that interval; one typed as those figures is the one the
     Inference step's table of recordings makes of them, so that a recording of it is taken."""
@@ -375,6 +447,21 @@ def test_a_count_typed_far_too_large_stops_the_save_and_nothing_else(page):
         _type(field, was)
     page.read_now()
     assert not _said(page, "err") and _file("wide").read_bytes() == before and page.told == []
+
+
+def test_how_often_a_variable_is_recorded_is_said_in_words(page):
+    """The line of what is rarely changed says how often each variable is recorded as a person says it: in every set, in half
+    the sets, in so many of a hundred."""
+    page.recorded.add_button.click()
+    second = page.variables[1]
+    for typed, said in (("1", "x and y"), ("0.5", ""), ("0.25", "25 % of the sets"), ("0.333", "33.3 % of the sets")):
+        _type(second.share.share, typed)
+        page.read_now()
+        summary = page.fold.summary.text().replace("\u200b", "")
+        name = second.name.text()
+        want = {"1": f"Recorded: x in every set, {name} in every set.",
+                "0.5": f"Recorded: x in every set, {name} in half the sets."}.get(typed, f"{name} in {said}.")
+        assert want in summary, summary
 
 
 def test_an_error_of_what_is_rarely_changed_opens_it(page):
@@ -847,6 +934,19 @@ def test_what_is_typed_is_asked_about_before_another_is_shown(page, monkeypatch)
     page.shown_box.setCurrentIndex(at)
     page.shown_box.activated.emit(at)
     assert page.name_edit.text() == "development-two" and len(page.variables) == 2
+
+
+def test_a_new_one_of_a_model_that_is_gone_is_said_and_the_page_stays(page, models, monkeypatch):
+    """The model of the experiment on the page is deleted while it is open: "New experiment" says at the foot that the model is
+    not there any more, and what was typed stands."""
+    model = two_drives_model("pN")
+    page.begin(model)
+    _type(page.name_edit, "typed")
+    shutil.rmtree(config.model_folder(model))
+    choose(monkeypatch, other=True)
+    page.new_button.click()
+    assert f"The model {model} is not here any more" in page.said.words, page.said.words
+    assert page.name_edit.text() == "typed" and page.draft.model == model
 
 
 def test_one_that_cannot_be_opened_is_said_and_the_page_stays(page):

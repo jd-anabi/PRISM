@@ -23,7 +23,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QLineEdit, QPushButton, QVBoxLayout, QWidget
 
 from core.artifacts import used
-from core.Helpers import experiment_draft
+from core.Helpers import experiment_draft, model_store
 from core.Helpers.experiment_draft import FULL_CIRCLE, SETS_SHOWN
 from core.Helpers.model_draft import Line
 from core.refusals import Refusal
@@ -82,7 +82,26 @@ LEAVE_AND_OPEN, LEAVE_AND_BEGIN = "Leave it and open {}", "Leave it and begin a 
 NO_NAME_YET = "an experiment with no name yet"
 CANNOT_OPEN = "The experiment {} cannot be opened. {}"
 CANNOT_READ = "Its file cannot be read."
+CANNOT_BEGIN, CANNOT_READ_MODEL = "No new experiment can be begun. {}", "The files of its model cannot be read."
+#: What is said of a number typed while another unit stood beside it than the one it is read in now: an amplitude, with its
+#: drive and its unit, and the two ends of a range, by its label.
+AMPLITUDE_TYPED_IN = "The amplitude {} was typed in {}, and {} is given in {}: the number stands as it was typed."
+RANGE_TYPED_IN = ("The range of the {}, {} to {}, was typed in {}, and is in {} now: its numbers stand as they were typed.")
+#: How often a variable is recorded, in the line of what is rarely changed.
+EVERY_SET, HALF_THE_SETS, SHARE_OF_THE_SETS = "every set", "half the sets", "{:g} % of the sets"
+NO_SHARE = "a share of the sets that is still to be typed"
 SAVED = "Saved {}."
+
+
+def _another(was: str, unit: str) -> bool:
+    """Whether a number typed in ``was`` is another one in ``unit``; not where either is not known."""
+    return bool(was and unit) and not model_store.one_unit(was, unit)
+
+
+def _how_often(share: "float | None") -> str:
+    """How often a variable is recorded, ``share`` of the sets, as a person says it."""
+    return (NO_SHARE if share is None else EVERY_SET if share == 1 else HALF_THE_SETS if share == 0.5 else
+            SHARE_OF_THE_SETS.format(float(f"{100 * share:.3g}")))
 
 
 class ExperimentScreen(TypedPage):
@@ -363,6 +382,8 @@ class ExperimentScreen(TypedPage):
             in_title = len(draft.model) <= TITLE_MOST
             self.head.title.setText(TITLE_OF.format(draft.model) if in_title else TITLE)
             self.head.set_sentence(SENTENCE if in_title else SENTENCE_OF.format(_may_wrap(draft.model)))
+            for field in self.findChildren(HeldNumber):
+                field.drop_half_typed()
             names = experiment_draft.experiments_of(draft.model)
             self.shown_box.clear()
             self.shown_box.addItems(names)
@@ -421,7 +442,7 @@ class ExperimentScreen(TypedPage):
         finally:
             self._showing = False
         for key in ("amp", "offset"):
-            self.ranges[key].unit.setText(reading.unit)
+            self.ranges[key].set_unit(reading.unit)
         interval = draft.interval
         self.frames_note.setText(FRAMES_WORDS.format(f"{1 / interval:,.6g}") if interval and interval > 0 else "")
         phase, force = (ranges.get(key) for key in ("phase", "offset"))
@@ -431,7 +452,7 @@ class ExperimentScreen(TypedPage):
         self.ranges["offset"].call(constant[:1].upper() + constant[1:])
         self._say_the_fold(ranges)
         self._show_the_sets(reading)
-        self._say((*self._not_numbers(reading.lines), *reading.lines))
+        self._say(self._lines_of(reading))
         self._dress()
 
     def _say_the_fold(self, ranges: dict) -> None:
@@ -444,9 +465,8 @@ class ExperimentScreen(TypedPage):
                 come = row.comes_to.text().removesuffix(" phase") or (
                     ends[0] if ends[0] == ends[1] else " to ".join(ends) + f" {row.unit.text()}".rstrip())
                 said.append(f"{row.label.text()}: {come}.")
-        shares = [f"{row.name.text().strip() or 'it'} in " + (
-            "every set" if row.share.share.value_or_none() == 1 else f"{row.share.share.text().strip() or 'blank'} of the sets")
-            for row in self.variables]
+        shares = [f"{row.name.text().strip() or 'it'} in {_how_often(row.share.share.value_or_none())}"
+                  for row in self.variables]
         said.append(f"Recorded: {', '.join(shares)}.")
         count = len(said) + len(shares)                      # a row a range, a row a variable, and the description
         self.fold.say(FOLD_WORDS.format(count=f"{count} settings"), _may_wrap(" ".join(said)))
@@ -494,6 +514,28 @@ class ExperimentScreen(TypedPage):
         """Where the keyboard goes for an error about no one field."""
         return row.stops()[0] if row is not None and row.stops() else self.recorded.add_button if line.part == "variables" \
             else None
+
+    def _lines_of(self, reading) -> tuple:
+        """What is said before a save of ``reading``: its errors, with those of the fields that hold no number; what a person
+        should know, the numbers typed in another unit first; then the rest."""
+        errors = [line for line in reading.lines if line.kind == "err"]
+        return (*self._not_numbers(reading.lines), *errors, *self._typed_elsewhere(),
+                *(line for line in reading.lines if line.kind != "err"))
+
+    def _typed_elsewhere(self) -> list:
+        """That a number stands as it was typed while another unit stood beside it: an amplitude of the usual set, once another
+        drive is chosen, and a range a person typed, once the usual set is of another drive. Until it is typed again."""
+        said = []
+        for amplitude, was, drive, unit in (row.typed_elsewhere() for row in self.drives):
+            if amplitude and drive and _another(was, unit):
+                said.append(AMPLITUDE_TYPED_IN.format(amplitude, was, drive, unit))
+        for key in ("amp", "offset"):
+            row = self.ranges[key]
+            lo, hi, was, unit = row.typed_elsewhere()
+            if key in self._draft.typed and not row.isHidden() and any(row.held()) and _another(was, unit):
+                label = row.label.text()
+                said.append(RANGE_TYPED_IN.format(label[:1].lower() + label[1:], lo, hi, was, unit))
+        return [Line("warn", sentence) for sentence in said]
 
     def _not_numbers(self, lines) -> list:
         """An error for each field whose text is no number and of which ``lines`` say nothing is wrong: the draft holds a
@@ -581,7 +623,12 @@ class ExperimentScreen(TypedPage):
     def _new_pressed(self) -> None:
         """"New experiment", of the model shown."""
         if lets_go(self, self.unsaved(), LEAVE_AND_BEGIN):
-            self.begin(self._draft.model)
+            try:
+                self.begin(self._draft.model)
+            except (OSError, ValueError) as error:           # a refusal is a ValueError too: the model is gone, say
+                log.warning("No new experiment of %s could be begun.", self._draft.model, exc_info=error)
+                self._say_foot("err", CANNOT_BEGIN.format(error.message if isinstance(error, Refusal) else CANNOT_READ_MODEL))
+                return
             self.first_focus().setFocus(Qt.TabFocusReason)
 
     def _other_experiment(self, _at: int) -> None:
@@ -648,7 +695,7 @@ class ExperimentScreen(TypedPage):
 
     def _show_what_stops_it(self) -> None:
         self._asked = True
-        self._say((*self._not_numbers(self._reading.lines), *self._reading.lines))
+        self._say(self._lines_of(self._reading))
         super()._show_what_stops_it()
 
     def _write(self, draft) -> str:

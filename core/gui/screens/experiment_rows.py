@@ -75,6 +75,10 @@ class HeldNumber(FloatField):
             self._held = (words, value)
             self.setText(words)
 
+    def drop_half_typed(self) -> None:
+        """A text that is no number, or none yet, gone: it was typed in what the page showed before."""
+        if self.value_or_none() is None:
+            self.clear()
 
     def stand_as(self, other: "HeldNumber") -> None:
         """The text that stands in ``other``, and the number it reads as while nobody types over it."""
@@ -360,6 +364,8 @@ class DrivenRow(_Begun):
             self.grid.addWidget(self.entry, 0, 0)
             self.entry.setVisible(False)
         usual_columns(self.grid, drives.values())
+        self._beside = ""                                        # the unit that stood beside the amplitude as it was typed
+        self.amp.textChanged.connect(self._amplitude_typed)
         for field in (self.freq, self.amp, self.count, self.length):
             field.textChanged.connect(self.changed)
         self.entry.currentIndexChanged.connect(self._entry_chosen)
@@ -375,6 +381,14 @@ class DrivenRow(_Begun):
     def _entry_chosen(self, _at: int) -> None:
         self._say_the_unit()
         self.changed.emit()
+
+    def _amplitude_typed(self, _text: str) -> None:
+        self._beside = self.unit.text()
+
+    def typed_elsewhere(self) -> tuple:
+        """The amplitude as it stands, the unit that stood beside it as it was typed, the drive, and the drive's own unit:
+        for the page, which says it where the two units are not one."""
+        return self.amp.text().strip(), self._beside, self._entry(), self.unit.text()
 
     def number(self, at: int) -> None:
         for part, said in ((self.entry, "Which drive drive {} is"), (self.freq, "Frequency of drive {}"),
@@ -392,6 +406,7 @@ class DrivenRow(_Begun):
         for field, key in ((self.freq, "freq"), (self.amp, "amp"), (self.count, "count"), (self.length, "length")):
             show_in(field, held[key])
         self._drive_of(held["entry"])
+        self._beside = self.unit.text()                          # an amplitude is held in its drive's unit
 
     def _drive_of(self, entry: str) -> None:
         """The drive ``entry``, "" for none."""
@@ -406,6 +421,7 @@ class DrivenRow(_Begun):
         self._name = old._name
         _stand_as(self._fields(), old._fields())
         self._drive_of(old.value()["entry"])
+        self._beside = old._beside
         self.began = old.began
 
     def _fields(self) -> list:
@@ -433,6 +449,7 @@ class RangeRow(_Row):
         self.grid.addWidget(self.line, 1, 0, 1, 7)
         self.grid.setColumnStretch(6, 1)
         self._typed = self._showing = False
+        self._beside: "str | None" = unit                        # the unit its ends were typed in; None: the next one shown
         for field in ends:
             field.textChanged.connect(self._text_changed)
 
@@ -448,7 +465,19 @@ class RangeRow(_Row):
 
     def _text_changed(self, *_text) -> None:
         self._typed |= not self._showing
+        self._beside = None if self._showing else self.unit.text()
         self.changed.emit()
+
+    def set_unit(self, unit: str) -> None:
+        """The unit its ends are read in. Those the page shows are in the one it says next."""
+        self.unit.setText(unit)
+        if self._beside is None:
+            self._beside = unit
+
+    def typed_elsewhere(self) -> tuple:
+        """Its ends as they stand, the unit that stood beside them as they were typed, and the one they are read in: for the
+        page, which says it where the two are not one."""
+        return self.lo.text().strip(), self.hi.text().strip(), self._beside or "", self.unit.text()
 
     def take_typed(self) -> bool:
         """Whether a person typed into it since this was asked last."""
