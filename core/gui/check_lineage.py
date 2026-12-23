@@ -424,12 +424,12 @@ NOT_COMPARED_TEXT = ("The recordings it was read at have not been compared with 
 class ToldRecords:
     """The records of one check for what it is asked of: the ``current`` one, the newest that counts (None for none);
     the newest ``stale`` one made after it at what is no longer so (None for none); whether what the ``current`` one was
-    made at was ``compared``, or a part of it has not been looked at yet; and the words that say, with its day, ``why``
-    the stale one is not shown."""
+    made at was ``compared``, or a part of it has not been looked at yet; and ``elsewhere``, the design, as the window
+    names it, whose recordings now are not those the stale one was read at, "" for one stale for any other reason."""
     current: RecordRead | None
     stale: RecordRead | None
     compared: bool = True
-    why: str = CHANGED_SINCE_TEXT
+    elsewhere: str = ""
 
 
 def _results(record: RecordRead) -> Mapping:
@@ -452,17 +452,18 @@ def _designs_read(record: RecordRead) -> list:
 def told_records(key: str, records: Sequence[RecordRead], counts, current) -> ToldRecords:
     """The records of the check ``key`` among ``records`` that ``counts`` says were made for what is asked of and that
     can be read: the newest that ``current`` says was made from what is so now (True), or cannot say (None: a part of it
-    has not been looked at), and the newest made since it that ``current`` says was not (False, or the words for it)."""
+    has not been looked at), and the newest made since it that ``current`` says was not (False, or, where a design's
+    recordings are others now, that design as the window names it)."""
     own = sorted((record for record in _of_check(set_entry(key), records) if counts(record)
                   and check_readings.read_set(key, record.manifest).counts), key=_newest_first, reverse=True)
-    stale, why = None, CHANGED_SINCE_TEXT
+    stale, elsewhere = None, ""
     for record in own:
         holds = current(record)
         if holds is True or holds is None:
-            return ToldRecords(record, stale, compared=holds is True, why=why)
+            return ToldRecords(record, stale, compared=holds is True, elsewhere=elsewhere)
         if stale is None:
-            stale, why = record, holds or CHANGED_SINCE_TEXT
-    return ToldRecords(None, stale, why=why)
+            stale, elsewhere = record, holds or ""
+    return ToldRecords(None, stale, elsewhere=elsewhere)
 
 
 def designs_told(held: SetHeld, records: Sequence[RecordRead]) -> tuple:
@@ -475,19 +476,18 @@ def designs_told(held: SetHeld, records: Sequence[RecordRead]) -> tuple:
                          if isinstance(name, str)}))
 
 
-def _why_stale(name: str, entry: Mapping, now: Mapping, files: "Mapping | None") -> "str | None":
-    """Why what a record keeps of its design ``name`` (``entry``) is not of the design as it is ``now``
-    (``told_of_posterior``), in the words that say so; "" where it is, None where the design was not looked at."""
+def _still_holds(name: str, entry: Mapping, now: Mapping, files: "Mapping | None") -> "bool | str | None":
+    """Whether what a record keeps of its design ``name`` (``entry``) is of the design as it is ``now``
+    (``told_of_posterior``): True where it is, None where the design was not looked at; where it is not, the design as
+    the window names it, its recordings being others now, or False, those it was read at being not known."""
     if not isinstance(entry.get("sha256"), str):
-        return CHANGED_SINCE_TEXT
+        return False
     if name not in now:
         return None
     if now[name] is None:
-        return CHANGED_SINCE_TEXT
+        return False
     same, recordings = set_readings.held_at(entry, now[name], (now[name],), files)
-    if same:
-        return ""
-    return READ_ELSEWHERE_TEXT.format("{}", check_readings.design_words(name)) if recordings else CHANGED_SINCE_TEXT
+    return True if same else check_readings.design_words(name) if recordings else False
 
 
 def told_of_posterior(key: str, held: SetHeld, records: Sequence[RecordRead], now: Mapping,
@@ -501,8 +501,9 @@ def told_of_posterior(key: str, held: SetHeld, records: Sequence[RecordRead], no
     def current(record) -> "bool | str | None":
         if held.narrowed:
             return True
-        said = [_why_stale(name, entry, now, files) for name, entry in _designs_read(record)]
-        return next(filter(None, said), None if None in said else bool(said))
+        said = [_still_holds(name, entry, now, files) for name, entry in _designs_read(record)]
+        settled = [one for one in said if one is not None and one is not True]
+        return settled[0] if settled else None if None in said else bool(said)
 
     if held.posterior is None:
         return ToldRecords(None, None)
@@ -552,7 +553,7 @@ def told_row(key: str, held: SetHeld, records: Sequence[RecordRead], now: Mappin
                 else _row(key, "Waiting for a prior", reason=NEEDS_PRIOR_TEXT))
     told = told_of_posterior(key, held, records, now, files)
     if told.current is None:
-        then = (changed_since_text(told.stale, told.why) if told.stale is not None else
+        then = (stale_text(told) if told.stale is not None else
                 check_readings.REPORT_RUNS_TEXT if key == "report" else check_readings.MAP_RUNS_TEXT)
         return _row(key, "Not run yet", then)
     when = _local(told.current)
@@ -583,9 +584,11 @@ def cells_since(record: "RecordRead | None", cells: Mapping) -> dict:
     return found
 
 
-def changed_since_text(record: RecordRead, words: str = CHANGED_SINCE_TEXT) -> str:
-    """That ``record`` was made at what is no longer so, with its day, in ``words``."""
-    return words.format(_date(_local(record)) or _ident(record))
+def stale_text(told: ToldRecords, changed: str = CHANGED_SINCE_TEXT) -> str:
+    """That the stale record of ``told`` is not shown and why, with its day: read at other recordings than a design's
+    now, else in the words ``changed``."""
+    day = made_on(told.stale)
+    return READ_ELSEWHERE_TEXT.format(day, told.elsewhere) if told.elsewhere else changed.format(day)
 
 
 def made_on(record: RecordRead) -> str:

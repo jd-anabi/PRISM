@@ -746,8 +746,7 @@ class ValidatePanel(StepPage):
             told = check_lineage.told_of_posterior(key, held, kept.records, self._now, kept.files)
             current = told.current
             stale = " ".join((*(() if told.compared else (check_lineage.NOT_COMPARED_TEXT,)),
-                              *(() if told.stale is None else (
-                                  check_lineage.changed_since_text(told.stale, told.why),))))
+                              *(() if told.stale is None else (check_lineage.stale_text(told),))))
             made_from = "" if current is None else words.format(label, variables, check_lineage.made_on(current))
             moved = {} if key == "report" else {
                 "moved": check_lineage.cells_since(current, self._cells) if told.compared else {}}

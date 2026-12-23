@@ -1682,7 +1682,7 @@ def test_a_design_not_looked_at_is_not_judged():
         told = check_lineage.told_of_posterior("report", held, [record, check_lineage.RecordRead("y", of)],
                                                {"bench": whole["bench"]})
         assert told.current is record and told.stale.folder == "y" and not told.compared, at
-        assert _ELSEWHERE in check_lineage.changed_since_text(told.stale, told.why), at
+        assert _ELSEWHERE in check_lineage.stale_text(told), at
 
 
 def test_a_report_is_current_while_its_designs_hold_its_recordings(tmp_path, monkeypatch):
@@ -1729,6 +1729,29 @@ def test_a_report_is_current_while_its_designs_hold_its_recordings(tmp_path, mon
             page.read_facts()
             said = row.reading.plain_text()
             assert row.state.text().startswith("Done") and _CHANGED not in said and _ELSEWHERE not in said, (now, said)
+
+
+def test_a_design_whose_name_holds_braces_is_named_as_it_is(tmp_path, monkeypatch):
+    """An experiment's name may hold braces. A report read at one that holds other recordings now names it as it is, in
+    the list and on its page, and the step is drawn."""
+    from core import experiments
+    from core.artifacts import default_store
+    from core.SBI import set_calibration
+    from tests._fixtures import experiment_trained_for
+    name, trained = "a{b}", experiment_trained_for()
+    with _checks_of_a_set_posterior(tmp_path, monkeypatch) as (_screen, page, cfg, prior, posterior):
+        folder = _folder_of(monkeypatch, tmp_path, "experiments")
+        kept = set_calibration.design_record(replace(trained, name=name), name)
+        shorter = replace(trained, name=name, recordings=tuple(replace(one, length=5.0) for one in trained.recordings))
+        (folder / f"{name}.json").write_text(experiments.experiment_text(shorter), encoding="utf-8")
+        _write_report(default_store(), cfg, posterior, prior, _report(
+            {name: [_subset(("x",), dict.fromkeys(_box(cfg), 0.31))]}, digests={name: kept}), created=_at(8))
+        page.read_facts()
+        said = ("The one of 18 Dec 2026, 08:00 was read at other recordings than the design 'a{b}' holds now, so it is "
+                "not shown.")
+        assert page.telling["report"].reading.plain_text() == said
+        page.open_check("report")
+        assert said in " ".join(page.report_page.view.words())
 
 
 def test_what_a_confirming_posterior_read_is_held_to_the_reports_own_design(tmp_path, monkeypatch):

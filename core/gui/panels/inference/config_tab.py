@@ -1146,7 +1146,7 @@ class ConfigPanel(StepPage):
             experiment=(experiment.name, check_sets.digest(experiment)), bounds=(path, sha256_file(path)),
             units=tuple(made.units_dict) if isinstance(made.units_dict, (list, tuple)) else None)
         current = told.current
-        stale = "" if told.stale is None else check_lineage.changed_since_text(told.stale, ROUGH_CHANGED_TEXT)
+        stale = "" if told.stale is None else check_lineage.stale_text(told, ROUGH_CHANGED_TEXT)
         made_from = "" if current is None else ROUGH_FROM_TEXT.format(
             experiment.name, _may_wrap(Path(path).name), check_lineage.made_on(current))
         moved = check_lineage.cells_since(current, cells)
