@@ -907,8 +907,11 @@ class ConfigPanel(StepPage):
 
     def _say_the_models(self) -> None:
         """The line under the list of models: that it is the only one, when the list holds one alone; and with none in the
-        list, the two ways to give PRISM a model in the place of the form, which has nothing to choose from."""
+        list, the two ways to give PRISM a model in the place of the form, which has nothing to choose from, and of the
+        rough report's page, which reads the form."""
         none = not self._listed()
+        if none and self.rough_open:
+            self.show_rough(False)
         moved = none == self.none_block.isHidden()
         self.none_block.setVisible(none)
         self.form.setVisible(not none and not self.rough_open)

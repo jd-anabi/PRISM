@@ -436,6 +436,34 @@ def test_step_1_offers_both_ways_and_the_steps_after_say_they_need_a_model(empty
     assert page.foot.main_button.isEnabled(), page.foot.reason.text()
 
 
+def test_the_rough_reports_page_closes_as_the_last_model_goes(empty, monkeypatch, tmp_path):
+    """The rough report's page stands in step 1's place as the last model is deleted: step 1 then shows the two ways in, that
+    page closed, with nothing raised; reading it again changes nothing, and a model that comes brings step 1's form back."""
+    app = qt_app()
+    used = typed_models._in_use(typed_models._saved("ONLYONE"), typed_models._experiment("ONLYONE"))
+    window, page = used.window, used.screen.config_panel
+    _shown(app, window)
+    window.go_to("inference", "model")
+    page.read_facts()
+    page.rough_button.click()
+    assert page.rough_open and page.rough_page.isVisibleTo(page)
+    window.go_to("models", "list")
+    _delete(window, monkeypatch, "ONLYONE", tmp_path / "bin")
+    window.go_to("inference", "model")
+    for _reading in range(2):
+        page.read_facts()
+        assert not page.rough_open and page.rough_page.isHidden() and page.back.isHidden()
+        assert page.none_block.isVisibleTo(page) and page.form.isHidden()
+        assert not page.foot.main_button.isEnabled() and page.first_focus() is page.ways_in.buttons[0]
+        assert page.ways_in.buttons[0] in page.region_stops() and page.back not in page.region_stops()
+    _model("ANOTHER")
+    window._on_user_models_changed()
+    window.go_to("inference", "model")
+    page.read_facts()
+    assert not page.rough_open and page.form.isVisibleTo(page) and page.none_block.isHidden()
+    assert page.model_combo.currentText() == "ANOTHER" and page.rough_page.isHidden()
+
+
 def test_from_nothing_to_the_start_of_a_training(empty, monkeypatch):
     """By keys alone, from an empty PRISM: the builder from Home, a model typed and saved, an experiment typed and saved, the
     first step applied, a prior built and a training started, whose own work is stood in for."""
