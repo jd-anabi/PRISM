@@ -294,12 +294,27 @@ class SimConfig:
         Helpers.labels.rescale_axis_label so a corner/SBC plot shows e.g. ``$x_{\\mathrm{scale}}$ (nm/ND)``
         instead of the raw string ``x_scale``."""
         from .Helpers import labels as _labels
+        of_drives = self.drive_scale_units
         rescale_labels = [
             _labels.rescale_axis_label(name, length_unit=self.length_unit,
-                                       time_unit=self.time_unit, force_unit=self.force_unit)
+                                       time_unit=self.time_unit, force_unit=self.force_unit, unit=of_drives.get(name))
             for name in self.rescale_params
         ]
         return self.labels + rescale_labels
+
+    @property
+    def drive_scale_units(self) -> dict[str, str]:
+        """The unit of each dimensional parameter that is the scale of a drive, by its name: the unit its entry point
+        gives the drive in, in the cell's units. A scale whose unit those cannot express is left out."""
+        from .Helpers import units
+        said = {}
+        for entry in self.entry_points:
+            if entry.scale in self.rescale_params and entry.unit:
+                try:
+                    said[entry.scale] = units.cell_unit(entry.unit, tuple(self.units_dict))
+                except ValueError:                 # a refusal is a ValueError too
+                    continue
+        return said
 
     @property
     def assumed_params(self) -> tuple[str, ...]:

@@ -37,8 +37,8 @@ from tests._fixtures import TYPED_MODEL, hopf_listed
 
 HEAD = ("Home", "What to do next, where your work stands, and what each part is for.")
 FIRST_HEAD = ("What do you want to do?",
-              "PRISM simulates models of the hair bundle, the motion sensor of the inner ear's hair cells, and infers "
-              "a cell's model parameters from recordings. Nothing has been made yet.")
+              "PRISM simulates the models you type, and infers a model's parameters from recordings. Nothing has been "
+              "made yet.")
 CHOICES = [("&Begin parameter inference", "Six steps, each needing the one before. It starts with choosing a model.",
             ("inference", "model")),
            ("Read what each part is for", "A short section per part.", ("help", None))]

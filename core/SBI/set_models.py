@@ -144,6 +144,11 @@ def drives_of(model, experiment=None) -> "dict | None":
     return given if experiment is None else {name: given.get(name, "") for name in experiment.family.driven}
 
 
+def has_several_drives(model) -> bool:
+    """Whether the registered ``model`` has more than one drive, so that a page says which."""
+    return len(drives_of(model) or ()) > 1
+
+
 def never_read(experiment, model: str, ranged) -> dict:
     """Those of the scales ``ranged``, by their names, that nothing a training for ``experiment``, one of the registered
     ``model``, reads could tell: each is of drives alone that the experiment never draws, by their names, and no variable is

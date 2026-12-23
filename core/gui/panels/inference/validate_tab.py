@@ -463,12 +463,21 @@ class ValidatePanel(StepPage):
         found = check_forms.problems(self.form)
         for key, row in self.form.rows.items():
             row.set_line("err" if key in found else "", found[key][0] if key in found else "")
-        said = [] if self._narrowed() else [
-            Fact("info", check_readings.all_three_text(self._passed(), len(variables_of(self._set_posterior()))))]
+        said = [] if self._narrowed() else [Fact("info", self._what_runs())]
         said += [Fact("info", WRITES_TEXT), Fact("info", limit_words(memory_limit_in_force())),
                  Fact("info", check_readings.ONE_AT_A_TIME_TEXT)]
         others = tuple(Fact("warn", words) for words in self._others_pending() if words)
         return (*blocks, *said, *others, *self.plan_lines())
+
+    def _what_runs(self) -> str:
+        """That the pass rule reads every design, with its time where one was measured on the model and the sets in use, and
+        else what the sets hold, as the last reading found them."""
+        read = [held for held, _why in self._three.values()] if self._abouts_for == self._in_use() else []
+        whole = len(read) == len(DESIGNS) and None not in read
+        sets = tuple((len(held.recordings), sum(one.length for one in held.recordings))
+                     for name, held in zip(self._three, read) if self._same.get(name) is None) if whole else ()
+        variables = len(read[0].channels) if whole and check_readings.timed(self._model_held(), sets) else None
+        return check_readings.all_three_text(self._passed(), variables, sets)
 
     def region_stops(self) -> list:
         """What the Tab key stops at under what the step holds: each design's block and each row's button, or, with a
@@ -543,7 +552,7 @@ class ValidatePanel(StepPage):
         posterior = self._set_posterior()
         self.design_page.show_design(key, self._by_key().get(key), about=self._abouts_in_use().get(design_of(key), ""),
                                      posterior=record_words.label_of(posterior) if posterior is not None else "",
-                                     records=kept.records if kept is not None else ())
+                                     records=kept.records if kept is not None else (), model=self._model_held())
 
     # ── the readings ──
     def read_facts(self) -> None:

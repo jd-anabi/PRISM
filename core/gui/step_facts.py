@@ -221,11 +221,12 @@ def _ends(box) -> "tuple | None":
     return None
 
 
-def family_words(family, frame_interval: float) -> str:
+def family_words(family, frame_interval: float, *, several: bool = False) -> str:
     """The designs a family draws, in one line, the frame interval being the experiment's: "up to 32 recordings of 1 to
     10 s, spontaneous and driven at one or two tones from 2.26 to 226 Hz, 1 ms frames". The recordings in all, their
-    lengths, whether they are spontaneous, driven or both, the components of a drive in words and by their kind, the
-    frequencies a tone is drawn from, and the frames. Read from the family's fields alone."""
+    lengths, whether they are spontaneous, driven or both, for a model of ``several`` drives those the family draws, the
+    components of a drive in words and by their kind, the frequencies a tone is drawn from, and the frames. Read from the
+    family's fields alone."""
     least, most = family.recordings
     counted = f"up to {most:,}" if least <= 1 < most else _span(least, most)
     many = "recording" if most == 1 else "recordings"
@@ -241,7 +242,9 @@ def family_words(family, frame_interval: float) -> str:
         count = (_number_words(low) if low == high else
                  f"{_number_words(low)} or {_number_words(high)}" if high == low + 1 else
                  f"{_number_words(low)} to {_number_words(high)}")
-        said += f", {'spontaneous and driven' if spontaneous else 'driven'} at {count} {nouns[0 if high == 1 else 1]}"
+        on = f" on {_joined(list(family.driven))}" if several else ""
+        said += (f", {'spontaneous and driven' if spontaneous else 'driven'}{on} at {count} "
+                 f"{nouns[0 if high == 1 else 1]}")
         frequency = _ends((family.boxes.get("sin") or family.boxes.get("triangular") or {}).get("freq"))
         if frequency is not None:
             said += f" from {_span(*frequency, 'Hz')}"
@@ -566,12 +569,14 @@ UNIT_KINDS = ("length", "time", "force")
 ASSUMED_UNIT = "K"
 
 
-def parameter_units(rescale_kinds, units, assumed=()) -> dict:
+def parameter_units(rescale_kinds, units, assumed=(), of_drives=None) -> dict:
     """Each parameter's unit, by its name: a dimensional one by its kind (``rescale_kinds``, its name to "length",
     "time", "force" or None) in the configuration's unit of that kind (``units``, a kind to its unit or None), an
-    assumed one, a temperature, in kelvin; "" where a parameter has none. A parameter named in neither, one of the
-    model's own, has no unit and is left out: a caller reads ``.get(name, "")``. Reads nothing."""
+    assumed one, a temperature, in kelvin, and the scale of a drive in the unit ``of_drives`` gives it, whatever its name;
+    "" where a parameter has none. A parameter named in none of them, one of the model's own, has no unit and is left out:
+    a caller reads ``.get(name, "")``. Reads nothing."""
     said = {name: (units.get(kind) or "") if kind in UNIT_KINDS else "" for name, kind in rescale_kinds.items()}
+    said.update({name: unit for name, unit in (of_drives or {}).items() if name in said})
     said.update({name: ASSUMED_UNIT for name in assumed})
     return said
 
@@ -925,6 +930,8 @@ OUTSIDE_MEANS_TEXT = ("Outside is a warning, never a stop: the training read no 
 SPONTANEOUS_KIND = "spontaneous, {} s"
 DRIVEN_KIND = "driven at {} Hz, {} s"
 DRIVEN_ON_KIND = "driven at {} Hz on {}, {} s"
+#: The same under a drive with no frequency, a step or an exponential: by the name the experiment gives the drive.
+DRIVEN_BY_KIND, DRIVEN_BY_ON_KIND = "driven by {}, {} s", "driven by {} on {}, {} s"
 #: The predictive check of the observation the result stands on: its button, what it says beneath, and its run's name.
 CHECK_OBSERVATION_WORDS = "Check this observation against the posterior's draws"
 CHECK_OBSERVATION_BENEATH = ("The predictive check of this observation: it informs, and decides nothing; it writes a "
@@ -1037,18 +1044,20 @@ def left_out_words(name: str, left: Sequence[str]) -> str:
 
 def recording_kind(recording, *, several: bool = False) -> str:
     """How a recording of a set observation is said beside its number: "spontaneous, 10 s", or "driven at 31.64 Hz, 10
-    s" (each tone's frequency, joined), from its condition and its length in seconds; with ``several`` drives it might be
-    of, which it is: "driven at 30 Hz on F, 10 s"."""
+    s" (each tone's frequency, joined; the drive's name in its experiment where none has one, "driven by pushed, 10 s"),
+    from its condition and its length in seconds; with ``several`` drives it might be of, which it is: "driven at 30 Hz on
+    F, 10 s"."""
     length = f"{float(getattr(recording, 'length', 0.0)):g}"
     condition = getattr(recording, "condition", None)
     if condition is None:
         return SPONTANEOUS_KIND.format(length)
     frequencies = [component.settings.get("freq") for component in getattr(condition, "components", ())]
-    said = " and ".join(f"{float(one):g}" for one in frequencies if one is not None) or condition.name
+    tones = " and ".join(f"{float(one):g}" for one in frequencies if one is not None)
+    said = tones or condition.name
     if several:
         on = dict.fromkeys(component.entry_point for component in getattr(condition, "components", ()))
-        return DRIVEN_ON_KIND.format(said, " and ".join(on), length)
-    return DRIVEN_KIND.format(said, length)
+        return (DRIVEN_ON_KIND if tones else DRIVEN_BY_ON_KIND).format(said, " and ".join(on), length)
+    return (DRIVEN_KIND if tones else DRIVEN_BY_KIND).format(said, length)
 
 
 def recording_readings(readings, kinds) -> tuple[Fact, ...]:

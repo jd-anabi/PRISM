@@ -94,8 +94,10 @@ def models(tmp_path, monkeypatch):
         registry.unregister(name)
 
 
-def _posterior(cfg, experiment, prior, name: str = "trained"):
-    """A posterior trained for ``experiment``, as a load holds one: its record in the store, and no networks."""
+def _posterior(cfg, experiment, prior, name: str = ""):
+    """A posterior trained for ``experiment``, as a load holds one: its record in the store, named after its model where no
+    name is given, and no networks."""
+    name = name or f"trained_{cfg.model.lower()}"
     made = set_posterior_record(default_store(), cfg, prior=prior, experiment=experiment, name=name)
     return SimpleNamespace(kind="posterior", id=made.id, name=name, manifest=default_store().get("posterior", made.id),
                            experiment=experiment, family=experiment.family, region=None)
@@ -524,3 +526,107 @@ def test_a_build_says_of_which_model_it_is(models, monkeypatch):
     page = _in_use(model, _experiment(model), posterior=False).screen.prior_panel
     from core.SBI import set_prior
     assert page.run_spec(set_prior.build_set_prior, name="one").settings == {"model": model}
+
+
+# ── what every page says of the model in use ─────────────────────────────────────────────────────────────────────────
+def test_no_page_names_the_hair_bundle_for_another_model(models):
+    """Home before anything is made, each step's page with a model of another kind in use, and the page a model is typed
+    on say nothing of the hair bundle, nor of its tone."""
+    from core.gui.screens.model_builder_screen import ModelBuilderScreen
+    window = build_window()
+    pages = {"Home": window.part("home")}
+    model = _saved("QUIET")
+    used = _in_use(model, _experiment(model))
+    screen = used.screen
+    screen.config_panel.model_combo.setCurrentText(model)
+    pages |= {"step 1": screen.config_panel, "step 2": screen.prior_panel, "step 3": screen.posterior_panel,
+              "step 4": screen.validate_panel, "step 5": _step5(used), "step 6": screen.tsnpe_panel,
+              "the builder": ModelBuilderScreen(model)}
+    for name, page in pages.items():
+        if hasattr(page, "read_facts"):
+            page.read_facts()
+        said = _words(page)
+        assert said, name
+        for word in ("hair", "bundle", "31.64", "stereocilia"):
+            assert not [text for text in said if word in text.lower()], (name, word)
+
+
+def test_what_the_three_sets_record_is_said_where_no_time_is_known(models):
+    """No time of the pass rule is known for a model it was not read on: "Before you start" says how many sets run, a set
+    that is another's once, and what they record in all, so that a long one is no surprise."""
+    model = _saved("QUIET")
+    page = _in_use(model, _experiment(model)).screen.validate_panel
+    page.read_facts()
+    said, = (fact.sentence for fact in page.facts_from_form() if "designs" in fact.sentence)
+    assert said == ("Two of the three designs hold the same recordings, so two sets run, one after another: sets of 2 and 8 "
+                    "recordings, 500 s recorded in all. How long that takes is not known.")
+    pushed = _saved("PUSHED", (("F", ("N", "f_scale")),))
+    page = _in_use(pushed, _experiment(pushed, ("F",))).screen.validate_panel
+    page.read_facts()
+    said, = (fact.sentence for fact in page.facts_from_form() if "designs" in fact.sentence)
+    assert said == ("The three designs run one after another: sets of 2, 3 and 16 recordings, 1,010 s recorded in all. "
+                    "How long that takes is not known.")
+
+
+def test_the_words_of_the_checks_time_follow_what_it_was_read_on():
+    """A time is said for the hair bundle's own sets alone; one set for all three designs, and designs that passed, are
+    said as such."""
+    from core.gui import check_readings
+    sets = ((2, 20.0), (4, 40.0), (32, 320.0))
+    assert check_readings.timed("HAIRBUNDLEGATINGSPRING3D", sets)
+    assert not check_readings.timed("QUIET", sets)
+    assert not check_readings.timed("HAIRBUNDLEGATINGSPRING3D", ((2, 120.0), (4, 40.0), (32, 1920.0)))
+    assert not check_readings.timed("HAIRBUNDLEGATINGSPRING3D", ())
+    said = check_readings.all_three_text
+    assert said(0, None, ((2, 20.0),)) == ("The three designs hold the same recordings, so one set runs: 2 recordings, 20 s "
+                                           "recorded in all. How long that takes is not known.")
+    assert said(1, None, ((2, 120.0), (4, 40.0), (32, 1920.0))) == (
+        "The three designs run one after another: sets of 2, 4 and 32 recordings, 2,080 s recorded in all; the one that "
+        "passed is read again. How long that takes is not known.")
+    assert said(0, None, ()) == "The three designs run one after another."
+
+
+def test_the_family_names_its_drives_where_the_model_has_several(models):
+    """Step 1's line of an experiment says which drives it draws, for a model that has more than one."""
+    model = two_drives_model("N")
+    page = _in_use(model, _experiment(model, ("G",), name="one"), posterior=False).screen.config_panel
+    _experiment(model, ("F", "G"), name="both")
+    page.model_combo.setCurrentText(model)
+    page.read_facts()
+    for name, named in (("one", "driven on G at one or two tones"), ("both", "driven on F and G at one or two tones")):
+        page.experiment_choice.setCurrentIndex(page.experiment_choice.findData(name))
+        assert named in page.family_line.text(), name
+
+
+def test_a_recording_under_a_step_is_said_by_its_drives_name():
+    """A drive with no frequency has no number of hertz: a recording under it is said by the drive's name."""
+    from core.gui.step_facts import recording_kind
+    step = Condition("pushed", (ComponentSpec("step", "F", {"amp": 1e-7, "onset": 1.0}),))
+    held = SimpleNamespace(length=10.0, condition=step)
+    assert recording_kind(held) == "driven by pushed, 10 s"
+    assert recording_kind(held, several=True) == "driven by pushed on F, 10 s"
+
+
+def test_a_scales_unit_is_the_one_its_drive_is_given_in(models):
+    """The unit beside an estimate of a drive's scale is the drive's own, in the units of the model's file, whatever the
+    scale is called; and so is the one in its label."""
+    model = _saved("SPED", (("v", ("m/s", "v_scale")), ("F", ("N", "push"))))
+    used = _in_use(model, _experiment(model, ("F",)))
+    assert used.screen.infer_panel._units() == {"x_scale": "nm", "t_scale": "ms", "v_scale": "nm / ms", "push": "pN"}
+    assert used.cfg.inferred_labels[-4:] == [
+        r"$x_{\mathrm{scale}}$ (nm/ND)", r"$t_{\mathrm{scale}}$ (ms/ND)", r"$v\_scale$ (nm / ms per ND)",
+        r"$push$ (pN/ND)"]
+
+
+def test_why_a_model_cannot_be_taken_is_never_that_it_has_a_drive(models, monkeypatch):
+    """A model with nothing to infer says so, with a drive or without one."""
+    model = _saved("PUSHED", (("F", ("N", "f_scale")),))
+    page = _in_use(model, _experiment(model, ("F",)), posterior=False).screen.config_panel
+    page.read_facts()
+    assert page.cannot_take(model) == ""
+    spec = registry.get(model)
+    bare = replace(spec, name="BARE", compiled=replace(spec.compiled, param_names=()))
+    monkeypatch.setitem(registry._SPECS, "BARE", bare)
+    page.read_facts()
+    assert page.cannot_take("BARE") == ("the model BARE has no free parameters to infer, so parameter inference cannot use "
+                                        "it")

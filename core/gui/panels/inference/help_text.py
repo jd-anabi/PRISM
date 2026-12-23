@@ -5,9 +5,8 @@ listed in Help, through the inference_tabs module path."""
 
 # Help text shown by the "?" badge next to each option. Drafted from the code/science; user reviews.
 HELP = {
-    "model": "Which model to train a posterior for. Listed are the models of your own a training on sets of "
-             "recordings trains: each drives the model at its entry points, has its prior screened on its own simulator, "
-             "and has at least one experiment file in its folder.",
+    "model": "Which model to train a posterior for. Listed are the models you typed, each with its prior screened on its "
+             "own simulator. A training needs one with at least one experiment that can be used.",
     "experiment": "The experiment the posterior is trained for: a file at the top of the model's folder of "
                   "experiments (Resources/Models/<model>/experiments). Its family is the range of designs a "
                   "training draws its recordings from — how many, how long, spontaneous or driven, at which "
@@ -47,7 +46,7 @@ HELP = {
                    "next field is not a speed dial.",
     "sweep_batch": "Candidates per global round; 0 = follow the hardware batch. NOT a speed knob — "
                    "the sweep is iteration-bounded, so shrinking this makes the prior WORSE without "
-                   "making it faster (measured 527 s at 2048 against >70 min and unfinished at 32).",
+                   "making it faster.",
     "sweep_max_sets": "Accepted parameter sets that STOP the local flood-fill. This is the point "
                       "cloud HDBSCAN clusters and the GMM is fitted to, so it buys COVERAGE of the "
                       "stable manifold rather than statistical precision — a 10-D GMM with a few "

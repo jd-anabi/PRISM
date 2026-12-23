@@ -45,6 +45,7 @@ from core.artifacts import Accept, ManifestError, default_store
 from core.artifacts.manifest import from_json_text
 from core.artifacts.store import MANIFEST, NO_MANIFEST_REASON
 from core.refusals import Refusal
+from core.SBI import set_models
 
 from ... import continuing, design, fonts, plans, record_words, set_readings, settings, style, texts
 from ...chain import model_label
@@ -473,7 +474,8 @@ class PosteriorPanel(StepPage):
                                                 format(count, ","))
         read = self._experiment
         if read is not None:
-            experiment_words = SET_EXPERIMENT_TEXT.format(read.name, family_words(read.family, read.frame_interval))
+            experiment_words = SET_EXPERIMENT_TEXT.format(read.name, family_words(
+                read.family, read.frame_interval, several=set_models.has_several_drives(getattr(cfg, "model", None))))
         total = "" if found.keys() & {"trainings", "wall_s"} else set_total_words(rows["trainings"].value(),
                                                                                   rows["wall_s"].value())
         field_facts = [Fact("err", line, SETTING_BLOCKS) for line, _said in found.values()]

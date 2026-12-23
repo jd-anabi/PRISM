@@ -57,7 +57,7 @@ EQUATION_HELP = ("An equation holds the variables, the named expressions, the dr
                  f"{', '.join(FUNCTIONS[:-1])} and {FUNCTIONS[-1]}. Any other name in it is a parameter. It has no units: "
                  "the scales give it a length and a time.")
 EXPRESSIONS_NOTE = "Shorthands the equations use. Leave empty if you have none."
-DRIVES_NOTE = "What acts on the model from outside, such as a force on the bundle. Leave empty if you have none."
+DRIVES_NOTE = "What acts on the model from outside, such as a force. Leave empty if you have none."
 FOUND_TITLE = "Parameters found ({})"
 FOUND_NOTE = ("A training searches the whole of each range. Read as: this changes how the training reads the parameter. "
               "Draws stay even across the range.")

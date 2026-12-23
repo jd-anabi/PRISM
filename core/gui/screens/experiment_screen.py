@@ -553,7 +553,8 @@ class ExperimentScreen(TypedPage):
         if on:
             return
         held = self._draft.opened.experiment
-        sets = f" Its sets: {family_words(held.family, held.frame_interval)}." if self._draft.not_held else ""
+        words = family_words(held.family, held.frame_interval, several=len(self._draft.of.drives) > 1)
+        sets = f" Its sets: {words}." if self._draft.not_held else ""
         self.used_line.set_sentence(_may_wrap(reading.stays + sets))
         self.copy_button.setVisible(reading.can_copy)
         self.used_box.fit()

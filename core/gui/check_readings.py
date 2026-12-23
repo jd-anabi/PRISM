@@ -91,9 +91,21 @@ ROUND_DESIGN = "round"
 #: again with the others. The time is that of a posterior of so many variables, each design read with every set of them
 #: the training drew; none is said for a count no time was measured of.
 ALL_THREE_TIMES = {1: ", in about 50 minutes", 2: ", in about three and a half hours"}
-ALL_THREE_TEXT = "The three designs run one after another{}."
-ALL_THREE_AGAIN_TEXT = "The three designs run one after another{}; the {} that passed are read again."
-ALL_THREE_ONE_AGAIN_TEXT = "The three designs run one after another{}; the one that passed is read again."
+#: What those times were measured on: the hair bundle's typed model, its largest set so many recordings of so many seconds
+#: in all. The largest set takes nearly the whole of the time, so of the three it alone is compared (``timed``).
+TIMED_MODEL, TIMED_LARGEST = "HAIRBUNDLEGATINGSPRING3D", (32, 320.0)
+#: How many sets run, then their time or what they record, then what is read again.
+ALL_THREE_TEXT = "{}{}."
+ALL_THREE_AGAIN_TEXT = "{}{}; the {} that passed are read again."
+ALL_THREE_ONE_AGAIN_TEXT = "{}{}; the one that passed is read again."
+#: How many sets run, by their count, a set whose recordings are those of one before it being read once; and, where no time
+#: was measured, what they record in all, which the time follows.
+ALL_RUN = "The three designs run one after another"
+SETS_RUN = {2: "Two of the three designs hold the same recordings, so two sets run, one after another",
+            1: "The three designs hold the same recordings, so one set runs"}
+SETS_RECORD, ONE_SET_RECORDS = ": sets of {} recordings, {} s recorded in all", ": {} recording{}, {} s recorded in all"
+#: After it, since nothing in what they record says how long the rule takes on another model.
+NO_TIME_KNOWN_TEXT = "How long that takes is not known."
 #: What a stop of the pass rule keeps, as its stop's question, the close's question, the reason Windows is given at the
 #: end of a session and its run's end say it: each design's calibration and its predictive check write their records
 #: as each finishes, and the rule's own record, the one that decides, is written last; at every design, and at one.
@@ -121,9 +133,12 @@ def stop_kept_text(key) -> "str | None":
     return CARD_STOP_TEXT if key == "card_test" else None
 
 
-#: What the result page of a design says of its predictive check, which is not sharp, and of its references.
+#: What the result page of a design says of its predictive check, which is not sharp, and of its references: what was
+#: found of the hair bundle's typed model, and, of any other, where to read how sharp it is.
 NOT_SHARP_TEXT = ("This check is not sharp. In development it never flagged white noise or cells outside the box, and "
                   "a pure tone only sometimes.")
+NOT_SHARP_HERE_TEXT = ("This check may not be sharp: its references say how many recordings unlike the model's it flagged "
+                       "here.")
 REFERENCES_TEXT = "Its references are reported, not judged."
 #: What a design's row says of a pass-rule record read at less than the checks' full sizes; the row shows none of its
 #: figures, so it says no more than that.
@@ -260,13 +275,26 @@ def design_figures(design: str, least, floor, flagged, read,
     return calibration, held, predictive
 
 
-def all_three_text(passed: int, variables: int) -> str:
+def timed(model: str, sets) -> bool:
+    """Whether the times of the pass rule were measured on ``model`` at such ``sets``, each a count of recordings with the
+    seconds they last in all, the largest last."""
+    return model == TIMED_MODEL and bool(sets) and tuple(sets[-1]) == TIMED_LARGEST
+
+
+def all_three_text(passed: int, variables: "int | None", sets=()) -> str:
     """What is said beside the button that runs the pass rule at every design, when ``passed`` of them have passed, for a
-    posterior of ``variables`` variables; with none in use, 0, as for one."""
-    time = ALL_THREE_TIMES.get(max(variables, 1), "")
-    if passed <= 0:
-        return ALL_THREE_TEXT.format(time)
-    return ALL_THREE_ONE_AGAIN_TEXT.format(time) if passed == 1 else ALL_THREE_AGAIN_TEXT.format(time, passed)
+    posterior of ``variables`` variables, or None where no time was measured on its model at its sets (``timed``). With no
+    time to say, how many of ``sets`` run and what they record in all, and that the time is not known; nothing of them
+    where they could not be read."""
+    said, then = ALL_THREE_TIMES.get(variables, ""), ""
+    runs = ALL_RUN if said else SETS_RUN.get(len(sets), ALL_RUN)
+    if sets and not said:
+        counts, seconds = [f"{count:,}" for count, _seconds in sets], f"{sum(length for _count, length in sets):,.10g}"
+        said = (ONE_SET_RECORDS.format(counts[0], "" if counts[0] == "1" else "s", seconds) if len(sets) == 1 else
+                SETS_RECORD.format(f"{', '.join(counts[:-1])} and {counts[-1]}", seconds))
+        then = f" {NO_TIME_KNOWN_TEXT}"
+    text = ALL_THREE_TEXT if passed <= 0 else ALL_THREE_ONE_AGAIN_TEXT if passed == 1 else ALL_THREE_AGAIN_TEXT
+    return text.format(runs, said, passed) + then
 
 
 def _step_reading(results: Mapping) -> Reading:

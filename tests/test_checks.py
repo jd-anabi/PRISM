@@ -370,9 +370,9 @@ def test_a_designs_figures_say_its_calibration_its_floor_and_its_predictive_chec
 
 def test_the_time_of_the_three_designs_is_that_of_the_posteriors_variables(tmp_path, monkeypatch):
     """The pass rule reads each design with every set of variables the training drew, so it takes longer for a posterior
-    of several: "Before you start" says about three and a half hours with a posterior of two in use, and about 50
-    minutes with one of one, or with none. For more than two no time was measured, and none is said. The three sentences
-    each say it."""
+    of several: "Before you start" says about three and a half hours with a posterior of two in use, or with none while
+    step 1 holds an experiment of two, and about 50 minutes for one. For more than two no time was measured, and none is
+    said. The three sentences each say it."""
     def said(page) -> list:
         page.read_facts()
         facts = [row.sentence.plain_text() for row in page.foot.facts.rows()]
@@ -384,7 +384,7 @@ def test_the_time_of_the_three_designs_is_that_of_the_posteriors_variables(tmp_p
         assert said(page) == ["The three designs run one after another, in about three and a half hours."]
         screen.session.posterior = None
         screen.refresh_gates()
-        assert said(page) == ["The three designs run one after another, in about 50 minutes."]
+        assert said(page) == ["The three designs run one after another, in about three and a half hours."]
     with _checks_of_a_set_posterior(tmp_path / "one", monkeypatch) as (_screen, page, _cfg, _prior, _posterior):
         assert said(page) == ["The three designs run one after another, in about 50 minutes."]
     for variables, time in ((2, ", in about three and a half hours"), (3, ""), (4, "")):

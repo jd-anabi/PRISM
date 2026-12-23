@@ -124,7 +124,6 @@ NOT_LISTED_TEXT = "{} is not among the models listed: choose one of them."
 #: Why the step cannot take a model a press names, which the form never shows: in words a sentence of the press
 #: carries, the model by its name.
 NOT_LISTED_WORDS = "the model {} is not among the models"
-FORCING_WORDS = "the model {} has external forcing, so parameter inference cannot use it"
 NO_PARAMETERS_WORDS = "the model {} has no free parameters to infer, so parameter inference cannot use it"
 #: The rough report: the button under the experiment that opens its page, the link above the page that goes back, where
 #: its runs stand, and what the report the page shows was made from, or why one is not shown.
@@ -808,9 +807,8 @@ class ConfigPanel(StepPage):
             return ""
         if isinstance(model, str) and model in self._untrained:
             return NO_EXPERIMENT_WORDS.format(label)
-        if isinstance(model, str) and registry.is_user_model(model):
-            if registry.user_model_has_forcing(model) or not registry.is_sbi_user_model(model):
-                return (FORCING_WORDS if registry.user_model_has_forcing(model) else NO_PARAMETERS_WORDS).format(label)
+        if isinstance(model, str) and registry.is_user_model(model) and not set_models.is_typed(model):
+            return NO_PARAMETERS_WORDS.format(label)
         return NOT_LISTED_WORDS.format(label)
 
     # ── the models ──
@@ -901,7 +899,8 @@ class ConfigPanel(StepPage):
         file; reads nothing."""
         read, _trouble = self._experiments.get(self._experiment_shown(), (None, ""))
         self.family_line.set_text("" if read is None else " ".join(
-            (FAMILY_TEXT.format(family_words(read.family, read.frame_interval)),
+            (FAMILY_TEXT.format(family_words(read.family, read.frame_interval, several=set_models.has_several_drives(
+                self.model_combo.currentText()))),
              RECORDS_TEXT.format(variables_words(channel.name for channel in read.channels)))))
 
     def _want_experiment(self, name: "str | None") -> None:

@@ -21,13 +21,16 @@ RESCALE_KIND = {"x_scale": "length", "x_offset": "length", "t_scale": "time",
                 "t_offset": "time", "f_scale": "force", "f_offset": "force"}
 
 def rescale_axis_label(name: str, *, length_unit: str | None = None, time_unit: str | None = None,
-                       force_unit: str | None = None) -> str:
+                       force_unit: str | None = None, unit: str | None = None) -> str:
     """A LaTeX label (with unit) for a rescale parameter, for ``SimConfig.inferred_labels``.
 
     Scales carry ``unit/ND`` (e.g. nm per ND unit), offsets carry ``unit``; if the symbol is unknown or
-    the cell declares no matching unit token, degrade to a bare ``$sym$`` rather than guess.
+    the cell declares no matching unit token, degrade to a bare ``$sym$`` rather than guess. ``unit`` is the
+    one the model declares for the scale of a drive, which holds whatever the scale is called.
     """
     sym = RESCALE_LATEX.get(name)
+    if unit is not None:
+        return f"${sym or name.replace('_', r'\_')}$ ({unit}{' per ' if ' ' in unit else '/'}ND)"
     if sym is None:
         return f"${name.replace('_', r'\_')}$"      # escape '_' so mathtext doesn't read it as a subscript
     unit = {"length": length_unit, "time": time_unit,

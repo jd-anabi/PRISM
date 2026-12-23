@@ -171,7 +171,7 @@ class DesignPage(QWidget):
             box.addWidget(region)
         box.addStretch(1)
 
-    def show_design(self, key: str, row, *, about: str, posterior: str, records: Sequence) -> None:
+    def show_design(self, key: str, row, *, about: str, posterior: str, records: Sequence, model: str = "") -> None:
         """Show the design of the check ``key`` as its ``row`` has it decided: the state in the heading, ``about``, when
         it was read for the posterior named ``posterior`` and the earlier design it was read as under it, then each
         check of the design from the rule's record and the two records it wrote there, found among ``records``. Each
@@ -205,7 +205,8 @@ class DesignPage(QWidget):
         self.predictive.set_verdict(SECTION_MARKERS[state], " ".join(
             part for part in (check_results.section_text(check_results.PREDICTIVE_TITLE, state), said) if part))
         self.predictive.set_sentences((Fact("info", check_readings.REFERENCES_TEXT),
-                                       Fact("warn", check_readings.NOT_SHARP_TEXT)))
+                                       Fact("warn", check_readings.NOT_SHARP_TEXT if model == check_readings.TIMED_MODEL
+                                            else check_readings.NOT_SHARP_HERE_TEXT)))
         self.predictive.set_table(table)
         self.predictive.set_pictures(check_results.predictive_figures(
             None if predictive is None else predictive.manifest, None if predictive is None else predictive.folder))
