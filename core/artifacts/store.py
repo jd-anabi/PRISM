@@ -27,7 +27,7 @@ from core import config, runs
 from core.Helpers import file_manager
 from core.refusals import MOST_TRAININGS, PreflightWarning, Refusal
 
-from . import earlier
+from . import copies, earlier
 from . import manifest as mf
 from . import provenance as prov
 
@@ -325,9 +325,9 @@ def _write_manifest(path: Path, m: mf.Manifest) -> None:
 
 class ArtifactWriter:
     """Context manager handed out by ``ArtifactStore.create``: creates the directory, hands out
-    payload and figure paths, and on a clean exit hashes the payloads, writes the run's ``log.txt``
-    and writes the manifest LAST. On ANY exception (a cancel included) the directory is removed and
-    the exception re-raised, so a half-artifact never looks real.
+    payload and figure paths, and on a clean exit writes a copy of each input file, hashes the payloads,
+    writes the run's ``log.txt`` and writes the manifest LAST. On ANY exception (a cancel included) the
+    directory is removed and the exception re-raised, so a half-artifact never looks real.
     """
 
     def __init__(self, store, kind, cfg, *, name, note, id, created):
@@ -337,6 +337,7 @@ class ArtifactWriter:
         self.config = mf.config_from_cfg(cfg) if cfg is not None else {}
         self.parents, self.fingerprints, self.body = {}, {}, {}
         self._payloads, self._figures = [], []
+        self._taken: dict = {}                      # the files of another record this one keeps (``take_copies``)
         self.manifest = None
         # The header blocks, computed once, at the commit. git_info runs three git subprocesses and
         # env_info imports torch.
@@ -352,6 +353,13 @@ class ArtifactWriter:
         if filename not in self._payloads:
             self._payloads.append(filename)
         return self.dir / filename
+
+    def take_copies(self, kind: str, ref: str) -> None:
+        """Keep, in place of the configuration's own, the input files the record ``ref`` of ``kind`` holds, each as it was
+        when that record was written: a posterior's are those its kept training was begun with, however often it was
+        resumed since. A file that record does not hold, or that was changed there, stays the configuration's. Never
+        raises: it runs as a finished run is written."""
+        self._taken = copies.held_by(self.store, kind, ref)
 
     def figure_path(self, title: str) -> Path:
         figs = self.dir / "figures"
@@ -473,12 +481,13 @@ class ArtifactWriter:
             # verbatim to a report whose bytes both front ends must agree on.
             (self.dir / LOG_FILE).write_text(text, encoding="utf-8", newline="\n")
 
-    def _inputs(self) -> dict:
+    def _inputs(self) -> "tuple[dict, dict]":
+        """The manifest's ``inputs``, a copy of each file of them written beside it, and those copies' digests."""
         # missing_ok: this runs at the END of a run that may have taken days, and an input file moved
         # or edited meanwhile must be recorded as unhashed rather than raise here and lose everything
-        # the run produced. Named in a warning so the gap is not silent.
-        inputs = (prov.inputs_from_cfg(self.cfg, missing_ok=True) if self.cfg is not None
-                  else {"bounds": None, "cell": None, "units": None, "model": None})
+        # the run produced. Named in a warning so the gap is not silent; and so is a copy that could not
+        # be written.
+        inputs, kept, unwritten = copies.keep(self.dir, self.cfg, taken=self._payloads, instead=self._taken)
         gone = [k for k, v in inputs.items() if isinstance(v, dict) and v.get("sha256") is None]
         if gone:
             warnings.warn(
@@ -490,7 +499,9 @@ class ArtifactWriter:
                 # the frame the old _commit's stacklevel=3 named, so the warning still points at the
                 # caller's code and not at this module.
                 stacklevel=6)
-        return inputs
+        if unwritten:
+            warnings.warn(f"{self.kind} artifact {self.id}: {copies.unwritten_said(unwritten)}", stacklevel=6)
+        return inputs, kept
 
     def _manifest_dict(self) -> dict:
         hw = getattr(self.cfg, "hw", None)
@@ -499,12 +510,13 @@ class ArtifactWriter:
         if self._env is None:
             self._env = prov.env_info(hw if hw is not None else config.cpu_device())
         body = self.body
+        inputs, kept = self._inputs()
         return dict(
             schema=mf.SCHEMA, kind=self.kind, id=self.id, name=self.name, created=self.created.isoformat(),
             note=self.note, prism=self._prism, env=self._env,
-            inputs=self._inputs(),
+            inputs=inputs,
             config=self.config, parents=dict(self.parents), fingerprints=dict(self.fingerprints),
-            payloads={f: prov.sha256_file(self.dir / f) for f in self._payloads},
+            payloads={**{f: prov.sha256_file(self.dir / f) for f in self._payloads}, **kept},
             figures=list(self._figures), body=body,
         )
 
@@ -1318,7 +1330,7 @@ class ArtifactStore:
 
 def write_fit_manifest(path, *, body: dict, cfg=None, note: str = "", config: "dict | None" = None,
                        parents: "dict | None" = None, fingerprints: "dict | None" = None,
-                       hw=None) -> mf.Manifest:
+                       hw=None, inputs: "dict | None" = None, payloads: "dict | None" = None) -> mf.Manifest:
     """A kept training's manifest, written into its folder ``path`` by the training stage at every
     saved pass and by every later process that resumes it. Validated, written atomically, last.
 
@@ -1326,8 +1338,9 @@ def write_fit_manifest(path, *, body: dict, cfg=None, note: str = "", config: "d
     manifest is already there, only its body is replaced: its id, name, created, note, checkout,
     machine, inputs, settings, parents and fingerprints stay as the process that began the training
     wrote them, so a later process does not rewrite who began it. Otherwise the record is unnamed,
-    created now, with this checkout's and this machine's description, the input files of ``cfg``
-    (four Nones without one), ``config`` as given (or empty), no payloads and no figures.
+    created now, with this checkout's and this machine's description, ``config`` as given (or empty), no
+    figures, and its input files: ``inputs`` and ``payloads`` as given by a session that keeps a copy of each
+    in the folder (``copies.keep``), else those of ``cfg`` by their hashes alone (four Nones without one).
 
     Only a manifest that is not there is written fresh. One that is there and cannot be read --
     another program holds it, or it is not a manifest this PRISM reads -- raises ``StoreError`` naming
@@ -1354,10 +1367,10 @@ def write_fit_manifest(path, *, body: dict, cfg=None, note: str = "", config: "d
             created=_utc_now().isoformat(), note=str(note),
             prism=prov.git_info(prism_config.REPO_ROOT),
             env=prov.env_info(hw if hw is not None else prism_config.cpu_device()),
-            inputs=(prov.inputs_from_cfg(cfg, missing_ok=True) if cfg is not None
-                    else {"bounds": None, "cell": None, "units": None, "model": None}),
+            inputs=(dict(inputs) if inputs is not None else prov.inputs_from_cfg(cfg, missing_ok=True)
+                    if cfg is not None else dict(copies.NO_INPUTS)),
             config=dict(config or {}), parents=dict(parents or {}), fingerprints=dict(fingerprints or {}),
-            payloads={}, figures=[], body=dict(body),
+            payloads=dict(payloads or {}), figures=[], body=dict(body),
         )
     m = mf.validate(d)
     path.mkdir(parents=True, exist_ok=True)

@@ -264,7 +264,8 @@ def test_an_average_is_written_with_its_members_as_parents_and_read_back_by_name
     assert body["conditioning"] == a.manifest.body["conditioning"] == b.manifest.body["conditioning"]
     assert body["transform"] == a.manifest.body["transform"]
     assert m.fingerprints == a.manifest.fingerprints
-    assert m.payloads == {}, "an average holds no file of states of its own"
+    kept = {entry["copy"] for entry in m.inputs.values() if isinstance(entry, dict)}
+    assert set(m.payloads) == kept, "an average holds no file of states of its own, only the files it was made from"
     from core.artifacts.store import _PARENT_KEYS
     assert {f"member_{k}" for k in range(1, set_average.MAX_MEMBERS + 1)} <= set(_PARENT_KEYS["posterior"])
     loaded = set_records.load_set_posterior(held.store, cfg, "avg")

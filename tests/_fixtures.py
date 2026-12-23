@@ -727,10 +727,12 @@ def _draw_figures(writer, titles) -> None:
 
 def _with_cell(cfg, cell):
     """What the writer reads a record's input files from when a cell file is named: the sources of ``cfg`` (none when it
-    is None) with the cell file ``cell`` among them."""
+    is None) with the cell file ``cell`` among them, and each file as it was read."""
     from types import SimpleNamespace
     return SimpleNamespace(model=getattr(cfg, "model", "NADROWSKI"), hw=getattr(cfg, "hw", None),
-                           sources={**(getattr(cfg, "sources", None) or {}), "cell": str(cell)})
+                           sources={**(getattr(cfg, "sources", None) or {}), "cell": str(cell)},
+                           input_copies={**(getattr(cfg, "input_copies", None) or {}),
+                                         "cell": (Path(cell).name, Path(cell).read_bytes())})
 
 
 def _parents_by_id(parents: dict) -> dict:
@@ -852,10 +854,11 @@ def two_variable_set_posterior(store, cfg, prior, *, lo: "float | None" = None, 
     return posterior, experiment
 
 
-def one_variable_set_posterior(store, cfg, prior, *, name: str = "one", seed: int = 7):
+def one_variable_set_posterior(store, cfg, prior, *, name: str = "one", seed: int = 7, training: "dict | None" = None):
     """A set posterior of the typed 3D model's development experiment of the position x alone, reading the generic set
     without the learned part, its networks fresh from ``seed``, written with ``prior`` to ``store`` under ``name``:
-    trained, as its record says, without the open probability p that ``two_variable_set_posterior`` reads beside x."""
+    trained, as its record says, without the open probability p that ``two_variable_set_posterior`` reads beside x;
+    ``training`` adds to its training block."""
     from core import config, rng
     from core.experiments import read_experiment
     from core.SBI import design_draws, set_records, set_training
@@ -873,7 +876,8 @@ def one_variable_set_posterior(store, cfg, prior, *, name: str = "one", seed: in
         store, cfg, prior=prior, experiment=experiment, chosen=chosen, learned=False, grid=grid, encoder=encoder,
         estimator=estimator, theta_mean=torch.zeros(n_params, dtype=torch.float64),
         theta_std=torch.ones(n_params, dtype=torch.float64), spread=None,
-        training={"passes": 1, "stop": "max_passes", "batch_frames": 2 ** 17, "call_frames": 2 ** 19}, name=name)
+        training={"passes": 1, "stop": "max_passes", "batch_frames": 2 ** 17, "call_frames": 2 ** 19,
+                  **(training or {})}, name=name)
 
 
 def made_up_set_batch(posterior, designs, generator: torch.Generator):
@@ -1669,7 +1673,7 @@ def hopf_listed(monkeypatch, *more, units: bool = False) -> None:
     if units:
         kept = file_manager.parse_units_file
         monkeypatch.setattr(file_manager, "parse_units_file",
-                            lambda path: ("ms", "nm") if "hopf" in str(path).lower() else kept(path))
+                            lambda path, **how: ("ms", "nm") if "hopf" in str(path).lower() else kept(path, **how))
 
 
 def sets_draft(model: str = TYPED_MODEL, experiment: str = USUAL_EXPERIMENT, **over):

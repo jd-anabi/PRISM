@@ -214,9 +214,9 @@ def _counted(monkeypatch) -> list:
     from core.Helpers import file_manager
     real, read = file_manager.parse_values_file, []
 
-    def parse(path):
+    def parse(path, **how):
         read.append(str(path).replace("\\", "/").rsplit("/", 1)[-1])
-        return real(path)
+        return real(path, **how)
 
     monkeypatch.setattr(file_manager, "parse_values_file", parse)
     return read

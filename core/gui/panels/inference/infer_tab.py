@@ -939,7 +939,9 @@ class InferPanel(StepPage):
             return False
         model = self._model() or posterior.experiment.model
         try:
-            experiments.write_bench_experiment(made, config.bench_experiments_folder(model))
+            # read back, so that the run knows its file and its records keep a copy of it
+            made = experiments.read_experiment(
+                experiments.write_bench_experiment(made, config.bench_experiments_folder(model)))
         except Refusal as refused:
             self._refusal(refused, as_said=True)   # the writer's sentence says why the file cannot take the name
             return False

@@ -11,6 +11,7 @@ import warnings
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from functools import cached_property
+from pathlib import Path
 
 import torch
 
@@ -71,11 +72,17 @@ class SimConfig:
     # Hardware
     hw: DeviceConfig = field(default_factory=detect_device)
 
-    # The files this config was built from, as paths: {"bounds": ..., "units": ..., "cell": ...}.
-    # Filled by cli.make_sim_config (bounds, units) and cli.load_and_validate_gt (cell); a hand-entered
+    # The files this config was built from, as paths: {"model": ..., "bounds": ..., "units": ..., "cell": ...}.
+    # Filled by cli.make_sim_config (model, bounds, units) and cli.load_and_validate_gt (cell); a hand-entered
     # bounds grid leaves "bounds" absent. Read by core.artifacts.provenance.inputs_from_cfg so every
     # manifest names its inputs by path AND content hash.
     sources: dict = field(default_factory=dict)
+
+    # Those files as they were read for this, under the same keys, "model" the model's own file and "experiment",
+    # "experiment_2" and on a run's experiments (``keeping``) among them: each its name and its bytes, the very ones its
+    # values come from. Every record made from this holds a copy of them (core.artifacts.copies), whatever becomes of the
+    # files meanwhile. One counts only while ``sources`` names a file of its name.
+    input_copies: dict = field(default_factory=dict, repr=False)
 
     # The model's entry points (core.Models.user_model.EntryPoint), as its file declared them when this was built: what
     # says which scale is worked out from what (core/SBI/derived.py). Kept here because a record is written and read of a
@@ -104,6 +111,23 @@ class SimConfig:
         made = copy.copy(self)
         made.__dict__.pop("t", None)
         made.dt_exp = dt_exp
+        return made
+
+    def keeping(self, *given) -> "SimConfig":
+        """This configuration for a run handed ``given``: a copy that names the files of the experiments among them, each
+        file once, in place of those this one names, or itself where none of them is an experiment. An experiment with no
+        file of its own (``Experiment.file``) names none."""
+        from core.experiments import Experiment
+        read = [one for one in given if isinstance(one, Experiment)]
+        if not read:
+            return self
+        made = copy.copy(self)
+        made.sources, made.input_copies = ({key: held for key, held in kept.items() if not key.startswith("experiment")}
+                                           for kept in (self.sources, self.input_copies))
+        files = dict(one.file for one in read if one.file is not None)
+        for number, (path, data) in enumerate(files.items(), start=1):
+            key = "experiment" if number == 1 else f"experiment_{number}"
+            made.sources[key], made.input_copies[key] = path, (Path(path).name, data)
         return made
 
     @property
@@ -274,6 +298,7 @@ class SimConfig:
                 d[name] = (None, bounds)
         self.inits_dict = OrderedDict()
         self.sources.pop("cell", None)
+        self.input_copies.pop("cell", None)
 
     def set_observation_context(self, T_obs: float, forcing_vals: dict | None = None) -> None:
         """
@@ -517,8 +542,17 @@ class SimConfig:
         set_observation_context, sources, chi_obs_freqs -- is an independent equal object on the
         copy, so a refused, failed or cancelled run leaves the caller's config exactly as built.
         A CUDA tensor deep-copies onto its device.
+
+        The model file it names is the one the model is registered from now, which is the one the run simulates: a model
+        may have been saved again since this was built.
         """
+        from core import registry
         c = copy.copy(self)
         for key in _CACHED:
             c.__dict__.pop(key, None)
-        return copy.deepcopy(c)
+        c = copy.deepcopy(c)
+        registered = registry.source_of(self.model)
+        if "model" in c.input_copies and registered is not None:
+            path, data = registered
+            c.sources["model"], c.input_copies["model"] = str(path), (path.name, data)
+        return c

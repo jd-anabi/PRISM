@@ -701,7 +701,8 @@ def test_a_model_chosen_reads_its_units_file_again_and_a_drawing_does_not(monkey
     from core.Helpers import file_manager
     hopf_listed(monkeypatch, units=True)
     declared, reads = ["kHz ms nm pN"], []
-    monkeypatch.setattr(file_manager, "parse_units_file", lambda path: (reads.append(path), declared[0].split())[1])
+    monkeypatch.setattr(file_manager, "parse_units_file",
+                        lambda path, **_how: (reads.append(path), declared[0].split())[1])
     _screen, page = _first_step()
     _pick(page.model_combo, "HOPF")
     _apply(page)

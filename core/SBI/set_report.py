@@ -744,6 +744,7 @@ def report_sets(cfg, posterior, *, designs=None, threshold=None, confirming=(),
                 "seed": seed, "device": str(card)}
     parents = {"posterior": posterior.id, "prior": prior.id,
                **{f"{CONFIRMING}{variable}": other.id for variable, other, _at in confirmed}}
+    cfg = cfg.keeping(*(experiment for _name, experiment in chosen))
     with store.create("diagnostic", cfg, name=name, note=note, if_name_taken=if_name_taken) as w:
         file_manager.atomic_write_text(w.payload("results.json"), json.dumps(results, indent=2, allow_nan=False))
         w.parents = parents

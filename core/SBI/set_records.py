@@ -182,10 +182,11 @@ def write_set_posterior(store, cfg, *, prior, experiment, chosen, learned: bool,
     trained ``encoder`` and ``estimator``, the z-scoring ``theta_mean`` and ``theta_std``, the element ``spread`` (or
     None), and ``training``, how the training went (a number that is not finite recorded as None). ``log_prefix``
     begins the record's log (a resumed training's earlier processes' records); ``config`` is added to the record's
-    configuration block. Given a narrowing round's ``narrowing`` (``set_training.Narrowing``), the posterior is written
-    narrowed, as the module says. Returns the record read back through ``load_set_posterior``, a narrowed one with the
-    consent to read it."""
-    cfg = cfg.at_frame_interval(experiment.frame_interval)
+    configuration block. The input files it keeps are those its kept training held, the one ``training`` names, and
+    ``cfg``'s where that holds none. Given a narrowing round's ``narrowing`` (``set_training.Narrowing``), the posterior
+    is written narrowed, as the module says. Returns the record read back through ``load_set_posterior``, a narrowed one
+    with the consent to read it."""
+    cfg = cfg.at_frame_interval(experiment.frame_interval).keeping(experiment)
     text = experiments.experiment_text(experiment)
     document = json.loads(text)
     keys = list(cfg.params_dict) + list(cfg.rescale_params)
@@ -200,6 +201,8 @@ def write_set_posterior(store, cfg, *, prior, experiment, chosen, learned: bool,
                "theta_std": theta_std.detach().to("cpu", torch.float64), "spread": kept_spread}
     with store.create("posterior", cfg, name=name, note=note, if_name_taken=if_name_taken) as w:
         w.log_prefix = log_prefix
+        if training.get("fit_id"):
+            w.take_copies("fit", training["fit_id"])
         file_manager.atomic_torch_save(payload, w.payload(PAYLOAD))
         w.payload(EXPERIMENT_FILE).write_text(text, encoding="utf-8", newline="\n")
         w.parents = {"prior": prior.id}

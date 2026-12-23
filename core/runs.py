@@ -225,10 +225,17 @@ def cancel_deferred():
         _deferred.depth -= 1
 
 
+def _for_run(cfg, given):
+    """The run's own copy of ``cfg``, which names, among the files the run is made from, those of the experiments it is
+    ``given`` beside it (``SimConfig.keeping``), so that every record it writes keeps them."""
+    made = cfg.copy_for_run()
+    return made.keeping(*given) if hasattr(made, "keeping") else made
+
+
 def public_entry(fn):
     """Decorate a public entry point: the config argument (the first positional, or the `cfg`
-    keyword) is replaced by its `copy_for_run()` when it has one, and the call runs inside
-    `capture_run()`.
+    keyword) is replaced by its `copy_for_run()` when it has one, naming the files of the experiments
+    the entry is handed (`_for_run`), and the call runs inside `capture_run()`.
 
     `functools.wraps`, so `inspect.signature` follows `__wrapped__` and `inspect.getsource` returns
     the original's source with the decorator in its `decorator_list`: the AST pins on the stages
@@ -239,9 +246,9 @@ def public_entry(fn):
     def wrapper(*args, **kwargs):
         if "cfg" in kwargs:
             if hasattr(kwargs["cfg"], "copy_for_run"):
-                kwargs = {**kwargs, "cfg": kwargs["cfg"].copy_for_run()}
+                kwargs = {**kwargs, "cfg": _for_run(kwargs["cfg"], (*args, *kwargs.values()))}
         elif args and hasattr(args[0], "copy_for_run"):
-            args = (args[0].copy_for_run(), *args[1:])
+            args = (_for_run(args[0], (*args[1:], *kwargs.values())), *args[1:])
         with capture_run():
             return fn(*args, **kwargs)
     return wrapper

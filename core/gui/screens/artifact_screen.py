@@ -339,7 +339,7 @@ class ArtifactScreen(QWidget):
         parts = []
         if store.made_earlier(m):
             parts += [str(refused_as_earlier(s.kind, m.name or m.id)), ""]
-        parts.append(render_manifest(m))
+        parts.append(render_manifest(m, store.path(s.kind, s.id)))
         if s.dir_name != m.dir_name:
             parts += ["", _stale_folder_note(s.dir_name, m.dir_name)]
         text, truncated = store.read_log(s.kind, s.id, max_bytes=LOG_MAX_BYTES)

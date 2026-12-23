@@ -143,7 +143,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from core import config, drives, experiments, registry, rng
+from core import drives, experiments, registry, rng
 from core.artifacts import earlier, provenance
 from core.artifacts.store import Loaded, StoreError, check_if_name_taken, resolve_store
 from core.config import named_device
@@ -1265,7 +1265,7 @@ def _cell_truth(cfg, cell) -> tuple:
         log.warning(f"[sets] the bounds file does not declare {', '.join(ignored)}; those values of the cell were left "
                     f"out.")
     return (torch.tensor(cfg.ground_truth, dtype=torch.float64),
-            provenance.file_ref(cell, relative_to=config.RESOURCES_ROOT))
+            provenance.inputs_from_cfg(cfg, missing_ok=True)["cell"])
 
 
 def _cell_recordings(design, recorded: Sequence, cell) -> list[Observed]:

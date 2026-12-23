@@ -2532,7 +2532,7 @@ def test_typed_units_stand_through_a_change_of_model(monkeypatch, typed_listed):
     from tests._fixtures import TYPED_MODEL, build_window, qt_app
     kept = file_manager.parse_units_file
     monkeypatch.setattr(file_manager, "parse_units_file",
-                        lambda path: ("ms", "nm") if "hopf" in str(path).lower() else kept(path))
+                        lambda path, **how: ("ms", "nm") if "hopf" in str(path).lower() else kept(path, **how))
     hopf_listed(monkeypatch)
     qt_app()
     page = build_inference().config_panel

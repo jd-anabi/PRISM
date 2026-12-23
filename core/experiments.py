@@ -82,7 +82,7 @@ import math
 import os
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, field, fields
 from pathlib import Path
 
 from core.refusals import Refusal
@@ -238,7 +238,9 @@ class Family:
 class Experiment:
     """An experiment read whole: its ``name``, its file's stem; the ``model`` it is of; ``about``, its description, ""
     for none; the ``frame_interval``, in seconds; its channels, conditions and recordings, in the file's order; and the
-    ``family`` of designs a training draws from."""
+    ``family`` of designs a training draws from. ``file`` is the path and the bytes of the file it was read from
+    (``read_experiment``), which a run keeps a copy of (``SimConfig.keeping``), and no part of what the experiment is: None
+    for one made in the program or read from a record, and for one made from another by changing a part."""
     name: str
     model: str
     about: str
@@ -247,6 +249,7 @@ class Experiment:
     conditions: tuple[Condition, ...]
     recordings: tuple[Recording, ...]
     family: Family
+    file: "tuple[str, bytes] | None" = field(default=None, init=False, compare=False, repr=False)
 
 
 @dataclass(frozen=True)
@@ -310,6 +313,7 @@ def read_experiment(path, model: str | None = None) -> Experiment:
     experiment, problems = _read(text, path.stem, _folder_model(path) if model is None else model)
     if problems:
         raise _refusal(path, problems)
+    object.__setattr__(experiment, "file", (str(path), data))
     return experiment
 
 
@@ -1270,18 +1274,18 @@ def _differences(given: Experiment, back: Experiment) -> list[ExperimentProblem]
     """Each part of ``given`` that its text reads back as something else: an item of a list by its place, a part of the
     family by its name, and the whole part where no item of it differs alone."""
     places = []
-    for field in fields(Experiment):
-        mine, theirs = getattr(given, field.name), getattr(back, field.name)
-        if mine == theirs:
+    for one in fields(Experiment):
+        mine, theirs = getattr(given, one.name), getattr(back, one.name)
+        if not one.compare or mine == theirs:
             continue
         if isinstance(mine, Family):
             differ = [f"family.{part.name}" for part in fields(Family)
                       if getattr(mine, part.name) != getattr(theirs, part.name)]
         elif isinstance(mine, tuple) and len(mine) == len(theirs):
-            differ = [f"{field.name}[{i}]" for i, (one, other) in enumerate(zip(mine, theirs)) if one != other]
+            differ = [f"{one.name}[{i}]" for i, (item, other) in enumerate(zip(mine, theirs)) if item != other]
         else:
             differ = []
-        places += differ or [field.name]
+        places += differ or [one.name]
     return [ExperimentProblem(place, f"{place}: would not read back as it was given.") for place in places]
 
 

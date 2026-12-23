@@ -529,6 +529,7 @@ def pass_rule_sets(cfg, posterior, *, design: "str | None" = None, observations:
                                 "designs": entries, "passes": passes, "never_driven": list(never_driven)})
     if not amortized:
         results["accepted"] = set_inference.accepted_of(posterior)
+    cfg = cfg.keeping(*(experiment for _name, experiment, _record in designs), *(judged_on or ()))
     with store.create("diagnostic", cfg, name=name, note=note, if_name_taken=if_name_taken) as w:
         file_manager.atomic_write_text(w.payload("results.json"), json.dumps(results, indent=2, allow_nan=False))
         w.parents = parents

@@ -105,6 +105,18 @@ def sha256_file(path) -> str:
     return h.hexdigest()
 
 
+def _shown(path, relative_to=None) -> str:
+    """A file's path as a record names it, the same for a file that is there and one that is gone: resolved, and relative
+    to ``relative_to`` when it lies under it."""
+    whole = Path(path).resolve()
+    if relative_to is not None:
+        try:
+            return whole.relative_to(Path(relative_to).resolve()).as_posix()
+        except ValueError:
+            pass
+    return str(whole)
+
+
 def file_ref(path, relative_to=None, *, missing_ok: bool = False) -> dict:
     """``{"path": <relative when under relative_to, else absolute>, "sha256": ...}``. Refuses a missing
     file: an artifact must never claim an input it could not read.
@@ -119,34 +131,36 @@ def file_ref(path, relative_to=None, *, missing_ok: bool = False) -> dict:
     if not p.is_file():
         if not missing_ok:
             raise FileNotFoundError(f"input file not found: {p}")
-        # Same convention as the found branch below (resolve, then try relative_to): a raw str(p)
-        # would show a relative or ".."-laden path as GIVEN, which a present file at the same
-        # location would never record.
-        shown = str(p.resolve())
-        if relative_to is not None:
-            try:
-                shown = p.resolve().relative_to(Path(relative_to).resolve()).as_posix()
-            except ValueError:
-                pass
-        return {"path": shown, "sha256": None}
-    shown = str(p.resolve())
-    if relative_to is not None:
-        try:
-            shown = p.resolve().relative_to(Path(relative_to).resolve()).as_posix()
-        except ValueError:
-            pass
-    return {"path": shown, "sha256": sha256_file(p)}
+        return {"path": _shown(p, relative_to), "sha256": None}
+    return {"path": _shown(p, relative_to), "sha256": sha256_file(p)}
+
+
+#: The key a record's inputs name the model's file under: ``model`` among them is the model's name, as it always was.
+MODEL_FILE = "model_file"
+
+
+def held_files(cfg) -> dict:
+    """The files a config was built from, each under the key a record's inputs name it by: its path, and its bytes as they
+    were read for the config (``SimConfig.input_copies``), None where the config holds none for the file it names."""
+    copies = getattr(cfg, "input_copies", None) or {}
+    found = {}
+    for key, path in (getattr(cfg, "sources", None) or {}).items():
+        if path:
+            name, data = copies.get(key) or (None, None)
+            found[MODEL_FILE if key == "model" else key] = (path, data if name == Path(path).name else None)
+    return found
 
 
 def inputs_from_cfg(cfg, *, missing_ok: bool = False) -> dict:
-    """The bounds / cell / units files a config was built from (``SimConfig.sources``), hashed.
+    """The model's name, and the files the config was built from (``SimConfig.sources``), hashed: its bounds, cell and units
+    files, each None for one it has not, its model file and a run's experiments. A file whose bytes the config holds is
+    told by those, the ones its values were read from, whatever stands there now; any other is read here, where
     ``missing_ok`` passes through to :func:`file_ref` -- see there for why the writer's commit uses it."""
     from core import config
-    src = getattr(cfg, "sources", None) or {}
-    out = {"model": cfg.model}
-    for key in ("bounds", "cell", "units"):
-        out[key] = (file_ref(src[key], relative_to=config.RESOURCES_ROOT, missing_ok=missing_ok)
-                    if src.get(key) else None)
+    out = {"model": cfg.model, "bounds": None, "cell": None, "units": None}
+    for key, (path, data) in held_files(cfg).items():
+        out[key] = (file_ref(path, relative_to=config.RESOURCES_ROOT, missing_ok=missing_ok) if data is None else
+                    {"path": _shown(path, config.RESOURCES_ROOT), "sha256": hashlib.sha256(data).hexdigest()})
     return out
 
 

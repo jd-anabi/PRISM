@@ -815,8 +815,9 @@ def compile_model(doc: dict) -> CompiledUserModel:
                             doc.get("constants"))
 
 
-def load_user_model(path) -> dict:
-    """Load + validate one saved model file, in the version-5 form. The JSON filename stem must equal the model name.
+def read_model(data: bytes) -> dict:
+    """The model a model file's bytes hold, validated, in the version-5 form, its name in capitals: the one reading of a
+    model file, for a model registered from it (``load_user_model``) and for the copy a record keeps (``differs``).
 
     A version-1-to-3 file is normalised to version 3 and checked by the rules it has always been checked by, and
     compiled as it is written when it declares a drive (``_current_form``), so it is refused wherever it was, in
@@ -826,11 +827,18 @@ def load_user_model(path) -> dict:
 
     A version-5 file is one a person may type (``_as_typed``): a name given twice in it is refused, where an older one
     keeps the last of the two, as it always has. The byte-order mark Notepad can write at a file's start is read past."""
-    path = Path(path)
-    doc = _current_form(_as_typed(path.read_text(encoding="utf-8-sig")))
-    if path.stem.upper() != doc["name"].upper():
-        raise ValueError(f"File name '{path.stem}' does not match model name '{doc['name']}'.")
+    doc = _current_form(_as_typed(file_manager.as_text(data)))
     doc["name"] = doc["name"].upper()
+    return doc
+
+
+def load_user_model(path, *, data: "bytes | None" = None) -> dict:
+    """The model of the file ``path``, as ``read_model`` reads it, from ``data`` where its bytes were read already. The
+    JSON filename stem must equal the model name."""
+    path = Path(path)
+    doc = read_model(path.read_bytes() if data is None else data)
+    if path.stem.upper() != doc["name"]:
+        raise ValueError(f"File name '{path.stem}' does not match model name '{doc['name']}'.")
     return doc
 
 

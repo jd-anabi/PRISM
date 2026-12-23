@@ -91,8 +91,9 @@ def load_and_validate_gt(cfg: SimConfig, cell_path: str) -> list:
              (a file that exists but does not parse keeps the parser's behaviour).
     """
     require_file("cell", cell_path, "cell")
-    inits, param_vals, rescale_vals, forcing_vals = file_manager.parse_values_file(cell_path)
-    cfg.sources["cell"] = str(cell_path)
+    data = file_manager.read_bytes(cell_path)
+    inits, param_vals, rescale_vals, forcing_vals = file_manager.parse_values_file(cell_path, data=data)
+    cfg.sources["cell"], cfg.input_copies["cell"] = str(cell_path), (Path(cell_path).name, data)
     return cfg.inject_ground_truth(inits, param_vals, rescale_vals, forcing_vals)
 
 
@@ -150,20 +151,20 @@ def make_sim_config(model: str, labels: list[str], state_dep_drift: bool, bounds
     """
     if (bounds_file is None) == (bounds_dicts is None):
         raise Refusal("make_sim_config needs exactly one of bounds_file or bounds_dicts.")
+    held: dict = {}                              # each file read here: its key -> its path and the bytes that are parsed
     if bounds_dicts is not None:
         params_dict, rescale_params, force_params_dict = (OrderedDict(d) for d in bounds_dicts)
     else:
         # The file is checked by its input kind first, so both front ends refuse a missing one
         # with the field key; the parser's own FileNotFoundError is then reached only by a race.
         require_file("bounds", bounds_file, "bounds")
-        params_dict, rescale_params, force_params_dict, _ = file_manager.parse_bounds_file(bounds_file)
-    units_path = None
-    if units_override is None:
-        units_path = resolve_units_file(model)
-        units_dict = file_manager.parse_units_file(units_path)
-    elif isinstance(units_override, (str, Path)):
-        units_path = str(units_override)
-        units_dict = file_manager.parse_units_file(str(units_override))
+        held["bounds"] = str(bounds_file), file_manager.read_bytes(bounds_file)
+        params_dict, rescale_params, force_params_dict, _ = file_manager.parse_bounds_file(bounds_file,
+                                                                                           data=held["bounds"][1])
+    if units_override is None or isinstance(units_override, (str, Path)):
+        units_path = resolve_units_file(model) if units_override is None else str(units_override)
+        held["units"] = units_path, file_manager.read_bytes(units_path)
+        units_dict = file_manager.parse_units_file(units_path, data=held["units"][1])
     else:
         units_dict = tuple(str(u) for u in units_override)
     _, s_to_cell = units_to_factors(units_dict)
@@ -172,6 +173,8 @@ def make_sim_config(model: str, labels: list[str], state_dep_drift: bool, bounds
         _t_scale, limits = rescale_params["t_scale"]
         frame_steps.refuse_too_slow(max(limits) / s_to_cell, frame_interval)
     spec = registry.get(model)
+    if (registered := registry.source_of(model)) is not None:
+        held["model"] = str(registered[0]), registered[1]
     # convert experimental constants from seconds to cell-file time units (training T-range)
     return SimConfig(
         model=model,
@@ -188,7 +191,8 @@ def make_sim_config(model: str, labels: list[str], state_dep_drift: bool, bounds
         T_obs=None,                             # observation duration is supplied later, at the
                                                  # inference step (the GUI's field, or --t-obs)
         hw=detect_device() if hw is None else hw,
-        sources={k: str(v) for k, v in (("bounds", bounds_file), ("units", units_path)) if v},
+        sources={key: path for key, (path, _data) in held.items()},
+        input_copies={key: (Path(path).name, data) for key, (path, data) in held.items()},
         entry_points=tuple(getattr(getattr(spec, "compiled", None), "entry_points", ())),
     )
 

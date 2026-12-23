@@ -859,7 +859,8 @@ def test_the_check_record_writers_write_what_the_engine_writes(store, check, dia
     assert manifest.figures == [f"figures/{st.slug(title)}.png" for title in titles]
     for figure in manifest.figures:
         assert (folder / figure).read_bytes()[:8] == b"\x89PNG\r\n\x1a\n", figure
-    assert manifest.payloads == {} and not (folder / "log.txt").exists()
+    kept = {} if diagnostic is None else {"master_spont.txt": prov.sha256_file(cell)}        # the cell file's copy
+    assert manifest.payloads == kept and not (folder / "log.txt").exists()
     if diagnostic is None:
         loaded = store.load_calibration(written)
         assert loaded.results == given["results"] and manifest.body == {"results": given["results"]}
@@ -871,7 +872,7 @@ def test_the_check_record_writers_write_what_the_engine_writes(store, check, dia
         assert loaded.settings == given["settings"] and loaded.results == given["results"]
         assert manifest.config == given["settings"]
         assert manifest.inputs["cell"] == {"path": "Models/hairbundlegatingspring3d/cells/master_spont.txt",
-                                           "sha256": prov.sha256_file(cell)}
+                                           "sha256": prov.sha256_file(cell), "copy": "master_spont.txt"}
     if check == "band":
         assert check_results("band", band_holds=False)["results"]["band_holds"] is False
         assert check_results("band", repeats=5)["settings"]["repeats"] == 5

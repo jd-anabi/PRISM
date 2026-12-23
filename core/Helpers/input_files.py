@@ -121,7 +121,7 @@ def _digest(document: Mapping) -> str:
 
 
 # ── the reading ──────────────────────────────────────────────────────────────────────────────────────────────────────
-def read_json_bounds(path, *, strict: bool = True) -> tuple:
+def read_json_bounds(path, *, strict: bool = True, data: "bytes | None" = None) -> tuple:
     """The JSON bounds file ``path`` as ``file_manager.parse_bounds_file`` gives a text one: the parameters, the scales
     and the drives, each ``{name: (None, (lo, hi))}`` in the file's order, and no units, which this format has no place
     for. A ``Refusal`` under the bounds names the file and the place at fault.
@@ -130,20 +130,20 @@ def read_json_bounds(path, *, strict: bool = True) -> tuple:
     at fault keeps its place with no limits, ``(None, ())``, as a line of a text file whose limits are not two does, so
     that the page has a blank row to show and nothing is built without that name. All else is refused as it always is:
     a part misspelt or missing, a name under two parts, text that is not JSON."""
-    return (*_values(_BOUNDS, _document(_BOUNDS, path), _unread(_BOUNDS, path), strict=strict), ())
+    return (*_values(_BOUNDS, _document(_BOUNDS, path, data), _unread(_BOUNDS, path), strict=strict), ())
 
 
-def read_json_values(path) -> tuple:
+def read_json_values(path, *, data: "bytes | None" = None) -> tuple:
     """The JSON cell file ``path`` as ``file_manager.parse_values_file`` gives a text one: the initial conditions, the
     parameters, the scales and the drives, each ``{name: number}`` in the file's order. A ``Refusal`` under the cell
     names the file and the place at fault."""
-    return _values(_CELL, _document(_CELL, path), _unread(_CELL, path))
+    return _values(_CELL, _document(_CELL, path, data), _unread(_CELL, path))
 
 
-def read_json_units(path) -> tuple:
+def read_json_units(path, *, data: "bytes | None" = None) -> tuple:
     """The units of the JSON units file ``path``, in its order. A ``Refusal`` under the units names the file and what is
     at fault."""
-    return _values(_UNITS, _document(_UNITS, path), _unread(_UNITS, path))
+    return _values(_UNITS, _document(_UNITS, path, data), _unread(_UNITS, path))
 
 
 class _Object(dict):
@@ -173,13 +173,12 @@ def _said(value) -> str:
     return said if len(said) <= _SAID_AT_MOST else said[:_SAID_AT_MOST - 3] + "..."
 
 
-def _document(kind: _Kind, path):
-    """What the JSON file ``path`` holds, its objects as ``_Object``. The byte-order mark Notepad can write at a file's
-    start is read past, as it is in the text formats."""
-    try:
-        data = Path(path).read_bytes()
-    except FileNotFoundError:
-        raise FileNotFoundError(f"File not found: {path}") from None
+def _document(kind: _Kind, path, data: "bytes | None" = None):
+    """What the JSON file ``path`` holds, its objects as ``_Object``: ``data``, where its bytes were read already. The
+    byte-order mark Notepad can write at a file's start is read past, as it is in the text formats."""
+    if data is None:
+        from .file_manager import read_bytes
+        data = read_bytes(path)
     opening = _unread(kind, path)
     try:
         text = data.decode("utf-8-sig")

@@ -1071,8 +1071,7 @@ def rough_sets(cfg, experiment, *, prior=None, variables=None, cells=None, prior
         raise Refusal(f"The experiment '{experiment.name}' gives no design to read: {str(error).rstrip('.')}.",
                       field="experiment") from None
     held_design = set_calibration.design_record(experiment)
-    bounds = cfg.sources.get("bounds")
-    bounds_file = provenance.file_ref(bounds, relative_to=config.RESOURCES_ROOT) if bounds else None
+    bounds_file = provenance.inputs_from_cfg(cfg)["bounds"]
     model_names = list(spec.compiled.param_names)
     if prior is not None:
         gmm = prior.manifest.body.get("gmm") if isinstance(prior.manifest.body.get("gmm"), dict) else {}

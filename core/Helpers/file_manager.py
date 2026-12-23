@@ -1,3 +1,4 @@
+import io
 import os
 import re
 import time
@@ -142,16 +143,27 @@ LIMITS_PATTERN = re.compile(fr'^\s*(?P<name>\w+)\s*(?:\([^)]*\)\s*)?(?:=\s*{FLOA
 
 # --- The bounds, units and values parsers ---
 # Each takes a file in either format, told by its ending: JSON is read by input_files, any other file as text, here. A
-# file whose name stands in both formats is refused by each of them, naming both.
-def _read_lines(file_name: str) -> list[str]:
-    """The file's lines, the blank ones at its two ends left out. The byte-order mark Notepad can write at a file's
-    start is dropped (``utf-8-sig``), as a plan's reader drops it: kept, it was read as part of the first line, whose
-    heading was then not seen as one, and the lines under it were read under no section and dropped."""
+# file whose name stands in both formats is refused by each of them, naming both. Each takes, as ``data``, the bytes the
+# file held when it was read, for a caller that keeps them: they are then what is parsed, and the file is not read again.
+def read_bytes(file_name) -> bytes:
+    """The whole of a file, read once; a FileNotFoundError that names one that is not there."""
     try:
-        with open(file_name, 'r', encoding='utf-8-sig') as file:
-            return file.read().strip().split('\n')
+        return Path(file_name).read_bytes()
     except FileNotFoundError:
-        raise FileNotFoundError(f"File not found: {file_name}")
+        raise FileNotFoundError(f"File not found: {file_name}") from None
+
+
+def as_text(data: bytes) -> str:
+    """The text of a file's bytes, its line ends read as one kind, as a file opened as text gives it. The byte-order mark
+    Notepad can write at a file's start is dropped (``utf-8-sig``), as a plan's reader drops it: kept, it was read as part
+    of the first line, whose heading was then not seen as one, and the lines under it were read under no section and
+    dropped."""
+    return io.TextIOWrapper(io.BytesIO(data), encoding="utf-8-sig").read()
+
+
+def _read_lines(file_name: str, data: "bytes | None" = None) -> list[str]:
+    """The file's lines, the blank ones at its two ends left out."""
+    return as_text(read_bytes(file_name) if data is None else data).strip().split('\n')
 
 
 def _section_of(header_line: str) -> str | None:
@@ -167,18 +179,13 @@ def _section_of(header_line: str) -> str | None:
     return None
 
 
-def _numbered_lines(file_name: str) -> list[tuple[int, str]]:
+def _numbered_lines(file_name: str, data: "bytes | None" = None) -> list[tuple[int, str]]:
     """Every line of the file with its number, counted from 1 as an editor counts them: the lines
-    ``_read_lines`` gives, and the blank ones before the first that it leaves out. A byte-order mark at
-    the start is dropped, as there."""
-    try:
-        with open(file_name, 'r', encoding='utf-8-sig') as file:
-            return list(enumerate(file.read().split('\n'), start=1))
-    except FileNotFoundError:
-        raise FileNotFoundError(f"File not found: {file_name}")
+    ``_read_lines`` gives, and the blank ones before the first that it leaves out."""
+    return list(enumerate(as_text(read_bytes(file_name) if data is None else data).split('\n'), start=1))
 
 
-def _bounds_lines(file_name: str):
+def _bounds_lines(file_name: str, data: "bytes | None" = None):
     """Each line of a text bounds file under one of its three parameter sections, a ``#`` line and a blank one read
     past: its section, its number, its words, and how it reads as a parameter with brackets, None for a line of another
     shape. A ``#`` line that names no section, a person's own comment say, ends the one above it: a name with its two limits
@@ -186,7 +193,7 @@ def _bounds_lines(file_name: str):
     box without a word. The starts' section, which a bounds file of the older kind may have, is read past, but for a name
     that is no start's, which a comment that speaks of them hides."""
     section, header, above = None, "", 0
-    for number, line in _numbered_lines(file_name):
+    for number, line in _numbered_lines(file_name, data):
         line = line.strip()
         if line.startswith("#"):
             section, header, above = _section_of(line), line, number
@@ -207,7 +214,7 @@ def has_line_of_another_shape(file_name: str) -> bool:
     return any(match is None for _section, _number, _line, match in _bounds_lines(file_name))
 
 
-def parse_bounds_file(file_name: str, *, strict: bool = True) -> tuple:
+def parse_bounds_file(file_name: str, *, strict: bool = True, data: "bytes | None" = None) -> tuple:
     """
     Parse a BOUNDS-only file: parameter bounds for the ND / Dimensional / Forcing sections, no values,
     no initial conditions. Lines look like ``name (units) in (lo, hi)`` (units and ``in`` optional).
@@ -236,12 +243,12 @@ def parse_bounds_file(file_name: str, *, strict: bool = True) -> tuple:
     """
     input_files.refuse_two_formats(file_name, "bounds")
     if input_files.is_json(file_name):
-        return input_files.read_json_bounds(file_name, strict=strict)
+        return input_files.read_json_bounds(file_name, strict=strict, data=data)
     parameters, rescale_params, forcing_params = OrderedDict(), OrderedDict(), OrderedDict()
     collected_units = set()
     targets = {"PARAM": parameters, "RESCALE": rescale_params, "FORCING": forcing_params}
     limited, at_fault = set(), {}                # the names given two limits, and the refusal of each name that was not
-    for section, number, line, match in _bounds_lines(file_name):
+    for section, number, line, match in _bounds_lines(file_name, data):
         name = match.group('name') if match else line.split()[0]
         bounds = tuple(float(x) for x in re.findall(FLOAT_REGEX, match.group('tup'))) if match else ()
         if len(bounds) != 2:
@@ -262,7 +269,7 @@ def parse_bounds_file(file_name: str, *, strict: bool = True) -> tuple:
     return parameters, rescale_params, forcing_params, tuple(collected_units)
 
 
-def parse_units_file(file_name: str) -> tuple:
+def parse_units_file(file_name: str, *, data: "bytes | None" = None) -> tuple:
     """
     Parse a UNITS-only file: a ``# Units`` section of whitespace-separated unit tokens (one per physical
     dimension, e.g. ``nm ms pN Hz rad``). Returns the units as a tuple in the file's order, each unit once,
@@ -271,10 +278,10 @@ def parse_units_file(file_name: str) -> tuple:
     """
     input_files.refuse_two_formats(file_name, "units")
     if input_files.is_json(file_name):
-        return input_files.read_json_units(file_name)
+        return input_files.read_json_units(file_name, data=data)
     collected_units = {}
     current_section = None
-    for line in _read_lines(file_name):
+    for line in _read_lines(file_name, data):
         line = line.strip()
         if not line:
             continue
@@ -287,7 +294,7 @@ def parse_units_file(file_name: str) -> tuple:
     return tuple(collected_units)
 
 
-def parse_values_file(file_name: str) -> tuple:
+def parse_values_file(file_name: str, *, data: "bytes | None" = None) -> tuple:
     """
     Parse a CELL / VALUES file: initial conditions + VALUES for the ND / Dimensional / Forcing params
     (the ground-truth point). A trailing ``in (lo, hi)`` on a line is ignored -- only the value is taken,
@@ -299,12 +306,12 @@ def parse_values_file(file_name: str) -> tuple:
     """
     input_files.refuse_two_formats(file_name, "cell")
     if input_files.is_json(file_name):
-        return input_files.read_json_values(file_name)
+        return input_files.read_json_values(file_name, data=data)
     init_conditions, parameters, rescale_params, forcing_params = (
         OrderedDict(), OrderedDict(), OrderedDict(), OrderedDict())
     targets = {"PARAM": parameters, "RESCALE": rescale_params, "FORCING": forcing_params}
     current_section = None
-    for line in _read_lines(file_name):
+    for line in _read_lines(file_name, data):
         line = line.strip()
         if not line:
             continue

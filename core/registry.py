@@ -26,6 +26,7 @@ class ModelSpec:
     variables: list = field(default_factory=list)   # [{name, drift, D, init}]
     compiled: object = None            # user_model.CompiledUserModel
     spec_path: Path | None = None      # the Resources/Models/<name>/<NAME>.json source
+    source: bytes | None = None        # that file as it was read for this: what every record of the model keeps a copy of
     # ND parameter NAMES this model asks to be boxed in log space, read by reparam.nd_log_mask. Carried on the spec
     # because the saved doc is otherwise read and discarded at load time, leaving nothing downstream to ask.
     log_params: list = field(default_factory=list)
@@ -39,6 +40,14 @@ load_errors: list = []
 
 def get(name: str) -> "ModelSpec | None":
     return _SPECS.get(str(name).upper())
+
+
+def source_of(name: str) -> "tuple[Path, bytes] | None":
+    """The path of the file the model ``name`` was registered from, and its bytes as they were read then; None for a name
+    the registry does not hold, or one no file declares."""
+    spec = get(name)
+    source = getattr(spec, "source", None)
+    return None if source is None else (Path(spec.spec_path), source)
 
 
 def is_user_model(name: str) -> bool:
@@ -107,7 +116,8 @@ def load_user_models() -> None:
     load_errors.clear()
     for path in model_store.list_user_models():
         try:
-            doc = model_store.load_user_model(path)                 # the current form, whatever the file's
+            source = Path(path).read_bytes()
+            doc = model_store.load_user_model(path, data=source)    # the current form, whatever the file's
             compiled = model_store.compile_model(doc)
             register(ModelSpec(
                 name=doc["name"],
@@ -118,6 +128,7 @@ def load_user_models() -> None:
                 variables=doc["variables"],
                 compiled=compiled,
                 spec_path=Path(path),
+                source=source,
                 log_params=model_store.nd_log_params(doc),
             ))
         except Exception as e:                                  # noqa: BLE001 -- one bad file must not

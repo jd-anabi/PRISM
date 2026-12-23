@@ -531,6 +531,9 @@ class FitSession:
         self._wall_before = 0.0                     # the earlier processes' time in the fit
         self._started: "float | None" = None        # when this process's fit began, on the monotonic clock
         self._log_unwritten_said = False            # a log that could not be written has been warned of
+        self._inputs: "dict | None" = None          # the files it is trained from, a copy of each in the folder
+        self._copies: dict = {}                     # those copies, each with its digest
+        self._uncopied: list = []                   # what is still to be said of one that could not be written
         self._lock: "FitLock | None" = None
         self._full: "dict | None" = None            # the whole identity, once the fit has begun
         self._kept = False                          # a manifest is on disk
@@ -657,7 +660,8 @@ class FitSession:
 
     # ── the files ──
     def _begin(self, start: dict) -> None:
-        """Everything a new record needs before its first state: its folder, its lock and its header.
+        """Everything a new record needs before its first state: its folder, its lock, its header and a copy of
+        each file it is trained from, which the posterior it becomes takes over.
 
         The folder, once made, is kept with its lock until a save goes through whole (it is then the
         record) or the session ends without one (it is then removed): a first save that fails is tried
@@ -677,6 +681,9 @@ class FitSession:
         self._full = {part: full[part] for part in self.identity_parts}
         write_header(self.path, {"format": FIT_FORMAT, "identity": self._full,
                                  "start": {k: v for k, v in start.items() if k != "started"}})
+        from core.artifacts import copies
+        self._inputs, self._copies, self._uncopied = copies.keep(
+            self.path, self.cfg, taken=(HEADER, STATE, STATE_PREV, LOCK, _STATE_UNREADABLE))
 
     def _write_log(self) -> None:
         """The record's ``log.txt``: the earlier processes' records, then this one's. Written as every other
@@ -695,7 +702,7 @@ class FitSession:
                   "save_error": self._save_error, "complete": self._complete, **body}
         write_fit_manifest(self.path, body=record, cfg=self.cfg, note=self.note, config=self.config,
                            parents=self.parents, fingerprints=self.fingerprints,
-                           hw=getattr(self.cfg, "hw", None))
+                           hw=getattr(self.cfg, "hw", None), inputs=self._inputs, payloads=self._copies)
 
     def _set_aside_newest(self) -> None:
         """Move the newest state that could not be read out of the save's way, under a name no reader
@@ -762,6 +769,10 @@ class FitSession:
                 failure = e
         if failure is None:
             log.info(f"[fit] saved after pass {self.passes}.")
+            if self._uncopied:
+                from core.artifacts import copies
+                log.warning(f"[fit] the kept training {self.id}: {copies.unwritten_said(self._uncopied)}")
+                self._uncopied = []
             if unlogged is not None and not self._log_unwritten_said:
                 self._log_unwritten_said = True
                 log.warning(f"[fit] could not write the kept training's log after pass {self.passes} "

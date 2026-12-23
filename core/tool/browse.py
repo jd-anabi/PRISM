@@ -206,8 +206,8 @@ def _show(args, store) -> int:
     m = store.get(args.kind, args.ref)
     if store.made_earlier(m):
         print(f"{refused_as_earlier(args.kind, m.name or m.id)}\n")
-    print(render_manifest(m))
     sub = store.path(args.kind, args.ref)
+    print(render_manifest(m, sub))
     if sub.name != m.dir_name:
         # A rename whose directory move was refused leaves exactly this, and the browser's detail
         # pane says so too. The manifest is what resolves an artifact, so nothing is broken.

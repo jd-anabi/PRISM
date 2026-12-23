@@ -14,12 +14,14 @@ order -- a parameter list's order is meaning, a dict's is not. ``manifest.to_jso
 writes with ``sort_keys=True``, so a manifest read back from disk is in that order anyway; sorting
 here is what makes a manifest built in memory print identically to the same manifest read back.
 
-TORCH-FREE in the same qualified sense as ``manifest.py``: its own module-level imports are nothing at
-all, the store's parent table is imported lazily inside ``render_lineage``, and a caller reaches it
-through ``core.artifacts``, which imports torch. No claim is made that it can be imported without
-torch.
+TORCH-FREE in the same qualified sense as ``manifest.py``: its own module-level import is ``copies.py``,
+which imports no torch, the store's parent table is imported lazily inside ``render_lineage``, and a
+caller reaches it through ``core.artifacts``, which imports torch. No claim is made that it can be
+imported without torch.
 """
 from __future__ import annotations
+
+from . import copies
 
 INDENT = "  "
 NONE = "(none)"
@@ -94,8 +96,10 @@ def _tree(value, indent: str) -> list:
     return lines
 
 
-def _input_lines(inputs: dict) -> list:
-    """The input files with their hashes. ``model`` is a name and not a file; a None entry is a file the
+def _input_lines(inputs: dict, told: "dict | None" = None) -> list:
+    """The input files with their hashes, and beneath each the copy the record keeps of it, or that it keeps none; a
+    record made before copies were kept says neither. ``told`` says of a copy, by its name, that it is not as it was
+    written (``copies.changed``). ``model`` is a name and not a file; a None entry is a file the
     artifact does not have (a bounds-built config carries no cell). An UNHASHED file says so in words:
     the writer records ``sha256: None`` for an input that had moved by the commit
     (``ArtifactWriter._commit``), and a report that printed nothing there would read as a file that was
@@ -106,6 +110,10 @@ def _input_lines(inputs: dict) -> list:
         if isinstance(v, dict):
             h = v.get("sha256")
             lines.append(f"{INDENT}{key}: {v.get('path')}  sha256 " + (h if h else "NOT READ AT COMMIT"))
+            if "copy" in v:
+                name, since = v["copy"], (told or {}).get(v["copy"])
+                lines.append(INDENT + INDENT + ("no copy of this file is kept" if name is None else
+                                                f"kept here as {name}" + (f", {since}" if since else "")))
         else:
             lines.append(f"{INDENT}{key}: {_fmt_scalar(v)}")
     return lines
@@ -147,17 +155,19 @@ def _section(title: str, lines: list) -> list:
     return [title, *(lines or [INDENT + NONE]), ""]
 
 
-def render_manifest(m) -> str:
+def render_manifest(m, folder=None) -> str:
     """The artifact as text: the header, the git revision and the environment, the input files with
     their hashes, the parents, the payloads with their digests, the figures by name, the fingerprints,
     the knobs and the kind's own body.
 
-    Takes a ``Manifest`` (``store.get(kind, ref)``), never a path or a ref: the caller has already
+    Takes a ``Manifest`` (``store.get(kind, ref)``), never a ref: the caller has already
     resolved and validated it, and a renderer that resolved refs of its own would be a second index.
     It therefore says nothing about the DIRECTORY -- a folder name that disagrees with
     ``Manifest.dir_name`` is the browser's notice to give, off ``Summary.dir_name``, because
-    only a listing knows it.
+    only a listing knows it -- but for one thing, where the record's ``folder`` is handed: a copy of
+    an input file in it that is not as it was written is told beside its name.
     """
+    told = None if folder is None else copies.changed(folder, m)
     out = [f"{m.kind} {m.name or '(unnamed)'}  [{m.id}]", RULE,
            f"schema:  {m.schema}",
            f"kind:    {m.kind}",
@@ -167,7 +177,7 @@ def render_manifest(m) -> str:
            f"note:    {m.note or NONE}", ""]
     out += _section("PRISM", _tree(m.prism, INDENT))
     out += _section("Environment", _tree(m.env, INDENT))
-    out += _section("Inputs", _input_lines(m.inputs))
+    out += _section("Inputs", _input_lines(m.inputs, told))
     out += _section("Parents", [f"{INDENT}{k}: {m.parents[k]}" for k in sorted(m.parents)])
     out += _section("Payloads", [f"{INDENT}{k}  sha256 {m.payloads[k] or NONE}" for k in sorted(m.payloads)])
     out += _section("Figures", [f"{INDENT}{f}" for f in m.figures])
@@ -208,7 +218,7 @@ def render_lineage(store, kind: str, ref: str) -> str:
 
     The one refusal is the head ref: ``store.get``'s own StoreError, unchanged.
     """
-    # Lazily, so this module's own imports stay standard library (see the module docstring), and
+    # Lazily, so this module imports neither torch nor the store (see the module docstring), and
     # read from the store's own ``parent key -> kind`` -- so a parent key added there is followed
     # here without a second list to keep in step.
     from .store import StoreError, kind_of_parent_key
