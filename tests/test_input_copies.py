@@ -1,4 +1,5 @@
-"""Every record keeps a copy of the input files it was made from, beside its manifest (core/artifacts/copies.py).
+"""Every record keeps a copy of the input files it was made from, beside its manifest (core/artifacts/copies.py); and a
+prior or a posterior is refused for a model whose equations or units have changed since (model_store.differs).
 
 Every file here is a copy of the suites' own, in a folder of the test's: a test edits it, or saves its model again, as a
 person would.
@@ -16,6 +17,8 @@ import torch
 
 from core import cli, config, experiments, registry
 from core.artifacts import ArtifactStore, copies, render_manifest, used
+from core.Helpers import model_store
+from core.refusals import Refusal
 from core.SBI import set_average, set_inference, set_records
 from core.SBI.set_fit_state import DESIGN, SetFitSession
 from core.SBI.set_inference import GivenRecording
@@ -252,7 +255,162 @@ def test_a_run_that_reads_an_experiment_names_it_whatever_it_is_handed_to(own):
     assert "experiment" not in stage(cfg, None).input_copies and "experiment" not in cfg.input_copies
 
 
-# ── a record without them, and a copy that is not there or not as it was ───────────────────────────────────────────────
+# ── the model a result was made with ─────────────────────────────────────────────────────────────────────────────────
+def _trained(own):
+    """A prior, a posterior and the average of two, of the model as its folder stands."""
+    cfg, store = own.cfg(), own.store
+    prior = store.load_prior(cfg, _prior_artifact(store, cfg, name="p").id)
+    one, two = (one_variable_set_posterior(store, cfg, prior, name=name, seed=seed) for name, seed in (("a", 7), ("b", 8)))
+    return prior, one, set_average.average_sets(cfg, [one.id, two.id], name="avg", store=store)
+
+
+def test_a_model_with_another_equation_is_refused_by_name(own):
+    """A prior, a posterior and an average made with a model whose equation has changed since are each refused, under their
+    own field: which record it is, what differs, and where the model it was made with is kept. Put back, they load."""
+    prior, one, average = _trained(own)
+    file = own.folder / MODEL_FILE
+    held = file.read_bytes()
+    _changed(own, lambda doc: doc["variables"][0].update(drift="-(x_gs + 2*k*x) + F"))
+    cfg = own.cfg()
+    for record, field, what, load in (
+            (prior, "prior", "prior", lambda: own.store.load_prior(cfg, prior.id)),
+            (one, "posterior", "posterior", lambda: set_records.load_set_posterior(own.store, cfg, "a")),
+            (average, "posterior", "posterior", lambda: set_records.load_set_posterior(own.store, cfg, "avg"))):
+        with pytest.raises(Refusal) as refused:
+            load()
+        said = str(refused.value)
+        assert refused.value.field == field and f"'{record.name}'" in said, said
+        assert f"its equation for x is not the one this {what} was made with" in said, said
+        assert str(own.store.path(record.kind, record.id)) in said and MODEL_FILE in said, said
+    file.write_bytes(held)
+    registry.load_user_models()
+    cfg = own.cfg()
+    assert own.store.load_prior(cfg, prior.id).id == prior.id
+    assert len(set_records.load_set_posterior(own.store, cfg, "avg").members) == 2
+
+
+def test_a_member_of_an_average_made_with_another_equation_is_refused(own):
+    """An average is read through its trainings: one of them made with another equation refuses it, though the average's
+    own copy is the model's, and names that training."""
+    prior, one, average = _trained(own)
+    folder = own.store.path("posterior", one.id)
+    document = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    doc = json.loads((folder / MODEL_FILE).read_text(encoding="utf-8"))
+    doc["variables"][1]["drift"] = "0"
+    del doc["params"]["f_max"], doc["params"]["s"]
+    data = json.dumps(doc).encode("utf-8")
+    (folder / MODEL_FILE).write_bytes(data)
+    document["payloads"][MODEL_FILE] = document["inputs"]["model_file"]["sha256"] = hashlib.sha256(data).hexdigest()
+    (folder / "manifest.json").write_text(json.dumps(document), encoding="utf-8")
+    with pytest.raises(Refusal, match="its equation for xa is not the one this posterior was made with") as refused:
+        set_records.load_set_posterior(own.store, own.cfg(), "avg")
+    assert refused.value.field == "posterior" and "'a'" in str(refused.value)
+
+
+def _read(own) -> tuple:
+    """The model file of the test's folder and the words of its units file, as ``differs`` takes them."""
+    from core.Helpers import file_manager
+    return (own.folder / MODEL_FILE).read_bytes(), file_manager.parse_units_file(str(own.folder / "units.txt"))
+
+
+#: Each part a simulation reads, changed: the edit of the model file, the units file's words where they change, and what
+#: is said of it.
+PARTS = {
+    "rate": (lambda doc: doc["variables"][2].update(drift="(p - c)/tau^2"), None,
+             "its equation for c is not the one it was made with"),
+    "noise": (lambda doc: doc["variables"][0].update(D="2/(n*beta)"), None,
+              "its noise for x is not the one it was made with"),
+    "start": (lambda doc: doc["variables"][2].update(init=1), None, "c starts at 1 now and started at 0"),
+    "start drawn": (lambda doc: doc["variables"][0]["init"].update(hi=5), None,
+                    "x starts at a whole number from 0 to 5 now and started at a whole number from 0 to 9"),
+    "start otherwise": (lambda doc: doc["variables"][1].update(init={"draw": "uniform", "lo": -1, "hi": 1}), None,
+                        "xa starts anywhere from -1 to 1 now and started at a whole number from 0 to 9"),
+    "named expression": (lambda doc: doc["intermediates"][0].update(expr="exp(delta_E)"), None,
+                         "its named expression a is not the one it was made with"),
+    "constant": (lambda doc: doc["constants"]["k_B"].update(value=2e-23), None,
+                 "k_B is a constant of 2e-23 J/K now and was 1.380649e-23 J/K"),
+    "drive's unit": (lambda doc: doc["entry_points"][0].update(unit="pN"), None,
+                     "the drive F is given in pN now and was in N"),
+    "scale's working": (lambda doc: doc["entry_points"][0]["derived"].update(expr="2*n*beta*k_B*T/x_scale"), None,
+                        "the scale f_scale is not worked out as it was"),
+    "length": (lambda doc: None, "um ms pN kHz", "lengths are in um now and were in nm"),
+    "time": (lambda doc: None, "nm s pN Hz", "times are in s now and were in ms"),
+    "force": (lambda doc: None, "nm ms nN kHz", "forces are in nN now and were in pN"),
+}
+
+
+@pytest.mark.parametrize("part", PARTS)
+def test_each_part_a_simulation_reads_is_told(own, part):
+    """The one thing that changed is said, in the page's words, and nothing else; the other way round it is told as well."""
+    edit, units, said = PARTS[part]
+    was = _read(own)
+    _changed(own, edit, units=units)
+    now = _read(own)
+    assert model_store.differs(now, was) == said
+    assert model_store.differs(was, now) != "" and model_store.differs(now, now) == ""
+
+
+def test_what_came_and_went_is_told_and_how_much_more_there_is():
+    """A drive, a constant, a variable or a named expression only one of the two has is told by its name; so is a drive put
+    on another scale. The first difference is said, with how many more there are."""
+    def file(**parts) -> tuple:
+        doc = {"schema_version": 4, "name": "M", "variables": [{"name": "x", "drift": "-k*x + F", "D": "0", "init": 0}],
+               "entry_points": [{"name": "F", "unit": "N", "scale": "f_scale"}],
+               "params": {"k": {"value": 0.5, "lo": 0.1, "hi": 1.0, "box": "linear"}},
+               "rescale": {"x_scale": 1.0, "t_scale": 1.0}, **parts}
+        return json.dumps(doc).encode("utf-8"), ("nm", "ms", "pN")
+
+    plain = file()
+    more = file(variables=[{"name": "x", "drift": "-k*x + F", "D": "0", "init": 0},
+                           {"name": "y", "drift": "x", "D": "0", "init": 0}])
+    assert model_store.differs(more, plain) == "it has a variable y now and had none"
+    assert model_store.differs(plain, more) == "it has no variable y now and had one"
+    named = file(variables=[{"name": "x", "drift": "-q + F", "D": "0", "init": 0}],
+                 intermediates=[{"name": "q", "expr": "k*x"}])
+    assert model_store.differs(named, plain) == ("its equation for x is not the one it was made with, and one more thing "
+                                                 "differs")
+    other = file(variables=[{"name": "x", "drift": "-k*x + G", "D": "k", "init": 2}],
+                 entry_points=[{"name": "G", "unit": "N", "scale": "f_scale"}])
+    assert model_store.differs(other, plain, made="this prior") == (
+        "its equation for x is not the one this prior was made with, and 4 more things differ")
+    moved = file(entry_points=[{"name": "F", "unit": "N", "scale": "g_scale"}])
+    assert model_store.differs(moved, plain) == "the drive F is divided by g_scale now and was by f_scale"
+    unscaled = file(entry_points=[{"name": "F"}])
+    assert model_store.differs(unscaled, plain) == (
+        "the drive F is a length per time now and was in N, and one more thing differs")
+
+
+def test_a_label_a_usual_value_or_the_format_changes_nothing(own):
+    """What a simulation does not read changes nothing: a usual value, a default range and its kind, the order of the
+    keys, the layout, an equation spaced or a number written otherwise, a unit under its other name or one no number is
+    in; nor does the model saved again by PRISM, in the form it writes today. The records made before all of it load."""
+    prior, _one, _average = _trained(own)
+    was = _read(own)
+
+    def edit(doc):
+        doc["params"]["k"].update(value=1.25, lo=0.02, hi=4.0)
+        doc["params"] = dict(reversed(doc["params"].items()))
+        doc["variables"][0].update(drift="F-( k * x+x_gs )", D="1.0/(n*beta)")
+        doc["variables"][2].update(init=0.0, D="tau_c*p*(1.0 - p)/(n*tau**2)")
+        doc["intermediates"][0]["expr"] = "exp(delta_E + 0.5*beta)"
+        doc["constants"]["k_B"].update(value=1.380649e-5, unit="aJ/K")
+        doc["rescale"] = {"t_scale": 0.004, "x_scale": 50.0}
+
+    _changed(own, edit, units="millisecond nanometer pN")
+    now = _read(own)
+    assert now[0] != was[0] and model_store.differs(now, was) == "" == model_store.differs(was, now)
+
+    doc = model_store.load_user_model(own.folder / MODEL_FILE)
+    model_store.save_user_model(doc, ranges="again", units=("nm", "ms", "pN"))
+    registry.load_user_models()
+    saved = (own.folder / MODEL_FILE).read_bytes()
+    assert json.loads(saved)["schema_version"] == model_store.SCHEMA_VERSION != json.loads(was[0])["schema_version"]
+    assert model_store.differs((saved, ("nm", "ms", "pN", "kHz")), was) == ""
+    cfg = own.cfg()
+    assert own.store.load_prior(cfg, prior.id).id == prior.id
+    assert set_records.load_set_posterior(own.store, cfg, "avg").name == "avg"
+
+
 def _without_copies(store, kind: str, ident: str) -> None:
     """The record as a PRISM before the copies wrote it: no copy, and none named."""
     folder = store.path(kind, ident)
@@ -265,14 +423,6 @@ def _without_copies(store, kind: str, ident: str) -> None:
         if key not in ("bounds", "units", "cell"):
             del inputs[key]
     (folder / "manifest.json").write_text(json.dumps(document), encoding="utf-8")
-
-
-def _trained(own):
-    """A prior, a posterior and the average of two, of the model as its folder stands."""
-    cfg, store = own.cfg(), own.store
-    prior = store.load_prior(cfg, _prior_artifact(store, cfg, name="p").id)
-    one, two = (one_variable_set_posterior(store, cfg, prior, name=name, seed=seed) for name, seed in (("a", 7), ("b", 8)))
-    return prior, one, set_average.average_sets(cfg, [one.id, two.id], name="avg", store=store)
 
 
 def test_a_record_without_copies_loads_as_it_did(own):
@@ -291,6 +441,7 @@ def test_a_record_without_copies_loads_as_it_did(own):
     assert "master_tier1.txt" in text and "kept" not in text.split("Inputs")[1].split("Parents")[0], text
 
 
+# ── a copy that is not there, or not as it was ───────────────────────────────────────────────────────────────────────
 def test_a_copy_that_cannot_be_written_never_loses_the_run(own, monkeypatch, caplog):
     """A copy that cannot be written is a line in the log and a gap named in the record, which is written whole all the
     same, with its other copies, for a record written at a run's end and for a training kept at every pass; and it loads,
@@ -323,7 +474,9 @@ def test_a_copy_that_cannot_be_written_never_loses_the_run(own, monkeypatch, cap
 
 
 def test_a_changed_copy_is_told(own):
-    """A copy changed or taken away since it was written is told where its record is read out."""
+    """A copy changed or taken away since it was written is told where its record is read out, and in the log as the record
+    is loaded for a model still the one it was made with. Where the model's file is another one now, what it was made with
+    cannot be known, and the record is refused, naming the copy."""
     prior, _one, _average = _trained(own)
     folder = own.store.path("prior", prior.id)
     m = own.store.get("prior", prior.id)
@@ -334,3 +487,58 @@ def test_a_changed_copy_is_told(own):
     assert copies.changed(folder, m) == {MODEL_FILE: "changed since", "units.txt": "gone since"}
     text = render_manifest(m, folder)
     assert f"{MODEL_FILE}, changed since" in text and "units.txt, gone since" in text, text
+    with pytest.warns(UserWarning, match=f"{MODEL_FILE}.*changed or taken away"):
+        assert own.store.load_prior(own.cfg(), prior.id).id == prior.id
+    _changed(own, lambda doc: doc["params"]["k"].update(value=1.0))
+    with pytest.raises(Refusal, match=f"'p'.*{MODEL_FILE}.*changed") as refused:
+        own.store.load_prior(own.cfg(), prior.id)
+    assert refused.value.field == "prior"
+    (folder / MODEL_FILE).write_bytes(kept)
+    with pytest.warns(UserWarning, match="units.txt"):
+        assert own.store.load_prior(own.cfg(), prior.id).id == prior.id
+
+
+# ── what used a model ────────────────────────────────────────────────────────────────────────────────────────────────
+def test_a_record_made_with_other_equations_is_no_use_of_the_model(own):
+    """A model is used by the records made with what it says now, and by those that hold no copy, by its name. Records made
+    with other equations, or in other units, are told apart, and stop no change of the model: they hold their own."""
+    from core.Helpers import model_draft
+    prior, one, average = _trained(own)
+    prior_, one_, average_ = ("prior", prior.id), ("posterior", one.id), ("posterior", average.id)
+    every = {prior_, one_, average_, ("posterior", own.store.get("posterior", "b").id)}
+
+    def use_it() -> set:
+        return {(use.kind, use.id) for use in used.records_of_model(TYPED_MODEL, store=own.store)}
+
+    def told() -> dict:
+        return {(use.kind, use.id): use.otherwise for use in used.records_by_model(store=own.store)[TYPED_MODEL]}
+
+    assert use_it() == every
+    _without_copies(own.store, "posterior", one.id)
+    _changed(own, lambda doc: doc["variables"][0].update(drift="-(x_gs + 2*k*x) + F"))
+    session = _kept_training(own.store, own.cfg())
+    training = ("fit", session.id)
+    assert use_it() == {training, one_}
+    assert told() == {**dict.fromkeys(every, "equations"), training: "", one_: ""}
+    _changed(own, lambda doc: doc["variables"][0].update(drift="-(x_gs + k*x) + F"), units="um ms pN kHz")
+    assert (told()[prior_], told()[training], told()[one_]) == ("units", "equations", "")
+    session.stopped(KeyboardInterrupt())
+    from core.artifacts import use_store
+    own.store.delete("fit", session.id)
+    own.store.delete("posterior", average.id)
+    own.store.delete("posterior", one.id)
+    with use_store(own.store):
+        assert model_draft.open_draft(TYPED_MODEL, "master_tier1").used == ()
+
+
+def test_the_list_of_models_tells_the_records_made_with_other_equations_apart():
+    """Under a model, the records that used it are counted by what each is, and those made with other equations, or in other
+    units, after them."""
+    from core.artifacts.used import Use
+    from core.gui.screens.models_screen import uses_sentences
+    training, prior = Use("posterior", "a", "a"), Use("prior", "c", "c")
+    old = Use("posterior", "d", "d", otherwise="equations")
+    older = Use("prior", "e", "e", otherwise="units")
+    assert [uses_sentences(uses) for uses in ((), (training, prior), (old,), (training, old, old, older))] == [
+        [], ["Used by one training and one prior."], ["One training was made with other equations."],
+        ["Used by one training.", "2 trainings were made with other equations.", "One prior was made in other units."]]

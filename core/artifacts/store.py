@@ -1238,7 +1238,8 @@ class ArtifactStore:
     # ── loaders ──────────────────────────────────────────────────────────────────────────────────
     def load_prior(self, cfg, ref: str) -> LoadedPrior:
         """Refuses a prior an earlier PRISM made (``made_earlier``), in its one sentence, before anything else is
-        compared; then model, ND parameter set/order, box and log-mask mismatches BEFORE reading the
+        compared; then model (its name, and what it says now against the copy of its file the record keeps,
+        ``copies.refuse_another_model``), ND parameter set/order, box and log-mask mismatches BEFORE reading the
         payload -- the GMM is fit in its box's own coordinate, so a prior is meaningful only against
         the exact (model, parameter set + ORDER, box) it was built for -- then asserts the payload's
         GMM is the one the manifest fingerprinted. Every refusal is under the prior."""
@@ -1263,6 +1264,7 @@ class ArtifactStore:
 
         if m.config.get("model") != cfg.model:
             _bad("the model", m.config.get("model"), cfg.model)
+        copies.refuse_another_model(sub, m, cfg, what="prior", field="prior")
         keys = list(cfg.params_dict)
         if list(gmm["param_keys"]) != keys:
             _bad("the ND parameter set or ORDER", list(gmm["param_keys"]), keys)

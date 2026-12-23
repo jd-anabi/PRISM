@@ -1,9 +1,14 @@
 """What used a model: the priors, the posteriors and the kept trainings whose record names it. And what used an experiment:
 the posteriors and the kept trainings that hold it.
 
-A record names its model by its name alone, so a model that goes leaves its records behind, each needing a model of that
+A record names its model by its name, so a model that goes leaves its records behind, each needing a model of that
 name to be used again: a page that offers to delete a model says so of one that was used. A record an earlier PRISM made
 is no use of a model, since nothing can use it.
+
+A record keeps a copy of its model's file too, and one made with other equations than the model has now, or in other units,
+is told apart (``Use.otherwise``): it cannot be used with the model as it is, and holds the one it was made with, so that it
+is no reason against changing the model (``records_of_model``). One that keeps no copy, or whose copy cannot be compared,
+counts by the model's name.
 
 An experiment is told by what it holds and never by its file's name (``records_of_experiment``): a posterior keeps the text of
 the one it was trained for, and a file renamed since is still that one, while one edited since is not. An average keeps no
@@ -14,11 +19,14 @@ read, each such use saying so (``Use.by_ranges``), since another experiment of t
 It reads manifests, each kind's once for the whole answer, however many records there are, and a posterior's copy of its
 experiment: a page asks it as it comes into sight.
 """
+import hashlib
 import json
 from dataclasses import dataclass, replace
 
-from core import experiments
+from core import config, experiments, registry
+from core.Helpers import file_manager, model_store
 
+from . import provenance as prov
 from .store import ArtifactStore, resolve_store
 
 #: The kinds of record that use a model. An observation, a check and an inference are made from one of these.
@@ -37,12 +45,14 @@ class Use:
     training's, that of the posterior it is to make) or, with none, the words the store has for a record without one.
     ``average`` tells the average of several trainings, a posterior too, from the trainings, whose own records stand
     beside it. ``by_ranges`` tells one that is known to hold an experiment's ranges and no more: it may have been made for
-    another experiment of the same ranges."""
+    another experiment of the same ranges. ``otherwise`` tells one made with another model of the same name: with other
+    "equations", or in other "units"; "" for one made with what the model is now."""
     kind: str
     id: str
     label: str
     average: bool = False
     by_ranges: bool = False
+    otherwise: str = ""
 
 
 class _ReadOnce(ArtifactStore):
@@ -53,6 +63,7 @@ class _ReadOnce(ArtifactStore):
     def __init__(self, store) -> None:
         super().__init__(store.root)
         self._read: dict = {}
+        self._models: dict = {}
 
     def _entries(self, kind: str) -> list:
         if kind not in self._read:
@@ -63,12 +74,46 @@ class _ReadOnce(ArtifactStore):
         """Every record that uses a model, as (when it was made, the model's name, the ``Use``), in no order."""
         found = []
         for kind in KINDS:
-            manifests = {m.id: m for _folder, m, _why in self._entries(kind) if m is not None}
-            found += [(row.created, row.model, Use(kind, row.id, row.name or row.fit_for or row.label,
-                                                   average=row.members is not None))
+            held = {m.id: (folder, m) for folder, m, _why in self._entries(kind) if m is not None}
+            found += [(row.created, row.model,
+                       Use(kind, row.id, row.name or row.fit_for or row.label, average=row.members is not None,
+                           otherwise=self._otherwise(*held[row.id])))
                       for row in self.list(kind)
-                      if row.complete and row.model and not self.made_earlier(manifests[row.id])]
+                      if row.complete and row.model and not self.made_earlier(held[row.id][1])]
         return found
+
+    def _model_now(self, name: str) -> "tuple[bytes, tuple] | None":
+        """The model ``name`` as it is now: its file and the words of its units file, () where those cannot be read; None
+        for one no file declares."""
+        if name not in self._models:
+            spec = registry.get(name)
+            if spec is None or spec.source is None:
+                self._models[name] = None
+            else:
+                try:
+                    words = file_manager.parse_units_file(str(config.units_file(name)))
+                except (OSError, ValueError):       # a refusal is a ValueError too
+                    words = ()
+                self._models[name] = (spec.source, words)
+        return self._models[name]
+
+    def _otherwise(self, folder, m) -> str:
+        """``Use.otherwise`` of the record of manifest ``m`` in ``folder``. Its units count where they were its model's
+        units file's, whose copy it then keeps, and not where they were typed for the run."""
+        entry, now = m.inputs.get(prov.MODEL_FILE), self._model_now(str(m.config.get("model")).upper())
+        name = entry.get("copy") if isinstance(entry, dict) else None
+        if now is None or not name:
+            return ""
+        source, words = now
+        units = m.inputs.get("units")
+        held = tuple(m.config.get("units") or ()) if isinstance(units, dict) and units.get("copy") else ()
+        try:
+            data = (folder / name).read_bytes()
+            if hashlib.sha256(data).hexdigest() != entry.get("sha256"):
+                return ""
+            return model_store.told_apart((source, words), (data, held))
+        except (OSError, ValueError):
+            return ""
 
     def _record(self, kind: str, ref: str) -> tuple:
         """The folder and the manifest of the record ``ref``; (None, None) where none can be read."""
@@ -101,7 +146,8 @@ class _ReadOnce(ArtifactStore):
 
 
 def records_by_model(*, store=None) -> dict[str, tuple[Use, ...]]:
-    """The uses of every model that has one, by its name in capitals, each model's the newest first."""
+    """The uses of every model that has one, by its name in capitals, each model's the newest first, those made with
+    another model of its name among them (``Use.otherwise``)."""
     held: dict = {}
     for _created, model, use in sorted(_ReadOnce(resolve_store(store)).uses(), key=lambda one: one[0], reverse=True):
         held.setdefault(model.upper(), []).append(use)
@@ -109,8 +155,9 @@ def records_by_model(*, store=None) -> dict[str, tuple[Use, ...]]:
 
 
 def records_of_model(model, *, store=None) -> tuple[Use, ...]:
-    """The uses of ``model``, its name read without regard to case, the newest first; () for one nothing used."""
-    return records_by_model(store=store).get(str(model).upper(), ())
+    """The uses of ``model`` as it is now, its name read without regard to case, the newest first; () for one nothing used.
+    A record made with other equations, or in other units, is none of them."""
+    return tuple(use for use in records_by_model(store=store).get(str(model).upper(), ()) if not use.otherwise)
 
 
 def same_ranges(one, other) -> bool:

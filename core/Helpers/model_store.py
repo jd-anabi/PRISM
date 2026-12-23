@@ -94,7 +94,9 @@ cannot be read as the same knob. Making the sweep geometric is a separate scienc
 A scale's limits must be strictly positive: a scale is drawn evenly on a log scale, and ``SimConfig.t_nd_max`` divides
 by the t_scale LOWER bound.
 """
+import contextlib
 import copy
+import functools
 import json
 import logging
 import math
@@ -103,6 +105,8 @@ import re
 from collections import OrderedDict
 from collections.abc import Callable, Iterator
 from pathlib import Path
+
+import sympy
 
 from core import config
 from core.forcing import FORCE_KINDS, FORCING_PARAM_NAMES
@@ -1082,6 +1086,188 @@ def _refuse_inputs_in_other_units(doc: dict, words: tuple) -> None:
                 raise Refusal(f"The scale of '{entry['name']}' is worked out from '{name}', given in {unit}, and in the "
                               f"units {' '.join(words)} its number would be in {cell}. Give it in {cell}, or give the "
                               f"model units that have it in {unit}.", field="units")
+
+
+# ── what two files of a model mean ───────────────────────────────────────────────────────────────────────────────────
+#: What a units file's words are compared by: each kind of quantity a run reads in them, and the SI unit that finds it.
+_KINDS_OF_UNIT = (("length", "m"), ("time", "s"), ("force", "N"))
+
+
+def differs(one: tuple, other: tuple, *, made: str = "it") -> str:
+    """"" when the model files ``one`` and ``other``, each its bytes with the units its numbers are in, mean the same to a
+    simulation; else what differs, in words, the first difference and how many more there are. ``one`` is the model as it is
+    now and ``other`` as it was for ``made``, "this prior" say.
+
+    Each is read as the registry reads a model file (``read_model``, ``compile_model``), and what they say is compared:
+    each variable's rate, noise and start, the named expressions, the constants, the drives with what each is divided by,
+    how each scale is worked out, and the units. An equation is the same whatever its spacing, the order of a sum's terms
+    or how a number is written; one worked over by hand into another form, or with a named expression renamed, is another
+    one, since nothing here proves the two equal. A label, a usual value, a default range, the order of keys, the variables'
+    order and the file's format are no difference. A ValueError when a file cannot be read."""
+    (now, words), (was, held) = one, other
+    told = _other_equations(now, was, made) + _other_units(now, was, words, held)
+    if not told:
+        return ""
+    more = len(told) - 1
+    return told[0] + ("" if not more else ", and one more thing differs" if more == 1 else
+                      f", and {more} more things differ")
+
+
+def told_apart(one: tuple, other: tuple) -> str:
+    """How ``one`` and ``other``, as ``differs`` takes them, differ: "equations" when the files do, "units" when their
+    units alone do, "" when they mean the same."""
+    (now, words), (was, held) = one, other
+    if _other_equations(now, was, "it"):
+        return "equations"
+    return "units" if _other_units(now, was, words, held) else ""
+
+
+@functools.lru_cache(maxsize=64)
+def _meaning(data: bytes) -> tuple[dict, CompiledUserModel]:
+    """A model file's bytes as the registry reads them, kept: a list of records compares the same few files many times."""
+    doc = read_model(data)
+    return doc, compile_model(doc)
+
+
+def _other_equations(now: bytes, was: bytes, made: str) -> list[str]:
+    """Each thing a simulation reads of a model file that the file ``now`` says otherwise than ``was`` did, in words."""
+    if now == was:
+        return []
+    (doc, new), (held, old) = _meaning(now), _meaning(was)
+    told = []
+    mine, theirs = _variables(doc, new), _variables(held, old)
+    for name, (rate, noise, start) in mine.items():
+        if name not in theirs:
+            told.append(f"it has a variable {name} now and had none")
+            continue
+        old_rate, old_noise, old_start = theirs[name]
+        if rate != old_rate:
+            told.append(f"its equation for {name} is not the one {made} was made with")
+        if noise != old_noise:
+            told.append(f"its noise for {name} is not the one {made} was made with")
+        if start != old_start:
+            told.append(f"{name} starts {_said_start(start)} now and started {_said_start(old_start)}")
+    told += [f"it has no variable {name} now and had one" for name in theirs if name not in mine]
+
+    mine, theirs = ({name: _exact(expr) for name, expr in zip(made_of.intermediate_names, made_of.intermediate_exprs)}
+                    for made_of in (new, old))
+    told += _came_and_went("named expression", mine, theirs)
+    told += [f"its named expression {name} is not the one {made} was made with"
+             for name in mine if name in theirs and mine[name] != theirs[name]]
+
+    told += _came_and_went("constant", new.constants, old.constants)
+    told += [f"{name} is a constant of {_said_quantity(*quantity)} now and was {_said_quantity(*old.constants[name])}"
+             for name, quantity in new.constants.items()
+             if name in old.constants and not _same_quantity(quantity, old.constants[name])]
+
+    mine, theirs = ({entry.name: entry for entry in made_of.entry_points} for made_of in (new, old))
+    told += _came_and_went("drive", mine, theirs)
+    for name, entry in mine.items():
+        if name not in theirs:
+            continue
+        before = theirs[name]
+        if (entry.unit is None) != (before.unit is None) or (entry.unit and not one_unit(entry.unit, before.unit)):
+            told.append(f"the drive {name} is "
+                        + (f"a length per time now and was in {before.unit}" if entry.unit is None else
+                           f"given in {entry.unit} now and was "
+                           + ("a length per time" if before.unit is None else f"in {before.unit}")))
+        if entry.scale != before.scale:
+            told.append(f"the drive {name} is divided by {entry.scale or 'x_scale/t_scale'} now and was by "
+                        f"{before.scale or 'x_scale/t_scale'}")
+    mine, theirs = _workings(new), _workings(old)
+    told += [f"the scale {name} is not worked out as it was" for name, working in mine.items()
+             if name in theirs and not _same_working(working, theirs[name])]
+    return told
+
+
+def _other_units(now: bytes, was: bytes, words, held) -> list[str]:
+    """Each kind of quantity whose numbers the units ``words`` and ``held`` read otherwise, in words; a force where a file
+    of the two reads one. Units that name no quantity of a kind say nothing of it."""
+    if not words or not held or tuple(words) == tuple(held):
+        return []
+    told = []
+    for kind, unit in _KINDS_OF_UNIT:
+        if kind == "force" and not any(_reads_a_force(_meaning(data)[1]) for data in (now, was)):
+            continue
+        try:
+            here, there = unit_rules.cell_unit(unit, tuple(words)), unit_rules.cell_unit(unit, tuple(held))
+        except ValueError:                                      # a refusal is a ValueError too
+            continue
+        if not one_unit(here, there):
+            told.append(f"{kind}s are in {here} now and were in {there}")
+    return told
+
+
+def _reads_a_force(compiled: CompiledUserModel) -> bool:
+    """Whether a number of the model's is a force, or is worked out of one: a drive's, a scale's or a constant's."""
+    units = [unit for entry in compiled.entry_points for unit in (entry.unit, *entry.inputs.values()) if unit]
+    units += [unit for _value, unit in compiled.constants.values()]
+    return any("[mass]" in unit_rules.dimension(unit) for unit in units)
+
+
+def _variables(doc: dict, compiled: CompiledUserModel) -> dict:
+    """Each variable's rate, noise and start, by its name, in the forms two files are compared in."""
+    starts = {variable["name"]: variable["init"] for variable in doc["variables"]}
+    return {name: (_exact(rate), _exact(noise), _start_of(starts[name]))
+            for name, rate, noise in zip(compiled.var_names, compiled.drift_exprs, compiled.diff_exprs)}
+
+
+def _start_of(init) -> tuple:
+    """A variable's start as it is compared: the number, or how it is drawn and between what."""
+    return ((init["draw"], float(init["lo"]), float(init["hi"])) if is_random_start(init) else ("at", float(init)))
+
+
+def _said_start(start: tuple) -> str:
+    draw, *numbers = start
+    numbers = [_said_number(one) for one in numbers]
+    return (f"at {numbers[0]}" if draw == "at" else f"at a whole number from {numbers[0]} to {numbers[1]}"
+            if draw == "whole" else f"anywhere from {numbers[0]} to {numbers[1]}")
+
+
+def _workings(compiled: CompiledUserModel) -> dict:
+    """How each scale of a drive is worked out, by its name: its expression and what that reads from the bounds file, each
+    in its unit; None for one the bounds file gives."""
+    return {entry.scale: None if entry.derived is None else (_exact(entry.derived), dict(entry.inputs))
+            for entry in compiled.entry_points if entry.scale}
+
+
+def _same_working(one, other) -> bool:
+    if one is None or other is None:
+        return one is other
+    (expr, inputs), (was, read) = one, other
+    return expr == was and set(inputs) == set(read) and all(one_unit(unit, read[name]) for name, unit in inputs.items())
+
+
+def _exact(expr):
+    """An expression whose every number is the fraction its value is, so that 0.5, 1/2 and 5e-1 are one, and 1.0 is 1."""
+    numbers = {}
+    for number in expr.atoms(sympy.Number):
+        with contextlib.suppress(OverflowError, TypeError, ValueError):      # past what a number here can hold: as it is
+            numbers[number] = sympy.Rational(float(number))
+    return expr.xreplace(numbers)
+
+
+def _came_and_went(what: str, now, was) -> list[str]:
+    """Each name only one of ``now`` and ``was`` has, a ``what``, in words."""
+    return ([f"it has a {what} {name} now and had none" for name in now if name not in was]
+            + [f"it has no {what} {name} now and had one" for name in was if name not in now])
+
+
+def _same_quantity(one: tuple, other: tuple) -> bool:
+    """Whether two constants, each a number and its unit, are one quantity, to the last digits a change of unit may cost."""
+    registry = config.unit_registry()
+    mine, theirs = (registry.Quantity(float(value), str(unit)).to_base_units() for value, unit in (one, other))
+    return (mine.dimensionality == theirs.dimensionality
+            and math.isclose(mine.magnitude, theirs.magnitude, rel_tol=1e-12))
+
+
+def _said_number(value: float) -> str:
+    """A number in its shortest form that gives it back, a whole one without its point."""
+    return repr(float(value)).removesuffix(".0")
+
+
+def _said_quantity(value: float, unit: str) -> str:
+    return _said_number(value) + ("" if unit in ("", "dimensionless") else f" {unit}")
 
 
 def _is_word_of(unit: str, words: tuple) -> bool:

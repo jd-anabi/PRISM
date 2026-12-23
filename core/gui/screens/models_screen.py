@@ -63,6 +63,18 @@ def used_words(uses) -> str:
                                if counts[words])
 
 
+def uses_sentences(uses) -> list[str]:
+    """What the records ``uses`` say under their model, a sentence each: what used it as it is now, then the records made
+    with other equations, and in other units, than it has now; [] for none."""
+    said = [f"Used by {words}." for words in (used_words([use for use in uses if not use.otherwise]),) if words]
+    for otherwise, how in (("equations", "with other equations"), ("units", "in other units")):
+        others = [use for use in uses if use.otherwise == otherwise]
+        if others:
+            words = used_words(others)
+            said.append(f"{words[0].upper()}{words[1:]} {'was' if len(others) == 1 else 'were'} made {how}.")
+    return said
+
+
 class ModelRow(Ruled):
     """One model of the list: its name over a line of what it holds and what used it, its buttons at the right, or under
     them where the name would not stand whole beside them, and a light rule under it all. The words wrap, a name wider
@@ -96,14 +108,14 @@ class ModelRow(Ruled):
 
     def say(self, uses) -> None:
         """Say what the model holds, as it is registered, and what used it: ``uses``, its records, None when they could
-        not be read, of which nothing is said."""
+        not be read, of which nothing is said (``uses_sentences``)."""
         spec, said = registry.get(self.name.text()), []
         if spec is not None and spec.compiled is not None:
             said.append(", ".join(model_import.counted(len(held), words) for held, words in (
                 (spec.compiled.var_names, "variable"), (spec.compiled.param_names, "parameter"),
                 (spec.compiled.entry_points, "drive"))) + ".")
         if uses:
-            said.append(f"Used by {used_words(uses)}.")
+            said += uses_sentences(uses)
         self.line.setText(" ".join(said))
         self.line.setVisible(bool(said))
 
@@ -378,7 +390,7 @@ class ModelsScreen(QWidget):
         uses = self._uses()
         if uses is None:
             return f"{said} Records could not be read, so whether anything used it is not known."
-        mine = uses.get(name.upper(), ())
+        mine = [use for use in uses.get(name.upper(), ()) if not use.otherwise]     # the others use none of it as it is
         if not mine:
             return said
         stay, need = ("stays", "needs") if len(mine) == 1 else ("stay", "need")

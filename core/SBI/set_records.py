@@ -72,7 +72,7 @@ import torch
 from torch import nn
 
 from core import experiments, registry
-from core.artifacts import Accept, earlier, provenance
+from core.artifacts import Accept, copies, earlier, provenance
 from core.artifacts.store import Loaded, StoreError
 from core.Helpers import file_manager
 from core.refusals import Refusal
@@ -249,10 +249,10 @@ def write_set_posterior(store, cfg, *, prior, experiment, chosen, learned: bool,
 def load_set_posterior(store, cfg, ref: str, *, accept=None) -> LoadedSetPosterior:
     """The set posterior ``ref`` (a name or an id) of ``store``, read back for the configuration ``cfg`` (the module's
     account): refused under the posterior, in its one sentence, for a posterior an earlier PRISM made, and for another
-    model, set or order of inferred parameters, box, simulator
-    version, record clock, step divisor or set version, for a file that is not the one written, and for a record that
-    lacks a part it reads, naming the part (one that lacks its conditioning or its transform the store itself refuses,
-    as an incomplete record). A narrowed posterior is refused, under the posterior, for a region that cannot be read or
+    model, one of the same name whose equations or units have changed since (``copies.refuse_another_model``), set or
+    order of inferred parameters, box, simulator version, record clock, step divisor or set version, for a file that is
+    not the one written, and for a record that lacks a part it reads, naming the part (one that lacks its conditioning or
+    its transform the store itself refuses, as an incomplete record). A narrowed posterior is refused, under the posterior, for a region that cannot be read or
     whose parent is not its record's, and then, before any file but the manifest is read, without the consent to read
     a narrowed posterior that ``accept`` (an ``Accept``) gives, under that consent; with it, it is read back with its
     region and the consent among those it was read under. An average (core/SBI/set_average.py) is read by its own
@@ -289,6 +289,7 @@ def load_set_posterior(store, cfg, ref: str, *, accept=None) -> LoadedSetPosteri
                           f"observation of digest {region.observation_digest}, so it is not amortized, and its samples "
                           f"hold for that observation's recordings alone. It is read only with the consent to read a "
                           f"narrowed posterior.", field="accept_truncated")
+    copies.refuse_another_model(sub, m, cfg, what="posterior", field="posterior")
     training = body.get("training")
     if isinstance(training, dict) and "averaged" in training:
         from core.SBI import set_average  # the average's module reads this one's loader; read here, at its use

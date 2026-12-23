@@ -10,12 +10,19 @@ among the record's files (``payloads``) by that digest, so that a copy changed s
 A copy has the file's own name (``names_for``). It is never what a run is lost for: one that cannot be written is said, and
 named as a gap in the record, ``copy`` None (``keep``). A record made before copies were kept has no ``copy`` at all, and
 reads as it always did.
+
+The model's copy says what the record was made with (``refuse_another_model``): a prior and a posterior mean nothing for a
+model whose equations or units have changed since, though it has the same name and the same parameters. What the two files
+mean is compared, never their bytes (``core.Helpers.model_store.differs``).
 """
 from __future__ import annotations
 
 import contextlib
 import hashlib
+import warnings
 from pathlib import Path, PurePath
+
+from core.refusals import PreflightWarning, Refusal
 
 from . import provenance as prov
 
@@ -123,3 +130,46 @@ def changed(folder, m) -> dict:
         if name and _digest_in(folder, name) != m.payloads.get(name):
             told[name] = "changed since" if (Path(folder) / name).exists() else "gone since"
     return told
+
+
+def refuse_another_model(folder, m, cfg, *, what: str, field: str) -> None:
+    """Refuse, under ``field``, the record of manifest ``m`` in ``folder``, a ``what``, for the model of ``cfg`` where that
+    model means something else to a simulation now than the one the record was made with, by the copy the record keeps of
+    its file and the units it was made in: saying what differs, where the model it was made with is kept, and how to have
+    it again. A record that keeps no copy is read as one always was, by its model's name; so is one of a model no file
+    declares. A copy that is not as it was written is warned of, and refuses the record only where the comparison needs it:
+    the model's file being the very one the record was made with, it does not."""
+    from core import registry
+    from core.Helpers import model_store
+    entry, spec = m.inputs.get(prov.MODEL_FILE), registry.get(cfg.model)
+    name = entry.get("copy") if isinstance(entry, dict) else None
+    if not name or spec is None or spec.source is None:
+        return
+    folder, told = Path(folder), changed(folder, m)
+    label = f"{what.capitalize()} '{m.name or m.id}'"
+
+    def refuse_untold(why: str):
+        raise Refusal(f"{label} was made with another file of the model {cfg.model} than the one in use, and what that one "
+                      f"said cannot be told: the record's copy of it, {name} in {folder}, {why}. It can be used again once "
+                      f"the model's file is the one it was made with.", field=field)
+
+    was = spec.source
+    if hashlib.sha256(spec.source).hexdigest() != entry.get("sha256"):
+        if name in told:
+            refuse_untold(f"was {told[name]} it was written" if told[name].startswith("changed") else "is gone")
+        was = (folder / name).read_bytes()
+    try:
+        said = model_store.differs((spec.source, tuple(cfg.units_dict)), (was, tuple(m.config.get("units") or ())),
+                                   made=f"this {what}")
+    except ValueError as error:                     # a refusal is a ValueError too
+        refuse_untold(f"cannot be read ({str(error).rstrip('.')})")
+    if said:
+        raise Refusal(f"{label} was made with the model {cfg.model} as it was then, and that model is another one now: "
+                      f"{said}. The record's folder, {folder}, holds the model file it was made with, {name}. The {what} "
+                      f"can be used again once the model says what that file and the record's units say. That file can "
+                      f"also be imported as a model of another name, for what is made with it from then on: write the new "
+                      f"name in it and in the file's own name, and put it in a folder with a units file and a folder "
+                      f"named bounds.", field=field)
+    if told:
+        warnings.warn(f"{label}: the copies its record keeps of {', '.join(told)} were changed or taken away since it was "
+                      f"written. It is read all the same: its model is the one in use.", PreflightWarning, stacklevel=3)
