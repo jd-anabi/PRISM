@@ -22,11 +22,11 @@ from core import cli, config, experiments, registry
 from core.artifacts import ArtifactStore, copies, provenance, render_manifest, used
 from core.Helpers import model_store
 from core.refusals import Refusal
-from core.SBI import (set_average, set_calibration, set_inference, set_pass_rule, set_records, set_report, set_rounds,
-                      set_training)
+from core.SBI import (set_average, set_calibration, set_inference, set_pass_rule, set_prior, set_records, set_report,
+                      set_rounds, set_training)
 from core.SBI.set_fit_state import DESIGN, SetFitSession
 from core.SBI.set_inference import GivenRecording
-from tests._fixtures import TYPED_MODEL, _prior_artifact, one_variable_set_posterior, write_diagnostic
+from tests._fixtures import TYPED_MODEL, _prior_artifact, one_variable_set_posterior, sets_draft, write_diagnostic
 
 REPO = Path(__file__).resolve().parents[1]
 MODEL_FILE = f"{TYPED_MODEL}.json"
@@ -260,6 +260,53 @@ def test_a_run_that_reads_an_experiment_names_it_whatever_it_is_handed_to(own):
     assert "experiment" not in stage(cfg, None).input_copies and "experiment" not in cfg.input_copies
 
 
+#: A prior's build at the smallest sizes that still find a mixture, on the processor.
+_SMALL = dict(global_batch_size=64, local_batch_size=32, num_iterations=2, n_max=150, step=0.01, min_cluster_size=5,
+              min_samples=2, stability_units=5.0, seed=1)
+
+
+def _drafted(own, experiment: str):
+    """The configuration the window's second step builds for a draft of the model trained for ``experiment``."""
+    return sets_draft(experiment=experiment).make_config(str(own.folder / "bounds" / "master_tier1.txt"),
+                                                         hw=config.cpu_device())
+
+
+def test_a_prior_keeps_the_experiment_its_frame_interval_came_from(own):
+    """A prior built in the window is screened at the frames of the experiment the draft trains for: its record keeps that
+    experiment's file as it was read then, whatever became of it before the build. One built where no experiment was read,
+    as from the command line, or at another experiment's frames since, names none."""
+    file = own.folder / "experiments" / "bench.json"
+    was = file.read_bytes()
+    cfg = _drafted(own, "bench")
+    file.write_bytes(was + b"\n")
+    built = set_prior.build_set_prior(cfg, store=own.store, **_SMALL)
+    held = _held(own.store, "prior", built.id)
+    assert held["experiment"] == ("bench.json", was) and set(held) == {"model_file", "bounds", "units", "experiment"}
+    assert built.manifest.inputs["experiment"]["path"].endswith("experiments/bench.json")
+    other = _drafted(own, "bench").at_frame_interval(cfg.frame_interval / 2)
+    for without in (own.cfg(), _drafted(own, ""), other):
+        built = set_prior.build_set_prior(without, store=own.store, **_SMALL)
+        assert set(_held(own.store, "prior", built.id)) == {"model_file", "bounds", "units"}
+
+
+def test_no_record_but_the_prior_keeps_the_experiment_the_prior_was_built_for(own, tmp_path):
+    """The window hands every later stage the configuration its prior was built on. A stage that is handed an experiment
+    keeps that one alone, and one that is handed none keeps none: only the prior's own record names the one it was built
+    for."""
+    cfg, store = _drafted(own, "bench"), own.store
+    prior = store.load_prior(cfg, _prior_artifact(store, cfg, name="p").id)
+    one, two = (one_variable_set_posterior(store, cfg, prior, name=name, seed=seed) for name, seed in (("a", 7), ("b", 8)))
+    made = set_inference.infer_sets(cfg, one, _experiment(), _recordings(tmp_path), n_samples=4, store=store)
+    for kind, ident in (("posterior", one.id), ("inference", made.id), ("observation", made.manifest.parents["observation"])):
+        held = _held(store, kind, ident)
+        assert held["experiment"][0] == "development.json" and "experiment_2" not in held, (kind, held.keys())
+    average = set_average.average_sets(cfg, [one.id, two.id], store=store)
+    check = write_diagnostic(store, cfg, diagnostic="sets", variant="step",
+                             parents={"posterior": one.id, "prior": prior.id})
+    for kind, ident in (("posterior", average.id), ("diagnostic", check)):
+        assert set(_held(store, kind, ident)) == {"model_file", "bounds", "units"}, kind
+
+
 # ── the model a result was made with ─────────────────────────────────────────────────────────────────────────────────
 def _trained(own):
     """A prior, a posterior and the average of two, of the model as its folder stands."""
@@ -471,7 +518,7 @@ def test_a_training_pressed_on_a_prior_of_a_model_revised_since_is_refused_where
     from core.gui.run.controller import controller
     from core.gui.screens import models_screen
     from tests._fixtures import (all_asked, answer_chooser, build_window, choose, erased, forget_asked, install_config,
-                                 install_draft, qt_app, sets_draft)
+                                 install_draft, qt_app)
     from tests._runs import turn_until
     revised = tmp_path / "revised" / TYPED_MODEL.lower()
     shutil.copytree(own.folder, revised)

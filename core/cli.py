@@ -126,7 +126,8 @@ def units_to_factors(units: tuple) -> tuple[list[float], float]:
 # ── Pure config cores (no prompts) — shared by `python -m core` and the GUI ────────────
 def make_sim_config(model: str, labels: list[str], state_dep_drift: bool, bounds_file: str = None, *,
                     bounds_dicts=None, units_override=None,
-                    hw: "DeviceConfig | None" = None, frame_interval: "float | None" = None) -> SimConfig:
+                    hw: "DeviceConfig | None" = None, frame_interval: "float | None" = None,
+                    framed_by=None) -> SimConfig:
     """
     Build a bounds-only SimConfig (no prompts) from a chosen model + bounds file. Ground-truth values,
     initial conditions, and T_obs are filled later (only for simulated inference). Shared by
@@ -147,7 +148,8 @@ def make_sim_config(model: str, labels: list[str], state_dep_drift: bool, bounds
     ``frame_interval`` is the frame interval, in seconds, of the experiment in use: a simulation's fine step and a
     prior's screen follow it. None, where no experiment is known, is ``DT_EXP_S``, 1 ms. A time scale too long to
     simulate at the interval given is refused under the bounds; at None it is not, since the experiment that decides it
-    is not known.
+    is not known. ``framed_by`` is that experiment where the caller read one, for the record of a prior built on this to
+    keep its file (``SimConfig.framed_by``).
     """
     if (bounds_file is None) == (bounds_dicts is None):
         raise Refusal("make_sim_config needs exactly one of bounds_file or bounds_dicts.")
@@ -193,6 +195,7 @@ def make_sim_config(model: str, labels: list[str], state_dep_drift: bool, bounds
         hw=detect_device() if hw is None else hw,
         sources={key: path for key, (path, _data) in held.items()},
         input_copies={key: (Path(path).name, data) for key, (path, data) in held.items()},
+        framed_by=framed_by,
         entry_points=tuple(getattr(getattr(spec, "compiled", None), "entry_points", ())),
     )
 

@@ -221,7 +221,8 @@ def build_set_prior(cfg, *, global_batch_size: int | None = None, local_batch_si
                     stability_units: float | None = None, seed: int | None = None, name: str | None = None,
                     note: str = "", fig_sink=None, if_name_taken: str = "refuse", store=None) -> LoadedPrior:
     """Build the stability-screened prior of ``cfg``'s typed model over its own bounds file, each candidate screened on
-    the model's own kernel, write it as a ``prior`` record and return it loaded (``store.load_prior``).
+    the model's own kernel, write it as a ``prior`` record and return it loaded (``store.load_prior``). The record keeps
+    the file of the experiment the configuration's frame interval was read from, where one was (``cfg.framed_by``).
 
     The knobs, each None for the configuration's constant: ``global_batch_size`` the sweep's candidates a round (0 for
     the hardware's batch), ``num_iterations`` its rounds, ``local_batch_size`` the walk's steps a round (half the
@@ -280,7 +281,7 @@ def build_set_prior(cfg, *, global_batch_size: int | None = None, local_batch_si
                                          state_dep_drift=cfg.state_dep_drift, log_mask=nd_log,
                                          min_cluster_size=cluster, min_samples=samples)
 
-    with store.create("prior", cfg, name=name, note=note, if_name_taken=if_name_taken) as w:
+    with store.create("prior", cfg.keeping(cfg.framed_by), name=name, note=note, if_name_taken=if_name_taken) as w:
         file_manager.save_mix_dist(nd_prior, str(w.payload("prior.pt")), model=cfg.model, param_keys=keys)
         visualizers.visualize_dist(nd_prior, labels=_labels(cfg, spec, keys), title="Prior",
                                    sink=w.fig_sink(fig_sink))

@@ -47,17 +47,19 @@ class ConfigDraft:
         registry does not hold is refused under the model, before anything is read. The file is taken in whatever
         order it lists the parameters: the Prior step lists the model's own folder, and a typed model's prior is built
         over a file of that folder alone, each parameter screened under its own name. The frame interval is the
-        experiment's, read from its file now, so that a prior is screened at the step its training takes: a file that
-        cannot be read is refused under the experiment, and a time scale too long for its frames under the bounds."""
+        experiment's, read from its file now, so that a prior is screened at the step its training takes, and its record
+        keeps that file: a file that cannot be read is refused under the experiment, and a time scale too long for its
+        frames under the bounds."""
         from core import cli, registry
         from core.refusals import Refusal
         spec = registry.get(self.model)
         if spec is None:
             raise Refusal(UNKNOWN_MODEL_TEXT.format(self.model), field="model")
-        frame_interval = self.read_experiment().frame_interval if self.experiment else None
+        experiment = self.read_experiment() if self.experiment else None
         return cli.make_sim_config(
             self.model, list(spec.labels), registry.state_dep_drift(self.model), bounds_path, bounds_dicts=bounds_dicts,
-            units_override=self.units_override, hw=hw, frame_interval=frame_interval)
+            units_override=self.units_override, hw=hw,
+            frame_interval=None if experiment is None else experiment.frame_interval, framed_by=experiment)
 
     def experiment_path(self):
         """The file of the experiment the draft trains for, at the top of the model's folder of experiments."""

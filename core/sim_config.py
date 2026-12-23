@@ -84,6 +84,12 @@ class SimConfig:
     # files meanwhile. One counts only while ``sources`` names a file of its name.
     input_copies: dict = field(default_factory=dict, repr=False)
 
+    # The experiment the frame interval was read from (core.experiments.Experiment), None where none was, as from the
+    # command line. A prior's record alone names its file, since the prior is screened at those frames
+    # (core.SBI.set_prior): it is not among ``sources``, for this serves every later stage as well, and each of those
+    # keeps the experiment it is handed itself.
+    framed_by: object = field(default=None, repr=False)
+
     # The model's entry points (core.Models.user_model.EntryPoint), as its file declared them when this was built: what
     # says which scale is worked out from what (core/SBI/derived.py). Kept here because a record is written and read of a
     # configuration whose model the registry may no longer hold.
@@ -103,14 +109,15 @@ class SimConfig:
 
     def at_frame_interval(self, seconds: float) -> "SimConfig":
         """This configuration at recordings of a frame every ``seconds``, the interval of the experiment a stage reads or
-        trains on: itself when it is at that interval, else a copy that shares every other field and makes its own time
-        grid. Its clock is then the training's own (``core.SBI.recordings.settling``), which reads the experiment."""
+        trains on: itself when it is at that interval, else a copy that shares every other field but the experiment its
+        interval was read from (``framed_by``), and makes its own time grid. Its clock is then the training's own
+        (``core.SBI.recordings.settling``), which reads the experiment."""
         dt_exp = float(seconds) * self.get_unit_conversion_factor("s")
         if dt_exp == self.dt_exp:
             return self
         made = copy.copy(self)
         made.__dict__.pop("t", None)
-        made.dt_exp = dt_exp
+        made.dt_exp, made.framed_by = dt_exp, None
         return made
 
     def keeping(self, *given) -> "SimConfig":
