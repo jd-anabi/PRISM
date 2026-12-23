@@ -31,6 +31,11 @@ a posterior trained for the experiment they were written for; and a posterior is
 set is made though files of its name are there, one line of the log names each with why it was passed over, in a warning
 when one of them cannot be read or two twins could each stand for the set.
 
+WHAT A RECORD WAS READ AT. A verdict is of recordings, not of a name: an earlier build read every posterior at the
+model's own files, so what a name stood for then may be another set than what it stands for now. ``recorded_at`` gives
+the set a record's entry was read at, from the text it holds or, for one of an earlier build, which holds that text's
+digest alone, from the model's files and today's sets; ``equal`` then says whether it is a design's now.
+
 WHERE THE BAR ON NARROWING IS JUDGED (``bar_of``, ``judged``). The bar of 0.69 was measured on tier-1's twelve
 parameters (``TIER_1``) at two spontaneous recordings of ``MEASURED_S`` seconds, and is the bar of a posterior of those
 parameters whose spontaneous pair is that one, judged there. Any other posterior must have learned something, judged at
@@ -46,6 +51,8 @@ typed, before anything heavy is imported.
 """
 from __future__ import annotations
 
+import functools
+import hashlib
 import itertools
 import logging
 import math
@@ -97,7 +104,7 @@ def _pair(experiment: Experiment) -> tuple:
     if not repeats and spontaneous == 2:
         return conditions, recordings, f"Two spontaneous recordings of {length:g} s."
     return conditions, recordings, (f"The nearest the experiment's ranges hold to two spontaneous recordings: "
-                                    f"{_words(recordings)}.")
+                                    f"{words(recordings)}.")
 
 
 def _usual(experiment: Experiment) -> tuple:
@@ -105,7 +112,7 @@ def _usual(experiment: Experiment) -> tuple:
     own = [named[name] for name in dict.fromkeys(one.condition for one in experiment.recordings if one.condition)]
     if _inside(experiment):
         return (experiment.conditions, experiment.recordings,
-                f"The experiment's own recordings: {_words(experiment.recordings)}.")
+                f"The experiment's own recordings: {words(experiment.recordings)}.")
     lengths = {name: [_length_near(experiment, one.length) for one in experiment.recordings if one.condition == name]
                for name in (None, *(condition.name for condition in own))}
     spontaneous, repeats = _nearest_counts(experiment, len(lengths[None]), [len(lengths[one.name]) for one in own])
@@ -115,7 +122,7 @@ def _usual(experiment: Experiment) -> tuple:
                              [_as_many(lengths.get(condition.name, []), count, usual)
                               for condition, count in zip(conditions, repeats)])
     return conditions, recordings, (f"The experiment's own recordings, brought inside its ranges: "
-                                    f"{_words(recordings)}.")
+                                    f"{words(recordings)}.")
 
 
 def _largest(experiment: Experiment) -> tuple:
@@ -124,7 +131,7 @@ def _largest(experiment: Experiment) -> tuple:
     conditions = _spread(experiment, len(repeats))
     recordings = _recordings(experiment, [length] * spontaneous, conditions, [[length] * count for count in repeats])
     under = "" if not conditions else f", under {len(conditions)} drive" + ("" if len(conditions) == 1 else "s")
-    return conditions, recordings, f"The largest set the experiment's ranges hold: {_words(recordings)}{under}."
+    return conditions, recordings, f"The largest set the experiment's ranges hold: {words(recordings)}{under}."
 
 
 # ── the counts ───────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -345,7 +352,7 @@ def _inside(experiment: Experiment) -> bool:
     return True
 
 
-def _words(recordings) -> str:
+def words(recordings) -> str:
     """What a set holds, in words: how many recordings of what length, and how many of them are driven."""
     driven = sum(one.condition is not None for one in recordings)
     spontaneous = len(recordings) - driven
@@ -411,7 +418,7 @@ def _why_not(experiment: Experiment, own: Experiment) -> str:
         return "is at another frame interval"
     if not same_ranges(experiment.family, own.family):
         return "is over other ranges"
-    return "" if equal(experiment, own) else f"holds other recordings ({_words(experiment.recordings)})"
+    return "" if equal(experiment, own) else f"holds other recordings ({told_apart(experiment, own)})"
 
 
 # ── the bar ──────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -451,6 +458,62 @@ def draws_a_drive(experiment: Experiment) -> bool:
         return any(one.condition is not None for one in made(LARGEST, experiment).recordings)
     except Refusal:
         return _drives(experiment.family) > 0
+
+
+# ── what a record was read at ────────────────────────────────────────────────────────────────────────────────────────
+def digest(experiment: Experiment) -> "str | None":
+    """The sha256 a record names ``experiment`` by: of its file's whole text as the software writes it
+    (``experiments.experiment_text``); None for one that cannot be written so."""
+    try:
+        return hashlib.sha256(experiments.experiment_text(experiment).encode("utf-8")).hexdigest()
+    except (Refusal, ValueError):            # a text UTF-8 cannot hold, half of a pair of codes in it, is the second
+        return None
+
+
+def by_digest(folder) -> dict:
+    """Each experiment of the model's folder ``folder``, by its ``digest``: what tells the recordings of a record of an
+    earlier build, which holds that digest and no text. A file that cannot be read is left out, and nothing is said of
+    it here; no folder gives none."""
+    found = {}
+    for path in sorted(Path(folder).glob("*.json")):
+        try:
+            held = experiments.read_experiment(path)
+        except experiments.ExperimentRefusal:
+            continue
+        found[digest(held)] = held
+    found.pop(None, None)
+    return found
+
+
+def recorded_at(entry, sets=(), files=None) -> "Experiment | None":
+    """The set a record's ``entry`` for a design was read at: the one its ``text`` holds; for an entry of an earlier
+    build, which holds the sha256 alone, or one whose text cannot be read, the one of the model's ``files``
+    (``by_digest``), or of today's ``sets``, whose digest that is. None where neither tells it."""
+    text, held = entry.get("text"), entry.get("sha256")
+    read = _of_text(text) if isinstance(text, str) else None
+    if read is not None or not isinstance(held, str):
+        return read
+    return (files or {}).get(held) or next((one for one in sets if one is not None and digest(one) == held), None)
+
+
+@functools.lru_cache(maxsize=256)
+def _of_text(text: str) -> "Experiment | None":
+    """The experiment of a record's text, read once however often a page asks; None for one that cannot be read."""
+    try:
+        return experiments.read_text(text, "")
+    except experiments.ExperimentRefusal:
+        return None
+
+
+def told_apart(read: Experiment, now: Experiment) -> str:
+    """What the set ``read`` holds, beside ``now``, a set of other recordings: in words, and, where the words are the
+    same for both, that its recordings are of other lengths or under other drives."""
+    said = words(read.recordings)
+    if said != words(now.recordings):
+        return said
+    lengths = [sorted((one.condition is None, round(one.length / each.frame_interval)) for one in each.recordings)
+               for each in (read, now)]
+    return f"{said}, under other drives" if lengths[0] == lengths[1] else f"{said}, of other lengths"
 
 
 # ── from a file, or made ─────────────────────────────────────────────────────────────────────────────────────────────

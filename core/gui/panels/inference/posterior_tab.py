@@ -116,6 +116,14 @@ RULE_PASSED_TEXT = "It passed the pass rule at all {} designs, read last on {}."
 RULE_SOME_TEXT = "It passed the pass rule at {} of {} designs, read last on {}."
 RULE_ROUND_TEXT = "It {} the pass rule at its round's design, read on {}."
 RULE_NONE_TEXT = "The pass rule has not been read of it at its full size."
+#: The same where it was read of it, but at no recordings that any of its designs holds now, or at ones not told.
+RULE_ELSEWHERE_TEXT = ("The pass rule was read of it at other recordings than its designs' now, so none of them counts "
+                       "as passed.")
+RULE_UNKNOWN_TEXT = ("The pass rule was read of it at recordings its records do not tell, so none of its designs "
+                     "counts as passed.")
+#: The sentence of a posterior read at no design, by the words of its row in the list.
+RULE_NOWHERE = {set_readings.NOT_CHECKED: RULE_NONE_TEXT, set_readings.READ_ELSEWHERE: RULE_ELSEWHERE_TEXT,
+                set_readings.READ_UNKNOWN: RULE_UNKNOWN_TEXT}
 SAVED_LINE = "Made {}: {}, for the experiment {}."
 #: The same of a record whose moment cannot be read.
 SAVED_LINE_UNDATED = "{}, for the experiment {}."
@@ -508,7 +516,7 @@ class PosteriorPanel(StepPage):
         """What the pass rule said of a posterior, in a sentence of the load view, with when its newest deciding record
         was made."""
         if reading is None or reading.of == 0:
-            return RULE_NONE_TEXT
+            return RULE_NONE_TEXT if reading is None else RULE_NOWHERE[reading.words]
         created = {m.id: str(m.created) for m in self._rules}
         moments = [created[one.record] for one in reading.designs if one.deciding and one.record in created]
         made = _made(max(moments)) if moments else ""
@@ -568,7 +576,9 @@ class PosteriorPanel(StepPage):
         saved posteriors read again, keeping the one selected; and its record, as the line under the list says it and
         the load's facts read it. Each kind is listed once, and each record of it read once, from the folder its
         listing names: the posteriors of the model in use, then the pass rule's records of those alone; what the pass
-        rule said of each posterior is worked out once, for its row and its facts. What cannot be read is said, never
+        rule said of each posterior is worked out once, for its row and its facts, a verdict counted at the recordings
+        its designs hold now alone, which the experiment kept in the record of each one checked says, and, for a record
+        of an earlier build, the experiments of the model's folder. What cannot be read is said, never
         raised, record by record: a kind that cannot be listed, and each record whose manifest cannot be read, torn when
         it was listed or since; every record that can be read stays listed."""
         store = default_store()
@@ -589,8 +599,15 @@ class PosteriorPanel(StepPage):
                                                and row.variant == set_readings.VARIANT
                                                and (row.parents or {}).get("posterior") in ids], RULE_UNREAD_TEXT)
         self._saved_ids = frozenset(m.id for m in self._saved)
-        self._readings = {m.id: set_readings.pass_rule_of(self._rules, m.id, narrowed=set_readings.is_narrowed(m))
-                          for m in self._saved}
+        checked = {(m.parents or {}).get("posterior") for m in self._rules}
+        folders = {row.id: row.path for row in own if row.id in checked} if checked else {}
+        files = set_readings.files_of(config.experiments_folder(model)) if checked else {}
+        self._readings = {}
+        for m in self._saved:
+            narrowed = set_readings.is_narrowed(m)
+            sets = set_readings.saved_sets(folders[m.id]) if m.id in folders and not narrowed else ()
+            self._readings[m.id] = set_readings.pass_rule_of(self._rules, m.id, narrowed=narrowed, sets=sets,
+                                                             files=files)
         self._list_read = True
         self._fill_the_table()
         self._fill_the_average()

@@ -12,12 +12,12 @@ that it is not sharp, and the figures it drew.
 Neither reads anything: the page hands each its row, its words and its records at the page's own readings. Each is
 made inside the page, out of sight until it is shown.
 """
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
-from ... import check_readings, design, fonts, style
+from ... import check_lineage, check_readings, design, fonts, style
 from ...check_catalogue import AGAIN_AT_THIS_DESIGN_WORDS, AT_THIS_DESIGN_WORDS, design_of, set_entry
 from ...step_facts import Fact
 from ...texts import date_text
@@ -181,9 +181,9 @@ class DesignPage(QWidget):
         state = row.state if row is not None else "Not run yet"
         self.title.setText(RESULT_TITLE.format(name, state))
         when = date_text(row.when) if row is not None and row.when is not None else ""
-        entry = _entry_of(row.record if row is not None else None, design_of(key))
+        entry = check_lineage.rule_entry(row.record, row.read_as) if row is not None else None
         self.lead.set_text(" ".join(part for part in (about, READ_FOR_TEXT.format(posterior, when) if when else "",
-                                                      check_results.same_as_said(entry)) if part))
+                                                      check_results.same_as_said(design_of(key), entry)) if part))
         self.subsets.set_lines(() if entry is None else check_results.subset_lines(entry))
         if entry is None:
             for region in (self.calibration, self.floor, self.predictive):
@@ -227,14 +227,3 @@ class DesignPage(QWidget):
         """What the Tab key stops at on the page, in its order: its button, then each section's own."""
         return [self.again, *(stop for region in (self.calibration, self.floor, self.predictive)
                               for stop in region.stops())]
-
-
-def _entry_of(record, design: "str | None") -> "Mapping | None":
-    """The pass rule's record's entry for ``design``, or None."""
-    manifest = getattr(record, "manifest", None)
-    body = manifest.get("body") if isinstance(manifest, Mapping) else None
-    results = body.get("results") if isinstance(body, Mapping) else None
-    for held in (results.get("designs") if isinstance(results, Mapping) else None) or ():
-        if isinstance(held, Mapping) and held.get("name") == design:
-            return held
-    return None

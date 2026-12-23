@@ -5598,7 +5598,7 @@ def test_the_training_form_opens_at_three_trainings_of_six_hours_and_the_built_i
     the seed blank. None of today's training's settings stands on the page, and the window's built-in sizes are the set
     trainer's."""
     from core.gui import set_readings
-    from core.SBI import set_training
+    from core.SBI import set_records, set_training
     with training_of_the_typed_model(tmp_path, monkeypatch) as (_screen, page, _cfg, _prior):
         rows = page.form.rows
         assert [(key, rows[key].label_text(), rows[key].value()) for key in (
@@ -5618,6 +5618,7 @@ def test_the_training_form_opens_at_three_trainings_of_six_hours_and_the_built_i
             set_readings.STOP_AFTER) == (set_training.PASS_ROWS, set_training.VALIDATION_ROWS,
                                          set_training.MAX_PASSES, set_training.SetRecipe().wall_s,
                                          set_training.SetRecipe().stop_after)
+    assert set_readings.EXPERIMENT_FILE == set_records.EXPERIMENT_FILE
 
 
 def test_start_hands_the_averaged_training_every_setting_as_typed(tmp_path, monkeypatch):
@@ -6052,23 +6053,26 @@ def test_pass_rule_of_reads_the_newest_full_size_record_for_each_design():
     """Each design's state is the newest record read at the checks' full sizes that holds it; a reduced reading never
     counts, however new. A narrowed posterior's three designs do not apply, and its round's design decides."""
     from core.gui import set_readings
+    from tests._fixtures import design_read, experiment_trained_for
+    sets = set_readings.sets_of(experiment_trained_for())
 
     def record(ident, created, designs, full_size=True, posterior="post"):
         return SimpleNamespace(id=ident, created=created, parents={"posterior": posterior}, body={
             "diagnostic": "sets", "variant": "pass rule",
-            "results": {"full_size": full_size, "designs": [{"name": name, "passes": passed, "flagged": 0}
-                                                            for name, passed in designs.items()]}})
+            "results": {"full_size": full_size, "designs": [
+                {**({"name": name} if name == "round" else design_read(name)), "passes": passed, "flagged": 0}
+                for name, passed in designs.items()]}})
 
     manifests = [record("a", "2026-12-07T10:00:00+00:00", {"spontaneous-pair": True, "bench": True, "largest": True}),
                  record("b", "2026-12-08T10:00:00+00:00", {"bench": False}),
                  record("c", "2026-12-09T10:00:00+00:00", {"spontaneous-pair": False, "bench": True, "largest": False},
                         full_size=False),
                  record("d", "2026-12-09T11:00:00+00:00", {"largest": False}, posterior="other")]
-    reading = set_readings.pass_rule_of(manifests, "post")
+    reading = set_readings.pass_rule_of(manifests, "post", sets=sets)
     assert [(one.design, one.state, one.record) for one in reading.designs] == [
         ("spontaneous-pair", "Passed", "a"), ("bench", "Failed", "b"), ("largest", "Passed", "a")]
     assert (reading.passed, reading.of, reading.words) == (2, 3, "Passed at 2 of 3 designs")
-    assert set_readings.pass_rule_of(manifests[2:3], "post").words == "Not checked"
+    assert set_readings.pass_rule_of(manifests[2:3], "post", sets=sets).words == "Not checked"
     narrowed = set_readings.pass_rule_of([record("e", "2026-12-09T12:00:00+00:00", {"round": True})], "post",
                                          narrowed=True)
     assert [(one.words, one.state, one.deciding) for one in narrowed.designs] == [
@@ -6082,23 +6086,82 @@ def test_pass_rule_of_reads_a_verdict_only_from_true_or_false():
     does not count, so an older record's verdict decides; with none, the design is not run yet and is marked as a record
     that cannot be read, never as failed."""
     from core.gui import set_readings
+    from tests._fixtures import design_read, experiment_trained_for
+    sets = set_readings.sets_of(experiment_trained_for())
 
     def record(ident, created, designs):
         return SimpleNamespace(id=ident, created=created, parents={"posterior": "post"}, body={
             "diagnostic": "sets", "variant": "pass rule",
-            "results": {"full_size": True, "designs": [{"name": name, "passes": passed, "flagged": 0}
+            "results": {"full_size": True, "designs": [{**design_read(name), "passes": passed, "flagged": 0}
                                                        for name, passed in designs.items()]}})
 
     manifests = [record("a", "2026-12-07T10:00:00+00:00", {"bench": False}),
                  record("b", "2026-12-08T10:00:00+00:00", {"spontaneous-pair": None, "bench": None, "largest": 1})]
-    reading = set_readings.pass_rule_of(manifests, "post")
+    reading = set_readings.pass_rule_of(manifests, "post", sets=sets)
     assert [(one.design, one.state, one.record, one.unread) for one in reading.designs] == [
         ("spontaneous-pair", "Not run yet", None, True), ("bench", "Failed", "a", False),
         ("largest", "Not run yet", None, True)]
     assert (reading.passed, reading.of, reading.words) == (0, 1, "Passed at 0 of 3 designs")
-    alone = set_readings.pass_rule_of(manifests[1:], "post")
+    alone = set_readings.pass_rule_of(manifests[1:], "post", sets=sets)
     assert ([one.state for one in alone.designs], alone.words) == (["Not run yet"] * 3, "Not checked")
-    assert not any(one.unread for one in set_readings.pass_rule_of(manifests[:1], "post").designs)
+    assert not any(one.unread for one in set_readings.pass_rule_of(manifests[:1], "post", sets=sets).designs)
+
+
+def test_a_designs_verdict_is_the_newest_reading_of_its_recordings():
+    """Whatever name a reading was made under, it is of the designs that hold its recordings now, and of no other: of
+    two designs of the same recordings both follow the newest, each by the entry of its own name where the record holds
+    both; one read at other recordings is not run yet and says which it was read at, and that they were under other
+    drives where the counts and the lengths are the same; one whose record tells its recordings neither by its text nor
+    by a digest of today's sets or of the model's files says that; and a posterior whose sets cannot be worked out has
+    nothing counted. The saved view's column says as much of a posterior read nowhere that counts."""
+    import dataclasses
+    from core.gui import set_readings
+    from core.SBI import check_sets, set_calibration
+    from tests._fixtures import design_read, experiment_trained_for
+    from tests.test_check_sets import _quiet
+    quiet, trained = _quiet(), experiment_trained_for()
+    sets = set_readings.sets_of(quiet)
+    assert [name for name, _set in sets] == list(set_readings.DESIGNS) and check_sets.equal(sets[0][1], sets[1][1])
+
+    def record(ident, created, *entries):
+        return SimpleNamespace(id=ident, created=created, parents={"posterior": "post"}, body={
+            "diagnostic": "sets", "variant": "pass rule", "results": {"full_size": True, "designs": [
+                {**read, "passes": passes, "flagged": 0} for read, passes in entries]}})
+
+    def said(manifests, sets=sets, **files):
+        reading = set_readings.pass_rule_of(manifests, "post", sets=sets, **files)
+        return [(one.state, one.record, one.read_as, one.elsewhere) for one in reading.designs], reading.words
+
+    whole = record("a", "2026-12-07", *((design_read(name, quiet), True) for name in set_readings.DESIGNS))
+    assert said([whole]) == ([("Passed", "a", name, None) for name in set_readings.DESIGNS], "Passed at 3 of 3 designs")
+    alone = record("b", "2026-12-08", (design_read("spontaneous-pair", quiet), False))
+    assert said([whole, alone])[0][:2] == [("Failed", "b", "spontaneous-pair", None)] * 2
+    after = record("c", "2026-12-09", (design_read("bench", quiet), True))
+    assert said([after, whole, alone]) == ([("Passed", "c", "bench", None)] * 2 + [("Passed", "a", "largest", None)],
+                                           "Passed at 3 of 3 designs")
+    # the hair bundle's own sets, for a posterior trained for it: another usual set, and another drive
+    (tone,) = trained.conditions
+    louder = dataclasses.replace(trained, conditions=(dataclasses.replace(tone, components=(dataclasses.replace(
+        tone.components[0], settings={**tone.components[0].settings, "amp": 3e-12}),)),))
+    for own, words in ((quiet, "2 spontaneous recordings of 10 s"),
+                       (louder, "4 recordings of 10 s, 2 spontaneous and 2 driven, under other drives")):
+        read = record("d", "2026-12-08", (design_read("bench", own), True))
+        assert said([read], set_readings.sets_of(trained))[0][1] == ("Not run yet", None, "", ("d", words))
+        assert said([read], set_readings.sets_of(trained))[1] == ("Passed at 1 of 3 designs" if own is quiet else
+                                                                  "Read at other recordings")
+    # a record of an earlier build, by its digest alone
+    old = record("e", "2026-12-08", (design_read("bench", text=False), True))
+    of_old = old.body["results"]["designs"][0]
+    file = experiment_trained_for("bench")
+    assert "text" not in of_old and set_calibration.design_digest(file) == of_old["sha256"]
+    own = set_readings.sets_of(trained)
+    assert said([old], own, files={of_old["sha256"]: file})[0][1] == ("Passed", "e", "bench", None)
+    assert said([old], own)[0][1] == ("Not run yet", None, "", ("e", ""))
+    assert said([old], own)[1] == "Read at recordings not known"
+    untold = {key: value for key, value in design_read("bench").items() if key != "text"}
+    by_set = record("f", "2026-12-08", (untold, True))
+    assert said([by_set], own)[0][1] == ("Passed", "f", "bench", None)
+    assert said([whole], ())[0] == [("Not run yet", None, "", ("a", ""))] * 3
 
 
 def test_the_training_steps_list_continues_an_averaged_training_and_leaves_a_rounds_to_its_own_step(

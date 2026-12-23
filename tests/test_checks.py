@@ -188,7 +188,12 @@ _SET_PRIOR, _SET_POSTERIOR, _OTHER_SET_POSTERIOR = "20261208T080000", "20261208T
 
 
 def _set_held(**changed):
-    return check_lineage.SetHeld(**{"prior": _SET_PRIOR, "posterior": _SET_POSTERIOR, **changed})
+    """What is in use: a set posterior trained for the typed model's usual experiment, with the sets it is checked
+    on."""
+    from core.gui import set_readings
+    from tests._fixtures import experiment_trained_for
+    return check_lineage.SetHeld(**{"prior": _SET_PRIOR, "posterior": _SET_POSTERIOR,
+                                    "sets": set_readings.sets_of(experiment_trained_for()), **changed})
 
 
 def _set_rows(store, held=None, histories=()):
@@ -594,9 +599,9 @@ def test_the_card_test_runs_in_a_scratch_store_and_leaves_nothing(tmp_path, monk
 
 # ── the Checks step's page on the new design ──
 @contextlib.contextmanager
-def _checks_of_a_set_posterior(tmp_path, monkeypatch, *, narrowed=False, members=()):
+def _checks_of_a_set_posterior(tmp_path, monkeypatch, *, narrowed=False, members=(), experiment="development"):
     """The Checks step of the inference screen on its own store, the typed model's draft and configuration held, a
-    prior made for it and a set posterior trained from it for the development experiment held as a load holds one
+    prior made for it and a set posterior trained from it for the experiment ``experiment`` held as a load holds one
     (narrowed in a round with ``narrowed``; an average of ``members`` when they are named), then read: (screen, page,
     cfg, prior, posterior)."""
     from core.artifacts import default_store
@@ -610,11 +615,13 @@ def _checks_of_a_set_posterior(tmp_path, monkeypatch, *, narrowed=False, members
         else:
             shape = {}
         if members:
-            ident = averaged_record(store, cfg, prior=prior.id, members=members, name="dev_avg").id
+            ident = averaged_record(store, cfg, prior=prior.id, members=members, experiment=experiment,
+                                    name="dev_avg").id
         else:
-            ident = set_posterior_record(store, cfg, prior=prior.id, name="dev_long", **shape).id
+            ident = set_posterior_record(store, cfg, prior=prior.id, name="dev_long", experiment=experiment, **shape).id
         posterior = SimpleNamespace(kind="posterior", id=ident, name="dev_avg" if members else "dev_long",
-                                    manifest=store.get("posterior", ident), experiment=experiment_trained_for())
+                                    manifest=store.get("posterior", ident),
+                                    experiment=experiment_trained_for(experiment))
         screen.session.posterior = posterior
         screen.refresh_gates()
         page = screen.validate_panel
@@ -888,11 +895,11 @@ def test_a_design_of_an_earlier_ones_recordings_says_so_and_a_posterior_never_dr
     recordings. A posterior whose ranges draw a drive says none of it."""
     from core.artifacts import default_store
     from core.SBI import check_sets
-    from tests._fixtures import write_diagnostic
+    from tests._fixtures import design_read, write_diagnostic
     from tests.test_check_sets import _quiet
 
     def entry(name, same_as):
-        return {"name": name, "sha256": "0" * 64, "text": "{}", "same_as": same_as, "calibration": "", "predictive": "",
+        return {**design_read(name, _quiet()), "same_as": same_as, "calibration": "", "predictive": "",
                 "coverage_holds": True, "least_coverage": {"level": 0.95, "parameter": "k_gs", "coverage": 0.953,
                                                            "line": 0.92},
                 "floor": {"spread": 0.6, "temperature": 0.97, "judged": True, "bar": 0.69, "holds": True},
@@ -923,6 +930,131 @@ def test_a_design_of_an_earlier_ones_recordings_says_so_and_a_posterior_never_dr
             lead = page.design_page.lead.plain_text()
             assert lead.startswith(made[name]) and lead.endswith(again) is (name == "bench") and same not in lead, name
             page.back.click()
+
+
+#: When the readings below were made, as the window says it.
+_DAY = "8 Oct 2026, 12:00"
+
+
+def _read_everywhere(screen, page, posterior) -> dict:
+    """What every place that counts the designs passed says of the posterior in use, each read now: the Checks step's
+    headline and its designs' lines, the chain of steps' count, Home's facts, and the saved posteriors' column with the
+    sentence of the one selected."""
+    page.read_facts()
+    summary = screen.checks_summary()
+    lines = {name: page.blocks[f"pass_rule:{name}"].state_line.sentence.plain_text()
+             for name in check_catalogue.DESIGNS}
+    saved = screen.posterior_panel
+    saved.show_view("load")
+    saved.read_facts()
+    at = [one.id for one in saved._saved].index(posterior.id)
+    saved.saved_table.select_row(at)
+    saved.read_facts()
+    column = saved.saved_table.view.model().item(at, 4).text()
+    said = [row.sentence.plain_text() for row in saved.foot.facts.rows() if "pass rule" in row.sentence.plain_text()]
+    step = next(state for state in screen.step_states() if state.key == "checks")
+    return {"headline": page.headline.text(), "lines": lines, "count": summary.count_words, "passed": summary.passed,
+            "step": step, "column": column, "said": said}
+
+
+def test_a_pass_counts_only_at_the_recordings_a_design_holds_now(tmp_path, monkeypatch):
+    """A verdict is of the recordings it was read at. A posterior trained for an experiment of longer recordings, with a
+    record of an earlier build, which read every posterior at the model's own files and kept no text of them: the two
+    designs whose recordings are its sets' still count; the largest, now 32 recordings of 60 s, was read at 32 of 10 s,
+    so it is not run yet, its row says when and at what it was read, and nowhere is it counted: not in the headline, the
+    chain of steps, Home, the saved posteriors' column or the sentence of the one selected. The same record of a
+    posterior trained for the experiment those files were written for counts at all three, as it always did."""
+    from core.artifacts import default_store
+    from tests._fixtures import build_pass_rule_record
+    for experiment, passed in (("acceptance", 2), ("development", 3)):
+        with _checks_of_a_set_posterior(tmp_path / experiment, monkeypatch, experiment=experiment) as (
+                screen, page, cfg, prior, posterior):
+            build_pass_rule_record(default_store(), cfg, posterior=posterior.id, prior=prior.id, text=False,
+                                   designs=dict.fromkeys(check_catalogue.DESIGNS, True), created=_at(8, 12, 0))
+            said = _read_everywhere(screen, page, posterior)
+            assert said["headline"] == f"The pass rule: passed at {passed} of 3 designs"
+            assert (said["passed"], said["count"], said["column"]) == (
+                passed, f"{passed} of 3 designs passed", f"Passed at {passed} of 3 designs")
+            assert said["lines"]["spontaneous-pair"] == said["lines"]["bench"] == f"Passed, {_DAY}."
+            block = page.blocks["pass_rule:largest"]
+            if experiment == "development":
+                assert said["lines"]["largest"] == f"Passed, {_DAY}."
+                assert said["said"] == [f"Information. It passed the pass rule at all 3 designs, read last on {_DAY}."]
+                continue
+            assert said["lines"]["largest"] == (
+                f"Not run yet. A reading of {_DAY} was made at other recordings than this design's now: 32 recordings "
+                "of 10 s, 8 spontaneous and 24 driven.")
+            assert "32 recordings of 60 s" in block.about.plain_text()
+            assert not block.decided and block.button.text() == "Run at this design"
+            assert said["said"][0].startswith("Information. It passed the pass rule at 2 of 3 designs"), said["said"]
+
+
+def test_two_equal_designs_follow_the_newest_reading_of_their_recordings(tmp_path, monkeypatch):
+    """A posterior never driven, whose own recordings are the pair's: the rule passed whole; the pair run again alone
+    fails, and the design of its own recordings fails with it, its row and its page saying where it was read; run again
+    alone, and passed, that design passes the pair with it. The earlier reading that came out otherwise is said of both.
+    A reading at a reduced size of either decides neither."""
+    from core.artifacts import default_store
+    from tests._fixtures import build_pass_rule_record
+    from tests.test_check_sets import _quiet
+    pair, bench, largest = check_catalogue.DESIGNS
+    with _checks_of_a_set_posterior(tmp_path, monkeypatch) as (screen, page, cfg, prior, posterior):
+        experiment = _quiet()
+        posterior.experiment, posterior.family = experiment, experiment.family
+
+        def run(designs, day, **how):
+            build_pass_rule_record(default_store(), cfg, posterior=posterior.id, prior=prior.id, designs=designs,
+                                   trained_for=experiment, created=_at(day, 12, 0), **how)
+            page.read_facts()
+            return {name: page.blocks[f"pass_rule:{name}"].state_line.sentence.plain_text() for name in (pair, bench)}
+
+        assert run(dict.fromkeys(check_catalogue.DESIGNS, True), 8) == {pair: f"Passed, {_DAY}.",
+                                                                       bench: f"Passed, {_DAY}."}
+        assert page.headline.text() == "The pass rule: passed at 3 of 3 designs"
+        assert run({pair: False}, 9) == {
+            pair: "Failed, 9 Oct 2026, 12:00. An earlier run passed (8 Oct 2026, 12:00).",
+            bench: "Failed, 9 Oct 2026, 12:00. Read at 'Two spontaneous recordings', whose recordings are the same. An "
+                   "earlier run passed (8 Oct 2026, 12:00)."}
+        assert page.headline.text() == "The pass rule: passed at 1 of 3 designs"
+        assert (screen.checks_summary().passed, screen.checks_summary().failed) == (1, True)
+        page.blocks[f"pass_rule:{bench}"].name_link.click()
+        assert page.design_page.title.text().endswith(": Failed")
+        assert page.design_page.lead.plain_text().endswith(
+            "Its recordings are those of 'Two spontaneous recordings', so it was not checked again: what follows was "
+            "read there.")
+        page.back.click()
+        assert run({bench: True}, 10, full_size=False) == {
+            pair: "Failed, 9 Oct 2026, 12:00. An earlier run passed (8 Oct 2026, 12:00).",
+            bench: "Failed, 9 Oct 2026, 12:00. Read at 'Two spontaneous recordings', whose recordings are the same. An "
+                   "earlier run passed (8 Oct 2026, 12:00)."}
+        after = run({bench: True}, 11)
+        assert after[bench] == "Passed, 11 Oct 2026, 12:00. An earlier run failed (9 Oct 2026, 12:00)."
+        assert after[pair] == ("Passed, 11 Oct 2026, 12:00. Read at 'The bench design', whose recordings are the same. "
+                               "An earlier run failed (9 Oct 2026, 12:00).")
+        assert page.headline.text() == "The pass rule: passed at 3 of 3 designs"
+
+
+def test_a_reading_that_cannot_be_compared_is_not_counted(tmp_path, monkeypatch):
+    """A record of an earlier build that names a design by a digest that is neither today's set's nor any file's of the
+    model's folder, as after its file was changed: which recordings it was read at cannot be told, so the design is not
+    run yet and its row says why; the saved posteriors' column and the sentence of the one selected say so too, and not
+    that the rule was never read of it."""
+    from core.artifacts import default_store
+    from tests import _fixtures
+    real = _fixtures.design_read
+    monkeypatch.setattr(_fixtures, "design_read", lambda name, *_given, **_how: {**real(name, text=False),
+                                                                                "sha256": "a" * 64})
+    with _checks_of_a_set_posterior(tmp_path, monkeypatch) as (screen, page, cfg, prior, posterior):
+        _fixtures.build_pass_rule_record(default_store(), cfg, posterior=posterior.id, prior=prior.id,
+                                         designs=dict.fromkeys(check_catalogue.DESIGNS, True), created=_at(8, 12, 0))
+        said = _read_everywhere(screen, page, posterior)
+        assert set(said["lines"].values()) == {
+            f"Not run yet. A reading of {_DAY} does not count: its record does not tell which recordings it was read "
+            "at, so it cannot be compared with this design."}
+        assert (said["headline"], said["passed"]) == ("The pass rule: passed at 0 of 3 designs", 0)
+        assert said["column"] == "Read at recordings not known"
+        assert said["said"] == ["Information. The pass rule was read of it at recordings its records do not tell, so "
+                                "none of its designs counts as passed."]
 
 
 def test_with_no_posterior_in_use_the_designs_are_those_of_the_experiment_in_step_1(tmp_path, monkeypatch):
@@ -1099,14 +1231,15 @@ def test_the_result_page_reports_the_references_and_says_the_check_is_not_sharp(
     "All checks" goes back. A design no record decides opens nothing. The three records are made in one second, as the
     rule makes them, so the rule's own record carries the calibration's id: each is found by its kind too."""
     from core.artifacts import default_store
-    from tests._fixtures import build_set_calibration_record, build_set_predictive_record, write_diagnostic
+    from tests._fixtures import (build_set_calibration_record, build_set_predictive_record, design_read,
+                                 write_diagnostic)
     with _checks_of_a_set_posterior(tmp_path, monkeypatch) as (screen, page, cfg, prior, posterior):
         store = default_store()
         made = datetime(2026, 12, 10, 9, 0, 0, tzinfo=timezone.utc)
         calibration = build_set_calibration_record(store, cfg, posterior=posterior.id, prior=prior.id, created=made)
         predictive = build_set_predictive_record(store, cfg, posterior=posterior.id, prior=prior.id, flagged=0,
                                                  read=100, created=made)
-        entry = {"name": "bench", "sha256": "0" * 64, "calibration": calibration, "predictive": predictive,
+        entry = {**design_read("bench"), "calibration": calibration, "predictive": predictive,
                  "coverage_holds": True,
                  "least_coverage": {"level": 0.95, "parameter": "k_gs", "coverage": 0.953, "line": 0.92},
                  "floor": {"spread": 0.645, "temperature": 0.97, "judged": False, "bar": 0.69, "holds": None},
@@ -1160,7 +1293,8 @@ def test_the_result_page_reports_the_references_and_says_the_check_is_not_sharp(
 def _subset_entry(variables, *, passes, coverage, spread, flagged=0, judged=False, records=("", "")) -> dict:
     """What a pass rule's record holds of a design with the subset ``variables``: its least coverage against its line
     of 0.92, its floor, judged against 0.69 with ``judged``, and its predictive check, of 100 cells read."""
-    return {"name": "bench", "sha256": "0" * 64, "calibration": records[0], "predictive": records[1],
+    from tests._fixtures import design_read
+    return {**design_read("bench"), "calibration": records[0], "predictive": records[1],
             "coverage_holds": coverage >= 0.92,
             "least_coverage": {"level": 0.95, "parameter": "k_gs", "coverage": coverage, "line": 0.92},
             "floor": {"spread": spread, "temperature": 0.97, "judged": judged, "bar": 0.69,
@@ -1175,7 +1309,8 @@ def test_the_design_page_names_each_subsets_verdict(tmp_path, monkeypatch):
     the floor, and which of them decided the design: the first that fails. The page's other sections are read with that
     one. The page of a design whose record holds no such sets, as every posterior's of one variable, says none of it."""
     from core.artifacts import default_store
-    from tests._fixtures import build_set_calibration_record, build_set_predictive_record, write_diagnostic
+    from tests._fixtures import (build_set_calibration_record, build_set_predictive_record, design_read,
+                                 write_diagnostic)
     with _checks_of_two_variables(tmp_path, monkeypatch) as (_screen, page, cfg, prior, posterior):
         store = default_store()
         of = {"posterior": posterior.id, "prior": prior.id}
@@ -1189,7 +1324,7 @@ def test_the_design_page_names_each_subsets_verdict(tmp_path, monkeypatch):
         write_diagnostic(store, cfg, diagnostic="sets", variant="pass rule",
                          parents={"posterior": posterior.id, "prior": prior.id},
                          results={"mode": "sets", "what": "set pass rule", "full_size": True, "seed": 1,
-                                  "designs": [entry, {**plain, "name": "largest"}], "passes": False})
+                                  "designs": [entry, {**plain, **design_read("largest")}], "passes": False})
         page.read_facts()
         page.blocks["pass_rule:bench"].name_link.click()
         shown = page.design_page
@@ -1341,9 +1476,9 @@ def test_the_pass_rules_records_are_read_once_a_drawing(tmp_path, monkeypatch):
         read = []
         real = check_lineage.design_readings
 
-        def counted(held, records):
+        def counted(held, records, files):
             read.append(held.posterior)
-            return real(held, records)
+            return real(held, records, files)
 
         monkeypatch.setattr(check_lineage, "design_readings", counted)
         page.refresh_local_gates()

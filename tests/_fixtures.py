@@ -374,15 +374,18 @@ def _last_before_sets_conditioning(mode: str) -> dict:
 
 
 def _posterior_artifact(store, cfg, *, name="post", amortized=True, region=None, V=None, prior=None, over=None,
-                        parents=None):
+                        parents=None, texts=None):
     """A posterior artifact of the design before sets of recordings, with a _FakeDP payload, laid out as its training
     wrote one, its conditioning the literal form of its kind of observation; ``parents`` adds to, or replaces, the
-    parents it names. ``region`` is a narrowing round's region, a dict as ``region_dict`` writes it."""
+    parents it names. ``region`` is a narrowing round's region, a dict as ``region_dict`` writes it; ``texts`` are more
+    files of the record's folder, each its text by its name."""
     keys = list(cfg.params_dict) + list(cfg.rescale_params)
     with store.create("posterior", cfg, name=name) as w:
         dp = _FakeDP()
         dp.prior = prior
         torch.save(dp, str(w.payload("posterior.pt")))
+        for file, text in (texts or {}).items():
+            w.payload(file).write_text(text, encoding="utf-8", newline="\n")
         w.parents = {"prior": "20260910T100000", **(parents or {})}
         w.body = {
             "mode": cfg.observation_mode, "conditioning": _last_before_sets_conditioning(cfg.observation_mode),
@@ -1559,6 +1562,19 @@ def experiment_trained_for(name: str = USUAL_EXPERIMENT):
     return experiments.read_experiment(config.experiments_folder(TYPED_MODEL) / f"{name}.json")
 
 
+def design_read(design: str, experiment=None, *, text: bool = True) -> dict:
+    """What a pass rule's record keeps of the design ``design``, one of the rule's three, of a posterior trained for
+    ``experiment`` (an experiment, or the typed model's of that name; ``USUAL_EXPERIMENT`` when None): its name, and the
+    text of the set made for it with that text's sha256. Without ``text``, as an earlier build wrote it: the sha256
+    alone, of the typed model's own file of that name."""
+    from core.SBI import check_sets, set_calibration
+    if not text:
+        return {"name": design, "sha256": set_calibration.design_digest(experiment_trained_for(design))}
+    if experiment is None or isinstance(experiment, str):
+        experiment = experiment_trained_for(experiment or USUAL_EXPERIMENT)
+    return set_calibration.design_record(check_sets.made(design, experiment), design)
+
+
 @contextmanager
 def models_of_your_own():
     """Every model of one's own registered from its file for the block, the typed model among them, as the window and
@@ -1748,9 +1764,15 @@ def set_posterior_record(store, cfg, *, prior: str, experiment: str = USUAL_EXPE
     ``prior`` (its id) for the experiment ``experiment``: its body's mode ``sets`` and its conditioning's prior and
     experiment as the set path writes them, the prior's model ``prior_model`` (``cfg``'s when None); a stand-in payload,
     for what reads its manifest alone, of the shape ``shape`` names as ``_posterior_artifact`` takes it (``amortized``
-    and ``region`` for a narrowed one). ``over`` sets more of its record by path, as ``_posterior_artifact`` takes it
-    (``("config", "averaging")`` for a training's place in an average); ``parents`` adds to the parents it names."""
-    return _posterior_artifact(store, cfg, name=name, parents={"prior": prior, **(parents or {})}, **shape, over={
+    and ``region`` for a narrowed one), with the experiment's own text beside it as the set path writes it: the typed
+    model's file of that name, or ``USUAL_EXPERIMENT``'s for a name no file has. ``over`` sets more of its record by
+    path, as ``_posterior_artifact`` takes it (``("config", "averaging")`` for a training's place in an average);
+    ``parents`` adds to the parents it names."""
+    from core import config, experiments
+    file = config.experiments_folder(TYPED_MODEL) / f"{experiment}.json"
+    trained = experiments.experiment_text(experiment_trained_for(experiment if file.is_file() else USUAL_EXPERIMENT))
+    return _posterior_artifact(store, cfg, name=name, parents={"prior": prior, **(parents or {})}, **shape,
+                               texts={"experiment.json": trained}, over={
         ("mode",): "sets",
         ("conditioning",): {"prior": {"id": prior, "model": prior_model or cfg.model},
                             "experiment": {"name": experiment}, "sets": [{"name": "generic"}], "learned": True},
@@ -1904,14 +1926,17 @@ def build_set_predictive_record(store, cfg, *, posterior: str, prior: str, desig
 
 
 def build_pass_rule_record(store, cfg, *, posterior: str, prior: str, designs: dict, full_size: bool = True,
-                           created=None, records: "dict | None" = None) -> str:
+                           created=None, records: "dict | None" = None, trained_for=None, text: bool = True) -> str:
     """A pass rule's record in ``store`` as the set path writes one, of the posterior ``posterior`` trained from the
     prior ``prior``: for each design ``designs`` names (by its name, the rule's three or its round's, "round") whether
     it passed, with its least coverage at 0.95, its floor and its flagged count, and the ids of the calibration's and
-    the predictive check's records it wrote there, by the design in ``records`` (a pair; none unless named); read at the
-    checks' full sizes unless ``full_size`` is False; made at ``created`` (now when None). Returns its id."""
+    the predictive check's records it wrote there, by the design in ``records`` (a pair; none unless named); each of the
+    three read at the set of a posterior trained for ``trained_for``, its text in the entry or, without ``text``, as an
+    earlier build wrote it (``design_read``); read at the checks' full sizes unless ``full_size`` is False; made at
+    ``created`` (now when None). Returns its id."""
     records = records or {}
-    entries = [{"name": name, "sha256": "0" * 64, "calibration": records.get(name, ("", ""))[0],
+    entries = [{**({"name": name, "sha256": "0" * 64} if name == "round" else
+                   design_read(name, trained_for, text=text)), "calibration": records.get(name, ("", ""))[0],
                 "predictive": records.get(name, ("", ""))[1], "coverage_holds": passed,
                 "least_coverage": {"level": 0.95, "parameter": "k_gs", "coverage": 0.95 if passed else 0.81,
                                    "line": 0.9},

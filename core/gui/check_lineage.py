@@ -18,7 +18,7 @@ from pathlib import Path, PurePosixPath
 from types import SimpleNamespace
 
 from . import check_readings, set_readings
-from .check_catalogue import DESIGN_KEY, DESIGNS, SET_DECIDING, design_of, set_entry
+from .check_catalogue import DESIGN_KEY, DESIGNS, SET_DECIDING, set_entry
 from .texts import date_text
 
 #: The file a record's manifest is in, under its folder.
@@ -32,6 +32,13 @@ NEEDS_POSTERIOR_TEXT = "Needs a posterior: train one in step 3, or load a saved 
 #: How a row says an earlier record that counts came out differently from the one that decides.
 EARLIER_TEXT = "An earlier run {} ({})."
 EARLIER_WORDS = {"Passed": "passed", "Failed": "failed", "Look closer": "needed a closer look"}
+#: What a design's row says after its state of a verdict read under the name of another design of the same recordings;
+#: and, for a design not run yet, of the newest reading of its name that is not of its recordings now, or that does not
+#: tell which it was of.
+READ_THERE_TEXT = "Read at '{}', whose recordings are the same."
+OTHER_RECORDINGS_TEXT = "A reading of {} was made at other recordings than this design's now: {}."
+RECORDINGS_UNKNOWN_TEXT = ("A reading of {} does not count: its record does not tell which recordings it was read at, "
+                           "so it cannot be compared with this design.")
 
 #: The sentence under the headline while nothing is in use, and once a design failed.
 NOTHING_YET_TEXT = "Nothing can be checked yet. Build or load a prior in step 2."
@@ -61,7 +68,8 @@ class CheckRow:
     """One check's row: its ``key``, the ``state`` it reads (one of ``check_readings.SET_STATES``), its state ``line`` as
     its page says it, ``when`` the record that decides was made (or the set completed, or the run started; None for
     none), the ``record`` that decides (None for none), the ids of its ``earlier`` records, newest first, and the
-    ``reason`` the check cannot run or cannot apply now ("" for none)."""
+    ``reason`` the check cannot run or cannot apply now ("" for none); and, for a design of the pass rule, the name the
+    record that decides holds its verdict under (``read_as``), its own or another design's of the same recordings."""
     key: str
     state: str
     line: str
@@ -69,6 +77,7 @@ class CheckRow:
     record: RecordRead | None
     earlier: tuple[str, ...]
     reason: str
+    read_as: str = ""
 
 
 @dataclass(frozen=True)
@@ -191,8 +200,10 @@ def _in_passing(names: Sequence[str], last: str = EITHER_WORD) -> str:
 
 # ── the checks of a posterior trained on sets of recordings ──
 # The pass rule decides a row a design: each design reads Passed or Failed from the newest record of the rule read at
-# the checks' full sizes that holds it (``set_readings.pass_rule_of``); a record read smaller is reported and decides
-# nothing. A narrowed posterior is decided at its round's design alone, and the rule's three designs do not apply to it.
+# the checks' full sizes at the recordings the design holds now, whatever name they were read under
+# (``set_readings.pass_rule_of``); a record read smaller is reported and decides nothing, and one read at other
+# recordings is no reading of the design. A narrowed posterior is decided at its round's design alone, and the rule's
+# three designs do not apply to it.
 # The step check, the use of each part of the input and the timing inform, and never pass or fail; the card test is a
 # tool. The headline counts the designs passed.
 
@@ -227,13 +238,15 @@ class SetHeld:
     """What is in use for the checks of a set posterior, as plain values the screen worked out: the ids of the prior and
     of the set posterior in use (None for none); whether the posterior was narrowed in a round; how many trainings it
     averages (0 for one training); the experiment the Training step names, the one a timing is made for ("" for any);
-    and whether the ranges the posterior was trained over draw a drive."""
+    whether the largest set of the experiment the posterior was trained for holds a drive; and the recordings each
+    design of the rule holds for it now (``sets``, as ``set_readings.sets_of`` gives them; none for a narrowed one)."""
     prior: str | None
     posterior: str | None
     narrowed: bool = False
     members: int = 0
     experiment: str = ""
     driven: bool = True
+    sets: tuple = ()
 
 
 def _as_manifest(record: RecordRead) -> SimpleNamespace:
@@ -245,10 +258,11 @@ def _as_manifest(record: RecordRead) -> SimpleNamespace:
                            created=manifest.get("created") or "", id=_ident(record))
 
 
-def _rule_entry(record: RecordRead, design: str) -> "Mapping | None":
-    results = _body(record).get("results")
+def rule_entry(record: "RecordRead | None", name: str) -> "Mapping | None":
+    """The entry the pass rule's ``record`` holds under the design's name ``name``; None for none."""
+    results = _body(record).get("results") if record is not None else None
     for held in (results.get("designs") if isinstance(results, Mapping) else None) or ():
-        if isinstance(held, Mapping) and held.get("name") == design:
+        if isinstance(held, Mapping) and held.get("name") == name:
             return held
     return None
 
@@ -265,50 +279,70 @@ def _rule_of_posterior(held: SetHeld, records: Sequence[RecordRead]) -> list[Rec
     return sorted(own, key=_newest_first, reverse=True)
 
 
-def design_readings(held: SetHeld, records: Sequence[RecordRead]) -> "set_readings.PassRuleReading | None":
+def design_readings(held: SetHeld, records: Sequence[RecordRead],
+                    files: "Mapping | None" = None) -> "set_readings.PassRuleReading | None":
     """What the pass rule has said of the posterior in use, design by design, from its full-size records alone; None
-    with no posterior in use. Reads nothing."""
+    with no posterior in use. ``files`` are the experiments of its model's folder, by their digests, which tell what a
+    record of an earlier build was read at. Reads nothing."""
     if held.posterior is None:
         return None
     manifests = [_as_manifest(record) for record in _rule_of_posterior(held, records)]
-    return set_readings.pass_rule_of(manifests, held.posterior, narrowed=held.narrowed)
+    return set_readings.pass_rule_of(manifests, held.posterior, narrowed=held.narrowed, sets=held.sets, files=files)
 
 
-def _design_rows(held: SetHeld, records: Sequence[RecordRead]) -> list[CheckRow]:
-    """Each design's row: the state the newest full-size record that holds the design's verdict, True or False, gives
-    it, an earlier full-size one that came out otherwise said; with none, "Not run yet", saying that a full-size
-    record's verdict of it cannot be read when one holds it with a verdict of another kind or none, else a record read
-    smaller when there is one."""
-    reading = design_readings(held, records)
+def _design_rows(held: SetHeld, records: Sequence[RecordRead], files: "Mapping | None") -> list[CheckRow]:
+    """Each design's row: the state the newest full-size record that holds a verdict, True or False, of the recordings
+    the design holds now gives it, the other design's name said when it was read under one, and an earlier full-size one
+    of theirs that came out otherwise; with none, "Not run yet", saying that a full-size record's verdict of it cannot
+    be read when one holds it with a verdict of another kind or none, else that it was read smaller when a record was,
+    and, of the newest full-size reading of its name at other recordings, when it was made and at which."""
+    reading = design_readings(held, records, files)
     own = _rule_of_posterior(held, records)
     by_id = {_ident(record): record for record in own}
+
+    def entry_of(record, design: str):
+        return set_readings.entry_at(_as_manifest(record), design, held.sets, files)
+
     found = []
     for design in reading.designs:
         key = DESIGN_KEY.format(design.design)
         if design.state == set_readings.DOES_NOT_APPLY:
             found.append(_row(key, "Does not apply", ROUND_ONLY_TEXT, reason=ROUND_ONLY_TEXT))
             continue
-        holding = [record for record in own if _rule_entry(record, design.design) is not None]
+        holding = [(record, entry) for record in own if (entry := entry_of(record, design.design)) is not None]
         record = by_id.get(design.record) if design.record is not None else None
-        earlier = tuple(_ident(other) for other in holding if other is not record)
+        earlier = tuple(_ident(other) for other, _entry in holding if other is not record)
         if record is None:
-            reduced = any(not _full_size(other) for other in holding)
-            then = (check_readings.UNREADABLE_TEXT if design.unread
-                    else check_readings.REDUCED_RULE_TEXT if reduced else "")
-            found.append(CheckRow(key, "Not run yet", _line("Not run yet", None, then), None, None, earlier, ""))
+            reduced = any(not _full_size(other) for other, _entry in holding)
+            then = [check_readings.UNREADABLE_TEXT if design.unread
+                    else check_readings.REDUCED_RULE_TEXT if reduced else "", _elsewhere_said(design.elsewhere, by_id)]
+            found.append(CheckRow(key, "Not run yet", _line("Not run yet", None, " ".join(filter(None, then))), None,
+                                  None, earlier, ""))
             continue
-        when, then = _local(record), ""
-        for other in holding:
-            verdict = _rule_entry(other, design.design).get("passes")
+        when, then = _local(record), []
+        if design.read_as != design.design:
+            then.append(READ_THERE_TEXT.format(check_readings.design_words(design.read_as)))
+        for other, entry in holding:
+            verdict = entry.get("passes")
             if (other is record or not _full_size(other) or not isinstance(verdict, bool)
                     or _newest_first(other) >= _newest_first(record)):
                 continue
             state = "Passed" if verdict else "Failed"
             if state != design.state:
-                then = EARLIER_TEXT.format(EARLIER_WORDS[state], _date(_local(other)))
+                then.append(EARLIER_TEXT.format(EARLIER_WORDS[state], _date(_local(other))))
                 break
-        found.append(CheckRow(key, design.state, _line(design.state, when, then), when, record, earlier, ""))
+        found.append(CheckRow(key, design.state, _line(design.state, when, " ".join(then)), when, record, earlier, "",
+                              design.read_as))
     return found
+
+
+def _elsewhere_said(elsewhere: "tuple[str, str] | None", by_id: Mapping) -> str:
+    """What a design not run yet says of the reading of its name ``elsewhere`` (``set_readings.DesignReading``)."""
+    if elsewhere is None:
+        return ""
+    ident, recordings = elsewhere
+    day = made_on(by_id[ident])
+    return OTHER_RECORDINGS_TEXT.format(day, recordings) if recordings else RECORDINGS_UNKNOWN_TEXT.format(day)
 
 
 def _decided_set(one, belonging: Sequence[RecordRead], *, before: str) -> CheckRow:
@@ -547,18 +581,20 @@ def made_on(record: RecordRead) -> str:
 CARD_LAST_TEXT = "It last finished on {}."
 
 
-def set_rows(held: SetHeld, records: Sequence[RecordRead], histories: Sequence[Mapping]) -> tuple[CheckRow, ...]:
+def set_rows(held: SetHeld, records: Sequence[RecordRead], histories: Sequence[Mapping],
+             files: "Mapping | None" = None) -> tuple[CheckRow, ...]:
     """Every row of a set posterior's checks, in the list's order, for what is ``held``, from the check ``records`` and
-    the run ``histories`` of the records folder in use, oldest first: the rule's three designs, and a narrowed
-    posterior's round's design after them; then the informing checks and the tool. With no posterior in use the designs
-    and the checks of a posterior wait for one, or for a prior while none is in use either."""
+    the run ``histories`` of the records folder in use, oldest first, and the model's experiment ``files`` by their
+    digests: the rule's three designs, and a narrowed posterior's round's design after them; then the informing checks
+    and the tool. With no posterior in use the designs and the checks of a posterior wait for one, or for a prior while
+    none is in use either."""
     found: list = []
     if held.posterior is None:
         waiting, reason = (("Waiting for a posterior", NEEDS_POSTERIOR_TEXT) if held.prior is not None
                            else ("Waiting for a prior", NEEDS_PRIOR_TEXT))
         found.extend(_row(DESIGN_KEY.format(design), waiting, reason=reason) for design in DESIGNS)
     else:
-        found.extend(_design_rows(held, records))
+        found.extend(_design_rows(held, records, files))
     narrowed = held.posterior is not None and held.narrowed
     waits = held.posterior is None and held.prior is None
     step = check_readings.STEP_RUNS_NARROWED_TEXT if narrowed else check_readings.STEP_RUNS_TEXT
@@ -587,7 +623,7 @@ def _held_to_learning(row: CheckRow) -> str:
     """What the headline says of a design's ``row`` whose deciding record of the pass rule held the posterior to having
     learned something: that no bar on its narrowing was measured, or that it was on other recordings; "" for any
     other."""
-    entry = _rule_entry(row.record, design_of(row.key)) if row.record is not None else None
+    entry = rule_entry(row.record, row.read_as)
     floor = entry.get("floor") if entry is not None else None
     if not isinstance(floor, Mapping) or floor.get("rule") != set_readings.LEARNED_RULE:
         return ""

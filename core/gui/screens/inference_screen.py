@@ -65,10 +65,12 @@ CHAIN_CANNOT_TAKE_TEXT = "{} stopped at {}: {}."
 @dataclass(frozen=True)
 class ChecksHeld:
     """The screen's last reading of what the checks need: every check record read, the run history of the records
-    folder in use, oldest first, and when they were read; and what was in use then as the checks of a set posterior
-    read it, their rows and their summary, which the Checks step, the chain of steps and Home show."""
+    folder in use, oldest first, the experiments of the model's folder by their digests, which tell what a record of an
+    earlier build was read at, and when they were read; and what was in use then as the checks of a set posterior read
+    it, their rows and their summary, which the Checks step, the chain of steps and Home show."""
     records: tuple
     histories: tuple
+    files: dict
     read_at: datetime
     set_held: check_lineage.SetHeld
     set_rows: tuple
@@ -207,9 +209,9 @@ class InferenceScreen(QWidget):
 
     # ── what the checks need ──
     def read_checks(self) -> None:
-        """The one reading of what the checks need, held as ``checks_held``: every check record's manifest and the run
-        history of the records folder in use; then the steps' states worked out again. Nothing while a run is live, the
-        last reading standing."""
+        """The one reading of what the checks need, held as ``checks_held``: every check record's manifest, the run
+        history of the records folder in use and, with a set posterior in use, its model's experiments; then the steps'
+        states worked out again. Nothing while a run is live, the last reading standing."""
         if controller().is_live():
             return
         from core.artifacts import default_store
@@ -218,24 +220,35 @@ class InferenceScreen(QWidget):
         records = check_lineage.read_records(store)
         histories = tuple(history.runs_of(controller().folder(), records_root=str(store.root)))
         set_held = self.set_in_use()
-        set_rows = check_lineage.set_rows(set_held, records, histories)
-        self.checks_held = ChecksHeld(records=records, histories=histories, read_at=controller().now(),
+        model = self._model_of_the_posterior() if set_held.posterior is not None else ""
+        files = set_readings.files_of(config.experiments_folder(model)) if model else {}
+        set_rows = check_lineage.set_rows(set_held, records, histories, files)
+        self.checks_held = ChecksHeld(records=records, histories=histories, files=files, read_at=controller().now(),
                                       set_held=set_held, set_rows=set_rows,
                                       set_summary=check_lineage.set_summary(set_rows, held=set_held))
         self._set_rows_for = (set_held, set_rows)
         self.recompute_states()
 
+    def _model_of_the_posterior(self) -> str:
+        """The model of the posterior in use, as its record says it, else of the configuration held; "" for none."""
+        manifest = getattr(self.session.posterior, "manifest", None)
+        said = (getattr(manifest, "config", None) or {}).get("model") or getattr(self.session.cfg, "model", None)
+        return said if isinstance(said, str) else ""
+
     def set_in_use(self) -> check_lineage.SetHeld:
         """What is in use, as the checks of a set posterior read it: the prior and the posterior held, the posterior only
         when it was trained on sets of recordings, whether it was narrowed, how many trainings it averages, the
-        experiment step 1 holds, and whether the ranges the posterior was trained over draw a drive. Reads nothing."""
+        experiment step 1 holds, whether the largest set of the experiment the posterior was trained for holds a drive,
+        and the recordings each design of the pass rule holds for it now. Reads nothing."""
         session = self.session
         prior, posterior = getattr(session, "inf_prior", None), getattr(session, "posterior", None)
         manifest = getattr(posterior, "manifest", None)
         sets = posterior is not None and set_readings.is_sets(manifest)
+        narrowed = sets and set_readings.is_narrowed(manifest)
         experiment = getattr(getattr(session, "draft", None), "experiment", "")
+        trained = getattr(posterior, "experiment", None) if sets and not narrowed else None
         return check_lineage.SetHeld(prior=_ident(prior), posterior=_ident(posterior) if sets else None,
-                                     narrowed=sets and set_readings.is_narrowed(manifest),
+                                     narrowed=narrowed, sets=set_readings.sets_of(trained),
                                      members=set_readings.members_of(manifest) if sets else 0,
                                      experiment=experiment if isinstance(experiment, str) else "",
                                      driven=not sets or set_readings.draws_a_drive(posterior))
@@ -248,7 +261,8 @@ class InferenceScreen(QWidget):
         held = self.set_in_use()
         kept_for, kept = self._set_rows_for
         if kept_for != held:
-            kept = check_lineage.set_rows(held, self.checks_held.records, self.checks_held.histories)
+            kept = check_lineage.set_rows(held, self.checks_held.records, self.checks_held.histories,
+                                          self.checks_held.files)
             self._set_rows_for = (held, kept)
         return kept
 

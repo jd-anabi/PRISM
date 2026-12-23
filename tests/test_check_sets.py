@@ -280,6 +280,48 @@ def test_two_sets_are_equal_when_their_recordings_and_drives_are():
         assert not check_sets.equal(trained, other) and not check_sets.equal(other, trained)
 
 
+def test_what_a_record_was_read_at_is_told_by_its_text_or_by_its_digest(tmp_path):
+    """The text a record's entry holds says the set it was read at, whatever file the model's folder holds now. An entry
+    of an earlier build holds the digest of its file's text alone: the file of that digest says it, under whatever name
+    it stands now, or the set of today whose digest it is; and nothing does when neither has it, as where the text
+    cannot be read and the digest is no one's. A file that cannot be read, and a folder that is not there, tell
+    nothing."""
+    trained, bench = _by_hand("development"), _by_hand("bench")
+    made = check_sets.made("bench", trained)
+    held = set_calibration.design_record(made, "bench")
+    assert check_sets.digest(made) == held["sha256"] and check_sets.by_digest(tmp_path / "nowhere") == {}
+    _save(tmp_path, bench, "renamed")
+    (tmp_path / "broken.json").write_text("{ no experiment", encoding="utf-8")
+    files = check_sets.by_digest(tmp_path)
+    assert files == {check_sets.digest(bench): replace(bench, name="renamed")}
+    assert check_sets.recorded_at(held) == replace(made, name="")
+    old = {"name": "bench", "sha256": check_sets.digest(bench)}
+    assert check_sets.recorded_at(old, (made,), files).recordings == bench.recordings
+    assert check_sets.recorded_at(old, (made,)) is None
+    assert check_sets.recorded_at({"name": "bench", "sha256": held["sha256"]}, (None, made)) is made
+    assert check_sets.recorded_at({**held, "text": "{}"}, (made,), files) is made
+    for untold in ({"name": "bench"}, {"sha256": "a" * 64}, {"text": "{}", "sha256": ["a"]}, {"text": 3}):
+        assert check_sets.recorded_at(untold, (made,), files) is None, untold
+
+
+def test_a_set_beside_one_of_other_recordings_says_what_it_holds():
+    """What a set holds is said by its counts and its lengths; where those read the same as the other's, that its
+    recordings are under other drives, or of other lengths."""
+    trained = _by_hand("development")
+    (tone,) = trained.conditions
+    louder = replace(trained, conditions=(replace(tone, components=(
+        replace(tone.components[0], settings={**tone.components[0].settings, "amp": 3e-12}),)),))
+    own = "4 recordings of 10 s, 2 spontaneous and 2 driven"
+    assert check_sets.told_apart(trained, check_sets.made("largest", trained)) == own
+    assert check_sets.told_apart(louder, trained) == f"{own}, under other drives"
+
+    def lasting(*lengths):
+        return replace(trained, conditions=(), recordings=tuple(Recording(None, one) for one in lengths))
+
+    assert check_sets.told_apart(lasting(3.0, 5.0, 10.0), lasting(3.0, 7.0, 10.0)) == (
+        "3 spontaneous recordings of 3 to 10 s, of other lengths")
+
+
 def test_a_posterior_is_driven_where_its_largest_set_holds_a_drive(cfg, held, tmp_path, monkeypatch,  # noqa: F811
                                                                    caplog):
     """Whether a posterior was ever checked on driven recordings is read off its largest set, not off the most drives
@@ -302,6 +344,7 @@ def test_a_posterior_is_driven_where_its_largest_set_holds_a_drive(cfg, held, tm
         said = [one.getMessage() for one in caplog.records if "never checked on driven recordings" in one.getMessage()]
         assert len(said) == (0 if driven else 1), (driven, said)
     assert set_readings.draws_a_drive(SimpleNamespace()) is True
+
 
 def test_the_sets_are_made_without_torch():
     """The module and the sets it makes load no torch, so that a page can show them while ranges are typed."""
@@ -651,17 +694,20 @@ def test_a_time_scale_is_read_against_the_range_its_recordings_leave_it(cfg, hel
 # ── the pages ────────────────────────────────────────────────────────────────────────────────────────────────────────
 def test_a_record_made_before_reads_as_it_did(tmp_path, monkeypatch):
     """A pass rule's record of a build before the sets were made holds no text, no set it is the same as, and no word of
-    which bar it was held to: its page and its block say, word for word, what they said."""
+    which bar it was held to, but the digests of the model's own files, which hold the recordings of the sets of a
+    posterior trained for the experiment they were written for: its page and its block say, word for word, what they
+    said."""
     from core.artifacts import default_store
-    from tests._fixtures import write_diagnostic
+    from tests._fixtures import design_read, typed_cfg, write_diagnostic
 
     def entry(name, *, judged, spread, holds):
-        return {"name": name, "sha256": "0" * 64, "calibration": "", "predictive": "", "coverage_holds": True,
+        return {**design_read(name, text=False), "calibration": "", "predictive": "", "coverage_holds": True,
                 "least_coverage": {"level": 0.95, "parameter": "k_gs", "coverage": 0.953, "line": 0.92},
                 "floor": {"spread": spread, "temperature": 0.97, "judged": judged, "bar": 0.69, "holds": holds},
                 "flagged": 0, "predictive_read": 100, "predictive_passes": True, "passes": holds is not False}
 
-    with _checks_of_a_set_posterior(tmp_path, monkeypatch) as (_screen, page, cfg_, prior, posterior):
+    with _checks_of_a_set_posterior(tmp_path, monkeypatch) as (screen, page, cfg_, prior, posterior):
+        screen.session.cfg = typed_cfg("master_tier1.txt")                  # the box the bar of 0.69 was judged on
         write_diagnostic(default_store(), cfg_, diagnostic="sets", variant="pass rule",
                          parents={"posterior": posterior.id, "prior": prior.id},
                          results={"mode": "sets", "what": "set pass rule", "full_size": True, "seed": 1,
@@ -694,14 +740,14 @@ def test_the_page_says_which_bar_a_posterior_was_held_to(tmp_path, monkeypatch):
     bar was measured for says none of it."""
     from core.artifacts import default_store
     from core.gui import check_lineage, set_readings
-    from tests._fixtures import write_diagnostic
+    from tests._fixtures import design_read, write_diagnostic
     held_to = ("No bar was measured for this model. It must have learned something: at least one parameter's answers "
                "narrower than 0.9 of its range.")
 
     def entry(name, *, best, rule="learned", judged_at="bench"):
         judged = name == judged_at
         holds = (best <= 0.9 if rule == "learned" else True) if judged else None
-        return {"name": name, "sha256": "0" * 64, "text": "{}", "same_as": None, "calibration": "", "predictive": "",
+        return {**design_read(name), "same_as": None, "calibration": "", "predictive": "",
                 "coverage_holds": True,
                 "least_coverage": {"level": 0.95, "parameter": "k_gs", "coverage": 0.953, "line": 0.92},
                 "floor": {"spread": 0.64, "temperature": 0.97, "judged": judged, "rule": rule if judged else None,
@@ -732,7 +778,7 @@ def test_the_page_says_which_bar_a_posterior_was_held_to(tmp_path, monkeypatch):
                                                                "0.640", "")
             store = default_store()
             reading = set_readings.pass_rule_of([store.get("diagnostic", row.id) for row in store.list("diagnostic")],
-                                                posterior.id)
+                                                posterior.id, sets=set_readings.sets_of(posterior.experiment))
             assert reading.words == f"Passed at {2 if best <= 0.9 else 1} of 3 designs, no measured bar"
 
 
@@ -742,12 +788,12 @@ def test_the_page_says_where_the_bar_was_measured_for_its_own_model(tmp_path, mo
     others, and nowhere that none was measured for its model."""
     from core.artifacts import default_store
     from core.gui import set_readings
-    from tests._fixtures import write_diagnostic
+    from tests._fixtures import design_read, write_diagnostic
     measured_on = "was measured on two spontaneous recordings of 10 s, which this posterior's are not"
 
     def entry(name):
         judged = name == "bench"
-        return {"name": name, "sha256": "0" * 64, "text": "{}", "same_as": None, "calibration": "", "predictive": "",
+        return {**design_read(name), "same_as": None, "calibration": "", "predictive": "",
                 "coverage_holds": True,
                 "least_coverage": {"level": 0.95, "parameter": "k_gs", "coverage": 0.953, "line": 0.92},
                 "floor": {"spread": 0.64, "temperature": 0.97, "judged": judged, "rule": "learned" if judged else None,
@@ -773,7 +819,7 @@ def test_the_page_says_where_the_bar_was_measured_for_its_own_model(tmp_path, mo
                 ) in said
         store = default_store()
         reading = set_readings.pass_rule_of([store.get("diagnostic", row.id) for row in store.list("diagnostic")],
-                                            posterior.id)
+                                            posterior.id, sets=set_readings.sets_of(posterior.experiment))
         assert reading.words == "Passed at 3 of 3 designs, no bar measured on its recordings"
         assert not any("for this model" in words for words in (headline, *said))
 
@@ -785,7 +831,7 @@ def test_the_page_says_what_a_time_scale_drawn_again_is_read_against(tmp_path, m
     calibration's, and with nothing drawn again the page says what it did, word for word."""
     from core.artifacts import default_store
     from core.gui.panels.inference import check_results
-    from tests._fixtures import write_diagnostic
+    from tests._fixtures import design_read, write_diagnostic
     held_to = ("No bar was measured for this model. It must have learned something: at least one parameter's answers "
                "narrower than 0.9 of its range.")
     too_long = "These recordings are too long for 18 % of the range of t_scale, so its narrowing "
@@ -840,7 +886,7 @@ def test_the_page_says_what_a_time_scale_drawn_again_is_read_against(tmp_path, m
                          parents={"posterior": posterior.id, "prior": prior.id},
                          results={"mode": "sets", "what": "set pass rule", "full_size": True, "seed": 1,
                                   "passes": None, "designs": [
-                                      {"name": "bench", "sha256": "0" * 64, "text": "{}", "same_as": None,
+                                      {**design_read("bench"), "same_as": None,
                                        "calibration": "", "predictive": "", "coverage_holds": True,
                                        "least_coverage": {"level": 0.95, "parameter": "k_gs", "coverage": 0.953,
                                                           "line": 0.92},

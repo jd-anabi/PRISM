@@ -66,7 +66,7 @@ AGAINST_THE_REST_WORDS = "is read against the rest"
 READ_AS_WORDS = ": {:.3f}"
 IN_THE_TABLE_WORDS = ", where the table has {}"
 READS_LOW_WORDS = "reads low here, whatever was learned of it"
-#: What a design says that was not checked again, its recordings being those of an earlier one, named as its row is.
+#: What a design says that was not checked again, its recordings being those of another, named as its row is.
 SAME_AS_TEXT = "Its recordings are those of '{}', so it was not checked again: what follows was read there."
 #: A line for each set of variables a design was decided for: the variables by name, the state, whether the design's
 #: own state and the sections under the lines are this one's, its least coverage (``LEAST_TEXT``) and its floor.
@@ -131,11 +131,14 @@ def _flagged_said(entry: Mapping) -> str:
             else "")
 
 
-def same_as_said(entry: "Mapping | None") -> str:
-    """The sentence of a design whose ``entry`` names an earlier one it holds the recordings of; "" for any other, as
-    for every design of a record made before one was named."""
-    earlier = entry.get("same_as") if entry is not None else None
-    return SAME_AS_TEXT.format(check_readings.design_words(earlier)) if isinstance(earlier, str) and earlier else ""
+def same_as_said(design: str, entry: "Mapping | None") -> str:
+    """The sentence of the design ``design`` whose ``entry`` was read under the name of another design of the same
+    recordings, or names an earlier one it holds the recordings of; "" for any other, as for every design of a record
+    made before one was named."""
+    if entry is None:
+        return ""
+    there = entry.get("name") if entry.get("name") != design else entry.get("same_as")
+    return SAME_AS_TEXT.format(check_readings.design_words(there)) if isinstance(there, str) and there else ""
 
 
 def _share_of(floor: Mapping, parameter: str) -> str:

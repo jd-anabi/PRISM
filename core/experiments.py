@@ -304,6 +304,15 @@ def read_experiment(path, model: str | None = None) -> Experiment:
     return experiment
 
 
+def read_text(text: str, name: str) -> Experiment:
+    """The experiment ``name`` whose file's whole text is ``text``, as a record keeps it; an ``ExperimentRefusal``
+    listing every problem of a text no file could hold."""
+    experiment, problems = _read(text, name, None)
+    if problems:
+        raise ExperimentRefusal(_message(f"The text of the experiment '{name}' cannot be read", problems), problems)
+    return experiment
+
+
 def _folder_model(path: Path) -> str | None:
     """The model whose folder holds the folder of experiments ``path`` stands in, directly or in its bench folder (each
     folder's name read case aside); None for a file standing elsewhere."""

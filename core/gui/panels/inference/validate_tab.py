@@ -414,7 +414,7 @@ class ValidatePanel(StepPage):
         held = getattr(self._screen, "set_in_use", lambda: None)()
         if kept is None or held is None:
             return None
-        return check_lineage.design_readings(held, kept.records)
+        return check_lineage.design_readings(held, kept.records, kept.files)
 
     def _enable_buttons(self) -> None:
         """Each button greyed while a run is live or what its check reads is not in use: a posterior trained on sets of

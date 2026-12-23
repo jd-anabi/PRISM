@@ -8,12 +8,21 @@ because that module loads torch; ``tests/test_applied_and_pending.py`` holds the
 
 THE PASS RULE (``core/SBI/set_pass_rule.py``) writes one record of kind ``diagnostic`` (variant ``pass rule``) for each
 reading, its parents naming the posterior read. A design's state is read from the newest record read at the checks' full
-sizes that holds that design's verdict, True passed and False failed: a reading made smaller is a reading, not a
+sizes that holds a verdict of that design, True passed and False failed: a reading made smaller is a reading, not a
 verdict, and never counts here, nor does a verdict of any other kind, which is said as one that cannot be read. An
 amortized posterior is checked at the rule's three designs; a narrowed one at its round's design alone, so its three
 rows say the designs do not apply and one row at its round's design decides.
+
+A VERDICT IS OF RECORDINGS, NOT OF A NAME (``pass_rule_of``, the one place it is read; every count of designs passed
+goes through it). It is a design's when it was read at the recordings the design holds now (``check_sets.recorded_at``,
+``check_sets.equal``), whatever name it was read under: so two designs of the same recordings both follow the newest
+reading of them, and a reading at other recordings, as an earlier build made at the model's own files, is no verdict of
+the design, which is then not run yet and says which it was read at. A design holds the set made from the posterior's
+own experiment (``sets_of``). A narrowed posterior's round's design is drawn from the posterior itself and never
+changes, so its verdict is taken by its name.
 """
 from dataclasses import dataclass
+from pathlib import Path
 
 # The most trainings an averaged training averages, and the fewest saved trainings an average is made of: the engine's,
 # read where it reads them, in a module that loads no torch.
@@ -41,6 +50,9 @@ ROUND_WORDS = "At its round's design"
 PASSED, FAILED, NOT_RUN, DOES_NOT_APPLY = "Passed", "Failed", "Not run yet", "Does not apply"
 #: The words of the saved view's column for a posterior the pass rule has read at no design.
 NOT_CHECKED = "Not checked"
+#: The same of one it has read, but at no recordings a design of it holds now; and where the records do not tell which.
+READ_ELSEWHERE = "Read at other recordings"
+READ_UNKNOWN = "Read at recordings not known"
 PASSED_AT = "Passed at {} of {} designs"
 #: What follows it for a posterior no bar on its narrowing was measured for; and for one of the parameters the bar was
 #: measured on, but on other recordings.
@@ -51,6 +63,9 @@ FAILED_AT_ITS_ROUND = "Failed at its round's design"
 VARIANT = "pass rule"
 #: How a record names what a posterior with no measured bar on its narrowing is held to, as the pass rule writes it.
 LEARNED_RULE = "learned"
+#: The file of a set posterior's folder that keeps the experiment it was trained for: ``set_records.EXPERIMENT_FILE``,
+#: written here because that module loads torch; ``tests/test_applied_and_pending.py`` holds the two equal.
+EXPERIMENT_FILE = "experiment.json"
 
 
 def sets_to_check(draft) -> dict:
@@ -81,6 +96,38 @@ def draws_a_drive(posterior) -> bool:
     from core.SBI import check_sets
     trained = getattr(posterior, "experiment", None)
     return not isinstance(trained, experiments.Experiment) or check_sets.draws_a_drive(trained)
+
+
+def sets_of(experiment) -> tuple:
+    """The recordings each design of a posterior trained for ``experiment`` holds now, as (its name, the set made from
+    the experiment): a file that stands for a set holds the same ones, so none is read. A set that cannot be made is
+    left out, and there are none with no experiment."""
+    from core import experiments
+    from core.SBI import check_sets
+    found = []
+    for name in DESIGNS if isinstance(experiment, experiments.Experiment) else ():
+        try:
+            found.append((name, check_sets.made(name, experiment)))
+        except Refusal:
+            continue
+    return tuple(found)
+
+
+def saved_sets(folder) -> tuple:
+    """``sets_of`` a saved posterior, by its record's ``folder``, which keeps the whole experiment it was trained for;
+    none where that cannot be read."""
+    from core import experiments
+    try:
+        return sets_of(experiments.read_experiment(Path(folder) / EXPERIMENT_FILE))
+    except Refusal:
+        return ()
+
+
+def files_of(folder) -> dict:
+    """The experiments of a model's ``folder`` of them, by the digest a record of an earlier build names one by
+    (``check_sets.by_digest``). The caller gives the folder: this module does not import the engine's settings."""
+    from core.SBI import check_sets
+    return check_sets.by_digest(folder)
 
 
 def _members(manifest) -> "int | None":
@@ -156,7 +203,10 @@ class DesignReading:
     it, ``state`` (Passed, Failed, Not run yet, or Does not apply for a narrowed posterior's three designs), the
     ``record`` that says it (None for none), the parameter of least coverage at 0.95 with its coverage and its line
     (``least``), the floor's reading (``floor``), and the flagged and read observations of its predictive check;
-    ``unread``, for a design not run yet, that a full-size record holds it with no verdict that can be read."""
+    ``read_as``, the name the verdict was read under, its own or another design's of the same recordings; ``unread``,
+    for a design not run yet, that a full-size record holds it with no verdict that can be read; and ``elsewhere``, for
+    one, the newest full-size record that holds its name at other recordings than its own now, and which in words, ""
+    where the record does not tell them."""
     design: str
     state: str
     record: "str | None" = None
@@ -166,6 +216,8 @@ class DesignReading:
     read: "int | None" = None
     deciding: bool = True
     unread: bool = False
+    read_as: str = ""
+    elsewhere: "tuple[str, str] | None" = None
 
     @property
     def words(self) -> str:
@@ -197,10 +249,11 @@ class PassRuleReading:
     @property
     def words(self) -> str:
         """The saved view's column: "Passed at 3 of 3 designs", and that no bar on its narrowing was measured, or none
-        on its recordings, where none was; "Not checked", or for a narrowed posterior whether it passed at its round's
-        design."""
+        on its recordings, where none was; "Not checked", or that it was read only at recordings its designs do not hold
+        now; or for a narrowed posterior whether it passed at its round's design."""
         if self.of == 0:
-            return NOT_CHECKED
+            read = [one.elsewhere[1] for one in self.designs if one.elsewhere is not None]
+            return NOT_CHECKED if not read else READ_ELSEWHERE if any(read) else READ_UNKNOWN
         if self.narrowed:
             return PASSED_AT_ITS_ROUND if self.passed else FAILED_AT_ITS_ROUND
         said = PASSED_AT.format(self.passed, len([one for one in self.designs if one.deciding]))
@@ -230,37 +283,63 @@ def _rule_records(manifests, posterior_id: str) -> list:
     return sorted(found, key=lambda manifest: str(getattr(manifest, "created", "")), reverse=True)
 
 
-def _design_entry(manifest, design: str) -> "dict | None":
+def held_at(entry, now, sets=(), files=None) -> "tuple[bool, str]":
+    """Whether a record's ``entry`` was read at the recordings ``now``, a design's (None: they cannot be worked out),
+    and, where it was not, at which in words, "" where that cannot be told."""
+    if now is None:
+        return False, ""
+    from core.SBI import check_sets
+    read = check_sets.recorded_at(entry, sets, files)
+    if read is None:
+        return False, ""
+    same = check_sets.equal(read, now)
+    return same, "" if same else check_sets.told_apart(read, now)
+
+
+def entry_at(manifest, design: str, sets=(), files=None) -> "dict | None":
+    """The entry of the pass rule's record ``manifest`` that was read at the recordings ``design`` holds now, of
+    ``sets`` (``sets_of``), whatever name it was read under: one that holds a verdict before one that does not, then the
+    design's own. A narrowed posterior's round's design, by its name. None for none."""
+    now = dict(sets)
+    found = [entry for entry in _entries(manifest)
+             if (entry.get("name") == ROUND if design == ROUND else
+                 entry.get("name") != ROUND and held_at(entry, now.get(design), now.values(), files)[0])]
+    return min(found, key=lambda entry: (not isinstance(entry.get("passes"), bool), entry.get("name") != design),
+               default=None)
+
+
+def _entries(manifest) -> list:
     results = manifest.body.get("results") if isinstance(manifest.body.get("results"), dict) else {}
-    for entry in results.get("designs") or ():
-        if isinstance(entry, dict) and entry.get("name") == design:
-            return entry
-    return None
+    return [entry for entry in results.get("designs") or () if isinstance(entry, dict)]
 
 
-def pass_rule_of(manifests, posterior_id: str, *, narrowed: bool = False) -> PassRuleReading:
+def pass_rule_of(manifests, posterior_id: str, *, narrowed: bool = False, sets=(), files=None) -> PassRuleReading:
     """What the pass rule has said of the posterior ``posterior_id``, read from ``manifests`` (the store's diagnostic
-    records): for each design, the newest record read at the checks' full sizes that holds its verdict, True passed and
-    False failed, its state that design's; a design no such record holds is not run yet, and ``unread`` when a record
-    holds it with a verdict of any other kind, or none, which does not count. For a ``narrowed`` posterior the three
+    records): for each design, the newest record read at the checks' full sizes that holds a verdict of the recordings
+    the design holds now (``sets``, the posterior's by their designs' names: ``sets_of``), under whatever name, True
+    passed and False failed. A design no such record holds is not run yet: ``unread`` when one holds it with a verdict
+    of any other kind, or none, which does not count; ``elsewhere`` when one holds its name at other recordings, or at
+    recordings neither its text nor the model's ``files`` (``files_of``) tell. For a ``narrowed`` posterior the three
     designs do not apply and its round's design alone decides. Reads nothing."""
-    records = _rule_records(manifests, posterior_id)
+    records, now = _rule_records(manifests, posterior_id), dict(sets)
     rows = []
-    names = DESIGNS + (ROUND,) if narrowed else DESIGNS
-    for design in names:
+    for design in DESIGNS + (ROUND,) if narrowed else DESIGNS:
         if narrowed and design != ROUND:
             rows.append(DesignReading(design, DOES_NOT_APPLY, deciding=False))
             continue
-        found = next(((manifest, entry) for manifest in records
-                      if (entry := _design_entry(manifest, design)) is not None
-                      and isinstance(entry.get("passes"), bool)), None)
+        held = [(manifest, entry) for manifest in records
+                if (entry := entry_at(manifest, design, sets, files)) is not None]
+        found = next(((manifest, entry) for manifest, entry in held if isinstance(entry.get("passes"), bool)), None)
         if found is None:
-            unread = any(_design_entry(manifest, design) is not None for manifest in records)
-            rows.append(DesignReading(design, NOT_RUN, unread=unread))
+            named = [(manifest.id, held_at(entry, now.get(design), now.values(), files)) for manifest in records
+                     for entry in _entries(manifest) if entry.get("name") == design != ROUND]
+            elsewhere = next(((ident, at) for ident, (same, at) in named if not same), None)
+            rows.append(DesignReading(design, NOT_RUN, unread=bool(held), elsewhere=elsewhere))
             continue
         manifest, entry = found
         least = entry.get("least_coverage") if isinstance(entry.get("least_coverage"), dict) else None
         floor = entry.get("floor") if isinstance(entry.get("floor"), dict) else None
         rows.append(DesignReading(design, PASSED if entry["passes"] else FAILED, manifest.id, least, floor,
-                                  _whole(entry.get("flagged")), _whole(entry.get("predictive_read"))))
+                                  _whole(entry.get("flagged")), _whole(entry.get("predictive_read")),
+                                  read_as=entry.get("name") or design))
     return PassRuleReading(tuple(rows), narrowed=narrowed)
