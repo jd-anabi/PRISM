@@ -76,9 +76,9 @@ briefly, with the default its own `--help` states; a fourth section says how a t
 ### Configuration flags
 
 Taken by `prior`, the `sets` modes and the `identifiability` modes
-(`core.tool.config_args.add_config_flags`). `sets smoke` takes all three too, but needs none: `--model`
-and `--bounds` go with its `--experiment`, all given or none ([sets smoke](#sets-smoke)). `artifacts`
-takes none of them.
+(`core.tool.config_args.add_config_flags`). `sets smoke` takes all three too, and needs
+`--model` as well as `--bounds`, with its `--experiment` ([sets smoke](#sets-smoke)). `artifacts` takes
+none of them.
 
 - `--bounds PATH` — required. The bounds file declares which parameters are inferred, in what order
   and over what box. What a command loads
@@ -1213,10 +1213,9 @@ taken name among the diagnostics.
 
 The card test of sets of recordings: the whole route of this family end to end at small sizes on the
 card. Run it on a model of your own before its first long training, and after changing code the route
-reaches. `--model`, `--bounds` and `--experiment` say what it runs on, all three given or none; with
-none it runs on the hair bundle, the typed 3D model `HAIRBUNDLEGATINGSPRING3D`, over its own
-`master_tier1.txt`, for its `development` experiment. Its stages, each a public stage of its own, run
-in this order:
+reaches. `--model`, `--bounds` and `--experiment` say what it runs on, and all three are needed: PRISM
+comes with no model to run it on, and without them the command names them and runs nothing. Its
+stages, each a public stage of its own, run in this order:
 
 1. `prior` — the model's own prior, built on its kernel over the same file at the build's own sizes,
    as [prior](#prior) builds one, or the prior `--prior` names, loaded;
@@ -1238,9 +1237,9 @@ in this order:
 A narrowing round narrows a posterior of one variable, so for an experiment that records several the
 last two stages are left out, and a line says so.
 
-- `--model NAME` — the model to run on, given with `--bounds` and `--experiment` or not at all (default HAIRBUNDLEGATINGSPRING3D).
-- `--bounds PATH` — the model's bounds file, which its prior is built over (default that model's own master_tier1.txt).
-- `--experiment NAME` — the experiment to train for; the checks and the inferences are at the pair and the usual set made from it (default that model's development).
+- `--model NAME` — the model of your own to run on; needed, with `--bounds` and `--experiment`.
+- `--bounds PATH` — the model's bounds file, which its prior is built over; needed, with `--model` and `--experiment`.
+- `--experiment NAME` — the experiment to train for; needed, with `--model` and `--bounds`; the checks and the inferences are at the pair and the usual set made from it.
 - `--device auto|cpu|cuda` — `auto` picks the card as [Configuration flags](#configuration-flags) says; the card test runs on the card alone, so any other device is refused (default auto).
 - `--seed N` — the seed of the first stage; each stage after it draws from the next, so that no stage draws what another drew (default 0).
 - `--store-root PATH` — the store the card test writes, the recordings it simulates in a folder of their own inside it (default a fresh temporary directory, left on disk).

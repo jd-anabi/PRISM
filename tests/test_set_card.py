@@ -65,7 +65,8 @@ def test_the_new_designs_card_test_runs_end_to_end(models, tmp_path, capsys):
     root = tmp_path / "store"
     prior = _own_prior(root)
     capsys.readouterr()
-    assert main(["sets", "smoke", "--store-root", str(root), "--prior", prior, "--seed", "3"]) == 0
+    assert main(["sets", "smoke", "--model", _MODEL, "--bounds", str(config.bounds_folder(_MODEL) / "master_tier1.txt"),
+                 "--experiment", "development", "--store-root", str(root), "--prior", prior, "--seed", "3"]) == 0
     out = capsys.readouterr().out
     for stage in _STAGES:
         assert f"\n=== {stage} ===\n" in out and f"\n[ok] {stage} in " in out, (stage, out[-4000:])

@@ -107,10 +107,9 @@ _PER_LEAF = {
                     "--budget-minutes": (VALUE, "360"), **_value("--pass-rows", "--validation-rows", "--max-passes"),
                     "--batch-frames": (BEHAVIOUR, "measured on the card"),
                     "--call-frames": (BEHAVIOUR, "measured on the card")},
-    # the card test of sets of recordings: its own store, and the model's own prior built unless one is named
-    "sets smoke": {"--model": (BEHAVIOUR, "HAIRBUNDLEGATINGSPRING3D"),
-                   "--bounds": (BEHAVIOUR, "that model's own master_tier1.txt"),
-                   "--experiment": (BEHAVIOUR, "that model's development"),
+    # the card test of sets of recordings: what it runs on, which has no default; its own store, and the model's own
+    # prior built unless one is named
+    "sets smoke": {**_none("--model", "--bounds", "--experiment"),
                    "--device": (VALUE, None), "--seed": (VALUE, None),
                    "--store-root": (BEHAVIOUR, "a fresh temporary directory, left on disk"),
                    "--prior": (BEHAVIOUR, "the model's own, built on its kernel over the same box")},

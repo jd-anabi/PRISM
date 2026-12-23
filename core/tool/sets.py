@@ -85,22 +85,21 @@ it (``config_args.make_cfg``), as it does for ``prior``.
 ``sets train`` takes the prior ``prior`` builds for that model on its own kernel (``set_records.load_training_prior``),
 and refuses one an earlier PRISM made.
 
-THE CARD TEST (``smoke``, ``smoke_sets``). The model, the bounds file and the experiment that ``--model``, ``--bounds`` and
-``--experiment`` name, all three or none; with none, the typed 3D model over its own tier-1 box and its development
-experiment. Its prior is built on its own kernel over the same box at the build's own sizes (or the prior ``--prior``
-names, loaded), then, in small sizes on the card, each stage a public stage of its own: a training of three passes on the
-experiment's family; a calibration at the spontaneous pair and a step check at the usual set, ``bench``, both the sets the
-pass rule reads for a posterior trained for the experiment (``check_sets.read``); the use of each part of the input;
-recordings simulated at the usual set, written as the files ``sets infer`` reads and inferred from as ``sets infer``
-infers, the observation that inference writes read back and its digest held to the recordings written; a predictive check
-of that observation; a narrowing round of two passes around it; and an inference from the narrowed posterior on the same
-files, the posterior read with the consent to read a narrowed one. A round narrows a posterior of one variable alone, so
-for an experiment of several the card test leaves out the last two, and says so. Each stage is framed on the console
-(its banner, then its seconds, or the stage it failed in), and each record it writes is reported. The stages' seeds are
-the seed given and those after it, one a stage, so that no stage draws what another drew. It writes to a fresh temporary
-store unless ``--store-root`` names one, and the recordings it simulates are written in a folder of their own inside
-that store. It shows that the route runs on the card, not that anything is calibrated: at these sizes no check has
-power.
+THE CARD TEST (``smoke``, ``smoke_sets``). The model, the bounds file and the experiment that ``--model``, ``--bounds``
+and ``--experiment`` name, all three needed: PRISM comes with no model of its own to run it on. Its prior is built on
+its own kernel over the same box at the build's own sizes (or the prior ``--prior`` names, loaded), then, in small sizes
+on the card, each stage a public stage of its own: a training of three passes on the experiment's family; a calibration
+at the spontaneous pair and a step check at the usual set, ``bench``, both the sets the pass rule reads for a posterior
+trained for the experiment (``check_sets.read``); the use of each part of the input; recordings simulated at the usual
+set, written as the files ``sets infer`` reads and inferred from as ``sets infer`` infers, the observation that
+inference writes read back and its digest held to the recordings written; a predictive check of that observation; a
+narrowing round of two passes around it; and an inference from the narrowed posterior on the same files, the posterior
+read with the consent to read a narrowed one. A round narrows a posterior of one variable alone, so for an experiment of
+several the card test leaves out the last two, and says so. Each stage is framed on the console (its banner, then its
+seconds, or the stage it failed in), and each record it writes is reported. The stages' seeds are the seed given and
+those after it, one a stage, so that no stage draws what another drew. It writes to a fresh temporary store unless
+``--store-root`` names one, and the recordings it simulates are written in a folder of their own inside that store. It
+shows that the route runs on the card, not that anything is calibrated: at these sizes no check has power.
 
 Torch-free at import, like every parser module: the stage modules are imported inside the handlers, so ``--help``
 costs no torch import.
@@ -188,9 +187,9 @@ _TIMING_KNOBS = tuple(knob for knob in _TRAIN_KNOBS if knob not in ("resume_fit"
 _ROUND_KNOBS = ("hpd_level", "n_directions", "pass_rows", "validation_rows", "batch_frames", "max_passes",
                 "resume_fit", "continue_after")
 
-#: What the card test runs on when nothing is named: its model, the bounds file of the model's own folder it is configured
-#: over and its prior built over, and the experiment it trains for.
-SMOKE_MODEL, SMOKE_BOUNDS, SMOKE_EXPERIMENT = "HAIRBUNDLEGATINGSPRING3D", "master_tier1.txt", "development"
+#: What the card test needs named, each a flag of its own: the model, the bounds file its prior is built over, and the
+#: experiment it trains for.
+SMOKE_NEEDS = ("model", "bounds", "experiment")
 #: The two sets made from its experiment that it reads: the one it calibrates at, and the usual set, which its step check,
 #: its inferences, its predictive check and its round are at.
 SMOKE_DESIGNS = SMOKE_PAIR, SMOKE_BENCH = "spontaneous-pair", "bench"
@@ -591,14 +590,12 @@ def _round(args, store) -> int:
 
 # ── the card test ────────────────────────────────────────────────────────────────────────────────────────────────────
 def _smoke(args, store) -> int:
-    from core import config
-    named = [args.model, args.bounds, args.experiment]
-    if any(named) and not all(named):
-        raise UsageError("--model, --bounds and --experiment go together: give all three, the model, its bounds file and "
-                         f"its experiment, or none, for {SMOKE_MODEL} on its own {SMOKE_BOUNDS} and {SMOKE_EXPERIMENT}.")
-    if not any(named):
-        named = [SMOKE_MODEL, str(config.bounds_folder(SMOKE_MODEL) / SMOKE_BOUNDS), SMOKE_EXPERIMENT]
-    model, box, name = named[0], named[1], experiment_name(named[2])
+    missing = [flag for flag in SMOKE_NEEDS if not getattr(args, flag)]
+    if missing:
+        raise UsageError("--model, --bounds and --experiment are all needed: the card test runs on a model of your own, "
+                         "over one of its bounds files and for one of its experiments. Not given: "
+                         f"{', '.join(f'--{flag}' for flag in missing)}.", field=missing[0])
+    model, box, name = args.model, args.bounds, experiment_name(args.experiment)
     cfg = config_of(SimpleNamespace(model=model, bounds=box, device=args.device))
     experiment = experiment_of(cfg, name)
     stages, made = smoke_stages(experiment), "(build the model's own on its kernel)"
@@ -861,11 +858,11 @@ def _register_smoke(modes) -> None:
             "and an inference from it")
     smoke = modes.add_parser("smoke", help=text, description=text, allow_abbrev=False)
     value_flag(smoke, _SMOKE, "--model", default=None, metavar="NAME",
-                help="the model to run on, given with --bounds and --experiment or not at all")
+                help="the model of your own to run on; needed, with --bounds and --experiment")
     value_flag(smoke, _SMOKE, "--bounds", default=None, metavar="PATH",
-                help="the model's bounds file, which its prior is built over, given with --model and --experiment")
+                help="the model's bounds file, which its prior is built over; needed, with --model and --experiment")
     value_flag(smoke, _SMOKE, "--experiment", default=None, metavar="NAME",
-                help=f"the experiment to train for, given with --model and --bounds, by its name: {NAMED}; the checks "
+                help=f"the experiment to train for; needed, with --model and --bounds, by its name: {NAMED}; the checks "
                      f"and the inferences are at the pair and the usual set made from it")
     value_flag(smoke, _SMOKE, "--device", choices=("auto", "cpu", "cuda"), default="auto",
                 help="auto picks the card when CUDA is present with compute capability 8.0 or above, and cuda "

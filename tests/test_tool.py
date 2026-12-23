@@ -1469,10 +1469,9 @@ def test_every_sets_timing_flag_reaches_its_function_as_a_keyword(tool_env, monk
 def test_every_sets_smoke_flag_reaches_the_card_test(tool_env, monkeypatch, capsys, tmp_path):
     """Every flag of ``sets smoke`` reaches the card test: --prior the prior's reference, handed on only when given;
     --seed the seed, 0 when not given; --device the device; and --store-root the root of the store it is handed, a fresh
-    temporary one when not given. --model, --bounds and --experiment name what it runs on, all three or none: with none,
-    the typed 3D model over its own tier-1 box and its development experiment, at the pair and the bench set of its own
-    files. It takes no name and no note. For an experiment of several variables its first lines leave the narrowing
-    round out of the stages."""
+    temporary one when not given. --model, --bounds and --experiment name what it runs on, at the pair and the bench set
+    of the experiment's own files. It takes no name and no note. For an experiment of several variables its first lines
+    leave the narrowing round out of the stages."""
     import shutil
 
     from core import experiments
@@ -1481,9 +1480,9 @@ def test_every_sets_smoke_flag_reaches_the_card_test(tool_env, monkeypatch, caps
     bounds, _cell, root = tool_env
     smoked = _Rec(SimpleNamespace(seconds={"prior": 1.0, "train": 2.0}))
     monkeypatch.setattr(tool_sets, "smoke_sets", smoked)
-    given_root = tmp_path / "smoke store"
+    given_root, on = tmp_path / "smoke store", _smoke_on()
     capsys.readouterr()
-    assert main(["sets", "smoke", "--store-root", str(given_root), "--prior", "tp", "--seed", "7", "--device",
+    assert main(["sets", "smoke", *on, "--store-root", str(given_root), "--prior", "tp", "--seed", "7", "--device",
                  "cpu"]) == 0
     out = capsys.readouterr().out
     (cfg, experiment), kw = smoked.calls[0]
@@ -1501,7 +1500,7 @@ def test_every_sets_smoke_flag_reaches_the_card_test(tool_env, monkeypatch, caps
     assert str(cfg.hw.device) == "cpu"
     assert "[cfg] model=HAIRBUNDLEGATINGSPRING3D mode=SETS device=cpu" in out and "[smoke]" in out, out
     smoked.calls.clear()
-    assert main(["sets", "smoke", "--device", "cpu"]) == 0
+    assert main(["sets", "smoke", *on, "--device", "cpu"]) == 0
     _given, kw = smoked.calls[0]
     made = Path(kw["store"].root)
     try:
@@ -1518,14 +1517,41 @@ def test_every_sets_smoke_flag_reaches_the_card_test(tool_env, monkeypatch, caps
     (cfg, experiment), _kw = smoked.calls[0]
     assert (cfg.model, Path(cfg.sources["bounds"]).name, experiment.name) == (hair, "master.txt", both)
     assert "stages=prior,train,sbc,step,input-use,infer,ppc " in out and f"'{both}' family" in out, out
-    for bad in (["--bounds", bounds], ["--name", "s"], ["--experiment", "development"], ["--stor", "x"],
-                ["--model", hair], ["--model", hair, "--experiment", "development"], ["--model", hair, "--bounds", bounds]):
+    for bad in ([*on, "--name", "s"], [*on, "--stor", "x"]):
         smoked.calls.clear()
-        capsys.readouterr()
         assert main(["sets", "smoke", "--device", "cpu", *bad]) == 2, bad
         assert smoked.calls == [], bad
-        if bad[0] in ("--bounds", "--experiment", "--model"):
-            assert "--model, --bounds and --experiment go together" in capsys.readouterr().err, bad
+
+
+def _smoke_on(bounds: str = "master_tier1.txt", experiment: str = "development") -> list:
+    """What the card test is told to run on: the typed 3D model, one of its bounds files and one of its experiments."""
+    model = "HAIRBUNDLEGATINGSPRING3D"
+    return ["--model", model, "--bounds", str(config.bounds_folder(model) / bounds), "--experiment", experiment]
+
+
+def test_smoke_with_no_flags_names_them(tool_env, monkeypatch, capsys, tmp_path):
+    """``sets smoke`` with none of --model, --bounds and --experiment, or with some, runs nothing, makes no store and exits
+    2, in one line that names the three and those not given; the refusal it raises is under the field of the first."""
+    import tempfile
+
+    from core.tool import sets as tool_sets
+    from core.tool.config_args import UsageError
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "temp"))
+    (tmp_path / "temp").mkdir()
+    smoked = _Rec(SimpleNamespace(seconds={}))
+    monkeypatch.setattr(tool_sets, "smoke_sets", smoked)
+    model, box, experiment = (_smoke_on()[at:at + 2] for at in (0, 2, 4))
+    for given, missing in (([], "--model, --bounds, --experiment"), (model, "--bounds, --experiment"),
+                           (box, "--model, --experiment"), (experiment, "--model, --bounds"),
+                           (model + experiment, "--bounds"), (model + box, "--experiment"), (box + experiment, "--model")):
+        capsys.readouterr()
+        assert main(["sets", "smoke", "--device", "cpu", *given]) == 2, given
+        said = capsys.readouterr().err
+        assert "--model, --bounds and --experiment are all needed" in said and f"Not given: {missing}." in said, said
+        assert smoked.calls == [] and list((tmp_path / "temp").iterdir()) == [], given
+        with pytest.raises(UsageError) as refused:
+            tool_sets._smoke(SimpleNamespace(**{name: f"--{name}" in given for name in tool_sets.SMOKE_NEEDS}), None)
+        assert f"--{refused.value.field}" == missing.split(",")[0]
 
 
 def test_the_sets_consents_reach_the_loader_and_the_stage_only_when_given(tool_env, monkeypatch, capsys):
@@ -1645,7 +1671,8 @@ def test_the_sets_family_help_costs_no_torch(tool_env, monkeypatch, capsys, tmp_
     configuration and the names alone; no parser of the family matches an abbreviated option. The timing of a short fit
     takes the training's flags but the resumption of a kept one, the count of trainings and the continuation after a
     finished one, and the inference takes the observation's name; the card test takes the model, the bounds file, the
-    experiment, --device, --seed, --store-root and --prior alone, none of them required, and is the one mode whose store
+    experiment, --device, --seed, --store-root and --prior alone, the first three asked for by the command itself, all in
+    one refusal, and is the one mode whose store
     is a fresh temporary one unless --store-root names one. A bare ``sets`` names its modes. Ctrl-C gets each mode's own
     note: a set training and a narrowing round name their kept training, and a set training the continuation of an
     average stopped between two of its trainings, an inference names the observation a stop between its two records
@@ -1805,7 +1832,7 @@ def test_the_sets_family_help_costs_no_torch(tool_env, monkeypatch, capsys, tmp_
     assert err.startswith("prism sets: interrupted: " + tool_sets.TIMING_INTERRUPT_NOTE), err
     assert "--resume" not in err, err
     monkeypatch.setattr(tool_sets, "smoke_sets", _interrupted)
-    assert main(["sets", "smoke", "--device", "cpu", "--store-root", str(tmp_path / "smoke")]) == 130
+    assert main(["sets", "smoke", *_smoke_on(), "--device", "cpu", "--store-root", str(tmp_path / "smoke")]) == 130
     err = capsys.readouterr().err
     assert err.startswith("prism sets: interrupted: " + tool_sets.SMOKE_INTERRUPT_NOTE), err
     assert "--resume" not in err, err
@@ -2013,12 +2040,12 @@ def test_a_card_test_refused_before_it_writes_leaves_no_temporary_store(tmp_path
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
     before = set(tmp_path.iterdir())
     capsys.readouterr()
-    assert main(["sets", "smoke", "--device", "cpu"]) == 1
+    assert main(["sets", "smoke", *_smoke_on(), "--device", "cpu"]) == 1
     refused = _refused_lines(capsys.readouterr().err)
     assert len(refused) == 1 and refused[0].endswith(" (--device)"), refused
     assert set(tmp_path.iterdir()) == before, "a refused card test left its empty temporary store behind"
     named = tmp_path / "named store"
-    assert main(["sets", "smoke", "--device", "cpu", "--store-root", str(named)]) == 1
+    assert main(["sets", "smoke", *_smoke_on(), "--device", "cpu", "--store-root", str(named)]) == 1
     assert named.is_dir(), "a store --store-root names was removed"
 
 
