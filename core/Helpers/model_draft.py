@@ -1091,11 +1091,11 @@ def _judge(draft: Draft) -> tuple[Reading, dict]:
                             f"{counted(len(compiled.entry_points), 'drive')}. A recording measures "
                             f"{compiled.var_names[0]}, unless the experiment says otherwise."))
     scales, given, alone = _scales_of(draft, texts, units)
-    interval = _longest_interval(draft)
+    interval, whose = _longest_interval(draft)
     doc, how, saves, writes = None, {}, True, []
     if not any(line.kind == "err" for line in lines):
         doc = _document(draft, name, texts, compiled.param_names, scales)
-        lines += _judge_trial(draft, compiled, doc, units, interval)
+        lines += _judge_trial(draft, compiled, doc, units, interval, whose)
         try:
             if adds_ranges:
                 how, doc = {"alone": _ranges_alone(draft, compiled.param_names, units)}, draft.opened.doc
@@ -1267,12 +1267,14 @@ _TRIAL_WORDS = ((OverflowError, ": a number in it goes past the largest number t
                 (ValueError, ": a function in it is asked for a number that it has no value for"))
 
 
-def _longest_interval(draft: Draft) -> float:
+def _longest_interval(draft: Draft) -> tuple[float, str]:
     """The longest frame interval, in seconds, among the experiments of the model a draft was opened from, the bench ones
-    with them: the frames a run of it can have that take the longest step, and that let its time scale be the longest. The
-    one PRISM's first experiment has for a model with none."""
-    held = _experiments_of(draft.original) if draft.original else []
-    return max((experiment.frame_interval for _what, _path, experiment in held), default=experiments.FRAME_INTERVAL_S)
+    with them, and whose it is, as a sentence says it after the number: the frames a run of it can have that take the
+    longest step, and that let its time scale be the longest. The one PRISM's first experiment has, and "", for a model with
+    none."""
+    held = [experiment.frame_interval for _what, _path, experiment in _experiments_of(draft.original)] if draft.original else []
+    return (max(held), ", the longest frame interval among this model's experiments,") if held else (
+        experiments.FRAME_INTERVAL_S, "")
 
 
 def _too_slow(draft: Draft, units: dict, interval: float) -> str:
@@ -1284,9 +1286,10 @@ def _too_slow(draft: Draft, units: dict, interval: float) -> str:
     return frame_steps.too_slow(in_seconds(hi, units["t_scale"]), interval)
 
 
-def _judge_trial(draft: Draft, compiled, doc: dict, units: dict, interval: float) -> list[Line]:
+def _judge_trial(draft: Draft, compiled, doc: dict, units: dict, interval: float, whose: str) -> list[Line]:
     """The trial of the model: ``TRIAL_STEPS`` steps, undriven, at the usual values, of the longest step a run takes,
-    one frame of ``interval`` seconds over the upper limit of the time scale, in double precision on the processor, the
+    one frame of ``interval`` seconds, ``whose`` as ``_longest_interval`` says it, over the upper limit of the time
+    scale, in double precision on the processor, the
     starts and the noise from a fixed seed. Every state must be a number in single precision too, the precision of a
     simulation: a path past its largest number is finite here and infinite there."""
     import numpy as np
@@ -1313,7 +1316,7 @@ def _judge_trial(draft: Draft, compiled, doc: dict, units: dict, interval: float
         at = int(ran_away.any(dim=0).nonzero()[0])
         which = compiled.var_names[int(ran_away[:, at].nonzero()[0])]
         return [Line("err", f"A trial of {TRIAL_STEPS} steps does not stay finite: {which} is no number any more after step "
-                            f"{at}. Its step is the longest a run takes, {frame_steps.in_ms(interval)} over the upper "
+                            f"{at}. Its step is the longest a run takes, {frame_steps.in_ms(interval)}{whose} over the upper "
                             f"limit of t_scale, and a higher limit makes it finer: try that first. Then look at the "
                             f"equations, the usual values and the starts.", field="equation")]
     most = "" if _too_slow(draft, units, interval) else (

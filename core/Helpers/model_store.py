@@ -1176,7 +1176,8 @@ def bounds_trouble(doc: dict, path, units, frame_interval: "float | None" = None
     lost = derived.without_a_unit(cfg.rescale_idx, compiled.entry_points, compiled.constants, cfg.units_dict)
     if lost:
         return (f"It ranges the temperature {lost[0]}, and the units, {' '.join(cfg.units_dict)}, name no force and length, "
-                f"such as pN and nm, to give the force it implies in.")
+                f"such as pN and nm, to give {derived.scale_words(lost[0], cfg.rescale_idx, compiled.entry_points)} it "
+                f"implies in.")
     return ""
 
 

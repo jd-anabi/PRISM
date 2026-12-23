@@ -471,9 +471,9 @@ def _rises(as_read: torch.Tensor, joined: dict, parts: list, said: str) -> tuple
 
 def parts_read(encoder, family) -> list:
     """The parts of the input whose use is read, in the order the encoder ``encoder`` joins them: every one but the drive
-    of a ``family`` that drives nothing, which no recording it draws holds, so that putting its mean there could change
-    no loss."""
-    return [part for part in encoder.parts if part != "drive" or family.entry_points]
+    of a ``family`` that drives nothing, whatever drives it names, which no recording it draws holds, so that putting its
+    mean there could change no loss."""
+    return [part for part in encoder.parts if part != "drive" or family.driven]
 
 
 @public_entry

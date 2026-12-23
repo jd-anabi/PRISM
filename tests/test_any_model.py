@@ -458,6 +458,24 @@ def test_a_temperature_on_units_with_no_force_is_refused_by_its_own_name(tmp_pat
         assert "Temp" in said and "force" in said, said
 
 
+def test_a_temperature_names_the_scale_it_stands_for(tmp_path):
+    """Where units cannot give the scale a temperature stands for, the prior and the bounds file name that scale: the force
+    scale for a force's f_scale, and any other as the model does."""
+    entry = {"name": "V", "unit": "m/s", "scale": "v_scale", "derived": {"expr": "k*k_B*Temp/drag", "inputs": {"Temp": "K"}}}
+    slow = _doc("ANYDRAG", [_variable("x", "-k*x + V", "d")], entry_points=[entry],
+                constants={"k_B": {"value": 1.380649e-23, "unit": "J/K"}, "drag": {"value": 1e-9, "unit": "N*s"}},
+                scales={"Temp": _scale(300.0, 280.0, 310.0, "K")})
+    for doc, scale, other in ((slow, "v_scale", "force scale"), (_warm(), "force scale", "f_scale")):
+        with _typed(tmp_path, doc):
+            with pytest.raises(Refusal) as refused:
+                set_prior.build_set_prior(_config(doc["name"], units=("nm", "ms")), store=ArtifactStore(tmp_path / "store"),
+                                          **_TINY)
+            held = model_store.load_user_model(config.model_file(doc["name"]))
+            said = model_store.bounds_trouble(held, config.bounds_folder(doc["name"]) / "default.json", ("nm", "ms"))
+            for words in (str(refused.value), said):
+                assert "Temp" in words and scale in words and other not in words, words
+
+
 def test_a_temperature_that_implies_no_force_needs_none(tmp_path):
     """A temperature that sets the size of a speed is on units with no force as it stands: its record gives the relation
     and no constant that needs one."""
@@ -519,6 +537,9 @@ def test_a_model_never_driven_has_no_drive_among_its_inputs(hair, tmp_path):
             assert "drive" in made.parts
             assert set_checks.parts_read(made, quiet.family) == [part for part in made.parts if part != "drive"]
     pushed = experiments.read_experiment(config.experiments_folder(TYPED_MODEL) / "development.json")
+    # and a family that names a drive's place and draws no drive has none either
+    named = replace(pushed, family=replace(pushed.family, conditions=(0, 0)))
+    assert named.family.entry_points and "drive" not in set_checks.parts_read(encoder(named), named.family)
     made = encoder(pushed)
     assert set_checks.parts_read(made, pushed.family) == list(made.parts) and "drive" in made.parts
 

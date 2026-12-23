@@ -1700,7 +1700,8 @@ def test_a_slow_model_is_judged_at_the_longest_frames_of_its_experiments(models,
     draft.variables = [_variable(drift="mu*x", noise="0", start=1.0)]
     draft.params["mu"].update(value=1e4, lo=1e3, hi=1e5)
     (line,) = _errors(draft)
-    assert "Its step is the longest a run takes, 50 ms over the upper limit of t_scale" in line.sentence, line
+    assert ("Its step is the longest a run takes, 50 ms, the longest frame interval among this model's experiments, over the "
+            "upper limit of t_scale, and a higher limit makes it finer") in line.sentence, line
 
 
 # ── files of an earlier PRISM, and models without a units file ───────────────────────────────────────────────────────

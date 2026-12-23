@@ -192,14 +192,16 @@ def _own_order(cfg, spec) -> list:
 
 def _refuse_units_with_no_force(cfg) -> None:
     """Refuse, under the units, a box that declares a temperature in place of a scale the model works out from it, the
-    force scale, when its units cannot give that scale: Boltzmann's constant needs a force and a length."""
+    hair bundle's force scale say, when its units cannot give that scale: Boltzmann's constant needs a force and a
+    length."""
     lost = derived.without_a_unit(cfg.rescale_idx, cfg.entry_points, registry.get(cfg.model).compiled.constants,
                                   cfg.units_dict)
     if lost:
         units = " ".join(str(unit) for unit in cfg.units_dict)
         raise Refusal(f"The units must name a force unit and a length unit, such as pN and nm, for a bounds file that "
-                      f"declares the temperature {lost[0]} in place of the force scale, which is "
-                      f"derived from it with Boltzmann's constant in those units; got '{units}'.", field="units")
+                      f"declares the temperature {lost[0]} in place of "
+                      f"{derived.scale_words(lost[0], cfg.rescale_idx, cfg.entry_points)}, which is derived from it with "
+                      f"Boltzmann's constant in those units; got '{units}'.", field="units")
 
 
 def _labels(cfg, spec, keys: list) -> list:

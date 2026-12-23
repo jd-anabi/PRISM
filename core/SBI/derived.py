@@ -79,6 +79,14 @@ def temperatures(rescale_idx: dict, entry_points) -> tuple:
     return tuple(name for name in rescale_idx if name in found)
 
 
+def scale_words(temperature: str, rescale_idx: dict, entry_points) -> str:
+    """What a sentence calls the scale that the box's ``temperature`` stands in for: "the force scale" for a force's
+    f_scale, "the scale v_scale" for any other."""
+    entry = next(one for one in _warm(rescale_idx, entry_points) if temperature in one.inputs)
+    force = entry.scale == "f_scale" and units.dimension(entry.unit) == units.dimension("N")
+    return "the force scale" if force else f"the scale {entry.scale}"
+
+
 def uses_derived_f_scale(rescale_idx: dict, entry_points) -> bool:
     """Whether a scale of the box is worked out from a temperature it declares: tier 1 is ON for this run."""
     return bool(_warm(rescale_idx, entry_points))
