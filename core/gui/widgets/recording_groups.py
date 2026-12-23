@@ -37,6 +37,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 from core import experiments
+from core.Helpers import model_store
 from core.refusals import Refusal
 
 from .. import design, style
@@ -59,6 +60,9 @@ INTERVAL_WORDS = "Frame interval"
 MS, HZ = "ms", "Hz"
 #: How the list of a group names a drive, of several.
 DRIVEN_BY = "Driven by {}"
+#: What a group says of an amplitude typed while another unit stood beside it: the unit then, the drive, and its own.
+TYPED_IN_TEXT = "Typed in {}; {} is given in {}: the number stands as it was typed."
+THE_DRIVE_WORDS = "the drive"
 WHICH_WORDS = "Which drive this is"
 #: What a file row asks before it goes while it holds a file or a frame interval, and what a drive asks while it holds a
 #: file.
@@ -107,23 +111,42 @@ def _phase_of(component) -> float:
     return float(component.settings.get("phase") or 0.0)
 
 
-def _cannot_be_shown(condition, drives: "dict | None") -> str:
-    """Why the drive ``condition`` of a saved experiment is none this table holds, with ``drives`` those a recording may
-    have, None while nobody knows them: its name and what it is; "" for one it holds. The phase the table has for every
-    tone is another drive's to say too (``RecordingGroups.fill_from``)."""
-    held, on = condition.components, list(dict.fromkeys(one.entry_point for one in condition.components))
+def _listed(names) -> str:
+    *others, last = names
+    return f"{', '.join(others)} and {last}" if others else last
+
+
+def _saved_drive(condition, on: bool) -> str:
+    """How a sentence names the drive ``condition`` of a saved experiment, whose own name in its file no page shows: by its
+    tones' frequencies, "the drive at 30 Hz", with ``on`` the one it is on too, "the drive at 30 Hz on F"; and one that is
+    not of tones alone by what it is on, "a drive on F"."""
+    held = condition.components
+    entries = _listed(list(dict.fromkeys(one.entry_point for one in held)))
     if any(one.kind != "sin" for one in held):
-        return f"{condition.name} is not of tones alone"
-    if len(on) > 1:
-        return f"{condition.name} is on {', '.join(on[:-1])} and {on[-1]} at once"
+        return f"a drive on {entries}"
+    return f"the drive at {_listed([format(one.settings['freq'], 'g') for one in held])} Hz" + (f" on {entries}" if on else "")
+
+
+def _cannot_be_shown(condition, drives: "dict | None", *, on: bool, trained: bool) -> str:
+    """Why the drive ``condition`` of a saved experiment is none this table holds, with ``drives`` those a recording may
+    have, None while nobody knows them: those the posterior in use was ``trained`` on, or else the model's. It is named by
+    what it is, with ``on`` the drive it is on too; "" for one it holds. The phase the table has for every tone is another
+    drive's to say too (``RecordingGroups.fill_from``)."""
+    held, entries = condition.components, list(dict.fromkeys(one.entry_point for one in condition.components))
+    named = _saved_drive(condition, on)
+    if any(one.kind != "sin" for one in held):
+        return f"{named} is not of tones alone"
+    if len(entries) > 1:
+        return f"{_saved_drive(condition, False)} is on {_listed(entries)} at once"
     if len(held) > len(KINDS):
-        return f"{condition.name} has {len(held)} tones, and a drive here has one or two"
+        return f"{named} has {len(held)} tones, and a drive here has one or two"
     if any(one.settings.get("offset") for one in held):
-        return f"{condition.name} has a constant part, which a drive here has not"
+        return f"{named} has a constant part, which a drive here has not"
     if len({_phase_of(one) for one in held}) > 1:
-        return f"{condition.name} has tones at two phases, and the table has one for every tone"
-    if drives is not None and on[0] not in drives:
-        return f"{condition.name} is on {on[0]}, which the posterior in use was not trained on"
+        return f"{named} has tones at two phases, and the table has one for every tone"
+    if drives is not None and entries[0] not in drives:
+        return f"{_saved_drive(condition, False)} is on {entries[0]}, which " + (
+            "the posterior in use was not trained on" if trained else "this model has not")
     return ""
 
 
@@ -328,6 +351,7 @@ class Group(QWidget):
         self._on = on                        # the drive it is of, by its name; "" while nobody has said
         self._of = of                        # the model that drive is of; "" while nobody has said
         self._typed_in = ""                  # the unit its amplitudes were typed in; "" while nobody has said
+        self._beside = ["", ""]              # the unit that stood beside each amplitude as it was typed last
         self._drives: "dict | None" = None   # the drives a recording may have, each with its unit; None: not known
         self._model, self._several = "", False              # the model they are of, and whether it has several
         box = QVBoxLayout(self)
@@ -351,6 +375,8 @@ class Group(QWidget):
         head.setSpacing(design.scaled(design.SIZE["row_gap"]))
         box.addLayout(head)                  # in the group's layout first: a widget with no parent shown is a window
         self._amplitude_line = None          # a drive's second line of its head: its amplitudes, and its remove button
+        self.elsewhere = MessageRow("warn", "")          # that an amplitude was typed in another unit than its drive's
+        self.elsewhere.setVisible(False)
         self.kind = None
         self.frequencies: list = []
         self.amplitudes: list = []
@@ -387,9 +413,12 @@ class Group(QWidget):
             self.remove_button.clicked.connect(lambda: self.remove_pressed.emit(self))
             self._lay_out_the_head()
         head.addStretch(1)
+        box.addWidget(self.elsewhere)
         if self._amplitude_line is not None:
             self._amplitude_line.addStretch(1)
             self._amplitude_line.addWidget(self.remove_button)
+            for at, amplitude in enumerate(self.amplitudes):
+                amplitude.textChanged.connect(lambda _text, at=at: self._amplitude_typed(at))
         self.reading = MessageRow("err", "")
         self.reading.setVisible(False)
         self._said = ""
@@ -416,17 +445,17 @@ class Group(QWidget):
             for part in (words(), self.amplitudes[0], words(), self.amplitudes[1], words()):
                 self._amplitude_line.addWidget(part)
         two = self.tones == 2
-        at, first_and, hz, amplitude, second_and, unit = self._words
+        at, first_and, hz, amplitude, second_and, _unit = self._words
         at.setText("Tones at" if two else "Tone at")
         hz.setText(f"{HZ},")
         amplitude.setText(f"amplitude{'s' if two else ''}")
-        unit.setText(self.unit())
         for part in (first_and, second_and):
             part.setText("and")
             part.setVisible(two)
         for index in range(2):
             self.frequencies[index].setVisible(index < self.tones)
             self.amplitudes[index].setVisible(index < self.tones)
+        self._say_the_unit()
 
     def _kind_chosen(self) -> None:
         self.tones = int(self.kind.currentData())
@@ -475,13 +504,29 @@ class Group(QWidget):
         self.which.setVisible(bool(given) and (len(given) > 1 or not among))
         self.driven_by.setText(DRIVEN_BY.format(self._on))
         self.driven_by.setVisible(among and several and self.which.isHidden())
-        self._words[-1].setText(self.unit())
+        self._say_the_unit()
 
     def _which_chosen(self, at: int) -> None:
         if at >= 0:
             self._take(self.which.itemData(at))
-        self._words[-1].setText(self.unit())
+        self._say_the_unit()
         self.changed.emit()
+
+    def _amplitude_typed(self, at: int) -> None:
+        self._beside[at] = self.unit()
+        self._say_the_unit()
+
+    def _say_the_unit(self) -> None:
+        """The unit beside the amplitudes; and, under them, that one of them was typed while another stood there, the number
+        being read in this one now, until it is typed again."""
+        unit = self.unit()
+        self._words[-1].setText(unit)
+        was = next((beside for amplitude, beside in zip(self.amplitudes[:self.tones], self._beside)
+                    if amplitude.text().strip() and unit and beside and not model_store.one_unit(beside, unit)), "")
+        if was:
+            self.elsewhere.set_sentence(TYPED_IN_TEXT.format(was, self._on if self._is_among_them() else THE_DRIVE_WORDS,
+                                                              unit), lead=LEADS["warn"])
+        self.elsewhere.setVisible(bool(was))
 
     def on(self) -> str:
         """The drive it is of, by its name, as there was one, or as chosen or remembered; "" while nobody has said."""
@@ -510,9 +555,9 @@ class Group(QWidget):
 
     def set_tone_values(self, tones) -> None:
         self.set_tones(len(tones))
-        for at, (frequency, amplitude) in enumerate(tones):
-            self.frequencies[at].setText("" if frequency is None else f"{frequency:g}")
-            self.amplitudes[at].setText("" if amplitude is None else f"{amplitude:g}")
+        for at, (frequency, amplitude) in enumerate(tones):          # every digit: one at an end of a range stays in it
+            self.frequencies[at].setText("" if frequency is None else f"{frequency:.12g}")
+            self.amplitudes[at].setText("" if amplitude is None else f"{amplitude:.12g}")
 
     def typed(self) -> bool:
         return any(row.typed() for row in self.table.rows())
@@ -548,6 +593,7 @@ class RecordingGroups(QWidget):
         self._made = 0
         self._drives: "dict | None" = None   # the drives a recording may have, each with its unit; None: not known
         self._whose: dict = {}               # the model they are of, and whether it has several
+        self._trained = False                # whether they are those a posterior in use was trained on
         self._every = ""                     # what the box of every recording's frame interval holds, for a new row
         self._marked: dict = {}              # a refusal's sentence under a row, by the row, until the row is edited
         self._frames = FileFrames()          # each file's frames, read off the window's thread
@@ -571,12 +617,14 @@ class RecordingGroups(QWidget):
         self._numbered()
 
     # ── the drives a recording may have ──
-    def set_drives(self, drives: "dict | None", *, model: str = "", several: bool = False) -> None:
+    def set_drives(self, drives: "dict | None", *, model: str = "", several: bool = False, trained: bool = False) -> None:
         """The drives a recording may have, by their names, each with the unit it is given in: none of them for a
         posterior trained on spontaneous recordings alone, with which no drive is added; None while nobody knows them. They
-        are of ``model``, which has ``several`` where the posterior may read one of them alone. A drive that stands in the
-        table stays, its files with it."""
+        are of ``model``, which has ``several`` where the posterior may read one of them alone, and are those the posterior
+        in use was ``trained`` on, or, with none in use, the model's. A drive that stands in the table stays, its files with
+        it."""
         drives, whose = None if drives is None else dict(drives), {"model": model, "several": several}
+        self._trained = trained
         if (drives, whose) == (self._drives, self._whose):
             return
         self._drives, self._whose = drives, whose
@@ -885,9 +933,10 @@ class RecordingGroups(QWidget):
         self._marked = {}
         groups, left, phase = {None: self.spontaneous}, [], None
         for condition in experiment.conditions:
-            why = _cannot_be_shown(condition, self._drives)
+            why = _cannot_be_shown(condition, self._drives, on=self.names_drives(), trained=self._trained)
             if not why and phase not in (None, _phase_of(condition.components[0])):
-                why = f"{condition.name} is at another phase, and the table has one for every tone"
+                why = (f"{_saved_drive(condition, self.names_drives())} is at another phase, and the table has one for every "
+                       f"tone")
             if why:
                 left.append(why)
                 continue

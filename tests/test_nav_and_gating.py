@@ -3196,8 +3196,8 @@ def test_fill_sets_the_drives_phase_its_saved_tones_share(tmp_path, monkeypatch)
         assert [group.tone_values() for group in page.groups.drives()] == [((31.64, 2e-12),)]
         assert page.form.rows["drive_phase"].value() == 0.25
         assert page.form.rows["bench"].line.words == (
-            "One drive of apart is left out, with its recordings: tone_100 is at another phase, and the table has one for "
-            "every tone.")
+            "One drive of apart is left out, with its recordings: the drive at 100 Hz is at another phase, and the table has "
+            "one for every tone.")
 
 
 def test_a_saved_bench_experiment_that_cannot_be_read_is_said_under_its_list(tmp_path, monkeypatch):

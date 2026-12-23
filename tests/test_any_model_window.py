@@ -716,9 +716,9 @@ def test_a_fill_leaves_a_drive_the_table_cannot_show_and_says_which(models):
     assert [entry.drive for entry in page.groups.entries()] == [0, 1, 1, 2, 2], "a recording under another's drive"
     kind, said = _line(page, "bench")
     assert kind == "warn"
-    assert said == ("4 drives of earlier are left out, with their recordings: three has 3 tones, and a drive here has one "
-                    "or two; stepped is not of tones alone; pushed has a constant part, which a drive here has not; across "
-                    "is on F and G at once.")
+    assert said == ("4 drives of earlier are left out, with their recordings: the drive at 10, 20 and 40 Hz on F has 3 tones, "
+                    "and a drive here has one or two; a drive on F is not of tones alone; the drive at 50 Hz on F has a "
+                    "constant part, which a drive here has not; the drive at 5 and 6 Hz is on F and G at once.")
 
 
 def test_a_fill_takes_the_phase_of_the_drives_it_fills(models):
@@ -735,14 +735,14 @@ def test_a_fill_takes_the_phase_of_the_drives_it_fills(models):
 
     _bench(page, experiment, {"stepped": (_tone("F", kind="step"),), "one": (at(1.0),)}, name="beside")
     assert phase.value() == 1.0 and len(page.groups.drives()) == 1
-    assert _line(page, "bench") == ("warn", "One drive of beside is left out, with its recordings: stepped is not of tones "
-                                            "alone.")
+    assert _line(page, "bench") == ("warn", "One drive of beside is left out, with its recordings: a drive on F is not of "
+                                            "tones alone.")
     _bench(page, experiment, {"a": (at(2.0),), "b": (at(1.0, 31.0),), "c": (at(2.0, 32.0),),
                               "d": (at(2.0, 33.0), at(1.0, 34.0))}, name="two")
     assert phase.value() == 2.0 and [drive.tone_values()[0][0] for drive in page.groups.drives()] == [30.0, 32.0]
-    assert _line(page, "bench") == ("warn", "2 drives of two are left out, with their recordings: b is at another phase, "
-                                            "and the table has one for every tone; d has tones at two phases, and the table "
-                                            "has one for every tone.")
+    assert _line(page, "bench") == ("warn", "2 drives of two are left out, with their recordings: the drive at 31 Hz on F "
+                                            "is at another phase, and the table has one for every tone; the drive at 33 and "
+                                            "34 Hz on F has tones at two phases, and the table has one for every tone.")
     _bench(page, experiment, {"stepped": (_tone("F", kind="step"),)}, name="none")
     assert phase.value() == 2.0, "a fill of no drive moved the phase"
 
@@ -754,8 +754,8 @@ def test_a_fill_that_leaves_nothing_out_says_nothing(models):
     experiment = _experiment(model, ("F", "G"))
     page = _step5(_in_use(model, experiment))
     _bench(page, experiment, {"stepped": (_tone("F", kind="step"),)})
-    assert _line(page, "bench") == ("warn", "One drive of earlier is left out, with its recordings: stepped is not of tones "
-                                            "alone.")
+    assert _line(page, "bench") == ("warn", "One drive of earlier is left out, with its recordings: a drive on F is not of "
+                                            "tones alone.")
     _bench(page, experiment, {"kept": (_tone("G", 12.0),)}, name="whole")
     assert _line(page, "bench")[1] == ""
 
@@ -769,8 +769,100 @@ def test_a_fill_leaves_a_drive_the_posterior_never_drew(models):
     _bench(page, trained, {"mine": (_tone("F", 12.0),), "other": (_tone("G", 13.0),)})
     drive, = page.groups.drives()
     assert drive.tone_values() == ((12.0, 1e-7),)
-    assert _line(page, "bench") == ("warn", "One drive of earlier is left out, with its recordings: other is on G, which "
-                                            "the posterior in use was not trained on.")
+    assert _line(page, "bench") == ("warn", "One drive of earlier is left out, with its recordings: the drive at 13 Hz is "
+                                            "on G, which the posterior in use was not trained on.")
+
+
+def test_a_fill_with_no_posterior_leaves_out_a_drive_the_model_has_not(models):
+    """With no posterior in use the drives of the table are the model's, and a drive of the saved experiment that is none of
+    them is said to be none of the model's; nothing is said of a posterior there is not."""
+    model = _saved("PUSHED", (("F", ("N", "f_scale")),))
+    experiment = _experiment(model, ("F",))
+    page = _step5(_in_use(model, experiment, posterior=False))
+    _bench(page, experiment, {"mine": (_tone("F", 12.0),), "other": (_tone("G", 13.0),)})
+    assert _line(page, "bench") == ("warn", "One drive of earlier is left out, with its recordings: the drive at 13 Hz is "
+                                            "on G, which this model has not.")
+
+
+def test_a_fill_writes_every_digit_of_its_numbers(models):
+    """A tone at the very top of the range the posterior was trained on fills the table as itself, and not as the nearest of
+    six digits, which may be a hair over the range: its frequency, its amplitude and its phase; so nothing is refused."""
+    model = _saved("PUSHED", (("F", ("N", "f_scale")),))
+    used = _in_use(model, _experiment(model, ("F",)))
+    top = {"freq": 226.194671, "amp": 1.23456789e-7, "phase": 6.28318530718, "offset": 0.0}
+    sine = {key: Box(value / 100, value, "log") for key, value in top.items() if key in ("freq", "amp")}
+    trained = _trained_on(used.posterior.experiment, boxes={"sin": {**used.posterior.experiment.family.boxes["sin"], **sine,
+                                                                   "phase": Box(0.0, top["phase"], "linear")}})
+    used.posterior.experiment = trained
+    page = _step5(used)
+    _bench(page, trained, {"top": (ComponentSpec("sin", "F", top),)})
+    drive, = page.groups.drives()
+    assert drive.tone_values() == ((top["freq"], top["amp"]),)
+    assert page.form.rows["drive_phase"].value() == top["phase"]
+    page._names.other_name.setText("filled")
+    for row, _group in page.groups.rows():
+        row.path.set_value(_recording(models, "filled"))
+    assert _stopped_by(page) == []
+
+
+def test_an_amplitude_typed_in_one_unit_and_read_in_another_is_said(models):
+    """Two drives of two units: an amplitude typed under the one in pN stands as the same number under the one in N. That is
+    said under the drive until the amplitude is typed again; under two tones, until each is. An amplitude that is blank, or
+    typed before anybody said which drive it is of, or one a fill wrote, says nothing."""
+    model = _saved("PUSHED", (("F", ("pN", "f_scale")), ("G", ("N", "g_scale"))))
+    experiment = _experiment(model, ("F",))
+    page = _step5(_in_use(model, experiment, posterior=False))
+    page.groups.add_drive_button.click()
+    drive, = page.groups.drives()
+
+    def told() -> str:
+        page.read_facts()
+        return drive.elsewhere.sentence.plain_text() if drive.elsewhere.isVisibleTo(page) else ""
+
+    def on(name: str) -> None:
+        drive.which.setCurrentIndex(drive.which.findData(name))
+
+    said = "Attention. Typed in {}; {} is given in {}: the number stands as it was typed."
+    on("F")
+    on("G")
+    assert told() == ""                                                  # nothing is typed yet
+    on("F")
+    drive.amplitudes[0].setText("2e-7")
+    assert told() == ""
+    on("G")
+    assert told() == said.format("pN", "G", "N") and drive.unit() == "N"
+    drive.amplitudes[0].setText("2e-19")
+    assert told() == ""
+    drive.set_tones(2)
+    drive.amplitudes[1].setText("3e-19")
+    on("F")
+    assert told() == said.format("N", "F", "pN")
+    drive.amplitudes[1].setText("3e-7")
+    assert told() == said.format("N", "F", "pN")
+    drive.amplitudes[0].setText("2e-7")
+    assert told() == ""
+    _bench(page, experiment, {"mine": (_tone("G", 12.0),)})
+    drive, = page.groups.drives()
+    assert told() == ""
+
+
+@pytest.mark.parametrize("family, said", [
+    ({"kinds": {"step": 1.0}, "boxes": {"step": {"amp": Box(1e-9, 1e-6, "log"), "onset": Box(0.1, 0.9, "linear")}}},
+     "The tone at 30 Hz: the posterior in use was trained on drives of other kinds, and reads no tone. Remove this drive."),
+    ({"boxes": {"sin": {"amp": Box(1e-9, 1e-6, "log"), "freq": Box(1.0, 200.0, "log"), "phase": Box(0.0, 6.0, "linear"),
+                        "offset": Box(1e-9, 1e-6, "linear")}}},
+     "The tone at 30 Hz: the posterior in use was trained on drives with a constant part, which a drive here has not. Remove "
+     "this drive.")])
+def test_a_posterior_trained_on_no_tone_or_on_a_constant_part_takes_no_drive(models, monkeypatch, family, said):
+    """A drive of the table is of tones with no constant part. A posterior trained on drives of another kind alone reads none,
+    and one trained on tones about a constant part reads none without it: each is said under the drive, and nothing starts."""
+    model = _saved("PUSHED", (("F", ("N", "f_scale")),))
+    used = _in_use(model, _experiment(model, ("F",)))
+    used.posterior.experiment = _trained_on(used.posterior.experiment, **family)
+    page = _step5(used)
+    drive = _one_drive(page, models)
+    assert _stopped_by(page)[:1] == [said] and drive.said() == said
+    assert _drives_handed(page, monkeypatch) == []
 
 
 # ── the frame interval, once no file is there ────────────────────────────────────────────────────────────────────────

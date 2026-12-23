@@ -425,7 +425,7 @@ class InferPanel(StepPage):
         experiment = getattr(self._set_posterior(), "experiment", None)
         model = getattr(experiment, "model", None) or self._model() or self._opening or None
         self.groups.set_drives(set_models.drives_of(model, experiment), model=model or "",
-                               several=set_models.has_several_drives(model))
+                               several=set_models.has_several_drives(model), trained=experiment is not None)
 
     def _give_the_interval(self) -> None:
         """The box of every recording's frame interval filled with that of the experiment the posterior in use was trained
