@@ -342,6 +342,12 @@ STEPS_TEXT = ", each integrated over {:,} steps"
 NEVER_BUILT_TEXT = "No prior has been built on this computer yet, so the time is not known."
 NO_LENGTH_TEXT = "The last build on this computer has no length that can be read, so the time is not known."
 TOOK_TEXT = "{}: the last build on this computer took {}."
+#: The same where a build of another model came after it; and a last build that was another model's, or that does not say
+#: whose it was, whose time is none of this one's.
+TOOK_OF_THIS_TEXT = "{}: the last build of this model on this computer took {}."
+TOOK_OF_ANOTHER_TEXT = ("The last build on this computer took {}, of the model {}, so the time is not known for this one.")
+TOOK_OF_NONE_TEXT = ("The last build on this computer took {}, and does not say of which model, so the time is not known for "
+                     "this one.")
 #: How a posterior trained on a bounds file reads, by the kind of observation a configuration made from it has.
 READS = {"chi": "a frequency response", "forced": "a spontaneous recording and one driven recording",
          "spontaneous": "a spontaneous recording only"}
@@ -378,10 +384,11 @@ def build_length(took) -> "float | None":
     return seconds if math.isfinite(seconds) and 0 < seconds <= LONGEST_BUILD_S else None
 
 
-def build_words(took) -> str:
-    """The build's main button, named for its outcome, with how long the last build took when that can be read: "Build
-    a new prior (about a minute and a half)"."""
-    seconds = build_length(took)
+def build_words(took, took_of: "str | None" = None, model: "str | None" = None) -> str:
+    """The build's main button, named for its outcome, with how long the last build took when that can be read and it was
+    one of ``model``, the one applied: "Build a new prior (about a minute and a half)". ``took_of`` is the model it was of,
+    "" for one that does not say, and None for the model applied."""
+    seconds = build_length(took) if took_of in (None, model) else None
     return f"{BUILD_WORDS} ({about_words(seconds)})" if seconds is not None else BUILD_WORDS
 
 
@@ -428,15 +435,20 @@ def _bounds_fact(built_on: "str | None", selected: str, edited: bool, same_box: 
     return Fact("fine", SAME_FILE_TEXT.format(built_on))
 
 
-def _length_fact(took) -> Fact:
-    """How long a build takes: what the last build on this computer took."""
+def _length_fact(took, took_of: "str | None" = None, model: "str | None" = None) -> Fact:
+    """How long a build takes: what the last build on this computer took, or the last of ``model``, the one applied;
+    ``took_of`` as ``build_words`` takes it."""
     if took is None:
         return Fact("info", NEVER_BUILT_TEXT)
     seconds = build_length(took)
     if seconds is None:
         return Fact("info", NO_LENGTH_TEXT)
+    if took_of not in (None, model):
+        return Fact("info", TOOK_OF_ANOTHER_TEXT.format(length_words(seconds), model_label(took_of)) if took_of else
+                    TOOK_OF_NONE_TEXT.format(length_words(seconds)))
     said = about_words(seconds)
-    return Fact("info", TOOK_TEXT.format(said[:1].upper() + said[1:], length_words(seconds)))
+    return Fact("info", (TOOK_TEXT if took_of is None else TOOK_OF_THIS_TEXT).format(said[:1].upper() + said[1:],
+                                                                                      length_words(seconds)))
 
 
 def prior_facts(*, view: str, needs: bool = False, bounds_error: str = "", bounds_blocks: str = BOUNDS_BLOCKS,
@@ -444,7 +456,7 @@ def prior_facts(*, view: str, needs: bool = False, bounds_error: str = "", bound
                 model: "str | None" = None, own_screen: bool = False, unlisted: str = "",
                 built_on: "str | None" = None, selected: str = "", edited: bool = False, same_box: bool = True,
                 rounds: "int | None" = None, batch: "int | None" = None, stable: "int | None" = None,
-                steps: "int | None" = None, took=None, attention: Sequence[str] = (),
+                steps: "int | None" = None, took=None, took_of: "str | None" = None, attention: Sequence[str] = (),
                 others_pending: Sequence[str] = (), name_facts: Sequence[Fact] = (), field_facts: Sequence[Fact] = (),
                 plan_lines: Sequence[Fact] = ()) -> tuple[Fact, ...]:
     """The facts of the second step, in the order of its table, those that block first. ``view`` is "saved" or "build".
@@ -458,7 +470,8 @@ def prior_facts(*, view: str, needs: bool = False, bounds_error: str = "", bound
     (its parameters and their limits are the selected file's); with no file selected the record is compared with none,
     and what it was built on is said only in "In use" and under the list of saved priors. A build: ``rounds``, ``batch``
     and ``stable`` give what it costs, ``steps`` the steps each candidate is integrated over when they are known, any of
-    the three None leaves the cost out; ``took``, the run history's last build, how long it takes. Then ``attention``,
+    the three None leaves the cost out; ``took``, the run history's last build, how long it takes, and ``took_of``, the
+    model it was of where that is to be said (``build_words``). Then ``attention``,
     what the configuration in use asks a person to know; ``others_pending``, the sentences of the steps before it whose
     changes are not applied, which do not block; the name's and the fields' facts; and what the plan in use says."""
     facts = [Fact("lock", NEEDS_A_MODEL, NEEDS_A_MODEL_BLOCKS)] if needs else []
@@ -483,7 +496,7 @@ def prior_facts(*, view: str, needs: bool = False, bounds_error: str = "", bound
         if None not in (rounds, batch, stable):
             facts.append(Fact("info", COST_TEXT.format(rounds * batch, rounds, batch,
                                                        STEPS_TEXT.format(steps) if steps else "", stable)))
-        facts.append(_length_fact(took))
+        facts.append(_length_fact(took, took_of, model))
     facts += [Fact("warn", sentence) for sentence in attention]
     facts += [Fact("warn", said) for said in others_pending if said]
     return ordered((*facts, *name_facts, *field_facts, *plan_lines))

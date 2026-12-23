@@ -144,6 +144,21 @@ def drives_of(model, experiment=None) -> "dict | None":
     return given if experiment is None else {name: given.get(name, "") for name in experiment.family.driven}
 
 
+def never_read(experiment, model: str, ranged) -> dict:
+    """Those of the scales ``ranged``, by their names, that nothing a training for ``experiment``, one of the registered
+    ``model``, reads could tell: each is of drives alone that the experiment never draws, by their names, and no variable is
+    shown in it. A posterior learns nothing of one, whatever its range."""
+    from core import registry
+    compiled = getattr(registry.get(model), "compiled", None)
+    shown = {held for channel in experiment.channels for held in (channel.scale, channel.offset)}
+    readers: dict = {}
+    for entry in getattr(compiled, "entry_points", ()):
+        for scale in dict.fromkeys((entry.scale, *entry.inputs)):
+            readers.setdefault(scale, []).append(entry.name)
+    return {scale: tuple(readers[scale]) for scale in ranged
+            if scale in readers and scale not in shown and not set(readers[scale]) & set(experiment.family.driven)}
+
+
 def cannot_show(what: str, scale, name: str, compiled, ranged: "Callable | None" = None) -> str:
     """Why ``what``, a variable an experiment of the model ``name`` records, cannot be shown in ``scale``: one the model has
     not; "" when it can, and for one shown in no unit, None. A model has its length and its time scale, those its drives are

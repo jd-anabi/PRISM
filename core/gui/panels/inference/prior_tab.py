@@ -94,14 +94,17 @@ UNITS = "model time units"
 SAVED_WITHOUT_NAME = "It was saved without its name: '{}' was taken while the run was going."
 #: After a build for a model trained on sets of recordings whose prior its training cannot take, the record saved.
 NOT_TAKEN_TEXT = "The prior was saved, but a training on sets of recordings of this model cannot take it: {}"
-_FORCE_SCALE_WHY = ("reads a spontaneous recording only, where no drive acts: f_scale cannot change what is observed, "
-                    "so its estimate will be the prior's. Choose a bounds file with neither a forcing section nor "
-                    "f_scale for a spontaneous recording.")
-FORCE_SCALE_TEXT = "This bounds file lists f_scale, but a posterior trained on it " + _FORCE_SCALE_WHY
+#: Of a scale that drives alone are divided by, while the experiment step 1 holds draws none of them: what a posterior
+#: trained for it reads, and what follows.
+READS_NO_DRIVE = "spontaneous recordings only, where no drive acts"
+READS_NOT_THIS_DRIVE = "no recording driven by {}"
+_FORCE_SCALE_WHY = ("reads {reads}: {scale} cannot change what is observed, so its estimate will be the prior's. Choose a "
+                    "bounds file that does not list it, or an experiment that draws {drives}.")
+FORCE_SCALE_TEXT = "This bounds file lists {scale}, but a posterior trained on it " + _FORCE_SCALE_WHY
 #: The same, said of what the configuration in use was built on where the list does not show it: limits typed by hand,
 #: or a bounds file the list does not select, by its path.
-FORCE_SCALE_TYPED_TEXT = "The limits typed by hand list f_scale, but a posterior trained on them " + _FORCE_SCALE_WHY
-FORCE_SCALE_FILE_TEXT = "The bounds file in use, {}, lists f_scale, but a posterior trained on it " + _FORCE_SCALE_WHY
+FORCE_SCALE_TYPED_TEXT = "The limits typed by hand list {scale}, but a posterior trained on them " + _FORCE_SCALE_WHY
+FORCE_SCALE_FILE_TEXT = "The bounds file in use, {file}, lists {scale}, but a posterior trained on it " + _FORCE_SCALE_WHY
 KEEP_POSTERIOR = "Keep the posterior"
 LOAD_TITLE, LOAD_RELEASE = "Load this prior?", "Load and release the posterior"
 BUILD_TITLE, BUILD_RELEASE = "Build a new prior?", "Build and release the posterior"
@@ -379,6 +382,8 @@ class PriorPanel(StepPage):
         self._standing = None
         self._read: dict = {}                    # what the last reading found
         self._took = None                        # the run history's last build, as the last reading found it
+        self._took_of = None                     # and of which model it is, as ``build_words`` takes it
+        self._experiment = None                  # the experiment step 1 holds, as the last reading read it
         self._dispatched = None                  # the candidate handed to the run in hand
         self._dispatched_key = None              # what that candidate was built from: a file by when it was written
         self._held_at = (None, None)             # the configuration in use and when its bounds file was written then
@@ -527,7 +532,8 @@ class PriorPanel(StepPage):
 
     # ── what a page answers ──
     def main_words(self) -> str:
-        return LOAD_WORDS if self.view == "saved" else build_words(self._took)
+        return LOAD_WORDS if self.view == "saved" else build_words(
+            self._took, self._took_of, getattr(self._draft(), "model", None))
 
     def nothing_to_apply(self) -> bool:
         """The saved view holds the prior selected, built on the file selected: a load would change nothing."""
@@ -677,7 +683,8 @@ class PriorPanel(StepPage):
             edited=read.get("edited", False),
             same_box=read.get("same_box", True),
             rounds=values["num_iterations"] if cost_ok else None, batch=batch if cost_ok else None,
-            stable=values["max_sets"] if cost_ok else None, steps=steps, took=self._took, attention=self._attention(),
+            stable=values["max_sets"] if cost_ok else None, steps=steps, took=self._took, took_of=self._took_of,
+            attention=self._attention(),
             others_pending=self._others_pending(), name_facts=names, field_facts=field_facts,
             plan_lines=self.plan_lines())
 
@@ -701,10 +708,21 @@ class PriorPanel(StepPage):
 
     def _attention(self) -> list:
         """What a person should know, before a press or after it: a prior screened at other frames than the experiment's
-        (``_screened_elsewhere``); then, of the configuration in use, its units declared against the pipeline's own, and a
-        scale of the force no drive can move, said of what the configuration was built on: the file the list selects,
-        else the limits typed by hand or the file by its path, as a Resume's configuration may hold. Never raises."""
-        return [*self._screened_elsewhere(), *self._attention_in_use()]
+        (``_screened_elsewhere``); a frame that is a coarse step for the model; then, of the configuration in use, its units
+        declared against the pipeline's own, and each scale of a drive the experiment never draws, said of what the
+        configuration was built on: the file the list selects, else the limits typed by hand or the file by its path, as a
+        Resume's configuration may hold. Never raises."""
+        return [*self._screened_elsewhere(), *self._coarse(), *self._attention_in_use()]
+
+    def _coarse(self) -> list:
+        """That one frame of the experiment is a coarse step for the model, over the limits chosen, or those in use while
+        none are."""
+        now = self._candidate if self._candidate is not None else self._held()[0]
+        try:
+            said = frame_steps.coarse_step(now.frame_interval, now.frame_interval * now.t_scale_bounds[1] / now.dt_exp)
+        except Exception:                    # noqa: BLE001 -- what a session holds may be anything
+            return []
+        return [said] if said else []
 
     def _screened_elsewhere(self) -> list:
         """The prior in use, and the saved one selected where it is another, when it was screened at another frame interval
@@ -733,11 +751,16 @@ class PriorPanel(StepPage):
         except Exception:                    # noqa: BLE001 -- what a session holds may be anything
             said = []
         try:
-            if cfg.observation_mode == "spontaneous" and "f_scale" in cfg.rescale_params:
-                built = bounds_in_use(cfg)
-                said.append(FORCE_SCALE_TYPED_TEXT if not built else
-                            FORCE_SCALE_TEXT if not self._typed() and _named(self.bounds_picker.key()) == _named(built)
-                            else FORCE_SCALE_FILE_TEXT.format(_named(built)))
+            unread = {} if self._experiment is None else set_models.never_read(self._experiment, cfg.model, cfg.rescale_params)
+            built, quiet = bounds_in_use(cfg), self._experiment is None or not self._experiment.family.driven
+            text = (FORCE_SCALE_TYPED_TEXT if not built else
+                    FORCE_SCALE_TEXT if not self._typed() and _named(self.bounds_picker.key()) == _named(built)
+                    else FORCE_SCALE_FILE_TEXT)
+            for scale, drives in unread.items():
+                said.append(text.format(
+                    scale=scale, file=_named(built) if built else "",
+                    reads=READS_NO_DRIVE if quiet else READS_NOT_THIS_DRIVE.format(" or ".join(drives)),
+                    drives="drives" if quiet else "that drive" if len(drives) == 1 else "those drives"))
         except Exception:                    # noqa: BLE001
             pass
         return said
@@ -745,9 +768,10 @@ class PriorPanel(StepPage):
     # ── the reading of the disk and the card ──
     def read_disk(self) -> None:
         """The two lists read again, but at the reading after the typing stops; the candidate the press would hand the
-        run, built once for each bounds file as it stands and each draft; what it is; and, for the view shown, the saved
-        prior's record, or how long the last build took."""
+        run, built once for each bounds file as it stands and each draft; what it is; the experiment step 1 holds; and, for
+        the view shown, the saved prior's record, or how long the last build took, and of which model it was."""
         self._read = {}
+        self._read_the_experiment()
         if not self._lists_wait:
             self._read_the_lists()
         self._build_candidate()
@@ -755,7 +779,23 @@ class PriorPanel(StepPage):
         if self.view == "saved":
             self._read_the_record()
         else:
-            self._took = history.duration(controller().folder(), "Prior build")
+            self._read_the_last_build()
+
+    def _read_the_experiment(self) -> None:
+        """The experiment step 1 holds; None with nothing applied, and for one that cannot be read, which the candidate's
+        own trouble says."""
+        read = getattr(self._draft(), "read_experiment", None)
+        try:
+            self._experiment = None if read is None else read()
+        except Refusal:
+            self._experiment = None
+
+    def _read_the_last_build(self) -> None:
+        """How long the newest build of the model step 1 holds took; with none, the newest build of any, and its model."""
+        folder, model = controller().folder(), getattr(self._draft(), "model", None)
+        last, of = history.duration(folder, "Prior build"), history.model_of_last(folder, "Prior build")
+        mine = history.duration(folder, "Prior build", model=model) if model else None
+        self._took, self._took_of = (last, of) if mine is None else (mine, None if of == model else model)
 
     def _read_the_lists(self) -> None:
         """The bounds files of the model's folder and the saved priors, listed again: a file or a record written by
@@ -1134,7 +1174,7 @@ class PriorPanel(StepPage):
         kernel = sys.modules.get("core.SBI.set_prior")
         if kernel is not None and fn is getattr(kernel, "build_set_prior", None):
             return RunSpec("Prior build", _PLACE, name=kwargs.get("name", ""), stop_button="Stop the prior build…",
-                           kinds=("prior",))
+                           kinds=("prior",), settings={"model": getattr(self._draft(), "model", None)})
         return super().run_spec(fn, *args, **kwargs)
 
     def _on_prior(self, payload) -> None:

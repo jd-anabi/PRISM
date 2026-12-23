@@ -248,7 +248,8 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
     entered = {name: modules for name, modules in entered.items() if modules}
     assert entered == {
         "core/gui/check_scratch.py": ["core.tool.sets"],
-        "core/gui/panels/inference/config_tab.py": ["core.SBI.local_map", "core.SBI.set_models"],
+        "core/gui/panels/inference/config_tab.py": ["core.Helpers.experiment_draft", "core.SBI.local_map",
+                                                    "core.SBI.set_models"],
         "core/gui/panels/inference/prior_tab.py": ["core.SBI.set_models", "core.SBI.set_prior",
                                                    "core.SBI.set_records"],
         "core/gui/panels/inference/step_page.py": ["core.SBI.set_models"],

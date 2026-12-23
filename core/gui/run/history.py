@@ -272,15 +272,34 @@ def runs_of(folder: Path, *, records_root: str) -> list[dict]:
     return [record for record in _records(folder) if _same_folder(record.get("records_root"), records_root)]
 
 
-def duration(folder: Path, word: str) -> tuple[float, str] | None:
-    """How long the newest finished run of ``word`` took, in seconds, and its name ("" for none); None when no such
-    run says both its times. Every run in ``folder`` counts, whichever records it wrote to: this says what this
-    computer took."""
+def duration(folder: Path, word: str, *, model: "str | None" = None) -> tuple[float, str] | None:
+    """How long the newest finished run of ``word`` took, in seconds, and its name ("" for none), with ``model`` the newest
+    whose settings name that model; None when no such run says both its times. Every run in ``folder`` counts, whichever
+    records it wrote to: this says what this computer took."""
+    for record, seconds in _timed(folder, word):
+        if model is None or _model_of(record) == model:
+            return seconds, str(record.get("name") or "")
+    return None
+
+
+def model_of_last(folder: Path, word: str) -> "str | None":
+    """The model the settings of the newest finished run of ``word`` name, the run ``duration`` times with no model asked;
+    "" for one that names none, as one written before runs named theirs, and None for no run."""
+    return next((_model_of(record) for record, _seconds in _timed(folder, word)), None)
+
+
+def _timed(folder: Path, word: str):
+    """Every finished run of ``word`` that says both its times, the newest first, with the seconds between them."""
     for record in reversed(_records(folder)):
         started, ended = _time(record.get("started")), _time(record.get("ended"))
         if record.get("word") == word and record.get("outcome") == "finished" and started and ended:
-            return (ended - started).total_seconds(), str(record.get("name") or "")
-    return None
+            yield record, (ended - started).total_seconds()
+
+
+def _model_of(record: dict) -> str:
+    held = record.get("settings")
+    model = held.get("model") if isinstance(held, dict) else None
+    return model if isinstance(model, str) else ""
 
 
 def last_on(folder: Path, computer: str) -> dict | None:

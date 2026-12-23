@@ -181,16 +181,30 @@ def of_model(model) -> OfModel:
         raise Refusal(f"The model {model} is not here any more: its file was moved or deleted.", field="experiment")
     doc = model_store.load_user_model(config.model_file(model))
     name, entries = doc["name"], doc.get("entry_points", ())
-    file = config.units_file(name)
-    words = file_manager.parse_units_file(file) if file.is_file() else tuple(
-        doc["rescale"][scale]["unit"] for scale in ("x_scale", "t_scale"))
-    units = model_draft.units_of_scales(doc, words)
+    units = model_draft.units_of_scales(doc, _units_of(doc))
     # a scale that is worked out is no number of the ranges, so nothing can be shown in it
     own = [entry["scale"] for entry in entries if "scale" in entry
            and ("derived" not in entry or entry["scale"] in doc["rescale"])]
     return OfModel(name, model_store.compile_model(doc), {entry["name"]: drives.given_in(entry) for entry in entries},
                    {scale: units[scale] for scale in dict.fromkeys(("x_scale", *own, "t_scale"))},
                    _longest_time_scale(name, doc, units), set_models.scales_ranged(set_models.bounds_files(name)))
+
+
+def _units_of(doc: dict) -> tuple:
+    """The words of the units file of the model of ``doc``, or with no such file the units its own two scales are in."""
+    file = config.units_file(doc["name"])
+    return file_manager.parse_units_file(file) if file.is_file() else tuple(
+        doc["rescale"][scale]["unit"] for scale in ("x_scale", "t_scale"))
+
+
+def longest_time_scale(model, words: tuple = ()) -> float | None:
+    """The upper limit of the time scale of ``model``, in seconds, in the ranges the model is opened with; None where no file
+    says, or none that reads. ``words`` are those of its units file where a caller has read them; it is read otherwise."""
+    try:
+        doc = model_store.load_user_model(config.model_file(model))
+        return _longest_time_scale(doc["name"], doc, model_draft.units_of_scales(doc, words or _units_of(doc)))
+    except (OSError, ValueError):                               # a refusal is a ValueError too
+        return None
 
 
 def _longest_time_scale(name: str, doc: dict, units: dict) -> float | None:

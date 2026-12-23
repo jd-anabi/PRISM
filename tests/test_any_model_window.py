@@ -7,7 +7,9 @@ WHAT THESE LOCK DOWN.
       observation's experiment on that drive; with none it offers no drive;
     * a table filled from a saved experiment leaves out a drive it cannot show, with its recordings, and says which and
       why;
-    * the box of every recording's frame interval follows the posterior in use as soon as no row holds a file.
+    * the box of every recording's frame interval follows the posterior in use as soon as no row holds a file;
+    * steps 1 and 2 say a frame that is a coarse step for the model, and step 2 that a drive's scale changes nothing only
+      where the experiment draws no such drive; how long a prior takes to build is said from a build of the same model.
 
 The models are typed here, small, and saved in a folder of each test's own with a store of its own.
 """
@@ -426,3 +428,99 @@ def test_the_interval_follows_the_posterior_as_the_last_file_goes(models, monkey
     page.groups.spontaneous.table.remove(row)
     assert page.every.text() == "4"
     assert [entry.interval for entry in page.groups.entries()] == [4.0]
+
+
+# ── steps 1 and 2 ────────────────────────────────────────────────────────────────────────────────────────────────────
+def _warned(page) -> list:
+    """What ``page``, read, says a person should know."""
+    page.read_facts()
+    return [fact.sentence for fact in page.facts_from_form() if fact.kind == "warn"]
+
+
+def test_a_step_coarse_for_the_model_is_said_at_the_first_two_steps(models):
+    """A frame of half the model's longest time scale is said at step 1, of the experiment shown, and at step 2, of the
+    ranges chosen there and of a prior in use, blocking neither; a frame short for the model is said at neither."""
+    model = _saved("QUIET")
+    slow, fine = _experiment(model, name="slow", interval=0.01), _experiment(model, name="fine")
+    used = _in_use(model, slow, posterior=False)
+    first, second = used.screen.config_panel, used.screen.prior_panel
+    coarse = ("One frame, 10 ms, is 0.5 of the model's longest time scale, 20 ms, and a simulation's longest step is one "
+              "frame")
+    first.model_combo.setCurrentText(model)
+    first.experiment_choice.setCurrentIndex(first.experiment_choice.findData("slow"))
+    assert [said.startswith(coarse) for said in _warned(first)] == [True]
+    assert all(not fact.blocks for fact in first.facts_from_form() if fact.kind == "warn")
+    first.experiment_choice.setCurrentIndex(first.experiment_choice.findData("fine"))
+    assert _warned(first) == []
+    for view in ("build", "saved"):
+        second.show_view(view)
+        second.bounds_picker.restore_key("default.json")
+        assert sum(said.startswith(coarse) for said in _warned(second)) == 1, view
+    install_draft(used.screen, sets_draft(model, fine.name))
+    install_config(used.screen, used.screen.session.draft.make_config(
+        str(config.bounds_folder(model) / "default.json"), hw=config.cpu_device()))
+    assert not any("longest time scale" in said for said in _warned(second))
+
+
+def test_a_drives_scale_is_said_to_change_nothing_only_where_no_recording_is_driven(models):
+    """The ranges give each drive a scale. A posterior trained for an experiment that drives neither learns neither, one
+    for an experiment of one learns that one, and one of both has nothing said."""
+    model = two_drives_model("N")
+    quiet, one, both = (_experiment(model, drives, name=name) for name, drives in (
+        ("quiet", ()), ("one", ("F",)), ("both", ("F", "G"))))
+    page = _in_use(model, both, posterior=False)
+    second = page.screen.prior_panel
+    second.show_view("build")
+    second.bounds_picker.restore_key("default.json")
+    ends = ("cannot change what is observed, so its estimate will be the prior's. Choose a bounds file that does not list "
+            "it, or an experiment that draws {}.")
+    told = {
+        "quiet": ["This bounds file lists f_scale, but a posterior trained on it reads spontaneous recordings only, where no "
+                  "drive acts: f_scale " + ends.format("drives"),
+                  "This bounds file lists g_scale, but a posterior trained on it reads spontaneous recordings only, where no "
+                  "drive acts: g_scale " + ends.format("drives")],
+        "one": ["This bounds file lists g_scale, but a posterior trained on it reads no recording driven by G: g_scale "
+                + ends.format("that drive")],
+        "both": []}
+    for experiment in (quiet, one, both):
+        install_draft(page.screen, sets_draft(model, experiment.name))
+        assert [said for said in _warned(second) if "_scale" in said] == told[experiment.name], experiment.name
+
+
+def test_how_long_a_prior_takes_is_said_from_a_build_of_the_same_model(models):
+    """The button and "Before you start" give a time from the newest build of the model applied. Where the last build was
+    another model's, or says of none, its time is told as that, and none is promised for this one."""
+    from datetime import datetime, timedelta, timezone
+    from core.gui.run.controller import controller
+    from tests._fixtures import write_history
+    model = _saved("QUIET")
+    page = _in_use(model, _experiment(model), posterior=False).screen.prior_panel
+    page.show_view("build")
+
+    def built(at: int, seconds: int, of) -> tuple:
+        """A build of ``of`` finished; what the page says of the time, and its button."""
+        start = datetime(2026, 10, 8, 12, at, tzinfo=timezone.utc)
+        write_history(controller().folder(), id=f"20261008T12{at:02d}00-prior-build", word="Prior build", name="",
+                      outcome="finished", started=start, ended=start + timedelta(seconds=seconds),
+                      settings=None if of is None else {"model": of})
+        page.read_facts()
+        page.redraw()
+        said, = (fact.sentence for fact in page.facts_from_form() if "last build" in fact.sentence)
+        return said, page.main_words()
+
+    assert built(1, 92, None) == ("The last build on this computer took 1 min 32 s, and does not say of which model, so the "
+                                  "time is not known for this one.", "Build a new prior")
+    assert built(2, 45, "OTHERONE") == ("The last build on this computer took 45 s, of the model OTHERONE, so the time is not "
+                                        "known for this one.", "Build a new prior")
+    words = "Build a new prior (about a minute and a half)"
+    assert built(3, 92, model) == ("About a minute and a half: the last build on this computer took 1 min 32 s.", words)
+    assert built(4, 45, "OTHERONE") == (
+        "About a minute and a half: the last build of this model on this computer took 1 min 32 s.", words)
+
+
+def test_a_build_says_of_which_model_it_is(models, monkeypatch):
+    """The run of a prior's build is kept with the model it builds for."""
+    model = _saved("QUIET")
+    page = _in_use(model, _experiment(model), posterior=False).screen.prior_panel
+    from core.SBI import set_prior
+    assert page.run_spec(set_prior.build_set_prior, name="one").settings == {"model": model}

@@ -2596,7 +2596,8 @@ def test_before_you_start_reads_the_history_and_the_settings_in_the_build_view(t
     with _second_step(tmp_path, monkeypatch, held=False) as (window, screen, page, stand_in):
         started = datetime(2026, 10, 8, 12, 0, tzinfo=timezone.utc)
         write_history(controller().folder(), id="20261008T120000-prior-build", word="Prior build", name="retrain_1",
-                      outcome="finished", started=started, ended=started + timedelta(seconds=92))
+                      outcome="finished", started=started, ended=started + timedelta(seconds=92),
+                      settings={"model": TYPED_MODEL})
         rows = page.form.rows
         rows["num_iterations"].widget.setText("3")
         rows["sweep_batch"].widget.ticked_box.setChecked(False)
@@ -2904,18 +2905,26 @@ def test_the_bounds_file_remembered_comes_back_with_the_model_it_came_into_use_w
 
 def test_the_configuration_in_use_says_its_units_and_its_force_scale(tmp_path, monkeypatch):
     """While a configuration is in use, what its units declare against the pipeline's own, and a scale of the force no
-    drive can move, are said in "Before you start" as "Attention.", blocking nothing; the scale of the force said of
-    what the configuration was built on: the file the list selects, else the file in use by its path, or the limits
-    typed by hand, which no file holds."""
+    drive can move, are said in "Before you start" as "Attention.", blocking nothing; the scale of the force only while
+    the experiment step 1 holds draws no drive, and said of what the configuration was built on: the file the list selects,
+    else the file in use by its path, or the limits typed by hand, which no file holds."""
+    from core.experiments import default_experiment
+    from core.gui.session import ConfigDraft
     with _second_step(tmp_path, monkeypatch) as (window, screen, page, stand_in):
         cfg = screen.session.cfg
         cfg.check_unit_consistency = lambda: ["Units file declares frequency in 'Hz' but time in 'ms'."]
         cfg.rescale_params = {"f_scale": (None, (0.1, 10.0))}
+        page.read_facts()
         page.redraw()
         said = [row.sentence.plain_text() for row in page.foot.facts.rows() if row.kind == "warn"]
-        why = ("reads a spontaneous recording only, where no drive acts: f_scale cannot change what is observed, so "
-               "its estimate will be the prior's. Choose a bounds file with neither a forcing section nor f_scale for "
-               "a spontaneous recording.")
+        assert not any("f_scale" in line for line in said), said
+        monkeypatch.setattr(ConfigDraft, "read_experiment", lambda draft: default_experiment(TYPED_MODEL, "x"))
+        page.read_facts()
+        page.redraw()
+        said = [row.sentence.plain_text() for row in page.foot.facts.rows() if row.kind == "warn"]
+        why = ("reads spontaneous recordings only, where no drive acts: f_scale cannot change what is observed, so its "
+               "estimate will be the prior's. Choose a bounds file that does not list it, or an experiment that draws "
+               "drives.")
         assert said[:2] == [
             "Attention. Units file declares frequency in 'Hz' but time in 'ms'.",
             "Attention. This bounds file lists f_scale, but a posterior trained on it " + why]

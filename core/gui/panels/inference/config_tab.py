@@ -54,8 +54,9 @@ from core import plans as engine_plans
 from core.artifacts import default_store
 from core.artifacts.provenance import sha256_file
 from core.Helpers import file_manager
+from core.Helpers.experiment_draft import longest_time_scale
 from core.refusals import Refusal
-from core.SBI import check_sets, set_models, statistic_sets
+from core.SBI import check_sets, frame_steps, set_models, statistic_sets
 
 from ... import chain, check_lineage, design, fields, plans, settings, style, texts
 from ...file_chooser import choose_file
@@ -615,6 +616,7 @@ class ConfigPanel(StepPage):
         self._trainable, self._untrained = self._models_now()
         self._experiments: dict = {}         # the experiments of the model shown, by name: (the experiment, or None,
                                              # and why it cannot be read)
+        self._longest = None                 # the model's longest time scale, in seconds, as its ranges were read last
         self._variables = 1                  # how many variables the experiment shown last and read records, which the
                                              # statistic sets' usual value follows
         self._sets_chosen = False            # whether the statistic sets were chosen, and so follow no experiment
@@ -848,13 +850,15 @@ class ConfigPanel(StepPage):
         self.models_line.setVisible(len(self._listed()) == 1)      # an empty line would keep its room under the list
 
     # ── the experiments ──
-    def _read_experiments(self, model) -> None:
+    def _read_experiments(self, model, units: tuple = ()) -> None:
         """The experiments at the top of the model's folder of experiments, each read whole and held to the model, listed
-        again: the one shown stands while it is listed, else ``development``, else the first. The line of its family and
-        the statistic sets follow."""
+        again: the one shown stands while it is listed, else ``development``, else the first; with them the model's longest
+        time scale, in the ``units`` of its file where they were just read. The line of its family and the statistic sets
+        follow."""
         names = experiment_names(config.experiments_folder(model)) if model else ()
         compiled, read = getattr(registry.get(model), "compiled", None) if names else None, {}
         ranged = set_models.scales_ranged(set_models.bounds_files(model)) if names else None
+        self._longest = longest_time_scale(model, units) if names else None
         for name in names:
             try:
                 held = experiments.read_experiment(config.experiments_folder(model) / f"{name}.json")
@@ -1094,7 +1098,8 @@ class ConfigPanel(StepPage):
 
     def facts_from_form(self) -> tuple:
         """Each rule broken, under its field and as a fact; where a value put back came from; why the model shown cannot
-        be applied, when it cannot; what applying does; and the units of the model's own file."""
+        be applied, when it cannot; what applying does, and a frame of the experiment that is a coarse step for the model;
+        and the units of the model's own file."""
         found = self.problems()
         for key, row in self.form.rows.items():
             if row.widget is None or key == "plan":
@@ -1107,6 +1112,10 @@ class ConfigPanel(StepPage):
         experiment = self._experiment_shown()
         if not reason and self._shown_trainable() and experiment is not None:
             said.append(Fact("info", APPLYING_TEXT.format(experiment)))
+            read, _trouble = self._experiments.get(experiment, (None, ""))
+            coarse = frame_steps.coarse_step(read.frame_interval, self._longest) if read is not None and self._longest else ""
+            if coarse:
+                said.append(Fact("warn", coarse))
         words, _where, trouble = self._units_read.get(model, ("", "", ""))
         if not reason and self.units_choice.currentData() == "file" and words and not trouble:
             said.append(Fact("fine", UNITS_FINE_TEXT.format(_listed(words.split()))))
@@ -1312,12 +1321,12 @@ class ConfigPanel(StepPage):
         trainable = model in self._trainable
         self.form.rows["experiment"].set_shown(trainable or model in self._untrained)
         self.form.rows["sets"].set_shown(trainable)
-        self._read_experiments(model if model in self._listed() else "")
+        self._units_read.pop(model, None)
+        words = self._units_of(model)[0] if model else ""
+        self._read_experiments(model if model in self._listed() else "", tuple(words.split()))
         if not model:
             self._edited()
             return
-        self._units_read.pop(model, None)
-        words, _where, _trouble = self._units_of(model)
         self._say_the_units_file()
         if not self._typed() or self.units_text.text() == self._seeded:
             hidden = not self._typed()
