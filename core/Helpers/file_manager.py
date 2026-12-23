@@ -128,12 +128,16 @@ BOUNDS_PATTERN = re.compile(fr'^\s*(?P<name>\w+)\s*(?:\(\s*(?P<units>[^)]+)\s*\)
 BOUNDS_ONLY_PATTERN = re.compile(fr'^\s*(?P<name>\w+)\s*(?:\(\s*(?P<units>[^)]+)\s*\))?\s*(?:in\s+)?[\[\(](?P<tup>.*?)[\]\)]\s*$')
 
 
-# A name with its two limits, however a person writes them: with brackets or bare, beside a value or alone; and a name
-# with "in" and brackets, whatever a slip of the hand left in them. It is what a line that nothing would read is looked at
-# for, wider than what the reader takes.
+# A name with its two limits, however a person writes them: with brackets or bare, beside a value or alone; a name with
+# "in" and brackets, whatever a slip of the hand left in them; and a name with a bracket that holds two words with a digit
+# in each, one at least of which starts as a number does: a letter typed for a digit, "31O" for "310", say, or the last
+# bracket left out. It is what a line that nothing would read is looked at for, wider than what the reader takes; a comment
+# in plain words with a bracket in it is no such line.
 _TWO = fr'{FLOAT_REGEX}\s*[,;\s]\s*{FLOAT_REGEX}'
+_NUMBER_LIKE, _WITH_A_DIGIT = r'[+-]?\.?\d[\w.+-]*', r'[\w.+-]*\d[\w.+-]*'
+_NEARLY_TWO = (fr'(?:{_NUMBER_LIKE}\s*[,;\s]\s*{_WITH_A_DIGIT}|{_WITH_A_DIGIT}\s*[,;\s]\s*{_NUMBER_LIKE})')
 LIMITS_PATTERN = re.compile(fr'^\s*(?P<name>\w+)\s*(?:\([^)]*\)\s*)?(?:=\s*{FLOAT_REGEX}\s+)?'
-                            fr'(?:(?:in\s+)?(?:[\[\(]\s*{_TWO}\s*[\]\)]|{_TWO})|\bin\s*[\[\(].*[\]\)])\s*$')
+                            fr'(?:(?:in\s+)?(?:[\[\(]\s*{_NEARLY_TWO}\s*[\]\)]?|{_TWO})|\bin\s*[\[\(].*[\]\)])\s*$')
 
 
 # --- The bounds, units and values parsers ---

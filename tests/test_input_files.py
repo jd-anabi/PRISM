@@ -334,11 +334,14 @@ def test_a_comment_inside_a_part_of_a_text_bounds_file_hides_no_name(comment, tm
 @pytest.mark.parametrize("comment", ["# the bath, room temperature", "# Initial Conditions are drawn, not read"])
 @pytest.mark.parametrize("line", ["T 280 310", "T = 300 in (280, 310)", "T (K) = 300 (280, 310)", "T in [2.8e2, 310]",
                                   "T in (280, 31O)", "T in (280, )", "T in (, 310)", "T in (-inf, 5)", "T in ()",
-                                  "T (K) in [280; 31o]", "T = 300 in (280, 31O)"])
+                                  "T (K) in [280; 31o]", "T = 300 in (280, 31O)", "T (280, 31O)", "T (28O, 310)",
+                                  "T [280 31o]", "T (K) (280; 3l0)", "T = 300 (280, 31O)", "T (280, 310", "t_scale (1, 4O)"])
 def test_a_scale_under_a_comment_is_refused_however_it_is_written(line, comment, tmp_path):
     """A name with its two limits that nothing would read is refused in each spelling a person gives it, a bare pair and one
     beside a value among them, and under a comment that speaks of the starts, whose own lines are read past; and so is one
-    followed by "in" and brackets, whatever a slip of the hand left in them."""
+    followed by "in" and brackets, whatever a slip of the hand left in them, or by brackets alone, with a letter typed for
+    a digit of either limit or the last bracket left out: such a line is the last of its part, so no other says that it is
+    there."""
     text = (config.bounds_folder(TYPED_MODEL) / "master_tier1.txt").read_text(encoding="utf-8")
     path = _file(tmp_path, "warm.txt", text.replace("T in (280, 310)", f"{comment}\n{line}"))
     for strict in (True, False):
@@ -352,7 +355,8 @@ def test_a_comment_that_hides_nothing_reads_as_before(tmp_path):
     limits beside them are read past, in both ways of reading; so is each of the hair bundle's own files."""
     text = ("# a bundle of the older kind\n\n# Initial Conditions\nx_init in (0, 1)\n# Parameters\nk in (0, 1)\n"
             "# Dimensional Parameters\nx_scale in (1, 2)\n# measured on a Monday\nby two people (Bundle 3)\n"
-            "Cell (frog sacculus)\nmeasured in water (at 21 C)\n# Forcing Parameters\n"
+            "Cell (frog sacculus)\nmeasured in water (at 21 C)\nSmith (2012, Nature)\nSmith (2012)\nBundle (cell 3, day 2)\n"
+            "Temperature (K, measured)\n# Forcing Parameters\n"
             "amp in (0, 6)\n# the end\n")
     path = _file(tmp_path, "older.txt", text)
     for strict in (True, False):
