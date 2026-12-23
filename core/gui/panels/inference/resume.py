@@ -12,6 +12,8 @@ trains around are handed to its run by their ids and read whole there, as it beg
 thread reads their records' manifests alone. A kept training of the earlier design is offered by no step: Records lists
 it and deletes it.
 """
+import hashlib
+import os
 from pathlib import Path
 
 from core import config
@@ -49,9 +51,21 @@ MODEL_CHANGED_TEXT = "Its model {} has changed: {}. {}"
 MODEL_UNKNOWN_TEXT = ("The file of its model {} is not the one it was trained with, and the copy its record keeps of that "
                       "one {}. {}")
 RESUMED_ONCE_TEXT = "It can be resumed once the model's file is the one its record keeps."
+RESUMED_ONCE_UNITS_TEXT = "It can be resumed once the model's units file is the one its record keeps."
 CONTINUED_ONCE_TEXT = "It can be continued once the model says what its record's copy says."
+CONTINUED_ONCE_UNITS_TEXT = "It can be continued once the model's units file says what its record's copy says."
 SAVED_AGAIN_TEXT = ("The {} of its model was saved again since it was kept. A training is resumed only with the very files "
                     "it began with, so this one cannot be resumed.")
+#: What stops either while step 1 holds other units than it was begun with: what it was begun with, what step 1 holds,
+#: and what to do there; and where the file is the one it was begun with, by its path, and says something else now, or
+#: said something else as step 1 was applied.
+OTHER_UNITS_TEXT = "It was begun with {}; step 1 holds {}. {} first."
+MODELS_UNITS_WORDS, UNITS_FILE_WORDS = "the model's units file", "the units file {}"
+UNITS_SINCE_TEXT = "The units file it was begun with, {}, was saved again since"
+UNITS_COPY_TEXT = "{}. Choose the copy its record keeps, {}, in step 1 first."
+UNITS_NO_COPY_TEXT = "{}, and its record keeps no copy of it: give the file back what it said first."
+UNITS_AS_APPLIED_TEXT = ("The units file it was begun with, {}, said something else as step 1 was applied, and says again what "
+                         "it did: apply step 1 again first.")
 #: What a step's Continue says of an average begun and not finished that another step continues.
 CONTINUED_ON_TEXT = "It is continued on {}."
 
@@ -178,11 +192,27 @@ def of_several_variables(parents, present) -> tuple[str, ...]:
     return (SEVERAL_VARIABLES_TEXT.format(variables_words(names)),) if len(names) > 1 else ()
 
 
-def _model_now(kept, *, once: str) -> tuple[str, ...]:
+def _models_own(entry, model) -> bool:
+    """Whether the units file a record names, ``entry`` among its inputs, is the model's own, in either format it may stand
+    in, and not another chosen in step 1; False for units typed, which no file holds."""
+    path = entry.get("path") if isinstance(entry, dict) else None
+    if not isinstance(path, str) or not path:
+        return False
+    whole = Path(config.RESOURCES_ROOT) / path                  # a path outside the inputs is whole as it stands
+    return (whole.name.lower() in ("units.json", "units.txt")
+            and _same_path(whole.parent, config.model_folder(model)))
+
+
+def _same_path(one, other) -> bool:
+    return os.path.normcase(Path(one).resolve()) == os.path.normcase(Path(other).resolve())
+
+
+def _model_now(kept, *, once: tuple) -> tuple[str, ...]:
     """That the model of ``kept``, a kept training or a finished one's record with its folder ``path``, is no longer in
     PRISM, or is another one now than it was trained with, by the copy its record keeps (``copies.another_model``), as its
-    sentence, ``once`` saying what gives it back. The units count where they were read from a file, against the model's
-    units file as it says now: units typed for the run are held to the run."""
+    sentence, ``once`` saying what gives it back, the model's file and its units file. The units count only where they were
+    read from the model's own units file, against that file as it says now: another file chosen in step 1, and units typed
+    there, are held to what step 1 holds (``_other_units_held``)."""
     from core import registry
     from core.artifacts import copies
     model = (getattr(kept, "config", None) or {}).get("model")
@@ -193,12 +223,12 @@ def _model_now(kept, *, once: str) -> tuple[str, ...]:
     inputs, own = getattr(kept, "inputs", None) or {}, kept.config.get("units") or ()
     if not isinstance(inputs, dict) or getattr(kept, "path", None) is None:
         return ()
-    found = copies.another_model(kept.path, kept, model, _units_now(model) if isinstance(inputs.get("units"), dict) else own,
-                                 made="this training")
+    found = copies.another_model(kept.path, kept, model, _units_now(model) if _models_own(inputs.get("units"), model) else
+                                 own, made="this training")
     if found is None:
         return ()
     kind, said = found
-    return ((MODEL_UNKNOWN_TEXT if kind == "untold" else MODEL_CHANGED_TEXT).format(model, said, once),)
+    return ((MODEL_UNKNOWN_TEXT if kind == "untold" else MODEL_CHANGED_TEXT).format(model, said, once[kind == "units"]),)
 
 
 def _units_now(model: str) -> tuple:
@@ -213,22 +243,22 @@ def _units_now(model: str) -> tuple:
 def model_changed(kept) -> tuple[str, ...]:
     """What of its model stops the Resume of the kept training ``kept`` whatever steps 1 and 2 hold, as its sentence: the
     model gone, or another one now (``_model_now``); and, since the trainer holds a resume to the very files the training
-    began with, the model's file or its units file saved again since, though it means the same, by the digests its
-    identity holds."""
-    found = _model_now(kept, once=RESUMED_ONCE_TEXT)
+    began with, the model's file saved again since, though it means the same, or its units file where the training began
+    with that one, by the digests its identity holds."""
+    found = _model_now(kept, once=(RESUMED_ONCE_TEXT, RESUMED_ONCE_UNITS_TEXT))
     identity = getattr(kept, "identity", None) or {}
     began = identity.get("simulator")
     if found or not isinstance(began, dict):
         return found
-    import hashlib
     from core import registry
     model = began.get("model")
     source = registry.source_of(model) if isinstance(model, str) else None
     if source is None:
         return ()
     try:
-        units = config.units_file(model).read_bytes()
-    except (OSError, ValueError):            # a refusal, of a file that stands in two formats, is a ValueError too
+        units = (config.units_file(model).read_bytes() if _models_own((getattr(kept, "inputs", None) or {}).get("units"), model)
+                 else None)
+    except OSError:
         units = None
     for part, data, words in (("model_file", source[1], "file"), ("units", units, "units file")):
         if isinstance(began.get(part), str) and data is not None and hashlib.sha256(data).hexdigest() != began[part]:
@@ -246,7 +276,100 @@ def average_model_changed(store, manifest) -> tuple[str, ...]:
     except Exception:                        # noqa: BLE001 -- a record not there is said by who reads it
         return ()
     return _model_now(SimpleNamespace(path=folder, config=manifest.config, inputs=manifest.inputs),
-                      once=CONTINUED_ONCE_TEXT)
+                      once=(CONTINUED_ONCE_TEXT, CONTINUED_ONCE_UNITS_TEXT))
+
+
+def _units_held(draft, cfg) -> "tuple | None":
+    """The units a run started now would take, as its record would name them: the file they are read from, None for units
+    typed; the digest of its bytes, None with no file; and their words. Those of ``cfg``, what step 2 made of what step 1
+    holds, as it read them; with none, those of the ``draft``, its file read now. None for a file that cannot be read,
+    which the run says itself."""
+    from core.artifacts import provenance
+    from core.Helpers import file_manager
+    path, data, words = None, None, tuple(getattr(cfg, "units_dict", None) or ())
+    if words:
+        path, data = provenance.held_files(cfg).get("units") or (None, None)
+    else:
+        override = getattr(draft, "units_override", None)
+        if override is None or isinstance(override, (str, Path)):
+            path = override or config.units_file(draft.model)
+        else:
+            words = tuple(str(word) for word in override)
+    if path is None:
+        return None, None, words
+    try:
+        data = Path(path).read_bytes() if data is None else data
+        return path, hashlib.sha256(data).hexdigest(), words or file_manager.parse_units_file(str(path), data=data)
+    except (OSError, ValueError):            # a refusal is a ValueError too
+        return None
+
+
+def _other_units_held(record, held) -> str:
+    """That step 1 holds other units, ``held`` (``_units_held``), than ``record`` was begun with, a kept training or a
+    finished one's record with its folder ``path``: what each is, and what to do in step 1. A file that says something
+    else than it did, though it is the one chosen, sends to the copy the record keeps."""
+    model, entry = record.config.get("model"), record.inputs.get("units")
+    path, _digest, words = held
+    began = Path(config.RESOURCES_ROOT) / entry["path"] if isinstance(entry, dict) else None
+    if began is not None and path is not None and _same_path(began, path):
+        name, was = began.name, entry.get("sha256")
+        if _digest_of(began) == was:
+            return UNITS_AS_APPLIED_TEXT.format(name)
+        copy = Path(record.path) / entry["copy"] if entry.get("copy") else None
+        since = UNITS_SINCE_TEXT.format(name)
+        return (UNITS_COPY_TEXT.format(since, copy) if copy is not None and _digest_of(copy) == was else
+                UNITS_NO_COPY_TEXT.format(since))
+    one_name = began is not None and path is not None and began.name.lower() == Path(path).name.lower()
+
+    def named(file) -> str:
+        return UNITS_FILE_WORDS.format(file if one_name else Path(file).name)
+
+    holds = (f"the units {' '.join(words)}, typed there" if path is None else
+             MODELS_UNITS_WORDS if _same_path(path, config.units_file(model)) else named(path))
+    if began is None:
+        return OTHER_UNITS_TEXT.format(f"the units {' '.join(record.config.get('units') or ())}, typed in step 1", holds,
+                                       "Type them there")
+    if _models_own(entry, model):
+        return OTHER_UNITS_TEXT.format(MODELS_UNITS_WORDS, holds, "Choose the model's in step 1")
+    return OTHER_UNITS_TEXT.format(named(began), holds, "Choose that file in step 1")
+
+
+def _digest_of(path) -> "str | None":
+    """The digest of a file's bytes, None for one that cannot be read."""
+    try:
+        return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
+def _units_to_resume(kept, draft, cfg) -> tuple[str, ...]:
+    """That step 1 holds other units than the kept training ``kept`` was begun with, as its sentence: another file, by its
+    bytes, or none, which is what the trainer holds a resume to. Nothing while step 1 holds another model or none, or of a
+    record that does not tell."""
+    began = (getattr(kept, "identity", None) or {}).get("simulator")
+    if not isinstance(began, dict) or "units" not in began or not _holds_its_model(kept, draft):
+        return ()
+    held = _units_held(draft, cfg)
+    return () if held is None or held[1] == began["units"] else (_other_units_held(kept, held),)
+
+
+def _units_to_continue(store, manifest, draft, cfg) -> tuple[str, ...]:
+    """The same of an average whose last finished training is the record ``manifest`` of ``store``, by what the units say,
+    as that record is held to them where it is loaded (``copies.another_model``)."""
+    from types import SimpleNamespace
+    from core.artifacts import copies
+    held = _units_held(draft, cfg) if _holds_its_model(manifest, draft) else None
+    if held is None:
+        return ()
+    folder = store.path("posterior", manifest.id)
+    kind, _said = copies.another_model(folder, manifest, manifest.config["model"], held[2]) or ("", "")
+    record = SimpleNamespace(path=folder, config=manifest.config, inputs=manifest.inputs)
+    return (_other_units_held(record, held),) if kind == "units" else ()
+
+
+def _holds_its_model(record, draft) -> bool:
+    held = getattr(draft, "model", None)
+    return isinstance(held, str) and same_model(held, (getattr(record, "config", None) or {}).get("model"))
 
 
 def records_gone(kept, present) -> tuple[str, ...]:
@@ -329,18 +452,20 @@ def set_round_resume_call(kept) -> dict:
     return call
 
 
-def set_round_problems(kept, *, draft, prior, store) -> tuple[str, ...]:
+def set_round_problems(kept, *, draft, prior, store, cfg=None) -> tuple[str, ...]:
     """What stops the Resume of the kept set narrowing round ``kept`` before anything is read, each a sentence: step 1
-    holding no model or another model; its prior gone from Records, none in use, or another in use; the posterior
-    it narrows and the observation it trains around gone from Records (``round_records_gone``); and its model gone, or
-    changed since (``model_changed``). The round trains for its parent's experiment, whatever step 1 holds."""
-    model = (getattr(kept, "config", None) or {}).get("model")
+    holding no model, another model, or other units than it was begun with (``_units_to_resume``; ``cfg``, what step 2
+    made of them); its prior gone from Records, none in use, or another in use; the posterior it narrows and the
+    observation it trains around gone from Records (``round_records_gone``); and its model gone, or changed since
+    (``model_changed``). The round trains for its parent's experiment, whatever step 1 holds."""
+    model, changed = (getattr(kept, "config", None) or {}).get("model"), model_changed(kept)
     found = []
     held_model = getattr(draft, "model", None)
     if held_model is None:
         found.append(NO_MODEL_HELD_TEXT.format(model))
     elif not same_model(held_model, model):
         found.append(OTHER_MODEL_TEXT.format(model, held_model))
+    found += () if changed else _units_to_resume(kept, draft, cfg)
     prior_id = (getattr(kept, "parents", None) or {}).get("prior")
     if not _in_records(store.get, "prior", prior_id):
         found.append(PRIOR_GONE_TEXT)
@@ -348,7 +473,7 @@ def set_round_problems(kept, *, draft, prior, store) -> tuple[str, ...]:
         found.append(NO_PRIOR_HELD_TEXT)
     elif getattr(prior, "id", None) != prior_id:
         found.append(OTHER_PRIOR_TEXT)
-    return tuple(found) + round_records_gone(kept, store.get) + model_changed(kept)
+    return tuple(found) + round_records_gone(kept, store.get) + changed
 
 
 def _trained_knobs(manifest) -> dict:
@@ -389,9 +514,10 @@ def set_continue_call(manifest, route: str = "training") -> dict:
     return call
 
 
-def _held_problems(model, prior_id, *, draft, prior, store) -> list:
+def _held_problems(model, prior_id, *, draft, prior, store, units=()) -> list:
     """What steps 1 and 2 hold that a training of ``model`` from the prior ``prior_id`` cannot be resumed or continued
-    in: no experiment, another model, an experiment file gone, the prior gone from Records, or another prior in use."""
+    in: no experiment, another model, an experiment file gone, other units (``units``, as their sentence), the prior gone
+    from Records, or another prior in use."""
     found = []
     experiment = getattr(draft, "experiment", "") or ""
     held_model = getattr(draft, "model", None)
@@ -401,6 +527,7 @@ def _held_problems(model, prior_id, *, draft, prior, store) -> list:
         found.append(OTHER_MODEL_TEXT.format(model, held_model))
     elif not (config.experiments_folder(held_model) / f"{experiment}.json").is_file():
         found.append(EXPERIMENT_GONE_TEXT.format(f"{experiment}.json"))
+    found += units                           # before the prior: step 1 applied again lets go of the one in use
     if not _in_records(store.get, "prior", prior_id):
         found.append(PRIOR_GONE_TEXT)
     elif prior is None:
@@ -423,36 +550,39 @@ def _experiment_of_finished(store, ids) -> "str | None":
     return None
 
 
-def set_resume_problems(kept, *, draft, prior, store) -> tuple[str, ...]:
+def set_resume_problems(kept, *, draft, prior, store, cfg=None) -> tuple[str, ...]:
     """What stops the Resume of the kept set training ``kept`` before anything starts, each a sentence: step 1 holding
-    no experiment, another model or an experiment whose file is gone, or, for a training of an average, another
+    no experiment, another model, an experiment whose file is gone or other units than it was begun with
+    (``_units_to_resume``; ``cfg``, what step 2 made of them), or, for a training of an average, another
     experiment than its finished trainings were trained for; its prior gone from Records, none in use, or another in
     use; and its model gone, or changed since (``model_changed``). A library or the training code changed is the kept
     training's own ``why_not``."""
-    config = getattr(kept, "config", None) or {}
+    config, changed = getattr(kept, "config", None) or {}, model_changed(kept)
     found = _held_problems(config.get("model"), (getattr(kept, "parents", None) or {}).get("prior"), draft=draft,
-                           prior=prior, store=store)
+                           prior=prior, store=store, units=() if changed else _units_to_resume(kept, draft, cfg))
     block = config.get("averaging") if isinstance(config.get("averaging"), dict) else {}
     named = _experiment_of_finished(store, block.get("finished"))
     experiment = getattr(draft, "experiment", "") or ""
     if named is not None and experiment and named != experiment:
         found.append(OTHER_EXPERIMENT_TEXT.format(named, experiment))
-    return tuple(found) + model_changed(kept)
+    return tuple(found) + changed
 
 
-def continue_problems(manifest, *, draft, prior, store) -> tuple[str, ...]:
+def continue_problems(manifest, *, draft, prior, store, cfg=None) -> tuple[str, ...]:
     """What stops the Continue of an average begun and not finished before anything starts, each a sentence, as
-    ``set_resume_problems`` says them: its model, its experiment (the one its finished training was trained for) and
-    its prior against what steps 1 and 2 hold; and its model gone, or another one now (``average_model_changed``)."""
-    config = getattr(manifest, "config", None) or {}
+    ``set_resume_problems`` says them: its model, its experiment (the one its finished training was trained for), what
+    its units say (``_units_to_continue``) and its prior against what steps 1 and 2 hold; and its model gone, or another
+    one now (``average_model_changed``)."""
+    config, changed = getattr(manifest, "config", None) or {}, average_model_changed(store, manifest)
     conditioning = (getattr(manifest, "body", None) or {}).get("conditioning") or {}
     found = _held_problems(config.get("model"), (getattr(manifest, "parents", None) or {}).get("prior"), draft=draft,
-                           prior=prior, store=store)
+                           prior=prior, store=store,
+                           units=() if changed else _units_to_continue(store, manifest, draft, cfg))
     named = (conditioning.get("experiment") or {}).get("name")
     experiment = getattr(draft, "experiment", "") or ""
     if isinstance(named, str) and named and experiment and named != experiment:
         found.append(OTHER_EXPERIMENT_TEXT.format(named, experiment))
-    return tuple(found) + average_model_changed(store, manifest)
+    return tuple(found) + changed
 
 
 def round_records(store, cfg, posterior_ref: str, observation_ref: str, *, field: str) -> tuple:
@@ -498,7 +628,7 @@ def continue_an_average(page, ident: str, *, cfg, prior, round_with=None, otherw
     if (round_with if rounds else otherwise) is None:
         page.say_on_row(ident, CONTINUED_ON_TEXT.format(place_words("narrowing" if rounds else "training")))
         return False
-    problems = continue_problems(manifest, draft=page._draft(), prior=prior, store=store)
+    problems = continue_problems(manifest, draft=page._draft(), prior=prior, store=store, cfg=cfg)
     if rounds:
         problems += of_several_variables(manifest.parents, store.get)
     if problems:

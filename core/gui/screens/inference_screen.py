@@ -559,7 +559,8 @@ class InferenceScreen(QWidget):
             return False
         session = self.session
         problems = (continuing.as_sentence(kept.why_not),) if not kept.can_resume else resuming.set_resume_problems(
-            kept, draft=getattr(session, "draft", None), prior=getattr(session, "inf_prior", None), store=store)
+            kept, draft=getattr(session, "draft", None), prior=getattr(session, "inf_prior", None), store=store,
+            cfg=getattr(session, "cfg", None))
         if problems:
             self._said_on_training(ident, " ".join(problems))
             return False
@@ -612,7 +613,7 @@ class InferenceScreen(QWidget):
         problems = ((continuing.as_sentence(kept.why_not),) if not kept.can_resume
                     else resuming.cannot_be_resumed(kept, store.get) or resuming.set_round_problems(
                         kept, draft=getattr(session, "draft", None), prior=getattr(session, "inf_prior", None),
-                        store=store))
+                        store=store, cfg=getattr(session, "cfg", None)))
         if problems:
             self._said_on_the_round(ident, " ".join(problems))
             return False

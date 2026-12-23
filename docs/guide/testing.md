@@ -226,11 +226,12 @@ line ends.
   as it stands and gone with its experiment, one typed in a unit that has changed since said (an
   amplitude, an end of a range, a noise), a save refused, an experiment a training was made for opening
   closed and its copy open, and nothing cut at the window's least size.
-  `tests/test_input_copies.py` (45 tests): the copy a record keeps of each file it was made from, as it
+  `tests/test_input_copies.py` (56 tests): the copy a record keeps of each file it was made from, as it
   was read, whatever became of the file since; a copy that cannot be written, or was changed, said and
   never a run lost for it; and a prior or a posterior refused, as it is loaded and as a run is handed
   it, once its model's equations have changed or other units are in use, with what differs, how to have
-  the model again, and the same said on the row of a kept training before its Resume.
+  the model again, and the same said on the row of a kept training before its Resume, which is held to the
+  units step 1 holds as the trainer holds it.
   `tests/test_empty_start.py` (20 tests): PRISM with no model: Home's two ways to one and the way from there
   to a first result, a folder it cannot read a model in said, the first model in and the last one out, what
   every step, Records and Help say, the way from nothing to the start of a training by keys, and nothing cut

@@ -890,6 +890,195 @@ def test_an_average_to_continue_says_that_its_model_has_changed(own, tmp_path, m
                      f"It can be continued once the model says what its record's copy says.")
 
 
+#: The words of a units file chosen in step 1: the model's own words, and others.
+_SAME_WORDS, _OTHER_WORDS = "# Units\nnm ms pN kHz\n# my own\n", "# Units\num ms pN kHz\n"
+#: What a resume compares of the identity that steps 1 and 2 decide.
+_HELD_PARTS = ("design", "prior", "family", "sets", "simulator", "clock")
+
+
+def _held_choices(own, tmp_path, kept) -> dict:
+    """What step 1 may hold of the units, each a draft's ``units_override`` by what it is: the model's own file; the file
+    ``mine``; one of the same words, and one of others; the units typed; and the copy the record of ``kept`` keeps."""
+    same, other = tmp_path / "elsewhere" / "same.txt", tmp_path / "elsewhere" / "other.txt"
+    same.parent.mkdir(exist_ok=True)
+    same.write_text("# Units\nnm ms pN kHz\n", encoding="utf-8")
+    other.write_text("# Units\nmm ms pN kHz\n", encoding="utf-8")
+    held = {"own": None, "mine": str(tmp_path / "my_units.txt"), "same": str(same), "other": str(other),
+            "typed": ("nm", "ms", "pN", "kHz")}
+    if kept.inputs["units"] is not None:                        # the units typed are no file, and leave no copy
+        held["copy"] = str(Path(kept.path) / kept.inputs["units"]["copy"])
+    return held
+
+
+@pytest.mark.parametrize("words", [_SAME_WORDS, _OTHER_WORDS], ids=["the model's words", "other words"])
+@pytest.mark.parametrize("began", ["mine", "own", "typed"])
+def test_a_resume_is_held_to_the_units_step_1_held_as_the_trainer_holds_it(own, tmp_path, began, words):
+    """A training begun with a units file chosen in step 1 is resumed with that file, whatever the model's own says: its row
+    offers Resume, since step 1 can hold that file again, and the press holds it back exactly where the identity the
+    trainer would work out for what step 1 holds now is another one, for the resume and for a round's alike. So it is for
+    one begun with the model's own file, and with the units typed, once step 1 holds others. The sentence names what it was
+    begun with, and what step 1 holds."""
+    from core.gui.panels.inference import resume
+    mine, experiment = tmp_path / "my_units.txt", _experiment()
+    mine.write_text(words, encoding="utf-8")
+    override = {"mine": str(mine), "own": None, "typed": tuple(words.split("\n")[1].split())}[began]
+    cfg = own.cfg(units_override=override)
+    prior = own.store.load_prior(cfg, _prior_artifact(own.store, cfg, name="p").id)
+    kept = _kept_as_stopped(own, cfg, prior, experiment)
+    offer, = resume.read_offers(own.store, tmp_path / "no history")
+    assert (offer.button, offer.why_not) == ("Resume", "")
+    said = {}
+    for which, chosen in _held_choices(own, tmp_path, kept).items():
+        held = own.cfg(units_override=chosen)
+        now = json.loads(json.dumps(set_training.fit_identity(held.keeping(experiment), prior, experiment, seed=1)))
+        differs = [part for part in _HELD_PARTS if now[part] != kept.identity[part]]
+        assert differs in ([], ["simulator"]), (which, differs)
+        for told in (dict(cfg=held), {}):                       # what step 2 made of step 1, and step 1 alone
+            pressed = resume.set_resume_problems(kept, draft=sets_draft(units_override=chosen), prior=prior,
+                                                 store=own.store, **told)
+            assert bool(pressed) == bool(differs) and len(pressed) <= 1, (which, told, pressed)
+            rounds = resume.set_round_problems(kept, draft=sets_draft(units_override=chosen), prior=prior,
+                                               store=own.store, **told)
+            assert pressed == tuple(one for one in rounds if "no longer" not in one and "names no" not in one), rounds
+        said[which] = " ".join(pressed)
+    assert said[began] == "" and any(said.values())
+    if began == "mine":
+        assert said["copy"] == ""
+        assert said["own"] == ("It was begun with the units file my_units.txt; step 1 holds the model's units file. Choose "
+                               "that file in step 1 first.")
+        assert said["other"] == ("It was begun with the units file my_units.txt; step 1 holds the units file other.txt. "
+                                 "Choose that file in step 1 first.")
+        assert "step 1 holds the units nm ms pN kHz, typed there." in said["typed"]
+    elif began == "own":
+        assert said["mine"] == ("It was begun with the model's units file; step 1 holds the units file my_units.txt. Choose "
+                                "the model's in step 1 first.")
+    else:
+        assert said["mine"].startswith(f"It was begun with the units {' '.join(override)}, typed in step 1; step 1 holds")
+        assert said["mine"].endswith("Type them there first.")
+
+
+def test_the_resume_of_a_training_begun_with_a_units_file_chosen_in_step_1_is_pressed(own, tmp_path, monkeypatch):
+    """The whole press, on the Training step: with the units file it was begun with chosen in step 1, "Resume" on the kept
+    training's row hands the trainer the configuration in use, the file's units in it; with the model's own, the row says
+    which file it was begun with, and nothing starts. The run is stood in for."""
+    pytest.importorskip("PySide6")
+    from core.artifacts import use_store
+    from tests._fixtures import build_inference, install_config, install_draft, qt_app, recording_dispatch
+    monkeypatch.setattr(cli, "detect_device", config.cpu_device)
+    qt_app()
+    mine = tmp_path / "my_units.txt"
+    mine.write_text(_OTHER_WORDS, encoding="utf-8")
+    cfg = own.cfg(units_override=str(mine))
+    prior = own.store.load_prior(cfg, _prior_artifact(own.store, cfg, name="p").id)
+    kept = _kept_as_stopped(own, cfg, prior, _experiment())
+    with use_store(own.store):
+        screen = build_inference()
+        page, seen = screen.posterior_panel, recording_dispatch(monkeypatch)
+        for chosen, held in ((None, own.cfg()), (str(mine), cfg)):
+            install_draft(screen, sets_draft(units_override=chosen))
+            install_config(screen, held)
+            screen.session.inf_prior = prior
+            screen.refresh_gates()
+            page.show_view("training")
+            page.read_facts()
+            (_offer, parts), = page._kept_rows
+            assert not parts["resume"].isHidden(), parts["why"].text()
+            parts["resume"].click()
+            if chosen is None:
+                assert seen == [] and "It was begun with the units file my_units.txt" in parts["why"].text()
+        (fn, args, call), = seen
+        assert (fn, args[0], call["resume_fit"]) == (set_average.train_averaged_sets, cfg, kept.id)
+
+
+def test_a_units_file_chosen_in_step_1_and_saved_again_since_sends_to_the_copy_the_record_keeps(own, tmp_path):
+    """The file a training was begun with says something else now, though step 1 holds a file of that name: the sentence does
+    not send the person to the file already chosen, but to the copy the record keeps, which lets it be resumed. What step 2
+    made while the file said what it did is still what the training was begun with, and holds nothing back. Two files of one
+    name are told by their whole paths."""
+    from core.gui.panels.inference import resume
+    mine, experiment = tmp_path / "my_units.txt", _experiment()
+    mine.write_text(_SAME_WORDS, encoding="utf-8")
+    cfg = own.cfg(units_override=str(mine))
+    prior = own.store.load_prior(cfg, _prior_artifact(own.store, cfg, name="p").id)
+    kept = _kept_as_stopped(own, cfg, prior, experiment)
+    mine.write_text(_OTHER_WORDS, encoding="utf-8")
+
+    def pressed(chosen, **told) -> str:
+        return " ".join(resume.set_resume_problems(kept, draft=sets_draft(units_override=str(chosen)), prior=prior,
+                                                   store=own.store, **told))
+
+    copy = Path(kept.path) / kept.inputs["units"]["copy"]
+    assert pressed(mine) == (f"The units file it was begun with, my_units.txt, was saved again since. Choose the copy its "
+                             f"record keeps, {copy}, in step 1 first.")
+    assert pressed(copy) == "" and pressed(mine, cfg=cfg) == ""
+    namesake = tmp_path / "elsewhere" / "my_units.txt"
+    namesake.parent.mkdir()
+    namesake.write_text(_OTHER_WORDS, encoding="utf-8")
+    assert str(mine) in pressed(namesake) and str(namesake) in pressed(namesake)
+    copy.unlink()
+    assert pressed(mine) == ("The units file it was begun with, my_units.txt, was saved again since, and its record keeps no "
+                             "copy of it: give the file back what it said first.")
+    since = own.cfg(units_override=str(mine))                   # step 1 applied while the file said something else
+    mine.write_text(_SAME_WORDS, encoding="utf-8")
+    assert pressed(mine, cfg=since).endswith("says again what it did: apply step 1 again first.") and pressed(mine) == ""
+
+
+@pytest.mark.parametrize("words", [_SAME_WORDS, _OTHER_WORDS], ids=["the model's words", "other words"])
+def test_an_average_begun_with_a_units_file_chosen_in_step_1_is_continued_with_its_units(own, tmp_path, words):
+    """The trainings an average has left are trained in the units its finished ones were, by what the units say and not by
+    the file they stand in: begun with a file chosen in step 1, its row offers Continue whatever the model's own file says,
+    and the press holds it back exactly where the records of its finished training would be refused."""
+    from core.gui.panels.inference import resume
+    from tests._fixtures import averaging_block, set_posterior_record
+    mine = tmp_path / "my_units.txt"
+    mine.write_text(words, encoding="utf-8")
+    cfg = own.cfg(units_override=str(mine))
+    prior = own.store.load_prior(cfg, _prior_artifact(own.store, cfg, name="p").id)
+    first = set_posterior_record(own.store, cfg, prior=prior.id, name="avg_1",
+                                 over={("config", "averaging"): averaging_block(1, 2, "avg")})
+    m = own.store.get("posterior", first.id)
+    offer, = resume.read_offers(own.store, tmp_path / "no history")
+    assert (offer.button, offer.why_not) == ("Continue", "")
+    for which, chosen in _held_choices(own, tmp_path, SimpleNamespace(
+            path=own.store.path("posterior", first.id), inputs=m.inputs)).items():
+        held = own.cfg(units_override=chosen)
+        try:
+            copies.refuse_another_model(own.store.path("posterior", first.id), m, held, what="posterior", field="posterior")
+            refused = False
+        except Refusal as error:
+            refused = error.field == "units"
+            assert refused, error
+        for told in (dict(cfg=held), {}):
+            pressed = resume.continue_problems(m, draft=sets_draft(units_override=chosen), prior=prior, store=own.store,
+                                               **told)
+            assert bool(pressed) == refused and len(pressed) <= 1, (which, told, pressed)
+            if refused:
+                assert pressed[0].startswith("It was begun with the units file my_units.txt; step 1 holds "), pressed
+
+
+def test_what_gives_the_units_back_names_the_units_file(own, tmp_path):
+    """Where the units of the model's own file are what changed, the row sends the person to that file, not to the model's:
+    a kept training's, and an average's."""
+    from core.gui.panels.inference import resume
+    from tests._fixtures import averaging_block, set_posterior_record
+    cfg = own.cfg()
+    prior = own.store.load_prior(cfg, _prior_artifact(own.store, cfg, name="p").id)
+    _kept_as_stopped(own, cfg, prior, _experiment())
+    set_posterior_record(own.store, cfg, prior=prior.id, name="avg_1",
+                         over={("config", "averaging"): averaging_block(1, 2, "avg")})
+    (own.folder / "units.txt").write_text(_OTHER_WORDS, encoding="utf-8")
+    said = {offer.kind: offer.why_not for offer in resume.read_offers(own.store, tmp_path / "no history")}
+    changed = f"Its model {TYPED_MODEL} has changed: lengths are in um now and were in nm. "
+    assert said == {
+        "resume": changed + "It can be resumed once the model's units file is the one its record keeps.",
+        "average": changed + "It can be continued once the model's units file says what its record's copy says."}
+    (own.folder / "units.txt").unlink()
+    (own.folder / "units.json").write_text(json.dumps({"units": ["nm", "ms", "pN", "kHz"]}),
+                                           encoding="utf-8")
+    said = {offer.kind: offer.why_not for offer in resume.read_offers(own.store, tmp_path / "no history")}
+    assert said["average"] == "" and said["resume"].startswith("The units file of its model was saved again since"), said
+
+
 def test_a_resume_is_refused_by_the_trainings_own_identity_once_its_model_changed(own):
     """The trainer holds a resume to what the training was begun with, itself: a model whose equation has changed since is
     another simulator to it, though its prior keeps no copy to be told by, and is refused under the kept training before
