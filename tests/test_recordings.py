@@ -218,7 +218,8 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
     module that reads and saves what is typed, core/Helpers/model_draft.py: they ask core.drives in what unit a run reads
     a drive (``given_in``), to say it and to keep an experiment's amplitudes in it, and hand it no drive to simulate. The
     list of the models a training trains, core/SBI/set_models.py, asks it whether an experiment drives a model in one
-    unit (``one_unit``) and simulates nothing either: whatever lists the models enters it there too, step 1, the Prior
+    unit (``one_unit``) and in what unit each drive is given, for the Inference step's table (``given_in``), and simulates
+    nothing either: whatever lists the models enters it there too, step 1, the Prior
     and the Training step, the steps' own page and what is remembered among them, as do an import of a model's folder
     and the draft of an experiment, core/Helpers/experiment_draft.py, through which the page an experiment is typed on
     enters it; what that page and the model's share enters it through core/Helpers/model_draft.py. The
@@ -259,8 +260,8 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
         "core/gui/screens/experiment_screen.py": ["core.Helpers.experiment_draft", "core.Helpers.model_draft"],
         "core/gui/screens/typed_page.py": ["core.Helpers.model_draft"],
         "core/gui/screens/models_screen.py": ["core.Helpers.model_import", "core.SBI.set_models"],
-        "core/gui/panels/inference/infer_tab.py": ["core.SBI.set_inference", "core.SBI.set_pass_rule",
-                                                   "core.SBI.set_predictive"],
+        "core/gui/panels/inference/infer_tab.py": ["core.SBI.set_inference", "core.SBI.set_models",
+                                                   "core.SBI.set_pass_rule", "core.SBI.set_predictive"],
         "core/gui/panels/inference/posterior_tab.py": ["core.SBI.set_average", "core.SBI.set_models",
                                                        "core.SBI.set_records"],
         "core/gui/panels/inference/resume.py": ["core.SBI.set_average", "core.SBI.set_inference",

@@ -1790,7 +1790,7 @@ def small_models_registered(root, names=SMALL_MODELS):
             registry.unregister(name)
 
 
-def set_posterior_record(store, cfg, *, prior: str, experiment: str = USUAL_EXPERIMENT, name: str = "post",
+def set_posterior_record(store, cfg, *, prior: str, experiment=USUAL_EXPERIMENT, name: str = "post",
                          prior_model: "str | None" = None, over: "dict | None" = None, parents: "dict | None" = None,
                          payload: bool = True, **shape):
     """A posterior record of a training on sets of recordings in ``store``, of ``cfg``'s model, trained from the prior
@@ -1798,13 +1798,17 @@ def set_posterior_record(store, cfg, *, prior: str, experiment: str = USUAL_EXPE
     experiment as the set path writes them, the prior's model ``prior_model`` (``cfg``'s when None); a stand-in payload,
     for what reads its manifest alone, of the shape ``shape`` names as ``_posterior_artifact`` takes it (``amortized``
     and ``region`` for a narrowed one), with the experiment's own text beside it as the set path writes it: the typed
-    model's file of that name, or ``USUAL_EXPERIMENT``'s for a name no file has. ``over`` sets more of its record by
+    model's file of that name, or ``USUAL_EXPERIMENT``'s for a name no file has; or an experiment itself, of any model.
+    ``over`` sets more of its record by
     path, as ``_posterior_artifact`` takes it (``("config", "averaging")`` for a training's place in an average);
     ``parents`` adds to the parents it names. Without ``payload`` its folder holds the manifest alone, neither the
     networks nor the experiment, as an average's does (``averaged_record``)."""
     from core import config, experiments
-    file = config.experiments_folder(TYPED_MODEL) / f"{experiment}.json"
-    trained = experiments.experiment_text(experiment_trained_for(experiment if file.is_file() else USUAL_EXPERIMENT))
+    if not isinstance(experiment, str):
+        trained, experiment = experiments.experiment_text(experiment), experiment.name
+    else:
+        file = config.experiments_folder(TYPED_MODEL) / f"{experiment}.json"
+        trained = experiments.experiment_text(experiment_trained_for(experiment if file.is_file() else USUAL_EXPERIMENT))
     return _posterior_artifact(store, cfg, name=name, parents={"prior": prior, **(parents or {})}, **shape,
                                texts={"experiment.json": trained} if payload else None, payload=payload, over={
         ("mode",): "sets",

@@ -94,11 +94,22 @@ def cannot_use(experiment, name: str, compiled) -> str:
     unknown = [drive for drive in dict.fromkeys((*driven, *experiment.family.entry_points))
                if drive not in compiled.entry_names]
     if not unknown:
-        drawn = experiment.family.entry_points if experiment.family.conditions[1] else ()
-        return drives.one_unit(compiled, (*driven, *drawn))
+        return drives.one_unit(compiled, (*driven, *experiment.family.driven))
     return f"It drives {_listed(unknown)}, and {name} has " + (
         f"the drives {_listed(compiled.entry_names)} alone." if len(compiled.entry_names) > 1 else
         f"one drive, {compiled.entry_names[0]}." if compiled.entry_names else "no drives.")
+
+
+def drives_of(model, experiment=None) -> "dict | None":
+    """The drives a recording of the registered ``model`` may be driven by, each with the unit it is given in: those a
+    training for ``experiment`` draws, in the experiment's order, or, with none, every drive the model has. None for no
+    model, and for one that is not registered, whose drives nobody can tell."""
+    from core import drives, registry
+    compiled = getattr(registry.get(model), "compiled", None) if model else None
+    if compiled is None:
+        return None
+    given = {entry.name: drives.given_in(entry) for entry in compiled.entry_points}
+    return given if experiment is None else {name: given.get(name, "") for name in experiment.family.driven}
 
 
 def cannot_show(what: str, scale, name: str, compiled) -> str:

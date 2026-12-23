@@ -1,0 +1,428 @@
+"""The window's steps, and the card test, on a typed model that is not the hair bundle: each page speaks of the model and
+of the experiment in use, whichever they are.
+
+WHAT THESE LOCK DOWN.
+    * step 5's table of recordings gives a drive's amplitude in the unit that drive is given in, a length per time for one
+      on the scale of every model; with two drives it says which one a recording was driven by, and a tone reaches the
+      observation's experiment on that drive; with none it offers no drive;
+    * a table filled from a saved experiment leaves out a drive it cannot show, with its recordings, and says which and
+      why;
+    * the box of every recording's frame interval follows the posterior in use as soon as no row holds a file.
+
+The models are typed here, small, and saved in a folder of each test's own with a store of its own.
+"""
+from dataclasses import replace
+from types import SimpleNamespace
+
+import pytest
+
+pytest.importorskip("PySide6")
+
+from core import cli, config, experiments, registry
+from core.artifacts import ArtifactStore, default_store, use_store
+from core.experiments import Box, ComponentSpec, Condition, Fixed, Recording
+from core.Helpers import model_store
+from core.SBI import set_records
+from tests._fixtures import (_prior_artifact, build_window, install_config, install_draft, qt_app, recording_dispatch,
+                             set_posterior_record, sets_draft, two_drives_model)
+from tests._runs import turn_until
+
+_UNITS = ("nm", "ms", "pN")
+
+
+# ── the models, and what is in use of one ────────────────────────────────────────────────────────────────────────────
+def _parameter(value: float, lo: float, hi: float) -> dict:
+    return {"value": value, "lo": lo, "hi": hi, "box": "linear"}
+
+
+def _scale(value: float, lo: float, hi: float, unit: str) -> dict:
+    return {"value": value, "lo": lo, "hi": hi, "unit": unit}
+
+
+def _saved(name: str, drives=(), *, time=(10.0, 5.0, 20.0)) -> str:
+    """A model of one variable that decays, pushed by each of ``drives``, a drive's name with its unit and its scale, or
+    with None for the scale of every model; saved in the folder of every model's and registered. Its name."""
+    entries = [{"name": drive} if given is None else {"name": drive, "unit": given[0], "scale": given[1]}
+               for drive, given in drives]
+    scales = {given[1]: _scale(1.0, 0.5, 2.0, given[0]) for _drive, given in drives if given is not None}
+    doc = {"schema_version": 5, "name": name,
+           "variables": [{"name": "x", "drift": " + ".join(["-k*x", *(drive for drive, _given in drives)]), "D": "d",
+                          "init": 1.0}],
+           "params": {"k": _parameter(1.0, 0.5, 2.0), "d": _parameter(0.1, 0.01, 1.0)},
+           "rescale": {"x_scale": _scale(10.0, 1.0, 100.0, "nm"), "t_scale": _scale(*time, "ms"), **scales},
+           **({"entry_points": entries} if entries else {})}
+    model_store.save_user_model(doc, units=_UNITS)
+    registry.load_user_models()
+    assert name in registry.user_model_names(), registry.load_errors
+    return name
+
+
+def _experiment(model: str, drives=(), *, first: str = "x", name: str = "bench-set", interval: float = 0.001):
+    """An experiment of ``model``, saved: two spontaneous recordings of 10 s, one more at 30 Hz on each of ``drives``,
+    and ranges that hold them, drawn on those drives."""
+    made = experiments.default_experiment(model, first)
+    sine = {"amp": Box(1e-9, 1e-6, "log"), "freq": Box(1.0, 200.0, "log"), "phase": Box(0.0, 6.0, "linear"),
+            "offset": Fixed(0.0)}
+    family = made.family if not drives else replace(
+        made.family, conditions=(0, 4), repeats=(1, 3), components=(1, 2), recordings=(1, 16), kinds={"sin": 1.0},
+        entry_points=tuple(drives), boxes={"sin": sine})
+    conditions = tuple(Condition(f"on_{drive}", (ComponentSpec("sin", drive, {
+        "amp": 1e-7, "freq": 30.0, "phase": 0.0, "offset": 0.0}),)) for drive in drives)
+    made = replace(made, name=name, frame_interval=interval, family=family, conditions=conditions,
+                   recordings=(Recording(None, 10.0), Recording(None, 10.0),
+                               *(Recording(one.name, 10.0) for one in conditions)))
+    folder = config.experiments_folder(model)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f"{name}.json").write_text(experiments.experiment_text(made), encoding="utf-8")
+    return made
+
+
+@pytest.fixture
+def models(tmp_path, monkeypatch):
+    """The folder of every model's, an empty one of the test's own, with a store of records of its own; the models a test
+    registers are taken out again as it ends."""
+    qt_app()
+    monkeypatch.setattr(config, "MODELS_PATH", tmp_path / "Models")
+    monkeypatch.setattr(cli, "detect_device", config.cpu_device)
+    config.MODELS_PATH.mkdir()
+    before = set(registry.user_model_names())
+    with use_store(ArtifactStore(tmp_path / "Artifacts")):
+        yield config.MODELS_PATH
+    for name in set(registry.user_model_names()) - before:
+        registry.unregister(name)
+
+
+def _posterior(cfg, experiment, prior, name: str = "trained"):
+    """A posterior trained for ``experiment``, as a load holds one: its record in the store, and no networks."""
+    made = set_posterior_record(default_store(), cfg, prior=prior, experiment=experiment, name=name)
+    return SimpleNamespace(kind="posterior", id=made.id, name=name, manifest=default_store().get("posterior", made.id),
+                           experiment=experiment, family=experiment.family, region=None)
+
+
+def _in_use(model: str, experiment, *, posterior: bool = True):
+    """The whole window with ``model`` and ``experiment`` held as step 1 holds them, the configuration of the model's own
+    ranges, a prior made for it, and with ``posterior`` a posterior trained for the experiment: the window, its screen of
+    steps, the configuration, the prior and the posterior."""
+    window = build_window()
+    window._on_user_models_changed()
+    screen = window.part("inference")
+    install_draft(screen, sets_draft(model, experiment.name))
+    cfg = screen.session.draft.make_config(str(config.bounds_folder(model) / "default.json"), hw=config.cpu_device())
+    install_config(screen, cfg)
+    ident = _prior_artifact(default_store(), cfg, name=f"prior_{model.lower()}").id
+    screen.session.inf_prior = set_records.load_training_prior(default_store(), cfg, ident)
+    held = _posterior(cfg, experiment, ident) if posterior else None
+    screen.session.posterior = held
+    screen.refresh_gates()
+    return SimpleNamespace(window=window, screen=screen, cfg=cfg, posterior=held, prior=ident)
+
+
+def _step5(used):
+    """Step 5 of what is in use, on recordings, read."""
+    page = used.screen.infer_panel
+    page.modes.set_value("recordings")
+    page.read_facts()
+    return page
+
+
+def _recording(folder, name: str, frames: int = 2000) -> str:
+    import numpy as np
+    path = folder / f"{name}.npy"
+    np.save(path, 3.0 + np.random.default_rng(len(name)).normal(0.0, 0.5, frames))
+    return str(path)
+
+
+def _read(page) -> None:
+    """``page`` read, its table's files with it."""
+    page.read_facts()
+    turn_until(qt_app(), lambda: not page.groups.being_read() and page._frames_key is None, 10.0)
+
+
+def _words(part) -> list:
+    """Every word on ``part`` as a person meets it: what its labels, its buttons and its boxes say, the items of its
+    lists, the hints of its fields, and what is shown over them; of what is on the page alone."""
+    from PySide6.QtGui import QTextDocument
+    from PySide6.QtWidgets import QAbstractButton, QComboBox, QLabel, QLineEdit, QPlainTextEdit, QTextEdit, QWidget
+
+    def plain(text):
+        held = QTextDocument()
+        held.setHtml(text) if "<" in text else held.setPlainText(text)
+        return held.toPlainText()
+
+    said = []
+    for one in (part, *part.findChildren(QWidget)):
+        if not one.isVisibleTo(part):
+            continue
+        said += [one.toolTip(), one.accessibleName(), one.accessibleDescription()]
+        if isinstance(one, (QLabel, QAbstractButton)):
+            said.append(one.text())
+        elif isinstance(one, QComboBox):
+            said += [one.itemText(at) for at in range(one.count())] + [one.placeholderText()]
+        elif isinstance(one, QLineEdit):
+            said += [one.text(), one.placeholderText()]
+        elif isinstance(one, (QTextEdit, QPlainTextEdit)):
+            said += [one.toPlainText(), one.placeholderText()]
+    return [plain(text).replace("\u200b", "") for text in said if text]
+
+
+def _line(page, key: str) -> tuple:
+    line = page.form.rows[key].line
+    return line.kind, line.words
+
+
+# ── step 5's drives ──────────────────────────────────────────────────────────────────────────────────────────────────
+def _newtons(words) -> list:
+    """Those of ``words`` that give something in newtons."""
+    return [said for said in words if "newton" in said.lower() or said.split()[-1:] == ["N"] or " N " in f" {said} "]
+
+
+def test_a_drive_on_the_scale_of_every_model_is_given_in_its_own_unit(models, monkeypatch):
+    """A drive with no scale of its own is a length per time: the table asks for its amplitude in m/s, and nothing step 5
+    says, with the table blank, half typed, and whole, is in newtons."""
+    model = _saved("PUSHED", (("v", None),))
+    used = _in_use(model, _experiment(model, ("v",)))
+    page = _step5(used)
+    page.groups.add_drive_button.click()
+    drive, = page.groups.drives()
+    assert "m/s" in _words(drive), _words(drive)
+    assert _newtons(_words(page)) == []
+    drive.frequencies[0].setText("30")
+    page.read_facts()
+    assert _newtons(_words(page)) == []
+    drive.amplitudes[0].setText("1e-7")
+    page.groups.spontaneous.table.rows()[0].path.set_value(_recording(models, "alone"))
+    drive.table.rows()[0].path.set_value(_recording(models, "driven"))
+    page._names.other_name.setText("pushed_1")
+    _read(page)
+    assert _newtons(_words(page)) == []
+    seen = recording_dispatch(monkeypatch)
+    page.main_pressed()
+    (_fn, args, _kwargs), = seen
+    condition, = args[2].conditions
+    assert [(one.entry_point, one.settings["amp"], one.settings["freq"]) for one in condition.components] == [
+        ("v", 1e-7, 30.0)]
+
+
+def test_a_model_with_no_drive_is_offered_none(models):
+    """A posterior trained on spontaneous recordings alone reads no driven one, so the table has no "Add a drive", no
+    word on a drive of two tones, and no stop of the Tab key for either; its spontaneous recordings are as before."""
+    from core.gui.widgets import recording_groups
+    model = _saved("QUIET")
+    page = _step5(_in_use(model, _experiment(model)))
+    words = _words(page)
+    assert recording_groups.ADD_DRIVE_WORDS not in words and recording_groups.FOOT_TEXT not in words
+    assert page.groups.add_drive_button not in page.groups.stops()
+    assert recording_groups.SPONTANEOUS_WORDS in words and recording_groups.ADD_FILE_WORDS in words
+    assert not page.form.rows["drive_phase"].is_shown(), "the phase of a drive no recording has"
+
+
+def test_a_model_with_a_drive_its_posterior_never_drew_is_offered_none(models):
+    """What the table offers is what the posterior in use was trained on: with one trained on spontaneous recordings alone
+    a model's drive is not offered; with one of its other experiment, trained on that drive, it is."""
+    model = _saved("PUSHED", (("v", None),))
+    alone, driven = _experiment(model, name="alone"), _experiment(model, ("v",), name="driven")
+    used = _in_use(model, alone)
+    page = _step5(used)
+    assert not page.groups.add_drive_button.isVisibleTo(page)
+    used.screen.session.posterior = _posterior(used.cfg, driven, used.prior, name="second")
+    used.screen.refresh_gates()
+    assert page.groups.add_drive_button.isVisibleTo(page)
+
+
+def test_a_drive_typed_before_the_posterior_that_has_none_stops_the_start(models):
+    """A drive that stands in the table when a posterior trained on none comes into use is neither taken away, its files
+    with it, nor handed to an inference: it is said, and how to go on."""
+    model = _saved("PUSHED", (("v", None),))
+    alone, driven = _experiment(model, name="alone"), _experiment(model, ("v",), name="driven")
+    used = _in_use(model, driven)
+    page = _step5(used)
+    page.groups.add_drive_button.click()
+    drive, = page.groups.drives()
+    drive.frequencies[0].setText("30")
+    drive.amplitudes[0].setText("1e-7")
+    used.screen.session.posterior = _posterior(used.cfg, alone, used.prior, name="second")
+    used.screen.refresh_gates()
+    page.read_facts()
+    assert page.groups.drives() == [drive]
+    assert drive.said() == ("The tone at 30 Hz: the posterior in use was trained on spontaneous recordings alone, and "
+                            "reads no driven one. Remove this drive.")
+    assert drive.said() in [fact.sentence for fact in page.facts_from_form() if fact.kind == "err"]
+
+
+def test_with_two_drives_a_tone_reaches_the_drive_chosen(models, monkeypatch):
+    """With two drives each drive of the table says which one it is, the second chosen for one of them, and the
+    observation's experiment holds each tone on the drive chosen for it."""
+    model = two_drives_model("N")
+    experiment = _experiment(model, ("F", "G"))
+    page = _step5(_in_use(model, experiment))
+    groups = page.groups
+    for _drive in range(2):
+        groups.add_drive_button.click()
+    first, second = groups.drives()
+    for drive in (first, second):
+        assert [drive.which.itemText(at) for at in range(drive.which.count())] == ["Driven by F", "Driven by G"]
+        assert drive.which.isVisibleTo(page) and "N" in _words(drive)
+        drive.frequencies[0].setText("30")
+        drive.amplitudes[0].setText("1e-7")
+        drive.table.rows()[0].path.set_value(_recording(models, f"file{groups.drives().index(drive)}"))
+    second.which.setCurrentIndex(1)
+    assert [entry.entry_point for entry in groups.entries()] == [None, "F", "G"]
+    groups.spontaneous.table.rows()[0].path.set_value(_recording(models, "alone"))
+    page._names.other_name.setText("both_1")
+    _read(page)
+    seen = recording_dispatch(monkeypatch)
+    page.main_pressed()
+    (_fn, args, _kwargs), = seen
+    made, given = args[2], args[3]
+    held = {one.name: [(tone.entry_point, tone.settings["freq"]) for tone in one.components] for one in made.conditions}
+    assert [held.get(one.condition) for one in given] == [None, [("F", 30.0)], [("G", 30.0)]]
+    first.amplitudes[0].setText("")
+    second.frequencies[0].setText("")
+    page.read_facts()
+    assert first.said() == "The tone at 30 Hz on F: its amplitude is blank."
+    assert second.said() == "Drive 2: its frequency is blank."
+
+
+def test_with_one_drive_nothing_asks_which(models):
+    """One drive is the one there is: no list of drives stands on the page or in the Tab key's order."""
+    model = _saved("PUSHED", (("v", None),))
+    page = _step5(_in_use(model, _experiment(model, ("v",))))
+    page.groups.add_drive_button.click()
+    drive, = page.groups.drives()
+    assert not drive.which.isVisibleTo(page) and drive.which not in drive.stops()
+    assert [entry.entry_point for entry in page.groups.entries()] == [None, None]
+
+
+def test_which_drive_is_remembered_and_never_guessed(models):
+    """What the table is remembered by says which drive each was, of two; one of a table remembered with no word of it, or
+    of a drive the posterior in use never drew, asks which, and stops the start until it is said."""
+    model = two_drives_model("N")
+    page = _step5(_in_use(model, _experiment(model, ("F", "G"))))
+    groups = page.groups
+    groups.add_drive_button.click()
+    groups.drives()[0].which.setCurrentIndex(1)
+    groups.drives()[0].frequencies[0].setText("30")
+    held = groups.remembered()
+    groups.restore(held)
+    drive, = groups.drives()
+    assert drive.which.currentText() == "Driven by G"
+    for old in ({"drives": held["drives"], "files": held["files"]}, {**held, "which": ["H"]}):
+        groups.restore(old)
+        drive, = groups.drives()
+        assert drive.which.currentIndex() == -1
+        drive.amplitudes[0].setText("1e-7")
+        page.read_facts()
+        assert drive.said() == "The tone at 30 Hz: say which drive it is on."
+        assert drive.said() in [fact.sentence for fact in page.facts_from_form() if fact.kind == "err"]
+        drive.which.setCurrentIndex(0)
+        page.read_facts()
+        assert "which" not in drive.said()
+
+
+def test_the_table_before_any_posterior_speaks_of_the_model_step_1_holds(models):
+    """Until a posterior is in use the table offers the drives the model held by step 1 has, in their units, and none for a
+    model with none."""
+    pushed, quiet = _saved("PUSHED", (("v", None),)), _saved("QUIET")
+    page = _step5(_in_use(pushed, _experiment(pushed, ("v",)), posterior=False))
+    page.groups.add_drive_button.click()
+    assert "m/s" in _words(page.groups.drives()[0])
+    other = _step5(_in_use(quiet, _experiment(quiet), posterior=False))
+    assert not other.groups.add_drive_button.isVisibleTo(other)
+
+
+# ── the table filled from a saved experiment ─────────────────────────────────────────────────────────────────────────
+def _tone(entry: str, freq: float = 30.0, *, kind: str = "sin", offset: float = 0.0) -> ComponentSpec:
+    settings = {"sin": {"amp": 1e-7, "freq": freq, "phase": 0.0, "offset": offset}, "step": {"amp": 1e-7, "onset": 0.5}}
+    return ComponentSpec(kind, entry, settings[kind])
+
+
+def _bench(page, experiment, conditions: dict, name: str = "earlier") -> None:
+    """A bench experiment saved beside the model's others: one spontaneous recording and two under each condition, and
+    chosen on ``page``, which is asked to fill its table from it."""
+    folder = config.bench_experiments_folder(experiment.model)
+    folder.mkdir(parents=True, exist_ok=True)
+    made = replace(experiment, name=name, conditions=tuple(Condition(one, parts) for one, parts in conditions.items()),
+                   recordings=(Recording(None, 2.0), *(Recording(one, 2.0) for one in conditions for _at in range(2))),
+                   family=replace(experiment.family, spontaneous=(0, 9), conditions=(0, 9), components=(1, 4),
+                                  recordings=(1, 32), entry_points=("F", "G"),
+                                  kinds={"sin": 1.0, "step": 1.0},
+                                  boxes={**experiment.family.boxes,
+                                         "sin": {**experiment.family.boxes["sin"], "offset": Box(0.0, 1e-6, "linear")},
+                                         "step": {"amp": Box(1e-9, 1e-6, "log"), "onset": Box(0.1, 0.9, "linear")}}))
+    (folder / f"{name}.json").write_text(experiments.experiment_text(made), encoding="utf-8")
+    page.read_facts()
+    page.bench_picker.restore_key(f"{name}.json")
+    page.fill_button.click()
+
+
+def test_a_fill_leaves_a_drive_the_table_cannot_show_and_says_which(models):
+    """A saved experiment's drives of one tone or two on one drive fill the table; one of more tones, one that is no tone,
+    one with a constant part and one of two drives at once are left out, their recordings with them, and each is named
+    with why."""
+    model = two_drives_model("N")
+    experiment = _experiment(model, ("F", "G"))
+    page = _step5(_in_use(model, experiment))
+    _bench(page, experiment, {
+        "kept": (_tone("G", 12.0),), "three": (_tone("F", 10.0), _tone("F", 20.0), _tone("F", 40.0)),
+        "stepped": (_tone("F", kind="step"),), "pushed": (_tone("F", 50.0, offset=1e-8),),
+        "across": (_tone("F", 5.0), _tone("G", 6.0)), "pair": (_tone("F", 7.0), _tone("F", 8.0))})
+    kept, pair = page.groups.drives()
+    assert (kept.which.currentText(), kept.tone_values()) == ("Driven by G", ((12.0, 1e-7),))
+    assert (pair.which.currentText(), pair.tone_values()) == ("Driven by F", ((7.0, 1e-7), (8.0, 1e-7)))
+    assert [entry.drive for entry in page.groups.entries()] == [0, 1, 1, 2, 2], "a recording under another's drive"
+    kind, said = _line(page, "bench")
+    assert kind == "warn"
+    assert said == ("4 drives of earlier are left out, with their recordings: three has 3 tones, and a drive here has one or "
+                    "two; stepped is not of tones alone; pushed has a constant part, which a drive here has not; across is on "
+                    "F and G at once.")
+
+
+def test_a_fill_that_leaves_nothing_out_says_nothing(models):
+    """A saved experiment the table shows whole fills it and says nothing under its list, and what was said of the one
+    before goes."""
+    model = two_drives_model("N")
+    experiment = _experiment(model, ("F", "G"))
+    page = _step5(_in_use(model, experiment))
+    _bench(page, experiment, {"stepped": (_tone("F", kind="step"),)})
+    assert _line(page, "bench") == ("warn", "One drive of earlier is left out, with its recordings: stepped is not of tones "
+                                            "alone.")
+    _bench(page, experiment, {"kept": (_tone("G", 12.0),)}, name="whole")
+    assert _line(page, "bench")[1] == ""
+
+
+def test_a_fill_leaves_a_drive_the_posterior_never_drew(models):
+    """A saved experiment that drives what the posterior in use was never trained on: its driven recordings are left out,
+    and are not taken for ones of the drive the posterior knows."""
+    model = two_drives_model("N")
+    trained = _experiment(model, ("F",))
+    page = _step5(_in_use(model, trained))
+    _bench(page, trained, {"mine": (_tone("F", 12.0),), "other": (_tone("G", 13.0),)})
+    drive, = page.groups.drives()
+    assert drive.tone_values() == ((12.0, 1e-7),)
+    assert _line(page, "bench") == ("warn", "One drive of earlier is left out, with its recordings: other is on G, which the "
+                                            "posterior in use was not trained on.")
+
+
+# ── the frame interval, once no file is there ────────────────────────────────────────────────────────────────────────
+def test_the_interval_follows_the_posterior_as_the_last_file_goes(models, monkeypatch):
+    """With a file in the table another posterior moves no frame interval. Once the row of the last file is taken away the
+    box takes the interval of the posterior in use at once, and not at an edit of a path."""
+    from tests._fixtures import choose
+    model = _saved("QUIET")
+    slow = _experiment(model, name="slow", interval=0.004)
+    used = _in_use(model, _experiment(model))
+    page = _step5(used)
+    assert page.every.text() == "1"
+    row = page.groups.spontaneous.table.rows()[0]
+    row.path.set_value(_recording(models, "alone"))
+    used.screen.session.posterior = _posterior(used.cfg, slow, used.prior, name="second")
+    used.screen.refresh_gates()
+    assert page.every.text() == "1", "a recording's own interval moved with the posterior"
+    row.path.edit.setText("")
+    assert page.every.text() == "1", "an edit of a path moved the interval"
+    row.path.set_value(_recording(models, "alone"))
+    page.groups.add_file()
+    choose(monkeypatch, words="Remove it")
+    page.groups.spontaneous.table.remove(row)
+    assert page.every.text() == "4"
+    assert [entry.interval for entry in page.groups.entries()] == [4.0]

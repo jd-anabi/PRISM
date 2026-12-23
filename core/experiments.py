@@ -62,12 +62,13 @@ of them. It is made for the experiment ``trained_for`` a posterior was trained f
 channels, frame interval and family, so that its recordings are checked against the family the posterior was trained
 on; its own recordings are the rows, in their order, each of the length its frames take at the training's frame
 interval. A row's frame interval is the training's, which read its recordings at that interval alone; a row at
-another, or of fewer than ``FEWEST_FRAMES`` frames or a number of frames that is not whole, or of tones on a family
-that drives other than one entry point, is refused under the recordings, naming the row by its place, from 1, and its
-file. Each distinct drive, its tones taken from the lowest frequency, is one condition, every tone a ``sin`` on the
-family's entry point at its amplitude, frequency and phase, its offset 0: named ``tone_<hz>`` for one tone and
-``tones_<hz>_<hz>`` for several, each frequency written in its shortest form with its point written ``p`` (31.64 Hz is
-``31p64``), and a second drive of the same frequencies given ``_v2``, a third ``_v3``. The writer writes the
+another, or of fewer than ``FEWEST_FRAMES`` frames or a number of frames that is not whole, or of a tone on an entry
+point the family draws no drive on, is refused under the recordings, naming the row by its place, from 1, and its
+file. A tone names the entry point it is on; one that names none is on the family's only one, and is refused where the
+family draws drives on several. Each distinct drive, its tones taken from the lowest frequency, is one condition, every
+tone a ``sin`` on its entry point at its amplitude, frequency and phase, its offset 0: named ``tone_<hz>`` for one tone
+and ``tones_<hz>_<hz>`` for several, each frequency written in its shortest form with its point written ``p`` (31.64 Hz
+is ``31p64``), and a second drive of the same frequencies given ``_v2``, a third ``_v3``. The writer writes the
 experiment's canonical text as ``<name>.json``, its name the observation's the recordings are written under: the same
 text there already, with LF line ends or with every one a CRLF, is reused and nothing is written; another text there
 is refused under the observation's name, the file left as it was; a name that cannot be a file's is refused under it
@@ -226,6 +227,12 @@ class Family:
     length: Box | Fixed
     keep: dict
 
+    @property
+    def driven(self) -> tuple[str, ...]:
+        """The entry points a design of the family may drive: none for a family that draws no condition, whatever entry
+        points its file names."""
+        return self.entry_points if self.conditions[1] > 0 else ()
+
 
 @dataclass(frozen=True)
 class Experiment:
@@ -244,11 +251,13 @@ class Experiment:
 
 @dataclass(frozen=True)
 class Tone:
-    """One tone of a bench recording's drive: its ``frequency`` in hertz, its ``amplitude`` in the entry point's unit
-    (newtons for a force) and its ``phase`` in radians."""
+    """One tone of a bench recording's drive: its ``frequency`` in hertz, its ``amplitude`` in the unit its entry point is
+    given in (newtons for a force), its ``phase`` in radians, and the ``entry_point`` it is on, None for the only one the
+    training drew drives on."""
     frequency: float
     amplitude: float
     phase: float = 0.0
+    entry_point: str | None = None
 
 
 @dataclass(frozen=True)
@@ -441,8 +450,9 @@ def bench_experiment(name: str, *, trained_for: Experiment, recordings) -> Exper
     order, each its drive's condition (None for a spontaneous one) at the length its frames take at the training's
     frame interval. Refused under the recordings: no row, and a row at another frame interval than the training's
     (further than ``INTERVAL_TOLERANCE`` from it), of a number of frames that is not whole or fewer than
-    ``FEWEST_FRAMES``, of a tone whose numbers are not finite or whose frequency is not above 0, or of tones on a family
-    that drives other than one entry point, each naming the row by its place, from 1, and its file."""
+    ``FEWEST_FRAMES``, of a tone whose numbers are not finite or whose frequency is not above 0, or of a tone on an entry
+    point the family draws no drive on, one that names none among them where it draws drives on several, each naming the
+    row by its place, from 1, and its file."""
     rows, family, interval = list(recordings), trained_for.family, trained_for.frame_interval
     if not rows:
         raise Refusal("A bench experiment is written from at least one recording; none was given.", field="recordings")
@@ -464,30 +474,35 @@ def bench_experiment(name: str, *, trained_for: Experiment, recordings) -> Exper
         if not tones:
             written.append(Recording(None, frames * interval))
             continue
-        if len(family.entry_points) != 1:
-            held = "no entry point" if not family.entry_points else f"{len(family.entry_points)} entry points"
-            raise Refusal(f"{label} was driven by {len(tones)} tone{'' if len(tones) == 1 else 's'}, and the family of "
-                          f"the experiment '{trained_for.name}' the posterior was trained for drives {held}: a bench "
-                          f"recording's tones are on the family's one entry point.", field="recordings")
+        driven = f"{label} was driven by {len(tones)} tone{'' if len(tones) == 1 else 's'}"
+        if not family.driven:
+            raise Refusal(f"{driven}, and the experiment '{trained_for.name}' the posterior was trained for drives nothing: "
+                          f"its training read spontaneous recordings alone.", field="recordings")
         for tone in tones:
+            if tone.entry_point is None and len(family.driven) > 1:
+                raise Refusal(f"{driven}, and the experiment '{trained_for.name}' the posterior was trained for drives "
+                              f"{_listed(family.driven)}: say which of them each tone is on.", field="recordings")
+            if tone.entry_point is not None and tone.entry_point not in family.driven:
+                raise Refusal(f"{driven} on {tone.entry_point}, and the experiment '{trained_for.name}' the posterior was "
+                              f"trained for drives {_listed(family.driven)} alone.", field="recordings")
             numbers = (tone.frequency, tone.amplitude, tone.phase)
             if not all(_is_number(value) for value in numbers) or not tone.frequency > 0:
                 raise Refusal(f"{label} was driven by a tone of {_said(tone.frequency)} Hz, an amplitude of "
                               f"{_said(tone.amplitude)} and a phase of {_said(tone.phase)} rad: each a finite number, "
                               f"the frequency above 0.", field="recordings")
-        drive = tuple(sorted((float(tone.frequency), float(tone.amplitude), float(tone.phase)) for tone in tones))
+        drive = tuple(sorted((float(tone.frequency), float(tone.amplitude), float(tone.phase),
+                              tone.entry_point or family.driven[0]) for tone in tones))
         if drive not in drives:
             base = (f"tone_{_hz(drive[0][0])}" if len(drive) == 1
-                    else "tones_" + "_".join(_hz(frequency) for frequency, _amplitude, _phase in drive))
+                    else "tones_" + "_".join(_hz(frequency) for frequency, *_rest in drive))
             named, count = base, 1
             while named in taken:
                 count += 1
                 named = f"{base}_v{count}"
             taken.add(named)
-            (entry,) = family.entry_points
             drives[drive] = Condition(named, tuple(
                 ComponentSpec("sin", entry, {"amp": amplitude, "freq": frequency, "phase": phase, "offset": 0.0}, 1)
-                for frequency, amplitude, phase in drive))
+                for frequency, amplitude, phase, entry in drive))
         written.append(Recording(drives[drive].name, frames * interval))
     # the words a bench experiment of one channel was written with before experiments recorded several, kept
     channels = "channel" if len(trained_for.channels) == 1 else "channels"

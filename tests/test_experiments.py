@@ -811,6 +811,37 @@ def test_a_bench_row_at_another_frame_interval_is_refused_naming_its_place(tmp_p
     assert list(folder.iterdir()) == [], "a refused bench experiment left a file"
 
 
+def test_a_bench_recordings_tone_says_which_drive_it_is_on():
+    """Where the family draws drives on several entry points a tone names the one it is on, and its condition drives that
+    one; two drives of one frequency on two of them are two conditions. A tone that names none there, or one the family
+    draws no drive on, is refused under the recordings, naming the row; where there is one alone, naming it or none is the
+    same drive; and a family that names an entry point and draws no condition drives nothing."""
+    from core.experiments import BenchRecording, Tone, bench_experiment
+    one = _development()
+    (drive,) = one.family.entry_points
+    two = replace(one, family=replace(one.family, entry_points=(drive, "G")))
+    quiet = replace(one, family=replace(one.family, conditions=(0, 0)))
+    assert (one.family.driven, two.family.driven, quiet.family.driven) == ((drive,), (drive, "G"), ())
+
+    def made(trained_for, *tones):
+        rows = [BenchRecording("q.npy", 2_000, (), 0.001),
+                *(BenchRecording(f"t{at}.npy", 2_000, held, 0.001) for at, held in enumerate(tones))]
+        return bench_experiment("bench_1", trained_for=trained_for, recordings=rows)
+
+    both = made(two, (Tone(30.0, 2e-12, entry_point="G"),), (Tone(30.0, 2e-12, entry_point=drive),))
+    held = {condition.name: [part.entry_point for part in condition.components] for condition in both.conditions}
+    assert [held.get(row.condition) for row in both.recordings] == [None, ["G"], [drive]]
+    assert list(held) == ["tone_30", "tone_30_v2"]
+    assert made(one, (Tone(30.0, 2e-12, entry_point=drive),)) == made(one, (Tone(30.0, 2e-12),))
+    for trained_for, tone, said in ((two, Tone(30.0, 2e-12), f"drives {drive} and G: say which of them each tone is on"),
+                                    (one, Tone(30.0, 2e-12, entry_point="G"), f"drives {drive} alone"),
+                                    (quiet, Tone(30.0, 2e-12), "read spontaneous recordings alone")):
+        with pytest.raises(Refusal) as refused:
+            made(trained_for, (tone,))
+        assert refused.value.field == "recordings", refused.value
+        assert "Recording 2 ('t0.npy') was driven by 1 tone" in str(refused.value) and said in str(refused.value)
+
+
 def test_a_bench_table_of_no_row_or_of_a_tone_past_its_numbers_is_refused_naming_its_place():
     """A bench experiment is written from at least one recording, so a table of none is refused under the recordings;
     so is a row driven by a tone whose frequency, amplitude or phase is not a finite number or whose frequency is not

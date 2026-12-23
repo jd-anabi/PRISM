@@ -3,10 +3,10 @@ simulated now, and each parameter's range said once the run is over.
 
 "Run on" chooses: "Your recordings", a table of recordings grouped by drive (``widgets/recording_groups.py``), the
 spontaneous recordings first and a group a drive of one tone or two, each file with its frame interval; or "A simulated
-cell", a cell file of the model in use simulated at one of the pass rule's three designs. The lists of saved bench
-experiments and of cell files stand in the model in use's own folders, and in those of the model step 1 opens on until
-a model is in use. Rarely changed: the posterior
-draws, and the drive's phase at the first frame. The observation is named, and its name is required: the drives are
+cell", a cell file of the model in use simulated at one of the pass rule's three designs. The drives of the table are
+those the posterior in use was trained on, each in its own unit, and until one is in use those of the model step 1 holds.
+The lists of saved bench experiments and of cell files stand in the model in use's own folders, and in those of the model
+step 1 opens on until a model is in use. Rarely changed: the posterior draws, and the drive's phase at the first frame. The observation is named, and its name is required: the drives are
 saved under it as a bench experiment, in the model's folder of bench experiments, when the inference starts.
 
 With a posterior of several variables in use, "Variables recorded" asks which of them the recordings record, in both
@@ -19,10 +19,10 @@ which its recordings record.
 
 The box "Frame interval of every recording" is blank at every launch, takes the interval of the experiment the
 posterior in use was trained for as it comes into use, the one an inference reads, and fills every file's box. It
-follows the posterior only while the table holds no file, since a frame interval is a fact of the recording, which its
-file does not hold: with a file in the table no posterior moves an interval, and a recording of other frames than the
-training's is refused. What a person typed there, or in a file's own box, cleared, or filled from a saved experiment
-stands whatever posterior follows. The amplitudes open blank. Nothing is remembered as it is typed: the mode, the
+follows the posterior only while the table holds no file, and again as soon as a row taken away leaves none, since a
+frame interval is a fact of the recording, which its file does not hold: with a file in the table no posterior moves an
+interval, and a recording of other frames than the training's is refused. What a person typed there, or in a file's own
+box, cleared, or filled from a saved experiment stands whatever posterior follows. The amplitudes open blank. Nothing is remembered as it is typed: the mode, the
 table's drives (their kinds and frequencies) and its files, the cell file with its model, the design, and the variables
 recorded with those they were ticked among are remembered once an inference has started with them, and put back at the
 next launch; never an amplitude, a frame interval, a name, a note or a consent.
@@ -66,10 +66,10 @@ from ...step_facts import (AMPLITUDE_BLANK_TEXT, AMPLITUDES_BLANK_TEXT, ANOTHER_
                            CHECK_OBSERVATION_WORDS, CHOOSE_A_CELL_TEXT, COLUMN_TEXT, COLUMNS_TEXT,
                            check_observation_fact, DESIGN_UNREAD_BLOCKS,
                            design_unread_words, EMPTY_DRIVE_TEXT, FILE_BLANK_TEXT, FREQUENCY_BLANK_TEXT,
-                           INTERVAL_BLANK_TEXT, NARROW_WORDS,
+                           INTERVAL_BLANK_TEXT, NARROW_WORDS, NO_DRIVE_READ_TEXT,
                            NO_OBSERVATION_WORDS, NO_RECORDING_TEXT, NO_VARIABLE_TEXT, OBSERVATION_KEPT_TEXT,
                            SAVED_AS_RECORDING_TEXT, SAVED_AS_TEXT, SET_INFER_USES_TEXT, TABLE_BLOCKS, TABLE_REFUSED_BLOCKS,
-                           UNNAMED_OBSERVATION_TEXT, VARIABLES_BLOCKS, Fact,
+                           UNNAMED_OBSERVATION_TEXT, VARIABLES_BLOCKS, WHICH_DRIVE_TEXT, Fact, left_out_words,
                            narrowed_question_words, observation_in_use, parameter_units, recording_kind,
                            recorded_words, recording_readings, set_inference_facts, set_result_table, variables_words)
 from ...widgets.artifact_picker import ArtifactPicker
@@ -119,6 +119,8 @@ DRAWS = 1000
 _PLACE = ("inference", "infer")
 #: The rows each mode shows.
 _RECORDING_ROWS = ("frame_interval", "recordings", "bench", "drive_phase")
+#: Those of them that are of a drive alone: off the page for a posterior that reads no driven recording.
+_DRIVE_ROWS = ("bench", "drive_phase")
 _CELL_ROWS = ("cell", "design")
 #: The engine's sentence of a refusal that names a recording opens with its place.
 _PLACE_OPENS = "Recording "
@@ -344,6 +346,7 @@ class InferPanel(StepPage):
         # choosing or the typing has stopped, never as it goes
         self.cell_picker.combo.currentIndexChanged.connect(self.read_soon)
         self.groups.changed.connect(self.read_soon)
+        self.groups.joined.connect(self._give_the_interval)
         self._show_the_mode()
         self.refresh_local_gates()
 
@@ -389,7 +392,7 @@ class InferPanel(StepPage):
         """The rows of the mode chosen on the page, those of the other mode off it."""
         recordings = self.mode() == "recordings"
         for key in _RECORDING_ROWS:
-            self.form.rows[key].set_shown(recordings)
+            self.form.rows[key].set_shown(recordings and (key not in _DRIVE_ROWS or self.groups.takes_drives()))
         for key in _CELL_ROWS:
             self.form.rows[key].set_shown(not recordings)
 
@@ -410,6 +413,13 @@ class InferPanel(StepPage):
             row.set_usual(names)
             if self.variables.offer(names):
                 self._a_stop_joined()
+
+    def _show_the_drives(self) -> None:
+        """The drives the table offers, each in its own unit: those the posterior in use was trained on, and with none in
+        use those of the model step 1 holds."""
+        from core.SBI import set_models
+        experiment = getattr(self._set_posterior(), "experiment", None)
+        self.groups.set_drives(set_models.drives_of(getattr(experiment, "model", None) or self._model(), experiment))
 
     def _give_the_interval(self) -> None:
         """The box of every recording's frame interval filled with that of the experiment the posterior in use was trained
@@ -516,16 +526,22 @@ class InferPanel(StepPage):
 
     def _table_troubles(self) -> list:
         """What stops the table of recordings, as the form holds it, each ``(sentence, number, group)`` (None where it
-        names no file row or no drive): no recording, a file or a frame interval left blank, a frequency or an amplitude
-        left blank, a drive that holds no file."""
+        names no file row or no drive): no recording, a file or a frame interval left blank, a drive the posterior in use
+        does not read, or that does not say which of several it is, a frequency or an amplitude left blank, a drive that
+        holds no file."""
         troubles = []
         entries = self.groups.entries()
         if not entries:
             troubles.append((NO_RECORDING_TEXT, None, None))
         for place, group in enumerate(self.groups.drives(), start=1):
             tones = group.tone_values()
-            named = drive_words(tones, place)
-            if any(frequency is None for frequency, _amplitude in tones):
+            asks = group.asks_which()
+            named = drive_words(tones, place, None if asks else group.on())
+            if not self.groups.takes_drives():
+                troubles.append((NO_DRIVE_READ_TEXT.format(named), None, group))
+            elif asks:
+                troubles.append((WHICH_DRIVE_TEXT.format(named), None, group))
+            elif any(frequency is None for frequency, _amplitude in tones):
                 troubles.append((FREQUENCY_BLANK_TEXT.format(named), None, group))
             elif any(amplitude is None for _frequency, amplitude in tones):
                 troubles.append(((AMPLITUDES_BLANK_TEXT if len(tones) > 1 else AMPLITUDE_BLANK_TEXT).format(named),
@@ -771,9 +787,10 @@ class InferPanel(StepPage):
         return sentence, number
 
     def refresh_local_gates(self) -> None:
-        """What the step holds and what follows from it, the variables its recordings can record among them; and a
-        change of what is in use since the last reading marks the page to read again: at once while it is shown, else at
-        its next showing."""
+        """What the step holds and what follows from it, the variables its recordings can record and the drives they can
+        have among them; and a change of what is in use since the last reading marks the page to read again: at once
+        while it is shown, else at its next showing."""
+        self._show_the_drives()
         self._show_the_mode()
         self._show_the_variables()
         self._give_the_interval()
@@ -799,7 +816,8 @@ class InferPanel(StepPage):
         """"Fill the table": the drives of the saved bench experiment chosen, each with its tones' frequencies and
         amplitudes, and a blank file row a recording under its drive; its frame interval in the box of every
         recording's; and the drive's phase, when its tones share one (the table takes one phase for every tone). One
-        that cannot be read is said under the list it was chosen from, until another is chosen."""
+        that cannot be read is said under the list it was chosen from, until another is chosen, and so is each of its
+        drives the table does not hold, left out with its recordings."""
         path = self.bench_picker.selected_path()
         if not path:
             return
@@ -808,8 +826,8 @@ class InferPanel(StepPage):
         except experiments.ExperimentRefusal as refused:
             self.form.rows["bench"].set_line("err", str(refused))
             return
-        self.form.rows["bench"].set_line("", "")
-        self.groups.fill_from(saved)
+        left = left_out_words(saved.name, self.groups.fill_from(saved))
+        self.form.rows["bench"].set_line("warn" if left else "", left)
         interval = f"{saved.frame_interval * 1000.0:g}"
         self.every.setText(interval)
         self._every_changed(interval)        # its recordings' own, though the box held that number already
@@ -948,7 +966,9 @@ class InferPanel(StepPage):
                 "observation_name": self._names.other_value(), "note": self._names.note_value(), "rows": rows}
         if self.mode() == "recordings":
             held["recordings"] = [{"number": entry.number, "file": entry.path, "frame_interval_ms": entry.interval,
-                                   "tones": [list(tone) for tone in entry.tones]} for entry in self.groups.entries()]
+                                   "tones": [list(tone) for tone in entry.tones],
+                                   **({"drive": entry.entry_point} if entry.entry_point else {})}
+                                  for entry in self.groups.entries()]
         else:
             held["cell"] = self.cell_picker.key()
         return held
@@ -1049,7 +1069,9 @@ class InferPanel(StepPage):
         results = getattr(inference, "results", None)
         results = results if isinstance(results, dict) else {}
         observation = getattr(getattr(self._screen, "session", None), "observation", None)
-        kinds = {number: recording_kind(recording)
+        posterior = self._set_posterior()
+        driven = getattr(getattr(getattr(posterior, "experiment", None), "family", None), "driven", ())
+        kinds = {number: recording_kind(recording, several=len(driven) > 1)
                  for number, recording in enumerate(getattr(observation, "recordings", ()) or (), start=1)}
         region = self.result
         region.set_table(set_result_table(results.get("posterior_summary"), units=self._units()))
@@ -1063,7 +1085,6 @@ class InferPanel(StepPage):
         if asked and saved_as != asked:
             facts.append(Fact("warn", UNNAMED_OBSERVATION_TEXT.format(asked)))
         region.set_sentences(tuple(facts))
-        posterior = self._set_posterior()
         self._result_of = (posterior, observation) if observation is not None else None
         self.check_button.setVisible(self._result_of is not None)
         narrowed = self._narrowed_digest(posterior)

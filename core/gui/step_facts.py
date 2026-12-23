@@ -847,6 +847,13 @@ FREQUENCY_BLANK_TEXT = "{}: its frequency is blank."
 AMPLITUDE_BLANK_TEXT = "{}: its amplitude is blank."
 AMPLITUDES_BLANK_TEXT = "{}: an amplitude is blank."
 EMPTY_DRIVE_TEXT = "{} holds no recording: add a file, or remove the drive."
+#: A drive that stands in the table while several may be meant, and while the posterior in use reads none.
+WHICH_DRIVE_TEXT = "{}: say which drive it is on."
+NO_DRIVE_READ_TEXT = ("{}: the posterior in use was trained on spontaneous recordings alone, and reads no driven one. Remove "
+                      "this drive.")
+#: Under the list of saved experiments, once one has filled the table but for a drive the table does not hold.
+ONE_LEFT_OUT_TEXT = "One drive of {} is left out, with its recordings: {}."
+LEFT_OUT_TEXT = "{} drives of {} are left out, with their recordings: {}."
 TABLE_BLOCKS = "the table of recordings is not complete"
 TABLE_REFUSED_BLOCKS = "a recording cannot be used"
 #: The row of the variables recorded, shown for a posterior of several: what each file holds for those ticked, in the
@@ -904,6 +911,7 @@ OUTSIDE_MEANS_TEXT = ("Outside is a warning, never a stop: the training read no 
                       "ranges with that in mind.")
 SPONTANEOUS_KIND = "spontaneous, {} s"
 DRIVEN_KIND = "driven at {} Hz, {} s"
+DRIVEN_ON_KIND = "driven at {} Hz on {}, {} s"
 #: The predictive check of the observation the result stands on: its button, what it says beneath, and its run's name.
 CHECK_OBSERVATION_WORDS = "Check this observation against the posterior's draws"
 CHECK_OBSERVATION_BENEATH = ("The predictive check of this observation: it informs, and decides nothing; it writes a "
@@ -1005,15 +1013,28 @@ def set_result_table(summary, *, units) -> "TableWords | None":
                       caption=RANGES_CAPTION + (TRUTH_CAPTION if truth else ""))
 
 
-def recording_kind(recording) -> str:
+def left_out_words(name: str, left: Sequence[str]) -> str:
+    """That the drives ``left`` of the saved experiment ``name``, each in words, are not in the table filled from it; ""
+    when every one is."""
+    if not left:
+        return ""
+    said = "; ".join(left)
+    return ONE_LEFT_OUT_TEXT.format(name, said) if len(left) == 1 else LEFT_OUT_TEXT.format(len(left), name, said)
+
+
+def recording_kind(recording, *, several: bool = False) -> str:
     """How a recording of a set observation is said beside its number: "spontaneous, 10 s", or "driven at 31.64 Hz, 10
-    s" (each tone's frequency, joined), from its condition and its length in seconds."""
+    s" (each tone's frequency, joined), from its condition and its length in seconds; with ``several`` drives it might be
+    of, which it is: "driven at 30 Hz on F, 10 s"."""
     length = f"{float(getattr(recording, 'length', 0.0)):g}"
     condition = getattr(recording, "condition", None)
     if condition is None:
         return SPONTANEOUS_KIND.format(length)
     frequencies = [component.settings.get("freq") for component in getattr(condition, "components", ())]
     said = " and ".join(f"{float(one):g}" for one in frequencies if one is not None) or condition.name
+    if several:
+        on = dict.fromkeys(component.entry_point for component in getattr(condition, "components", ()))
+        return DRIVEN_ON_KIND.format(said, " and ".join(on), length)
     return DRIVEN_KIND.format(said, length)
 
 
