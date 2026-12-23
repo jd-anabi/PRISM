@@ -1,9 +1,9 @@
 # Getting started
 
-Checked against commit b855c285.
+Checked against commit 752323ee.
 
-This page takes you from a fresh installation to a first run in each front end, and shows where
-PRISM keeps what it reads and what it writes.
+This page takes you from a fresh installation, which holds no model, to a first run in each front end,
+and shows where PRISM keeps what it reads and what it writes, and how to keep a copy of your models.
 
 ## Launching PRISM
 
@@ -59,8 +59,9 @@ PRISM's dependencies installed.
 - **The working directory does not matter** to PRISM's own folders: `core.config` finds them from its
   own location in the repository. It does matter to a path you type. A flag such as
   `--bounds Resources/Models/hairbundlegatingspring3d/bounds/master.txt` is read relative to where you
-  are, so the
-  examples in this guide are run from the repository root.
+  are, so the examples in this guide are run from the repository root. They name the typed 3D
+  hair-bundle model, which PRISM does not ship: with another model, write its folder, its files and its
+  experiment in their place.
 - **Zig's C compiler comes with the environment.** The fused simulator, on which an experiment's
   recordings are simulated, compiles its kernel for the processor with Zig's C compiler, which the
   `ziglang` package installs into `.venv` with the rest, at the version `uv.lock` and
@@ -75,7 +76,8 @@ PRISM's dependencies installed.
 
 ## Inputs and records
 
-PRISM keeps its inputs apart from the records its runs generate.
+PRISM keeps its inputs apart from the records its runs generate. It ships no input at all: a fresh
+installation has no `Resources/Models/` folder, and the first model you type or import makes it.
 
 - **Inputs** live under `Resources/Models/`, one folder for each model, named for the model in lower
   case (`core.config.model_folder`). A model's folder holds every input of that model: `bounds/`
@@ -86,23 +88,18 @@ PRISM keeps its inputs apart from the records its runs generate.
   under which drives) and, for a user-defined model, its definition, `<NAME>.json`, named for the
   model in capitals. The bounds, cell and units files are JSON or text, and one name means one file:
   `wide.json` beside `wide.txt` is refused. A model's `plans/` does not exist until its first plan is
-  saved from the
-  window, and no plan ships; the typed 3D model's folder ships with its `experiments/`, its
-  acceptance experiment, its development experiment and three designs of the development family,
-  and the development experiment of two variables (the position and the open probability) with its
-  twins of those three designs, and a model saved from the page it is typed on gets a first
-  experiment, `default.json`;
-  the command line's [sets](command-line.md#sets) family reads an experiment by its name, and the
-  window's step 1 lists them and trains for the one chosen. The window's step 5 writes a bench
+  saved from the window, and a model saved from the page it is typed on gets a first experiment,
+  `default.json`, of spontaneous recordings with no measurement noise, to be made your own before a
+  long training; the command line's [sets](command-line.md#sets) family reads an experiment by its name,
+  and the window's step 1 lists them and trains for the one chosen. The window's step 5 writes a bench
   experiment, `experiments/bench/<observation>.json`, from its table of recordings as each inference
   on recordings starts ([The bench experiment](recordings.md#the-bench-experiment)).
   An experiment is typed on a page of its own, under Your own models or from step 1
   ([Typing an experiment](recordings.md#typing-an-experiment)); bounds, cell, units and plan files are
-  written by the window too, or by hand. All of them are tracked in git like the
-  rest of the inputs: commit a model or an experiment you saved, a model you imported, a plan you saved,
-  and a bench experiment step 5 wrote, before a long run,
-  or every record the run writes is stamped as made from a changed tree; the Training and Narrowing
-  round steps say each such file under "Before you start". Under Your own models, the page a model is
+  written by the window too, or by hand. None of them is in git, which passes over
+  `Resources/Models/`: [keep a copy](#keeping-a-copy-of-your-models). What a run was made from is kept
+  with it all the same, since every record holds a copy of the files it read
+  ([What a record keeps](#what-a-record-keeps)). Under Your own models, the page a model is
   typed on writes its definition, with a bounds file, a cell file, a units file and a first
   experiment, into the model's folder (`core.Helpers.model_store.save_user_model`), and never over a
   bounds, cell or units file a person wrote; the page an experiment is typed on writes that experiment's
@@ -120,6 +117,25 @@ PRISM keeps its inputs apart from the records its runs generate.
   (`Artifacts/` unless overridden), one directory per record:
   `<records root>/<kind directory>/<name>__<id>/`. [The artifact store](#the-artifact-store) below
   describes them, and the few outputs that are not records.
+
+### Keeping a copy of your models
+
+Your models are yours alone: they stand in `Resources/Models/` in PRISM's own folder, which git passes
+over, so no commit and no push holds them, and a fresh clone of PRISM has none.
+
+- **To keep one**, copy its whole folder, `Resources/Models/<name>/`, to wherever you keep what you
+  would not lose: another drive, a backed-up folder. **Open the folder**, beside the model under Your
+  own models, shows it. Copy it again after you change it, and with PRISM idle: a plan, an experiment or a
+  bench experiment saved since is in the folder and not in the copy.
+- **To have it back**, on this computer or another, press **Import a model…** and choose the copy
+  ([Importing a model](recordings.md#importing-a-model)). It comes in byte for byte, and the copy stays
+  as it was. A model of that name already there has to be deleted first.
+- **What git can do to them.** `git clean -x` removes every file git passes over, your models among
+  them. Checking out a commit from before PRISM stopped shipping a model, the hair bundle, writes that
+  commit's files over yours of the same names, and going back to a newer one removes them. To look at such
+  a commit, use a second clone.
+
+The records are in git no more than the models are: `Artifacts/` is a folder of its own to copy.
 
 `core.config` resolves both roots from its own location, never from the working directory, and an
 environment variable overrides each:
@@ -151,6 +167,26 @@ export PRISM_ARTIFACTS="$HOME/prism-scratch"
 ```
 
 ## A first run in the window
+
+**From nothing to a first result.** With no model, Home's heading is "Start with a model", and under it
+stand the two ways to one and the way from there:
+
+1. **A model.** **Type a model**: its equations, its parameters and the range of each; or **Import a
+   model…**: a folder kept from another computer or an earlier PRISM, with its experiments
+   ([Defining a model of your own](recordings.md#defining-a-model-of-your-own)).
+2. **An experiment**: what you record of a cell, how it is driven, and how far your recordings may
+   differ ([Typing an experiment](recordings.md#typing-an-experiment)). An imported model brings its own;
+   a typed one has a first, `default`, whose noise is none until you type your instrument's. For a model
+   with none that can be used, Home's button reads **Type an experiment**.
+3. **The six steps** of Parameter inference, below: a model and its experiment applied, a prior built,
+   a posterior trained, checked, and run on your recordings or on a simulated cell. For a first look
+   set "Trainings to average" to 1 and "Time for each training" to a few minutes: that shows the way
+   working, and its numbers mean nothing.
+
+With no model, step 1 offers the same two ways and says "Needs a model: type one, or import one.", and
+each later step that it needs one. Home also names, then, a folder among your models in which PRISM can
+read no model, or that it cannot look in, with **See why**, which opens the list of Your own models,
+where the reason stands, in Windows' words where Windows would not open it.
 
 The window opens on Home, which says what to do next. The inference chain is the six steps of
 Parameter inference, which the rail lists under that part while it is open; each step is a page of
@@ -195,14 +231,15 @@ changed from the usual, kept from last time, "from plan NAME", or changed from t
    its list of saved priors, and **Load this prior** loads the one you chose. The list holds the
    model's own bounds files, and the prior is screened by the model's own simulator, each parameter
    under its own name, as **Before you start** says; a saved prior an earlier PRISM made is said so
-   and not loaded.
+   and not loaded, and one made with other equations or in other units is refused, saying what differs
+   ([What a record keeps](#what-a-record-keeps)).
 3. **Training.** Set how many trainings to average (1 to 8) and the time for each, give the
    posterior a Name, and press **Start training**. Each training, from a seed of its own, trains on
    recordings simulated afresh at every pass, for the experiment and with the statistic sets step 1
    holds, and their average is written as the posterior. Under "Rarely changed" stand the rows of a
    pass and of the validation, the most passes and the seed (left blank, it is drawn and recorded).
    **Before you start** says the prior and the experiment, how long the trainings may take on the
-   graphics card, the memory limit, and each file under the model's folder that is not committed.
+   graphics card, and the memory limit.
    **Use a saved posterior instead…** switches the page to the saved posteriors of the model in use,
    each with its kind, its experiment and what the pass rule said of it, and **Load this posterior**
    loads one; **Average saved trainings** there averages two to eight finished trainings of the
@@ -211,25 +248,26 @@ changed from the usual, kept from last time, "from plan NAME", or changed from t
    its training drew ([The experiment file](recordings.md#the-experiment-file)).
 4. **Checks.** The checks of a posterior trained on sets of recordings; one of the earlier design,
    or none, leaves the page saying why and runs nothing. The pass rule decides: a headline over it
-   says at how many of its three designs it has passed ("The pass rule: passed at 2 of 3 designs"),
-   and a block for each says its state, what recordings it holds, what the newest full-size reading of
-   those recordings found, and **Run at this design**. The three are made from the experiment the
-   posterior was trained for: two spontaneous recordings, the experiment's own ("Your usual set") and
-   the largest set its ranges hold. A narrowed posterior is decided at its round's design alone, in
-   a block of its own. The foot's main button runs the rule at all three designs, or at the round's
-   design for a narrowed posterior. For the hair bundle at its shipped designs that takes about 50
+   says at how many of its three sets of recordings it has passed ("The pass rule: passed at 2 of 3
+   sets"), and a block for each says its state, what recordings it holds, what the newest full-size
+   reading of those recordings found, and **Run at this set**. (What the window calls a set of
+   recordings, a record and the command line call a design.) The three are made from the experiment the
+   posterior was trained for: "Two spontaneous recordings"; "Your usual set", the experiment's own; and
+   "The largest set", the most its ranges hold. A narrowed posterior is decided at its round's set alone,
+   in a block of its own. The foot's main button runs the rule at all three sets, or at the round's
+   set for a narrowed posterior. For the hair bundle's development experiments that takes about 50
    minutes for a posterior of one variable and about three and a half hours for one of two; for any
    other the time is not known beforehand, and "Before you start" says what the three hold instead.
-   Each design writes its calibration's record, its predictive check's and the rule's own. A block
-   opens its design's result page (**All checks** goes back): the coverage at four levels against its
+   Each set writes its calibration's record, its predictive check's and the rule's own. A block
+   opens its set's result page (**All checks** goes back): the coverage at four levels against its
    line, the narrowing of each parameter, the floor (judged, or reported: 0.69 for the hair bundle on
    the recordings that bar was measured on, and for any other posterior that it learned something at
    all), the predictive check's flagged count with its references, reported and not judged, and its
-   figures, and the plain sentence that this check is not sharp. Under the designs, a table of the
+   figures, and the plain sentence that this check is not sharp. Under the sets, a table of the
    checks that inform, and a tool: the step check (its **Observations at each step**), the use of each
    part of the input (its **Held-out rows**), the timing of a short fit, at the Training step's
    settings, and the card test, each with **Run**. The two sizes are the form's only settings; the
-   pass rule's sizes are its own and cannot be set, since it decides a design only at them. Last,
+   pass rule's sizes are its own and cannot be set, since it decides a set only at them. Last,
    "What the data can tell" opens the page of the identifiability report and the local map, which say
    how much each parameter is narrowed, and by which variable, and decide nothing ([how to read
    them](window.md#the-identifiability-report-the-map-and-the-rough-report)). A record counts only for
@@ -249,7 +287,7 @@ changed from the usual, kept from last time, "from plan NAME", or changed from t
    last columns, so read the line under its row, which says which column is read as which variable
    ([Recording files and drive frequencies](recordings.md#recording-files-and-drive-frequencies)).
    "A simulated cell" takes a cell file of the model (**Edit the values by hand** opens it in the
-   computer's editor) and the **Design to simulate it at**, one of the pass rule's three. Give the
+   computer's editor) and the **Set of recordings to simulate**, one of the pass rule's three. Give the
    observation a name, which is required (the drives are saved as a bench experiment under it when
    the inference starts), and the inference one if you wish, then press **Run inference**. A
    posterior narrowed around one observation asks before every inference, in both modes, whether to
@@ -300,15 +338,45 @@ simulation on a card shared with the desktop needs it set ([The retrain runbook]
 same page holds the switch that keeps the computer awake while a run is live. The limit is locked while a
 run is live.
 
+**A model changed under what is in use.** A model can be deleted, saved again or imported anew while the
+steps hold it, or a prior or a posterior made with it. The step that holds what no longer fits is marked
+Attention, and says why under "Before you start" before any press; the steps after it say what they need,
+"Needs step 1 applied again" say; and no run starts. What lifts it depends on what changed:
+
+- **the model is gone** ("not in PRISM"): import it again, or apply another in step 1;
+- **the units its file gives changed** since step 1 was applied ("units changed"): apply step 1 again,
+  which takes them as they are now, and lets go of what was made in the others;
+- **the prior or the posterior in use was made with other equations** ("Model changed"), or in other
+  units: make or load another, or give the model back what it said ([What a record
+  keeps](#what-a-record-keeps)).
+
+**Closing PRISM.** With nothing running and nothing half typed, the window closes. While a run is live it
+asks "Close PRISM?" and says what a stop keeps: **Keep running**, the safe answer, or **Stop the run and
+close**, which closes PRISM once the run has stopped. With a model or an experiment typed under Your own
+models and not saved, it asks "Not saved yet": **Go on with it** goes to what was typed, and **Close
+without saving** lets it go. With both, the run is asked about first, and nothing is stopped before both
+are answered.
+
 **After a reopening.** A training on sets of recordings is kept after every pass: one stopped,
 failed or cut off (PRISM or the computer closed during it) is listed on the Training step, by which
 training of how many it is ("Training 2 of 3 of 'tier1_avg', stopped after pass 41"), with **Resume**
 and **Delete**, and Home offers it with **Resume**. **Resume** asks for what it needs held first (its
-model and its experiment in step 1, its prior in step 2; the row says what is missing, before any
-press), then makes the next pass at once with the settings the training was started with, and the
-trainings after it follow. An average whose first trainings finished and whose next had not begun is
+model, its experiment and the units file it was begun with in step 1, its prior in step 2; the row says
+what is missing, before any press), then makes the next pass at once with the settings the training was
+started with, and the trainings after it follow. It goes on only with the very files the training was
+begun with: any save of the model since, a label or a usual value among the changes, stops it. So finish
+or delete a kept training before you save its model again. Where a file was saved again all the same, the
+copy in the training's own record, in its folder under `Artifacts/fits/`, brings the **Resume** back:
+
+- **the model's file**: keep the changed one aside, put the copy in its place in the model's folder, and
+  start PRISM again;
+- **the units file**, gone or saved again: choose the copy in step 1, under "Rarely changed", with
+  **Choose a units file…**, and apply the step.
+
+An average whose first trainings finished and whose next had not begun is
 listed too ("Training 1 of 3 of 'tier1_avg' finished; 2 to come"), with **Continue**, which trains
-the rest and writes the average; an average a narrowing round began is continued as that round. A
+the rest and writes the average, and asks only that the model and the units mean what they did; an
+average a narrowing round began is continued as that round. A
 kept training of the earlier design is listed on no step: Records lists it and deletes it.
 A narrowing round is kept after every pass the same way: one stopped, failed or cut off is listed on
 the Narrowing round step under what is in use, by which training of how many of its round it is and
@@ -334,20 +402,24 @@ nothing: run it on a model of your own before its first long training.
 
 ## A first run on the command line
 
+The commands here run on a model you typed or imported; the ones below name the typed 3D hair-bundle
+model, so import its folder first, or write your own model's in its place. For a model typed in the
+window that is its folder's name, `bounds/default.json`, `cells/default.json` and the experiment
+`default`, unless you named them otherwise.
+
 The tool's own end-to-end run is `sets smoke`, the card test of sets of recordings: it builds a prior,
-trains a set posterior, calibrates it, checks it, infers from recordings it simulates and narrows around
-them. With no flag it does so on the hair bundle, the typed 3D model over its own
-`master_tier1.txt`. Everything but the prior runs at small sizes, and the prior is built at its full
-default size, so the run takes several minutes; it needs the card:
+trains a set posterior, calibrates it, checks it, infers from recordings it simulates and, for
+recordings of one variable, narrows around them. Name the model, its bounds file and its experiment, all
+three: without them it is refused, and writes nothing. Everything but the prior runs at small sizes, and
+the prior is built at its full default size, so the run takes several minutes; it needs the card:
 
 ```bash
-python -m core sets smoke
+python -m core sets smoke --model HAIRBUNDLEGATINGSPRING3D --bounds Resources/Models/hairbundlegatingspring3d/bounds/master_tier1.txt --experiment development
 ```
 
-For a model of your own, name the model, its bounds file and its experiment, all three
-([sets smoke](command-line.md#sets-smoke)); its sizes are its own. Every other command but the
-`artifacts` family requires `--bounds`: the bounds file declares which parameters are inferred and
-over what box, and a posterior loads only under the bounds file it was trained with.
+Every other command but the `artifacts` family requires `--bounds` too: the bounds file declares which
+parameters are inferred and over what box, and a posterior loads only under the bounds file it was
+trained with.
 
 The first `[smoke]` line prints the stages, the seed, the prior and the temporary store the run
 writes; each stage ends with an `[ok]` line. At these sizes the run says that the route works, and
@@ -392,7 +464,9 @@ named in the singular, and its directory in the plural.
   the window and a bench experiment step 5 writes change the inputs root, as described under
   [Inputs and records](#inputs-and-records).
 
-**What a record holds.** A record's directory holds:
+### What a record keeps
+
+A record's directory holds:
 
 - `manifest.json`: what the record is and how it was made, including the git revision and the
   environment, the input files and their hashes, its parents, its payloads' digests, its settings and
@@ -400,7 +474,41 @@ named in the singular, and its directory in the plural.
 - `log.txt`: the run's records, one per line, stamped `HH:MM:SS info`, `HH:MM:SS warning` or
   `HH:MM:SS error`, with every Python warning raised meanwhile (`core.runs`);
 - its payload files, such as `prior.pt`, `posterior.pt` or `results.json`, and a
-  `figures/` folder of its figures.
+  `figures/` folder of its figures;
+- a copy of each input file it was made from, as the run read it: the model's file, its bounds, its
+  units, the cell file of a simulated cell, and the experiment. Each has its own file's name. Records
+  shows under each input "kept here as", and says of a copy that is no longer as it was written that it
+  was changed, or is gone. So a record can be read, and what it was made from had again, when the file
+  has been edited since or the model deleted.
+
+**A result is for the model it was made with.** A prior and a posterior are refused, when they are
+loaded and when a run is handed them, once the model of that name means something else to a simulation
+than it did. What the two files say is compared, not their bytes.
+
+| no change | a change |
+|---|---|
+| a label, a usual value, a default range, a comment in the units file | an equation, a noise, a start or a named expression |
+| the file's format, its spacing, the order of its parts | a constant, or how a scale is worked out |
+| the spacing of an equation, the order of a sum's terms, how a number is written | a drive: one more or fewer, its unit, what it is divided by |
+| | the unit of a length or a time, or of a force where the model has one |
+
+An equation worked over by hand counts as another, `k*x + k*y` for `k*(x + y)` say, since nothing
+proves the two equal. The refusal says what differs, and where the record's own copy lies ("Prior
+'first_prior' was made with the model X as it was then, and that model is another one now: …"). Then:
+
+- **to use the result again**, give the model back what it said: its file and its units as the record's
+  copies have them. The result loads as before, whatever was done in between;
+- **to go on with the changed model**, make a prior and a training for it. The old results stay in
+  Records, can be read there, and no longer keep the model's page closed;
+- **to have both**, import the record's copy as a model of another name: write the new name in the file and
+  in the file's own name, and put it in a folder with the units file, `units.txt`, and a folder `bounds`
+  that holds the bounds file, both also in the record. That makes a separate model, for what is made with
+  it from then on: it does not bring the old result back, which is held to its own model's name.
+
+A record made before PRISM kept these copies has none, and is read by its model's name alone: nothing
+tells whether the model has changed since. A training kept partway asks more: the very files it was begun
+with, byte for byte, so that even a label saved anew stops its **Resume** until the record's copy is put
+back ([After a reopening](#a-first-run-in-the-window)).
 
 A record is written when its run completes. A run that fails or is stopped leaves no record, with
 one exception: **a kept training** (`fit`) is a training on sets of recordings saved after every pass;
@@ -437,7 +545,9 @@ sentence: "The posterior 'p' was made by an earlier PRISM, which this one cannot
 
 **Loading refuses a mismatch.** Loading checks a record against the configuration in use before
 anything is spent: the model and the parameter set and its order; for a prior or a posterior also
-the box; for a posterior or an observation the mode and the conditioning width.
+the box, and that the model's equations and units are those it was made with
+([What a record keeps](#what-a-record-keeps)); for a posterior or an observation the mode and the
+conditioning width.
 [The artifact store](architecture.md#the-artifact-store) lists every check each loader makes, and
 the recorded settings it leaves unchecked. The load path has exactly two escape hatches, the fields
 of `core.artifacts.Accept`, and neither lets a mismatch through:
@@ -457,16 +567,16 @@ was loaded under.
 
 **In the window**, the part Records (Ctrl+3), whose page is headed Records, reads the store:
 
-- choose a kind, and a table lists its records: name and created for every kind, then Mode, Design
-  and Amortized for a posterior; Mode and Design
-  for an observation; Check, Design and Result for a calibration and a diagnostic (a Result for the
+- choose a kind, and a table lists its records: name and created for every kind, then Mode, Experiment
+  and Amortized for a posterior; Mode and Experiment
+  for an observation; Check, Set and Result for a calibration and a diagnostic (a Result for the
   checks that decide, the calibration, the predictive check and the pass rule, and none for the others);
   For, Passes and State for an unfinished training; then the note. A record on sets of recordings says
-  its Mode as "sets", "sets, average of 3", "sets, narrowed" or "sets, narrowed average of 3", and its
-  Design as the experiment it was made for;
-  a narrowed posterior's names the observation it was narrowed around too, an observation's its count
-  of recordings, a check's the design it was read at ("Two spontaneous recordings", "Your usual
-  set", "The largest set", "At its round's design"). In the Check column "Identifiability
+  its Mode as "sets", "sets, average of 3", "sets, narrowed" or "sets, narrowed average of 3". Its
+  Experiment is the one it was made for: a narrowed posterior's names the observation it was narrowed
+  around too, an observation's its count of recordings. A check's Set is the set of recordings it was read
+  at ("Two spontaneous recordings", "Your usual set", "The largest set", "At its round's set"). In the
+  Check column "Identifiability
   report", "Local map" and "Rough report" are the readings of what the data can tell
   ([The identifiability report, the map and the rough report](window.md#the-identifiability-report-the-map-and-the-rough-report)),
   which decide nothing and so have no Result. `artifacts list` shows the same columns;
