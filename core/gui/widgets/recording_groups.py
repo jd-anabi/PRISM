@@ -62,8 +62,9 @@ WHICH_WORDS = "Which drive this is"
 FILE_REMOVE = RemoveQuestion("Remove this recording?", "Its file and its frame interval go with it.", "Keep it",
                              "Remove it")
 DRIVE_REMOVE = RemoveQuestion("Remove this drive?", "Its files go with it.", "Keep it", "Remove it")
-#: The least width of a group's table of files, in the look's pixels at the ordinary text size.
-LEAST = 330
+#: The least width of a group's table of files, in the look's pixels at the ordinary text size: what a row of it needs to
+#: stand whole, its file's box at its least, so that a form gives it no narrower a column.
+LEAST = 620
 #: The least width of a file's box in a row of the table, in the look's pixels at the ordinary text size: narrower than a
 #: form's own file box, so that a row (its number, its file, its frame interval and its remove button) stands whole in
 #: the window at its least size.

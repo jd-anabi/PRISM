@@ -5,6 +5,7 @@ WHAT THESE LOCK DOWN.
     * step 5's table of recordings gives a drive's amplitude in the unit that drive is given in, a length per time for one
       on the scale of every model; with two drives it says which one a recording was driven by, and a tone reaches the
       observation's experiment on that drive; with none it offers no drive;
+    * each row of the table stands whole at the size the window opens at and at its least;
     * a table filled from a saved experiment leaves out a drive it cannot show, with its recordings, and says which and
       why;
     * the box of every recording's frame interval follows the posterior in use as soon as no row holds a file;
@@ -333,6 +334,46 @@ def test_the_experiments_are_not_read_as_the_gates_are_refreshed(models, monkeyp
     assert asked_for == []
     screen.infer_panel.read_facts()
     assert len(asked_for) == 1
+
+
+def _cut_or_covered(table) -> list:
+    """The words and controls of ``table`` that are cut, stand over another or run past its edge."""
+    from PySide6.QtCore import QPoint, QRect
+    from PySide6.QtWidgets import QComboBox, QLabel, QLineEdit, QPushButton
+    parts = [one for kind in (QComboBox, QLabel, QLineEdit, QPushButton) for one in table.findChildren(kind)
+             if one.isVisibleTo(table) and not isinstance(one.parentWidget(), QComboBox)]
+    places = [QRect(one.mapTo(table, QPoint(0, 0)), one.size()) for one in parts]
+    found = []
+    for at, (part, place) in enumerate(zip(parts, places)):
+        words = part.text() if hasattr(part, "text") else part.currentText()
+        if place.right() >= table.width():
+            found.append(f"{words!r} past the edge")
+        if isinstance(part, (QLabel, QPushButton)) and not getattr(part, "wordWrap", bool)() and (
+                place.width() < part.sizeHint().width()):
+            found.append(f"{words!r} is cut")
+        found += [f"{words!r} over another" for other in places[at + 1:] if place.intersects(other)]
+    return found
+
+
+@pytest.mark.parametrize("size", [(1300, 820), (900, 600)])
+def test_every_row_of_the_table_stands_whole(models, size):
+    """At the size the window opens at and at its least, each file's row and each drive's lines stand whole beside one
+    another, and the box of a file's path has room for its name."""
+    from tests._look_helpers import _the_look
+    from tests._window_helpers import shown_off_screen
+    model = two_drives_model("N")
+    used = _in_use(model, _experiment(model, ("F", "G")))
+    page = _step5(used)
+    page.groups.add_drive_button.click()
+    page.groups.add_drive(2)
+    with _the_look(False):
+        used.window.go_to("inference", "infer")
+        shown_off_screen(used.window, *size)
+        for _turn in range(5):
+            qt_app().processEvents()
+        assert _cut_or_covered(page.groups) == []
+        assert min(row.path.edit.width() for row, _group in page.groups.rows()) >= 160
+        used.window.hide()
 
 
 def test_which_drive_is_remembered_and_never_guessed(models):
