@@ -232,7 +232,7 @@ line ends.
   it, once its model's equations have changed or other units are in use, with what differs, how to have
   the model again, and the same said on the row of a kept training before its Resume, which is held to the
   units step 1 holds as the trainer holds it.
-  `tests/test_empty_start.py` (25 tests): PRISM with no model: Home's two ways to one and the way from there
+  `tests/test_empty_start.py` (28 tests): PRISM with no model: Home's two ways to one and the way from there
   to a first result, a folder it cannot read a model in said, the first model in and the last one out, what
   every step, Records and Help say, the way from nothing to the start of a training by keys, and nothing cut
   at both sizes; a model deleted or changed, or its units alone, while a prior or a posterior made with it
@@ -1106,9 +1106,11 @@ line ends.
   ended, the set of panels every run locks (`RunHost._instances`) holds no panel it did not hold
   when the module began. A panel left there would be locked and freed by every later module's runs,
   and refreshed at their end through whatever records that module has in use.
-- **The per-test fixtures**, autouse for every test. Four set a test up or put something back:
+- **The per-test fixtures**, autouse for every test. Five set a test up or put something back:
   - `_isolated_settings`: a fresh settings file for each test, then the session's again;
   - `_clear_shown`: the record of dialogs holds this test's alone;
+  - `_models_not_read_yet`: a test begins as a process that has read no folder of models yet, so that a
+    window with no model registered does not read in, at its next move, the models of the suites' inputs;
   - `_layout_room_put_back`: the room the screen offers the window, which the look's two layout
     thresholds are held to, is put back to none after each test;
   - `_memory_limit_put_back`: the memory limit the window assigns on `core.config`, the one setting it

@@ -34,12 +34,13 @@ class ModelSpec:
 
 _SPECS: dict = {}
 
-# (path, message) per model file that failed to load -- listed under Your own models, never raised.
+# (path, message) of each file and folder among the models PRISM could read no model in, as they were read last: a model
+# file that failed to load, and a folder that holds none (``folders_without_a_model``) -- listed under Your own models and
+# named on Home, both from here, never raised.
 load_errors: list = []
 
-# What the models' folder held as it was read last, each model file by its path, its size and when it was written; None
-# before the first reading (``load_what_came``).
-_read_last: "frozenset | None" = None
+# What stood among the models as they were read last (``_standing``); None before the first reading (``load_what_came``).
+_read_last: "tuple | None" = None
 
 
 def get(name: str) -> "ModelSpec | None":
@@ -137,8 +138,9 @@ def folders_without_a_model() -> list:
     return found
 
 
-def _files_now() -> frozenset:
-    """Each model file of the models' folder as it is now, by its path, its size and when it was written."""
+def _standing() -> tuple:
+    """What stands among the models now, by which one reading is told from the next: each model file, by its path, its size
+    and when it was written; and each folder that holds none, with why."""
     from core.Helpers import model_store
     held = set()
     for path in model_store.list_user_models():
@@ -147,31 +149,30 @@ def _files_now() -> frozenset:
         except OSError:                                         # gone since it was listed
             continue
         held.add((str(path), told.st_size, told.st_mtime_ns))
-    return frozenset(held)
+    return frozenset(held), tuple(folders_without_a_model())
 
 
 def load_what_came() -> bool:
-    """With no model registered, the models' folder read again where a model's file stands there that was not there, or
-    was another file, at the last reading: a model put there by hand while PRISM is open. Whether a model came of it. A
-    process that has not read the folder yet reads nothing here."""
-    global _read_last
-    if _read_last is None:
+    """With no model registered, the models' folder read again where what stands in it is not what stood there at the last
+    reading: a model, or a folder PRISM cannot read one in, put there by hand while PRISM is open, changed or taken away.
+    Whether that changed what this module holds, a model or a line of ``load_errors``. With a model registered nothing is
+    looked at, so that what came meanwhile is still new once that model is deleted; and a process that has not read the
+    folder yet reads nothing here."""
+    if _read_last is None or user_model_names() or _standing() == _read_last:
         return False
-    was, _read_last = _read_last, _files_now()
-    if user_model_names() or not _read_last - was:
-        return False
+    said = list(load_errors)
     load_user_models()
-    return bool(user_model_names())
+    return bool(user_model_names()) or load_errors != said
 
 
 def load_user_models() -> None:
     """Scan config.MODELS_PATH (at CALL time -- tests monkeypatch the path) and register every valid
-    saved model; collect per-file failures into ``load_errors``. Idempotent; never raises."""
+    saved model; collect what could not be read into ``load_errors``. Idempotent; never raises."""
     global _read_last
     from core.Helpers import model_store
 
     load_errors.clear()
-    _read_last = _files_now()
+    _read_last = _standing()
     for path in model_store.list_user_models():
         try:
             source = Path(path).read_bytes()
@@ -191,3 +192,4 @@ def load_user_models() -> None:
             ))
         except Exception as e:                                  # noqa: BLE001 -- one bad file must not
             load_errors.append((Path(path), str(e)))            # brick startup
+    load_errors.extend(_read_last[1])

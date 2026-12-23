@@ -83,6 +83,20 @@ def _model(name: str = "FIRSTCELL", *, experiments: bool = True, rate: str = "mu
     return made
 
 
+def _delete(window, monkeypatch, name: str, bin_: Path) -> Path:
+    """The model ``name`` deleted as a person deletes one, from its row in Your own models, the question answered; its
+    folder then stands in ``bin_``, in the Recycle Bin's place, and is returned."""
+    from core.gui import recycle_bin
+    bin_.mkdir(exist_ok=True)
+    kept = bin_ / name.lower()
+    monkeypatch.setattr(recycle_bin, "move_to_recycle_bin", lambda path: (shutil.move(str(path), str(kept)), True)[1])
+    choose(monkeypatch, other=True)
+    window.part("models")._delete_user_model(name)
+    forget_asked()
+    assert registry.get(name) is None and kept.is_dir()
+    return kept
+
+
 def _home(window):
     """Home as it stands once it is read again."""
     window.go_to("home")
@@ -170,14 +184,14 @@ def test_importing_the_first_model_brings_the_usual_home(empty, monkeypatch, tmp
     assert home.is_first_time() and not home.is_empty() and "What do you want to do?" in _words(home)
 
 
-def test_a_model_put_there_by_hand_is_read_as_home_is_opened(empty):
+def test_a_model_put_there_by_hand_is_read_as_home_is_opened(empty, monkeypatch, tmp_path):
     """A model's folder copied among the models while PRISM is open: the next place opened finds it, with nothing pressed
-    for it; a folder with no file of a model is asked of the disk once and no more."""
+    for it."""
     window = build_window()
     _model()
-    for name in registry.user_model_names():
-        registry.unregister(name)                      # as if its folder had been put there by hand, and read by nobody
-    registry._read_last = frozenset()
+    kept = _delete(window, monkeypatch, "FIRSTCELL", tmp_path / "bin")
+    assert _home(window).is_empty()
+    shutil.copytree(kept, empty / "firstcell")
     window.go_to("records")
     home = _home(window)
     assert registry.user_model_names() == ["FIRSTCELL"] and not home.is_empty()
@@ -200,6 +214,85 @@ def test_a_folder_prism_cannot_read_a_model_in_is_said_and_led_to(empty):
     assert window.current_place() == ("models", "list")
     said = _words(window.part("models"))
     assert "Failed to load TORN.json" in said and "a model's file has the name of its folder" in said
+
+
+def test_a_model_put_there_beside_another_is_found_once_that_one_is_deleted(empty, monkeypatch, tmp_path):
+    """A second model's folder copied in by hand while one is registered, the window brought to the front, and the first one
+    then deleted: PRISM holds the second, at once, on its list and on Home."""
+    app = qt_app()
+    window = build_window()
+    _shown(app, window)
+    _model("BSECOND")
+    _model("AFIRST")
+    kept = _delete(window, monkeypatch, "BSECOND", tmp_path / "bin")
+    shutil.copytree(kept, empty / "bsecond")
+    with in_front(window):
+        app.processEvents()
+    window.go_to("models", "list")
+    _delete(window, monkeypatch, "AFIRST", tmp_path / "bin")
+    assert registry.user_model_names() == ["BSECOND"]
+    app.processEvents()                                # a row added to a page in sight is shown on the next turn
+    assert "BSECOND" in _words(window.part("models")) and not _home(window).is_empty()
+
+
+def test_the_last_model_put_back_after_its_delete_is_found(empty, monkeypatch, tmp_path):
+    """The last model deleted, and its folder put back as it was, from the Recycle Bin, before PRISM is touched again: it is
+    found as the window comes to the front. So it is put back a second time, and after another place was opened."""
+    app = qt_app()
+    window = build_window()
+    _shown(app, window)
+    _model("ONLYONE")
+    window._on_user_models_changed()
+    window.go_to("models", "list")
+    for moves in ((), ("records",), ()):
+        kept = _delete(window, monkeypatch, "ONLYONE", tmp_path / "bin")
+        for part in moves:
+            window.go_to(part)
+        shutil.move(str(kept), str(empty / "onlyone"))
+        with in_front(window):
+            app.processEvents()
+        assert registry.user_model_names() == ["ONLYONE"], moves
+        assert not _home(window).is_empty()
+
+
+def test_home_and_the_list_say_the_same_of_a_folder_that_comes_changes_and_goes(empty):
+    """With no model, a folder PRISM cannot read a model in is copied in by hand, changed there, and taken away, the window
+    brought to the front after each: Home and the list of Your own models, built before any of it, say the same of it, each
+    time what is so now. Home says it without being opened again."""
+    app = qt_app()
+    window = build_window()
+    window.go_to("models", "list")
+    window.go_to("home")
+    _shown(app, window)
+    home, models = window.part("home"), window.part("models")
+
+    def back() -> tuple:
+        with in_front(window):
+            app.processEvents()
+        assert window.current_place()[0] == "home"
+        return home.unread.sentence.plain_text().replace("\u200b", "") if home.unread.isVisibleTo(home) else "", _words(models)
+
+    assert back()[0] == "" and "No model yet." in back()[1]
+    torn, other = empty / "torn", empty / "mymodel copy"
+    torn.mkdir(parents=True)
+    (torn / "TORN.json").write_text("{", encoding="utf-8")
+    said, listed = back()
+    assert "The folder torn stands among your models" in said and "Failed to load TORN.json" in listed, listed
+    home.unread_link.click()
+    assert window.current_place() == ("models", "list")
+    window.go_to("home")
+    (torn / "TORN.json").write_text('{"name": "TORN"}', encoding="utf-8")
+    assert "torn" in back()[0] and back()[1] != listed and "Failed to load TORN.json" in back()[1]
+    other.mkdir()
+    (other / "MYMODEL.json").write_text("{}", encoding="utf-8")
+    said, listed = back()
+    assert "2 folders stand among your models" in said and "name the folder mymodel" in listed, (said, listed)
+    shutil.rmtree(torn)
+    said, listed = back()
+    assert "The folder mymodel copy stands" in said and "TORN" not in listed, (said, listed)
+    shutil.rmtree(other)
+    said, listed = back()
+    assert said == "" and "No model yet." in listed, (said, listed)
 
 
 def _refuses(monkeypatch, folder, error) -> list:

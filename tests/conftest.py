@@ -280,6 +280,16 @@ def _every_model_saved_in_a_folder_of_the_tests_own():
     _none_was_asked_for("the test")
 
 
+@pytest.fixture(autouse=True)
+def _models_not_read_yet():
+    """A test begins as a process that has read no folder of models yet. With no model registered, a window looks again at
+    every move for what a person put there since the last reading (``registry.load_what_came``): an earlier test's reading,
+    of a folder of its own most often, would have it read the models of the suites' inputs in, and leave them registered
+    for the tests after. A test that wants a window to look reads the folder first, as PRISM does as it starts."""
+    from core import registry
+    registry._read_last = None
+
+
 def _none_was_asked_for(who: str) -> None:
     """SAVED_AMONG_THE_INPUTS emptied; an AssertionError that says ``who`` asked, when it held any."""
     asked = list(SAVED_AMONG_THE_INPUTS)

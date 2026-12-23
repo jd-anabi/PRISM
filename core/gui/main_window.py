@@ -119,8 +119,8 @@ _OWN_INSET = {"records": 9, "help": 9}
 def _unread_folders() -> tuple:
     """The folders that stand among the models and in which PRISM cannot read one, by their names, "" the folder of every
     model's itself."""
-    return tuple(dict.fromkeys("" if path == config.MODELS_PATH else path.parent.name for path, _why in (
-        *registry.load_errors, *registry.folders_without_a_model())))
+    return tuple(dict.fromkeys("" if path == config.MODELS_PATH else path.parent.name
+                               for path, _why in registry.load_errors))
 
 
 def _is_a_button(widget: QWidget) -> bool:
@@ -523,8 +523,9 @@ class MainWindow(QMainWindow):
                 self.go_to("models", "experiment")
 
     def _look_for_models(self) -> None:
-        """With no model, one put among the models by hand since the folder was last read is read, and every part hears of
-        it. Nothing while a run is live."""
+        """With no model, what stands among the models is read again where it changed since it was last read, a person
+        having put a folder there by hand, or taken one away; and where that changed the models or what PRISM could not
+        read, the list of Your own models is made again and every part hears of it. Nothing while a run is live."""
         if controller().is_live() or not registry.load_what_came():
             return
         models = self._built.get("models")

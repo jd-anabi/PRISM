@@ -396,6 +396,7 @@ class ModelsScreen(QWidget):
             self._tell("Delete failed", str(e), "warn")
             return
         registry.unregister(name)
+        registry.load_what_came()                    # with none left, one put there by hand meanwhile
         self.refresh_models()
         # The row whose Delete was pressed is gone with the keyboard it held: the list's first stop takes it, as
         # after a move of this part, rather than whatever the toolkit finds next.
@@ -462,8 +463,9 @@ class ModelsScreen(QWidget):
 
     def refresh_models(self) -> None:
         """Rebuild the user-model list: one row per registered model, then one for each file that did not load and each
-        folder that holds no model's file. The rows it held are taken away by name, never through the layout's items: the
-        wrapper of an item stays registered after its layout has let the item go."""
+        folder that holds no model's file, as they were read last, which is what Home says of them. The rows it held are
+        taken away by name, never through the layout's items: the wrapper of an item stays registered after its layout has
+        let the item go."""
         for w in self._model_rows:
             self._models_list.removeWidget(w)
             w.setParent(None)
@@ -471,8 +473,7 @@ class ModelsScreen(QWidget):
         names = registry.user_model_names()
         self._model_rows = [ModelRow(name, opens=self._edit_user_model, opens_experiments=self._open_experiments,
                                      opens_folder=self._open_folder, deletes=self._delete_user_model) for name in names]
-        self._model_rows += [_FailedRow(path, msg, opens_folder=plans.open_folder) for path, msg in
-                             (*registry.load_errors, *registry.folders_without_a_model())]
+        self._model_rows += [_FailedRow(path, msg, opens_folder=plans.open_folder) for path, msg in registry.load_errors]
         if not self._model_rows:
             self._model_rows = [Sentence(NONE_TEXT)]
         for row in self._model_rows:
