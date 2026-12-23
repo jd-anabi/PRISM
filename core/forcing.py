@@ -3,9 +3,9 @@
 ``build_nondim_force_tensor`` builds the two tones, a sine and a triangle wave, the carriers an experiment's drive hands
 it (core/drives.py, which builds a step and an exponential from their onsets itself). Each follows the same recipe:
 build F_dim on the dimensional time grid, then nondimensionalize as F_nd = (F_dim - f_offset) / f_scale with the
-identical rescale logic (f_scale/f_offset from the rescale block if present, else Hopf-style f_scale = x_scale /
-t_scale). An index that names T and no f_scale -- a tier-1 box's inferred index -- raises RuntimeError instead
-(``require_simulator_index``).
+identical rescale logic (f_scale/f_offset from the rescale block if present, else f_scale = x_scale / t_scale, the
+model's own length over its own time). An index that names T and no f_scale -- a tier-1 box's inferred index -- raises
+RuntimeError instead (``require_simulator_index``).
 
 Kept light on purpose (torch, numpy and the helpers; no sbi import) so the GUI and headless tests can import it without
 pulling the SBI stack.
@@ -35,10 +35,10 @@ def require_simulator_index(rescale_idx: dict) -> None:
     """Raise RuntimeError when ``rescale_idx`` names T and no f_scale: a tier-1 box's INFERRED index.
 
     Temperature stands in the force scale's column there, so a builder reading that index would find
-    no f_scale and drive at the Hopf-style x_scale / t_scale -- a wrong amplitude, and no error. The
+    no f_scale and drive at x_scale / t_scale -- a wrong amplitude, and no error. The
     caller has passed the wrong index, a programming error, so this is a plain RuntimeError and never
     a refusal, raised before anything is built or simulated. An index that names f_scale, or neither
-    name (Hopf-style), passes.
+    name, which drives at x_scale / t_scale, passes.
     """
     if "T" in rescale_idx and "f_scale" not in rescale_idx:
         raise RuntimeError(
@@ -71,18 +71,17 @@ def build_nondim_force_tensor(
     :param rescale_params: rescaling parameter values, shape (batch, n_rescale).
     :param forcing_idx: maps forcing param names to columns of forcing_params. Parameter names are
                         looked up with ``name_suffix`` appended.
-                        For kind="sin" with no suffix, an "amp_y" entry builds the legacy second (Hopf)
+                        For kind="sin" with no suffix, an "amp_y" entry builds the legacy second
                         channel sharing freq/phase/offset.
     :param rescale_idx: maps rescale param names to columns of rescale_params. If it names neither
-                        "f_scale" nor "T", f_scale = x_scale / t_scale and f_offset = 0 (Hopf-style
-                        nondim). One that names "T" and no "f_scale" raises RuntimeError
-                        (``require_simulator_index``).
+                        "f_scale" nor "T", f_scale = x_scale / t_scale and f_offset = 0. One that names
+                        "T" and no "f_scale" raises RuntimeError (``require_simulator_index``).
     :param kind: "sin" or "triangular"; any other kind is a ValueError.
     :param name_suffix: appended to every forcing param name before the forcing_idx lookup.
     :param t_dim: the drive's physical time at every point, ``(T,)`` or ``(batch, T)``, counted from the
                   recording's first frame (``core.SBI.clock.FrameClock.drive_times``); each row's t_offset is
                   added here. When given, ``t_nd`` is not read (pass None); t_scale is still read for a
-                  Hopf-style force scale. None builds the times from ``t_nd`` scaled by each row's t_scale.
+                  force scale of x_scale / t_scale. None builds the times from ``t_nd`` scaled by each row's t_scale.
     :return: non-dimensional force tensor, shape (batch, n_channels, T); n_channels = 2 only for the
              legacy un-suffixed sin + "amp_y" case, else 1.
     """
@@ -104,7 +103,7 @@ def build_nondim_force_tensor(
         f_offset = (rescale_params[:, rescale_idx["f_offset"]].unsqueeze(1)
                     if "f_offset" in rescale_idx else torch.zeros_like(f_scale))
     else:
-        # Hopf-style nondim: F_ND = F_dim / (l * omega_0) -> f_scale = x_scale / t_scale, f_offset = 0.
+        # no force scale of the model's own: F_ND = F_dim / (l * omega_0) -> f_scale = x_scale / t_scale, f_offset = 0
         x_scale = rescale_params[:, rescale_idx["x_scale"]].unsqueeze(1)
         f_scale = x_scale / t_scale
         f_offset = torch.zeros_like(f_scale)
@@ -126,7 +125,7 @@ def build_nondim_force_tensor(
         carrier = (2.0 / np.pi) * torch.asin(sin_term)
     f_x_nd = (amp * carrier + offset - f_offset) / f_scale
     if kind == "sin" and not name_suffix and "amp_y" in forcing_idx:
-        # Legacy second channel (ND Hopf): shares freq/phase/offset/f_scale/f_offset, own amplitude.
+        # Legacy second channel: shares freq/phase/offset/f_scale/f_offset, own amplitude.
         amp_y = forcing_params[:, forcing_idx["amp_y"]].unsqueeze(1)
         f_y_nd = (amp_y * carrier + offset - f_offset) / f_scale
         return torch.stack([f_x_nd, f_y_nd], dim=1)                      # (batch, 2, T)

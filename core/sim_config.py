@@ -534,7 +534,7 @@ class SimConfig:
     def force_unit(self) -> "str | None":
         """Cell force unit token (e.g. "pN"); None for a model whose units file declares no force unit.
 
-        CAVEAT for a model with NO f_scale: forcing.py then falls back to the Hopf-style nondim
+        CAVEAT for a model with NO f_scale: forcing.py then falls back to
         f_scale = x_scale / t_scale, so the EFFECTIVE force unit is length/time (nm/ms) regardless of
         what the units file declares. The declared token is still used to convert an experimental drive,
         so for such a model the declaration is a labelling convention, not a derived quantity."""

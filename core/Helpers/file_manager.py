@@ -236,7 +236,7 @@ def parse_bounds_file(file_name: str, *, strict: bool = True, data: "bytes | Non
 
     NOTE on ``collected_units``: inline ``(units)`` annotations are parsed but BOTH callers
     (``cli.make_sim_config`` and the Prior step's reading of a bounds file) discard the
-    result, and no shipped bounds file carries them -- units are declared centrally (the per-model units
+    result, and no bounds file PRISM writes carries them -- units are declared centrally (the per-model units
     file, or the units row of step 1, Model and options) precisely so one declaration governs every file. It is
     returned for backward compatibility; do not start relying on per-line units here, or a bounds file
     could silently disagree with the config's declared units. A JSON file has no place for them: ().

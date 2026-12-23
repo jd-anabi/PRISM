@@ -133,9 +133,8 @@ _FORCE_UNIT = "pN"
 _VERSION_4_KEYS = ("schema_version", "name", "variables", "params", "rescale")
 _VERSION_4_PARTS = ("intermediates", "entry_points", "constants")
 _VARIABLE_KEYS = ("name", "drift", "D", "init")
-# A version-4 variable's start drawn at random from a range: "whole", a whole number from lo to hi inclusive -- the
-# typed hair-bundle model's rule for its positions -- or "uniform", a number between them, for a model on a
-# continuous scale. core.SBI.Priors.user_prior.drawn_inits draws it.
+# A version-4 variable's start drawn at random from a range: "whole", a whole number from lo to hi inclusive, or
+# "uniform", a number between them, for a model on a continuous scale. core.SBI.Priors.user_prior.drawn_inits draws it.
 _START_KEYS = ("draw", "lo", "hi")
 _START_DRAWS = ("whole", "uniform")
 # The whole numbers a whole start may be drawn from, on every computer alike: numpy's randint draws a C long, which is
