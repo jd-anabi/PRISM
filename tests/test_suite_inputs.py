@@ -122,13 +122,17 @@ def test_an_exported_root_never_reaches_a_test(tmp_path):
     assert list(temporary.glob("prism-test-inputs-*")) == []
 
 
+def _root_conftest(request):
+    """The conftest.py of the repository's root, as this run loaded it."""
+    return next(plugin for plugin in request.config.pluginmanager.get_plugins()
+                if getattr(plugin, "__file__", None) and Path(plugin.__file__).resolve() == REPO / "conftest.py")
+
+
 def test_a_copy_a_killed_run_left_is_removed_a_day_later(request, tmp_path, monkeypatch):
     """A run that is killed leaves its copy among the temporary files. The next run removes, as it starts, those nothing was
     written in for a day; a younger one, which a run that is going may be reading, the one this process reads, however
     old, a file, and a folder of another name stay. One that cannot be removed or read stops nothing."""
-    here = REPO / "conftest.py"
-    root = next(plugin for plugin in request.config.pluginmanager.get_plugins()
-                if getattr(plugin, "__file__", None) and Path(plugin.__file__).resolve() == here)
+    root = _root_conftest(request)
 
     def left(name: str, hours: float, *, written: "float | None" = None) -> Path:
         """A copy ``hours`` old, a file deep in it written ``written`` hours ago where that is given."""
@@ -162,6 +166,27 @@ def test_a_copy_a_killed_run_left_is_removed_a_day_later(request, tmp_path, monk
     assert not any(folder.exists() for folder in old), old
     assert all((folder / "Models" / "one" / "ONE.json").is_file() for folder in stay)
     assert (tmp_path / "prism-test-inputs-file").is_file()
+
+
+def test_a_copy_just_made_is_no_old_one_however_old_the_files_it_was_made_from(request, tmp_path, monkeypatch):
+    """A copy's age is counted from when it was made: the files keep the times they have in the checkout, which may be weeks
+    old, and a second run started beside the first leaves the copy the first one reads."""
+    root = _root_conftest(request)
+    source, temporary = tmp_path / "repository" / "tests" / "inputs", tmp_path / "temporary"
+    temporary.mkdir()
+    (source / "Models" / "one").mkdir(parents=True)
+    (source / "Models" / "one" / "ONE.json").write_text("{}", encoding="utf-8")
+    then = time.time() - 3600 * 700
+    for path in (*source.rglob("*"), source):
+        os.utime(path, (then, then))
+    monkeypatch.setattr(root, "__file__", str(tmp_path / "repository" / "conftest.py"))
+    monkeypatch.setattr(root.tempfile, "tempdir", str(temporary))
+    first = root._copy_of_the_inputs()
+    assert first.parent == temporary.resolve() and str(first) != os.environ["PRISM_RESOURCES"]
+    root._remove_old_copies(temporary.resolve())
+    assert (first / "Models" / "one" / "ONE.json").read_text(encoding="utf-8") == "{}"
+    second = root._copy_of_the_inputs()
+    assert first.is_dir() and second.is_dir() and first != second
 
 
 def test_a_save_in_a_persons_own_folder_is_refused_before_it_happens(request, tmp_path, monkeypatch):

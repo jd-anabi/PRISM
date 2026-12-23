@@ -52,11 +52,14 @@ def _remove_old_copies(root: Path) -> None:
 
 
 def _copy_of_the_inputs() -> Path:
-    """A copy of tests/inputs in a new folder for temporary files, which goes as this process ends."""
+    """A copy of tests/inputs in a new folder for temporary files, which goes as this process ends. The folder's time is
+    the time it was made, not the source's, which copying brings along: by that one it would read as a killed run's a day
+    after the checkout, and a second run would remove it under this one."""
     _remove_old_copies(Path(tempfile.gettempdir()).resolve())
     made = Path(tempfile.mkdtemp(prefix=_COPY)).resolve()
     atexit.register(shutil.rmtree, made, ignore_errors=True)
     shutil.copytree(Path(__file__).resolve().parent / "tests" / "inputs", made, dirs_exist_ok=True)
+    os.utime(made)
     return made
 
 
