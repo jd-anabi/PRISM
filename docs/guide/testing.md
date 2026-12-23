@@ -216,7 +216,7 @@ and the session guards).
   record, a prior screened at another interval said so, a temperature under whatever name the model
   gives it, a step coarse for the model said, and drives of two units refused by every command that
   trains.
-  `tests/test_any_model_window.py` (72 tests): the window's steps and the card test on such a
+  `tests/test_any_model_window.py` (74 tests): the window's steps and the card test on such a
   model: step 5's drives by their names and in their units, a drive typed for another posterior asked
   about, the interval that follows the posterior in use, a recording outside the lengths the training
   read, what steps 1 to 4 say of the model, a timing made before its experiment changed, and step 6's
@@ -670,7 +670,7 @@ and the session guards).
   step check of 8 observations at a design of a spontaneous recording and a tone, and an input use
   of 64 rows of each draw; and an input use of an average of it and a second training, 64 rows of each
   draw read by each member.
-  `tests/test_check_sets.py` (36 tests): the three sets a posterior is checked on (`core.SBI.check_sets`):
+  `tests/test_check_sets.py` (37 tests): the three sets a posterior is checked on (`core.SBI.check_sets`):
   made from the hair bundle's experiments, they are the files shipped for it, recording for recording;
   made from any ranges, they lie inside them, the nearest where the ranges hold no such set; a file read
   in a set's place only when it holds that very set; a set equal to an earlier one checked once; a drive

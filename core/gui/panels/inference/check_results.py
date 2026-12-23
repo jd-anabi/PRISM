@@ -52,6 +52,8 @@ FLOOR_ELSEWHERE_TEXT = ("The bar of {:g} was measured on two spontaneous recordi
 FLOOR_LEARNED_TEXT = ("It must have learned something: at least one parameter's answers narrower than {:g} of its "
                       "range.")
 FLOOR_BEST_TEXT = "{} narrowed most, to {:.3f} of {}."
+#: What opens that sentence where a parameter, a temperature, was not looked at: it may have narrowed further.
+FLOOR_BUT_TEXT = "Of the parameters but {}, {}"
 FLOOR_NONE_NARROWED_TEXT = "No parameter's narrowing could be read."
 FLOOR_REPORTED_AT_TEXT = "It is judged at {}; here it is reported, not judged."
 FLOOR_ROUND_TEXT = "A narrowed posterior's floor is reported, not judged."
@@ -148,6 +150,12 @@ def _share_of(floor: Mapping, parameter: str) -> str:
     return THE_REST_WORDS if again is not None and again[0] == parameter and again[2] is not None else ITS_RANGE_WORDS
 
 
+def _but(left, said: str) -> str:
+    """``said``, of the parameter that narrowed most, opened with the parameters ``left`` that were not looked at, if
+    any."""
+    return FLOOR_BUT_TEXT.format(variables_words(left), said) if left else said
+
+
 def _too_long_said(floor: Mapping, learned: bool, parameters) -> str:
     """The sentence of a time scale the recordings are too long for a part of, as the ``floor`` holds it: read against
     the rest where the bar on having learned something is judged (``learned``), beside its number in the table of the
@@ -182,7 +190,8 @@ def subset_lines(entry: Mapping) -> tuple[tuple[str, str], ...]:
         parameter, best = check_readings.best_narrowing(floor)
         learned = floor.get("rule") == LEARNED_RULE and bar is not None
         read = (FLOOR_NONE_NARROWED_TEXT if learned and best is None else
-                SUBSET_LEARNED_TEXT.format(parameter, best, _share_of(floor, parameter), bar) if learned else
+                _but(check_readings.left_out(floor),
+                     SUBSET_LEARNED_TEXT.format(parameter, best, _share_of(floor, parameter), bar)) if learned else
                 FLOOR_NONE_TEXT if spread is None else
                 SUBSET_FLOOR_JUDGED_TEXT.format(spread, bar) if floor.get("judged") is True and bar is not None else
                 SUBSET_FLOOR_TEXT.format(spread))
@@ -223,8 +232,9 @@ def calibration_section(entry: Mapping, manifest: "Mapping | None") -> tuple[str
 def floor_section(design: str, entry: Mapping, manifest: "Mapping | None") -> tuple[str, str]:
     """The floor's section: its state (Passed or Failed where it is judged, a verdict that cannot be read said as such,
     else Reported) and its sentence, its narrowing averaged over every parameter but a temperature; for a posterior no
-    bar was measured for, judged, what it is held to and the parameter that narrowed most; and, where a time scale was
-    drawn again, how its narrowing is to be read."""
+    bar was measured for, judged, what it is held to and the parameter that narrowed most, with those that were not
+    looked at, from the calibration's record where the floor does not name them; and, where a time scale was drawn
+    again, how its narrowing is to be read."""
     floor = entry.get("floor") if isinstance(entry.get("floor"), Mapping) else {}
     spread = _real(floor.get("spread"))
     held = _results(manifest).get("floor")
@@ -248,7 +258,8 @@ def floor_section(design: str, entry: Mapping, manifest: "Mapping | None") -> tu
         if learned:
             parameter, best = check_readings.best_narrowing(floor)
             narrowest = (FLOOR_NONE_NARROWED_TEXT if parameter is None else
-                         FLOOR_BEST_TEXT.format(parameter, best, _share_of(floor, parameter)))
+                         _but(check_readings.left_out(floor) or (left if counted else ()),
+                              FLOOR_BEST_TEXT.format(parameter, best, _share_of(floor, parameter))))
             elsewhere = measured_elsewhere(floor)
             why = FLOOR_NO_BAR_TEXT if elsewhere is None else FLOOR_ELSEWHERE_TEXT.format(*elsewhere)
             return state, _said(state, " ".join(part for part in (why, FLOOR_LEARNED_TEXT.format(bar), too_long,

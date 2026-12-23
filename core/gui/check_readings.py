@@ -16,6 +16,7 @@ from dataclasses import dataclass
 
 from .check_catalogue import ALL_DESIGNS_KEY, DESIGN_KEY, DESIGNS, ROUND, set_entry
 from .set_readings import LEARNED_RULE
+from .step_facts import variables_words
 from .texts import duration_text
 
 
@@ -164,6 +165,7 @@ FLOOR_ELSEWHERE_WORDS = "judged at two recordings"
 FLOOR_REPORTED_AT_WORDS = "narrowing, reported: judged at {}"
 FLOOR_ELSEWHERE_AT_WORDS = "judged at {}"
 BEST_WORDS = "narrowing of {}, the narrowest"
+BEST_BUT_WORDS = "narrowing of {}, the narrowest but {}"
 FLOOR_NARROWED_WORDS = "not judged for a narrowed posterior"
 FLAGGED_WORDS = "cells flagged of {:,}"
 FLAGGED_NOTHING_WORDS = "cells flagged"
@@ -219,6 +221,13 @@ def best_narrowing(floor) -> tuple:
     return (parameter, narrowing) if isinstance(parameter, str) and narrowing is not None else (None, None)
 
 
+def left_out(floor) -> tuple:
+    """The parameters a ``floor`` says were not looked at for the one that narrowed most, by name: a temperature. None for
+    a floor that names none, as every one of a record made before they were named."""
+    held = floor.get("left_out") if isinstance(floor, Mapping) else None
+    return tuple(map(str, held)) if isinstance(held, list) else ()
+
+
 def time_scale_drawn_again(floor) -> "tuple[str, float, float | None] | None":
     """The time scale a ``floor`` says was drawn again, its recordings too long for a part of its range: its name, that
     part as a share, and its narrowing read against the rest (None when it could not be read). None for a floor that
@@ -269,7 +278,9 @@ def design_figures(design: str, least, floor, flagged, read,
         how = NARROWING_WORDS
         if floor.get("rule") == LEARNED_RULE:
             parameter, spread = best_narrowing(floor)
-            how = NARROWING_WORDS if parameter is None else BEST_WORDS.format(parameter)
+            left = left_out(floor)
+            how = (NARROWING_WORDS if parameter is None else
+                   BEST_BUT_WORDS.format(parameter, variables_words(left)) if left else BEST_WORDS.format(parameter))
         held = (FLOOR_WORDS, how, NO_READING_WORDS if spread is None else f"{spread:.3f}", against)
     else:
         held = (FLOOR_WORDS, FLOOR_NARROWED_WORDS if design == ROUND_DESIGN else FLOOR_REPORTED_WORDS if at_two else

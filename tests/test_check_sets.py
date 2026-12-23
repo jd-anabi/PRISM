@@ -634,7 +634,8 @@ def test_the_measured_bar_is_judged_where_it_was_measured(cfg, held, tmp_path, m
         assert (largest["judged"], largest["rule"], largest["holds"]) == (False, None, None), names
         assert [one["measured_elsewhere"] for one in (pair, bench, largest)] == [measured] * 3, names
         line, = (one.getMessage() for one in caplog.records if learned in one.getMessage())
-        assert f"; {said}k narrowed most, to 0.500 of its range's spread, against 0.9, held: passes." in line, line
+        assert (f"; {said}of the parameters but T, k narrowed most, to 0.500 of its range's spread, against 0.9, held: "
+                "passes.") in line, line
         assert set_pass_rule.LEARNED_BAR == 0.9 and set_pass_rule.FLOOR_BAR == 0.69
 
 
@@ -673,20 +674,31 @@ def test_the_learning_bar_reads_the_parameter_that_narrowed_most(cfg, held, tmp_
     assert bench["same_as"] == "spontaneous-pair" and largest["floor"]["judged_at"] == "spontaneous-pair"
 
 
-def test_a_temperature_never_meets_the_learning_bar_alone(cfg, held, tmp_path, monkeypatch):  # noqa: F811
+def test_a_temperature_never_meets_the_learning_bar_alone(cfg, held, tmp_path, monkeypatch, caplog):  # noqa: F811
     """The parameter that narrowed most is looked for among those the averaged reading counts: a temperature the model takes
     as given is told by no recording, so narrowed to 0.6 beside others at 0.95 it does not say that the posterior learned
-    something, and the usual set fails, naming one of the others. One of them at 0.8 does."""
+    something, and the usual set fails, naming one of the others. One of them at 0.8 does. The record holds which parameter
+    was left out, and the log names it, so that neither says of another that it narrowed most of all; of a box with no
+    temperature none is left out, and the log says what it did."""
+    caplog.set_level("INFO", logger="core")
     _folder(tmp_path, monkeypatch)
     others = [name for name in cfg.params_dict if name != "lam"] + list(cfg.rescale_params)
     (temperature,) = cfg.assumed_params
     assert temperature in others
-    for narrowing, best, holds in (({}, others[0], False), ({"beta": 0.8}, "beta", True)):
-        _Narrowed(held, names=others, narrowing={temperature: 0.6, **narrowing}, usual=0.95).install(monkeypatch)
+    without = [name for name in others if name != temperature]
+    for names, narrowing, best, holds, said in (
+            (others, {}, others[0], False, f"of the parameters but {temperature}, {others[0]} narrowed most, to 0.950 of"),
+            (others, {"beta": 0.8}, "beta", True, f"of the parameters but {temperature}, beta narrowed most, to 0.800 of"),
+            (without, {}, without[0], False, f"{without[0]} narrowed most, to 0.950 of")):
+        _Narrowed(held, names=names, narrowing={temperature: 0.6, **narrowing}, usual=0.95).install(monkeypatch)
+        caplog.clear()
         rule = set_pass_rule.pass_rule_sets(cfg, held.posterior, store=held.store, **_SMALL)
         entry = _entry(rule, "bench")
         assert (entry["floor"]["best"]["parameter"], entry["floor"]["holds"]) == (best, holds), entry["floor"]
+        assert entry["floor"]["left_out"] == [name for name in names if name == temperature], entry["floor"]
         assert entry["passes"] is holds and rule.results["passes"] is holds
+        line, = (one.getMessage() for one in caplog.records if "must have learned something" in one.getMessage())
+        assert f"must have learned something: {said}" in line, line
 
 
 def test_the_learning_bar_is_held_with_every_subset_of_the_variables(cfg, two, tmp_path, monkeypatch,  # noqa: F811
@@ -762,7 +774,7 @@ def test_a_time_scale_is_read_against_the_range_its_recordings_leave_it(cfg, hel
             "[sets] the pass rule of the posterior") and f"at the design '{name}':" in one.getMessage())
                 for name in check_sets.NAMES}
         judged = ("no bar was measured for this model, which must have learned something: "
-                  f"{best} narrowed most, to {reading:.3f} "
+                  f"of the parameters but T, {best} narrowed most, to {reading:.3f} "
                   + (of_the_rest if best == "t_scale" and redrawn else "of its range's spread")
                   + f", against 0.9, {'held' if holds else 'not held'}")
         ends = f": {'passes' if holds else 'fails'}."
@@ -879,6 +891,44 @@ def test_the_page_says_which_bar_a_posterior_was_held_to(tmp_path, monkeypatch):
             reading = set_readings.pass_rule_of([store.get("diagnostic", row.id) for row in store.list("diagnostic")],
                                                 posterior.id, sets=set_readings.sets_of(posterior.experiment))
             assert reading.words == f"Passed at {2 if best <= 0.9 else 1} of 3 designs, no measured bar"
+
+
+def test_the_page_says_which_parameters_were_not_looked_at():
+    """Where a temperature is left out of what the bar reads, no parameter is said to have narrowed most of all: the page's
+    sentence, a line for a set of variables and the block's row each name what was left out, by the model's own name. A
+    record made before it was kept says it from its calibration, where that is read. With none left out the words are
+    those they were."""
+    from core.gui import check_readings
+    from core.gui.panels.inference import check_results
+
+    def floor(left_out):
+        return {"spread": 0.97, "temperature": None, "judged": True, "rule": "learned", "bar": 0.9, "holds": False,
+                "judged_at": "bench", "best": {"parameter": "k", "narrowing": 0.95}, "time_scale": None,
+                **({} if left_out is None else {"left_out": left_out})}
+
+    def calibration(*counted):
+        return {"body": {"results": {"floor": {"parameters": list(counted)}, "parameters": [
+            {"name": name, "narrowing": narrowing, "coverage": []}
+            for name, narrowing in (("k", 0.95), ("gamma", 0.99), ("Theta", 0.6))]}}}
+
+    held_to = ("No bar was measured for this model. It must have learned something: at least one parameter's answers "
+               "narrower than 0.9 of its range. ")
+    whole = calibration("k", "gamma", "Theta")
+    for left_out, manifest, but in ((["Theta"], calibration("k", "gamma"), "Of the parameters but Theta, "),
+                                    (["Theta"], None, "Of the parameters but Theta, "),
+                                    (["Theta", "T_a"], None, "Of the parameters but Theta and T_a, "),
+                                    (None, calibration("k", "gamma"), "Of the parameters but Theta, "),
+                                    (None, None, ""), ([], whole, ""), (None, whole, "")):
+        assert check_results.floor_section("bench", {"floor": floor(left_out)}, manifest) == (
+            "Failed", f"{held_to}{but}k narrowed most, to 0.950 of its range."), (left_out, manifest)
+    for left_out, but, row in ((["Theta"], "Of the parameters but Theta, ", "narrowing of k, the narrowest but Theta"),
+                               ([], "", "narrowing of k, the narrowest"), (None, "", "narrowing of k, the narrowest")):
+        (_state, line), = check_results.subset_lines({"variables": ["x"], "subsets": [
+            {"variables": ["x"], "passes": False, "floor": floor(left_out)}]})
+        assert line == (f"x alone: Failed, decided here. {but}k narrowed most, to 0.950 of its range, where one must be at "
+                        "most 0.9."), left_out
+        figures = check_readings.design_figures("bench", None, floor(left_out), None, None)
+        assert figures[1] == ("Floor", row, "0.950", "over 0.9"), left_out
 
 
 def test_the_page_says_where_the_bar_was_measured_for_its_own_model(tmp_path, monkeypatch):

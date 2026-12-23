@@ -890,6 +890,7 @@ A design's `floor` holds:
 - `spread`, the narrowing averaged over the box's parameters but T, with T's apart (`temperature`, None
   for a box without it);
 - `best`, the parameter that narrowed most, of those the average counts, and its narrowing;
+- `left_out`, the parameters the average does not count, T, which a sentence about `best` names;
 - `judged`, whether the bar is judged at this design, with the `bar`, whether it `holds`, and the
   `rule`: `measured` for 0.69, `learned` for 0.9. Where nothing is judged the `rule` and `holds` are None
   and the `bar` reads 0.69, whichever bar the posterior is held to;
@@ -902,8 +903,8 @@ A design's `floor` holds:
 - `measured_elsewhere`, for a posterior of the hair bundle's twelve parameters whose pair is not two
   recordings of 10 s: the `bar` of 0.69 and the `seconds` it was measured at. None for any other.
 
-A record an earlier build wrote holds none of `text`, `same_as`, `rule`, `best`, `judged_at`,
-`time_scale`, `measured_elsewhere` and `never_driven`, and is read without them.
+A record an earlier build wrote holds none of `text`, `same_as`, `rule`, `best`, `left_out`,
+`judged_at`, `time_scale`, `measured_elsewhere` and `never_driven`, and is read without them.
 
 **Refuses**, before either check runs: a posterior that is not there, is not a set posterior or
 does not match `--bounds` `(--posterior)`; a narrowed posterior without `--accept-truncated`
