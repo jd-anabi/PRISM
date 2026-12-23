@@ -1062,7 +1062,7 @@ def read_draft(draft: Draft) -> Reading:
 def _judge(draft: Draft) -> tuple[Reading, dict]:
     """The reading of ``draft``, and how it is saved: what the store is told beside the document; or, for ranges that are
     added alone, the one file, (path, text), as ``alone``; or ``nothing``, for a model in which nothing was typed and whose
-    ranges stand in a file that is not written over, or whose own file alone a save would write, in today's form."""
+    ranges stand in a file that is not written over."""
     draft = copy.deepcopy(draft)
     name, lines = _judge_name(draft)
     adds_ranges = _adds_ranges(draft)
@@ -1112,9 +1112,6 @@ def _judge(draft: Draft) -> tuple[Reading, dict]:
                 how = {"ranges": draft.ranges, "units": words, "drives": draft.drives, "scales": given, "cell": cell}
                 writes = [*model_store.writes_of_save(doc, **how)[1], *also]
                 how["also"] = also
-                alone_there = [path for path, _held in writes] == [config.model_file(name)]
-                if alone_there and _same_model(draft) and not has_changed(draft):
-                    how, writes, saves = {"nothing": True}, [], False       # an older form of its file, and nothing typed
             if not any(line.kind == "err" for line in lines):
                 lines.append(_what_is_written(draft, name, [path for path, _held in writes], how.get("cell")))
         except Refusal as refused:

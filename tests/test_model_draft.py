@@ -49,6 +49,14 @@ def models(tmp_path, monkeypatch):
         registry.unregister(name)
 
 
+def _other_values_in_the_cell(folder) -> None:
+    """The cell of the ranges master_spont, in the copy ``folder`` of the owner's model, with another usual value of k."""
+    cell = folder / "cells" / "master_spont.txt"
+    text = cell.read_text(encoding="utf-8")
+    assert text.count("\nk = 0.8\n") == 1, text
+    cell.write_text(text.replace("\nk = 0.8\n", "\nk = 0.9\n"), encoding="utf-8")
+
+
 def _held(folder) -> dict:
     """Every file under ``folder``, by its path in it, with its bytes."""
     return {path.relative_to(folder).as_posix(): path.read_bytes() for path in folder.rglob("*") if path.is_file()}
@@ -335,10 +343,10 @@ def test_each_of_the_owners_bounds_files_opens(ranges, scales, models):
     """Each of the owner's bounds files opens with the scales it has: one that ranges the derived scale itself shows that
     one in place of the temperature; one without the temperature shows it blank, and says what cannot be driven; its
     drives' limits are kept and said. A value the model file does not hold is the middle of its range, and said. With no
-    name given the first file opens, for there is none named default. The owner has a cell of the name of one, with other
-    values, which a save would not write over: nothing was typed, so that is no error, and the lines say that a save writes
-    nothing."""
+    name given the first file opens, for there is none named default. A cell of the name of one, with other values, is one
+    a save would not write over: nothing was typed, so that is no error, and the lines say that a save writes nothing."""
     folder = _owners(models)
+    _other_values_in_the_cell(folder)
     assert open_draft(HAIR).ranges == "master"
     draft = open_draft(HAIR, ranges)
     reading = read_draft(draft)
@@ -366,12 +374,35 @@ def test_each_of_the_owners_bounds_files_opens(ranges, scales, models):
 NOTHING = "Nothing has changed, so a save writes no file."
 
 
+def test_an_older_model_with_nothing_typed_is_written_in_todays_form(models):
+    """A model of an older version, opened and saved with nothing typed, is written in today's version, whose file every
+    PRISM since reads: the lines name what a save writes, a first experiment beside it for a model that has none, the save
+    says it wrote one, and every other file stays as it is. Of today's version then, it is saved again with nothing
+    written."""
+    name = small_typed_model(models, "SPRINGTEST2")
+    for model, ranges, folder, also in ((name, None, config.model_folder(name), ("experiments/default.json",)),
+                                        (HAIR, "master_spont", _owners(models), ())):
+        before, written = _held(folder), (f"{model}.json", *also)
+        assert json.loads(before[f"{model}.json"])["schema_version"] < model_store.SCHEMA_VERSION
+        draft = open_draft(model, ranges) if ranges else open_draft(model)
+        assert not model_draft.has_changed(draft)
+        assert f"A save writes {' and '.join(written)}." in _said(_sound(draft), "ok"), model
+        assert model_draft.saved(draft) == (model, True)
+        after = _held(folder)
+        assert json.loads(after[f"{model}.json"])["schema_version"] == model_store.SCHEMA_VERSION
+        assert {path for path in before | after if before.get(path) != after.get(path)} == set(written)
+        again = open_draft(model, ranges) if ranges else open_draft(model)
+        assert NOTHING in _said(_sound(again), "ok") and model_draft.saved(again) == (model, False)
+        assert _held(folder) == after
+
+
 def test_a_cell_or_bounds_file_a_person_wrote_is_no_error_until_something_is_typed(models):
     """A person's own cell or bounds file stands under the ranges' name, and holds other numbers than the page. While
     nothing was typed that is no error, and a save writes no file, the model file of an older version among them; once
     something was, the sentence says what the file holds, that PRISM leaves it, and which name to change. So a copy that
     was just saved with the cell as it was shows no error."""
     folder = _owners(models)
+    _other_values_in_the_cell(folder)
     before = _held(folder)
     draft = open_draft(HAIR, "master_spont")
     assert not model_draft.has_changed(draft) and NOTHING in _said(_sound(draft), "ok")
