@@ -17,14 +17,13 @@ hears its two presses. What a person's choices break of the rules is said under 
 at the press. The points' rows, their rules and what they hand a stage are step 1's rough report's as well
 (``add_points``, ``points_problems``, ``points_arguments``).
 """
-import hashlib
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QGridLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
-from core import config, experiments
+from core import config
 from core.Helpers import file_manager, input_files
 from core.refusals import FIELDS, Refusal, require_at_least, require_between
 
@@ -101,15 +100,6 @@ def cells_holding(cfg, read: Mapping) -> tuple:
     parameter of the box of ``cfg``, as the engine takes them with none named. A file that does not parse is no cell."""
     names = {*cfg.params_dict, *cfg.rescale_params}
     return tuple(name for name, values in read.items() if values is not None and names <= set(values))
-
-
-def digest_of(experiment) -> "str | None":
-    """The sha256 a record names ``experiment`` by: of its file's text as the software writes it; None for one that
-    cannot be written so."""
-    try:
-        return hashlib.sha256(experiments.experiment_text(experiment).encode("utf-8")).hexdigest()
-    except (Refusal, ValueError):                # a text UTF-8 cannot hold, half of a pair of codes in it, is the second
-        return None
 
 
 # ── the points' rows, which the map and the rough report share ──

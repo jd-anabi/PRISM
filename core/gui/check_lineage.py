@@ -402,28 +402,34 @@ def _tool_row(one, histories: Sequence[Mapping]) -> CheckRow:
 
 # ── what the data can tell ──
 # A record of the identifiability report or of the local map is current for the posterior it was made of, by its id, and
-# only while every design it was read at is, in the model's folder, what it was as it was read: told by the digests the
-# page works out from the files as it reads them. A posterior that confirms a report's claims reads the designs from files
-# of its own variables, which count the same. One of a design edited since is said, and never shown as current. A design
-# no reading has looked at since is not judged: the files are read with no run live, so a record that ends out of sight,
-# with another run started after it, stands as the latest with words that say its files are not compared yet.
+# only while every design it was read at holds the recordings it was read at (``check_sets.recorded_at``, ``equal``),
+# whatever is said of them: the same comparison a verdict of the pass rule is counted by. A posterior that confirms a
+# report's claims reads the report's own recordings, so what it was read at is compared with the same design. One read
+# at other recordings is said, and never shown as current; so is one that does not tell its recordings, the file it
+# names by its digest being another now, or gone. A design no reading has looked at since is not judged: the files are
+# read with no run live, so a record that ends out of sight, with another run started after it, stands as the latest
+# with words that say it is not compared yet.
 
-#: What a row and a page say of a record read at a design whose file has changed since, with its day.
+#: What a row and a page say of a record read at a design whose file has changed since, or is gone, with its day; and of
+#: one read at other recordings than the design named holds now.
 CHANGED_SINCE_TEXT = ("The one of {} was read at a design whose file has changed since, or can no longer be read, so it "
                       "is not shown.")
-#: What a row and a page say of a record shown before its designs' files were looked at.
-NOT_COMPARED_TEXT = ("The files it was read at have not been compared yet: whether they still hold what they held then is "
-                     "read once the run in hand is over.")
+READ_ELSEWHERE_TEXT = "The one of {} was read at other recordings than the design '{}' holds now, so it is not shown."
+#: What a row and a page say of a record shown before its designs were looked at.
+NOT_COMPARED_TEXT = ("The recordings it was read at have not been compared with its designs' yet: that is read once "
+                     "the run in hand is over.")
 
 
 @dataclass(frozen=True)
 class ToldRecords:
     """The records of one check for what it is asked of: the ``current`` one, the newest that counts (None for none);
-    the newest ``stale`` one made after it at files that have changed since (None for none); and whether the files of
-    the ``current`` one were ``compared`` with it, or one of them has not been looked at yet."""
+    the newest ``stale`` one made after it at what is no longer so (None for none); whether what the ``current`` one was
+    made at was ``compared``, or a part of it has not been looked at yet; and the words that say, with its day, ``why``
+    the stale one is not shown."""
     current: RecordRead | None
     stale: RecordRead | None
     compared: bool = True
+    why: str = CHANGED_SINCE_TEXT
 
 
 def _results(record: RecordRead) -> Mapping:
@@ -431,63 +437,72 @@ def _results(record: RecordRead) -> Mapping:
     return results if isinstance(results, Mapping) else {}
 
 
-def _designs_read(record: RecordRead) -> dict:
-    """The sha256 of each design ``record`` was read at: by its name, a report's each, a map's one; and by its name and
-    the variables read, ``(name, variables)``, each that a posterior confirming a report's claims was read at, which
-    reads every variable of the report but the one it was trained without. None of one that does not say them."""
+def _designs_read(record: RecordRead) -> list:
+    """What ``record`` keeps of each design it was read at, by the design's name: a map's one, a report's each, and each
+    a posterior confirming its claims was read at, under the same name. None of one that does not say them."""
     results = _results(record)
     try:
-        if "design" in results:
-            return {results["design"]["name"]: results["design"]["sha256"]}
-        found = {one["name"]: one["sha256"] for one in results["designs"]}
-        every = results["designs"][0]["subsets"][0]["variables"]         # the whole set, which is read first
-        for confirming in results["confirming"]:
-            variables = tuple(name for name in every if name != confirming["variable"])
-            found.update({(one["name"], variables): one["sha256"] for one in confirming["designs"]})
-        return found
-    except (KeyError, TypeError, IndexError):
-        return {}
+        read = [results["design"]] if "design" in results else [
+            *results["designs"], *(one for confirming in results["confirming"] for one in confirming["designs"])]
+        return [(one["name"], one) for one in read]
+    except (KeyError, TypeError):
+        return []
 
 
 def told_records(key: str, records: Sequence[RecordRead], counts, current) -> ToldRecords:
     """The records of the check ``key`` among ``records`` that ``counts`` says were made for what is asked of and that
-    can be read: the newest that ``current`` says was made from the files as they are, or cannot say (None: one of them
-    has not been looked at), and the newest made since it that ``current`` says was not."""
+    can be read: the newest that ``current`` says was made from what is so now (True), or cannot say (None: a part of it
+    has not been looked at), and the newest made since it that ``current`` says was not (False, or the words for it)."""
     own = sorted((record for record in _of_check(set_entry(key), records) if counts(record)
                   and check_readings.read_set(key, record.manifest).counts), key=_newest_first, reverse=True)
-    stale = None
+    stale, why = None, CHANGED_SINCE_TEXT
     for record in own:
         holds = current(record)
-        if holds is not False:
-            return ToldRecords(record, stale, compared=holds is not None)
-        stale = record if stale is None else stale
-    return ToldRecords(None, stale)
+        if holds is True or holds is None:
+            return ToldRecords(record, stale, compared=holds is True, why=why)
+        if stale is None:
+            stale, why = record, holds or CHANGED_SINCE_TEXT
+    return ToldRecords(None, stale, why=why)
 
 
 def designs_told(held: SetHeld, records: Sequence[RecordRead]) -> tuple:
-    """The designs the reports and the maps of the posterior in use were read at, whose files decide whether each is
-    current: each by its name, then each a confirming posterior was read at, by its name and the variables read."""
+    """The designs the reports and the maps of the posterior in use were read at, by their names, whose recordings now
+    decide whether each is current."""
     if held.posterior is None:
         return ()
-    own = {design for key in ("report", "local_map") for record in _of_check(set_entry(key), records)
-           if _parent(record, "posterior") == held.posterior for design in _designs_read(record)}
-    return (*sorted(one for one in own if isinstance(one, str)),
-            *sorted(one for one in own if isinstance(one, tuple) and isinstance(one[0], str)))
+    return tuple(sorted({name for key in ("report", "local_map") for record in _of_check(set_entry(key), records)
+                         if _parent(record, "posterior") == held.posterior for name, _entry in _designs_read(record)
+                         if isinstance(name, str)}))
 
 
-def told_of_posterior(key: str, held: SetHeld, records: Sequence[RecordRead], digests: Mapping) -> ToldRecords:
-    """The records of the report or of the map (``key``) of the posterior in use. ``digests`` holds the sha256 of each
-    design of the model's folder the last reading looked at, as its file was then, by its name, and of each read by a
-    confirming posterior, by its name and the variables read (``designs_told``'s); None for one that could not be read.
-    A design that is not in it was not looked at and is not judged, unless another of the record's settles it. A narrowed
-    posterior is read at its round's design, which no file holds, so its records are current by the posterior alone."""
-    def current(record) -> bool | None:
+def _why_stale(name: str, entry: Mapping, now: Mapping, files: "Mapping | None") -> "str | None":
+    """Why what a record keeps of its design ``name`` (``entry``) is not of the design as it is ``now``
+    (``told_of_posterior``), in the words that say so; "" where it is, None where the design was not looked at."""
+    if not isinstance(entry.get("sha256"), str):
+        return CHANGED_SINCE_TEXT
+    if name not in now:
+        return None
+    if now[name] is None:
+        return CHANGED_SINCE_TEXT
+    same, recordings = set_readings.held_at(entry, now[name], (now[name],), files)
+    if same:
+        return ""
+    return READ_ELSEWHERE_TEXT.format("{}", check_readings.design_words(name)) if recordings else CHANGED_SINCE_TEXT
+
+
+def told_of_posterior(key: str, held: SetHeld, records: Sequence[RecordRead], now: Mapping,
+                      files: "Mapping | None" = None) -> ToldRecords:
+    """The records of the report or of the map (``key``) of the posterior in use. ``now`` holds each design the last
+    reading looked at, by its name, the experiment the posterior is read at there now, None for one that could not be
+    read; ``files`` the experiments of the model's folder, by their digests, which tell what a record that keeps no text
+    was read at. A design that is not in ``now`` was not looked at and is not judged, unless another of the record's
+    settles it. A narrowed posterior is read at its round's design, which no file holds, so its records are current by
+    the posterior alone."""
+    def current(record) -> "bool | str | None":
         if held.narrowed:
             return True
-        read = _designs_read(record)
-        if not read or any(sha is None or (name in digests and digests[name] != sha) for name, sha in read.items()):
-            return False
-        return True if all(name in digests for name in read) else None
+        said = [_why_stale(name, entry, now, files) for name, entry in _designs_read(record)]
+        return next(filter(None, said), None if None in said else bool(said))
 
     if held.posterior is None:
         return ToldRecords(None, None)
@@ -527,16 +542,17 @@ def told_rough(records: Sequence[RecordRead], *, model: str, experiment: tuple, 
     return told_records("rough", records, counts, current)
 
 
-def told_row(key: str, held: SetHeld, records: Sequence[RecordRead], digests: Mapping) -> CheckRow:
+def told_row(key: str, held: SetHeld, records: Sequence[RecordRead], now: Mapping,
+             files: "Mapping | None" = None) -> CheckRow:
     """The row of the report or of the map (``key``) at the Checks step: what its current record says, or that it is not
-    run yet, with what it reads, or that there is one of a design edited since. One whose designs' files have not been
-    looked at yet says so after what it says."""
+    run yet, with what it reads, or that there is one read at other recordings than its design's now, or at a file
+    changed since. One whose designs have not been looked at yet says so after what it says."""
     if held.posterior is None:
         return (_row(key, "Waiting for a posterior", reason=NEEDS_POSTERIOR_TEXT) if held.prior is not None
                 else _row(key, "Waiting for a prior", reason=NEEDS_PRIOR_TEXT))
-    told = told_of_posterior(key, held, records, digests)
+    told = told_of_posterior(key, held, records, now, files)
     if told.current is None:
-        then = (changed_since_text(told.stale) if told.stale is not None else
+        then = (changed_since_text(told.stale, told.why) if told.stale is not None else
                 check_readings.REPORT_RUNS_TEXT if key == "report" else check_readings.MAP_RUNS_TEXT)
         return _row(key, "Not run yet", then)
     when = _local(told.current)
@@ -568,7 +584,7 @@ def cells_since(record: "RecordRead | None", cells: Mapping) -> dict:
 
 
 def changed_since_text(record: RecordRead, words: str = CHANGED_SINCE_TEXT) -> str:
-    """That ``record`` was made at files that have changed since, with its day, in ``words``."""
+    """That ``record`` was made at what is no longer so, with its day, in ``words``."""
     return words.format(_date(_local(record)) or _ident(record))
 
 

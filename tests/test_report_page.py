@@ -16,9 +16,10 @@ THE PAGES
     * each opens in the place of its step's form and goes back, computing nothing and touching no card;
     * each hands its stage what it shows, and leaves out what the stage's own default says;
     * a rule of the page broken is refused under the page's own row, and nothing starts;
-    * a record of another posterior, or of a file edited since, a confirming posterior's designs among them, is never
-      shown as the current one, and the page says there is one; a point whose cell's file has moved on says so beside its
-      name; and a rough report drawn from a prior is not the page's own;
+    * a record of another posterior, or one read at other recordings than its designs hold now or at a file that has
+      changed since, a confirming posterior's designs among them, is never shown as the current one, and the page says
+      there is one and why; a point whose cell's file has moved on says so beside its name; and a rough report drawn
+      from a prior is not the page's own;
     * a design is offered by the name every posterior of the model reads it by, and a posterior to confirm is asked for
       only of a variable the training left out of some designs;
     * a posterior brought into use while a run is live is never shown as the last one: neither the last one's name, nor
@@ -26,8 +27,8 @@ THE PAGES
     * a choice is put back only with a word on the page, a thing left unticked stays so when it goes and returns, and
       nothing but step 2's bounds file is remembered;
     * nothing read is not nothing there: opened while a run is live, the page offers what the last reading found, with
-      every choice as it stood, and a record whose files no reading has looked at since it was made is shown with words
-      that say so, never as one of changed files.
+      every choice as it stood, and a record whose designs no reading has looked at since it was made is shown with
+      words that say so, never as one of changed files.
 """
 import contextlib
 import json
@@ -86,7 +87,8 @@ def _unread(variables) -> dict:
 
 def _report(designs: dict, *, digests=None, threshold=None, claims=(), not_judged=(), confirming=(),
             linear=("s",)) -> dict:
-    """A report's results over ``designs``, each name its subsets, its digest ``digests``' own."""
+    """A report's results over ``designs``, each name its subsets, and what it keeps of the design ``digests``' own: its
+    digest alone, as an earlier build wrote it, or the whole of what a record keeps of one."""
     from core.SBI import set_report
     names = [one["name"] for one in next(one for held in designs.values() for one in held
                                          if one["readable"])["parameters"]]
@@ -94,10 +96,15 @@ def _report(designs: dict, *, digests=None, threshold=None, claims=(), not_judge
             "threshold": threshold,
             "coordinates": {"logged": [name for name in names if name not in linear],
                             "linear": [name for name in names if name in linear]},
-            "designs": [{"name": name, "sha256": (digests or {}).get(name, "0" * 64), "subsets": held}
-                        for name, held in designs.items()],
+            "designs": [{**_kept(name, digests), "subsets": held} for name, held in designs.items()],
             "claims": list(claims), "not_judged": list(not_judged), "confirming": list(confirming),
             "limits": list(set_report.LIMITS)}
+
+
+def _kept(name: str, digests) -> dict:
+    """What a record keeps of the design ``name``: ``digests``' own of it, its digest alone or all of it."""
+    held = (digests or {}).get(name, "0" * 64)
+    return {**held, "name": name} if isinstance(held, dict) else {"name": name, "sha256": held}
 
 
 def _claim(variable, parameter, *, status="unconfirmed", narrowing=0.4, design="bench") -> dict:
@@ -109,7 +116,7 @@ def _confirmed(variable, narrowing: dict, *, posterior="20261218T000000", digest
     """What a posterior trained without ``variable`` was read to, as a report's record holds it: at each design of
     ``narrowing`` each parameter's, and the digest, ``digests``' own, of the design's file of the variables it reads."""
     return {"variable": variable, "posterior": posterior,
-            "designs": [{"name": name, "sha256": (digests or {}).get(name, "0" * 64),
+            "designs": [{**_kept(name, digests),
                          "parameters": [{"name": one, "narrowing": value} for one, value in held.items()]}
                         for name, held in narrowing.items()]}
 
@@ -157,6 +164,12 @@ def _view():
 def _digests(cfg, posterior, names=_THREE) -> dict:
     from core.SBI import set_calibration, set_pass_rule
     return {name: set_calibration.design_digest(set_pass_rule.read_design(cfg, posterior, name)) for name in names}
+
+
+def _read_at(cfg, posterior, names=_THREE) -> dict:
+    """The experiment ``posterior`` is read at now at each design of ``names``."""
+    from core.SBI import set_pass_rule
+    return {name: set_pass_rule.read_design(cfg, posterior, name) for name in names}
 
 
 def _box(cfg) -> list:
@@ -1007,7 +1020,7 @@ def test_an_experiment_whose_text_cannot_be_written_as_utf_8_stops_no_reading(tm
     a pair of codes in its words, names no digest, as one that cannot be written at all; the step reads on beside it and
     offers what it offered."""
     from core import experiments
-    from core.gui.panels.inference.report_page import digest_of
+    from core.SBI import check_sets
     with _checks_of_two_variables(tmp_path, monkeypatch) as (_screen, page, _cfg, _prior, _posterior):
         folder = _folder_of(monkeypatch, tmp_path, "experiments")
         held = json.loads((folder / "development-two.json").read_text(encoding="utf-8"))
@@ -1018,7 +1031,7 @@ def test_an_experiment_whose_text_cannot_be_written_as_utf_8_stops_no_reading(tm
         page.read_facts()
         page.open_check("report")
         assert set(_THREE) < set(page.report_page.designs.boxes)
-        assert digest_of(odd) is None
+        assert check_sets.digest(odd) is None
 
 
 def test_the_cells_offered_are_those_the_engine_reads(tmp_path, monkeypatch):
@@ -1085,10 +1098,11 @@ def test_a_record_of_another_posterior_or_of_a_design_edited_since_is_never_the_
 
 
 def test_a_report_confirmed_at_a_design_edited_since_is_never_the_current_one(tmp_path, monkeypatch):
-    """A report is current only while the designs its confirming posteriors read are unchanged too. The posterior of x
-    alone reads the bench design from another file than the report does: once that file is edited, or gone, the report is
-    shown no longer, on its page or in the list, and both say why; and with the file as it was it is shown again. A
-    confirming posterior's design that names no digest is never current."""
+    """A report of an earlier build is current only while what its confirming posteriors read can be told too. The
+    posterior of x alone read the bench design from another file than the report did, and the report keeps that file's
+    digest alone: once the file is edited, or gone, the report is shown no longer, on its page or in the list, and both
+    say why; and with the file as it was it is shown again. A confirming posterior's design that names no digest is
+    never current."""
     from core.artifacts import default_store
     from core.gui import check_lineage
     with _checks_of_two_variables(tmp_path, monkeypatch) as (_screen, page, cfg, prior, posterior):
@@ -1132,7 +1146,7 @@ def test_a_report_confirmed_at_a_design_edited_since_is_never_the_current_one(tm
                     "parents": {"posterior": posterior.id}, "config": {"model": TYPED_MODEL},
                     "body": {"diagnostic": "sets", "variant": "identifiability report", "results": results}}
         told = check_lineage.told_of_posterior("report", check_lineage.SetHeld(prior=prior.id, posterior=posterior.id),
-                                               [check_lineage.RecordRead("x", manifest)], own)
+                                               [check_lineage.RecordRead("x", manifest)], _read_at(cfg, posterior))
         assert told.current is None and told.stale is not None
 
 
@@ -1417,6 +1431,8 @@ def _once_read(screen, *variants) -> None:
 
 #: What a record whose files no reading has looked at says of them, and what one of changed files does.
 _WAITS, _CHANGED = "not been compared", "changed since"
+#: What one read at other recordings than its design's now says.
+_ELSEWHERE = "was read at other recordings than the design"
 
 
 def test_the_page_opened_while_a_run_is_live_keeps_every_choice_and_says_no_file_is_gone(tmp_path, monkeypatch):
@@ -1528,9 +1544,10 @@ def test_a_posterior_brought_into_use_while_a_run_is_live_is_never_shown_as_the_
 
 def test_a_confirmed_report_that_ended_out_of_sight_is_not_said_to_be_of_changed_files(tmp_path, monkeypatch):
     """A report with a confirming posterior ends while another step is in sight, and the next run starts before the Checks
-    step is seen again: no file was read since, so none is said to have changed. The report stands as the latest, in the
-    list and on its page, each saying that its files are not compared yet; once the run is over they are, and the words
-    go. A confirming posterior's design really edited is then said to have changed, with a run live too."""
+    step is seen again: no file was read since, so none is said to have changed. Its designs, which the confirming
+    posterior was read at too, are the rule's three, which the last reading looked at: the report stands as the current
+    one, in the list and on its page, and neither says that it waits to be compared, during the run or after it. A file
+    the confirming posterior read, really edited, is then said to have changed, with a run live too."""
     from core.artifacts import default_store
     from core.gui.run.controller import controller
     from core.SBI import set_report
@@ -1566,9 +1583,9 @@ def test_a_confirmed_report_that_ended_out_of_sight_is_not_said_to_be_of_changed
             said = held.view.words()
             assert controller().is_live() and held.isVisible()
             assert not any(_CHANGED in words for words in (*listed, *said)), (listed, said)
-            assert listed[0].startswith("Done") and _WAITS in listed[1], listed
+            assert listed[0].startswith("Done"), listed
             assert held.view.narrowing.isVisible() and held.view.claims.isVisible()
-            assert sum(_WAITS in words for words in said) == 1, said
+            assert not any(_WAITS in words for words in (*listed, *said)), (listed, said)
         words, said = row.reading.plain_text(), " ".join(held.view.words())
         assert row.state.text().startswith("Done") and _WAITS not in words and _CHANGED not in words, words
         assert held.view.narrowing.isVisible() and _WAITS not in said and _CHANGED not in said, said
@@ -1627,34 +1644,124 @@ def test_a_record_written_out_of_sight_is_judged_by_what_the_last_reading_looked
 
 
 def test_a_design_not_looked_at_is_not_judged():
-    """Whether a report is current is told by the files a reading looked at: with one of its designs not among them it is
-    the latest and its files are not compared yet, unless one that was looked at holds something else or could not be
-    read, which settles it. A newer report of changed files is said beside one that waits."""
+    """Whether a report is current is told by the designs a reading looked at: with one of its designs not among them it
+    is the latest and is not compared yet, unless one that was looked at holds other recordings or could not be read,
+    which settles it. What a posterior confirming it was read at is held to the design of the same name. A newer report
+    at other recordings is said beside one that waits."""
     import copy
     from core.gui import check_lineage
-    results = _report({name: [_subset(("x", "p"), {"k": 0.3})] for name in ("bench", "largest")},
-                      digests={"bench": "aa", "largest": "bb"},
-                      confirming=[_confirmed("p", {"bench": {"k": 0.8}}, digests={"bench": "cc"})])
+    from core.SBI import check_sets
+    from tests._fixtures import design_read, experiment_trained_for
+    trained = experiment_trained_for()
+    kept = {name: design_read(name) for name in ("bench", "largest")}
+    results = _report({name: [_subset(("x", "p"), {"k": 0.3})] for name in ("bench", "largest")}, digests=kept,
+                      confirming=[_confirmed("p", {"bench": {"k": 0.8}}, digests=kept)])
     manifest = {"kind": "diagnostic", "id": "20261218T080000", "created": _at(8).isoformat(),
                 "parents": {"posterior": "q"}, "config": {"model": TYPED_MODEL},
                 "body": {"diagnostic": "sets", "variant": "identifiability report", "results": results}}
     record, held = check_lineage.RecordRead("x", manifest), check_lineage.SetHeld(prior="p", posterior="q")
-    whole = {"bench": "aa", "largest": "bb", ("bench", ("x",)): "cc"}
-    for digests, current, compared in (
-            (whole, True, True), ({}, True, False), ({"bench": "aa", "largest": "bb"}, True, False),
-            ({**whole, ("bench", ("x",)): "dd"}, False, True), ({**whole, "largest": None}, False, True),
-            ({"bench": "dd"}, False, True), ({("bench", ("x",)): None}, False, True)):
-        told = check_lineage.told_of_posterior("report", held, [record], digests)
-        assert (told.current is record, told.stale is None) == (current, current), digests
-        assert told.compared is compared, digests
-        row = check_lineage.told_row("report", held, [record], digests)
-        assert row.state == ("Done" if current else "Not run yet"), digests
-        assert (_WAITS in row.line, _CHANGED in row.line) == (not compared, not current), digests
+    whole = {name: check_sets.made(name, trained) for name in ("bench", "largest")}
+    pair = check_sets.made("spontaneous-pair", trained)
+    for now, current, compared, why in (
+            (whole, True, True, ""), ({}, True, False, ""), ({"bench": whole["bench"]}, True, False, ""),
+            ({**whole, "largest": None}, False, True, _CHANGED), ({"largest": None}, False, True, _CHANGED),
+            ({"bench": pair}, False, True, _ELSEWHERE), ({**whole, "largest": pair}, False, True, _ELSEWHERE)):
+        told = check_lineage.told_of_posterior("report", held, [record], now)
+        assert (told.current is record, told.stale is None) == (current, current), now
+        assert told.compared is compared, now
+        row = check_lineage.told_row("report", held, [record], now)
+        assert row.state == ("Done" if current else "Not run yet"), now
+        assert (_WAITS in row.line, _CHANGED in row.line, _ELSEWHERE in row.line) == (
+            not compared, why == _CHANGED, why == _ELSEWHERE), now
     newer = copy.deepcopy(manifest)
     newer.update(id="20261218T090000", created=_at(9).isoformat())
-    newer["body"]["results"]["designs"][0]["sha256"] = "ee"
-    told = check_lineage.told_of_posterior("report", held, [record, check_lineage.RecordRead("y", newer)], {"bench": "aa"})
-    assert told.current is record and told.stale.folder == "y" and not told.compared
+    for at in ("designs", "confirming"):
+        of = copy.deepcopy(newer)
+        entry = of["body"]["results"][at][0]
+        (entry if at == "designs" else entry["designs"][0]).update(design_read("spontaneous-pair"), name="bench")
+        told = check_lineage.told_of_posterior("report", held, [record, check_lineage.RecordRead("y", of)],
+                                               {"bench": whole["bench"]})
+        assert told.current is record and told.stale.folder == "y" and not told.compared, at
+        assert _ELSEWHERE in check_lineage.changed_since_text(told.stale, told.why), at
+
+
+def test_a_report_is_current_while_its_designs_hold_its_recordings(tmp_path, monkeypatch):
+    """Whether a report and a map are shown is told by the recordings they were read at, never by the words of a file. A
+    posterior trained for an experiment of longer recordings, with a report and a map of an earlier build, which read it
+    at the model's own files: those at the pair and the bench design are shown, their sets being the same recordings,
+    though no digest is today's; the report at the largest is not, and says that it was read at other recordings than
+    that design holds now, and of no file that it changed. A report that keeps its texts is shown still when a file it
+    read from is reworded, broken or gone."""
+    from core import config
+    from core.artifacts import default_store
+    from tests._fixtures import design_read, experiment_trained_for
+    with _checks_of_a_set_posterior(tmp_path / "earlier", monkeypatch, experiment="acceptance") as (
+            _screen, page, cfg, prior, posterior):
+        store, names = default_store(), _box(cfg)
+        earlier = {name: design_read(name, text=False)["sha256"] for name in _THREE}
+        for at, (designs, value) in enumerate(((_THREE[:2], 0.31), (_THREE, 0.29)), start=8):
+            _write_report(store, cfg, posterior, prior, _report(
+                {name: [_subset(("x",), dict.fromkeys(names, value))] for name in designs}, digests=earlier),
+                created=_at(at))
+        values = _cell(cfg, config.cells_folder(TYPED_MODEL), "master_weak")
+        _write_map(store, cfg, posterior, prior, _map(
+            [_point(("master_weak",), values=values, members=[{"member": posterior.id, **_reading(names)}])], names,
+            design="bench", digest=earlier["bench"]))
+        page.read_facts()
+        page.open_check("report")
+        view = page.report_page.view
+        assert view.narrowing.table_words().rows[0][1] == "0.310" and len(view.points) == 1
+        said = " ".join(view.words())
+        assert ("The one of 18 Dec 2026, 09:00 was read at other recordings than the design 'The largest design' holds "
+                "now, so it is not shown.") in said and _CHANGED not in said, said
+        assert page.telling["report"].state.text().startswith("Done")
+        assert page.telling["local_map"].state.text().startswith("Done")
+    with _checks_of_a_set_posterior(tmp_path / "kept", monkeypatch) as (_screen, page, cfg, prior, posterior):
+        store, names = default_store(), _box(cfg)
+        kept = {name: design_read(name, experiment_trained_for()) for name in _THREE}
+        _write_report(store, cfg, posterior, prior, _report(
+            {name: [_subset(("x",), dict.fromkeys(names, 0.31))] for name in _THREE}, digests=kept), created=_at(8))
+        folder = _folder_of(monkeypatch, tmp_path / "kept", "experiments")
+        bench, row = folder / "bench.json", page.telling["report"]
+        reworded = json.loads(bench.read_text(encoding="utf-8"))
+        for now in (json.dumps({**reworded, "about": "Said in other words."}), "{ no experiment", None):
+            bench.unlink() if now is None else bench.write_text(now, encoding="utf-8")
+            page.read_facts()
+            said = row.reading.plain_text()
+            assert row.state.text().startswith("Done") and _CHANGED not in said and _ELSEWHERE not in said, (now, said)
+
+
+def test_what_a_confirming_posterior_read_is_held_to_the_reports_own_design(tmp_path, monkeypatch):
+    """A report just made is current whatever its confirming posterior's own experiment says beside the recordings: one
+    trained with another measurement noise, whose text of the set is another than the one the page could work out from
+    the report's posterior; and a report made at a design by its twin's own name, which no design of the rule is read
+    under for the posterior that confirms."""
+    from core.artifacts import default_store
+    from core.SBI import set_calibration, set_pass_rule
+    with _checks_of_two_variables(tmp_path, monkeypatch) as (_screen, page, cfg, prior, posterior):
+        folder, store, names = _folder_of(monkeypatch, tmp_path, "experiments"), default_store(), _box(cfg)
+        one = one_variable_set_posterior(store, cfg, prior, name="one")
+        (x,) = one.experiment.channels
+        noisy = SimpleNamespace(id=one.id, name="one", family=one.family, experiment=replace(
+            one.experiment, channels=(replace(x, noise=3.0),)))
+        for file in ("bench.json", "largest.json", "spontaneous-pair.json"):
+            (folder / file).unlink()                         # so that the confirming posterior's sets are made
+        page.read_facts()
+        row = page.telling["report"]
+        for at, design in enumerate(("bench", "bench-two"), start=8):
+            read = set_pass_rule.read_design(cfg, posterior, design)
+            confirms = set_pass_rule.confirming_design(cfg, noisy, design, read)
+            assert confirms.channels[0].noise == 3.0 or confirms.name == "bench-two", confirms
+            _write_report(store, cfg, posterior, prior, _report(
+                {design: [_subset(("x", "p"), dict.fromkeys(names, 0.31)), _subset(("x",), dict.fromkeys(names, 0.8))]},
+                digests={design: set_calibration.design_record(read, design)}, threshold=0.7,
+                claims=[_claim("p", names[0], status="confirmed", design=design)],
+                confirming=[_confirmed("p", {design: dict.fromkeys(names, 0.8)}, posterior=one.id, digests={
+                    design: set_calibration.design_record(confirms, design)})]), created=_at(at))
+            page.read_facts()
+            said = row.reading.plain_text()
+            assert row.state.text().startswith("Done") and _CHANGED not in said and _WAITS not in said, (design, said)
+        assert "bench-two" not in page._others
 
 
 # ── step 1's rough report ──

@@ -17,8 +17,9 @@ What the page shows is read when it is shown, when a run ends and when Records c
 reading of what the checks need; never while a run is live, when the page shows what was read last. A design's result
 page, its figures among it, is made at a reading, from the records that decide it. What the report's page offers is read
 with them, whether it is open or not, so that opened while a run is live it stands on the last reading: the designs the
-posterior in use can be read at, with what their files hold now, against which a saved report is told current or of a
-file changed since; one at a design no reading has looked at yet is shown with words that say so.
+posterior in use can be read at, with the recordings they hold now, against which a saved report is told current, or of
+other recordings, or of a file changed since; one at a design no reading has looked at yet is shown with words that say
+so.
 
 Every run is a stage of the set path, imported as its press starts it, never as the window opens. The pass rule's
 sizes are its full ones, the only sizes that decide a design; the two sizes a person may set, the step check's and the
@@ -50,7 +51,7 @@ from ...widgets.marker import Marker
 from ...widgets.page import Sentence
 from . import check_forms
 from .check_page import DesignBlock, DesignPage
-from .report_page import NOW_TEXT, Confirming, Offered, ReportPage, cells_holding, cells_read, digest_of
+from .report_page import NOW_TEXT, Confirming, Offered, ReportPage, cells_holding, cells_read
 from .step_page import StepPage
 
 TITLE = "Checks"
@@ -217,9 +218,8 @@ class ValidatePanel(StepPage):
         self._same: dict = {}               # by its name, the design before it whose recordings a design's are, or None
         self._three: dict = {}               # each design of the rule as last read: (its experiment, why it is not read)
         self._told_for: "str | None" = None  # the posterior what follows was read for, by its id
-        self._digests: dict = {}             # what each design's file looked at held then (None: not readable), by the
-                                             # design's names, and of those a confirming posterior read, by the name and
-                                             # the variables read
+        self._now: dict = {}                 # what each design looked at held then, by its name and by its file's; None
+                                             # for one that cannot be read
         self._others: tuple = ()             # the model's other experiments it can be read at
         self._confirming: tuple = ()         # the posteriors that could confirm its claims
         self._cells: dict = {}               # what each of the model's cell files held then
@@ -637,20 +637,18 @@ class ValidatePanel(StepPage):
 
     # ── the report and the map ──
     def _read_designs(self) -> None:
-        """What each design the posterior in use is told of, or can be read at, holds now, by the design's name and by
-        its experiment's: the rule's three, every other experiment of the model's folder, and any other its reports and
-        maps were read at; None for one that cannot be read, or records other variables. The designs that confirmed a
-        report's claims are read at the report's own recordings, as the report reads them for the confirming posterior
-        (``set_pass_rule.confirming_design``), by the name and the variables it reads.
-        With them, what the report's page offers: the folder's experiments the checks would read, each once and by the
-        name it was read under, so that a design whose file has a twin of the posterior's variables is offered by the
-        name a posterior trained without one of them, which confirms, reads it by too; and the posteriors that could
-        confirm a claim, where the training left a variable out; and what each cell file of the model holds, read once,
-        for the points the page offers and those a map was read at. A narrowed posterior is read at its round's design,
-        which no file holds. All of it is read at every reading, the page open or not: the page opened while a run is
-        live stands on the last one, and what that one did not look at is not said to be gone or changed."""
+        """What each design the posterior in use is told of, or can be read at, holds now, by its name: the rule's
+        three, every other experiment of the model's folder, and any its reports and maps were read at, a twin of a
+        design by its own name among them; None for one that cannot be read, or records other variables. With them, what
+        the report's page offers: the folder's experiments the checks would read, each once and by the name it was read
+        under, so that a design whose file has a twin of the posterior's variables is offered by the name a posterior
+        trained without one of them, which confirms, reads it by too; and the posteriors that could confirm a claim,
+        where the training left a variable out; and what each cell file of the model holds, read once, for the points
+        the page offers and those a map was read at. A narrowed posterior is read at its round's design, which no file
+        holds. All of it is read at every reading, the page open or not: the page opened while a run is live stands on
+        the last one, and what that one did not look at is not said to be gone or changed."""
         posterior, model = self._set_posterior(), self._model_held()
-        self._told_for, self._digests, self._cells, self._others, self._confirming = None, {}, {}, (), ()
+        self._told_for, self._now, self._cells, self._others, self._confirming = None, {}, {}, (), ()
         if posterior is None or not model:
             return
         self._told_for = posterior.id
@@ -660,37 +658,20 @@ class ValidatePanel(StepPage):
         from core.SBI import set_pass_rule
         kept, held = getattr(self._screen, "checks_held", None), getattr(self._screen, "set_in_use", lambda: None)()
         told = check_lineage.designs_told(held, kept.records) if kept is not None and held is not None else ()
-        designs = {name: read for name, (read, _why) in self._three.items()}
-        for name, read in designs.items():
-            self._digests[name] = None if read is None else digest_of(read)
-            if read is not None:
-                self._digests[read.name] = self._digests[name]
+        three = {name: read for name, (read, _why) in self._three.items()}
+        self._now = {**three, **{read.name: read for read in three.values() if read is not None}}    # by its file's too
         others = []
-        for name in (*remembered.experiment_names(config.experiments_folder(model)),
-                     *(one for one in told if isinstance(one, str))):
-            if name in self._digests:
+        for name in (*remembered.experiment_names(config.experiments_folder(model)), *told):
+            if name in self._now:
                 continue
             try:
                 read = set_pass_rule.read_design(self._screen.session.cfg, posterior, name, say=False)
             except Refusal:
-                self._digests[name] = None
+                self._now[name] = None
                 continue
-            designs[name] = read
-            offered = read.name != name and read.name in self._digests      # by its own name, or by a design's of the rule
-            self._digests[name] = self._digests[read.name] = digest_of(read)
-            if not offered:
+            if read.name == name or read.name not in self._now:
                 others.append(name)
-        for name, variables in (one for one in told if isinstance(one, tuple)):
-            if designs.get(name) is None:
-                self._digests[name, variables] = None
-                continue
-            trained, family = posterior.experiment, posterior.experiment.family
-            alone = replace(trained, channels=tuple(one for one in trained.channels if one.name in variables),
-                            family=replace(family, keep={one: share for one, share in family.keep.items()
-                                                         if one in variables}))
-            confirms = SimpleNamespace(id=posterior.id, name=posterior.name, experiment=alone)
-            self._digests[name, variables] = digest_of(set_pass_rule.confirming_design(
-                self._screen.session.cfg, confirms, name, designs[name]))
+            self._now[name] = self._now[read.name] = read
         self._others = tuple(others)
         self._confirming = self._read_confirming(posterior, model) if _left_out(posterior) else ()
 
@@ -737,13 +718,13 @@ class ValidatePanel(StepPage):
         kept, held = getattr(self._screen, "checks_held", None), getattr(self._screen, "set_in_use", lambda: None)()
         if kept is None or held is None:
             return None
-        return check_lineage.told_row(key, held, kept.records,
-                                      self._digests if held.posterior == self._told_for else {})
+        return check_lineage.told_row(key, held, kept.records, self._now if held.posterior == self._told_for else {},
+                                      kept.files)
 
     def _show_told(self) -> None:
-        """The report's page, while it is open: the newest report and map of the posterior in use whose designs' files
-        are as they were read, each with what it was made from, and the word of a newer one whose files have changed;
-        and, beside a map's point, that the file of its cell has changed since. One whose files have not been looked at
+        """The report's page, while it is open: the newest report and map of the posterior in use whose designs hold the
+        recordings they were read at, each with what it was made from, and the word of a newer one whose do not; and,
+        beside a map's point, that the file of its cell has changed since. One whose designs have not been looked at
         since it was made says that they are not compared yet, and nothing of its cells. For a posterior that came into
         use while a run is live, and is not read for yet, the page names none and offers nothing, and says that it waits;
         and what stands already is not drawn again."""
@@ -762,10 +743,11 @@ class ValidatePanel(StepPage):
         label, variables = record_words.label_of(posterior), variables_words(variables_of(posterior))
         for key, show, words in (("report", view.show_report, REPORT_FROM_TEXT),
                                  ("local_map", view.show_map, MAP_FROM_TEXT)):
-            told = check_lineage.told_of_posterior(key, held, kept.records, self._digests)
+            told = check_lineage.told_of_posterior(key, held, kept.records, self._now, kept.files)
             current = told.current
             stale = " ".join((*(() if told.compared else (check_lineage.NOT_COMPARED_TEXT,)),
-                              *(() if told.stale is None else (check_lineage.changed_since_text(told.stale),))))
+                              *(() if told.stale is None else (
+                                  check_lineage.changed_since_text(told.stale, told.why),))))
             made_from = "" if current is None else words.format(label, variables, check_lineage.made_on(current))
             moved = {} if key == "report" else {
                 "moved": check_lineage.cells_since(current, self._cells) if told.compared else {}}

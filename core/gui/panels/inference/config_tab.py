@@ -52,7 +52,7 @@ from core.artifacts import default_store
 from core.artifacts.provenance import sha256_file
 from core.Helpers import file_manager
 from core.refusals import Refusal
-from core.SBI import set_models, statistic_sets
+from core.SBI import check_sets, set_models, statistic_sets
 
 from ... import chain, check_lineage, design, fields, plans, settings, style, texts
 from ...file_chooser import choose_file
@@ -77,7 +77,7 @@ from ...widgets.rule_table import Column, RuleTable, TextCell
 from .check_forms import check_spec
 from .help_text import HELP
 from .prior_tab import bounds_folder_of, configuration_on
-from .report_page import cells_holding, cells_read, digest_of
+from .report_page import cells_holding, cells_read
 from .rough_page import RoughOffered, RoughPage
 from .step_page import StepPage, opening_model
 
@@ -1143,7 +1143,7 @@ class ConfigPanel(StepPage):
             return
         told = check_lineage.told_rough(
             check_lineage.read_records(default_store(), ("diagnostic",)), model=made.model,
-            experiment=(experiment.name, digest_of(experiment)), bounds=(path, sha256_file(path)),
+            experiment=(experiment.name, check_sets.digest(experiment)), bounds=(path, sha256_file(path)),
             units=tuple(made.units_dict) if isinstance(made.units_dict, (list, tuple)) else None)
         current = told.current
         stale = "" if told.stale is None else check_lineage.changed_since_text(told.stale, ROUGH_CHANGED_TEXT)
