@@ -253,8 +253,8 @@ class InferenceScreen(QWidget):
         """What is in use, as the checks of a set posterior read it: the prior and the posterior held, the posterior only
         when it was trained on sets of recordings, whether it was narrowed, how many trainings it averages, the
         experiment step 1 holds and whether it records several variables, as last read, whether the largest set of the
-        experiment the posterior was trained for holds a drive, and the recordings each design of the pass rule holds
-        for it now. Reads nothing."""
+        experiment the posterior was trained for holds a drive, the drives it was trained on that none of its three sets
+        holds, and the recordings each design of the pass rule holds for it now. Reads nothing."""
         session = self.session
         prior, posterior = getattr(session, "inf_prior", None), getattr(session, "posterior", None)
         manifest = getattr(posterior, "manifest", None)
@@ -268,7 +268,8 @@ class InferenceScreen(QWidget):
                                      narrowed=narrowed, sets=set_readings.sets_of(trained),
                                      members=set_readings.members_of(manifest) if sets else 0,
                                      experiment=experiment if isinstance(experiment, str) else "",
-                                     driven=not sets or set_readings.draws_a_drive(posterior))
+                                     driven=not sets or set_readings.draws_a_drive(posterior),
+                                     never_driven=set_readings.never_driven(trained))
 
     def check_rows(self) -> "tuple | None":
         """Each check's row of a set posterior, from the last reading with what the session holds now, reading nothing.

@@ -222,6 +222,8 @@ ROUND_ALL_PASSED_TEXT = "This posterior has passed the pass rule at its round's 
 #: What follows any of them for a posterior whose largest set holds no drive, so that a pass is not read as more than
 #: it is.
 NEVER_DRIVEN_TEXT = "It was trained on spontaneous recordings alone, so it was never checked on driven ones."
+#: And for one trained on several drives, of a drive none of its sets holds.
+NEVER_ON_TEXT = "It was never checked on recordings driven on {}, which it was trained on."
 #: What follows any of them for a posterior no bar on its narrowing was measured for; and for one of the parameters the
 #: bar was measured on, but on other recordings.
 LEARNED_TEXT = "No bar on its narrowing was measured for this model, so it was held to having learned something."
@@ -239,8 +241,9 @@ class SetHeld:
     of the set posterior in use (None for none); whether the posterior was narrowed in a round; how many trainings it
     averages (0 for one training); the experiment the Training step names, the one a timing is made for ("" for any);
     whether the largest set of the experiment the posterior was trained for holds a drive; the recordings each design of
-    the rule holds for it now (``sets``, as ``set_readings.sets_of`` gives them; none for a narrowed one); and whether
-    the experiment the Training step names records several variables."""
+    the rule holds for it now (``sets``, as ``set_readings.sets_of`` gives them; none for a narrowed one); whether the
+    experiment the Training step names records several variables; and the drives the posterior was trained on that none
+    of those sets holds (none for a narrowed one, which reads recordings of its round's design alone)."""
     prior: str | None
     posterior: str | None
     narrowed: bool = False
@@ -249,6 +252,7 @@ class SetHeld:
     driven: bool = True
     sets: tuple = ()
     several: bool = False
+    never_driven: tuple = ()
 
 
 def _as_manifest(record: RecordRead) -> SimpleNamespace:
@@ -683,6 +687,8 @@ def set_summary(found: Sequence[CheckRow], *, held: SetHeld) -> ChecksSummary:
         sentence = f"{sentence} {learned}"
     if held.posterior is not None and not held.driven:
         sentence = f"{sentence} {NEVER_DRIVEN_TEXT}"
+    if held.posterior is not None and held.never_driven:
+        sentence = f"{sentence} {NEVER_ON_TEXT.format(f' {EITHER_WORD} '.join(held.never_driven))}"
     return ChecksSummary(passed, of, bool(failed), False, bool(still),
                          held.prior is not None or held.posterior is not None, _set_second_line(deciding), said,
                          sentence, 0, count)

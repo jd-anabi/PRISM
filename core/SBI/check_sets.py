@@ -465,6 +465,19 @@ def draws_a_drive(experiment: Experiment) -> bool:
         return _drives(experiment.family) > 0
 
 
+def never_driven(experiment: Experiment) -> tuple[str, ...]:
+    """The drives the ranges of ``experiment`` draw that no recording of any of the three sets made from it is driven on,
+    in the ranges' order: a set holds fewer drives than the model has where its ranges leave no room for more, so a
+    posterior trained on them all is not checked on each. None where no recording of the sets is driven at all, which
+    ``draws_a_drive`` tells, nor for ranges that hold no set."""
+    try:
+        on = {component.entry_point for name in NAMES for condition in made(name, experiment).conditions
+              for component in condition.components}
+    except Refusal:
+        return ()
+    return tuple(one for one in experiment.family.driven if on and one not in on)
+
+
 # ── what a record was read at ────────────────────────────────────────────────────────────────────────────────────────
 def digest(experiment: Experiment) -> "str | None":
     """The sha256 a record names ``experiment`` by: of its file's whole text as the software writes it

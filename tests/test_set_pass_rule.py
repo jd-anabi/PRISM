@@ -402,7 +402,8 @@ def test_each_check_writes_its_record_and_the_rule_names_them(cfg, held, monkeyp
     assert {key: manifest.config[key] for key in rule.settings} == rule.settings
     results = rule.results
     assert json.loads((rule.path / "results.json").read_text(encoding="utf-8")) == results
-    assert set(results) == {"mode", "what", "full_size", "seed", "designs", "passes"}
+    assert set(results) == {"mode", "what", "full_size", "seed", "designs", "never_driven", "passes"}
+    assert results["never_driven"] == []
     assert (results["mode"], results["what"], results["full_size"], results["seed"]) == ("sets", "set pass rule",
                                                                                          False, 3)
     parents = {"posterior": held.posterior.id, "prior": held.prior.id}

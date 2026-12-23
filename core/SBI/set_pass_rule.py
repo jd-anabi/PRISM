@@ -14,10 +14,12 @@ alone on ``bench.json`` and one of x and p on its twin ``bench-two.json``, and o
 its own recordings and never on them. A design whose recordings are those of an earlier one, under the same drives
 (``check_sets.equal``), as a usual set of two spontaneous recordings is, is not checked again: its entry names the
 earlier (``same_as``), holds what was read there, and passes with it. A posterior whose largest set holds no driven
-recording is checked on spontaneous recordings alone, and the rule's last line says so. At each design, with each subset
-of the posterior's variables its training drew (``experiments.drawn_subsets``: the whole set first, then fewer; one
-subset, the one variable, for a posterior of one), a calibration and then a predictive check each handed the subset,
-each from the rule's seed, each written as the check writes its own, unnamed, under the rule's note.
+recording is checked on spontaneous recordings alone, and the rule's last line says so. One trained on several drives is
+never checked on a drive none of its sets' recordings is driven on, as where its ranges draw fewer drives a set than the
+model has (``check_sets.never_driven``): the rule's last line and its record (``never_driven``) name it. At each design,
+with each subset of the posterior's variables its training drew (``experiments.drawn_subsets``: the whole set first,
+then fewer; one subset, the one variable, for a posterior of one), a calibration and then a predictive check each handed
+the subset, each from the rule's seed, each written as the check writes its own, unnamed, under the rule's note.
 The three designs' checks all draw from the rule's one seed, so they draw largely the same truths, and their verdicts
 are paired, not independent: three passes are not three independent pieces of evidence. A design passes when:
     * its calibration's coverage holds, every parameter at every level (its ``passes``);
@@ -76,17 +78,19 @@ seed, and for each design in its order its name, its text as the software writes
 what was checked whether a file held it or not, and that text's sha256 (``set_calibration.design_record``); the name of
 the earlier design whose recordings it holds, or None (``same_as``); the ids of its calibration and its predictive
 check, whether its coverage holds, its parameter of least coverage at 0.95 (``LEAST_LEVEL``) with its line, its floor
-(its reading, the temperature's, the parameter that narrowed most, the time scale's where any was drawn again, where its
-bar was measured on other recordings, whether it is judged, by which rule, its bar and whether it holds, and the design
-the posterior's bar is judged at), its predictive check's flagged and read observations and whether it passes, and
-whether the design passes; then the rule's verdict. For a posterior of several variables each design's entry also names
-the experiment its twin holds (``experiment``) and holds, under ``subsets``, one such entry for each subset, its
-``variables`` among it and neither the text nor the earlier design, which are the design's; the design's own fields are
-those of the subset that decides it, the first that fails, else the whole set's, its ``variables`` naming that subset,
-and it passes only when every subset passes. A record made before the text, the earlier design, the rule, the parameter
-that narrowed most, the time scale's and where a bar was measured were kept holds none of them, and is read without
-them. ``results.json`` is a copy of the results. A number that is not finite is recorded as None. A seed of None draws
-one, records it and hands it to every check.
+(its reading, the temperature's, the parameter that narrowed most, the time scale's where any was drawn again, where
+its bar was measured on other recordings, whether it is judged, by which rule, its bar and whether it holds, and the
+design the posterior's bar is judged at), its predictive check's flagged and read observations and whether it passes,
+and whether the design passes; then the rule's verdict, and the drives the posterior was trained on that no recording
+of its three sets is driven on (``never_driven``, none for a narrowed posterior, which reads recordings of its round's
+design alone). For a posterior of several variables each design's entry also names the experiment its twin holds
+(``experiment``) and holds, under ``subsets``, one such entry for each subset, its ``variables`` among it and neither
+the text nor the earlier design, which are the design's; the design's own fields are those of the subset that decides
+it, the first that fails, else the whole set's, its ``variables`` naming that subset, and it passes only when every
+subset passes. A record made before the text, the earlier design, the rule, the parameter that narrowed most, the time
+scale's, where a bar was measured and the drives never checked were kept holds none of them, and is read without them.
+``results.json`` is a copy of the results. A number that is not finite is recorded as None. A seed of None draws one,
+records it and hands it to every check.
 
 Each check's record is written when it finishes, a line naming it by its kind and its id as soon as it is, and the
 rule's once every design is checked: a rule stopped partway, or failing at a later design, keeps the checks it finished,
@@ -452,6 +456,8 @@ def pass_rule_sets(cfg, posterior, *, design: "str | None" = None, observations:
     amortized = set_inference.narrowed_region(posterior) is None
     designs = _designs(cfg, posterior, design)
     judged_on = _judged_on(cfg, posterior, designs) if amortized else None
+    trained = replace(posterior.experiment, family=posterior.family)
+    never_driven = check_sets.never_driven(trained) if amortized else ()
     label = posterior.name or posterior.id
     reference = posterior.manifest.parents.get("prior")
     try:
@@ -463,7 +469,7 @@ def pass_rule_sets(cfg, posterior, *, design: "str | None" = None, observations:
         raise Refusal("No card is available to this process, and the pass rule of a set posterior simulates its "
                       "checks on the card.", field="device")
     names = [one for one, _experiment, _record in designs]
-    subsets = experiments.drawn_subsets(replace(posterior.experiment, family=posterior.family))
+    subsets = experiments.drawn_subsets(trained)
     several = len(posterior.experiment.channels) > 1
     log.info(f"[sets] the pass rule of the posterior '{label}' at the design" + ("s " if len(names) > 1 else " ")
              + ", ".join(f"'{one}'" for one in names)
@@ -509,12 +515,14 @@ def pass_rule_sets(cfg, posterior, *, design: "str | None" = None, observations:
              + (("passes" if passes else "fails") + (" at its design." if len(entries) == 1 else " at its designs.")
                 if every else f"not stated, the design '{names[0]}' checked alone.")
              + ("" if full_size else " Read below the checks' full sizes, it is a reading, not a verdict.")
-             + ("" if check_sets.draws_a_drive(replace(posterior.experiment, family=posterior.family)) else
-                " It was never checked on driven recordings: the ranges the posterior was trained over hold none."))
+             + ("" if check_sets.draws_a_drive(trained) else
+                " It was never checked on driven recordings: the ranges the posterior was trained over hold none.")
+             + (f" It was never checked on recordings driven on {' or '.join(never_driven)}, which it was trained on."
+                if never_driven else ""))
     settings = {"designs": names, "observations": count, "n_samples": n, "predictive_observations": predictive_count,
                 "seed": seed}
     results = _plain({"mode": "sets", "what": WHAT, "full_size": full_size, "seed": seed,
-                                "designs": entries, "passes": passes})
+                                "designs": entries, "passes": passes, "never_driven": list(never_driven)})
     if not amortized:
         results["accepted"] = set_inference.accepted_of(posterior)
     with store.create("diagnostic", cfg, name=name, note=note, if_name_taken=if_name_taken) as w:

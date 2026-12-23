@@ -346,6 +346,45 @@ def test_a_posterior_is_driven_where_its_largest_set_holds_a_drive(cfg, held, tm
     assert set_readings.draws_a_drive(SimpleNamespace()) is True
 
 
+def _one_drive_a_set() -> experiments.Experiment:
+    """An experiment over two drives, F and G, one at most in a set, its usual set driven on F."""
+    trained = _by_hand("development")
+    return replace(trained, family=replace(trained.family, entry_points=("F", "G"), conditions=(0, 1)))
+
+
+def test_a_drive_no_set_holds_is_said_by_the_rule_and_kept_in_its_record(cfg, held, tmp_path, monkeypatch,  # noqa: F811
+                                                                        caplog):
+    """A posterior trained on drives on F and on G whose ranges draw one drive a set: every set it is checked on drives F
+    alone, so the rule's last line says that it was never checked on recordings driven on G, and its record names G, at
+    every design and at one alone. Ranges that draw two drives a set reach both, and nothing is said; nor of the hair
+    bundle's one drive, nor of a posterior whose sets hold no drive at all, of which the rule says so in its own words, nor
+    of a narrowed one, which reads recordings of its round's design alone."""
+    _folder(tmp_path, monkeypatch)
+    said = "It was never checked on recordings driven on G, which it was trained on."
+    alone = _one_drive_a_set()
+    both = replace(alone, family=replace(alone.family, conditions=(0, 2)))
+    crowded = replace(alone, family=replace(alone.family, entry_points=("F", "G", "H")))
+    assert check_sets.never_driven(alone) == ("G",) and check_sets.never_driven(crowded) == ("G", "H")
+    assert [check_sets.never_driven(one) for one in (both, _by_hand("development"), _quiet())] == [()] * 3
+    caplog.set_level("INFO", logger="core")
+    for experiment, design, left in ((alone, None, ["G"]), (alone, "bench", ["G"]), (both, None, []),
+                                     (_by_hand("development"), None, []), (_quiet(), None, [])):
+        _Checks(held).install(monkeypatch)
+        caplog.clear()
+        rule = set_pass_rule.pass_rule_sets(cfg, _trained_for(held.posterior, experiment), design=design,
+                                            store=held.store, **_SMALL)
+        last = [one.getMessage() for one in caplog.records if "the pass rule of the posterior" in one.getMessage()][-1]
+        assert rule.results["never_driven"] == left and last.endswith(said) is bool(left), last
+        assert ("never checked on driven recordings" in last) is (experiment.family.conditions[1] == 0), last
+    caplog.clear()
+    _Checks(held).install(monkeypatch)
+    set_pass_rule.pass_rule_sets(cfg, _trained_for(held.posterior, crowded), store=held.store, **_SMALL)
+    assert any("driven on G or H, which it was trained on." in one.getMessage() for one in caplog.records)
+    narrowed = _trained_for(_narrowed_alike(held), alone)
+    rule = set_pass_rule.pass_rule_sets(cfg, narrowed, store=held.store, **_SMALL)
+    assert rule.results["never_driven"] == []
+
+
 def test_the_sets_are_made_without_torch():
     """The module and the sets it makes load no torch, so that a page can show them while ranges are typed."""
     script = ("import sys\nfrom core import experiments\nfrom core.SBI import check_sets\n"

@@ -19,7 +19,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from core.gui import check_catalogue, check_lineage, check_readings
+from core.gui import check_catalogue, check_lineage, check_readings, set_readings
 from core.gui.check_lineage import RecordRead
 from core.gui.texts import date_text
 
@@ -932,6 +932,29 @@ def test_a_design_of_an_earlier_ones_recordings_says_so_and_a_posterior_never_dr
             lead = page.design_page.lead.plain_text()
             assert lead.startswith(made[name]) and lead.endswith(again) is (name == "bench") and same not in lead, name
             page.back.click()
+
+
+def test_a_posterior_trained_on_a_drive_no_set_holds_says_which(tmp_path, monkeypatch):
+    """A posterior trained on drives on F and on G, one at most in a set, so that every set it is checked on drives F
+    alone: the headline over the designs says that it was never checked on recordings driven on G, whether the rule was
+    read or not, after what it says of the designs. One whose sets reach both drives says nothing of it, nor does one
+    narrowed in a round, which reads recordings of its round's design alone."""
+    from tests.test_check_sets import _one_drive_a_set
+    said = "It was never checked on recordings driven on G, which it was trained on."
+    with _checks_of_a_set_posterior(tmp_path, monkeypatch) as (screen, page, _cfg, _prior, posterior):
+        page.read_facts()
+        assert "never checked" not in page.headline_sentence.plain_text()
+        alone = _one_drive_a_set()
+        for most, last in ((1, True), (2, False)):
+            experiment = replace(alone, family=replace(alone.family, conditions=(0, most)))
+            posterior.experiment, posterior.family = experiment, experiment.family
+            page.read_facts()
+            line = page.headline_sentence.plain_text()
+            assert line.endswith(f"designs are still to pass. {said}") is last, line
+            assert ("never checked" in line) is last, line
+        posterior.experiment, posterior.family = alone, alone.family
+        monkeypatch.setattr(set_readings, "is_narrowed", lambda _manifest: True)
+        assert screen.set_in_use().never_driven == ()
 
 
 #: When the readings below were made, as the window says it.

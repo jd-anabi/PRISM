@@ -100,6 +100,14 @@ def draws_a_drive(posterior) -> bool:
     return not isinstance(trained, experiments.Experiment) or check_sets.draws_a_drive(trained)
 
 
+def never_driven(experiment) -> tuple:
+    """The drives a posterior trained for ``experiment`` was trained on that no recording of the sets it is checked at is
+    driven on (``check_sets.never_driven``); none with no experiment."""
+    from core import experiments
+    from core.SBI import check_sets
+    return check_sets.never_driven(experiment) if isinstance(experiment, experiments.Experiment) else ()
+
+
 def sets_of(experiment) -> tuple:
     """The recordings each design of a posterior trained for ``experiment`` holds now, as (its name, the set made from
     the experiment): a file that stands for a set holds the same ones, so none is read. A set that cannot be made is
