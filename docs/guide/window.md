@@ -283,10 +283,10 @@ short fit" and "The card test", each with **Run**: they inform, and decide nothi
 trains, checks and infers at a small size on the graphics card, on the model, the bounds file and
 the experiment in use, in a scratch store that goes with it, and keeps nothing but its result in the
 run's history: it says whether your own model runs through every step before a long training does.
-A timing is of the experiment it read: once that is saved with other numbers, the row reads "Not run
-yet" and says that the one before was made before the experiment changed.
-For an experiment of several variables it leaves out the narrowing round, and its row says so. "What
-the data can tell" lists the two readings
+For an experiment of several variables the card test leaves out the narrowing round, and its row says
+so. A timing is of the experiment it read: once that is saved with other numbers, the row reads "Not
+run yet" and says that the one before was made before the experiment changed. "What the data can tell"
+lists the two readings
 [below](#the-identifiability-report-the-map-and-the-rough-report). A check's result page offers
 **All checks** and **Run again**. The pass rule's sizes are its checks' full sizes, which only
 decide at those sizes, and no box changes them; the calibration at half the step ([The calibration
