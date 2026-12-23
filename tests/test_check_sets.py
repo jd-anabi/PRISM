@@ -631,6 +631,47 @@ def test_the_learning_bar_reads_the_parameter_that_narrowed_most(cfg, held, tmp_
     assert bench["same_as"] == "spontaneous-pair" and largest["floor"]["judged_at"] == "spontaneous-pair"
 
 
+def test_the_learning_bar_is_held_with_every_subset_of_the_variables(cfg, two, tmp_path, monkeypatch,  # noqa: F811
+                                                                     caplog):
+    """A posterior of x and p that no bar was measured for must have learned something with each subset of its
+    variables its training drew. Where x alone narrowed nothing, its usual set fails, decided by x alone, though x and p
+    together narrowed; and so it does the other way round, decided by both; with each narrowed it passes. Every other
+    set, where the bar is not judged, passes, and the rule goes with its usual set. The log's line of each subset names
+    it, and says what narrowed most with it."""
+    _folder(tmp_path, monkeypatch)
+    others = [name for name in cfg.params_dict if name != "lam"] + list(cfg.rescale_params)
+    both, alone = ("x", "p"), ("x",)
+    caplog.set_level("INFO", logger="core")
+    for learned, deciding in (({both: 0.6, alone: 0.95}, alone), ({both: 0.95, alone: 0.6}, both),
+                              ({both: 0.6, alone: 0.7}, None)):
+        checks = _Narrowed(two, names=others)
+        calibrate = checks.calibrate
+
+        def of_the_subset(*given, checks=checks, calibrate=calibrate, learned=learned, **named):
+            checks.usual = learned[tuple(named["variables"])]
+            return calibrate(*given, **named)
+
+        checks.calibrate = of_the_subset
+        checks.install(monkeypatch)
+        caplog.clear()
+        rule = set_pass_rule.pass_rule_sets(cfg, two.posterior, store=two.store, **_SMALL)
+        pair, bench, largest = (_entry(rule, name) for name in check_sets.NAMES)
+        assert (pair["passes"], bench["passes"], largest["passes"]) == (True, deciding is None, True), learned
+        assert rule.results["passes"] is (deciding is None)
+        assert tuple(bench["variables"]) == (deciding or both), learned
+        assert (bench["floor"]["rule"], bench["floor"]["holds"]) == ("learned", deciding is None), learned
+        assert bench["coverage_holds"] and bench["predictive_passes"], learned
+        held_ = {tuple(one["variables"]): one["floor"] for one in bench["subsets"]}
+        assert {subset: (one["judged"], one["bar"], one["holds"], one["best"]["narrowing"])
+                for subset, one in held_.items()} == {
+            subset: (True, 0.9, value <= 0.9, value) for subset, value in learned.items()}, learned
+        assert not any(one["floor"]["judged"] for entry in (pair, largest) for one in entry["subsets"]), learned
+        lines = [one.getMessage() for one in caplog.records if "must have learned something" in one.getMessage()]
+        assert [f"at the design 'bench' with {', '.join(subset)}: " in line and f"to {learned[subset]:.3f} of" in line
+                and line.endswith("passes." if learned[subset] <= 0.9 else "fails.")
+                for subset, line in zip((both, alone), lines)] == [True, True] and len(lines) == 2, lines
+
+
 def test_a_time_scale_is_read_against_the_range_its_recordings_leave_it(cfg, held, tmp_path,  # noqa: F811
                                                                         monkeypatch, caplog):
     """Recordings too long for 18 % of the time scale's range draw it from the rest, which alone narrows it to 0.815
