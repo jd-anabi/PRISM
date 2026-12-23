@@ -1005,6 +1005,19 @@ def test_a_drives_scale_is_said_to_change_nothing_only_where_no_recording_is_dri
         assert [said for said in _warned(second) if "_scale" in said] == told[experiment.name], experiment.name
 
 
+def test_a_models_own_ranges_are_not_said_to_lack_a_forcing_section(models):
+    """A model of one's own gives its drives in its own file, and no part of its ranges is of them: what step 2 says of the
+    ranges chosen does not speak of one it lacks."""
+    model = _saved("PUSHED", (("F", ("N", "f_scale")),))
+    page = _in_use(model, _experiment(model, ("F",)), posterior=False).screen.prior_panel
+    page.show_view("build")
+    page.bounds_picker.restore_key("default.json")
+    page.read_facts()
+    _kind, words = _line(page, "bounds")
+    assert "5 parameters: 2 of the model (k, d) and 3 scales (x_scale, t_scale, f_scale)." in " ".join(_words(page)), words
+    assert not any("forcing" in said for said in _words(page))
+
+
 def test_how_long_a_prior_takes_is_said_from_a_build_of_the_same_model(models):
     """The button and "Before you start" give a time from the newest build of the model applied. Where the last build was
     another model's, or says of none, its time is told as that, and none is promised for this one."""

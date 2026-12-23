@@ -395,9 +395,9 @@ def build_words(took, took_of: "str | None" = None, model: "str | None" = None) 
     return f"{BUILD_WORDS} ({about_words(seconds)})" if seconds is not None else BUILD_WORDS
 
 
-def bounds_words(params: Sequence[str], scales: Sequence[str], forcing: bool, mode: "str | None") -> str:
+def bounds_words(params: Sequence[str], scales: Sequence[str], forcing: "bool | None", mode: "str | None") -> str:
     """What a bounds file is, under its list: its parameters, the model's and the scales, named in the file's order;
-    whether it has a forcing section; and how a posterior trained on it reads, by ``mode``, the kind of observation of a
+    whether it has a forcing section, None for a model that gives its drives itself, whose files need none; and how a posterior trained on it reads, by ``mode``, the kind of observation of a
     configuration made from it, said only for a ``mode``: a draft that trains for an experiment reads what the
     experiment records, not what the file declares, and hands None. A file with no scale names none."""
     scale = "scale" if len(scales) == 1 else "scales"
@@ -407,7 +407,8 @@ def bounds_words(params: Sequence[str], scales: Sequence[str], forcing: bool, mo
     else:
         named = MODEL_ONLY_TEXT.format(len(params), ", ".join(params))
     reads = () if mode is None else (READS_TEXT.format(READS.get(mode, mode)),)
-    return " ".join((named, FORCING_TEXT if forcing else NO_FORCING_TEXT, *reads))
+    section = () if forcing is None else (FORCING_TEXT if forcing else NO_FORCING_TEXT,)
+    return " ".join((named, *section, *reads))
 
 
 def saved_prior_words(made: str, model: str, parameters: int, built_on: "str | None") -> str:

@@ -1121,7 +1121,8 @@ def test_a_load_reads_none_of_the_seven_settings(store, typed_listed):
 @pytest.mark.parametrize("name", ["master.txt", "master_spont.txt"])
 def test_what_the_bounds_file_is_is_said_under_its_list(name, store, typed_listed):
     """Under the list, as the file is read: its parameters, the model's and the scales, named in the file's order, and
-    whether it has a forcing section, read again when step 1 is applied again."""
+    that it has a forcing section, read again when step 1 is applied again. One that has none is not said to lack it: a
+    model of one's own gives its drives itself."""
     screen, page = _prior_step()
     page.bounds_picker.restore_key(name)
     page.read_facts()
@@ -1132,7 +1133,7 @@ def test_what_the_bounds_file_is_is_said_under_its_list(name, store, typed_liste
         assert said.startswith("13 parameters: 10 of the model (k, n, beta, f_max, s, lam, temp, tau, tau_c, delta_E) "
                                "and 3 scales (x_scale, t_scale, f_scale). It has a forcing section."), said
     else:
-        assert "It has no forcing section." in said, said
+        assert said.startswith("12 parameters: 10 of the model") and "forcing section" not in said, said
     assert "kind of observation" not in said and page.file_line.isVisibleTo(page), said
 
 

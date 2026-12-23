@@ -848,7 +848,8 @@ class PriorPanel(StepPage):
         words = ""
         if cfg is not None and not self._typed():
             try:
-                words = bounds_words(list(cfg.params_dict), list(cfg.rescale_params), bool(cfg.has_forcing), None)
+                forcing = True if cfg.has_forcing else None if set_models.is_typed(cfg.model) else False
+                words = bounds_words(list(cfg.params_dict), list(cfg.rescale_params), forcing, None)
             except Exception:                # noqa: BLE001 -- a configuration that cannot say what it is
                 words = ""
         self.file_line.set_text(words)
