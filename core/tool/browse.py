@@ -63,11 +63,11 @@ KINDS = ("prior", "posterior", "observation", "calibration", "inference", "diagn
 # that imports both and lower-cases the GUI's (tests/test_tool.py).
 COLUMNS = {
     "prior": ("name", "created", "note"),
-    "posterior": ("name", "created", "mode", "design", "amortized", "note"),
-    "observation": ("name", "created", "mode", "design", "note"),
-    "calibration": ("name", "created", "check", "design", "result", "note"),
+    "posterior": ("name", "created", "mode", "experiment", "amortized", "note"),
+    "observation": ("name", "created", "mode", "experiment", "note"),
+    "calibration": ("name", "created", "check", "set", "result", "note"),
     "inference": ("name", "created", "note"),
-    "diagnostic": ("name", "created", "check", "design", "result", "note"),
+    "diagnostic": ("name", "created", "check", "set", "result", "note"),
     "fit": ("name", "created", "for", "passes", "state", "note"),
 }
 
