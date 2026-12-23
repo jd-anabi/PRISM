@@ -207,10 +207,10 @@ def _no_inputs_written(_inputs_are_a_copy):
     watched whole, not the folder of every model's alone, so that a file written beside that folder, into a folder of
     the earlier layout such as ``Bounds`` by a path made from the root, fails the run as one written into a model's
     folder does. The copy goes with the run, but a file a test left there would be read by every test after it -- a
-    model left there is listed among the models, a plan among the model's plans. The bytes are compared, because a file written over leaves the
-    listing as it was. No suite writes there even for a while: a model is saved and deleted in a folder of the test's
-    own (``_no_model_saved_among_the_inputs``). The listing is tests/_settings_folder.py's and the check is
-    ``check_inputs_kept`` above, which names the paths that changed, never what a file holds."""
+    model left there is listed among the models, a plan among the model's plans. The bytes are compared, because a file
+    written over leaves the listing as it was. No suite writes there even for a while: a model is saved and deleted in a
+    folder of the test's own (``_no_model_saved_among_the_inputs``). The listing is tests/_settings_folder.py's and the
+    check is ``check_inputs_kept`` above, which names the paths that changed, never what a file holds."""
     from core import config
     from tests import _settings_folder
     folder = config.RESOURCES_ROOT
