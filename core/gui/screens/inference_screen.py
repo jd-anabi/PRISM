@@ -143,7 +143,7 @@ class InferenceScreen(QWidget):
         # last worked out, with what was in use for them.
         self.checks_held: ChecksHeld | None = None
         self._set_rows_for: tuple = (None, None)
-        self._recorded: tuple = (None, 0)       # what step 1 held at the last reading, and its experiment's variables
+        self._recorded: tuple = (None, 0, "")   # what step 1 held at the last reading, its experiment's variables and digest
 
         self.config_panel = ConfigPanel(self)
         self.prior_panel = PriorPanel(self)
@@ -238,23 +238,25 @@ class InferenceScreen(QWidget):
         said = (getattr(manifest, "config", None) or {}).get("model") or getattr(self.session.cfg, "model", None)
         return said if isinstance(said, str) else ""
 
-    def read_variables(self) -> None:
-        """How many variables the experiment step 1 holds records, from its file, kept with what step 1 holds: 0 while it
-        holds none, and for one that cannot be read. The Checks step alone says it, so its reading asks for it, and no
-        other reads the file for it."""
+    def read_the_experiment(self) -> None:
+        """How many variables the experiment step 1 holds records, and the digest a record would name it by, from its file,
+        kept with what step 1 holds: 0 and "" while it holds none, and for one that cannot be read. The Checks step alone
+        says either, so its reading asks for them, and no other reads the file for them."""
         from core.refusals import Refusal
         draft = getattr(self.session, "draft", None)
         try:
-            self._recorded = draft, len(draft.read_experiment().channels) if getattr(draft, "experiment", "") else 0
+            experiment = draft.read_experiment() if getattr(draft, "experiment", "") else None
         except Refusal:
-            self._recorded = draft, 0
+            experiment = None
+        self._recorded = (draft, 0, "") if experiment is None else (draft, len(experiment.channels),
+                                                                     set_readings.digest_of(experiment))
 
     def set_in_use(self) -> check_lineage.SetHeld:
         """What is in use, as the checks of a set posterior read it: the prior and the posterior held, the posterior only
         when it was trained on sets of recordings, whether it was narrowed, how many trainings it averages, the
-        experiment step 1 holds and whether it records several variables, as last read, whether the largest set of the
-        experiment the posterior was trained for holds a drive, the drives it was trained on that none of its three sets
-        holds, and the recordings each design of the pass rule holds for it now. Reads nothing."""
+        experiment step 1 holds, whether it records several variables and its digest, as last read, whether the largest set
+        of the experiment the posterior was trained for holds a drive, the drives it was trained on that none of its three
+        sets holds, and the recordings each design of the pass rule holds for it now. Reads nothing."""
         session = self.session
         prior, posterior = getattr(session, "inf_prior", None), getattr(session, "posterior", None)
         manifest = getattr(posterior, "manifest", None)
@@ -262,14 +264,15 @@ class InferenceScreen(QWidget):
         narrowed = sets and set_readings.is_narrowed(manifest)
         experiment = getattr(getattr(session, "draft", None), "experiment", "")
         trained = getattr(posterior, "experiment", None) if sets and not narrowed else None
-        read_for, variables = self._recorded
-        several = variables > 1 and read_for is getattr(session, "draft", None)
+        read_for, variables, digest = self._recorded
+        now = read_for is getattr(session, "draft", None)
+        several = variables > 1 and now
         return check_lineage.SetHeld(prior=_ident(prior), posterior=_ident(posterior) if sets else None, several=several,
                                      narrowed=narrowed, sets=set_readings.sets_of(trained),
                                      members=set_readings.members_of(manifest) if sets else 0,
                                      experiment=experiment if isinstance(experiment, str) else "",
                                      driven=not sets or set_readings.draws_a_drive(posterior),
-                                     never_driven=set_readings.never_driven(trained))
+                                     never_driven=set_readings.never_driven(trained), digest=digest if now else "")
 
     def check_rows(self) -> "tuple | None":
         """Each check's row of a set posterior, from the last reading with what the session holds now, reading nothing.

@@ -36,7 +36,7 @@ from core.experiments import Box, ComponentSpec, Condition, Fixed, Recording
 from core.Helpers import model_store
 from core.SBI import set_records
 from tests._dialogs import asked, forget_asked
-from tests._fixtures import (_prior_artifact, build_window, install_config, install_draft, qt_app, recording_dispatch,
+from tests._fixtures import (_prior_artifact, build_timing_record, build_window, install_config, install_draft, qt_app, recording_dispatch,
                              set_posterior_record, sets_draft, two_drives_model)
 from tests._runs import turn_until
 
@@ -993,6 +993,42 @@ def test_what_the_three_sets_record_is_said_where_no_time_is_known(models):
     said, = (fact.sentence for fact in page.facts_from_form() if "designs" in fact.sentence)
     assert said == ("The three designs run one after another: sets of 2, 3 and 16 recordings, 1,010 s recorded in all. "
                     "How long that takes is not known.")
+
+
+def test_a_timing_made_before_the_experiment_changed_is_not_this_ones(models):
+    """A timing is of the experiment as it was then. A person may change that experiment afterwards, for a timing holds none, and
+    the row then says that the timing was made before, and shows none of its figures; one made since stands. A timing whose
+    record tells no more of its experiment than the name stands by that, as it did."""
+    from datetime import datetime
+    from core.SBI import check_sets
+    model = _saved("QUIET")
+    first = _experiment(model, name="mine")
+    used = _in_use(model, first, posterior=False)
+    page = used.screen.validate_panel
+
+    def row() -> tuple:
+        page.read_facts()
+        return page.informing["timing"].state.text(), page.informing["timing"].reading.plain_text()
+
+    def timed(digest, seconds):
+        build_timing_record(default_store(), used.cfg, prior=used.prior, experiment="mine", pass_s=seconds, minutes=100.0,
+                            digest=digest)
+
+    timed(check_sets.digest(first), 20.0)
+    done, reading = row()
+    assert done.startswith("Done") and reading == "One pass 20 s; the training would run about 1 hour 40 minutes."
+    changed = _experiment(model, name="mine", interval=0.002)
+    state, reading = row()
+    assert state == "Not run yet" and reading.startswith(f"The one of {datetime.now().day} "), reading
+    assert reading.endswith(" was made before the experiment changed, so it is not shown. Times one pass for the experiment "
+                            "the Training step names, with its settings."), reading
+    timed(check_sets.digest(changed), 31.0)
+    assert row()[1].startswith("One pass 31 s;")
+    _experiment(model, name="mine")
+    assert row()[1].startswith("One pass 20 s;")                         # changed back: the first is this one's again
+    _experiment(model, name="mine", interval=0.004)
+    timed(None, 47.0)
+    assert row()[1].startswith("One pass 47 s;")
 
 
 def test_the_words_of_the_checks_time_follow_what_it_was_read_on():

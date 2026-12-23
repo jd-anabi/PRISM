@@ -108,6 +108,12 @@ def never_driven(experiment) -> tuple:
     return check_sets.never_driven(experiment) if isinstance(experiment, experiments.Experiment) else ()
 
 
+def digest_of(experiment) -> str:
+    """The digest a record names ``experiment`` by (``check_sets.digest``); "" for one that cannot be written as a file."""
+    from core.SBI import check_sets
+    return check_sets.digest(experiment) or ""
+
+
 def sets_of(experiment) -> tuple:
     """The recordings each design of a posterior trained for ``experiment`` holds now, as (its name, the set made from
     the experiment): a file that stands for a set holds the same ones, so none is read. A set that cannot be made is

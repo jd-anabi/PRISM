@@ -2055,15 +2055,25 @@ def build_input_use_record(store, cfg, *, posterior: str, prior: str, rises: "di
                             results=results, created=created)
 
 
+def shipped_digest(name: str) -> str:
+    """The digest a record names the hair bundle's experiment ``name`` by, of its file as it is."""
+    from core import config, experiments
+    from core.SBI import check_sets
+    return check_sets.digest(experiments.read_experiment(
+        config.experiments_folder("HAIRBUNDLEGATINGSPRING3D") / f"{name}.json"))
+
+
 def build_timing_record(store, cfg, *, prior: str, experiment: str = "development", pass_s: float = 74.0,
-                        minutes: float = 360.0, created=None) -> str:
+                        minutes: float = 360.0, created=None, digest: "str | None" = "") -> str:
     """A timing of a short fit's record in ``store`` as the set path writes one, made from the prior ``prior`` for the
     experiment ``experiment``: one pass of ``pass_s`` seconds, and a training of about ``minutes``; made at ``created``
-    (now when None). Returns its id."""
+    (now when None). ``digest`` names that experiment as it was: by default the hair bundle's shipped one of the name, and
+    with None the record names it by nothing but its name. Returns its id."""
+    named = {} if digest is None else {"sha256": digest or shipped_digest(experiment)}
     return write_diagnostic(store, cfg, diagnostic="sets", variant="timing", parents={"prior": prior},
                             settings={"experiment": experiment, "seed": 1, "wall_s": 21600.0},
                             results={"mode": "sets", "what": "set timing",
-                                     "experiment": {"name": experiment, "sha256": "0" * 64}, "seed": 1,
+                                     "experiment": {"name": experiment, **named}, "seed": 1,
                                      "seconds": {"preparation": 30.0, "scaling": 5.0, "pass": pass_s,
                                                  "validation": 4.0},
                                      "estimate": {"wall_s": 21600.0, "max_passes": 1000, "passes": 280,

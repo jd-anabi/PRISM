@@ -242,8 +242,9 @@ class SetHeld:
     averages (0 for one training); the experiment the Training step names, the one a timing is made for ("" for any);
     whether the largest set of the experiment the posterior was trained for holds a drive; the recordings each design of
     the rule holds for it now (``sets``, as ``set_readings.sets_of`` gives them; none for a narrowed one); whether the
-    experiment the Training step names records several variables; and the drives the posterior was trained on that none
-    of those sets holds (none for a narrowed one, which reads recordings of its round's design alone)."""
+    experiment the Training step names records several variables; the drives the posterior was trained on that none of
+    those sets holds (none for a narrowed one, which reads recordings of its round's design alone); and the ``digest`` a
+    record would name the Training step's experiment by, as it is now ("" where its file was not read)."""
     prior: str | None
     posterior: str | None
     narrowed: bool = False
@@ -253,6 +254,7 @@ class SetHeld:
     sets: tuple = ()
     several: bool = False
     never_driven: tuple = ()
+    digest: str = ""
 
 
 def _as_manifest(record: RecordRead) -> SimpleNamespace:
@@ -375,20 +377,33 @@ def _informing_of_posterior(one, held: SetHeld, records, *, before: str) -> Chec
     return _decided_set(one, own, before=before)
 
 
-def _timed_experiment(record: RecordRead) -> str:
+#: What the timing's row says of one made for the experiment as it was before a change of it: a timing keeps no experiment as
+#: it is, so a person may change one that was timed, under the same name.
+TIMED_BEFORE_TEXT = "The one of {} was made before the experiment changed, so it is not shown."
+
+
+def _timed_experiment(record: RecordRead) -> tuple[str, str]:
+    """The experiment a timing's ``record`` was made for: its name, and the digest it is named by, each "" where the record
+    does not say."""
     results = _body(record).get("results")
     experiment = results.get("experiment") if isinstance(results, Mapping) else None
-    name = experiment.get("name") if isinstance(experiment, Mapping) else None
-    return name if isinstance(name, str) else ""
+    said = [experiment.get(key) if isinstance(experiment, Mapping) else None for key in ("name", "sha256")]
+    return tuple(one if isinstance(one, str) else "" for one in said)
 
 
 def _timing_row(one, held: SetHeld, records) -> CheckRow:
-    """The timing of a short fit, made for the prior in use and the experiment the Training step names."""
+    """The timing of a short fit, made for the prior in use and the experiment the Training step names, as that is now: with
+    none, the newest made of it before it changed is said to be there. A record that names its experiment by nothing but
+    its name is taken by that."""
     if held.prior is None:
         return _row(one.key, "Waiting for a prior", reason=NEEDS_PRIOR_TEXT)
-    own = [record for record in _of_check(one, records) if _parent(record, "prior") == held.prior
-           and (not held.experiment or _timed_experiment(record) == held.experiment)]
-    return _decided_set(one, own, before=check_readings.TIMING_RUNS_TEXT)
+    own, before = [], []
+    for record in _of_check(one, records):
+        name, digest = _timed_experiment(record)
+        if _parent(record, "prior") == held.prior and (not held.experiment or name == held.experiment):
+            (before if held.digest and digest and digest != held.digest else own).append(record)
+    then = [TIMED_BEFORE_TEXT.format(made_on(max(before, key=_newest_first)))] if before else []
+    return _decided_set(one, own, before=" ".join((*then, check_readings.TIMING_RUNS_TEXT)))
 
 
 def _tool_row(one, held: SetHeld, histories: Sequence[Mapping]) -> CheckRow:
@@ -396,8 +411,8 @@ def _tool_row(one, held: SetHeld, histories: Sequence[Mapping]) -> CheckRow:
     in the history finished."""
     then = check_readings.CARD_TOOL_TEXT + (f" {check_readings.CARD_SEVERAL_TEXT}" if held.several else "")
     for record in reversed(tuple(histories)):
-        held = record.get("check") if isinstance(record, Mapping) else None
-        if isinstance(held, Mapping) and held.get("key") == one.key and record.get("outcome") == "finished":
+        check = record.get("check") if isinstance(record, Mapping) else None
+        if isinstance(check, Mapping) and check.get("key") == one.key and record.get("outcome") == "finished":
             try:
                 when = datetime.fromisoformat(record.get("started")).astimezone()
             except (TypeError, ValueError):

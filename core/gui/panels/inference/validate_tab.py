@@ -568,11 +568,11 @@ class ValidatePanel(StepPage):
         super().read_facts()
 
     def read_disk(self) -> None:
-        """What the checks need, read by the screen, how many variables step 1's experiment records before it; each
+        """What the checks need, read by the screen, what step 1's experiment records and its digest before it; each
         design's sentence, for the posterior in use; the designs as they are now, and what the report's page offers; then
         the blocks, the table and an open page drawn from them."""
         self._read_for = self._held()
-        for name in ("read_variables", "read_checks"):
+        for name in ("read_the_experiment", "read_checks"):
             read = getattr(self._screen, name, None)
             if callable(read):
                 read()
