@@ -532,7 +532,8 @@ class ExperimentScreen(TypedPage):
         for key in ("amp", "offset"):
             row = self.ranges[key]
             lo, hi, was, unit = row.typed_elsewhere()
-            if key in self._draft.typed and not row.isHidden() and any(row.held()) and _another(was, unit):
+            whole = None not in row.held() and any(row.held())           # zero is zero in any unit
+            if key in self._draft.typed and not row.isHidden() and whole and _another(was, unit):
                 label = row.label.text()
                 said.append(RANGE_TYPED_IN.format(label[:1].lower() + label[1:], lo, hi, was, unit))
         return [Line("warn", sentence) for sentence in said]

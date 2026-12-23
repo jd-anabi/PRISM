@@ -386,9 +386,9 @@ class DrivenRow(_Begun):
         self._beside = self.unit.text()
 
     def typed_elsewhere(self) -> tuple:
-        """The amplitude as it stands, the unit that stood beside it as it was typed, the drive, and the drive's own unit:
-        for the page, which says it where the two units are not one."""
-        return self.amp.text().strip(), self._beside, self._entry(), self.unit.text()
+        """The amplitude as it stands, "" for none and for what is no number yet, the unit that stood beside it as it was
+        typed, the drive, and the drive's own unit: for the page, which says it where the two units are not one."""
+        return self.amp.text().strip() if self.amp.value_or_none() else "", self._beside, self._entry(), self.unit.text()
 
     def number(self, at: int) -> None:
         for part, said in ((self.entry, "Which drive drive {} is"), (self.freq, "Frequency of drive {}"),

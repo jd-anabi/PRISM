@@ -522,7 +522,7 @@ class Group(QWidget):
         unit = self.unit()
         self._words[-1].setText(unit)
         was = next((beside for amplitude, beside in zip(self.amplitudes[:self.tones], self._beside)
-                    if amplitude.text().strip() and unit and beside and not model_store.one_unit(beside, unit)), "")
+                    if amplitude.value_or_none() and unit and beside and not model_store.one_unit(beside, unit)), "")
         if was:
             self.elsewhere.set_sentence(TYPED_IN_TEXT.format(was, self._on if self._is_among_them() else THE_DRIVE_WORDS,
                                                               unit), lead=LEADS["warn"])

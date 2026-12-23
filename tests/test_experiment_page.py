@@ -322,6 +322,18 @@ def test_a_number_typed_in_one_unit_and_read_in_another_is_said(page, models):
     assert told() == [amplitude, range_] and page.save_button.isEnabled() and not _said(page, "err")
     _type(drive.amp, "3")
     assert told() == [range_]
+    drive.entry.setCurrentIndex(0)
+    page.read_now()
+    _type(page.ranges["amp"].hi, "")
+    _type(drive.amp, "2e-")
+    drive.entry.setCurrentIndex(1)
+    assert told() == []                                                  # a half-typed number and half a range are none yet
+    drive.entry.setCurrentIndex(0)
+    page.read_now()
+    _type(page.ranges["amp"].hi, "50")
+    drive.entry.setCurrentIndex(1)
+    assert range_ in told()
+    _type(drive.amp, "3")
     _type(page.ranges["amp"].lo, "0.15")
     assert told() == []
     _type(page.ranges["amp"].lo, "0.1")
