@@ -359,10 +359,11 @@ def _fit(args, store, stage, names) -> int:
     name = experiment_name(args.experiment)
     sets = _chosen_sets(args.sets)
     wall_s = _budget_s(args.budget_minutes)
-    from core.SBI import set_records
+    from core.SBI import set_models, set_records
     cfg = config_of(args)
     prior = set_records.load_training_prior(store, cfg, args.prior)
     experiment = experiment_of(cfg, name)
+    set_models.refuse_mixed_units(cfg.model, experiment)      # the timing's stage is the trainer's own, which does not ask
     cfg = cfg.at_frame_interval(experiment.frame_interval)
     seed = _seed(args, store)
     given = knobs(args, *names)
@@ -639,20 +640,22 @@ def smoke_sets(cfg, experiment, *, prior: "str | None" = None, seed: int = 0, de
     seconds (``seconds``), the records written and the recordings' digest.
 
     Refused before anything is spent: a device that is not a card, or no card, under the device; a seed out of range,
-    for any stage, under the seed; and an experiment whose ranges hold no such set, under the experiment."""
+    for any stage, under the seed; and an experiment whose drives are given in several units, or whose ranges hold no
+    such set, under the experiment."""
     import torch
     from core import config, rng
     from core.artifacts import Accept
     from core.config import named_device
     from core.refusals import Refusal
-    from core.SBI import (check_sets, set_calibration, set_checks, set_inference, set_predictive, set_prior, set_records,
-                          set_rounds, set_training, truncate)
+    from core.SBI import (check_sets, set_calibration, set_checks, set_inference, set_models, set_predictive, set_prior,
+                          set_records, set_rounds, set_training, truncate)
     card = named_device(device)
     if card.type != "cuda" or not torch.cuda.is_available():
         raise Refusal(f"The card test of sets of recordings runs on the card alone; got the device {device!r}.",
                       field="device")
     rng.require_seed(seed)
     seeds = {stage: rng.require_seed(seed + number) for number, stage in enumerate(SMOKE_STAGES)}
+    set_models.refuse_mixed_units(cfg.model, experiment)
     cfg = cfg.at_frame_interval(experiment.frame_interval)
     pair, bench = (check_sets.read(config.experiments_folder(cfg.model), name, experiment) for name in SMOKE_DESIGNS)
     _refuse_a_condition_named_spontaneous(bench)

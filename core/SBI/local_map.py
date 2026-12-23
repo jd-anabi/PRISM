@@ -109,7 +109,7 @@ from core.config import named_device
 from core.Helpers import file_manager, input_files
 from core.refusals import Refusal, default_clause, require_at_least
 from core.runs import public_entry
-from core.SBI import (clock, design_draws, identifiability, set_calibration, set_records, set_training,
+from core.SBI import (clock, design_draws, identifiability, set_calibration, set_models, set_records, set_training,
                       training_rows)
 from core.SBI.design_draws import Designs
 from core.SBI.set_simulation import SetBatch, SetSimulator
@@ -1040,7 +1040,8 @@ def rough_sets(cfg, experiment, *, prior=None, variables=None, cells=None, prior
     Refused before anything is simulated: replicates below 8; a route of neither kind, a step, a cloud's spread or a
     cloud's calls it cannot read by, under the route; prior draws below 0; a device that is not a card; a seed out of
     its range; a name that is taken; a model that is not one of one's own, under the model; an experiment of another
-    model or of no recording, under the experiment; variables the experiment does not record, under the variables; a
+    model, of no recording, or whose drives are given in several units, under the experiment; variables the experiment
+    does not record, under the variables; a
     prior over other parameters than the box's, under the prior; no card available; a cell that cannot be read or
     stands too near the box's edge or the guard, and no point at all, under the cell; and draws that stay too near
     them, under the draws."""
@@ -1059,6 +1060,7 @@ def rough_sets(cfg, experiment, *, prior=None, variables=None, cells=None, prior
     if str(experiment.model).lower() != str(cfg.model).lower():
         raise Refusal(f"The experiment '{experiment.name}' is of the model {experiment.model}, and this box is of "
                       f"{cfg.model}.", field="experiment")
+    set_models.refuse_mixed_units(cfg.model, experiment)
     try:
         subset = experiments.subset_of(experiment, variables)
     except ValueError as error:

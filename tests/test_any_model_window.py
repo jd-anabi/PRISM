@@ -1222,6 +1222,40 @@ def test_the_card_tests_row_follows_the_experiment_applied_while_another_step_is
     window.hide()
 
 
+def test_the_command_line_refuses_drives_of_two_units_before_anything_is_spent(models, stages, tmp_path, monkeypatch, capsys):
+    """A training draws the amplitude of every drive from one range, so an experiment written by hand over a drive in N and
+    one in m/s is refused by whatever trains or simulates for it from the command line, in the words step 1 says of it, under
+    the experiment, before anything is simulated: a training and an average of several, the timing of
+    a short one, the rough report and the card test. The same over the first drive alone is taken."""
+    from core import tool
+    from core.refusals import Refusal
+    from core.SBI import local_map, set_average, set_models, set_training
+    model = two_drives_model(None)
+    both, alone = _experiment(model, ("F", "G"), name="both"), _experiment(model, ("F",), name="alone")
+    why = set_models.experiment_trouble(model, config.experiments_folder(model) / "both.json")
+    assert "F in N" in why and "G in m/s" in why and "share one unit" in why
+    cfg = sets_draft(model, "alone").make_config(str(config.bounds_folder(model) / "default.json"), hw=config.cpu_device())
+    timed = []
+    monkeypatch.setattr(set_training, "time_sets", lambda _cfg, _prior, experiment, **_more: timed.append(experiment.name)
+                        or SimpleNamespace(kind="diagnostic", id="t", path="/t"))
+    monkeypatch.setattr(local_map, "BoxDraws", lambda *_given: pytest.fail("the rough report drew its points"))
+    prior = SimpleNamespace(manifest=None)
+    for refused_by in (lambda: set_average.train_averaged_sets(cfg, prior, both, seed=1, name="t"),
+                       lambda: set_average.train_averaged_sets(cfg, prior, both, trainings=3, name="t"),
+                       lambda: local_map.rough_sets(cfg, both), lambda: _tested(model, both, tmp_path)):
+        with pytest.raises(Refusal) as refused:
+            refused_by()
+        assert (refused.value.field, str(refused.value)) == ("experiment", why)
+    line = ["sets", "timing", "--model", model, "--bounds", str(config.bounds_folder(model) / "default.json"), "--device",
+            "cpu", "--prior", "p", "--experiment"]
+    capsys.readouterr()
+    assert tool.main([*line, "both"]) == 1
+    assert f"{why} (--experiment)" in capsys.readouterr().err and stages == [] and timed == []
+    assert tool.main([*line, "alone"]) == 0 and timed == ["alone"]
+    set_average.train_averaged_sets(cfg, prior, alone, seed=1, name="t")
+    assert [name for name, _given, _more in stages] == ["train"]
+
+
 def test_the_card_test_says_the_experiment_it_cannot_be_run_on(models, stages, tmp_path):
     """Ranges that hold no set of recordings are refused under the experiment, before any stage runs."""
     from core.refusals import Refusal

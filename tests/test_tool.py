@@ -536,7 +536,7 @@ def test_a_stage_note_that_breaks_the_rule_is_refused_before_the_stage_runs(tool
 
 
 #: An experiment standing in: what a command reads of one before it hands it on, its frame interval.
-_EXPERIMENT = SimpleNamespace(name="development", frame_interval=0.001)
+_EXPERIMENT = SimpleNamespace(name="development", frame_interval=0.001, conditions=(), family=SimpleNamespace(driven=()))
 
 
 def _sets_train_argv(bounds, *more):

@@ -126,10 +126,29 @@ def cannot_use(experiment, name: str, compiled, ranged: "Callable | None" = None
     unknown = [drive for drive in dict.fromkeys((*driven, *experiment.family.entry_points))
                if drive not in compiled.entry_names]
     if not unknown:
-        return drives.one_unit(compiled, (*driven, *experiment.family.driven))
+        return drives.one_unit(compiled, _driven_by(experiment))
     return f"It drives {_listed(unknown)}, and {name} has " + (
         f"the drives {_listed(compiled.entry_names)} alone." if len(compiled.entry_names) > 1 else
         f"one drive, {compiled.entry_names[0]}." if compiled.entry_names else "no drives.")
+
+
+def refuse_mixed_units(model: str, experiment) -> None:
+    """Refuse, under the experiment, ``experiment``, one of the registered ``model``, when its drives are given in several
+    units, in the words ``cannot_use`` says of one: a training, and whatever simulates as one does, draws the amplitude of
+    every drive from one range (``core.drives.one_unit``). For what a person reaches with no page before it that said so."""
+    from core import drives, registry
+    from core.refusals import Refusal
+    driven = _driven_by(experiment)
+    compiled = getattr(registry.get(model), "compiled", None) if len(set(driven)) > 1 else None
+    why = "" if compiled is None else drives.one_unit(compiled, driven)
+    if why:
+        raise Refusal(why, field="experiment")
+
+
+def _driven_by(experiment) -> tuple:
+    """The drives ``experiment`` drives, those of its usual set first, then those its ranges draw."""
+    return (*(component.entry_point for condition in experiment.conditions for component in condition.components),
+            *experiment.family.driven)
 
 
 def drives_of(model, experiment=None) -> "dict | None":

@@ -1725,8 +1725,9 @@ def _leg_infer_sets(case, monkeypatch, tmp_path):
                                                  store=_EntryStore(case))
 
 
-#: The experiment of a posterior standing in: what a stage reads of it before anything else, its frame interval.
-_FRAMES = SimpleNamespace(name="family", frame_interval=0.001)
+#: The experiment of a posterior standing in: what a stage reads of it before anything else, its frame interval and its
+#: drives, of which it has none.
+_FRAMES = SimpleNamespace(name="family", frame_interval=0.001, conditions=(), family=SimpleNamespace(driven=()))
 
 
 def _leg_infer_cell_sets(case, monkeypatch, tmp_path):

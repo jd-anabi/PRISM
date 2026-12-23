@@ -139,7 +139,7 @@ from core.artifacts.store import Accept, StoreError, check_if_name_taken, resolv
 from core.config import named_device
 from core.refusals import FEWEST_AVERAGED, MOST_TRAININGS, Refusal
 from core.runs import public_entry
-from core.SBI import frame_steps, set_fit_state, set_records, set_training
+from core.SBI import frame_steps, set_fit_state, set_models, set_records, set_training
 from core.SBI.set_records import LoadedSetPosterior
 
 log = logging.getLogger(__name__)
@@ -873,10 +873,11 @@ def train_averaged_sets(cfg, prior, experiment, *, trainings: int = 1, sets=None
     Returns the average read back, or the one training's posterior.
 
     Refused before anything is read: a count of trainings that is not a whole number from 1 to ``MAX_MEMBERS``, under
-    the count. Refused before the first training: a seed out of its range, a name taken or no name, a resume beside a
-    continuation, and a resume or a continuation that cannot be made, as the module says; and everything the trainer
-    refuses, before the first training spends anything. A stop or a failure carries the ids of the trainings finished as
-    ``finished``, beside the kept training the trainer's carries as ``kept_fit``."""
+    the count; and an experiment whose drives are given in several units, under the experiment
+    (``set_models.refuse_mixed_units``). Refused before the first training: a seed out of its range, a name taken or no
+    name, a resume beside a continuation, and a resume or a continuation that cannot be made, as the module says; and
+    everything the trainer refuses, before the first training spends anything. A stop or a failure carries the ids of
+    the trainings finished as ``finished``, beside the kept training the trainer's carries as ``kept_fit``."""
     if (isinstance(trainings, bool) or not isinstance(trainings, numbers.Integral)
             or not 1 <= trainings <= MAX_MEMBERS):
         raise Refusal(f"The count of trainings is a whole number from 1 to {MAX_MEMBERS}; got {trainings!r}.",
@@ -884,6 +885,7 @@ def train_averaged_sets(cfg, prior, experiment, *, trainings: int = 1, sets=None
     trainings = int(trainings)
     named_device(device)                        # before the experiment is read; what the device has to be is the trainer's
     cfg = cfg.at_frame_interval(experiment.frame_interval)
+    set_models.refuse_mixed_units(cfg.model, experiment)
     check_if_name_taken(if_name_taken)
     refuse_resume_beside_continuation(resume_fit, continue_after)
     store = resolve_store(store)
