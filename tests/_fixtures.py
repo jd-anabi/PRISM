@@ -1749,6 +1749,23 @@ def two_drives_model(second="N", name: str = "TWODRIVES", first: str = "F") -> s
     return made
 
 
+def given_in(model: str, **units) -> None:
+    """The files of ``model``, one saved as the window saves it, on the disk as if a person had changed what its drives and
+    its scales are given in, each name of ``units`` in its unit there, and left every number as it was."""
+    import json
+    from core import config
+    file, words = config.model_file(model), config.units_file(model)
+    doc, held = json.loads(file.read_text(encoding="utf-8")), json.loads(words.read_text(encoding="utf-8"))["units"]
+    for name, unit in units.items():
+        entry = next((one for one in doc["entry_points"] if one["name"] == name), None)
+        if entry is None:
+            entry = doc["rescale"][name]
+            held = [unit if word == entry["unit"] else word for word in held]
+        entry["unit"] = unit
+    file.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+    words.write_text(json.dumps({"units": held}), encoding="utf-8")
+
+
 @contextmanager
 def small_models_registered(root, names=SMALL_MODELS):
     """Each of the small test models ``names`` written under ``root`` (``small_typed_model``) and registered from its

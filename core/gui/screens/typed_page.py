@@ -120,6 +120,14 @@ class Rows(QWidget):
             self._made(value)
         self.joined.emit()
 
+    def take_over(self, rows) -> None:
+        """A row for each of ``rows``, those of a table made before this one, each taking over what stands in its own."""
+        for old in rows:
+            self._made(None).take_over(old)
+        for at, row in enumerate(self.rows):
+            row.number(at)                                   # by the names they have now
+        self.joined.emit()
+
     def _drop(self, row) -> None:
         self.rows.remove(row)
         self._box.removeWidget(row)

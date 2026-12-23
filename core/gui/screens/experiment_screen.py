@@ -248,6 +248,10 @@ class ExperimentScreen(TypedPage):
             row.changed.connect(self._typed)
             self._open_ranges.addWidget(row)
 
+    def _is_of(self, of) -> bool:
+        """Whether the tables were made for the model ``of``, its drives and its scales in the units it gives them in."""
+        return self._of is not None and (self._of.name, self._of.scales, self._of.drives) == (of.name, of.scales, of.drives)
+
     def _joined(self) -> None:
         """A row came or went: each variable has its row of how often it is recorded, and the Tab key goes through."""
         held, self._held_shares = self._held_shares, [row.share for row in self.variables]
@@ -343,8 +347,7 @@ class ExperimentScreen(TypedPage):
         """``draft`` in the fields. The ranges PRISM proposes, and the sets beside them, follow with its reading."""
         self._showing = True
         try:
-            if self._of is None or (self._of.name, self._of.scales, self._of.drives) != (
-                    draft.of.name, draft.of.scales, draft.of.drives):
+            if not self._is_of(draft.of):
                 self._build_tables(draft.of)
             self._draft, self._reading = draft, None
             self.nothing_open.setVisible(False)
@@ -601,12 +604,36 @@ class ExperimentScreen(TypedPage):
 
     # ── the save ──
     def _use_read_again(self) -> None:
-        """The model as its files hold it now, and what holds the experiment opened, read again."""
-        draft = self._draft
-        draft.of = experiment_draft.of_model(draft.model)
+        """The model as its files hold it now, and what holds the experiment opened, read again. Where the model gives its
+        drives or its scales otherwise, the tables are made again for it; and where that is another unit for a number typed
+        here, the save is refused, saying which."""
+        draft, now = self._draft, experiment_draft.of_model(self._draft.model)
+        changed = experiment_draft.units_changed(draft, now)
+        draft.of = now
+        if not self._is_of(now):
+            self._make_the_tables_again(now)
         if draft.original is not None:
             draft.used = tuple(used.records_of_experiment(draft.model, draft.opened.experiment))
             draft.copied |= bool(draft.used) and not experiment_draft.same_one(draft)
+        if changed:
+            self.read_now()
+            raise Refusal(changed, field="experiment")
+
+    def _make_the_tables_again(self, of) -> None:
+        """The tables for the model ``of``, whose drives or scales are given otherwise than they were made for, with what
+        was typed in them standing letter for letter."""
+        variables, alone, driven = self.variables, self.spontaneous, self.drives
+        ticks = self.ranges.get("entries")
+        self._showing = True
+        try:
+            self._build_tables(of)
+            self.spontaneous.take_over(alone)
+            self.recorded.take_over(variables)
+            self.usual.take_over(driven)
+            if ticks is not None and "entries" in self.ranges:
+                self.ranges["entries"].show_ends(ticks.held())
+        finally:
+            self._showing = False
 
     def _show_what_stops_it(self) -> None:
         self._asked = True

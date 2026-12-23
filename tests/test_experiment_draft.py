@@ -33,7 +33,7 @@ from core.Helpers.experiment_draft import (copy_trouble, new_experiment, open_ex
                                            save_experiment_draft, sets_it_might_draw)
 from core.refusals import FIELDS, Refusal
 from core.SBI import check_sets, design_draws, frame_steps, set_encoder, set_models
-from tests._fixtures import build_set_fit_record, set_posterior_record, two_drives_model, typed_cfg
+from tests._fixtures import build_set_fit_record, given_in, set_posterior_record, two_drives_model, typed_cfg
 
 HAIR = "HAIRBUNDLEGATINGSPRING3D"
 #: The owner's model's folder, among the real inputs: read and copied, never written.
@@ -509,6 +509,39 @@ def _averaged(members, experiment, name="the_average") -> str:
               ("conditioning",): {"prior": {"id": "20261201T000000", "model": HAIR}, "sets": [{"name": "generic"}],
                                   "learned": True, "experiment": {"name": "development", **{
                                       key: held[key] for key in ("frame_interval", "channels", "family")}}}}).id
+
+
+def test_a_unit_changed_since_the_number_was_typed_stops_the_save(models):
+    """An amplitude is typed in its drive's unit and a noise in its scale's: where the model's files give either in another
+    unit by the save, the number would mean another one, so nothing is saved, and the refusal says which drive and which
+    scale, from which unit to which. With the model as it is now, the draft is saved as it stands. The unit of what the
+    experiment does not use stops nothing, nor does a save that would write nothing."""
+    model = two_drives_model("N")
+    draft = _typed("one", model)
+    draft.variables[0]["noise"] = 0.25
+    given_in(model, G="pN", f_scale="nN")                                             # neither is this experiment's
+    assert save_experiment_draft(replace(draft, name="other")) == "other"
+    given_in(model, F="pN")
+    for scales, said in (({}, "F from N to pN."), ({"x_scale": "um"}, "F from N to pN and x_scale from nm to um.")):
+        given_in(model, **scales)
+        with pytest.raises(Refusal) as refused:
+            save_experiment_draft(draft)
+        assert refused.value.field == "experiment"
+        assert refused.value.message.startswith(f"The units of {model} have changed since this was typed: {said} Nothing "), \
+            refused.value.message
+        assert not _file("one", model).exists()
+    draft.of = experiment_draft.of_model(model)
+    assert save_experiment_draft(draft) == "one"
+    made = _held("one", model)
+    assert made.conditions[0].components[0].settings["amp"] == 2e-12 and made.channels[0].noise == 0.25
+
+    draft = open_experiment(model, "one")
+    given_in(model, F="nN")
+    before = _file("one", model).read_bytes()
+    assert save_experiment_draft(draft) == "one" and _file("one", model).read_bytes() == before
+    draft.drives.clear()                                                              # typed, and of no drive any more
+    draft.typed.clear()
+    assert save_experiment_draft(draft) == "one" and not _held("one", model).conditions
 
 
 def test_a_copy_that_differs_in_nothing_is_not_saved(models):

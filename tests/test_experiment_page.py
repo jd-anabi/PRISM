@@ -16,6 +16,7 @@ WHAT THESE LOCK DOWN
 
 Each test saves in a folder of models and a store of records of its own; the real model is copied there, never written.
 """
+import json
 import re
 import shutil
 import threading
@@ -33,8 +34,8 @@ from core import config, experiments, registry
 from core.artifacts import ArtifactStore, default_store, use_store
 from core.Helpers import experiment_draft
 from core.SBI import set_models
-from tests._fixtures import (all_asked, asked, build_part, build_window, choose, forget_asked, qt_app, set_posterior_record,
-                             small_typed_model, two_drives_model, typed_cfg)
+from tests._fixtures import (all_asked, asked, build_part, build_window, choose, forget_asked, given_in, qt_app,
+                             set_posterior_record, small_typed_model, two_drives_model, typed_cfg)
 from tests._window_helpers import shown_off_screen
 
 HAIR = "HAIRBUNDLEGATINGSPRING3D"
@@ -618,6 +619,81 @@ def test_a_save_is_held_to_the_model_as_it_is_now(page, models):
     assert (told.title, told.sentence) == ("Experiment not saved", f"The model {model} is not here any more: its file was "
                                                                    f"moved or deleted.")
     assert not config.model_folder(model).exists() and page.told == []
+
+
+def test_a_unit_changed_while_an_experiment_is_typed_stops_the_save_and_is_shown(page, models):
+    """The model's force is given in newtons while an amplitude is typed, and in piconewtons by the save: the save says so
+    and writes nothing, the tables show the new units, and what was typed stands letter for letter, the half typed too. A
+    second save writes the same numbers."""
+    model = two_drives_model("N")
+    page.begin(model)
+    drive = _usual(page, amp="3.50e-12", name="one")
+    page.usual.add_button.click()
+    second = page.drives[1]
+    second.entry.setCurrentIndex(1)
+    _type(second.freq, "1.")
+    page.recorded.add_button.click()
+    page.variables[1].scale.setCurrentIndex(0)
+    _type(page.variables[0].noise, "0.250")
+    _type(page.variables[1].noise, "1e-")
+    _type(page.variables[1].share.share, "0.70")
+    _type(page.spontaneous.length, "10.0")
+    _type(page.ranges["amp"].lo, "1.0e-13")
+    _type(page.ranges["amp"].hi, "8e-12")
+    page.ranges["entries"].ticks["G"].setChecked(False)
+
+    def typed() -> list:
+        fields = [field for row in (page.spontaneous, *page.variables, *page.drives, *(row.share for row in page.variables),
+                                    *(page.ranges[key] for key in ("amp", "freq", "length"))) for field in row._fields()]
+        return [field.text() for field in fields] + [row.scale.currentIndex() for row in page.variables] + [
+            row.entry.currentIndex() for row in page.drives] + [page.ranges["entries"].held()]
+
+    page.read_now()                                          # the ranges nobody typed follow the usual set
+    before, stood = typed(), page.drives
+    assert drive.unit.text() == "N" and page.variables[0].unit.text() == "nm" and page.ranges["amp"].unit.text() == "N"
+    given_in(model, F="pN", G="pN", x_scale="um")
+    files = _files(models)
+    forget_asked()
+    page.save_button.click()
+    told = asked()
+    assert told.title == "Experiment not saved" and told.sentence.startswith(
+        f"The units of {model} have changed since this was typed: F from N to pN, G from N to pN and x_scale from nm to um."), \
+        told.sentence
+    assert _files(models) == files and page.told == [] and page.drives != stood
+    assert typed() == before
+    assert [row.unit.text() for row in page.drives] == ["pN", "pN"] and page.ranges["amp"].unit.text() == "pN"
+    assert [row.unit.text() for row in page.variables] == ["um", "um"] and "um (x_scale)" == page.variables[0].scale.currentText()
+    assert "standard deviation" in page.variables[1].line.words and page.unsaved() == "the experiment one"
+    assert page.drives[1].is_typed() and page.recorded.stops()[0].isVisibleTo(page)
+
+    _type(page.variables[1].noise, "0")
+    _type(page.drives[1].amp, "2")
+    page.ranges["entries"].ticks["G"].setChecked(True)
+    forget_asked()
+    page.save_button.click()
+    _type(page.ranges["amp"].hi, "9")
+    page.save_button.click()
+    assert page.told == [(model, "one")] and all_asked() == [], _said(page, "err")
+    made = _held("one", model)
+    assert [one.components[0].settings["amp"] for one in made.conditions] == [3.5e-12, 2.0]
+    assert made.channels[0].noise == 0.25 and made.family.keep == {"x": 1.0, "y": 0.7}
+
+
+def test_a_drive_that_came_or_went_while_an_experiment_is_typed_is_shown_too(page, models):
+    """A model that has another drive by the save, none of its units another, is shown as it is now without a word of units,
+    and the save goes on."""
+    model = two_drives_model("N")
+    page.begin(model)
+    _usual(page, name="one")
+    file = config.model_file(model)
+    doc = json.loads(file.read_text(encoding="utf-8"))
+    doc["variables"][1]["drift"], doc["entry_points"], doc["rescale"] = "x - y", doc["entry_points"][:1], {
+        key: held for key, held in doc["rescale"].items() if key != "g_scale"}
+    file.write_text(json.dumps(doc), encoding="utf-8")
+    forget_asked()
+    page.save_button.click()
+    assert page.told == [(model, "one")] and all_asked() == [], _said(page, "err")
+    assert "entries" not in page.ranges and len(page.drives) == 1 and page.drives[0].entry.isHidden()
 
 
 def test_a_file_prism_did_not_write_is_not_written_over(page):

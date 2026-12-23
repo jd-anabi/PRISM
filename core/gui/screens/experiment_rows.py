@@ -74,6 +74,21 @@ class HeldNumber(FloatField):
             self.setText(words)
 
 
+    def stand_as(self, other: "HeldNumber") -> None:
+        """The text that stands in ``other``, and the number it reads as while nobody types over it."""
+        self._held = other._held
+        self.setText(other.text())
+
+
+def _stand_as(fields, others) -> None:
+    """Each of ``fields``, those of a row made again, with what stands in its like of ``others``, letter for letter."""
+    for field, other in zip(fields, others):
+        if isinstance(field, HeldNumber):
+            field.stand_as(other)
+        else:
+            field.setText(other.text())
+
+
 def _count(said: str = "", width: int = COUNT_W) -> IntField:
     """A box for a whole number, its digits of equal width and at the right, blank."""
     field = IntField(None)
@@ -207,15 +222,25 @@ class RecordedRow(_Begun):
         self.name.setText(held["name"])
         self.expr.setText(held["expr"])
         self.expr.setCursorPosition(0)
-        names = [scale for scale, _unit in self._units]
-        if held["scale"] not in ("", *names):                    # a scale of the file's that the model has not
-            self._units.append((held["scale"], ""))
-            names.append(held["scale"])
-            self.scale.addItem(held["scale"])
-        self.scale.setCurrentIndex(names.index(held["scale"]) if held["scale"] != "" else -1)
-        self._say_the_unit()
+        self._show_in(held["scale"])
         self.noise.hold(held["noise"])
         self.share.share.hold(held["keep"])
+
+    def _show_in(self, chosen: "str | None") -> None:
+        """The scale ``chosen``, None for no unit and "" for none yet."""
+        names = [scale for scale, _unit in self._units]
+        if chosen not in ("", *names):                           # a scale of the file's that the model has not
+            self._units.append((chosen, ""))
+            names.append(chosen)
+            self.scale.addItem(chosen)
+        self.scale.setCurrentIndex(names.index(chosen) if chosen != "" else -1)
+        self._say_the_unit()
+
+    def take_over(self, old: "RecordedRow") -> None:
+        """What stands in ``old``, this variable's row as it was made for its model's units before."""
+        _stand_as([*self._fields(), self.share.share], [*old._fields(), old.share.share])
+        self._show_in(old.value()["scale"])
+        self.began = old.began
 
     def _fields(self) -> list:
         return [self.name, self.expr, self.noise]
@@ -296,6 +321,10 @@ class SpontaneousRow(_Row):
         show_in(self.count, held["count"])
         self.length.hold(held["length"])
 
+    def take_over(self, old: "SpontaneousRow") -> None:
+        """What stands in ``old``, the row as it was made before."""
+        _stand_as(self._fields(), old._fields())
+
     def _fields(self) -> list:
         return [self.count, self.length]
 
@@ -358,13 +387,24 @@ class DrivenRow(_Begun):
 
     def show_value(self, held: dict) -> None:
         self._name = held["name"]
-        if held["entry"] and held["entry"] not in self._drives:   # a drive of the file's that the model has not
-            self._drives.append(held["entry"])
-            self.entry.addItem(DRIVEN_BY.format(held["entry"]))
-        self.entry.setCurrentIndex(self._drives.index(held["entry"]) if held["entry"] else -1)
         for field, key in ((self.freq, "freq"), (self.amp, "amp"), (self.count, "count"), (self.length, "length")):
             show_in(field, held[key])
+        self._drive_of(held["entry"])
+
+    def _drive_of(self, entry: str) -> None:
+        """The drive ``entry``, "" for none."""
+        if entry and entry not in self._drives:                  # a drive of the file's that the model has not
+            self._drives.append(entry)
+            self.entry.addItem(DRIVEN_BY.format(entry))
+        self.entry.setCurrentIndex(self._drives.index(entry) if entry else -1)
         self._say_the_unit()
+
+    def take_over(self, old: "DrivenRow") -> None:
+        """What stands in ``old``, this drive's row as it was made for its model's units before."""
+        self._name = old._name
+        _stand_as(self._fields(), old._fields())
+        self._drive_of(old.value()["entry"])
+        self.began = old.began
 
     def _fields(self) -> list:
         return [self.freq, self.amp, self.count, self.length]

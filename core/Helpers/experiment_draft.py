@@ -997,12 +997,34 @@ def checked_words(name: str, one: Experiment) -> tuple[str, str]:
 
 
 # ── the save ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+def units_changed(draft: ExperimentDraft, now: OfModel) -> str:
+    """That a drive or a scale ``draft`` uses is given, in its model as it is ``now``, in another unit than when its numbers
+    were typed, and which: a number saved then would mean another one. "" where none is, and for a draft of which a save
+    writes nothing."""
+    if same_one(draft) and not has_changed(draft):
+        return ""
+    ranges = _filled(draft).ranges
+    driven = {one["entry"] for one in draft.drives} | set(ranges.get("entries", ()))
+    shown = {one["scale"] for one in draft.variables}
+    changed = [f"{name} from {was or 'no unit'} to {held[name] or 'no unit'}"
+               for units, held, uses in ((draft.of.drives, now.drives, driven), (draft.of.scales, now.scales, shown))
+               for name, was in units.items()
+               if name in uses and name in held and not model_store.one_unit(was, held[name])]
+    return (f"The units of {draft.model} have changed since this was typed: {listed(changed)}. Nothing was saved, and your "
+            f"numbers stand as you typed them. Look at them in the units they are in now, then save again.") if changed else ""
+
+
 def save_experiment_draft(draft: ExperimentDraft) -> str:
     """Save ``draft`` as one file of its model's folder of experiments, and return its name. It is read as it stands
     now, its model's files and its records with it, since a training may have ended while the draft was open, and
-    refused as a ``Refusal``: for the first error, under the name or the experiment, and for an experiment that stays as
-    it is. Nothing is written where nothing was typed, and nothing is changed by a save that is refused or fails."""
-    draft = replace(draft, of=of_model(draft.model))
+    refused as a ``Refusal``: for the first error, under the name or the experiment, for an experiment that stays as it is,
+    and where the model gives what was typed in other units now (``units_changed``). Nothing is written where nothing was
+    typed, and nothing is changed by a save that is refused or fails."""
+    now = of_model(draft.model)
+    units = units_changed(draft, now)
+    if units:
+        raise Refusal(units, field="experiment")
+    draft = replace(draft, of=now)
     if draft.original is not None:
         draft.used = tuple(records.records_of_experiment(draft.model, draft.opened.experiment))
     changed, reading = has_changed(draft), _judge(draft)
