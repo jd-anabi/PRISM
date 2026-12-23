@@ -422,7 +422,8 @@ class InferPanel(StepPage):
         from core.SBI import set_models
         experiment = getattr(self._set_posterior(), "experiment", None)
         model = getattr(experiment, "model", None) or self._model() or self._opening or None
-        self.groups.set_drives(set_models.drives_of(model, experiment))
+        self.groups.set_drives(set_models.drives_of(model, experiment), model=model or "",
+                               several=set_models.has_several_drives(model))
 
     def _give_the_interval(self) -> None:
         """The box of every recording's frame interval filled with that of the experiment the posterior in use was trained
@@ -530,7 +531,7 @@ class InferPanel(StepPage):
     def _table_troubles(self) -> list:
         """What stops the table of recordings, as the form holds it, each ``(sentence, number, group)`` (None where it
         names no file row or no drive): no recording, a file or a frame interval left blank, a drive the posterior in use
-        does not read, or that does not say which of several it is, a frequency or an amplitude left blank, a drive that
+        does not read, or that does not say which it is, a frequency or an amplitude left blank, a drive that
         holds no file."""
         troubles = []
         entries = self.groups.entries()
@@ -538,11 +539,10 @@ class InferPanel(StepPage):
             troubles.append((NO_RECORDING_TEXT, None, None))
         for place, group in enumerate(self.groups.drives(), start=1):
             tones = group.tone_values()
-            asks = group.asks_which()
-            named = drive_words(tones, place, None if asks else group.on())
+            named = drive_words(tones, place, group.named())
             if not self.groups.takes_drives():
                 troubles.append((NO_DRIVE_READ_TEXT.format(named), None, group))
-            elif asks:
+            elif group.asks_which():
                 troubles.append((WHICH_DRIVE_TEXT.format(named), None, group))
             elif any(frequency is None for frequency, _amplitude in tones):
                 troubles.append((FREQUENCY_BLANK_TEXT.format(named), None, group))
@@ -972,7 +972,8 @@ class InferPanel(StepPage):
         if self.mode() == "recordings":
             held["recordings"] = [{"number": entry.number, "file": entry.path, "frame_interval_ms": entry.interval,
                                    "tones": [list(tone) for tone in entry.tones],
-                                   **({"drive": entry.entry_point} if entry.entry_point else {})}
+                                   **({"drive": entry.entry_point}
+                                      if entry.entry_point and self.groups.names_drives() else {})}
                                   for entry in self.groups.entries()]
         else:
             held["cell"] = self.cell_picker.key()
@@ -1075,8 +1076,9 @@ class InferPanel(StepPage):
         results = results if isinstance(results, dict) else {}
         observation = getattr(getattr(self._screen, "session", None), "observation", None)
         posterior = self._set_posterior()
-        driven = getattr(getattr(getattr(posterior, "experiment", None), "family", None), "driven", ())
-        kinds = {number: recording_kind(recording, several=len(driven) > 1)
+        from core.SBI import set_models
+        several = set_models.has_several_drives(getattr(getattr(posterior, "experiment", None), "model", None))
+        kinds = {number: recording_kind(recording, several=several)
                  for number, recording in enumerate(getattr(observation, "recordings", ()) or (), start=1)}
         region = self.result
         region.set_table(set_result_table(results.get("posterior_summary"), units=self._units()))

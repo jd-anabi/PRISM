@@ -3,9 +3,12 @@ tone or two, each tone its frequency in hertz and its amplitude in the unit the 
 files, each with its frame interval in milliseconds, and the button that adds one; under them all, "Add a drive".
 
 Which drives a recording may have, and each one's unit, the page says (``set_drives``): those the posterior in use was
-trained on. With several, each group says which it is of; with one, it is that one and nothing asks; with none, no drive
-can be added. A group made before keeps what it held: one of a drive that is not among them asks which it is of, and
-nothing guesses it. While nobody knows them, a drive can be added and its amplitude has no unit beside it.
+trained on, with the model they are of and whether that model has others. A group holds which drive it is of from the
+first: its name, its model and the unit its amplitudes were typed in. With several to choose from, its list says which;
+with one, it is that one, named over the group where the model has others, and nothing asks; with none, no drive can be
+added. A group made before keeps what it held: one whose drive is not among them, by its name, its model and its unit,
+asks which it is of, and nothing guesses it. While nobody knows them, a drive can be added and its amplitude has no unit
+beside it.
 
 The files are numbered in the order they were made, whatever group they stand in: that number is the place the engine
 names a recording by, from 1, in the table of recordings it writes. A file row removed takes its file and its frame
@@ -76,8 +79,8 @@ class Entry:
     """One file row as typed: its ``number`` (its place, from 1, in the order the rows were made), its file's ``path``
     ("" while blank), its ``interval`` in milliseconds (None while blank or no number), the ``tones`` of its group, each
     ``(frequency in Hz, amplitude)``, None for a box left blank, its group's ``drive``, its place among the drives from 1
-    (0 for a spontaneous recording), and the ``entry_point`` that drive is on, of several (None where there is one, and
-    while none is chosen)."""
+    (0 for a spontaneous recording), and the ``entry_point`` that drive is on, by its name (None for a spontaneous
+    recording, and while nobody has said)."""
     number: int
     path: str
     interval: "float | None"
@@ -100,14 +103,14 @@ def drive_words(tones, place: int, on: "str | None" = None) -> str:
     return f"The tones at {' and '.join(said)} Hz{where}"
 
 
-def _cannot_be_shown(condition, drives: "dict | None") -> str:
-    """Why the drive ``condition`` of a saved experiment is none this table holds, with ``drives`` those a recording may
-    have, None while nobody knows them: its name and what it is; "" for one it holds. The phase the table has for every
-    tone is another drive's to say too (``RecordingGroups.fill_from``)."""
 def _phase_of(component) -> float:
     return float(component.settings.get("phase") or 0.0)
 
 
+def _cannot_be_shown(condition, drives: "dict | None") -> str:
+    """Why the drive ``condition`` of a saved experiment is none this table holds, with ``drives`` those a recording may
+    have, None while nobody knows them: its name and what it is; "" for one it holds. The phase the table has for every
+    tone is another drive's to say too (``RecordingGroups.fill_from``)."""
     held, on = condition.components, list(dict.fromkeys(one.entry_point for one in condition.components))
     if any(one.kind != "sin" for one in held):
         return f"{condition.name} is not of tones alone"
@@ -117,11 +120,11 @@ def _phase_of(component) -> float:
         return f"{condition.name} has {len(held)} tones, and a drive here has one or two"
     if any(one.settings.get("offset") for one in held):
         return f"{condition.name} has a constant part, which a drive here has not"
+    if len({_phase_of(one) for one in held}) > 1:
+        return f"{condition.name} has tones at two phases, and the table has one for every tone"
     if drives is not None and on[0] not in drives:
         return f"{condition.name} is on {on[0]}, which the posterior in use was not trained on"
     return ""
-    if len({_phase_of(one) for one in held}) > 1:
-        return f"{condition.name} has tones at two phases, and the table has one for every tone"
 
 
 def read_of(path: str, variables: int = 1) -> "tuple[int, int | None]":
@@ -312,22 +315,30 @@ class FileRow(QWidget):
 class Group(QWidget):
     """One group of the table: the spontaneous recordings (``tones`` 0), or a drive of one tone or two, its head the
     kind, and each tone's frequency and amplitude; its files under it, in a table of rows. ``set_drives`` says which drives
-    a recording may have: of several, the group's own is chosen in ``which``, above its head."""
+    a recording may have: of several, the group's own is chosen in ``which``, above its head; the one there is stands
+    there in words, ``driven_by``, where the model has others."""
 
     changed = Signal()
     joined = Signal()
     remove_pressed = Signal(object)
 
-    def __init__(self, tones: int, make_row, *, on: str = "") -> None:
+    def __init__(self, tones: int, make_row, *, on: str = "", of: str = "") -> None:
         super().__init__()
         self.tones = tones
         self._on = on                        # the drive it is of, by its name; "" while nobody has said
+        self._of = of                        # the model that drive is of; "" while nobody has said
+        self._typed_in = ""                  # the unit its amplitudes were typed in; "" while nobody has said
         self._drives: "dict | None" = None   # the drives a recording may have, each with its unit; None: not known
+        self._model, self._several = "", False              # the model they are of, and whether it has several
         box = QVBoxLayout(self)
         box.setContentsMargins(0, 0, 0, 0)
         box.setSpacing(design.scaled(design.GAP["field_message"]))
-        self.which = None
+        self.which = self.driven_by = None
         if tones:
+            self.driven_by = style.set_class(QLabel(""), cls="small")
+            self.driven_by.setTextFormat(Qt.PlainText)
+            box.addWidget(self.driven_by)
+            self.driven_by.setVisible(False)
             self.which = Choice()
             self.which.setAccessibleName(WHICH_WORDS)
             self.which.setPlaceholderText(WHICH_WORDS)
@@ -409,7 +420,7 @@ class Group(QWidget):
         at.setText("Tones at" if two else "Tone at")
         hz.setText(f"{HZ},")
         amplitude.setText(f"amplitude{'s' if two else ''}")
-        unit.setText(self._unit())
+        unit.setText(self.unit())
         for part in (first_and, second_and):
             part.setText("and")
             part.setVisible(two)
@@ -424,38 +435,65 @@ class Group(QWidget):
         self.changed.emit()
 
     # ── which drive it is ──
-    def _unit(self) -> str:
-        """The unit its amplitudes are given in: its drive's; while none is chosen, the first one's, since the drives of
-        one experiment share one; "" while nobody knows them."""
+    def unit(self) -> str:
+        """The unit its amplitudes are given in: its drive's. While it is not said which that is, the one they were typed
+        in, or, of a group nothing was typed in, the first drive's, since the drives of one experiment share one; "" while
+        nobody knows them."""
         given = self._drives or {}
-        return given.get(self._on) or next(iter(given.values()), "")
+        return (given[self._on] if self._is_among_them() else self._typed_in) or next(iter(given.values()), "")
 
-    def set_drives(self, drives: "dict | None") -> bool:
-        """The drives a recording may have, each with the unit it is given in, None while nobody knows them. The group
-        keeps the one it is of; its list stands there for a choice among several, and for a group of one that is not
-        among them, with none chosen. True when what the group shows has changed."""
-        if self.which is None or (drives == self._drives and self._drives is not None):
-            return False
-        self._drives = None if drives is None else dict(drives)
+    def _is_among_them(self) -> bool:
+        """Whether its drive is one of those a recording may have: of the same name, of the same model, whose name a file
+        may give in other capitals, and given in the unit its amplitudes were typed in, each as far as it was ever said."""
+        given = self._drives or {}
+        return (self._on in given and self._of.casefold() in ("", self._model.casefold())
+                and self._typed_in in ("", given[self._on]))
+
+    def _take(self, name: str) -> None:
+        self._on, self._of, self._typed_in = name, self._model, self._drives[name]
+
+    def set_drives(self, drives: "dict | None", *, model: str = "", several: bool = False) -> None:
+        """The drives a recording may have, each with the unit it is given in, None while nobody knows them; the ``model``
+        they are of, and whether it has ``several``, these among them. The group keeps the one it is of; its list stands
+        there for a choice among several, and for a group whose own is not among them, with none chosen. One nobody has said
+        the drive of is of the only one its model has."""
+        if self.which is None:
+            return
+        self._drives, self._model, self._several = None if drives is None else dict(drives), model, several
+        given = self._drives or {}
+        if not self._on and len(given) == 1 and not several:
+            self._on = next(iter(given))
+        among = self._is_among_them()
+        if among:
+            self._take(self._on)
         self.which.blockSignals(True)
         self.which.clear()
-        for name in drives or ():
+        for name in given:
             self.which.addItem(DRIVEN_BY.format(name), name)
-        self.which.setCurrentIndex(self.which.findData(self._on) if self._on else -1)
+        self.which.setCurrentIndex(self.which.findData(self._on) if among else -1)
         self.which.blockSignals(False)
-        self.which.setVisible(bool(drives) and (len(drives) > 1 or bool(self._on) and self._on not in drives))
-        self._words[-1].setText(self._unit())
-        return True
+        self.which.setVisible(bool(given) and (len(given) > 1 or not among))
+        self.driven_by.setText(DRIVEN_BY.format(self._on))
+        self.driven_by.setVisible(among and several and self.which.isHidden())
+        self._words[-1].setText(self.unit())
 
     def _which_chosen(self, at: int) -> None:
         if at >= 0:
-            self._on = self.which.itemData(at)
-        self._words[-1].setText(self._unit())
+            self._take(self.which.itemData(at))
+        self._words[-1].setText(self.unit())
         self.changed.emit()
 
     def on(self) -> str:
-        """The drive it is of, by its name, as chosen or remembered; "" while nobody has said, or where there is one."""
+        """The drive it is of, by its name, as there was one, or as chosen or remembered; "" while nobody has said."""
         return self._on
+
+    def of(self) -> str:
+        """The model that drive is of; "" while nobody has said."""
+        return self._of
+
+    def named(self) -> "str | None":
+        """The drive it is of as a sentence says it: None where its model has no other, or while it asks which."""
+        return self._on if self._several and self._is_among_them() else None
 
     def asks_which(self) -> bool:
         """Whether it must be said which drive it is of: its list stands there, and none is chosen in it."""
@@ -509,6 +547,7 @@ class RecordingGroups(QWidget):
         super().__init__()
         self._made = 0
         self._drives: "dict | None" = None   # the drives a recording may have, each with its unit; None: not known
+        self._whose: dict = {}               # the model they are of, and whether it has several
         self._every = ""                     # what the box of every recording's frame interval holds, for a new row
         self._marked: dict = {}              # a refusal's sentence under a row, by the row, until the row is edited
         self._frames = FileFrames()          # each file's frames, read off the window's thread
@@ -532,19 +571,24 @@ class RecordingGroups(QWidget):
         self._numbered()
 
     # ── the drives a recording may have ──
-    def set_drives(self, drives: "dict | None") -> None:
+    def set_drives(self, drives: "dict | None", *, model: str = "", several: bool = False) -> None:
         """The drives a recording may have, by their names, each with the unit it is given in: none of them for a
-        posterior trained on spontaneous recordings alone, with which no drive is added; None while nobody knows them. A
-        drive that stands in the table stays, its files with it."""
-        drives = None if drives is None else dict(drives)
-        if drives == self._drives:
+        posterior trained on spontaneous recordings alone, with which no drive is added; None while nobody knows them. They
+        are of ``model``, which has ``several`` where the posterior may read one of them alone. A drive that stands in the
+        table stays, its files with it."""
+        drives, whose = None if drives is None else dict(drives), {"model": model, "several": several}
+        if (drives, whose) == (self._drives, self._whose):
             return
-        self._drives = drives
+        self._drives, self._whose = drives, whose
         for group in self.drives():
-            group.set_drives(drives)
+            group.set_drives(drives, **whose)
         for part in (self.add_drive_button, self._foot):
             part.setVisible(drives is None or bool(drives))
         self._joined()
+
+    def names_drives(self) -> bool:
+        """Whether the model has several drives, so that which one a recording was driven by is said."""
+        return bool(self._whose.get("several"))
 
     def takes_drives(self) -> bool:
         """Whether a recording may be driven, or nobody knows."""
@@ -559,10 +603,10 @@ class RecordingGroups(QWidget):
         row.changed.connect(lambda row=row: self._row_edited(row))
         return row
 
-    def _group(self, tones: int, on: str = "") -> Group:
-        group = Group(tones, self._new_row, on=on)
+    def _group(self, tones: int, on: str = "", of: str = "") -> Group:
+        group = Group(tones, self._new_row, on=on, of=of)
         if self._drives is not None:
-            group.set_drives(self._drives)
+            group.set_drives(self._drives, **self._whose)
         group.changed.connect(self._changed)
         group.joined.connect(self._joined)
         group.remove_pressed.connect(self.remove_drive)
@@ -575,11 +619,11 @@ class RecordingGroups(QWidget):
         return self.groups[1:]
 
     def add_drive(self, tones: int = 1) -> Group:
-        """A drive more, of ``tones`` tones, with one blank file row; of several drives, on the one the drive above it is
-        on, or the first."""
-        several = len(self._drives or ()) > 1
-        above = next((group.on() for group in reversed(self.drives()) if group.on() in self._drives), "") if several else ""
-        group = self._group(tones, (above or next(iter(self._drives))) if several else "")
+        """A drive more, of ``tones`` tones, with one blank file row; on the drive the one above it is on, or the first."""
+        given = self._drives or {}
+        above = next((group.on() for group in reversed(self.drives()) if group.on() in given and not group.asks_which()),
+                     next(iter(given), ""))
+        group = self._group(tones, above)
         group.table.add_row()
         self._joined()
         return group
@@ -795,13 +839,13 @@ class RecordingGroups(QWidget):
 
     # ── what is remembered ──
     def remembered(self) -> dict:
-        """What the table is remembered by: each drive's kind and frequencies, and which of several it is on, where anybody
-        said, and each file with its group, in the order made. Never an amplitude or a frame interval."""
+        """What the table is remembered by: each drive's kind and frequencies, and which one it is and of which model, where
+        anybody said, and each file with its group, in the order made. Never an amplitude or a frame interval."""
         places = {group: at for at, group in enumerate(self.groups)}
         which = [group.on() for group in self.drives()]
         return {"drives": [[frequency for frequency, _amplitude in group.tone_values()] for group in self.drives()],
                 "files": [[places[group], row.path.edit.text().strip()] for row, group in self.rows()],
-                **({"which": which} if any(which) else {})}
+                **({"which": which, "models": [group.of() for group in self.drives()]} if any(which) else {})}
 
     def restore(self, held) -> None:
         """The table put back from what ``remembered`` gave: its drives, of their kinds and frequencies, their
@@ -813,12 +857,13 @@ class RecordingGroups(QWidget):
         self._marked = {}
         drives = held.get("drives") if isinstance(held, dict) else None
         files = held.get("files") if isinstance(held, dict) else None
-        which = held.get("which") if isinstance(held, dict) else None
+        said = [held.get(key) if isinstance(held, dict) else None for key in ("which", "models")]
         for at, frequencies in enumerate(drives if isinstance(drives, list) else ()):
             if not isinstance(frequencies, list) or len(frequencies) not in (1, 2):
                 continue
-            on = which[at] if isinstance(which, list) and at < len(which) and isinstance(which[at], str) else ""
-            group = self._group(len(frequencies), on)
+            on, of = (one[at] if isinstance(one, list) and at < len(one) and isinstance(one[at], str) else ""
+                      for one in said)
+            group = self._group(len(frequencies), on, of)
             group.set_tone_values([(frequency if _finite(frequency) else None, None) for frequency in frequencies])
         for entry in files if isinstance(files, list) else ():
             if (isinstance(entry, list) and len(entry) == 2 and isinstance(entry[0], int)
@@ -841,12 +886,13 @@ class RecordingGroups(QWidget):
         groups, left, phase = {None: self.spontaneous}, [], None
         for condition in experiment.conditions:
             why = _cannot_be_shown(condition, self._drives)
+            if not why and phase not in (None, _phase_of(condition.components[0])):
+                why = f"{condition.name} is at another phase, and the table has one for every tone"
             if why:
                 left.append(why)
                 continue
             phase = _phase_of(condition.components[0])
-            on = condition.components[0].entry_point if len(self._drives or ()) > 1 else ""
-            group = self._group(len(condition.components), on)
+            group = self._group(len(condition.components), condition.components[0].entry_point)
             group.set_tone_values([(one.settings.get("freq"), one.settings.get("amp")) for one in condition.components])
             groups[condition.name] = group
         for recording in experiment.recordings:
@@ -864,5 +910,3 @@ class RecordingGroups(QWidget):
 
 def _finite(value) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
-            if not why and phase not in (None, _phase_of(condition.components[0])):
-                why = f"{condition.name} is at another phase, and the table has one for every tone"

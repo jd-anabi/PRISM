@@ -5,6 +5,8 @@ WHAT THESE LOCK DOWN.
     * step 5's table of recordings gives a drive's amplitude in the unit that drive is given in, a length per time for one
       on the scale of every model; with two drives it says which one a recording was driven by, and a tone reaches the
       observation's experiment on that drive; with none it offers no drive;
+    * a drive typed under one posterior, or remembered, is of that drive of that model, in that unit: with a posterior that
+      reads another it asks which it is, and starts nothing until that is said;
     * each row of the table stands whole at the size the window opens at and at its least;
     * a table filled from a saved experiment leaves out a drive it cannot show, with its recordings, one at another phase
       among them, and says which and why;
@@ -311,13 +313,125 @@ def test_with_two_drives_a_tone_reaches_the_drive_chosen(models, monkeypatch):
 
 
 def test_with_one_drive_nothing_asks_which(models):
-    """One drive is the one there is: no list of drives stands on the page or in the Tab key's order."""
+    """One drive is the one there is: no list of drives stands on the page or in the Tab key's order, nothing names it, and
+    a recording under it is of that drive by its name."""
     model = _saved("PUSHED", (("v", None),))
     page = _step5(_in_use(model, _experiment(model, ("v",))))
     page.groups.add_drive_button.click()
     drive, = page.groups.drives()
     assert not drive.which.isVisibleTo(page) and drive.which not in drive.stops()
-    assert [entry.entry_point for entry in page.groups.entries()] == [None, None]
+    assert not [said for said in _words(page) if "Driven by" in said]
+    assert [entry.entry_point for entry in page.groups.entries()] == [None, "v"]
+
+
+def _one_drive(page, folder, *, frequency: str = "30", amplitude: str = "1e-7"):
+    """The table of ``page`` with one file driven by a tone, everything in it typed but the spontaneous row, which goes."""
+    page.groups.add_drive_button.click()
+    drive, = page.groups.drives()
+    drive.frequencies[0].setText(frequency)
+    drive.amplitudes[0].setText(amplitude)
+    drive.table.rows()[0].path.set_value(_recording(folder, "driven"))
+    page.groups.spontaneous.table.rows()[0].path.set_value(_recording(folder, "alone"))
+    page._names.other_name.setText("observed_1")
+    return drive
+
+
+def _drives_handed(page, monkeypatch) -> list:
+    """The drives an inference started now is handed, each its tones' drives; none where the press starts nothing."""
+    seen = recording_dispatch(monkeypatch)
+    page.main_pressed()
+    return [[one.entry_point for one in condition.components] for _fn, args, _kwargs in seen
+            for condition in args[2].conditions]
+
+
+def test_a_drive_typed_under_one_posterior_is_not_the_next_ones(models, monkeypatch):
+    """A drive typed while the posterior in use reads one drive of a model is of that drive. With a posterior of the
+    model's other drive it asks which it is, and starts nothing until it is said; with the first in use again it is as it
+    was."""
+    model = two_drives_model("N")
+    on_f, on_g = _experiment(model, ("F",), name="on_f"), _experiment(model, ("G",), name="on_g")
+    used = _in_use(model, on_f)
+    page = _step5(used)
+    drive = _one_drive(page, models)
+    first, second = used.posterior, _posterior(used.cfg, on_g, used.prior, name="second")
+    asks = "The tone at 30 Hz: say which drive it is on."
+    for held, said in ((first, ""), (second, asks), (first, ""), (second, asks)):
+        used.screen.session.posterior = held
+        used.screen.refresh_gates()
+        _read(page)
+        assert (drive.said(), drive.asks_which()) == (said, bool(said)), held.name
+        assert drive.which.isVisibleTo(page) is bool(said), held.name
+        assert _drives_handed(page, monkeypatch) == ([] if said else [["F"]]), held.name
+    drive.which.setCurrentIndex(drive.which.findData("G"))
+    page._names.other_name.setText("observed_2")                        # the first name's experiment is written, on F
+    _read(page)
+    assert drive.said() == "" and _drives_handed(page, monkeypatch) == [["G"]]
+
+
+def test_a_drive_of_the_same_name_in_another_unit_or_of_another_model_is_another(models):
+    """What makes a drive the one typed is its name, its model and the unit its amplitude was typed in: one of the same name
+    that is another model's, or that is given in another unit now, asks which it is. Until that is said its amplitude
+    stands beside the unit it was typed in."""
+    from core.gui.widgets.recording_groups import RecordingGroups
+    groups = RecordingGroups()
+    groups.set_drives({"F": "N"}, model="ONE")
+    groups.add_drive_button.click()
+    drive, = groups.drives()
+    drive.amplitudes[0].setText("1e-7")
+    for drives, model, asks in (({"F": "N"}, "ONE", False), ({"F": "N"}, "OTHER", True), ({"F": "m/s"}, "ONE", True),
+                                ({"v": "m/s"}, "OTHER", True), ({"F": "N"}, "one", False)):
+        groups.set_drives(drives, model=model)
+        assert drive.asks_which() is asks, (drives, model)
+        words = _words(drive)
+        assert "N" in words and "m/s" not in words, (drives, words)
+    groups.set_drives({"v": "m/s"}, model="OTHER")
+    drive.which.setCurrentIndex(0)
+    assert not drive.asks_which() and "m/s" in _words(drive) and "N" not in _words(drive)
+    assert groups.entries()[1].entry_point == "v"
+
+
+def test_a_model_of_several_drives_says_which_though_its_posterior_reads_one(models):
+    """Where the model has two drives, the page and the result say which one a recording was driven by, though the posterior
+    in use reads one of them alone and nothing has to be chosen."""
+    model = two_drives_model("N")
+    used = _in_use(model, _experiment(model, ("G",)))
+    page = _step5(used)
+    page.groups.add_drive_button.click()
+    drive, = page.groups.drives()
+    assert "Driven by G" in _words(drive) and not drive.which.isVisibleTo(page) and drive.which not in drive.stops()
+    drive.frequencies[0].setText("30")
+    page.read_facts()
+    assert drive.said() == "The tone at 30 Hz on G: its amplitude is blank."
+    used.screen.session.observation = SimpleNamespace(
+        kind="observation", id="o1", name="obs_1", digest="ab" * 8,
+        manifest=SimpleNamespace(body={"mode": "sets"}, created=None, parents={}),
+        recordings=(SimpleNamespace(condition=Condition("tone_30", (_tone("G"),)), length=2.0),))
+    page._say_the_result(SimpleNamespace(
+        kind="inference", id="i1", name="", results={"recordings": [{"recording": 1, "outside": False, "past_range": []}]},
+        manifest=SimpleNamespace(parents={"observation": "o1"}, created=None)), asked="")
+    assert page.result.sentences()[0].sentence == "Recording 1 (driven at 30 Hz on G, 2 s): inside what the training saw."
+
+
+def test_a_remembered_drive_is_of_the_model_it_was_remembered_with(models):
+    """What the table is remembered by says which drive each was and of which model, one alone too. One remembered with no
+    word of it, by an earlier PRISM, is the one drive of a model that has one, and asks where the model has two."""
+    from core.gui.widgets.recording_groups import RecordingGroups
+    groups = RecordingGroups()
+    groups.set_drives({"F": "N"}, model="ONE")
+    groups.add_drive_button.click()
+    groups.drives()[0].frequencies[0].setText("30")
+    held = groups.remembered()
+    bare = {"drives": held["drives"], "files": held["files"]}
+    for given, model, several, remembered, asks in (
+            ({"F": "N"}, "ONE", False, held, False), ({"F": "N"}, "OTHER", False, held, True),
+            ({"v": "m/s"}, "OTHER", False, held, True), ({"F": "N"}, "ONE", False, bare, False),
+            ({"F": "N"}, "ONE", True, bare, True)):
+        again = RecordingGroups()
+        again.restore(remembered)
+        again.set_drives(given, model=model, several=several)
+        drive, = again.drives()
+        assert drive.asks_which() is asks, (given, model, several)
+        assert drive.tone_values() == ((30.0, None),)
 
 
 def test_the_experiments_are_not_read_as_the_gates_are_refreshed(models, monkeypatch):
