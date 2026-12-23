@@ -687,6 +687,98 @@ def test_mixed_units_are_refused_by_the_form_an_import_and_step_1(models, tmp_pa
     assert dict(found.left_out) == {"experiments/mixed.json": sentence}
 
 
+@pytest.mark.parametrize("changed, part, sentence", [
+    ({"scale": "q_scale"}, "scale", "It shows x in q_scale, which {} does not have."),
+    ({"expr": "x*1e50"}, "expr", "It records x*1e50, and a number in it is past what PRISM computes with, 3.4e38 at the most.")])
+def test_what_a_model_cannot_show_or_compute_is_refused_in_one_sentence(models, tmp_path, changed, part, sentence):
+    """A variable shown in a scale its model has not, or one that is worked out with a number no training computes with, is
+    refused where an experiment is met, each time in one sentence: under its row in the form, under the experiment in step 1,
+    in the builder's word on what no longer fits, and as an import leaves its file out. A scale of the model's drives fits."""
+    from core.gui.panels.inference.config_tab import ConfigPanel
+    from core.Helpers import model_draft
+    from tests._fixtures import build_part
+    model = two_drives_model("N")
+    sentence = sentence.format(model)
+    save_experiment_draft(_typed("sound", model, frequency=None))
+    held = _held("sound", model)
+    for name, more in (("faulty", changed), ("force", {"scale": "g_scale"}), ("plain", {"scale": None})):
+        made = replace(held, name=name, channels=(replace(held.channels[0], **more),))
+        _file(name, model).write_text(experiments.experiment_text(made), encoding="utf-8")
+    assert _errors(open_experiment(model, "faulty")) == [(part, 0, sentence)]
+    assert not _errors(open_experiment(model, "force")) and not _errors(open_experiment(model, "plain"))
+    with pytest.raises(Refusal) as refused:
+        save_experiment_draft(replace(open_experiment(model, "faulty"), about="typed"))
+    assert refused.value.message == sentence
+
+    panel = build_part(ConfigPanel, screen=None)
+    panel.model_combo.setCurrentText(model)
+    panel.experiment_choice.setCurrentIndex(panel.experiment_choice.findData("faulty"))
+    assert sentence in panel.problems()["experiment"][0]
+    said = [line.sentence for line in model_draft.read_draft(model_draft.open_draft(model)).lines if "no longer fits" in line.sentence]
+    assert len(said) == 1 and said[0].startswith(f"The experiment faulty no longer fits. {sentence} "), said
+
+    away = tmp_path / "away"
+    shutil.copytree(config.model_folder(model), away)
+    registry.unregister(model)
+    shutil.rmtree(config.model_folder(model))
+    assert dict(model_import.read_folder(away).left_out) == {"experiments/faulty.json": sentence}
+
+
+def test_a_number_worked_out_in_one_the_model_reads_is_no_fault_of_the_experiment(models):
+    """The inputs a scale is worked out from are the model's too, and so is that scale: the bounds file says which it
+    ranges. What a variable is may hold any number single precision holds."""
+    compiled = registry.get(HAIR).compiled
+    held = _held("development")
+    for scale in ("x_scale", "t_scale", "f_scale", "T", None):
+        one = replace(held, channels=(replace(held.channels[0], scale=scale),))
+        assert not set_models.cannot_use(one, HAIR, compiled), scale
+    assert set_models.cannot_use(replace(held, channels=(replace(held.channels[0], scale="k"),)), HAIR, compiled) == (
+        f"It shows x in k, which {HAIR} does not have.")
+    for expr, fits in (("x*1e38", True), ("x*1e39", False), ("exp(1000)*x", False), ("x*1e-60", True), ("x + 3e38", True)):
+        assert (set_models.cannot_record(expr, HAIR, compiled) == "") is fits, expr
+
+
+def test_the_longest_recording_is_the_one_a_training_simulates(models):
+    """A recording of so many frames that the training's own check refuses it is refused by the form, and the longest it takes
+    a training takes: under its own row in the usual set, and under the range of the lengths, with the most there can be. Of
+    ranges that long no set is drawn."""
+    from core.SBI import set_training
+    from tests._fixtures import _prior_artifact
+    cfg = typed_cfg()
+    prior = default_store().load_prior(cfg, _prior_artifact(default_store(), cfg, name="wide").id)
+    most = 8_388_608
+
+    def trains(experiment) -> bool:
+        try:
+            set_training._refuse_what_cannot_train(cfg, prior, experiment, True, registry.get(HAIR), rows=36_864)
+            return True
+        except Refusal as refused:
+            assert refused.field == "experiment", refused
+            return False
+
+    for frames, fits in ((most, True), (most + 1, False), (2 * most, False), (2 * most + 1, False)):
+        length = frames / 1000
+        draft = _typed()
+        _type(draft, length=(1.0, length))
+        family = replace(_held("development").family, length=Box(1.0, length, "log"))
+        assert trains(replace(_held("development"), family=family)) is fits, frames
+        said = _errors(draft)
+        assert [(part, row) for part, row, _said in said] == ([] if fits else [("length", None)]), (frames, said)
+        usual = _typed()
+        usual.drives[0]["length"] = length
+        found = _errors(usual)
+        assert [(part, row) for part, row, _said in found] == ([] if fits else [("length", 0)]), (frames, found)
+        if fits:
+            assert trains(_sound(usual).experiment) and len(read_experiment_draft(usual).drawn) == 3
+        else:
+            assert not read_experiment_draft(usual).drawn and not read_experiment_draft(draft).drawn
+            for sentence in (said[0][2], found[0][2]):
+                assert "At 1 ms a frame, a training simulates recordings of 8,388,608 frames at the most, 8380 s" in sentence
+    draft = _typed(frequency=None)
+    draft.interval = 1e-300                                                           # mistyped, and no number of frames
+    assert {(part, row) for part, row, _said in _errors(draft)} == {("length", "spontaneous"), ("length", 0)}
+
+
 def test_what_asks_for_attention(models):
     """What a person should know and nothing stops: that a variable has no measurement noise, that one frame is much of
     the model's own time, and that the model is too slow to settle at such short frames, each in the words the other

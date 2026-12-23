@@ -59,8 +59,8 @@ SHORTEST_FRAMES = 513
 FIRST_COUNT, FIRST_LENGTH = 2, 10.0
 #: The most a count may be: a training holds a place for each recording of the largest set it may draw.
 MOST = 1000
-#: The most frames of a recording that are counted: past it an interval was mistyped.
-MOST_FRAMES = 10 ** 9
+#: The fewest fine steps the simulator takes from a frame to the next at any time scale under the model's longest.
+FEWEST_STEPS = 2
 #: The sets shown beside the ranges.
 SETS_SHOWN = 3
 #: What the ranges are of, in the order the form shows them: each of the parts of the family of designs a training draws
@@ -528,8 +528,10 @@ def _judge_what_is_recorded(draft: ExperimentDraft) -> list[Line]:
             why = set_models.cannot_record(expr, draft.model, draft.of.compiled)
             if why:
                 lines.append(_error(why, "expr", at))
-        if one["scale"] == "":
-            lines.append(_error(f"Choose what {name or 'it'} is shown in: a scale of the model, or no unit.", "scale", at))
+        why = (f"Choose what {name or 'it'} is shown in: a scale of the model, or no unit." if one["scale"] == "" else
+               set_models.cannot_show(name or "it", one["scale"], draft.model, draft.of.compiled))
+        if why:
+            lines.append(_error(why, "scale", at))
         if one["noise"] is not None and not (_number(one["noise"]) and one["noise"] >= 0):
             lines.append(_error("The noise is a standard deviation: 0 or more.", "noise", at))
     return lines
@@ -577,14 +579,40 @@ def _too_fast(interval: float) -> str:
             f"one that is under {0.5 / interval:g} Hz, or a shorter frame interval.")
 
 
+def _too_long(length: float, interval: float) -> str:
+    """Why no training takes recordings of ``length`` seconds at frames ``interval`` apart: the simulator, asked here,
+    counts a recording's fine steps, and refuses one of too many. It takes one step a frame at the model's longest time
+    scale alone, and two or more at every shorter one, so a recording of too many at two leaves a training none to draw. ""
+    for one it takes."""
+    from core.SBI import clock
+    from core.Solvers import fused
+    frames = length / interval
+    if math.isfinite(frames):
+        try:
+            fused.refuse_past_the_guard(clock.frame_clock(interval, 1.0, max(round(frames), 1), interval, 0,
+                                                          stride=FEWEST_STEPS))
+            return ""
+        except Refusal:
+            pass
+    most = fused.MAX_FINE_STEPS // FEWEST_STEPS
+    return (f"At {frame_steps.in_ms(interval)} a frame, a training simulates recordings of {most:,} frames at the most, "
+            f"{_down(most * interval)} s, and this is {length:g} s. Type a shorter one, or a longer frame interval.")
+
+
+def _down(number: float) -> str:
+    """``number``, above 0, in three figures and no larger than it is."""
+    figure = 10.0 ** (math.floor(math.log10(number)) - 2) if number > 0 else 0.0
+    return f"{math.floor(number / figure) * figure:g}" if figure else "0"
+
+
 def _judge_length(length, interval, row) -> list[Line]:
     if not _above(length):
         return [_error("Type how long each recording is, in seconds.", "length", row)]
     if not interval:
         return []
-    if not length / interval <= MOST_FRAMES:
-        return [_error(f"At {frame_steps.in_ms(interval)} a frame, {length:g} s is more than {MOST_FRAMES:,} frames. Look at the "
-                       f"frame interval.", "length", row)]
+    long = _too_long(length, interval)
+    if long:
+        return [_error(long, "length", row)]
     if round(length / interval) < SHORTEST_FRAMES:
         return [_error(f"A training reads recordings of {SHORTEST_FRAMES} frames or more, {_shortest(interval):g} s at "
                        f"{frame_steps.in_ms(interval)} a frame, and this is {length:g} s.", "length", row)]
@@ -610,8 +638,9 @@ def _judge_range(filled: ExperimentDraft, key: str) -> str:
     if key == "recordings" and hi < 1:
         return "A set has one recording at the least."
     if key == "length" and interval:
-        if not hi / interval <= MOST_FRAMES:
-            return f"At {frame_steps.in_ms(interval)} a frame, {hi:g} s is more than {MOST_FRAMES:,} frames."
+        long = _too_long(hi, interval)
+        if long:
+            return long
         if math.ceil(lo / interval * (1 - experiments.FRAME_TOLERANCE)) < SHORTEST_FRAMES:
             return (f"A training reads recordings of {SHORTEST_FRAMES} frames or more: at {frame_steps.in_ms(interval)} a frame "
                     f"the lower end is {_shortest(interval):g} s at the least.")

@@ -10,8 +10,9 @@ its folder of experiments (``core.config.experiments_folder``), or none it has c
 one the model cannot be used with (``cannot_use``). ``trainable_models`` are the others. The registry and those files are
 read, a model's until one can be used.
 
-AN EXPERIMENT THE MODEL CANNOT BE USED WITH (``cannot_use``) records or drives what the model has not, or drives it in
-several units. The window's first step, an import and the page an experiment is typed on ask it here, in one set of words.
+AN EXPERIMENT THE MODEL CANNOT BE USED WITH (``cannot_use``) records or drives what the model has not, shows what it
+records in a scale the model has not, or drives it in several units. The window's first step, an import, the page a model
+is typed on and the page an experiment is typed on ask it here, in one set of words.
 
 Its head imports the standard library alone: ``core.config`` and ``core.registry``, the two modules it reads, import
 torch, so they are imported inside the functions as they are called, and importing this module loads no torch. Nothing
@@ -83,10 +84,10 @@ def experiment_trouble(model: str, path) -> str:
 
 def cannot_use(experiment, name: str, compiled) -> str:
     """Why ``experiment``, one of the model ``name``, cannot be used with it: it records or drives what the model has not,
-    or drives it in several units; "" when it can."""
+    shows it in a scale the model has not, or drives it in several units; "" when it can."""
     from core import drives
     for channel in experiment.channels:
-        why = cannot_record(channel.expr, name, compiled)
+        why = cannot_record(channel.expr, name, compiled) or cannot_show(channel.name, channel.scale, name, compiled)
         if why:
             return why
     driven = [component.entry_point for condition in experiment.conditions for component in condition.components]
@@ -100,16 +101,33 @@ def cannot_use(experiment, name: str, compiled) -> str:
         f"one drive, {compiled.entry_names[0]}." if compiled.entry_names else "no drives.")
 
 
+def cannot_show(what: str, scale, name: str, compiled) -> str:
+    """Why ``what``, a variable an experiment of the model ``name`` records, cannot be shown in ``scale``: one the model has
+    not; "" when it can, and for one shown in no unit, None. A model has its length and its time scale, those its drives are
+    divided by, and what one of these is worked out from; which of them have a range is the bounds file's to say."""
+    has = {"x_scale", "t_scale", *(one for entry in compiled.entry_points for one in (entry.scale, *entry.inputs))}
+    return "" if scale is None or scale in has else f"It shows {what} in {scale}, which {name} does not have."
+
+
 def cannot_record(what: str, name: str, compiled) -> str:
     """Why nothing of the model ``name`` can be recorded as ``what``, an expression: the names in it that are no quantity a
-    recording is made of, or that it does not read, the model's own reader having refused it in the words of its file; ""
-    when it can be."""
+    recording is made of, that it does not read, the model's own reader having refused it in the words of its file, or that
+    a number in it is none in single precision, in which a training computes it (``core.Models.cuda_model``); "" when it can
+    be."""
+    from core.Models import cuda_model
     from core.Models.user_model import RESERVED_NAMES, ModelParseError, compile_channel, identifiers
     try:
         compile_channel(compiled, "recorded", what)
-        return ""
     except ModelParseError:
         has = {*compiled.var_names, *compiled.param_names, *compiled.intermediate_names, *RESERVED_NAMES}
+    else:
+        try:
+            cuda_model.model_source(compiled, [("recorded", what)])
+        except ModelParseError as refused:
+            if refused.field == "experiment":                    # keyed to the model, the fault is an equation's
+                return (f"It records {what.strip()}, and a number in it is past what PRISM computes with, 3.4e38 at the "
+                        f"most.")
+        return ""
     missing = _listed(dict.fromkeys(one for one in identifiers(what) if one not in has))
     if not missing:
         return f"It records {what.strip() or 'nothing'}, which cannot be read."
