@@ -105,6 +105,8 @@ def _other_rows(monkeypatch):
 _TEXT_ONLY = {
     ("core.SBI.fit_state", "[fit] could not write the kept training's log after pass"):
         "a warning said from the engine",
+    ("core.SBI.fit_state", "[fit] the kept training {}: {}"):
+        "a warning said from the engine: the input files no copy could be kept of",
 }
 # How the engine's lines the window read begin: the scan reads every line that begins so, so that one the table does
 # not read is named, of the sets of recordings' modules (``[fit]``) and of any other that still writes such a line.
