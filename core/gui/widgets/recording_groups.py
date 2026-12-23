@@ -102,7 +102,12 @@ def drive_words(tones, place: int, on: "str | None" = None) -> str:
 
 def _cannot_be_shown(condition, drives: "dict | None") -> str:
     """Why the drive ``condition`` of a saved experiment is none this table holds, with ``drives`` those a recording may
-    have, None while nobody knows them: its name and what it is; "" for one it holds."""
+    have, None while nobody knows them: its name and what it is; "" for one it holds. The phase the table has for every
+    tone is another drive's to say too (``RecordingGroups.fill_from``)."""
+def _phase_of(component) -> float:
+    return float(component.settings.get("phase") or 0.0)
+
+
     held, on = condition.components, list(dict.fromkeys(one.entry_point for one in condition.components))
     if any(one.kind != "sin" for one in held):
         return f"{condition.name} is not of tones alone"
@@ -115,6 +120,8 @@ def _cannot_be_shown(condition, drives: "dict | None") -> str:
     if drives is not None and on[0] not in drives:
         return f"{condition.name} is on {on[0]}, which the posterior in use was not trained on"
     return ""
+    if len({_phase_of(one) for one in held}) > 1:
+        return f"{condition.name} has tones at two phases, and the table has one for every tone"
 
 
 def read_of(path: str, variables: int = 1) -> "tuple[int, int | None]":
@@ -821,21 +828,23 @@ class RecordingGroups(QWidget):
             self.spontaneous.table.add_row()
         self._joined()
 
-    def fill_from(self, experiment) -> list:
+    def fill_from(self, experiment) -> tuple:
         """The table filled from a saved bench experiment: one drive a condition, its tones' frequencies and amplitudes
         and the drive they are on, and a blank file row a recording, under its condition's group, in the experiment's
-        order. A condition this table does not hold, one the posterior in use was not trained on among them, is left out
-        with its recordings, which are no other drive's: what each is, in words."""
+        order. A condition this table does not hold, one the posterior in use was not trained on among them, or one at
+        another phase than the first it holds, is left out with its recordings, which are no other drive's. What each of
+        those is, in words, and the phase of the drives filled, None for none: ``(left, phase)``."""
         for group in list(self.drives()):
             self._take_away(group)
         self.spontaneous.table.set_value([])
         self._marked = {}
-        groups, left = {None: self.spontaneous}, []
+        groups, left, phase = {None: self.spontaneous}, [], None
         for condition in experiment.conditions:
             why = _cannot_be_shown(condition, self._drives)
             if why:
                 left.append(why)
                 continue
+            phase = _phase_of(condition.components[0])
             on = condition.components[0].entry_point if len(self._drives or ()) > 1 else ""
             group = self._group(len(condition.components), on)
             group.set_tone_values([(one.settings.get("freq"), one.settings.get("amp")) for one in condition.components])
@@ -846,7 +855,7 @@ class RecordingGroups(QWidget):
         if not self.rows():
             self.spontaneous.table.add_row()
         self._joined()
-        return left
+        return left, phase
 
     def stops(self) -> list:
         add = [self.add_drive_button] if self.takes_drives() else []
@@ -855,3 +864,5 @@ class RecordingGroups(QWidget):
 
 def _finite(value) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+            if not why and phase not in (None, _phase_of(condition.components[0])):
+                why = f"{condition.name} is at another phase, and the table has one for every tone"

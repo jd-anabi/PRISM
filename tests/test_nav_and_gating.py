@@ -3177,8 +3177,8 @@ def test_a_refusal_under_a_row_follows_its_number_and_goes_with_its_row(tmp_path
 
 def test_fill_sets_the_drives_phase_its_saved_tones_share(tmp_path, monkeypatch):
     """The drive's phase is one for every tone of the table: filled from a saved bench experiment whose tones share a
-    phase, the phase box takes it; one whose tones' phases differ, which the window never writes, leaves it as it
-    was."""
+    phase, the phase box takes it; of one whose tones' phases differ, which the window never writes, it takes the first
+    drive's, and a drive at another is left out and said."""
     from core import experiments
     with _inference_on_sets(tmp_path, monkeypatch) as (_screen, page, _cfg, posterior, bench):
         for name, phases in (("shared", (0.5, 0.5)), ("apart", (0.25, 1.0))):
@@ -3193,8 +3193,11 @@ def test_fill_sets_the_drives_phase_its_saved_tones_share(tmp_path, monkeypatch)
         assert page.form.rows["drive_phase"].value() == 0.5
         page.bench_picker.restore_key("apart.json")
         page.fill_button.click()
-        assert [group.tone_values() for group in page.groups.drives()] == [((31.64, 2e-12),), ((100.0, 1e-12),)]
-        assert page.form.rows["drive_phase"].value() == 0.5
+        assert [group.tone_values() for group in page.groups.drives()] == [((31.64, 2e-12),)]
+        assert page.form.rows["drive_phase"].value() == 0.25
+        assert page.form.rows["bench"].line.words == (
+            "One drive of apart is left out, with its recordings: tone_100 is at another phase, and the table has one for "
+            "every tone.")
 
 
 def test_a_saved_bench_experiment_that_cannot_be_read_is_said_under_its_list(tmp_path, monkeypatch):

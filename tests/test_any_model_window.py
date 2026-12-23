@@ -6,8 +6,8 @@ WHAT THESE LOCK DOWN.
       on the scale of every model; with two drives it says which one a recording was driven by, and a tone reaches the
       observation's experiment on that drive; with none it offers no drive;
     * each row of the table stands whole at the size the window opens at and at its least;
-    * a table filled from a saved experiment leaves out a drive it cannot show, with its recordings, and says which and
-      why;
+    * a table filled from a saved experiment leaves out a drive it cannot show, with its recordings, one at another phase
+      among them, and says which and why;
     * the box of every recording's frame interval follows the posterior in use as soon as no row holds a file;
     * steps 1 and 2 say a frame that is a coarse step for the model, and step 2 that a drive's scale changes nothing only
       where the experiment draws no such drive; how long a prior takes to build is said from a build of the same model;
@@ -475,6 +475,32 @@ def test_a_fill_leaves_a_drive_the_table_cannot_show_and_says_which(models):
     assert said == ("4 drives of earlier are left out, with their recordings: three has 3 tones, and a drive here has one "
                     "or two; stepped is not of tones alone; pushed has a constant part, which a drive here has not; across "
                     "is on F and G at once.")
+
+
+def test_a_fill_takes_the_phase_of_the_drives_it_fills(models):
+    """The table has one phase for every tone. It takes that of the first drive that fills it, whatever a drive left out
+    was at; a drive at another phase, or of two tones at two, is left out and said."""
+    model = two_drives_model("N")
+    experiment = _experiment(model, ("F", "G"))
+    page = _step5(_in_use(model, experiment))
+    phase = page.form.rows["drive_phase"]
+
+    def at(phase, freq=30.0):
+        tone = _tone("F", freq)
+        return replace(tone, settings={**tone.settings, "phase": phase})
+
+    _bench(page, experiment, {"stepped": (_tone("F", kind="step"),), "one": (at(1.0),)}, name="beside")
+    assert phase.value() == 1.0 and len(page.groups.drives()) == 1
+    assert _line(page, "bench") == ("warn", "One drive of beside is left out, with its recordings: stepped is not of tones "
+                                            "alone.")
+    _bench(page, experiment, {"a": (at(2.0),), "b": (at(1.0, 31.0),), "c": (at(2.0, 32.0),),
+                              "d": (at(2.0, 33.0), at(1.0, 34.0))}, name="two")
+    assert phase.value() == 2.0 and [drive.tone_values()[0][0] for drive in page.groups.drives()] == [30.0, 32.0]
+    assert _line(page, "bench") == ("warn", "2 drives of two are left out, with their recordings: b is at another phase, "
+                                            "and the table has one for every tone; d has tones at two phases, and the table "
+                                            "has one for every tone.")
+    _bench(page, experiment, {"stepped": (_tone("F", kind="step"),)}, name="none")
+    assert phase.value() == 2.0, "a fill of no drive moved the phase"
 
 
 def test_a_fill_that_leaves_nothing_out_says_nothing(models):

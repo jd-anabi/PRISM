@@ -821,9 +821,9 @@ class InferPanel(StepPage):
     def _fill_pressed(self) -> None:
         """"Fill the table": the drives of the saved bench experiment chosen, each with its tones' frequencies and
         amplitudes, and a blank file row a recording under its drive; its frame interval in the box of every
-        recording's; and the drive's phase, when its tones share one (the table takes one phase for every tone). One
+        recording's; and the phase of the drives that filled it (the table takes one phase for every tone). One
         that cannot be read is said under the list it was chosen from, until another is chosen, and so is each of its
-        drives the table does not hold, left out with its recordings."""
+        drives the table does not hold, one at another phase among them, left out with its recordings."""
         path = self.bench_picker.selected_path()
         if not path:
             return
@@ -832,15 +832,14 @@ class InferPanel(StepPage):
         except experiments.ExperimentRefusal as refused:
             self.form.rows["bench"].set_line("err", str(refused))
             return
-        left = left_out_words(saved.name, self.groups.fill_from(saved))
+        left, phase = self.groups.fill_from(saved)
+        left = left_out_words(saved.name, left)
         self.form.rows["bench"].set_line("warn" if left else "", left)
         interval = f"{saved.frame_interval * 1000.0:g}"
         self.every.setText(interval)
         self._every_changed(interval)        # its recordings' own, though the box held that number already
-        phases = {component.settings.get("phase", 0.0) for condition in saved.conditions
-                  for component in condition.components}
-        if len(phases) == 1:
-            self.form.rows["drive_phase"].set_value(float(phases.pop()))
+        if phase is not None:
+            self.form.rows["drive_phase"].set_value(phase)
         self.redraw()
 
     # ── the press ──
