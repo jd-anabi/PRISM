@@ -902,12 +902,15 @@ def test_the_page_says_what_a_time_scale_drawn_again_is_read_against(tmp_path, m
 def test_a_design_not_run_says_where_its_bar_will_be_judged(tmp_path, monkeypatch):
     """Before any record of the pass rule, each design's block says where the narrowing of the posterior is judged, by
     its parameters and the sets it is checked on: at two recordings for the box the bar was measured on and a pair of
-    10 s; at the bench design for a pair of another length, and for a box of other parameters."""
-    from tests._fixtures import typed_cfg
+    10 s; at the bench design for a pair of another length, and for a box of other parameters. A record of an earlier
+    build, which names no such design, says where its own reading was judged; a design not run yet says where its next
+    run's will be all the same."""
+    from core.artifacts import default_store
+    from tests._fixtures import build_pass_rule_record, typed_cfg
     trained = _by_hand("development")
     short = replace(trained, recordings=tuple(replace(one, length=5.0) for one in trained.recordings))
     at_two, at_bench = ("judged at two recordings", "spontaneous-pair"), ("judged at the bench design", "bench")
-    with _checks_of_a_set_posterior(tmp_path, monkeypatch) as (screen, page, _cfg, _prior, posterior):
+    with _checks_of_a_set_posterior(tmp_path, monkeypatch) as (screen, page, _cfg, prior, posterior):
         boxes = {bounds: typed_cfg(bounds) for bounds in ("master_tier1.txt", "master.txt")}
         _folder(tmp_path / "made", monkeypatch)
         for bounds, experiment, (elsewhere, where) in (("master_tier1.txt", trained, at_two),
@@ -918,6 +921,12 @@ def test_a_design_not_run_says_where_its_bar_will_be_judged(tmp_path, monkeypatc
             for name in check_sets.NAMES:
                 assert _floor_figure(page, name) == (("narrowing", "no reading", "") if name == where else
                                                      (elsewhere, "", "")), (name, bounds, experiment is short)
+        build_pass_rule_record(default_store(), None, posterior=posterior.id, prior=prior.id,
+                               designs={"spontaneous-pair": True}, trained_for=trained)
+        page.read_facts()
+        assert _floor_figure(page, "spontaneous-pair") == ("narrowing", "0.100", "at most 0.2")
+        assert _floor_figure(page, "bench") == ("narrowing", "no reading", "")
+        assert _floor_figure(page, "largest") == ("judged at the bench design", "", "")
 
 
 def test_the_rules_names_are_the_set_paths():

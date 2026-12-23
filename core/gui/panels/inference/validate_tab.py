@@ -617,12 +617,13 @@ class ValidatePanel(StepPage):
         return abouts
 
     def _judged_in(self, readings) -> "str | None":
-        """The design a design not run yet says the narrowing is judged at: the one the posterior's records name, as
-        they were read (two spontaneous recordings for records that name none), else, with no record, by its sets."""
+        """The design a design not run yet says the narrowing is judged at: where its next run's is, by the posterior's
+        sets as last read; where those do not say it, the one its records name (two spontaneous recordings for records
+        that name none)."""
+        if self._judged_at is not None and self._abouts_in_use():
+            return self._judged_at
         floor = next((one.floor for one in readings.designs if one.floor is not None), None) if readings else None
-        if floor is not None:
-            return floor.get("judged_at") or check_readings.FLOOR_DESIGN
-        return self._judged_at if self._abouts_in_use() else None
+        return None if floor is None else floor.get("judged_at") or check_readings.FLOOR_DESIGN
 
     def _where_judged(self) -> "str | None":
         """The design the narrowing of a posterior of the parameters in use is judged at, by its sets as last read
