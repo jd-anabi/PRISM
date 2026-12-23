@@ -84,9 +84,10 @@ CANNOT_OPEN = "The experiment {} cannot be opened. {}"
 CANNOT_READ = "Its file cannot be read."
 CANNOT_BEGIN, CANNOT_READ_MODEL = "No new experiment can be begun. {}", "The files of its model cannot be read."
 #: What is said of a number typed while another unit stood beside it than the one it is read in now: an amplitude, with its
-#: drive and its unit, and the two ends of a range, by its label.
+#: drive and its unit, and the two ends of a range, by its label, or the one of them that was.
 AMPLITUDE_TYPED_IN = "The amplitude {} was typed in {}, and {} is given in {}: the number stands as it was typed."
 RANGE_TYPED_IN = ("The range of the {}, {} to {}, was typed in {}, and is in {} now: its numbers stand as they were typed.")
+END_TYPED_IN = "The {} end of the range of the {}, {}, was typed in {}, and is in {} now: it stands as it was typed."
 #: How often a variable is recorded, in the line of what is rarely changed.
 EVERY_SET, HALF_THE_SETS, SHARE_OF_THE_SETS = "every set", "half the sets", "{:g} % of the sets"
 NO_SHARE = "a share of the sets that is still to be typed"
@@ -524,18 +525,25 @@ class ExperimentScreen(TypedPage):
 
     def _typed_elsewhere(self) -> list:
         """That a number stands as it was typed while another unit stood beside it: an amplitude of the usual set, once another
-        drive is chosen, and a range a person typed, once the usual set is of another drive. Until it is typed again."""
+        drive is chosen, and each end of a range a person typed, once the usual set is of another drive. Until it is typed
+        again."""
         said = []
         for amplitude, was, drive, unit in (row.typed_elsewhere() for row in self.drives):
             if amplitude and drive and _another(was, unit):
                 said.append(AMPLITUDE_TYPED_IN.format(amplitude, was, drive, unit))
         for key in ("amp", "offset"):
             row = self.ranges[key]
-            lo, hi, was, unit = row.typed_elsewhere()
-            whole = None not in row.held() and any(row.held())           # zero is zero in any unit
-            if key in self._draft.typed and not row.isHidden() and whole and _another(was, unit):
-                label = row.label.text()
-                said.append(RANGE_TYPED_IN.format(label[:1].lower() + label[1:], lo, hi, was, unit))
+            if key not in self._draft.typed or row.isHidden() or None in row.held():
+                continue
+            ((lo, lo_was), (hi, hi_was)), unit = row.typed_elsewhere()
+            label = row.label.text()[:1].lower() + row.label.text()[1:]
+            elsewhere = [_another(lo_was, unit), _another(hi_was, unit)]
+            if all(elsewhere) and not _another(lo_was, hi_was):
+                if any(row.held()):                                      # zero is zero in any unit
+                    said.append(RANGE_TYPED_IN.format(label, lo, hi, lo_was, unit))
+                continue
+            said += [END_TYPED_IN.format(which, label, end, was, unit) for which, end, was, value, moved in
+                     zip(("lower", "upper"), (lo, hi), (lo_was, hi_was), row.held(), elsewhere) if moved and value]
         return [Line("warn", sentence) for sentence in said]
 
     def _not_numbers(self, lines) -> list:

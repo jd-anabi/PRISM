@@ -449,9 +449,9 @@ class RangeRow(_Row):
         self.grid.addWidget(self.line, 1, 0, 1, 7)
         self.grid.setColumnStretch(6, 1)
         self._typed = self._showing = False
-        self._beside: "str | None" = unit                        # the unit its ends were typed in; None: the next one shown
-        for field in ends:
-            field.textChanged.connect(self._text_changed)
+        self._beside: "list[str | None]" = [unit, unit]          # the unit each end was typed in; None: the next one shown
+        for at, field in enumerate(ends):
+            field.textChanged.connect(lambda _text, at=at: self._text_changed(at))
 
     def _name_the_fields(self, words: str) -> None:
         for field, said in ((self.lo, "Lower end of {}"), (self.hi, "Upper end of {}")):
@@ -463,21 +463,20 @@ class RangeRow(_Row):
             self.label.setText(words)
             self._name_the_fields(words)
 
-    def _text_changed(self, *_text) -> None:
+    def _text_changed(self, at: int) -> None:
         self._typed |= not self._showing
-        self._beside = None if self._showing else self.unit.text()
+        self._beside[at] = None if self._showing else self.unit.text()
         self.changed.emit()
 
     def set_unit(self, unit: str) -> None:
         """The unit its ends are read in. Those the page shows are in the one it says next."""
         self.unit.setText(unit)
-        if self._beside is None:
-            self._beside = unit
+        self._beside = [unit if was is None else was for was in self._beside]
 
     def typed_elsewhere(self) -> tuple:
-        """Its ends as they stand, the unit that stood beside them as they were typed, and the one they are read in: for the
-        page, which says it where the two are not one."""
-        return self.lo.text().strip(), self.hi.text().strip(), self._beside or "", self.unit.text()
+        """Each of its ends as it stands, with the unit that stood beside it as it was typed; and the one they are read in:
+        for the page, which says it where the two are not one."""
+        return tuple((field.text().strip(), was or "") for field, was in zip(self._fields(), self._beside)), self.unit.text()
 
     def take_typed(self) -> bool:
         """Whether a person typed into it since this was asked last."""
@@ -488,7 +487,7 @@ class RangeRow(_Row):
         return [self.lo.value_or_none(), self.hi.value_or_none()]
 
     def show_ends(self, ends) -> None:
-        self._showing = True
+        self._showing, self._beside = True, [None, None]         # an end that reads as it did is the page's too
         try:
             for field, value in zip((self.lo, self.hi), ends):
                 show_in(field, value)

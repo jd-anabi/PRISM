@@ -302,8 +302,9 @@ def test_a_number_half_typed_goes_with_the_experiment_it_was_typed_in(page):
 
 def test_a_number_typed_in_one_unit_and_read_in_another_is_said(page, models):
     """An amplitude and its range typed under a drive in newtons are the same numbers under one in piconewtons. Each is said
-    before the save, with the number, until it is typed again; neither stops the save. A range PRISM proposes follows the
-    usual set, and is said nothing of; nor is the amplitude of an experiment opened from its file."""
+    before the save, with the number, until it is typed again, one end of the range alone where the other was; neither
+    stops the save. A range PRISM proposes follows the usual set, and is said nothing of; nor is the amplitude of an
+    experiment opened from its file."""
     model = two_drives_model("pN")
     page.begin(model)
     drive = _usual(page, amp="2")
@@ -335,6 +336,10 @@ def test_a_number_typed_in_one_unit_and_read_in_another_is_said(page, models):
     assert range_ in told()
     _type(drive.amp, "3")
     _type(page.ranges["amp"].lo, "0.15")
+    assert told() == ["The upper end of the range of the drive amplitude, 50, was typed in N, and is in pN now: it stands as "
+                      "it was typed."]
+    assert page.save_button.isEnabled() and not _said(page, "err")
+    _type(page.ranges["amp"].hi, "50")
     assert told() == []
     _type(page.ranges["amp"].lo, "0.1")
     page.save_button.click()
@@ -343,6 +348,46 @@ def test_a_number_typed_in_one_unit_and_read_in_another_is_said(page, models):
     assert told() == []
     page.drives[0].entry.setCurrentIndex(0)
     assert [said.split(",")[0] for said in told()] == ["The amplitude 3 was typed in pN", "The range of the drive amplitude"]
+
+
+def test_each_end_of_a_range_is_in_the_unit_it_was_typed_in(page, models):
+    """The two ends of the range of a drive's constant part, typed in one unit and read in another, are said together, and
+    each alone once the other is typed again; an end of zero is zero in any unit, so nothing is said of it alone. An end the
+    page proposed beside the one typed is in the unit that stood there then."""
+    model = two_drives_model("pN")
+    page.begin(model)
+    page.fold.set_open(True)
+    drive, row = _usual(page, amp="2"), page.ranges["offset"]
+
+    def told() -> list:
+        page.read_now()
+        return [said.removeprefix("Attention. ") for said in _said(page, "warn").split("\n")
+                if "typed in" in said and "constant" in said]
+
+    name = row.label.text()[:1].lower() + row.label.text()[1:]
+    end = "The {} end of the range of the {}, {}, was typed in N, and is in pN now: it stands as it was typed."
+    _type(row.hi, "7")
+    assert row.lo.text() == "0" and told() == []
+    drive.entry.setCurrentIndex(1)
+    assert told() == [f"The range of the {name}, 0 to 7, was typed in N, and is in pN now: its numbers stand as they were "
+                      "typed."]
+    _type(row.hi, "8")
+    assert told() == [], "an end of zero"
+    drive.entry.setCurrentIndex(0)
+    page.read_now()
+    _type(row.lo, "1")
+    _type(row.hi, "9")
+    drive.entry.setCurrentIndex(1)
+    page.read_now()
+    _type(row.hi, "10")
+    assert told() == [end.format("lower", name, "1")]
+    _type(row.lo, "2")
+    assert told() == []
+    drive.entry.setCurrentIndex(0)
+    page.read_now()
+    _type(row.hi, "11")
+    drive.entry.setCurrentIndex(1)
+    assert told() == [end.format("upper", name, "11")], "the lower end was typed in the unit it is read in"
 
 
 def test_an_amplitude_range_that_outlives_its_drive_says_the_unit_it_was_typed_in(page, models, monkeypatch):
