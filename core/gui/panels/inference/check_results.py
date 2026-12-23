@@ -43,6 +43,7 @@ NO_CALIBRATION_TEXT = "Its calibration's record is not among the records read."
 #: The floor's sentences: judged at two spontaneous recordings, reported at any other design; and for a posterior no
 #: bar was measured for, what it is held to, the parameter that narrowed most, and where else it is judged.
 FLOOR_READ_TEXT = "Narrowing averaged over the {} parameters but {}: {:.3f}."
+FLOOR_READ_ALL_TEXT = "Narrowing averaged over the {} parameters: {:.3f}."
 FLOOR_JUDGED_TEXT = "It is judged here, where it must be at most {:g}."
 FLOOR_REPORTED_TEXT = "It is judged at two spontaneous recordings; here it is reported, not judged."
 FLOOR_NO_BAR_TEXT = "No bar was measured for this model."
@@ -221,7 +222,7 @@ def calibration_section(entry: Mapping, manifest: "Mapping | None") -> tuple[str
 
 def floor_section(design: str, entry: Mapping, manifest: "Mapping | None") -> tuple[str, str]:
     """The floor's section: its state (Passed or Failed where it is judged, a verdict that cannot be read said as such,
-    else Reported) and its sentence, its narrowing averaged over every parameter but the temperature; for a posterior no
+    else Reported) and its sentence, its narrowing averaged over every parameter but a temperature; for a posterior no
     bar was measured for, judged, what it is held to and the parameter that narrowed most; and, where a time scale was
     drawn again, how its narrowing is to be read."""
     floor = entry.get("floor") if isinstance(entry.get("floor"), Mapping) else {}
@@ -233,8 +234,14 @@ def floor_section(design: str, entry: Mapping, manifest: "Mapping | None") -> tu
     left = [one.get("name") for one in parameters if one.get("name") not in counted]
     learned = floor.get("judged") is True and floor.get("rule") == LEARNED_RULE and _real(floor.get("bar")) is not None
     too_long = _too_long_said(floor, learned, parameters)
-    read = (FLOOR_READ_TEXT.format(len(counted), ", ".join(map(str, left)), spread)
-            if spread is not None and counted and left else "" if spread is None else f"{spread:.3f}.")
+    if spread is None:
+        read = ""
+    elif not counted:                        # the calibration's record, which names them, is not there to be read
+        read = f"{spread:.3f}."
+    elif left:
+        read = FLOOR_READ_TEXT.format(len(counted), ", ".join(map(str, left)), spread)
+    else:                                    # a model that takes no temperature
+        read = FLOOR_READ_ALL_TEXT.format(len(counted), spread)
     if floor.get("judged") is True:
         bar = _real(floor.get("bar"))
         state = _state(floor.get("holds"))

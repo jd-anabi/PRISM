@@ -13,8 +13,8 @@ WHAT THESE LOCK DOWN.
     * a table filled from a saved experiment leaves out a drive it cannot show, with its recordings, one at another phase
       among them, and says which and why;
     * the box of every recording's frame interval follows the posterior in use as soon as no row holds a file;
-    * step 4 says what each design's set holds, one read from a file with no description among them, and how long the sets
-      are in all in the digits a person types;
+    * step 4 says what each design's set holds, one read from a file with no description among them, how long the sets are
+      in all in the digits a person types, and what a narrowing is averaged over;
     * steps 1 and 2 say a frame that is a coarse step for the model, and step 2 that a drive's scale changes nothing only
       where the experiment draws no such drive; how long a prior takes to build is said from a build of the same model;
     * step 6 opens at no more directions than the model has parameters;
@@ -978,6 +978,16 @@ def test_a_set_read_from_a_file_with_no_description_still_says_what_it_holds(mod
     infer.modes.set_value("cell")
     infer.read_facts()
     assert infer.design_list.currentData() == "bench" and holds in infer.design_said.text(), infer.design_said.text()
+
+
+def test_a_narrowing_averaged_over_every_parameter_says_so():
+    """A model that takes no temperature has its narrowing averaged over all of its parameters: a design's page says that
+    of the number, as it says of the hair bundle's which one is left out."""
+    from core.gui.panels.inference import check_results
+    entry = {"floor": {"spread": 1.012, "judged": False, "judged_at": "bench"}}
+    results = {"floor": {"parameters": ["k", "d"]}, "parameters": [{"name": "k"}, {"name": "d"}]}
+    state, said = check_results.floor_section("largest", entry, {"body": {"results": results}})
+    assert state == "Reported" and said.startswith("Narrowing averaged over the 2 parameters: 1.012. It is judged at "), said
 
 
 def test_the_family_names_its_drives_where_the_model_has_several(models):
