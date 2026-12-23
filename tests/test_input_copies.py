@@ -8,6 +8,7 @@ import ast
 import hashlib
 import json
 import logging
+import re
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -307,6 +308,56 @@ def test_a_member_of_an_average_made_with_another_equation_is_refused(own):
     with pytest.raises(Refusal, match="its equation for xa is not the one this posterior was made with") as refused:
         set_records.load_set_posterior(own.store, own.cfg(), "avg")
     assert refused.value.field == "posterior" and "'a'" in str(refused.value)
+
+
+@pytest.mark.parametrize("units", ["units.txt", "lab.json"])
+def test_the_import_a_refusal_describes_is_an_import_that_works(own, tmp_path, units):
+    """The model a record was made with can be had again beside the one in use, as a model of another name, and the refusal
+    says how: a folder built as its words say, from the files the record keeps and no other, is one an import takes. The
+    units file goes there under the name an import looks for, whatever the one the record was made with was called."""
+    from core.Helpers import input_files, model_import
+    given = {}
+    if units != "units.txt":
+        given = {"units_override": str(tmp_path / units)}
+        (tmp_path / units).write_text(input_files.units_text(("nm", "ms", "pN", "kHz")), encoding="utf-8")
+    cfg = own.cfg(**given)
+    prior = own.store.load_prior(cfg, _prior_artifact(own.store, cfg, name="p").id)
+    _changed(own, lambda doc: doc["variables"][0].update(drift="-(x_gs + 2*k*x) + F"))
+    with pytest.raises(Refusal) as refused:
+        own.store.load_prior(own.cfg(**given), prior.id)
+    said = str(refused.value)
+    how = re.search(r"put it in a folder with the record's units file, (\S+),(?: under the name (\S+),)? and a folder named "
+                    r"bounds that holds the record's bounds file, (\S+)\.$", said)
+    assert how and how[1] == units and how[2] == (None if units == "units.txt" else "units.json"), said
+    record, folder = own.store.path("prior", prior.id), tmp_path / "made as it says"
+    (folder / "bounds").mkdir(parents=True)
+    doc = json.loads((record / MODEL_FILE).read_text(encoding="utf-8"))
+    (folder / "EARLIERSPRING.json").write_text(json.dumps({**doc, "name": "EARLIERSPRING"}), encoding="utf-8")
+    (folder / (how[2] or how[1])).write_bytes((record / how[1]).read_bytes())
+    (folder / "bounds" / how[3]).write_bytes((record / how[3]).read_bytes())
+    found = model_import.read_folder(folder)
+    assert (found.name, found.left_out) == ("EARLIERSPRING", ()), found
+
+
+def test_a_refusal_says_what_an_import_needs_that_the_record_does_not_keep(own):
+    """A record made on limits typed by hand and units given as words keeps neither file, and one whose copies were taken
+    away since has them no longer: the refusal says what each has to hold, and names none."""
+    from core.Helpers import file_manager
+    of_files = own.cfg()
+    parts = file_manager.parse_bounds_file(str(own.folder / "bounds" / "master_tier1.txt"))[:3]
+    typed = cli.make_sim_config(TYPED_MODEL, list(of_files.labels), of_files.state_dep_drift, bounds_dicts=parts,
+                                units_override=("nm", "ms", "pN", "kHz"), hw=config.cpu_device())
+    without = _prior_artifact(own.store, typed, name="typed")
+    emptied = _prior_artifact(own.store, of_files, name="emptied")
+    for name in ("units.txt", "master_tier1.txt"):
+        (own.store.path("prior", emptied.id) / name).unlink()
+    _changed(own, lambda doc: doc["variables"][0].update(drift="-(x_gs + 2*k*x) + F"))
+    for prior, cfg in ((without, typed), (emptied, own.cfg())):
+        with pytest.raises(Refusal) as refused:
+            own.store.load_prior(cfg, prior.id)
+        assert str(refused.value).endswith(
+            "put it in a folder with a units file, units.txt, that says what its numbers are in, and a folder named bounds "
+            "that holds a bounds file, which gives each of its parameters two limits."), str(refused.value)
 
 
 def _read(own) -> tuple:

@@ -132,6 +132,27 @@ def changed(folder, m) -> dict:
     return told
 
 
+def _beside_it(m, told: dict) -> str:
+    """What an import (``model_import.read_folder``) needs in a folder beside the model file of the record of manifest
+    ``m``, in words: the record's own units file and bounds file by the names of its copies, and for one it keeps no copy
+    of, or none as it was written (``told``, as ``changed`` tells them), what the file has to hold. A units file is looked
+    for under one name alone, so one of another name is said to go under it."""
+    held = {}
+    for key in ("units", "bounds"):
+        entry = m.inputs.get(key)
+        name = entry.get("copy") if isinstance(entry, dict) else None
+        held[key] = name if name not in told else None
+    units, bounds = held["units"], held["bounds"]
+    if units is None:
+        first = "a units file, units.txt, that says what its numbers are in,"
+    else:
+        name = "units.json" if PurePath(units).suffix.lower() == ".json" else "units.txt"
+        first = f"the record's units file, {units}," + ("" if units.lower() == name else f" under the name {name},")
+    return first + " and a folder named bounds that holds " + (
+        f"the record's bounds file, {bounds}" if bounds else
+        "a bounds file, which gives each of its parameters two limits")
+
+
 def refuse_another_model(folder, m, cfg, *, what: str, field: str) -> None:
     """Refuse, under ``field``, the record of manifest ``m`` in ``folder``, a ``what``, for the model of ``cfg`` where that
     model means something else to a simulation now than the one the record was made with, by the copy the record keeps of
@@ -168,8 +189,8 @@ def refuse_another_model(folder, m, cfg, *, what: str, field: str) -> None:
                       f"{said}. The record's folder, {folder}, holds the model file it was made with, {name}. The {what} "
                       f"can be used again once the model says what that file and the record's units say. That file can "
                       f"also be imported as a model of another name, for what is made with it from then on: write the new "
-                      f"name in it and in the file's own name, and put it in a folder with a units file and a folder "
-                      f"named bounds.", field=field)
+                      f"name in it and in the file's own name, and put it in a folder with {_beside_it(m, told)}.",
+                      field=field)
     if told:
         warnings.warn(f"{label}: the copies its record keeps of {', '.join(told)} were changed or taken away since it was "
                       f"written. It is read all the same: its model is the one in use.", PreflightWarning, stacklevel=3)
