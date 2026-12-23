@@ -153,20 +153,22 @@ def _beside_it(m, told: dict) -> str:
         "a bounds file, which gives each of its parameters two limits")
 
 
-def refuse_another_model(folder, m, cfg, *, what: str, field: str) -> None:
+def refuse_another_model(folder, m, cfg, *, what: str, field: str, in_use: bool = False) -> None:
     """Refuse, under ``field``, the record of manifest ``m`` in ``folder``, a ``what``, for the model of ``cfg`` where that
     model means something else to a simulation now than the one the record was made with, by the copy the record keeps of
     its file and the units it was made in: saying what differs, where the model it was made with is kept, and how to have
     it again. A record that keeps no copy is read as one always was, by its model's name; so is one of a model no file
     declares. A copy that is not as it was written is warned of, and refuses the record only where the comparison needs it:
-    the model's file being the very one the record was made with, it does not."""
+    the model's file being the very one the record was made with, it does not. A record ``in_use`` was read before, and its
+    copies told of then: no copy of it is read while the model's file is the one it was made with, and none is warned of."""
     from core import registry
     from core.Helpers import model_store
     entry, spec = m.inputs.get(prov.MODEL_FILE), registry.get(cfg.model)
     name = entry.get("copy") if isinstance(entry, dict) else None
     if not name or spec is None or spec.source is None:
         return
-    folder, told = Path(folder), changed(folder, m)
+    folder, another = Path(folder), hashlib.sha256(spec.source).hexdigest() != entry.get("sha256")
+    told = changed(folder, m) if another or not in_use else {}
     label = f"{what.capitalize()} '{m.name or m.id}'"
 
     def refuse_untold(why: str):
@@ -175,7 +177,7 @@ def refuse_another_model(folder, m, cfg, *, what: str, field: str) -> None:
                       f"the model's file is the one it was made with.", field=field)
 
     was = spec.source
-    if hashlib.sha256(spec.source).hexdigest() != entry.get("sha256"):
+    if another:
         if name in told:
             refuse_untold(f"was {told[name]} it was written" if told[name].startswith("changed") else "is gone")
         was = (folder / name).read_bytes()
@@ -189,8 +191,33 @@ def refuse_another_model(folder, m, cfg, *, what: str, field: str) -> None:
                       f"{said}. The record's folder, {folder}, holds the model file it was made with, {name}. The {what} "
                       f"can be used again once the model says what that file and the record's units say. That file can "
                       f"also be imported as a model of another name, for what is made with it from then on: write the new "
-                      f"name in it and in the file's own name, and put it in a folder with {_beside_it(m, told)}.",
-                      field=field)
-    if told:
+                      f"name in it and in the file's own name, and put it in a folder with "
+                      f"{_beside_it(m, told or changed(folder, m))}.", field=field)
+    if told and not in_use:
         warnings.warn(f"{label}: the copies its record keeps of {', '.join(told)} were changed or taken away since it was "
                       f"written. It is read all the same: its model is the one in use.", PreflightWarning, stacklevel=3)
+
+
+#: What a run is handed by one of these names is refused under a field of its own, not under what it is.
+_FIELD_OF = {"confirming": "confirm"}
+
+
+def refuse_in_use(cfg, given: dict) -> None:
+    """``refuse_another_model`` for each prior and posterior among what a run of ``cfg`` is ``given``, by its argument's
+    name or its place: a result loaded stays in use while its model is saved again, or is deleted and another imported
+    under its name, and the run would then simulate the one with what was learned of the other. Those of a sequence are
+    each looked at, and an average's members with it. A record of another model by name is left to the stage, which refuses
+    it in its own words."""
+    from .store import Loaded                       # the store reads its records with this module
+
+    def held(value):
+        for one in value if isinstance(value, (list, tuple)) else (value,):
+            if isinstance(one, Loaded) and one.kind in ("prior", "posterior"):
+                yield one
+                yield from held(tuple(getattr(one, "members", None) or ()))
+
+    for name, value in given.items():
+        for record in held(value):
+            if record.manifest.config.get("model") == cfg.model:
+                refuse_another_model(record.path, record.manifest, cfg, what=record.kind,
+                                     field=_FIELD_OF.get(name, record.kind), in_use=True)

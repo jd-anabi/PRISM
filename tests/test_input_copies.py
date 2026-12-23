@@ -9,6 +9,7 @@ import hashlib
 import json
 import logging
 import re
+import shutil
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -21,7 +22,8 @@ from core import cli, config, experiments, registry
 from core.artifacts import ArtifactStore, copies, provenance, render_manifest, used
 from core.Helpers import model_store
 from core.refusals import Refusal
-from core.SBI import set_average, set_inference, set_records
+from core.SBI import (set_average, set_calibration, set_inference, set_pass_rule, set_records, set_report, set_rounds,
+                      set_training)
 from core.SBI.set_fit_state import DESIGN, SetFitSession
 from core.SBI.set_inference import GivenRecording
 from tests._fixtures import TYPED_MODEL, _prior_artifact, one_variable_set_posterior, write_diagnostic
@@ -358,6 +360,167 @@ def test_a_refusal_says_what_an_import_needs_that_the_record_does_not_keep(own):
         assert str(refused.value).endswith(
             "put it in a folder with a units file, units.txt, that says what its numbers are in, and a folder named bounds "
             "that holds a bounds file, which gives each of its parameters two limits."), str(refused.value)
+
+
+def _loaded(own, tmp_path):
+    """A prior, a posterior, the average it is one of and an observation of the model as its folder stands, each in use:
+    loaded, and handed to a stage from then on. And each stage that is handed them, by a name of its own: the call, on the
+    processor, which every one of them but the inference refuses under the device, once it takes what it is handed."""
+    prior, one, average = _trained(own)
+    cfg, store, experiment = own.cfg(), own.store, _experiment()
+    recordings = _recordings(tmp_path)
+    made = set_inference.infer_sets(cfg, one, experiment, recordings, n_samples=4, store=store)
+    observation = set_inference.load_set_observation(store, cfg, made.manifest.parents["observation"])
+    kept = {"store": store, "device": "cpu"}
+
+    def stages(posterior, prior=prior, observation=observation) -> dict:
+        return {
+            "training": lambda: set_average.train_averaged_sets(cfg, prior, experiment, seed=1, **kept),
+            "one training": lambda: set_training.train_sets(cfg, prior, experiment, seed=1, **kept),
+            "round": lambda: set_rounds.round_sets(cfg, posterior, prior, observation, seed=1, **kept),
+            "inference": lambda: set_inference.infer_sets(cfg, posterior, experiment, recordings, n_samples=4, store=store),
+            "calibration": lambda: set_calibration.calibrate_sets(cfg, posterior, experiment, **kept),
+            "pass rule": lambda: set_pass_rule.pass_rule_sets(cfg, posterior, **kept)}
+
+    return SimpleNamespace(cfg=cfg, prior=prior, one=one, average=average, observation=observation, stages=stages)
+
+
+def _files(store) -> dict:
+    """Every file under the store, with its bytes."""
+    return {path: path.read_bytes() for path in Path(store.root).rglob("*") if path.is_file()}
+
+
+def _goes_on(stages: dict) -> None:
+    """Each stage takes what it is handed: the inference to its end, and each of the others to its refusal of the
+    processor, which it makes for any record at all."""
+    for stage, start in stages.items():
+        if stage == "inference":
+            assert start().kind == "inference"
+            continue
+        with pytest.raises(Refusal) as refused:
+            start()
+        assert refused.value.field == "device", (stage, str(refused.value))
+
+
+def test_what_is_in_use_is_refused_once_its_model_has_changed(own, tmp_path):
+    """A prior and a posterior loaded before the model's equation changed, and handed to a stage after: a training, a
+    narrowing round, an inference, a calibration and the pass rule each refuse, under the record's own field, naming it and
+    what differs, before anything else is looked at, and nothing is written."""
+    held = _loaded(own, tmp_path)
+    _changed(own, lambda doc: doc["variables"][0].update(drift="-(x_gs + 2*k*x) + F"))
+    before = _files(own.store)
+    for posterior in (held.one, held.average):
+        for stage, start in held.stages(posterior).items():
+            record, what = (held.prior, "prior") if "training" in stage else (posterior, "posterior")
+            with pytest.raises(Refusal) as refused:
+                start()
+            said = str(refused.value)
+            assert refused.value.field == what and f"{what.capitalize()} '{record.name}'" in said, (stage, said)
+            assert f"its equation for x is not the one this {what} was made with" in said, (stage, said)
+    assert _files(own.store) == before
+
+
+def test_each_record_a_stage_is_handed_is_held_to_the_model(own, tmp_path):
+    """Each prior and posterior among what a stage is handed is looked at, not the first alone: the prior beside a parent
+    posterior, a training of an average, and a posterior that would confirm a report's claims, which is refused under its
+    own field. The posterior before each keeps no copy here, so that the record looked at is the one refused."""
+    held = _loaded(own, tmp_path)
+    for record in (held.one, held.average):
+        _without_copies(own.store, record.kind, record.id)
+    cfg = own.cfg()
+    bare, average = (set_records.load_set_posterior(own.store, cfg, one.id) for one in (held.one, held.average))
+    other = average.members[1]
+    _changed(own, lambda doc: doc["variables"][0].update(drift="-(x_gs + 2*k*x) + F"))
+    kept = {"store": own.store, "device": "cpu"}
+    for start, field, name in (
+            (held.stages(bare)["round"], "prior", "p"), (held.stages(average)["calibration"], "posterior", "b"),
+            (lambda: set_report.report_sets(cfg, bare, threshold=0.5, confirming=(other,), **kept), "confirm", "b")):
+        with pytest.raises(Refusal, match="its equation for x is not the one") as refused:
+            start()
+        assert refused.value.field == field and f"'{name}' was made with" in str(refused.value), str(refused.value)
+
+
+def test_what_is_in_use_goes_on_while_its_model_is_the_same(own, tmp_path, recwarn):
+    """With the model's file the very one the records keep, a stage goes on as it did and reads none of their copies,
+    which may be gone since they were loaded; so it does once the file says the same in other words, and for records that
+    keep no copy whatever the model says now, as for a record of another model, which each stage refuses itself."""
+    held = _loaded(own, tmp_path)
+    kept = own.store.path("posterior", held.one.id) / MODEL_FILE
+    data = kept.read_bytes()
+    kept.unlink()
+    _goes_on(held.stages(held.one))
+    assert [str(one.message) for one in recwarn if "copies" in str(one.message)] == []
+    kept.write_bytes(data)
+    _changed(own, lambda doc: doc["params"]["k"].update(value=1.0))
+    _goes_on(held.stages(held.average))
+    for record in (held.prior, held.one, held.average):
+        _without_copies(own.store, record.kind, record.id)
+    _changed(own, lambda doc: doc["variables"][0].update(drift="-(x_gs + 2*k*x) + F"))
+    cfg = own.cfg()
+    prior = own.store.load_prior(cfg, held.prior.id)
+    posterior = set_records.load_set_posterior(own.store, cfg, held.one.id)
+    _goes_on(held.stages(posterior, prior))
+
+
+def test_a_training_pressed_on_a_prior_of_a_model_revised_since_is_refused_where_it_is_seen(own, tmp_path, monkeypatch):
+    """A model deleted on Your own models and one of the same name imported in its place, revised, while a prior made with
+    the first is in use: "Start training" ends in the refusal's words, in a question a person sees and on the page after
+    it, and nothing is trained or written."""
+    pytest.importorskip("PySide6")
+    from core.artifacts import use_store
+    from core.gui.run.controller import controller
+    from core.gui.screens import models_screen
+    from tests._fixtures import (all_asked, answer_chooser, build_window, choose, erased, forget_asked, install_config,
+                                 install_draft, qt_app, sets_draft)
+    from tests._runs import turn_until
+    revised = tmp_path / "revised" / TYPED_MODEL.lower()
+    shutil.copytree(own.folder, revised)
+    doc = json.loads((revised / MODEL_FILE).read_text(encoding="utf-8"))
+    doc["variables"][0]["drift"] = "-(x_gs + 2*k*x) + F"
+    (revised / MODEL_FILE).write_text(json.dumps(doc), encoding="utf-8")
+    trained = []
+
+    def trains(*_args, **_kwargs):
+        trained.append(True)
+        raise RuntimeError("a training was started")
+
+    monkeypatch.setattr(set_training, "fit_identity", trains)     # what every training works out first, of an average or not
+    monkeypatch.setattr(cli, "detect_device", config.cpu_device)
+    monkeypatch.setattr(models_screen.recycle_bin, "move_to_recycle_bin", erased)
+    app = qt_app()
+    with use_store(own.store):
+        window = build_window()
+        screen = window.part("inference")
+        cfg = own.cfg()
+        prior = own.store.load_prior(cfg, _prior_artifact(own.store, cfg, name="p").id)
+        install_draft(screen, sets_draft())
+        install_config(screen, cfg)
+        screen.session.inf_prior = prior
+        screen.refresh_gates()
+        models = window.part("models")
+        choose(monkeypatch, other=True)
+        models._delete_user_model(TYPED_MODEL)
+        assert not own.folder.exists() and registry.get(TYPED_MODEL) is None
+        answer_chooser(monkeypatch, str(revised))
+        models._import_pressed()
+        assert registry.get(TYPED_MODEL).variables[0]["drift"] == doc["variables"][0]["drift"]
+        choose(monkeypatch, default=True)
+        forget_asked()
+        page = screen.posterior_panel
+        page.show_view("training")
+        page.names.name.setText("trained")
+        page.read_facts()
+        assert screen.session.inf_prior is prior and page.foot.main_button.isEnabled(), page.foot.reason.text()
+        page.foot.main_button.click()
+        turn_until(app, lambda: not controller().is_live(), 30.0)
+        told, = all_asked()
+        said = "its equation for x is not the one this prior was made with"
+        assert f"Prior 'p' was made with the model {TYPED_MODEL} as it was then" in told.sentence, told.sentence
+        assert said in told.sentence
+        assert any(said in fact.sentence.plain_text() for fact in page.foot.facts.rows()), "the page says nothing of it"
+        assert trained == [] and controller().status.outcome is None
+        assert own.store.list("posterior") == own.store.list("fit") == []
+        forget_asked()
 
 
 def _read(own) -> tuple:
