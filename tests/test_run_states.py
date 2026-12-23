@@ -914,7 +914,7 @@ def test_every_place_that_starts_a_run_hands_the_controller_a_spec():
         assert spec.records == (), kind
     assert [specs[kind].name for kind in ("pass rule at a design", "pass rule at every design",
                                           "pass rule of a narrowed posterior")] == [
-        "The bench design", "The pass rule", "At its round's design"]
+        "Your usual set", "The pass rule", "At its round's design"]
     # an averaged training: the trainings it trains in turn, each for up to its time and its passes; a round of an
     # average continued, as its record holds it, here none: one training, the usual time and passes
     for kind, (members, wall_s, passes) in (("averaged training", (3, 7200.0, 400)), (

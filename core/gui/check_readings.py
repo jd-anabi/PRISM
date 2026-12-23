@@ -100,9 +100,9 @@ ALL_THREE_AGAIN_TEXT = "{}{}; the {} that passed are read again."
 ALL_THREE_ONE_AGAIN_TEXT = "{}{}; the one that passed is read again."
 #: How many sets run, by their count, a set whose recordings are those of one before it being read once; and, where no time
 #: was measured, what they record in all, which the time follows.
-ALL_RUN = "The three designs run one after another"
-SETS_RUN = {2: "Two of the three designs hold the same recordings, so two sets run, one after another",
-            1: "The three designs hold the same recordings, so one set runs"}
+ALL_RUN = "The three sets run one after another"
+SETS_RUN = {2: "Two of the three sets hold the same recordings, so two run, one after another",
+            1: "The three sets hold the same recordings, so one runs"}
 SETS_RECORD, ONE_SET_RECORDS = ": sets of {} recordings, {} s recorded in all", ": {} recording{}, {} s recorded in all"
 #: After it, since nothing in what they record says how long the rule takes on another model.
 NO_TIME_KNOWN_TEXT = "How long that takes is not known."
@@ -180,8 +180,8 @@ STEP_DENSITY_TEXT = "the same cells read {} in log density at half the step, {:.
 STEP_DENSITY_ALONE_TEXT = "the same cells read {} in log density at half the step"
 STEP_NO_DENSITY_TEXT = "the log densities at the two steps could not be compared"
 BEYOND_WORDS, WITHIN_WORDS = "beyond", "within"
-#: What the step check's row says before a record of it exists, at the bench design or at a round's.
-STEP_RUNS_TEXT = "Simulates observations at the bench design, at the step and at half the step."
+#: What the step check's row says before a record of it exists, at the usual set or at a round's design.
+STEP_RUNS_TEXT = "Simulates observations at your usual set, at the step and at half the step."
 STEP_RUNS_NARROWED_TEXT = "Simulates observations at its round's design, at the step and at half the step."
 #: What the record of the use of each part of the input says, and what its row says before one exists.
 INPUT_USE_ONE_TEXT = "The loss rises most with the part '{}' replaced by its mean: {}."
@@ -230,7 +230,8 @@ def time_scale_drawn_again(floor) -> "tuple[str, float, float | None] | None":
     return (parameter, share, _number(held.get("narrowing"))) if isinstance(parameter, str) and share else None
 
 
-def _in_a_sentence(name: str) -> str:
+def in_a_sentence(name: str) -> str:
+    """A set's name inside a sentence."""
     return name[:1].lower() + name[1:]
 
 
@@ -260,7 +261,7 @@ def design_figures(design: str, least, floor, flagged, read,
             held = (FLOOR_WORDS, NARROWING_WORDS, NO_READING_WORDS, "")
         else:
             held = (FLOOR_WORDS, FLOOR_ELSEWHERE_WORDS if at_two else
-                    FLOOR_ELSEWHERE_AT_WORDS.format(_in_a_sentence(design_words(where))), "", "")
+                    FLOOR_ELSEWHERE_AT_WORDS.format(in_a_sentence(design_words(where))), "", "")
     elif floor.get("judged") is True:
         bar = _number(floor.get("bar"))
         words = FLOOR_HELD_WORDS if floor.get("holds") is True else FLOOR_OVER_WORDS
@@ -272,7 +273,7 @@ def design_figures(design: str, least, floor, flagged, read,
         held = (FLOOR_WORDS, how, NO_READING_WORDS if spread is None else f"{spread:.3f}", against)
     else:
         held = (FLOOR_WORDS, FLOOR_NARROWED_WORDS if design == ROUND_DESIGN else FLOOR_REPORTED_WORDS if at_two else
-                FLOOR_REPORTED_AT_WORDS.format(_in_a_sentence(design_words(where))), f"{spread:.3f}", "")
+                FLOOR_REPORTED_AT_WORDS.format(in_a_sentence(design_words(where))), f"{spread:.3f}", "")
     if _is_whole(flagged) and _is_whole(read):
         predictive = (PREDICTIVE_WORDS, FLAGGED_WORDS.format(read), f"{flagged:,}",
                       AT_MOST_WORDS.format(flagged_at_most(read)))

@@ -1078,14 +1078,15 @@ def drawn_words(one: Experiment, unit: str, variables: int = 1) -> str:
 
 def checked_words(name: str, one: Experiment) -> tuple[str, str]:
     """What the set ``name``, one of ``check_sets.NAMES``, made for an experiment is, in words: which of the three it
-    is, and what ``one`` holds."""
+    is, by the name the checks have for it, and what ``one`` holds. Where the ranges hold no two spontaneous recordings, the
+    set of that name is the nearest to them, and that is said."""
     alone, total = sum(held.condition is None for held in one.recordings), len(one.recordings)
     lengths = [held.length for held in one.recordings]
     long = f"{min(lengths):g} s" if min(lengths) == max(lengths) else f"{min(lengths):g} to {max(lengths):g} s"
-    called = {"bench": "Your usual set", "largest": "The largest set"}.get(
-        name, "Two spontaneous" if alone == total == 2 else "A small set")
+    called = {"bench": "Your usual set", "largest": "The largest set"}.get(name, "Two spontaneous recordings")
+    nearest = "" if name in ("bench", "largest") or alone == total == 2 else "the nearest to them: "
     if alone == total:
-        return called, f"{total} of {long}"
+        return called, f"{nearest}{total} of {long}"
     if name == "largest" or len(one.conditions) > 3:
         return called, f"{counted(total, 'recording')}, {counted(len(one.conditions), 'drive')}"
     said = [f"{alone} spontaneous"] if alone else []
@@ -1094,7 +1095,7 @@ def checked_words(name: str, one: Experiment) -> tuple[str, str]:
         under = (f"at {listed(f'{tone:g}' for tone in tones)} Hz" if len(tones) == len(condition.components) else
                  _under(condition.components, "", False))
         said.append(f"{sum(held.condition == condition.name for held in one.recordings)} {under}")
-    return called, ", ".join(said)
+    return called, nearest + ", ".join(said)
 
 
 # ── the save ─────────────────────────────────────────────────────────────────────────────────────────────────────────

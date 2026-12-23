@@ -61,8 +61,8 @@ _CHECK_WORDS = {"calibration": "Calibration", "predictive": "Predictive check", 
                 "step": "Step check", "input use": "Use of each part of the input", "timing": "Timing of a short fit",
                 "identifiability report": "Identifiability report", "local map": "Local map",
                 "rough report": "Rough report"}
-_DESIGN_WORDS = {"spontaneous-pair": "Two spontaneous recordings", "bench": "The bench design",
-                 "largest": "The largest design", "round": "At its round's design"}
+_DESIGN_WORDS = {"spontaneous-pair": "Two spontaneous recordings", "bench": "Your usual set",
+                 "largest": "The largest set", "round": "At its round's design"}
 _RESULT_WORDS = {"passed": "Passed", "failed": "Failed"}
 
 _LEADING_NUMBER = re.compile(r"^\s*(-?\d+(?:\.\d+)?)")

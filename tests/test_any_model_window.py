@@ -1089,14 +1089,14 @@ def test_what_the_three_sets_record_is_said_where_no_time_is_known(models):
     model = _saved("QUIET")
     page = _in_use(model, _experiment(model)).screen.validate_panel
     page.read_facts()
-    said, = (fact.sentence for fact in page.facts_from_form() if "designs" in fact.sentence)
-    assert said == ("Two of the three designs hold the same recordings, so two sets run, one after another: sets of 2 and 8 "
+    said, = (fact.sentence for fact in page.facts_from_form() if "three sets" in fact.sentence)
+    assert said == ("Two of the three sets hold the same recordings, so two run, one after another: sets of 2 and 8 "
                     "recordings, 500 s recorded in all. How long that takes is not known.")
     pushed = _saved("PUSHED", (("F", ("N", "f_scale")),))
     page = _in_use(pushed, _experiment(pushed, ("F",))).screen.validate_panel
     page.read_facts()
-    said, = (fact.sentence for fact in page.facts_from_form() if "designs" in fact.sentence)
-    assert said == ("The three designs run one after another: sets of 2, 3 and 16 recordings, 1,010 s recorded in all. "
+    said, = (fact.sentence for fact in page.facts_from_form() if "three sets" in fact.sentence)
+    assert said == ("The three sets run one after another: sets of 2, 3 and 16 recordings, 1,010 s recorded in all. "
                     "How long that takes is not known.")
 
 
@@ -1146,12 +1146,12 @@ def test_the_words_of_the_checks_time_follow_what_it_was_read_on():
     assert not check_readings.timed("HAIRBUNDLEGATINGSPRING3D", ((2, 120.0), (4, 40.0), (32, 1920.0)))
     assert not check_readings.timed("HAIRBUNDLEGATINGSPRING3D", ())
     said = check_readings.all_three_text
-    assert said(0, None, ((2, 20.0),)) == ("The three designs hold the same recordings, so one set runs: 2 recordings, 20 s "
+    assert said(0, None, ((2, 20.0),)) == ("The three sets hold the same recordings, so one runs: 2 recordings, 20 s "
                                            "recorded in all. How long that takes is not known.")
     assert said(1, None, ((2, 120.0), (4, 40.0), (32, 1920.0))) == (
-        "The three designs run one after another: sets of 2, 4 and 32 recordings, 2,080 s recorded in all; the one that "
+        "The three sets run one after another: sets of 2, 4 and 32 recordings, 2,080 s recorded in all; the one that "
         "passed is read again. How long that takes is not known.")
-    assert said(0, None, ()) == "The three designs run one after another."
+    assert said(0, None, ()) == "The three sets run one after another."
 
 
 def test_the_seconds_recorded_in_all_are_said_in_the_digits_a_person_types():

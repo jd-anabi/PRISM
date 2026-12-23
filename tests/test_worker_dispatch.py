@@ -1654,7 +1654,7 @@ def test_cells_for_renders_each_kind_from_the_summary_alone():
     assert cells_for("posterior", _row("posterior", mode="sets", design="development", amortized=False))[2:5] == (
         "sets, narrowed", "development", "narrowed")
     assert cells_for("diagnostic", _row("diagnostic", check="step", design="bench", result="passed")) == (
-        "run-a", "2026-09-14T10:22:31", "Step check", "The bench design", "Passed", "a note")
+        "run-a", "2026-09-14T10:22:31", "Step check", "Your usual set", "Passed", "a note")
     # an ablation record holds variant=None deliberately: blank, not "None"
     assert cells_for("diagnostic", _row("diagnostic", variant=None))[2] == ""
     # an observation carries no amortization, so it gets no such column at all

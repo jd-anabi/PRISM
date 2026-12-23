@@ -213,8 +213,8 @@ def test_the_checks_are_the_pass_rule_by_design_then_the_informing_checks_and_th
     listed = check_catalogue.SET_CHECKS
     assert [(one.key, one.number, one.name, one.group, one.role) for one in listed] == [
         ("pass_rule:spontaneous-pair", 1, "Two spontaneous recordings", "The pass rule", "Decides"),
-        ("pass_rule:bench", 2, "The bench design", "The pass rule", "Decides"),
-        ("pass_rule:largest", 3, "The largest design", "The pass rule", "Decides"),
+        ("pass_rule:bench", 2, "Your usual set", "The pass rule", "Decides"),
+        ("pass_rule:largest", 3, "The largest set", "The pass rule", "Decides"),
         ("pass_rule:round", 4, "At its round's design", "The pass rule", "Decides"),
         ("step", 5, "Step check", "Informs, and a tool", "Informs"),
         ("input_use", 6, "Use of each part of the input", "Informs, and a tool", "Informs"),
@@ -223,6 +223,12 @@ def test_the_checks_are_the_pass_rule_by_design_then_the_informing_checks_and_th
         ("report", 9, "The identifiability report", "What the data can tell", "Informs"),
         ("local_map", 10, "The local map", "What the data can tell", "Informs"),
         ("rough", 11, "The rough report", "What the data can tell", "Informs")]
+    asks = ("Is the posterior honest about its uncertainty, and do its draws simulate recordings like the observation's, at "
+            "{}?")
+    assert [one.sentence for one in listed[:3]] == [asks.format(at) for at in (
+        "two spontaneous recordings, or the nearest to them the ranges hold", "the experiment's own recordings",
+        "the largest set the ranges hold")]
+    assert check_readings.STEP_RUNS_TEXT == "Simulates observations at your usual set, at the step and at half the step."
     assert check_catalogue.SET_GROUPS == tuple(dict.fromkeys(one.group for one in listed))
     assert check_catalogue.SET_DECIDING == ("pass_rule:spontaneous-pair", "pass_rule:bench", "pass_rule:largest",
                                             "pass_rule:round")
@@ -363,9 +369,9 @@ def test_a_designs_figures_say_its_calibration_its_floor_and_its_predictive_chec
                                          reading.read)[0] == ("Calibration", "least coverage at 0.95", "0.948",
                                                               "line 0.922")
     assert [check_readings.all_three_text(passed, 1) for passed in (0, 1, 2)] == [
-        "The three designs run one after another, in about 50 minutes.",
-        "The three designs run one after another, in about 50 minutes; the one that passed is read again.",
-        "The three designs run one after another, in about 50 minutes; the 2 that passed are read again."]
+        "The three sets run one after another, in about 50 minutes.",
+        "The three sets run one after another, in about 50 minutes; the one that passed is read again.",
+        "The three sets run one after another, in about 50 minutes; the 2 that passed are read again."]
 
 
 def test_the_time_of_the_three_designs_is_that_of_the_posteriors_variables(tmp_path, monkeypatch):
@@ -376,22 +382,22 @@ def test_the_time_of_the_three_designs_is_that_of_the_posteriors_variables(tmp_p
     def said(page) -> list:
         page.read_facts()
         facts = [row.sentence.plain_text() for row in page.foot.facts.rows()]
-        return [words.removeprefix("Information. ") for words in facts if "The three designs" in words]
+        return [words.removeprefix("Information. ") for words in facts if "The three sets" in words]
 
     (tmp_path / "one").mkdir()
     (tmp_path / "two").mkdir()
     with _checks_of_two_variables(tmp_path / "two", monkeypatch) as (screen, page, _cfg, _prior, _posterior):
-        assert said(page) == ["The three designs run one after another, in about three and a half hours."]
+        assert said(page) == ["The three sets run one after another, in about three and a half hours."]
         screen.session.posterior = None
         screen.refresh_gates()
-        assert said(page) == ["The three designs run one after another, in about three and a half hours."]
+        assert said(page) == ["The three sets run one after another, in about three and a half hours."]
     with _checks_of_a_set_posterior(tmp_path / "one", monkeypatch) as (_screen, page, _cfg, _prior, _posterior):
-        assert said(page) == ["The three designs run one after another, in about 50 minutes."]
+        assert said(page) == ["The three sets run one after another, in about 50 minutes."]
     for variables, time in ((2, ", in about three and a half hours"), (3, ""), (4, "")):
         assert [check_readings.all_three_text(passed, variables) for passed in (0, 1, 2)] == [
-            f"The three designs run one after another{time}.",
-            f"The three designs run one after another{time}; the one that passed is read again.",
-            f"The three designs run one after another{time}; the 2 that passed are read again."], variables
+            f"The three sets run one after another{time}.",
+            f"The three sets run one after another{time}; the one that passed is read again.",
+            f"The three sets run one after another{time}; the 2 that passed are read again."], variables
 
 
 def test_the_headline_counts_the_designs_passed(tmp_path):
@@ -426,7 +432,7 @@ def test_the_headline_counts_the_designs_passed(tmp_path):
                            created=_at(8, 13, 0))
     failed = summary()
     assert (failed.passed, failed.failed, failed.sentence, failed.second_line) == (
-        2, True, "Failed: 'The largest design'.", "1 failed")
+        2, True, "Failed: 'The largest set'.", "1 failed")
     assert _counted(failed)[1] == "Error: 2 of 3 designs passed"
     build_pass_rule_record(store, None, posterior=_SET_POSTERIOR, prior=_SET_PRIOR, designs={"largest": True},
                            created=_at(8, 14, 0))
@@ -712,7 +718,7 @@ def test_each_row_and_the_all_three_button_dispatch_their_stage(tmp_path, monkey
         specs = [kwargs["spec"] for _fn, _args, kwargs in seen]
         assert [(spec.word, spec.place, spec.name, spec.check["sizes"]) for spec in specs] == [
             ("Check", ("inference", "checks"), name, sizes) for name, sizes in (
-                ("Two spontaneous recordings", {}), ("The bench design", {}), ("The largest design", {}),
+                ("Two spontaneous recordings", {}), ("Your usual set", {}), ("The largest set", {}),
                 ("The pass rule", {}), ("Step check", {"observations": 2000}),
                 ("Use of each part of the input", {"rows": 8192}), ("Timing of a short fit", {}),
                 ("The card test", {}))]
@@ -1099,7 +1105,7 @@ def test_two_equal_designs_follow_the_newest_reading_of_their_recordings(tmp_pat
                    "earlier run passed (8 Oct 2026, 12:00)."}
         after = run({bench: True}, 11)
         assert after[bench] == "Passed, 11 Oct 2026, 12:00. An earlier run failed (9 Oct 2026, 12:00)."
-        assert after[pair] == ("Passed, 11 Oct 2026, 12:00. Read at 'The bench design', whose recordings are the same. "
+        assert after[pair] == ("Passed, 11 Oct 2026, 12:00. Read at 'Your usual set', whose recordings are the same. "
                                "An earlier run failed (9 Oct 2026, 12:00).")
         assert page.headline.text() == "The pass rule: passed at 3 of 3 designs"
 
@@ -1329,7 +1335,7 @@ def test_the_result_page_reports_the_references_and_says_the_check_is_not_sharp(
         assert page.design_page.isVisibleTo(page) and not page.overview.isVisibleTo(page)
         assert page.back.isVisibleTo(page) and page.back.text() == "All checks"
         said = page.design_page.words()
-        assert said[0] == "The bench design: Passed"
+        assert said[0] == "Your usual set: Passed"
         assert said[1].startswith(bench.about.plain_text()) and "Read for dev_long on " in said[1]
         assert "Calibration: Passed. The least coverage at 0.95 is 0.953, against its line of 0.920." in said
         assert ["Parameter", "Coverage at 0.5", "at 0.8", "at 0.9", "at 0.95", "Narrowing"] == [
@@ -1399,7 +1405,7 @@ def test_the_design_page_names_each_subsets_verdict(tmp_path, monkeypatch):
         page.blocks["pass_rule:bench"].name_link.click()
         shown = page.design_page
         said = shown.words()
-        assert said[0] == "The bench design: Failed"
+        assert said[0] == "Your usual set: Failed"
         assert said[2:4] == [
             "x and p: Passed. The least coverage at 0.95 is 0.953, against its line of 0.920. Its floor is 0.645, "
             "reported, not judged.",
@@ -1410,7 +1416,7 @@ def test_the_design_page_names_each_subsets_verdict(tmp_path, monkeypatch):
         assert shown.calibration.table_words().rows[0][4] == "0.810 (0.920)", "not the deciding one's calibration"
         page.back.click()
         page.blocks["pass_rule:largest"].name_link.click()
-        assert shown.words()[0] == "The largest design: Passed" and not shown.subsets.isVisibleTo(shown)
+        assert shown.words()[0] == "The largest set: Passed" and not shown.subsets.isVisibleTo(shown)
         assert shown.words()[2].startswith("Calibration: Passed.")
         assert not any("x alone" in words or "x and p" in words for words in shown.words())
 

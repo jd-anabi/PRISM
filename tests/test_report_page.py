@@ -267,7 +267,7 @@ def test_no_threshold_says_no_needed_word():
     view.show_report(_report({"bench": [_subset(("x", "p"), {"k": 0.31, "tau": 0.52, "s": 0.9}),
                                         _subset(("x",), {"k": 0.6, "tau": 0.95, "s": 0.97}), _unread(("p",))]}))
     said = view.words()
-    assert any("The bench design, x and p" in words for words in said), said
+    assert any("Your usual set, x and p" in words for words in said), said
     assert not [words for words in said if "needed" in words.lower()], said
     assert not view.claims.isVisibleTo(view)
 
@@ -285,13 +285,13 @@ def test_the_view_says_each_row_its_directions_and_what_was_never_drawn():
     table = view.narrowing.table_words()
     assert table.columns == ("Design and variables", "k", "tau", "s", "n", "Least coverage at 0.95", "Log ratio")
     assert table.rows == (
-        ("The bench design, x and p", "0.310", "0.520", "0.900", "0.400", "0.953 (0.922)", "14.33 ± 0.11"),
+        ("Your usual set, x and p", "0.310", "0.520", "0.900", "0.400", "0.953 (0.922)", "14.33 ± 0.11"),
         ("development-two, x and p", "0.200", "0.300", "0.400", "not read", "0.953 (0.922)", "14.33 ± 0.11"))
     assert sum("p alone" in words for words in view.words()) == 1, view.words()
     shown = view.directions.table_words()
     assert shown.columns == ("Direction", "Narrowing") and shown.headings == {0, 4}
     assert [row[1] for row in shown.rows] == ["", "0.400", "0.300", "0.200"] * 2
-    assert (shown.rows[0][0], shown.rows[4][0]) == ("The bench design, x and p", "development-two, x and p")
+    assert (shown.rows[0][0], shown.rows[4][0]) == ("Your usual set, x and p", "development-two, x and p")
     assert shown.rows[2][0] == "exp(1 s) · k^−0.4 · tau^−0.4 · n^−0.4", shown.rows[2]
     assert shown.rows[3][0] == "tau^1 · k^−0.4 · exp(−0.4 s) · n^−0.4", shown.rows[3]
     view.every_direction.click()
@@ -346,7 +346,7 @@ def test_the_view_marks_a_rarely_drawn_row():
                               "bench": [_subset(("x", "p"), both)]}))
     table = view.narrowing.table_words()
     assert [row[0] for row in table.rows] == ["Two spontaneous recordings, x and p (rarely drawn)",
-                                              "The bench design, x and p"]
+                                              "Your usual set, x and p"]
     assert "rarely drawn" in table.footnote.lower() and "1 %" in table.footnote
     view.show_report(_report({"bench": [_subset(("x", "p"), both)]}))
     assert not [words for words in view.words() if "rarely" in words.lower()]
@@ -508,7 +508,7 @@ def test_a_claim_the_confirming_posterior_refutes_says_the_figure_that_does():
     view.show_report(results)
     table = view.claims.table_words()
     said = {row[0]: row[4] for row in table.rows}
-    assert said["k"] == "not confirmed: a posterior trained without it narrows it to 0.665 at The largest design"
+    assert said["k"] == "not confirmed: a posterior trained without it narrows it to 0.665 at The largest set"
     assert said["tau"] == "confirmed" and said["n"] == "not confirmed: a design could not be read"
     needed = {row[0]: row[3] for row in table.rows}
     assert (needed["k"], needed["tau"], needed["n"]) == ("needed, for this posterior alone", "needed", "needed")
@@ -544,7 +544,7 @@ def test_the_row_never_says_a_variable_is_needed_where_nobody_confirmed_it_or_no
                        threshold=0.7, claims=claims, not_judged=not_judged)
         manifest = {"kind": "diagnostic", "body": {"diagnostic": "sets", "variant": "identifiability report",
                                                    "results": held}}
-        return check_readings.read_set("report", manifest).words.removeprefix("Read at 'The bench design'. ")
+        return check_readings.read_set("report", manifest).words.removeprefix("Read at 'Your usual set'. ")
 
     both, alone = ("bench", ("x", "p")), ("bench", ("x",))
     low, high = {"k": 0.4, "tau": 0.5}, {"k": 0.9, "tau": 0.9}
@@ -566,7 +566,7 @@ def test_a_log_ratio_that_left_differences_out_is_said_to_be_too_high():
     whole, short = _subset(("x", "p"), narrowing), _subset(("x",), narrowing, left_out=400)
     view.show_report(_report({"bench": [whole, short]}))
     said = [words for words in view.words() if "too high" in words]
-    assert len(said) == 1 and "400 of 996 at The bench design, x alone" in said[0], view.words()
+    assert len(said) == 1 and "400 of 996 at Your usual set, x alone" in said[0], view.words()
     assert "x and p" not in said[0]
     assert "at the least in a row that left no observation out" in view.narrowing.table_words().footnote
     view.show_report(_report({"bench": [short]}))
@@ -576,7 +576,7 @@ def test_a_log_ratio_that_left_differences_out_is_said_to_be_too_high():
     assert not [words for words in view.words() if "too high" in words]
     view.show_report(_report({"bench": [whole, _nothing_ranked(short)]}))
     assert not [words for words in view.words() if "too high" in words]
-    assert any("No log ratio is read at The bench design, x alone" in words for words in view.words()), view.words()
+    assert any("No log ratio is read at Your usual set, x alone" in words for words in view.words()), view.words()
 
 
 def test_a_coverage_not_read_is_never_too_sure_and_one_that_falls_short_is_named():
@@ -587,9 +587,9 @@ def test_a_coverage_not_read_is_never_too_sure_and_one_that_falls_short_is_named
     view.show_report(_report({"bench": [_subset(("x", "p"), narrowing),
                                         _nothing_ranked(_subset(("x",), narrowing))]}))
     table = view.narrowing.table_words()
-    assert table.rows[1] == ("The bench design, x alone", "not read", "not read", "not read", "not read")
+    assert table.rows[1] == ("Your usual set, x alone", "not read", "not read", "not read", "not read")
     assert not [words for words in view.words() if "below its line" in words], view.words()
-    assert any("Coverage is not read at The bench design, x alone" in words for words in view.words()), view.words()
+    assert any("Coverage is not read at Your usual set, x alone" in words for words in view.words()), view.words()
     short = _subset(("x", "p"), narrowing)
     k, tau = short["parameters"]
     for one in (k, tau):
@@ -598,7 +598,7 @@ def test_a_coverage_not_read_is_never_too_sure_and_one_that_falls_short_is_named
     view.show_report(_report({"bench": [short]}))
     assert view.narrowing.table_words().rows[0][3] == "0.953 (0.922)", "the level shown holds"
     said = [words for words in view.words() if "below its line" in words]
-    assert len(said) == 1 and "The bench design, x and p (k at 0.5; tau at 0.5)" in said[0], said
+    assert len(said) == 1 and "Your usual set, x and p (k at 0.5; tau at 0.5)" in said[0], said
     tau["coverage"][1].update(coverage=0.9, holds=False)
     view.show_report(_report({"bench": [short]}))
     assert any("(k at 0.5; tau at 0.5 and 0.95)" in words for words in view.words()), view.words()
@@ -695,7 +695,7 @@ def test_a_row_whose_time_scales_were_drawn_again_says_its_t_scale_reads_low():
     view.show_report(_report({"bench": [_subset(("x", "p"), narrowing)],
                               "largest": [_subset(("x", "p"), narrowing, redrawn=61)]}))
     said = [words for words in view.words() if "drawn again" in words]
-    assert len(said) == 1 and "61 at The largest design, x and p" in said[0] and "t_scale reads low" in said[0], said
+    assert len(said) == 1 and "61 at The largest set, x and p" in said[0] and "t_scale reads low" in said[0], said
     assert "bench" not in said[0]
     narrowed = _subset(("x", "p"), narrowing)
     del narrowed["observations"]["time_scales_redrawn"]
@@ -795,7 +795,7 @@ def test_the_report_page_opens_from_the_checks_and_back(tmp_path, monkeypatch):
         designs = held.report_form.rows["design"].widget
         assert list(designs.boxes) == [*_THREE, "development"]
         assert [box.text() for box in designs.boxes.values()] == [
-            "Two spontaneous recordings", "The bench design", "The largest design", "development"]
+            "Two spontaneous recordings", "Your usual set", "The largest set", "development"]
         assert designs.value_or_none() == _THREE
         cells = held.map_form.rows["cell"].widget
         assert "master_spont" in cells.boxes and cells.value_or_none() == tuple(cells.boxes)
@@ -1712,7 +1712,7 @@ def test_a_report_is_current_while_its_designs_hold_its_recordings(tmp_path, mon
         view = page.report_page.view
         assert view.narrowing.table_words().rows[0][1] == "0.310" and len(view.points) == 1
         said = " ".join(view.words())
-        assert ("The one of 18 Dec 2026, 09:00 was read at other recordings than the design 'The largest design' holds "
+        assert ("The one of 18 Dec 2026, 09:00 was read at other recordings than the design 'The largest set' holds "
                 "now, so it is not shown.") in said and _CHANGED not in said, said
         assert page.telling["report"].state.text().startswith("Done")
         assert page.telling["local_map"].state.text().startswith("Done")

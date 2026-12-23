@@ -400,11 +400,15 @@ def test_a_set_in_words(models):
     assert experiment_draft.drawn_words(replace(alone, conditions=(), recordings=(Recording(None, 2.0),)), "N",
                                         variables=2) == "1 spontaneous. 2 s. Records x alone."
     checked = [experiment_draft.checked_words(name, check_sets.made(name, own)) for name in check_sets.NAMES]
-    assert checked == [("Two spontaneous", "2 of 10 s"), ("Your usual set", "2 spontaneous, 2 at 31.64 Hz"),
+    assert checked == [("Two spontaneous recordings", "2 of 10 s"), ("Your usual set", "2 spontaneous, 2 at 31.64 Hz"),
                        ("The largest set", "32 recordings, 12 drives")]
     quiet = _sound(replace(new_experiment(HAIR), name="quiet")).experiment
     checked = [experiment_draft.checked_words(name, check_sets.made(name, quiet)) for name in check_sets.NAMES]
-    assert checked == [("Two spontaneous", "2 of 10 s"), ("Your usual set", "2 of 10 s"), ("The largest set", "8 of 10 s")]
+    assert checked == [("Two spontaneous recordings", "2 of 10 s"), ("Your usual set", "2 of 10 s"),
+                       ("The largest set", "8 of 10 s")]
+    driven = replace(own, family=replace(own.family, spontaneous=(0, 0)), recordings=own.recordings[2:])
+    name, words = experiment_draft.checked_words("spontaneous-pair", check_sets.made("spontaneous-pair", driven))
+    assert name == "Two spontaneous recordings" and words == "the nearest to them: 2 at 31.64 Hz", words
 
 
 def test_drives_of_two_units_are_refused_and_named(models):

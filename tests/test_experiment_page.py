@@ -545,7 +545,7 @@ def test_three_sets_are_drawn_and_drawn_again(page):
     page.again_button.click()
     assert [row.words.text() for row in page.drawn] != first and not page.unsaved()
     assert [(row.name.text(), row.words.text()) for row in page.checked] == [
-        ("Two spontaneous", "2 of 10 s"), ("Your usual set", "2 spontaneous, 2 at 31.64 Hz"),
+        ("Two spontaneous recordings", "2 of 10 s"), ("Your usual set", "2 spontaneous, 2 at 31.64 Hz"),
         ("The largest set", "32 recordings, 12 drives")]
     _type(page.ranges["length"].hi, "")
     page.read_now()

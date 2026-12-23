@@ -1486,7 +1486,7 @@ def test_records_design_reads_a_posteriors_experiment_and_an_observations_record
 
 def test_calibrations_and_diagnostics_show_their_check_and_design(store):
     """Records' calibration and diagnostic rows show which check each is, the design it was read at and its result,
-    read from their results, in the Checks step's words: "Calibration", "The bench design", "Passed"; a predictive
+    read from their results, in the Checks step's words: "Calibration", "Your usual set", "Passed"; a predictive
     check flagged, "Failed"; the pass rule at each of its designs; the step check at its design; the timing of a short
     fit at its experiment. A check that informs states no result, even where its results hold a verdict's word: only
     the calibration, the predictive check and the pass rule decide. A check of today's design shows its own words where
@@ -1503,9 +1503,9 @@ def test_calibrations_and_diagnostics_show_their_check_and_design(store):
     assert [scr.table.headerItem().text(c) for c in range(scr.table.columnCount())] == [
         "Name", "Created", "Check", "Design", "Result", "Note"]
     cells = _cells_of(scr.table, ids["calibration"])
-    assert (cells["Check"], cells["Design"], cells["Result"]) == ("Calibration", "The bench design", "Passed")
+    assert (cells["Check"], cells["Design"], cells["Result"]) == ("Calibration", "Your usual set", "Passed")
     cells = _cells_of(scr.table, ids["predictive"])
-    assert (cells["Check"], cells["Design"], cells["Result"]) == ("Predictive check", "The bench design", "Failed")
+    assert (cells["Check"], cells["Design"], cells["Result"]) == ("Predictive check", "Your usual set", "Failed")
     cells = _cells_of(scr.table, ids["earlier_calibration"])
     assert (cells["Check"], cells["Design"], cells["Result"]) == ("", "", "")
     _show_kind(scr, "diagnostic")
@@ -1513,14 +1513,14 @@ def test_calibrations_and_diagnostics_show_their_check_and_design(store):
         "Name", "Created", "Check", "Design", "Result", "Note"]
     cells = _cells_of(scr.table, ids["pass_rule"])
     assert (cells["Check"], cells["Design"], cells["Result"]) == (
-        "The pass rule", "Two spontaneous recordings, The bench design", "Failed")
+        "The pass rule", "Two spontaneous recordings, Your usual set", "Failed")
     cells = _cells_of(scr.table, ids["step"])
-    assert (cells["Check"], cells["Design"]) == ("Step check", "The largest design")
+    assert (cells["Check"], cells["Design"]) == ("Step check", "The largest set")
     cells = _cells_of(scr.table, ids["timing"])
     assert (cells["Check"], cells["Design"]) == ("Timing of a short fit", "development")
     for variant in ("step", "input use"):
         cells = _cells_of(scr.table, ids[f"{variant} saying passes"])
-        assert (cells["Design"], cells["Result"]) == ("The bench design", ""), (variant, cells)
+        assert (cells["Design"], cells["Result"]) == ("Your usual set", ""), (variant, cells)
     cells = _cells_of(scr.table, ids["earlier_diagnostic"])
     assert (cells["Check"], cells["Design"], cells["Result"]) == ("laplace", "", "")
 

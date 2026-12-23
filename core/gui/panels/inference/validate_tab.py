@@ -871,7 +871,7 @@ class ValidatePanel(StepPage):
             self._refusal(refused)
 
     def _start_step(self) -> None:
-        """The step check of the posterior in use at the bench design, read as the pass rule reads it for the posterior
+        """The step check of the posterior in use at its usual set, read as the pass rule reads it for the posterior
         and refused as it refuses it, or a narrowed posterior's at its round's design, at the form's observations."""
         posterior = self._set_posterior()
         if posterior is None:

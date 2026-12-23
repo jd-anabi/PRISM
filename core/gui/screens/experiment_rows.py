@@ -710,8 +710,9 @@ class CheckedSet(QWidget):
 
     def __init__(self) -> None:
         super().__init__()
-        self.name, self.words = _label("", "strong"), _wrapped("")
+        self.name, self.words = _wrapped("", "strong"), _wrapped("")
         self.name.setFixedWidth(design.scaled(CHECK_W))
+        self.words.setAlignment(Qt.AlignTop | Qt.AlignLeft)      # beside the first line of a name of two
         line = QHBoxLayout(self)
         flat(line)
         line.setSpacing(column_gap())

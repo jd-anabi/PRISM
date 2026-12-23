@@ -53,7 +53,7 @@ FLOOR_LEARNED_TEXT = ("It must have learned something: at least one parameter's 
                       "range.")
 FLOOR_BEST_TEXT = "{} narrowed most, to {:.3f} of {}."
 FLOOR_NONE_NARROWED_TEXT = "No parameter's narrowing could be read."
-FLOOR_REPORTED_AT_TEXT = "It is judged at the experiment's own recordings, {}; here it is reported, not judged."
+FLOOR_REPORTED_AT_TEXT = "It is judged at {}; here it is reported, not judged."
 FLOOR_ROUND_TEXT = "A narrowed posterior's floor is reported, not judged."
 FLOOR_NONE_TEXT = "Its narrowing could not be read."
 #: What a parameter's narrowing is a share of: its range, or, for a time scale some of whose range the recordings are
@@ -258,7 +258,7 @@ def floor_section(design: str, entry: Mapping, manifest: "Mapping | None") -> tu
     where = floor.get("judged_at")
     elsewhere = isinstance(where, str) and where not in ("", check_readings.FLOOR_DESIGN, design)
     reported = (FLOOR_ROUND_TEXT if design == check_readings.ROUND_DESIGN else
-                FLOOR_REPORTED_AT_TEXT.format(check_readings.design_words(where).lower()) if elsewhere else
+                FLOOR_REPORTED_AT_TEXT.format(check_readings.in_a_sentence(check_readings.design_words(where))) if elsewhere else
                 FLOOR_REPORTED_TEXT)
     return REPORTED, " ".join(part for part in (read or FLOOR_NONE_TEXT, reported, too_long) if part)
 

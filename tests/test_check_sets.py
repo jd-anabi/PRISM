@@ -870,10 +870,10 @@ def test_the_page_says_which_bar_a_posterior_was_held_to(tmp_path, monkeypatch):
                 said[name] = page.design_page.words()
                 page.back.click()
             assert f"The floor: {state}. {held_to} beta narrowed most, to {best:.3f} of its range." in said["bench"]
-            assert ("The floor: Reported. 0.640. It is judged at the experiment's own recordings, the bench design; "
+            assert ("The floor: Reported. 0.640. It is judged at your usual set; "
                     "here it is reported, not judged.") in said["spontaneous-pair"]
             assert _floor_figure(page, "bench") == ("narrowing of beta, the narrowest", f"{best:.3f}", against)
-            assert _floor_figure(page, "spontaneous-pair") == ("narrowing, reported: judged at the bench design",
+            assert _floor_figure(page, "spontaneous-pair") == ("narrowing, reported: judged at your usual set",
                                                                "0.640", "")
             store = default_store()
             reading = set_readings.pass_rule_of([store.get("diagnostic", row.id) for row in store.list("diagnostic")],
@@ -973,7 +973,7 @@ def test_the_page_says_what_a_time_scale_drawn_again_is_read_against(tmp_path, m
     assert f"{too_long}is read against the rest. k narrowed most" in sentence
     reported = floor(False, "t_scale", 0.994, 0.994)
     assert check_results.floor_section("largest", {"floor": reported}, None) == (
-        "Reported", "0.640. It is judged at the experiment's own recordings, the bench design; here it is reported, "
+        "Reported", "0.640. It is judged at your usual set; here it is reported, "
                     f"not judged. {too_long}reads low here, whatever was learned of it.")
     measured = {**reported, "judged": True, "rule": "measured", "holds": True, "judged_at": "spontaneous-pair"}
     assert check_results.floor_section("spontaneous-pair", {"floor": measured}, None) == (
@@ -1008,7 +1008,7 @@ def test_a_design_not_run_says_where_its_bar_will_be_judged(tmp_path, monkeypatc
     from tests._fixtures import build_pass_rule_record, typed_cfg
     trained = _by_hand("development")
     short = replace(trained, recordings=tuple(replace(one, length=5.0) for one in trained.recordings))
-    at_two, at_bench = ("judged at two recordings", "spontaneous-pair"), ("judged at the bench design", "bench")
+    at_two, at_bench = ("judged at two recordings", "spontaneous-pair"), ("judged at your usual set", "bench")
     with _checks_of_a_set_posterior(tmp_path, monkeypatch) as (screen, page, _cfg, prior, posterior):
         boxes = {bounds: typed_cfg(bounds) for bounds in ("master_tier1.txt", "master.txt")}
         _folder(tmp_path / "made", monkeypatch)
@@ -1025,7 +1025,7 @@ def test_a_design_not_run_says_where_its_bar_will_be_judged(tmp_path, monkeypatc
         page.read_facts()
         assert _floor_figure(page, "spontaneous-pair") == ("narrowing", "0.100", "at most 0.2")
         assert _floor_figure(page, "bench") == ("narrowing", "no reading", "")
-        assert _floor_figure(page, "largest") == ("judged at the bench design", "", "")
+        assert _floor_figure(page, "largest") == ("judged at your usual set", "", "")
 
 
 def test_the_rules_names_are_the_set_paths():

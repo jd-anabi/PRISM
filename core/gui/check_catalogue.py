@@ -67,17 +67,17 @@ OPEN_PAGE_WORDS = "Open its page"
 SET_CHECKS: tuple[CheckEntry, ...] = (
     CheckEntry(DESIGN_KEY.format("spontaneous-pair"), 1, "Two spontaneous recordings",
                "Is the posterior honest about its uncertainty, and do its draws simulate recordings like the "
-               "observation's, at two spontaneous recordings with no drive?",
+               "observation's, at two spontaneous recordings, or the nearest to them the ranges hold?",
                "The pass rule", "Decides", AT_THIS_DESIGN_WORDS, STOP_THE_RULE_WORDS, "diagnostic", "sets",
                "pass rule"),
-    CheckEntry(DESIGN_KEY.format("bench"), 2, "The bench design",
+    CheckEntry(DESIGN_KEY.format("bench"), 2, "Your usual set",
                "Is the posterior honest about its uncertainty, and do its draws simulate recordings like the "
                "observation's, at the experiment's own recordings?",
                "The pass rule", "Decides", AT_THIS_DESIGN_WORDS, STOP_THE_RULE_WORDS, "diagnostic", "sets",
                "pass rule"),
-    CheckEntry(DESIGN_KEY.format("largest"), 3, "The largest design",
+    CheckEntry(DESIGN_KEY.format("largest"), 3, "The largest set",
                "Is the posterior honest about its uncertainty, and do its draws simulate recordings like the "
-               "observation's, at the largest design its training read?",
+               "observation's, at the largest set the ranges hold?",
                "The pass rule", "Decides", AT_THIS_DESIGN_WORDS, STOP_THE_RULE_WORDS, "diagnostic", "sets",
                "pass rule"),
     CheckEntry(DESIGN_KEY.format(ROUND), 4, "At its round's design",
