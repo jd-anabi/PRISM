@@ -897,6 +897,10 @@ def train_averaged_sets(cfg, prior, experiment, *, trainings: int = 1, sets=None
                                                                        experiment.frame_interval)
     if elsewhere:
         log.warning(f"[sets] {elsewhere}")
+    coarse = frame_steps.coarse_step(experiment.frame_interval,
+                                     cfg.t_scale_bounds[1] / cfg.get_unit_conversion_factor("s"))
+    if coarse:
+        log.warning(f"[sets] {coarse}")
     if continue_after is None and (kept is None or kept.config.get("averaging") is None):
         if trainings == 1:
             if seed is None:

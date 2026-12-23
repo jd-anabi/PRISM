@@ -576,6 +576,18 @@ def test_a_coarse_step_is_said():
     assert frame_steps.coarse_step(0.001, 0.002), "one frame of half the longest time scale"
 
 
+def test_a_training_says_that_its_step_is_coarse(hair, monkeypatch, caplog):
+    """A training of the hair bundle, whose longest time scale is 40 ms, at frames 10 ms apart says once, as it starts, that
+    its longest step is coarse for the model, in the words the window says it in; at 1 ms it says nothing."""
+    cfg = _config(TYPED_MODEL, config.bounds_folder(TYPED_MODEL) / "master.txt")
+    monkeypatch.setattr(set_training, "train_sets", lambda *args, **kwargs: None)
+    caplog.set_level("WARNING", logger="core")
+    for interval, warned in ((0.001, []), (0.01, [f"[sets] {frame_steps.coarse_step(0.01, 0.04)}"])):
+        caplog.clear()
+        set_average.train_averaged_sets(cfg, SimpleNamespace(manifest=None), _experiment(TYPED_MODEL, interval), seed=1)
+        assert [record.getMessage() for record in caplog.records if "One frame" in record.getMessage()] == warned
+
+
 def test_the_words_on_steps_load_no_torch():
     """What is said of a step is read by pages and by the reader of experiments' own checks, before anything heavy."""
     import subprocess
@@ -620,6 +632,22 @@ def test_the_prior_command_takes_the_experiment_it_is_for(tmp_path, monkeypatch)
                 run("--experiment", name)
             assert refused.value.field == field, refused.value
         assert built == [10.0, 1.0]
+
+
+def test_the_prior_command_says_to_name_the_experiment_of_a_slow_model(tmp_path):
+    """A model too slow to settle at 1 ms a frame, the frames a prior is screened at with no experiment named, is refused
+    with what is missing: the experiment, under its flag. With one named whose frames are as short, it is not said."""
+    from core.tool import build_parser
+    from core.tool import prior as prior_tool
+    with _typed(tmp_path, _doc("ANYSLOW", time=(2500.0, 1000.0, 5000.0))):
+        _write_experiment("ANYSLOW", 0.001, "default")
+        bounds = str(config.bounds_folder("ANYSLOW") / "default.json")
+        for more, said in (((), True), (("--experiment", "default"), False)):
+            args = build_parser().parse_args(["prior", "--bounds", bounds, "--device", "cpu", *more])
+            with pytest.raises(Refusal) as refused:
+                prior_tool._prior(args, None)
+            assert refused.value.field == "bounds" and "must be below 3 s" in str(refused.value), refused.value
+            assert ("name the experiment it is for with --experiment" in str(refused.value)) is said, refused.value
 
 
 def test_an_older_record_keeps_the_clock_it_was_written_with(hair, tmp_path):

@@ -67,7 +67,7 @@ def register(subparsers) -> dict:
 
 def _prior(args, store) -> int:
     from core.SBI import set_prior
-    from core.SBI.frame_steps import in_ms
+    from core.SBI.frame_steps import TooSlow, in_ms
     cfg = config_args.make_cfg(args, None if args.experiment is None else sets.experiment_name(args.experiment))
     print(f"[cfg] model={cfg.model} device={cfg.hw.device}", flush=True)
     print(f"[cfg] bounds={args.bounds}", flush=True)
@@ -75,7 +75,15 @@ def _prior(args, store) -> int:
     print(f"[cfg] ND order:      {list(cfg.params_dict.keys())}", flush=True)
     print(f"[cfg] rescale order: {list(cfg.rescale_params.keys())}", flush=True)
     given = {KEYWORDS[knob]: value for knob, value in knobs(args, *KEYWORDS).items()}
-    lp = set_prior.build_set_prior(cfg, name=args.name, note=args.note, fig_sink=config_args.close_sink, store=store,
-                                   **given)
+    try:
+        lp = set_prior.build_set_prior(cfg, name=args.name, note=args.note, fig_sink=config_args.close_sink, store=store,
+                                       **given)
+    except TooSlow as error:
+        if args.experiment is not None:
+            raise
+        # The frames are then the default's and no experiment's, so the cure is the flag that is missing.
+        raise TooSlow(f"{error} No experiment was given, so its frames are taken to be {in_ms(cfg.frame_interval)} apart: if "
+                      f"it records at a longer interval, name the experiment it is for with --experiment.",
+                      field=error.field) from None
     report(lp)
     return 0
