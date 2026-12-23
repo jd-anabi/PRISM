@@ -673,6 +673,23 @@ def test_the_frame_interval_given_for_recordings_that_give_none_is_theirs(cfg, h
     assert [one.given.frame_interval for one in observed] == [0.000995, 0.001005]
 
 
+def test_a_recordings_interval_is_judged_against_the_trainings(cfg, held, tmp_path):
+    """An experiment may record at frames up to 1 % from the training's, and a recording is held to the training's too, not
+    to the experiment's: one 0.9 % from an experiment itself 0.9 % off is 1.8 % from the training's, and is refused, whether
+    it gives its interval or is given it with the others, naming the training's. At the experiment's own it is read."""
+    slower = replace(held.experiment, frame_interval=1.009 * _INTERVAL)
+    far = 1.009 * slower.frame_interval
+    path = _ok(tmp_path, "a")
+    for given, shared, field in ((far, None, "recording_interval"), (None, far, "frame_interval")):
+        with pytest.raises(Refusal) as refused:
+            set_inference.checked(cfg, held.posterior, slower, [GivenRecording(path, None, given)],
+                                  frame_interval=shared)
+        message = str(refused.value)
+        assert refused.value.field == field and "1.81 %" in message and "0.001 s" in message, message
+    observed, = set_inference.checked(cfg, held.posterior, slower, [GivenRecording(path, None, slower.frame_interval)])
+    assert observed.given.frame_interval == slower.frame_interval
+
+
 @pytest.mark.parametrize("shared, said", [
     (-0.001, "-0.001"), (math.nan, "nan"), (True, "True"), (0.00102, "1 %"),
 ], ids=["negative", "nan", "a-truth-value", "off"])

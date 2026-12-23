@@ -11,7 +11,7 @@ variables the recordings record (``refuse_subset``): every channel unless some a
 posterior was trained on, under the variables, and the subset one its training drew (``experiments.drawn_subsets``:
 every variable its family keeps in every design among them), under the variables drawn. Then the recordings: at least
 one, under the recordings; each given a frame interval, a finite number of seconds above 0 within
-``INTERVAL_TOLERANCE`` of the experiment's, under the frame interval; each recorded under one of the experiment's
+``INTERVAL_TOLERANCE`` of the posterior's training's, under the frame interval; each recorded under one of the experiment's
 conditions or under none, and each condition one the family the posterior was trained on could draw (its count of
 components, and each component's kind, entry point and settings), under the condition; the counts the family draws in a
 set, the recordings in all, the spontaneous ones, the conditions and the recordings a condition, each from its fewest
@@ -285,24 +285,33 @@ def refuse_subset(posterior, experiment, variables) -> tuple[str, ...]:
     return subset
 
 
-def _refuse_an_interval(label: str, interval, experiment) -> None:
-    """Refuse, under the frame interval, a recording's ``interval`` that is not one, or lies too far from the
-    experiment's."""
+def _refuse_an_interval(label: str, interval, posterior) -> None:
+    """Refuse, under the frame interval, a recording's ``interval`` that is not one, or lies too far from that of the
+    experiment the posterior was trained for."""
     if interval is None:
-        raise Refusal(f"{label} was given no frame interval; the experiment '{experiment.name}' records at frames of "
-                      f"{experiment.frame_interval:g} s.", field="recording_interval")
+        raise Refusal(f"{label} was given no frame interval; the posterior '{_posterior_label(posterior)}' was trained at "
+                      f"frames of {posterior.experiment.frame_interval:g} s.", field="recording_interval")
     if (isinstance(interval, bool) or not isinstance(interval, numbers.Real) or not math.isfinite(interval)
             or interval <= 0):
         raise Refusal(f"{label} was given a frame interval of {interval!r}; a frame interval is a finite number of "
                       f"seconds above 0.", field="recording_interval")
-    off = abs(float(interval) - experiment.frame_interval) / experiment.frame_interval
+    off, trained = _off_the_trainings(interval, posterior)
     if off > INTERVAL_TOLERANCE:
-        raise Refusal(f"{label} was recorded at frames of {float(interval):g} s, {100 * off:.3g} % from the "
-                      f"experiment's {experiment.frame_interval:g} s; a recording is read at frames within "
-                      f"{100 * INTERVAL_TOLERANCE:g} % of the experiment's.", field="recording_interval")
+        raise Refusal(f"{label} was recorded at frames of {float(interval):g} s, {100 * off:.3g} % from {trained}",
+                      field="recording_interval")
 
 
-def _refuse_a_shared_interval(interval, experiment) -> None:
+def _off_the_trainings(interval, posterior) -> tuple[float, str]:
+    """How far, relatively, the frame interval ``interval`` lies from that of the experiment the posterior was trained for,
+    and that interval as a refusal of one too far ends. An experiment may itself lie within the tolerance of the
+    training's, so a recording held to the experiment's could be read at frames twice as far from the training's."""
+    trained = posterior.experiment.frame_interval
+    return abs(float(interval) - trained) / trained, (
+        f"the {trained:g} s the posterior '{_posterior_label(posterior)}' was trained at; a recording is read at frames "
+        f"within {100 * INTERVAL_TOLERANCE:g} % of the training's.")
+
+
+def _refuse_a_shared_interval(interval, posterior) -> None:
     """Refuse, under its own key, the frame interval ``interval`` given for the recordings that give none of their own,
     checked as a recording's is."""
     said = "The frame interval given for the recordings that give none of their own"
@@ -310,11 +319,9 @@ def _refuse_a_shared_interval(interval, experiment) -> None:
             or interval <= 0):
         raise Refusal(f"{said} is {interval!r}; a frame interval is a finite number of seconds above 0.",
                       field="frame_interval")
-    off = abs(float(interval) - experiment.frame_interval) / experiment.frame_interval
+    off, trained = _off_the_trainings(interval, posterior)
     if off > INTERVAL_TOLERANCE:
-        raise Refusal(f"{said} is {float(interval):g} s, {100 * off:.3g} % from the experiment's "
-                      f"{experiment.frame_interval:g} s; a recording is read at frames within "
-                      f"{100 * INTERVAL_TOLERANCE:g} % of the experiment's.", field="frame_interval")
+        raise Refusal(f"{said} is {float(interval):g} s, {100 * off:.3g} % from {trained}", field="frame_interval")
 
 
 def _refuse_outside_the_family(label: str, condition, posterior, experiment) -> None:
@@ -529,7 +536,7 @@ def _refuse_the_conditions(labels: list[str], given: Sequence[GivenRecording], p
     conditions = {condition.name: condition for condition in experiment.conditions}
     judged = set()
     for label, one in zip(labels, given):
-        _refuse_an_interval(label, one.frame_interval, experiment)
+        _refuse_an_interval(label, one.frame_interval, posterior)
         if one.condition is None:
             continue
         if one.condition not in conditions:
@@ -574,7 +581,7 @@ def checked(cfg, posterior, experiment, given: Sequence[GivenRecording], *,
     subset = refuse_subset(posterior, experiment, variables)
     given = list(given)
     if frame_interval is not None:
-        _refuse_a_shared_interval(frame_interval, experiment)
+        _refuse_a_shared_interval(frame_interval, posterior)
         given = [one if one.frame_interval is not None else replace(one, frame_interval=float(frame_interval))
                  for one in given]
     if not given:
@@ -1199,7 +1206,7 @@ def infer_sets(cfg, posterior, experiment, recordings: Sequence[GivenRecording],
     Refused before anything is reduced: a number of samples below 1, under the number of samples; a name that is
     taken; an observation's name that is taken or no name, under the observation's name, before any recording is read;
     a ``frame_interval`` that is not a finite number of seconds above 0 within ``INTERVAL_TOLERANCE`` of the
-    experiment's, under the frame interval; everything ``checked`` refuses; and, for a narrowed posterior, recordings
+    training's, under the frame interval; everything ``checked`` refuses; and, for a narrowed posterior, recordings
     of another design than its round's, under the recordings, and of another digest than its region's observation
     without the consent to read another observation, under that consent. Refused once reduced, before anything is
     drawn or written: a recording that reduces to numbers that are not all finite, under the recording."""
