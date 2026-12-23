@@ -95,13 +95,15 @@ _UNITS = {"length": "s", "freq": "Hz", "phase": "rad"}
 @dataclass(frozen=True)
 class OfModel:
     """What a form needs of its model: its ``name``, ``compiled``, the unit each of its ``drives`` is given in, the unit
-    of each of its ``scales`` that what is recorded can be shown in, and the ``longest`` time scale of its ranges, in
-    seconds, None where no file says."""
+    of each of its ``scales`` that what is recorded can be shown in, the ``longest`` time scale of its ranges, in
+    seconds, None where no file says, and ``ranged``, which answers what scales its bounds files range
+    (``set_models.scales_ranged``): one that they alone name is taken where an experiment has it, and offered nowhere."""
     name: str
     compiled: object
     drives: dict
     scales: dict
     longest: float | None = None
+    ranged: object = None
 
     def __deepcopy__(self, memo) -> "OfModel":
         return self                                             # read, and never changed
@@ -188,7 +190,7 @@ def of_model(model) -> OfModel:
            and ("derived" not in entry or entry["scale"] in doc["rescale"])]
     return OfModel(name, model_store.compile_model(doc), {entry["name"]: drives.given_in(entry) for entry in entries},
                    {scale: units[scale] for scale in dict.fromkeys(("x_scale", *own, "t_scale"))},
-                   _longest_time_scale(name, doc, units))
+                   _longest_time_scale(name, doc, units), set_models.scales_ranged(set_models.bounds_files(name)))
 
 
 def _longest_time_scale(name: str, doc: dict, units: dict) -> float | None:
@@ -529,7 +531,7 @@ def _judge_what_is_recorded(draft: ExperimentDraft) -> list[Line]:
             if why:
                 lines.append(_error(why, "expr", at))
         why = (f"Choose what {name or 'it'} is shown in: a scale of the model, or no unit." if one["scale"] == "" else
-               set_models.cannot_show(name or "it", one["scale"], draft.model, draft.of.compiled))
+               set_models.cannot_show(name or "it", one["scale"], draft.model, draft.of.compiled, draft.of.ranged))
         if why:
             lines.append(_error(why, "scale", at))
         if one["noise"] is not None and not (_number(one["noise"]) and one["noise"] >= 0):
@@ -685,10 +687,14 @@ def _outside(filled: ExperimentDraft, key: str) -> str:
 
 
 def _judge_entries(filled: ExperimentDraft) -> str:
+    if not filled.ranges["entries"] and not filled.drives and filled.ranges["conditions"][1] == 0:
+        return ""                                               # no drive is drawn, so none is named
     names, usual = filled.ranges["entries"], [one["entry"] for one in filled.drives if one["entry"] in filled.of.drives]
     unknown = [name for name in names if name not in filled.of.drives]
     if unknown:
         return f"{filled.model} has no drive {listed(unknown)}."
+    if not names and not filled.of.drives:
+        return f"{filled.model} has no drive any more: type 0 to 0 under Different drives."
     if not names:
         return "Tick the drives a set may have, one at the least."
     missing = [name for name in dict.fromkeys(usual) if name not in names]

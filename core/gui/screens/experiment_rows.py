@@ -32,6 +32,8 @@ BAR_H, BAR_LEAST, BAR_GAP = 9, 3, 4
 SET_W, CHECK_W = 48, 124
 
 NO_UNIT, NOT_CHOSEN = "no unit", "Choose…"
+#: How a drive the experiment names and the model has not stands among those a set may have.
+NO_SUCH_DRIVE = "{} (the model has no such drive)"
 SPONTANEOUS, NO_DRIVE, DRIVEN, DRIVEN_BY = "Spontaneous", "no drive", "Driven", "Driven by {}"
 
 
@@ -467,9 +469,10 @@ class RangeRow(_Row):
 
 
 class DrivesRow(_Row):
-    """Which of a model's drives a set may have: a tick for each, under one another."""
+    """Which of a model's drives a set may have: a tick for each, under one another, and one for each of ``gone``, a drive
+    the experiment names and the model has not, which is told as one, so that it can be taken out."""
 
-    def __init__(self, words: str, drives) -> None:
+    def __init__(self, words: str, drives, gone=()) -> None:
         super().__init__()
         label = _wrapped(words)
         label.setFixedWidth(design.scaled(LABEL_W))
@@ -478,8 +481,8 @@ class DrivesRow(_Row):
         flat(ticks)
         ticks.setSpacing(design.scaled(design.GAP["field_message"]))
         self.ticks = {}
-        for name in drives:
-            self.ticks[name] = tick = QCheckBox(name)
+        for name in (*drives, *gone):
+            self.ticks[name] = tick = QCheckBox(NO_SUCH_DRIVE.format(name) if name in gone else name)
             tick.setAccessibleName(f"A set may have the drive {name}")
             ticks.addWidget(tick)
             tick.toggled.connect(self._ticked)

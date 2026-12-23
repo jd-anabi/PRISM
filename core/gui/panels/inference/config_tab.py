@@ -854,10 +854,11 @@ class ConfigPanel(StepPage):
         the statistic sets follow."""
         names = experiment_names(config.experiments_folder(model)) if model else ()
         compiled, read = getattr(registry.get(model), "compiled", None) if names else None, {}
+        ranged = set_models.scales_ranged(set_models.bounds_files(model)) if names else None
         for name in names:
             try:
                 held = experiments.read_experiment(config.experiments_folder(model) / f"{name}.json")
-                why = set_models.cannot_use(held, model, compiled) if compiled is not None else ""
+                why = set_models.cannot_use(held, model, compiled, ranged) if compiled is not None else ""
                 read[name] = (None, EXPERIMENT_UNFIT_TEXT.format(name, why)) if why else (held, "")
             except Refusal as refused:
                 read[name] = (None, EXPERIMENT_TROUBLE_TEXT.format(name, refused.message))

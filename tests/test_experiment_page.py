@@ -696,6 +696,94 @@ def test_a_drive_that_came_or_went_while_an_experiment_is_typed_is_shown_too(pag
     assert "entries" not in page.ranges and len(page.drives) == 1 and page.drives[0].entry.isHidden()
 
 
+def _loses(model: str, *names) -> None:
+    """The file of ``model`` on the disk as if its drives ``names`` were taken out of it."""
+    file = config.model_file(model)
+    doc = json.loads(file.read_text(encoding="utf-8"))
+    gone = {entry["scale"]: entry["name"] for entry in doc["entry_points"] if entry["name"] in names}
+    for one in doc["variables"]:
+        for name in names:
+            one["drift"] = one["drift"].replace(f" + {name}", "")
+    doc["entry_points"] = [entry for entry in doc["entry_points"] if entry["name"] not in names]
+    doc["rescale"] = {key: held for key, held in doc["rescale"].items() if key not in gone}
+    file.write_text(json.dumps(doc), encoding="utf-8")
+
+
+def _gone(name: str) -> str:
+    return f"{name} (the model has no such drive)"
+
+
+def test_a_drive_the_model_no_longer_has_can_be_taken_out_of_the_ranges(page, models, monkeypatch):
+    """A saved experiment of two drives, one of which its model has lost: once the row of that drive is taken out of the
+    usual set, the drive stands ticked among those a set may have, told as one the model has not, with the error under it;
+    unticked, the experiment saves with the other drive alone."""
+    model = two_drives_model("N")
+    page.begin(model)
+    _usual(page, name="both")
+    _usual(page, name="both").entry.setCurrentIndex(1)
+    page.read_now()
+    page.save_button.click()
+    assert page.told == [(model, "both")], _said(page, "err")
+    _loses(model, "G")
+    page.load(model, "both")
+    ticks = page.ranges["entries"].ticks
+    assert {name: (tick.text(), tick.isChecked()) for name, tick in ticks.items()} == {
+        "F": ("F", True), "G": (_gone("G"), True)}
+    choose(monkeypatch, other=True)
+    page.drives[1].remove.click()
+    page.read_now()
+    assert len(page.drives) == 1 and page.ranges["entries"].line.words == f"{model} has no drive G." and page.ranges["entries"].isVisibleTo(page)
+    ticks["G"].setChecked(False)
+    page.read_now()
+    assert page.ranges["entries"].line.words == "" and not _said(page, "err")
+    assert page.ranges["entries"].ticks["G"].isVisibleTo(page), "a control went from under the hand"
+    page.save_button.click()
+    assert page.told[1:] == [(model, "both")] and _held("both", model).family.entry_points == ("F",)
+    assert "entries" not in page.ranges
+
+
+def test_a_drive_ticked_before_the_model_lost_it_can_be_unticked(page, models):
+    """A drive a person ticked while an experiment was typed, which the model has no longer when it is saved: it stands
+    ticked, and the save goes on once it is not."""
+    model = two_drives_model("N")
+    page.begin(model)
+    _usual(page, name="one")
+    page.read_now()
+    page.ranges["entries"].ticks["G"].setChecked(True)
+    _loses(model, "G")
+    page.save_button.click()
+    assert page.told == [] and page.ranges["entries"].line.words == f"{model} has no drive G."
+    tick = page.ranges["entries"].ticks["G"]
+    assert (tick.text(), tick.isChecked(), tick.isVisibleTo(page)) == (_gone("G"), True, True)
+    tick.setChecked(False)
+    page.save_button.click()
+    assert page.told == [(model, "one")], _said(page, "err")
+    assert _held("one", model).family.entry_points == ("F",)
+
+
+def test_an_experiment_of_a_model_that_lost_its_only_drive_is_saved_without_one(page, models):
+    """Where the model has no drive any more and only the ranges have one, no drive drawn is the way on, and it is said."""
+    model = two_drives_model("N")
+    page.begin(model)
+    _usual(page, name="driven")
+    page.save_button.click()
+    held = _held("driven", model)
+    alone = replace(held, name="alone", conditions=(), recordings=held.recordings[:2])
+    _file("alone", model).write_text(experiments.experiment_text(alone), encoding="utf-8")
+    _loses(model, "F", "G")
+    page.load(model, "alone")
+    row = page.ranges["entries"]
+    assert row.line.words == f"{model} has no drive F." and row.ticks["F"].text() == _gone("F")
+    row.ticks["F"].setChecked(False)
+    page.read_now()
+    assert row.line.words == f"{model} has no drive any more: type 0 to 0 under Different drives."
+    _type(page.ranges["conditions"].lo, "0")
+    _type(page.ranges["conditions"].hi, "0")
+    page.save_button.click()
+    assert page.told[1:] == [(model, "alone")], _said(page, "err")
+    assert _held("alone", model).family.driven == ()
+
+
 def test_a_file_prism_did_not_write_is_not_written_over(page):
     """One a person laid out by hand is said to be theirs under the name; nothing is written, and another name saves."""
     text = _file("development").read_text(encoding="utf-8")

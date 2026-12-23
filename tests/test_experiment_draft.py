@@ -724,6 +724,67 @@ def test_what_a_model_cannot_show_or_compute_is_refused_in_one_sentence(models, 
     assert dict(model_import.read_folder(away).left_out) == {"experiments/faulty.json": sentence}
 
 
+def test_a_scale_that_a_bounds_file_alone_ranges_is_one_the_model_has(models, tmp_path, monkeypatch):
+    """A variable may be shown in a scale of its own that the model file does not name and a bounds file gives a range: a
+    training takes it, so nothing refuses it, step 1, the form, the builder and an import of the folder alike, and the form
+    does not offer it for another variable. The bounds files are read once for all the experiments of a listing. With the
+    range taken out of the file, or the file one that cannot be read, it is refused as any scale the model has not."""
+    from core.gui.panels.inference.config_tab import ConfigPanel
+    from core.Helpers import file_manager, model_draft
+    from tests._fixtures import build_part
+    model = two_drives_model("N")
+    save_experiment_draft(_typed("sound", model, frequency=None))
+    held = _held("sound", model)
+    _file("sound", model).unlink()
+    _file("default", model).unlink()
+    for name in ("one", "two", "three"):
+        made = replace(held, name=name, channels=(replace(held.channels[0], name="y", expr="y", scale="y_scale"),),
+                       family=replace(held.family, keep={"y": 1.0}))
+        _file(name, model).write_text(experiments.experiment_text(made), encoding="utf-8")
+    bounds = config.bounds_folder(model)
+    text = ("# Non-dimensional Parameters\nmu in (0.5, 2)\nd0 in (0.01, 1)\n\n# Dimensional Parameters\nx_scale in (1, 100)\n"
+            "t_scale in (5, 20)\nf_scale in (0.5, 2)\ng_scale in (0.5, 2)\n{}\n# Forcing Parameters\n")
+    mine, sentence = bounds / "mine.txt", f"It shows y in y_scale, which {model} does not have."
+    away = tmp_path / "away"
+
+    def said() -> dict:
+        """What each of the places that meet the experiments says of them."""
+        panel = build_part(ConfigPanel, screen=None)
+        panel.model_combo.setCurrentText(model)
+        shutil.rmtree(away, ignore_errors=True)
+        shutil.copytree(config.model_folder(model), away)
+        doc = json.loads((away / f"{model}.json").read_text(encoding="utf-8"))
+        (away / f"{model}.json").unlink()
+        (away / "AWAY.json").write_text(json.dumps({**doc, "name": "AWAY"}), encoding="utf-8")
+        for file in (away / "experiments").glob("*.json"):
+            file.write_text(file.read_text(encoding="utf-8").replace(model, "AWAY"), encoding="utf-8")
+        builder = [line.sentence for line in model_draft.read_draft(model_draft.open_draft(model)).lines
+                   if "The experiment" in line.sentence]
+        out = dict(model_import.read_folder(away).left_out)
+        return {"list": dict(set_models.typed_models())[model], "step 1": panel.problems().get("experiment", [""])[0],
+                "form": [one[2] for one in _errors(open_experiment(model, "one"))], "builder": builder,
+                "import": [why for path, why in out.items() if path.startswith("experiments/")]}
+
+    mine.write_text(text.format("y_scale in (1, 50)\n"), encoding="utf-8")
+    assert said() == {"list": "", "step 1": "", "form": [], "builder": [], "import": []}
+    draft = open_experiment(model, "one")
+    assert "y_scale" not in draft.of.scales, "the form offers a scale of a bounds file alone"
+
+    read, kept = [], file_manager.parse_bounds_file
+    monkeypatch.setattr(file_manager, "parse_bounds_file", lambda path, **how: (read.append(path), kept(path, **how))[1])
+    mine.write_text(text.format(""), encoding="utf-8")
+    assert dict(set_models.typed_models())[model] == f"No experiment of {model} can be used. one: {sentence}"
+    assert len(read) == len(set(read)) <= 2, read
+    monkeypatch.undo()
+    monkeypatch.setattr(config, "MODELS_PATH", models)
+    for broken in (text.format(""), text.format("y_scale in (1, 50\n") + "nothing to read here in ("):
+        mine.write_text(broken, encoding="utf-8")
+        now = said()
+        assert sentence in now["step 1"] and sentence in now["list"] and now["form"] == [sentence], now
+        assert len(now["builder"]) == 3 and all(sentence in one for one in now["builder"]), now
+        assert now["import"] == ["It shows y in y_scale, which AWAY does not have."] * 3, now
+
+
 def test_a_number_worked_out_in_one_the_model_reads_is_no_fault_of_the_experiment(models):
     """The inputs a scale is worked out from are the model's too, and so is that scale: the bounds file says which it
     ranges. What a variable is may hold any number single precision holds."""

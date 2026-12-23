@@ -87,13 +87,20 @@ def read_folder(folder) -> ModelFolder:
     _refuse_a_place_taken(name)
     units_file, units_digest, units = _units(folder)
 
+    def bounds_that_come_in():
+        for relative, path in _entries(folder):
+            if _kind(relative, name) == "bounds" and path.is_file() and not model_store.bounds_trouble(doc, path, units):
+                yield path
+
+    ranged = set_models.scales_ranged(bounds_that_come_in())    # what the model will have, once it is here
+
     def of_the_model(path) -> str:
         """Why the experiment ``path`` cannot be of this model, "" when it can."""
         try:
             experiment = experiments.read_experiment(path, model=name)
         except experiments.ExperimentRefusal:
             return _no_experiment(path, name)
-        return set_models.cannot_use(experiment, name, compiled)
+        return set_models.cannot_use(experiment, name, compiled, ranged)
 
     judged: dict[str, Callable] = {
         "bounds": lambda path: model_store.bounds_trouble(doc, path, units),

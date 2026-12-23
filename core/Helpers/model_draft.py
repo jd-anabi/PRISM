@@ -1092,7 +1092,7 @@ def _judge(draft: Draft) -> tuple[Reading, dict]:
                             f"{compiled.var_names[0]}, unless the experiment says otherwise."))
     scales, given, alone = _scales_of(draft, texts, units)
     interval = _longest_interval(draft)
-    doc, how, saves = None, {}, True
+    doc, how, saves, writes = None, {}, True, []
     if not any(line.kind == "err" for line in lines):
         doc = _document(draft, name, texts, compiled.param_names, scales)
         lines += _judge_trial(draft, compiled, doc, units, interval)
@@ -1120,7 +1120,7 @@ def _judge(draft: Draft) -> tuple[Reading, dict]:
             lines.append(Line("err", str(error), field="model"))
     lines += _attention(draft, compiled.param_names, units, texts, scales, alone, interval, saves=saves)
     if not adds_ranges and name == draft.original:
-        lines += _files_that_no_longer_fit(draft, name, texts, compiled, interval)
+        lines += _files_that_no_longer_fit(draft, name, texts, compiled, interval, [path for path, _held in writes])
     if any(line.kind == "err" for line in lines):
         doc = None
     return Reading(True, _ordered(lines), draft, doc=doc, **found), how
@@ -1424,10 +1424,11 @@ def _what_stands_there(draft: Draft) -> list[Line]:
 _STAYS = "The file stays as it is, and a run with it is refused: change it in the model's folder, or delete it there."
 
 
-def _files_that_no_longer_fit(draft: Draft, name: str, texts: dict, compiled, interval: float) -> list[Line]:
+def _files_that_no_longer_fit(draft: Draft, name: str, texts: dict, compiled, interval: float, writes: list) -> list[Line]:
     """Each other bounds file and each experiment of the model that does not fit the equations as they stand, or, for the
-    first, the longest frame ``interval`` of the model's experiments, by name, with why; an experiment this save writes
-    again is none of them."""
+    first, the longest frame ``interval`` of the model's experiments, by name, with why; an experiment this save, which
+    writes the files ``writes``, writes again is none of them. A bounds file it writes holds the scales of this page and no
+    more, so a scale that is ranged in one of the others alone is the model's."""
     lines = []
     folder, words = config.model_folder(name), _words(draft)
     for file in model_store.other_files(name, draft.ranges):
@@ -1436,8 +1437,10 @@ def _files_that_no_longer_fit(draft: Draft, name: str, texts: dict, compiled, in
             if why:
                 lines.append(Line("warn", f"The bounds file {Path(file).stem} no longer fits. {why} {_STAYS}"))
     rewritten = _own_default(draft)
+    anew = {path.with_suffix("") for path in writes}
+    ranged = set_models.scales_ranged(path for path in set_models.bounds_files(name) if path.with_suffix("") not in anew)
     for what, path, experiment in _experiments_of(name):
-        why = _why(lambda: set_models.cannot_use(experiment, name, compiled))
+        why = _why(lambda: set_models.cannot_use(experiment, name, compiled, ranged))
         if why and path != rewritten:
             lines.append(Line("warn", f"The {what} {path.stem} no longer fits. {why} {_STAYS}"))
     return lines

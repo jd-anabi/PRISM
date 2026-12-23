@@ -12,7 +12,10 @@ read, a model's until one can be used.
 
 AN EXPERIMENT THE MODEL CANNOT BE USED WITH (``cannot_use``) records or drives what the model has not, shows what it
 records in a scale the model has not, or drives it in several units. The window's first step, an import, the page a model
-is typed on and the page an experiment is typed on ask it here, in one set of words.
+is typed on and the page an experiment is typed on ask it here, in one set of words. A scale the model file does not name
+is the model's all the same where any of its bounds files gives it a range (``scales_ranged``): a training reads its scales
+in the bounds file it runs with. Those files are read only once such a scale is met, and once for all the experiments of a
+model.
 
 Its head imports the standard library alone: ``core.config`` and ``core.registry``, the two modules it reads, import
 torch, so they are imported inside the functions as they are called, and importing this module loads no torch. Nothing
@@ -21,6 +24,9 @@ remembered selections list the models without them; ``core.SBI.set_records`` tak
 the set path.
 """
 from __future__ import annotations
+
+from collections.abc import Callable, Iterable, Iterator
+from functools import cache
 
 #: Why a model that has no experiment cannot be trained.
 NO_EXPERIMENT = "{} has no experiment yet, and a training needs one."
@@ -62,32 +68,58 @@ def _why_not(name: str) -> str:
         files = sorted(path for path in folder.iterdir() if path.is_file() and path.suffix == ".json")
     except OSError:                          # a folder that cannot be listed holds no experiment to train for
         files = []
-    first = ""
+    first, ranged = "", scales_ranged(bounds_files(name))
     for path in files:
-        why = experiment_trouble(name, path)
+        why = experiment_trouble(name, path, ranged)
         if not why:
             return ""
         first = first or NONE_USABLE.format(name, path.stem, why)
     return first or NO_EXPERIMENT.format(name)
 
 
-def experiment_trouble(model: str, path) -> str:
+def experiment_trouble(model: str, path, ranged: "Callable | None" = None) -> str:
     """Why the experiment file ``path`` of the registered ``model`` cannot be trained for: what its reader refuses, or what
-    the model has not; "" when it can be."""
+    the model has not, ``ranged`` as ``cannot_use`` takes it; "" when it can be."""
     from core import experiments, registry
     from core.refusals import Refusal
     try:
-        return cannot_use(experiments.read_experiment(path), model, registry.get(model).compiled)
+        return cannot_use(experiments.read_experiment(path), model, registry.get(model).compiled, ranged)
     except Refusal as refused:
         return refused.message
 
 
-def cannot_use(experiment, name: str, compiled) -> str:
+def bounds_files(name: str) -> Iterator:
+    """The bounds files of the model ``name``, those in folders of their own among them, listed as the first is asked for."""
+    from core import config
+    folder = config.bounds_folder(name)
+    yield from sorted(path for path in folder.rglob("*") if path.suffix.lower() in (".json", ".txt") and path.is_file())
+
+
+def scales_ranged(files: Iterable) -> Callable:
+    """Which scales the bounds ``files`` give a range, as a question a caller may ask as often as it likes: they are read
+    the first time, and never when nobody asks. A file that cannot be read gives none, and says so where it is chosen."""
+    @cache
+    def asked() -> frozenset:
+        from core.Helpers import file_manager
+        found: set = set()
+        for path in files:
+            try:
+                found.update(file_manager.parse_bounds_file(str(path))[1])
+            except (ValueError, OSError):                       # a refusal is a ValueError too
+                continue
+        return frozenset(found)
+    return asked
+
+
+def cannot_use(experiment, name: str, compiled, ranged: "Callable | None" = None) -> str:
     """Why ``experiment``, one of the model ``name``, cannot be used with it: it records or drives what the model has not,
-    shows it in a scale the model has not, or drives it in several units; "" when it can."""
+    shows it in a scale the model has not, or drives it in several units; "" when it can. ``ranged`` answers which scales
+    the model's bounds files range (``scales_ranged``): those in its folder now when None, which a caller that asks of
+    several experiments, or of a model whose files are not there yet, hands itself."""
     from core import drives
     for channel in experiment.channels:
-        why = cannot_record(channel.expr, name, compiled) or cannot_show(channel.name, channel.scale, name, compiled)
+        why = (cannot_record(channel.expr, name, compiled)
+               or cannot_show(channel.name, channel.scale, name, compiled, ranged))
         if why:
             return why
     driven = [component.entry_point for condition in experiment.conditions for component in condition.components]
@@ -112,12 +144,15 @@ def drives_of(model, experiment=None) -> "dict | None":
     return given if experiment is None else {name: given.get(name, "") for name in experiment.family.driven}
 
 
-def cannot_show(what: str, scale, name: str, compiled) -> str:
+def cannot_show(what: str, scale, name: str, compiled, ranged: "Callable | None" = None) -> str:
     """Why ``what``, a variable an experiment of the model ``name`` records, cannot be shown in ``scale``: one the model has
     not; "" when it can, and for one shown in no unit, None. A model has its length and its time scale, those its drives are
-    divided by, and what one of these is worked out from; which of them have a range is the bounds file's to say."""
+    divided by, what one of these is worked out from, and every other scale one of its bounds files ranges, ``ranged`` as
+    ``cannot_use`` takes it; which of them a run has is the bounds file's to say."""
     has = {"x_scale", "t_scale", *(one for entry in compiled.entry_points for one in (entry.scale, *entry.inputs))}
-    return "" if scale is None or scale in has else f"It shows {what} in {scale}, which {name} does not have."
+    if scale is None or scale in has or scale in (ranged or scales_ranged(bounds_files(name)))():
+        return ""
+    return f"It shows {what} in {scale}, which {name} does not have."
 
 
 def cannot_record(what: str, name: str, compiled) -> str:

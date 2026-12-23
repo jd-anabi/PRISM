@@ -103,6 +103,7 @@ class ExperimentScreen(TypedPage):
         self._reading = None                                 # the last reading shown
         self._asked = False                                  # a save was stopped: what is only blank is said too
         self._of = None                                      # the model the rows were made for
+        self._gone = ()                                      # the drives named in the ranges that the model has not
         self._lay_out(TITLE, SENTENCE, self._left(), self._right(), self._above())
         for row in (self.name_row, self.about_row):
             row.field.textChanged.connect(self._typed)
@@ -210,15 +211,16 @@ class ExperimentScreen(TypedPage):
         held.setMinimumWidth(design.scaled(340))
         return held
 
-    def _build_tables(self, of) -> None:
+    def _build_tables(self, of, gone: tuple = ()) -> None:
         """The table of what is recorded and that of the usual set, for the model ``of``: what a variable is shown in and
-        which drives there are is its own."""
+        which drives there are is its own. Which of them a set may have is asked of several, and of the drives ``gone``,
+        which the experiment names and the model has not."""
         for part in (self.recorded, self.usual):
             if part is not None:
                 self._tables.removeWidget(part)
                 part.hide()
                 part.deleteLater()
-        self._of = of
+        self._of, self._gone = of, gone
         self.recorded = Rows("What is recorded", "Add a variable", RECORDED_NOTE, lambda: RecordedRow(of.scales), None,
                              recorded_titles(of.scales), added=lambda: experiment_draft.another_variable(self._draft))
         units = tuple(of.drives.values()) or ("",)
@@ -243,14 +245,19 @@ class ExperimentScreen(TypedPage):
             self._open_ranges.removeWidget(old)
             old.hide()
             old.deleteLater()
-        if len(of.drives) > 1:
-            row = self.ranges["entries"] = DrivesRow(DRIVES_WORDS, of.drives)
+        if len(of.drives) > 1 or gone:
+            row = self.ranges["entries"] = DrivesRow(DRIVES_WORDS, of.drives, gone)
             row.changed.connect(self._typed)
             self._open_ranges.addWidget(row)
 
     def _is_of(self, of) -> bool:
         """Whether the tables were made for the model ``of``, its drives and its scales in the units it gives them in."""
         return self._of is not None and (self._of.name, self._of.scales, self._of.drives) == (of.name, of.scales, of.drives)
+
+    @staticmethod
+    def _not_the_models(draft, of) -> tuple:
+        """The drives a person's own choice of those a set may have names, or the file's, that the model ``of`` has not."""
+        return tuple(name for name in draft.ranges.get("entries", ()) if "entries" in draft.typed and name not in of.drives)
 
     def _joined(self) -> None:
         """A row came or went: each variable has its row of how often it is recorded, and the Tab key goes through."""
@@ -347,8 +354,9 @@ class ExperimentScreen(TypedPage):
         """``draft`` in the fields. The ranges PRISM proposes, and the sets beside them, follow with its reading."""
         self._showing = True
         try:
-            if not self._is_of(draft.of):
-                self._build_tables(draft.of)
+            gone = self._not_the_models(draft, draft.of)
+            if not self._is_of(draft.of) or gone != self._gone:
+                self._build_tables(draft.of, gone)
             self._draft, self._reading = draft, None
             self.nothing_open.setVisible(False)
             self.columns.setVisible(True)
@@ -626,7 +634,7 @@ class ExperimentScreen(TypedPage):
         ticks = self.ranges.get("entries")
         self._showing = True
         try:
-            self._build_tables(of)
+            self._build_tables(of, self._not_the_models(self._draft, of))
             self.spontaneous.take_over(alone)
             self.recorded.take_over(variables)
             self.usual.take_over(driven)
