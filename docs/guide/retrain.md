@@ -275,7 +275,7 @@ reads.
 On step 4, Checks, with the average in use.
 
 1. **The pass rule**, under "The pass rule": **Run the pass rule at all three designs**, which runs
-   "Two spontaneous recordings", "The bench design" and "The largest design" one after another, in
+   "Two spontaneous recordings", "Your usual set" and "The largest set" one after another, in
    about 50 minutes; each row's **Run at this design** runs one alone. Its head line then says "The
    pass rule: passed at 3 of 3 designs", and the rail says of Checks "Done: 3 of 3 designs passed".
    Each design's result page gives the coverage at 0.5, 0.8, 0.9 and 0.95 with each line, the
@@ -305,7 +305,7 @@ A narrowing round from the passed average, drawn around the simulated tier-1 cel
 design.
 
 1. **The observation.** Step 5, Inference: "Run on" "A simulated cell", Cell file
-   `master_spont_tier1.txt`, "Design to simulate it at" the bench design, a "Name of the
+   `master_spont_tier1.txt`, "Design to simulate it at" "Your usual set", a "Name of the
    observation" and a "Name of the inference", then **Run inference**. The result gives each
    parameter's 5 %, median and 95 % in its unit, beside its true value; its observation is the one
    the round is drawn around. Its offers include **Narrow around this observation**.

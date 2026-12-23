@@ -1,6 +1,6 @@
 # Architecture
 
-Checked against commit 7a23f43f.
+Checked against commit b855c285.
 
 This page is for whoever maintains the code: how `core/` is laid out, how a run flows through it,
 and why the load-bearing parts are built the way they are. Code is cited by module and function name.
@@ -252,9 +252,10 @@ when it holds nothing but a docstring.
   fused simulator.
 - `check_sets.py`: the three sets of recordings a posterior is checked on, made from the experiment it
   was trained for (`made`, for each of `NAMES`); a file of the model's read in a set's place when it
-  holds that very set (`read`, `stands_for`); whether two sets are the same recordings (`equal`), and
-  which set a record was read at (`recorded_at`); and where the bar on a posterior's narrowing is
-  judged, and which bar it is (`bar_of`, `judged`). It imports no torch, so the experiment page shows
+  holds that very set (`read`); whether two sets are the same recordings (`equal`), and which set a
+  record was read at (`recorded_at`); the drives an experiment's ranges draw that none of the three is
+  driven on (`never_driven`); and where the bar on a posterior's narrowing is judged, and which bar it
+  is (`bar_of`, `judged`). It imports no torch, so the experiment page shows
   the sets while the ranges are typed ([The pass rule](science.md#the-pass-rule)).
 - `frame_steps.py`: what an experiment's frame interval does to a simulation's steps, and the
   sentences that say so: a time scale too long for a simulation to settle at those frames

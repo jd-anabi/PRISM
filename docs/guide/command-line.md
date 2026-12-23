@@ -1,6 +1,6 @@
 # The command-line tool
 
-Checked against commit 7a23f43f.
+Checked against commit b855c285.
 
 `python -m core <subcommand> [<mode>] <flags>` is PRISM's command-line tool (`core.tool`). It takes
 flags only and never prompts, so a run can be written down and repeated. This page lists every
@@ -273,7 +273,7 @@ prior only with that mark. No built-in model's prior is built here.
 - `--bounds PATH` — required; see [Configuration flags](#configuration-flags).
 - `--model NAME` — see [Configuration flags](#configuration-flags) (default the model folder the bounds file is in, upper-cased).
 - `--device auto|cpu|cuda` — see [Configuration flags](#configuration-flags) (default auto).
-- `--experiment NAME` — the experiment the prior is for, by its name, as [sets](#sets) reads one: its frame interval gives the screen the step a training on it takes. The record says the interval, and a training at another warns of it (default none: frames of 1 ms).
+- `--experiment NAME` — the experiment the prior is for, by its name, as [sets](#sets) reads one: its frame interval gives the screen the step a training on it takes. The record says the interval, and a training at another warns of it, as a training does of frames too coarse for the model's longest time scale; and without it a refusal of a time scale too long for the frames says that it was not given (default none: frames of 1 ms).
 - `--name NAME` — see [Naming flags](#naming-flags).
 - `--note TEXT` — see [Naming flags](#naming-flags).
 - `--num-iterations N` — rounds of the global census; each round screens its candidates over the whole stability duration, so rounds cost time (default 50).
@@ -426,7 +426,8 @@ refuses `(--experiment)`; a device that is not the card `(--device)`; a `--seed`
 or a number of one this version does not know, or the between set for an experiment of one
 variable `(--set)`; a choice with nothing to read, no
 statistic set's numbers and no learned part `(--no-learned)`; a model that is not one of one's own
-`(--model)`; an experiment the training cannot take `(--experiment)`: of another model, or whose
+`(--model)`; an experiment the training cannot take `(--experiment)`: of another model, one whose
+drives are given in several units, since every amplitude is drawn from one range, or whose
 family's shortest recording is too short for the readers chosen, or whose
 longest the simulator's fine-step guard does not let run, or lets run at too few of the box's time
 scales; a box whose parameters are not the model's `(--bounds)`; a taken name; and a kept training
@@ -597,25 +598,24 @@ training never drew `(--variables)`; an
 `--n-samples` below 1 `(--n-samples)`; a taken name; an `--observation-name` another observation
 holds, or that is no name, before any recording is read `(--observation-name)`; a model that is not one of one's own
 `(--model)`; and a `--frame-interval` that is not a number above 0, or more than 1 % from the
-experiment's `(--frame-interval)`. Then the recordings, each refusal naming the recording at fault by its
-number among the `--recording` flags, from 1, and its file, and ending `(--recording)`: a frame
-interval missing, not a number above 0, or more than 1 % from the experiment's; a condition the
-experiment does not hold, or one the family the posterior was trained on could not draw; a recording
-past the most recordings, spontaneous recordings, conditions or recordings a condition the family
-draws in a set, and fewer than its fewest, which names no recording; a file that is not there, a
-`.csv` that holds no line of numbers, a file that cannot be read as a trace, which says of a `.csv`
-whose first line is not numbers that a header line begins with `#`, or one that holds a frame that is
-not a finite number; a file of another count
-of columns than the variables recorded, naming both counts; and a recording of
-fewer than 4 frames, of fewer than 513 when the posterior reads the learned part, or longer or
-shorter than the family's recordings, each end widened by 1 %. Once the recordings are reduced,
-before anything is drawn or written, a recording that reduces to numbers that are not all finite,
-such as one holding a single value throughout, is refused `(--recording)`. With a narrowed
-posterior, once the recordings are checked and before any is reduced: recordings of another design
-than its round's, another count of them, or one of another condition or another length in its place,
-whatever is given, naming the recording `(--recording)`; and recordings that are not the observation
-its region was drawn around, by their digest, without `--accept-other-observation`
-`(--accept-other-observation)`.
+one the posterior was trained at `(--frame-interval)`. Then the recordings, each refusal naming the
+recording at fault by its number among the `--recording` flags, from 1, and its file, and ending
+`(--recording)`: a frame interval missing, not a number above 0, or more than 1 % from the one the
+posterior was trained at; a condition the experiment does not hold, or one the family the posterior
+was trained on could not draw; a recording past the most recordings, spontaneous recordings,
+conditions or recordings a condition the family draws in a set, and fewer than its fewest, which names
+no recording; a file that is not there, a `.csv` that holds no line of numbers, a file that cannot be
+read as a trace, which says of a `.csv` whose first line is not numbers that a header line begins with
+`#`, or one that holds a frame that is not a finite number; a file of another count of columns than
+the variables recorded, naming both counts; and a recording of fewer than 4 frames, of fewer than 513
+when the posterior reads the learned part, or longer or shorter than the family's recordings, each end
+widened by 1 %. Once the recordings are reduced, before anything is drawn or written, a recording that
+reduces to numbers that are not all finite, such as one holding a single value throughout, is refused
+`(--recording)`. With a narrowed posterior, once the recordings are checked and before any is reduced:
+recordings of another design than its round's, another count of them, or one of another condition or
+another length in its place, whatever is given, naming the recording `(--recording)`; and recordings
+that are not the observation its region was drawn around, by their digest, without
+`--accept-other-observation` `(--accept-other-observation)`.
 
 Given a cell, it **refuses** before anything is simulated: the posterior and `--n-samples` as above;
 a device that is not the card, or no card `(--device)`; the variables as above `(--variables)`; a
@@ -832,10 +832,12 @@ and a predictive check each.
 A design passes when its calibration's coverage holds, its predictive check passes and, where the
 floor is judged, it holds, with every subset. The floor is one of two bars. A posterior of the hair
 bundle's twelve parameters whose pair is two recordings of 10 s is held to 0.69 there, averaged over
-the twelve. Any other posterior must have learned something: its parameter that narrowed most is to be
-at or under 0.9, at `bench`. The rule passes when every design does, and is stated only when every
-design of the posterior was checked ([The pass rule](science.md#the-pass-rule)). It runs on the card
-alone.
+the twelve. Any other posterior must have learned something: its parameter that narrowed most, of those
+the average counts, is to be at or under 0.9, at `bench`, or at the pair where the two are the same
+recordings. The rule passes when every design does, and is stated only when every
+design of the posterior was checked ([The pass rule](science.md#the-pass-rule)). Its last line says so
+where the posterior was trained on drives and none, or not every one, is in a recording of the three. It
+runs on the card alone.
 
 - `--bounds PATH` — required; see [Configuration flags](#configuration-flags).
 - `--model NAME` — see [Configuration flags](#configuration-flags) (default the model folder the bounds file is in, upper-cased).
@@ -872,7 +874,8 @@ and that text's sha256, the earlier design whose recordings it holds (`same_as`,
 two records' ids,
 whether its coverage holds, its parameter of least coverage at 0.95 with its line, its floor, its
 predictive check's flagged and read observations and whether it passes, and
-whether the design passes; then `passes`, None when a design was named alone. For a posterior of
+whether the design passes; then `passes`, None when a design was named alone; and `never_driven`, the
+drives the posterior was trained on that no recording of the three sets is driven on. For a posterior of
 several variables each design's entry also names its experiment (`experiment`) and
 holds, under `subsets`, one such entry for each subset, its `variables` among it; the design's own
 fields are those of the subset that decides it, the first that fails or else the whole set's, its
@@ -884,10 +887,12 @@ designs, or at one with **Run at this design**, at the full sizes alone.
 
 A design's `floor` holds:
 
-- `spread`, the narrowing averaged over the box's parameters but T, with T's apart;
-- `best`, the parameter that narrowed most and its narrowing;
+- `spread`, the narrowing averaged over the box's parameters but T, with T's apart (`temperature`, None
+  for a box without it);
+- `best`, the parameter that narrowed most, of those the average counts, and its narrowing;
 - `judged`, whether the bar is judged at this design, with the `bar`, whether it `holds`, and the
-  `rule`: `measured` for 0.69, `learned` for 0.9, None where nothing is judged;
+  `rule`: `measured` for 0.69, `learned` for 0.9. Where nothing is judged the `rule` and `holds` are None
+  and the `bar` reads 0.69, whichever bar the posterior is held to;
 - `judged_at`, the design the posterior's bar is judged at; None for a narrowed posterior, judged
   nowhere;
 - `time_scale`, where the recordings are too long for some time scales of the box, so that those were
@@ -898,7 +903,7 @@ A design's `floor` holds:
   recordings of 10 s: the `bar` of 0.69 and the `seconds` it was measured at. None for any other.
 
 A record an earlier build wrote holds none of `text`, `same_as`, `rule`, `best`, `judged_at`,
-`time_scale` and `measured_elsewhere`, and is read without them.
+`time_scale`, `measured_elsewhere` and `never_driven`, and is read without them.
 
 **Refuses**, before either check runs: a posterior that is not there, is not a set posterior or
 does not match `--bounds` `(--posterior)`; a narrowed posterior without `--accept-truncated`
@@ -1258,11 +1263,11 @@ with `[smoke] ALL STAGES COMPLETED in <s>s (<stage> <s>s, ...)` and a line sayin
 no check has power: the run shows that the route runs on the card, not that anything is calibrated.
 
 **Refuses**, before anything is spent, a device that is not the card, or no card `(--device)`; a
-`--seed` out of range for any stage `(--seed)`; and an experiment that is missing or refused, or
-whose family holds no such set to check on `(--experiment)`. Then each stage refuses
-as its own mode does, a `--prior` that is not in the store, does not match the box or was made by
-an earlier PRISM among them `(--prior)`. A simulated recording that is not finite, or an observation whose digest is not the
-recordings', fails the run.
+`--seed` out of range for any stage `(--seed)`; and an experiment that is missing or refused, whose
+drives are given in several units, or whose family holds no such set to check on `(--experiment)`.
+Then each stage refuses as its own mode does, a `--prior` that is not in the store, does not match the
+box or was made by an earlier PRISM among them `(--prior)`. A simulated recording that is not finite,
+or an observation whose digest is not the recordings', fails the run.
 
 **Usage errors**: one or two of `--model`, `--bounds` and `--experiment` without the rest.
 
@@ -1535,16 +1540,16 @@ the hash of its text, and the bounds file, with the hash of its file, since neit
 the prior's id or none.
 
 **Refuses**, before anything is simulated: an experiment file that is not there or that the
-experiment's reader refuses, one of another model, and one that gives no design to read
-`(--experiment)`; a `--replicates` below 8 `(--replicates)`; a `--prior-draws` below 0
-`(--prior-draws)`; a device that is not the card `(--device)`; a `--seed` out of range `(--seed)`; a
-taken name; a model that is not one of one's own `(--model)`; a variable the experiment does not
-record, one named twice, and none `(--variables)`; a prior that cannot be read as a training's prior
-(`core.SBI.set_records.load_training_prior`), or one over other parameters than the box's `(--prior)`;
-no card available to the process
-`(--device)`; a cell that is not one of the model's, cannot be read under the box or stands too near
-its box's edge or the guard, naming the parameter, and no point at all `(--cell)`; and draws that
-stay too near them after a hundred draws again `(--prior-draws)`.
+experiment's reader refuses, one of another model, one whose drives are given in several units, and one
+that gives no design to read `(--experiment)`; a `--replicates` below 8 `(--replicates)`; a
+`--prior-draws` below 0 `(--prior-draws)`; a device that is not the card `(--device)`; a `--seed` out
+of range `(--seed)`; a taken name; a model that is not one of one's own `(--model)`; a variable the
+experiment does not record, one named twice, and none `(--variables)`; a prior that cannot be read as
+a training's prior (`core.SBI.set_records.load_training_prior`), or one over other parameters than the
+box's `(--prior)`; no card available to the process `(--device)`; a cell that is not one of the
+model's, cannot be read under the box or stands too near its box's edge or the guard, naming the
+parameter, and no point at all `(--cell)`; and draws that stay too near them after a hundred draws
+again `(--prior-draws)`.
 
 **Usage errors**: a `--route` of neither kind, an `--experiment` with any folder in it but `bench/`,
 and a `--variables` with an empty name among its names.

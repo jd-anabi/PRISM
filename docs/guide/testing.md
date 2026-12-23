@@ -1,6 +1,6 @@
 # Testing
 
-Checked against commit 7a23f43f.
+Checked against commit b855c285.
 
 This page is for whoever changes the code: the interpreter and the environment a check needs, the
 test gates and their markers, the card tests the fast gate runs, the command lines that run the
@@ -185,10 +185,11 @@ and the session guards).
   and units files, what it refuses, and that one that fails half way leaves every file as it was, and
   why a run could not use a bounds file; it also holds tests of the program's look, its icons, its start
   and the requests a run makes of Windows, its seven display-marked tests among them.
-  `tests/test_input_files.py` (92 tests): the bounds, cell and units files as JSON: read back as their
-  text is, a file typed wrongly refused with its place, a text bounds file with a comment that would hide a
-  name refused, a name in both formats refused wherever it is
-  read, and PRISM writing over none but the files it wrote and nobody changed since.
+  `tests/test_input_files.py` (106 tests): the bounds, cell and units files as JSON: read back as their
+  text is, a file typed wrongly refused with its place, a text bounds file with a comment that would
+  hide a name refused, one whose limits hold a letter typed for a digit among them, a name in both
+  formats refused wherever it is read, and PRISM writing over none but the files it wrote and nobody
+  changed since.
   `tests/test_model_draft.py` (147 tests): a model as the page it is typed on holds it, with no window:
   the hair-bundle model typed in from nothing is the model of its file, down to the kernel's text; four
   other models typed, saved and read back; what PRISM proposes and that nothing typed is lost; what a
@@ -205,18 +206,21 @@ and the session guards).
   proposed from the usual set, following it until one is typed; what a training cannot read refused
   under its own row; the sets shown beside the ranges the training's own draws; which experiments stay
   as they are; and a save writing one file, never one a person wrote.
-  `tests/test_experiment_page.py` (52 tests): that page itself, and the ways to it from the list of your
+  `tests/test_experiment_page.py` (57 tests): that page itself, and the ways to it from the list of your
   own models and from step 1: every part of an experiment through its control, a number half typed left
-  as it stands, a save refused, an experiment a training was made for opening closed and its copy open,
-  and nothing cut at the window's least size.
-  `tests/test_any_model.py` (43 tests, 1 of them on the card): any typed model at the frames its own
+  as it stands and gone with its experiment, one typed in a unit that has changed since said, a save
+  refused, an experiment a training was made for opening closed and its copy open, and nothing cut at
+  the window's least size.
+  `tests/test_any_model.py` (45 tests, 1 of them on the card): any typed model at the frames its own
   experiment records: the frame interval reaching the configuration, the prior's screen and every
   record, a prior screened at another interval said so, a temperature under whatever name the model
-  gives it, and a step coarse for the model said.
-  `tests/test_any_model_window.py` (58 tests): the window's steps and the card test on such a
+  gives it, a step coarse for the model said, and drives of two units refused by every command that
+  trains.
+  `tests/test_any_model_window.py` (72 tests): the window's steps and the card test on such a
   model: step 5's drives by their names and in their units, a drive typed for another posterior asked
-  about, the interval that follows the posterior in use, what steps 1, 2 and 4 say of the model, and
-  step 6's directions.
+  about, the interval that follows the posterior in use, a recording outside the lengths the training
+  read, what steps 1 to 4 say of the model, a timing made before its experiment changed, and step 6's
+  directions.
   `tests/test_four_models.py` (4 tests, all on the card): four small models taken through the window's
   own steps, 1 to 6 ([The representation's card tests](#the-representations-card-tests)); the models are
   in `tests/_four_models.py`. The list of your own models, its import and its delete are in
@@ -484,7 +488,7 @@ and the session guards).
   inside and minus infinity outside, its draws holding no history, a region that keeps none of the
   prior refused, and every row, at the round's fixed design, inside the region, a row past the guard
   drawn again whole and counted.
-  `tests/test_set_inference.py` (83 tests, 3 of them on the card): the inference from sets of
+  `tests/test_set_inference.py` (84 tests, 3 of them on the card): the inference from sets of
   recordings, which the command line's [sets infer](command-line.md#sets-infer) runs: bench recordings read with a set posterior of the typed 3D model's development family cut to
   recordings of 1 to 2 s, its networks fresh: on the processor, a tone read in cycles per unit of the
   cell's time; a recording's drive its condition's at its own frame times, a spontaneous one's 0;
@@ -666,10 +670,11 @@ and the session guards).
   step check of 8 observations at a design of a spontaneous recording and a tone, and an input use
   of 64 rows of each draw; and an input use of an average of it and a second training, 64 rows of each
   draw read by each member.
-  `tests/test_check_sets.py` (34 tests): the three sets a posterior is checked on (`core.SBI.check_sets`):
+  `tests/test_check_sets.py` (36 tests): the three sets a posterior is checked on (`core.SBI.check_sets`):
   made from the hair bundle's experiments, they are the files shipped for it, recording for recording;
   made from any ranges, they lie inside them, the nearest where the ranges hold no such set; a file read
-  in a set's place only when it holds that very set; a set equal to an earlier one checked once; where
+  in a set's place only when it holds that very set; a set equal to an earlier one checked once; a drive
+  none of the three is driven on said; where
   0.69 is judged and where a posterior must only have learned something, its time scale read against the
   part of its range its recordings leave it; and what the records keep and the pages say of all this.
   `tests/test_set_pass_rule.py` (17 tests, 3 of them on the card): the pass rule of a set posterior,

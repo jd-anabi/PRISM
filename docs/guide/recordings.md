@@ -1,6 +1,6 @@
 # Bringing recordings
 
-Checked against commit 7a23f43f.
+Checked against commit b855c285.
 
 This page is for a lab member who brings a preparation and its recordings to PRISM. It covers the
 files that describe a cell, which bounds file a cell is checked against, what a bench recording must
@@ -961,8 +961,9 @@ the top returns to where you came from.
 
 **What you type**, at the left:
 
-1. **Name** and **Frame interval**, the time between two frames in ms. The page says beside it how many
-   frames a second that is.
+1. **Name** and **Frame interval**, the time between two frames in ms. A name begins with a letter or a
+   digit, holds no space, is 64 characters at most, and is none Windows keeps for a device (`CON`,
+   say). The page says beside it how many frames a second that is.
 2. **What is recorded**: a row a variable (**Add a variable**). "What it is" is one of the model's
    variables or an expression of them; "Shown in" is the scale that gives it a unit, or no unit; and the
    noise of the instrument is a standard deviation in that unit, best measured on something that does not
@@ -1001,14 +1002,17 @@ largest set, and its check, long.
 **How long a recording may be.** A training reads recordings of 513 frames or more and simulates ones of
 8,388,608 frames at the most: at 1 ms a frame, 0.513 s to about 2 h 20 min. A length is taken to the
 nearest whole frame. A long recording also rules out the shortest time scales of the model's ranges,
-which would take too many steps: those are drawn again, and the checks say how many
-([The pass rule](science.md#the-pass-rule)). A drive's frequency must lie under half the frame rate,
-since frames show none above it.
+which would take too many steps. **A training whose longest recording rules out any of its time scales
+does not run yet**: it stops with an error that speaks of two devices. Raise the lower limit of the
+model's time scale, or shorten the recordings, so that none is ruled out. A drive's frequency must lie
+under half the frame rate, since frames show none above it.
 
 **Before you save** lists what stops the save, what is worth knowing, and the file a save would write.
 What stops it also stands under its own row. Worth knowing, though it stops nothing: that no noise was
-typed, so that the training's recordings are cleaner than yours; and that one frame is a large part of
-the model's longest time scale, so that what is simulated may differ from the model. **Save experiment**
+typed, so that the training's recordings are cleaner than yours; that an amplitude, or a range of them,
+was typed under a drive given in one unit and is read under one given in another, its number standing
+as you typed it; and that one frame is a large part of the model's longest time scale, so that what is
+simulated may differ from the model. **Save experiment**
 writes one file, `experiments/<name>.json` in the model's folder, and is refused while a run is live.
 
 **When an experiment stays as it is.** Some open closed, with the reason at the top. **Save a
@@ -1398,14 +1402,16 @@ written is stamped as made from a changed tree, so commit it after the inference
 In the window, step 5's table of recordings is this table: "Spontaneous recordings" first, then a
 group a drive, one tone or two, each its frequency in Hz and its amplitude in the unit the model gives
 that drive in, its files under it, each with its frame interval in ms ("Frame interval of every
-recording" fills every file's box). For a posterior trained on several drives of the model, each group
-says which it is ("Driven by F"). A group typed for another posterior keeps what it held, and where its
+recording" fills every file's box). For a model of several drives, each group says which it is
+("Driven by F"). A group typed for another posterior keeps what it held, and where its
 drive is none of this one's it asks which it is; nothing starts until that is said. The
 files are numbered in the order they were made, which is each row's place. Before it promises an
 inference the step builds the table as the run would (each file's frames read, the bench experiment
 made for the experiment the posterior in use was trained for), and says a refusal under the row of
 the recording it names, or under the drive when it is of a drive: a frequency, an amplitude or a phase
-the training never had, say. **Run inference** writes the bench experiment under the observation's name,
+the training never had, say. A recording longer than any the training drew is said with the number of
+its first frames to keep, since the first frames of a recording are a recording; for one too short only
+a longer recording will do. **Run inference** writes the bench experiment under the observation's name,
 then infers with it; a bench experiment of another table already there under that name is refused
 under the observation's name. **Fill the table** fills the drives, their kinds, frequencies and
 amplitudes, from one saved before, a blank file row a recording. The table has one phase for every tone,
@@ -1417,8 +1423,9 @@ which ones the files recorded. The drive's phase at the first frame
 is 0 rad unless changed under "Rarely changed" or filled so. A refusal said under a file's row names
 the row by its number, which follows the row when a row above it is taken away. At a launch the files are
 put back, and the drives with their kinds, their frequencies and which drive of which model each is. The
-amplitudes open blank. So do the frame intervals of the files put back; a file you add opens at the
-interval the posterior in use was trained for.
+amplitudes open blank, and so does every frame interval, that of every recording's and that of a file you
+add then among them, until you type it. Only while the table holds no file do the box of every
+recording's, and a file you add, open at the interval the posterior in use was trained for.
 
 | the table's row | what it holds | as the command line gives it |
 |---|---|---|

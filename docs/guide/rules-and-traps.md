@@ -1,6 +1,6 @@
 # Rules and traps
 
-Checked against commit 7a23f43f.
+Checked against commit b855c285.
 
 This page is for whoever changes the code. It holds the rules the code keeps, each with where it is
 enforced; the safety rules of a narrowing round, as a table, and of a set posterior's, as another;
@@ -149,9 +149,9 @@ and the variables they record, the design, the training budget and the narrowing
 science setting: every
 science setting opens at `core/config.py` on every launch (step 1's statistic sets at the generic
 numbers whole and the learned part, with the numbers between variables for an experiment of
-several), the recordings' amplitudes open blank at every launch, and so does the frame interval of
-every file put back, while the box of every recording's opens at the interval the posterior in use was
-trained for, a plan fills a
+several), the recordings' amplitudes open blank at every launch, and so does every frame interval where
+files are put back, the box of every recording's opening at the interval the posterior in use was
+trained for only while the table holds no file, a plan fills a
 form only when asked and only its name and time are remembered, as a hint, a consent is answered by
 the session that runs. A setting persisted in future that defines the measurement needs a comparison
 with `core/config.py` before the first simulation, as the earlier design's chi band and drive had.

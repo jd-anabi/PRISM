@@ -1,6 +1,6 @@
 # The science behind the settings
 
-Checked against commit 7a23f43f.
+Checked against commit b855c285.
 
 ## Nondimensionalisation
 
@@ -2047,18 +2047,22 @@ A set posterior is judged by one rule (`core.SBI.set_pass_rule.pass_rule_sets`; 
   the nearest it holds is taken: a family that is always driven gives two recordings under one drive in
   place of the spontaneous pair. For the development experiment they are two recordings of 10 s, two
   spontaneous and two driven at 31.64 Hz, and 32 recordings under 12 drives, the hair bundle's three
-  shipped files. A set of the same recordings as an earlier one is checked once: with a usual set of
-  two spontaneous recordings, `bench` is the pair again, and passes or fails with it.
+  shipped files. Where the family draws fewer drives a set than the model has, some drive may be in
+  none of the three: the rule's last line, its record and the Checks step then say that the posterior
+  was never checked on recordings driven on it. A set of the same recordings as an earlier one is
+  checked once: with a usual set of two spontaneous recordings, `bench` is the pair again, and passes
+  or fails with it.
 - **A file of a design's name.** The sets need no file. One is read in a set's place, its description
-  with it, only when it holds that very set: the same recordings, of the posterior's variables, over
-  the same family, at its frame interval. The file may be named for the design (`bench.json`) or, with
-  no such file, be the one named after it (`bench-*.json`, as `bench-two.json` is for a posterior of x
-  and p). Any other file of those names is passed over, and the log says why. `sets sbc`, `sets ppc`,
-  `sets step` and a cell's inference read a design of these three names the same way; any other name
-  is a file's, which must be there. A narrowed posterior is checked at its round's design alone, read
-  from its region ([Narrowing a set posterior](#narrowing-a-set-posterior)). Each design is recorded
-  whole, its text as the software writes it with that text's sha256, so that a record says what was
-  checked whether a file held it or not.
+  with it, only when it holds that very set: the same recordings, of the posterior's variables with
+  the same measurement noise, over the same family, at its frame interval. The file may be named for
+  the design (`bench.json`) or, where that one does not stand, be the one named after it
+  (`bench-*.json`, as `bench-two.json` is for a posterior of x and p). Any other file of those names
+  is passed over, and the log says why. `sets sbc`, `sets ppc`, `sets step` and a cell's inference
+  read a design of these three names the same way; any other name is a file's, which must be there. A
+  narrowed posterior is checked at its round's design alone, read from its region ([Narrowing a set
+  posterior](#narrowing-a-set-posterior)). Each design is recorded whole, its text as the software
+  writes it with that text's sha256, so that a record says what was checked whether a file held it or
+  not.
 - **What a verdict is of.** A verdict belongs to recordings, not to a name. The Checks step counts for
   a design the newest full-size reading of the recordings that design holds now, under whichever name
   it was read, and says of a reading made at other recordings that it was.
@@ -2084,18 +2088,26 @@ A set posterior is judged by one rule (`core.SBI.set_pass_rule.pass_rule_sets`; 
   - **0.69, where it was measured.** For the hair bundle, on a box whose parameters but T are tier-1's
     twelve, the average narrowing at two spontaneous recordings of 10 s is to be at or under 0.69, the
     hybrid representation's over those twelve from one such recording: two are to narrow at least as
-    far.
-  - **It must have learned something, for any other posterior.** The parameter that narrowed most,
-    T among them, is to be at or under 0.9 of its starting range's spread, at the experiment's own
-    recordings (`bench`, or the pair where they are the same). That holds a model of your own, and the
-    hair bundle on another box or trained on recordings of another length: there 0.69 was measured on
-    other recordings, and the page says so. It is a low bar on purpose. It catches a posterior as wide
-    as its prior, and says nothing of how much more could have been learned.
+    far. It is held against any posterior of those twelve whose two are of 10 s, whatever variable they
+    record, with whatever noise and at whatever frame interval, though it was measured at the
+    development experiment's alone; it is the harder of the two bars, so no pass means less for it, but
+    a posterior recorded otherwise that misses it has missed a bar nobody measured there.
+  - **It must have learned something, for any other posterior.** The parameter that narrowed most is
+    to be at or under 0.9 of its starting range's spread, at the experiment's own recordings (`bench`,
+    or the pair where they are the same). It is looked for among those the average counts: a
+    temperature the model takes as given is not one of them, so it never meets the bar alone. That
+    holds a model of your own, and the hair bundle on another box or trained on recordings of another
+    length: there 0.69 was measured on other recordings, and the page says so. It is a low bar on
+    purpose. It catches a posterior as wide as its prior, and says nothing of how much more could have
+    been learned.
 
   At the other designs the reading is reported and not judged, with the design it is judged at. A
   narrowed posterior's narrowing is read against its region's spread, not the prior's, so its floor is
   reported and judged nowhere.
-- **A time scale that long recordings cut.** A time scale too short for a long recording is drawn again
+- **A time scale that long recordings cut.** A training whose longest recording rules out any time scale
+  of the box does not run yet: it stops with an error that speaks of two devices, and a narrower range of
+  the time scale, or shorter recordings, avoids it. The checks draw a time scale too short for a long
+  recording again
   ([Calibration at a design, and the floor](#calibration-at-a-design-and-the-floor)), so the truths lie
   on a part of its range alone, and answers spread over that part are narrower than the range with
   nothing learned. Where the second bar is judged, the time scale's narrowing is therefore divided by
@@ -2118,8 +2130,13 @@ A set posterior is judged by one rule (`core.SBI.set_pass_rule.pass_rule_sets`; 
   A posterior of two variables runs each design with both and again with the position alone, its
   predictive checks reading both variables' tests and draws with both: on the average of three
   one-hour trainings of `development-two`, about 6 minutes at the spontaneous pair, 4 at the bench
-  design and 201 at the largest, about three and a half hours in all. The window's Checks step runs
-  the three designs one after another, or one design alone.
+  design and 201 at the largest, about three and a half hours in all. **With no memory limit set, or a
+  large one, a calibration's draws can take minutes where they take seconds under a limit of 6 GiB**: at 8
+  GiB or more for a model of four to six parameters, and at 12 GiB or more for the hair bundle, its 1,000
+  observations of 1,000 draws are drawn in one piece, past the size at which one step of the library that
+  draws them goes from under a millisecond to many seconds. The draws of a posterior of one training took
+  about four minutes so, at one design, and those of an average of three take about three times that.
+  The window's Checks step runs the three designs one after another, or one design alone.
 - **What was measured.** In December 2026 single six-hour trainings of the development experiment
   missed the rule at two seeds of three; two averages of three such trainings, from six seeds,
   passed it, their least coverage at 0.95 at or above 0.948 against its line of 0.922 and their floors

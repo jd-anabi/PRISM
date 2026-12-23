@@ -1,6 +1,6 @@
 # Getting started
 
-Checked against commit 7a23f43f.
+Checked against commit b855c285.
 
 This page takes you from a fresh installation to a first run in each front end, and shows where
 PRISM keeps what it reads and what it writes.
@@ -214,33 +214,34 @@ changed from the usual, kept from last time, "from plan NAME", or changed from t
    says at how many of its three designs it has passed ("The pass rule: passed at 2 of 3 designs"),
    and a block for each says its state, what recordings it holds, what the newest full-size reading of
    those recordings found, and **Run at this design**. The three are made from the experiment the
-   posterior was trained for: two spontaneous recordings, the experiment's own ("The bench design") and
+   posterior was trained for: two spontaneous recordings, the experiment's own ("Your usual set") and
    the largest set its ranges hold. A narrowed posterior is decided at its round's design alone, in
    a block of its own. The foot's main button runs the rule at all three designs, or at the round's
-   design for a narrowed posterior. For the hair bundle that takes about 50 minutes for a posterior
-   of one variable and about three and a half hours for one of two; for another model the time is
-   not known beforehand, and "Before you start" says what the three hold instead. Each design writes
-   its calibration's record, its predictive check's and the rule's own. A block opens its design's
-   result page (**All checks** goes back): the coverage at four levels against its line, the
-   narrowing of each parameter, the floor (judged, or reported: 0.69 for the hair bundle, and for
-   any other model that it learned something at all), the predictive check's flagged count with its
-   references, reported and not judged, and its figures, and the plain sentence that this check is
-   not sharp. Under the designs, a table of the checks that inform, and a tool: the step check (its
-   **Observations at each step**), the use of each part of the input (its **Held-out rows**), the
-   timing of a short fit, at the Training step's settings, and the card test, each with **Run**. The
-   two sizes are the form's only settings; the pass rule's sizes are its own and cannot be set,
-   since it decides a design only at them. Last, "What the data can tell" opens the page of the
-   identifiability report and the local map, which say how much each parameter is narrowed, and by
-   which variable, and decide nothing ([how to read
-   them](window.md#the-identifiability-report-the-map-and-the-rough-report)). A record counts only
-   for the posterior it was made for, matched by id. The timing writes a diagnostic record; the card
-   test keeps nothing but its result, in the run's history.
+   design for a narrowed posterior. For the hair bundle at its shipped designs that takes about 50
+   minutes for a posterior of one variable and about three and a half hours for one of two; for any
+   other the time is not known beforehand, and "Before you start" says what the three hold instead.
+   Each design writes its calibration's record, its predictive check's and the rule's own. A block
+   opens its design's result page (**All checks** goes back): the coverage at four levels against its
+   line, the narrowing of each parameter, the floor (judged, or reported: 0.69 for the hair bundle on
+   the recordings that bar was measured on, and for any other posterior that it learned something at
+   all), the predictive check's flagged count with its references, reported and not judged, and its
+   figures, and the plain sentence that this check is not sharp. Under the designs, a table of the
+   checks that inform, and a tool: the step check (its **Observations at each step**), the use of each
+   part of the input (its **Held-out rows**), the timing of a short fit, at the Training step's
+   settings, and the card test, each with **Run**. The two sizes are the form's only settings; the
+   pass rule's sizes are its own and cannot be set, since it decides a design only at them. Last,
+   "What the data can tell" opens the page of the identifiability report and the local map, which say
+   how much each parameter is narrowed, and by which variable, and decide nothing ([how to read
+   them](window.md#the-identifiability-report-the-map-and-the-rough-report)). A record counts only for
+   the posterior it was made for, matched by id. The timing writes a diagnostic record; the card test
+   keeps nothing but its result, in the run's history.
 5. **Inference.** Choose what to run a posterior trained on sets of recordings on ("Run on"). "Your
    recordings" is a table of recordings grouped by drive: "Spontaneous recordings" first, then a
    group a drive (**Add a drive**), one tone or two, each its frequency in Hz and its amplitude in
    the drive's unit, and under each group its files (**Add a file**), each with its frame interval in
-   ms. **Frame interval of every recording** opens at the interval the posterior was trained for and
-   fills every file's box; a file's own box can differ. The files are
+   ms. **Frame interval of every recording** fills every file's box, and a file's own box can differ. It
+   opens at the interval the posterior was trained for while the table holds no file; at a launch that
+   puts files back it is blank, as their own boxes are, until you type it. The files are
    numbered in the order they were made. The amplitudes open blank at every
    launch and must be typed; **Fill the table** fills the drives from a bench experiment saved
    before ([The bench experiment](recordings.md#the-bench-experiment)). With a posterior of several
@@ -464,8 +465,8 @@ was loaded under.
   its Mode as "sets", "sets, average of 3", "sets, narrowed" or "sets, narrowed average of 3", and its
   Design as the experiment it was made for;
   a narrowed posterior's names the observation it was narrowed around too, an observation's its count
-  of recordings, a check's the design it was read at ("Two spontaneous recordings", "The bench
-  design", "The largest design", "At its round's design"). In the Check column "Identifiability
+  of recordings, a check's the design it was read at ("Two spontaneous recordings", "Your usual
+  set", "The largest set", "At its round's design"). In the Check column "Identifiability
   report", "Local map" and "Rough report" are the readings of what the data can tell
   ([The identifiability report, the map and the rough report](window.md#the-identifiability-report-the-map-and-the-rough-report)),
   which decide nothing and so have no Result. `artifacts list` shows the same columns;
