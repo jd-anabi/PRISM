@@ -6,13 +6,16 @@ name to be used again: a page that offers to delete a model says so of one that 
 is no use of a model, since nothing can use it.
 
 An experiment is told by what it holds and never by its file's name (``records_of_experiment``): a posterior keeps the text of
-the one it was trained for, and a file renamed since is still that one, while one edited since is not.
+the one it was trained for, and a file renamed since is still that one, while one edited since is not. An average keeps no
+text, and its trainings, which its record names, each keep theirs. A kept training's record holds what a training reads of
+its experiment, its ranges above all, and no text: it is told by those, and so is an average none of whose trainings can be
+read, each such use saying so (``Use.by_ranges``), since another experiment of the same ranges is told no differently.
 
 It reads manifests, each kind's once for the whole answer, however many records there are, and a posterior's copy of its
 experiment: a page asks it as it comes into sight.
 """
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from core import experiments
 
@@ -33,11 +36,13 @@ class Use:
     """A record that used a model: its ``kind`` as the store names it, its ``id``, and its ``label``, its name (a kept
     training's, that of the posterior it is to make) or, with none, the words the store has for a record without one.
     ``average`` tells the average of several trainings, a posterior too, from the trainings, whose own records stand
-    beside it."""
+    beside it. ``by_ranges`` tells one that is known to hold an experiment's ranges and no more: it may have been made for
+    another experiment of the same ranges."""
     kind: str
     id: str
     label: str
     average: bool = False
+    by_ranges: bool = False
 
 
 class _ReadOnce(ArtifactStore):
@@ -65,20 +70,34 @@ class _ReadOnce(ArtifactStore):
                       if row.complete and row.model and not self.made_earlier(manifests[row.id])]
         return found
 
-    def holds(self, use: Use, text: str) -> bool:
-        """Whether the record ``use``, of a trained kind, holds the experiment whose file's text is ``text``: by the copy it
-        keeps; and for a record without one, a kept training or an average, whose copies stand with its trainings, by what
-        the training reads of it."""
-        folder, manifest = next((folder, m) for folder, m, _why in self._entries(use.kind)
-                                if m is not None and m.id == use.id)
+    def _record(self, kind: str, ref: str) -> tuple:
+        """The folder and the manifest of the record ``ref``; (None, None) where none can be read."""
+        return next(((folder, m) for folder, m, _why in self._entries(kind) if m is not None and m.id == ref), (None, None))
+
+    def _copy(self, ref: str) -> "str | None":
+        """The text of the experiment the posterior ``ref`` was trained for, from the copy it keeps; None where there is no
+        copy that can be read."""
+        folder, _manifest = self._record("posterior", ref)
         try:
-            return (folder / EXPERIMENT_FILE).read_text(encoding="utf-8") == text
+            return None if folder is None else (folder / EXPERIMENT_FILE).read_text(encoding="utf-8")
         except (OSError, ValueError):
-            pass
+            return None
+
+    def holding(self, use: Use, text: str) -> "Use | None":
+        """The record ``use``, of a trained kind, where it holds the experiment whose file's text is ``text``, else None: a
+        posterior by the copy it keeps, an average by those of its trainings; and by what the training reads of it, the use
+        then saying that it is known ``by_ranges``, a kept training and an average none of whose trainings can be read."""
+        _folder, manifest = self._record(use.kind, use.id)
+        if use.kind == "posterior":
+            members = manifest.body["training"]["averaged"]["members"] if use.average else [{"id": use.id}]
+            copies = [self._copy(one.get("id")) for one in members if isinstance(one, dict)]
+            if text in copies:
+                return use
+            if not use.average or any(copy is not None for copy in copies):
+                return None
         block, key = ("identity", "family") if use.kind == "fit" else ("conditioning", "experiment")
-        held = (manifest.body.get(block) or {}).get(key) or {}
-        document = json.loads(text)
-        return all(held.get(part) == document[part] for part in _TRAINED_ON)
+        held, document = (manifest.body.get(block) or {}).get(key) or {}, json.loads(text)
+        return replace(use, by_ranges=True) if all(held.get(part) == document[part] for part in _TRAINED_ON) else None
 
 
 def records_by_model(*, store=None) -> dict[str, tuple[Use, ...]]:
@@ -96,9 +115,11 @@ def records_of_model(model, *, store=None) -> tuple[Use, ...]:
 
 def records_of_experiment(model, experiment, *, store=None) -> list[Use]:
     """The posteriors and the kept trainings of ``model`` that hold ``experiment``, the newest first; [] for one nothing
-    was trained for. An experiment is the same one when its file's text is, whatever the file is called."""
+    was trained for. An experiment is the same one when its file's text is, whatever the file is called; a record that keeps
+    no text is told by the ranges, and says so (``Use.by_ranges``)."""
     held = _ReadOnce(resolve_store(store))
     text = experiments.experiment_text(experiment)
-    made = [(created, use) for created, name, use in held.uses()
-            if use.kind in TRAINED and name.upper() == str(model).upper() and held.holds(use, text)]
-    return [use for _created, use in sorted(made, key=lambda one: one[0], reverse=True)]
+    made = [(created, held.holding(use, text)) for created, name, use in held.uses()
+            if use.kind in TRAINED and name.upper() == str(model).upper()]
+    return [use for _created, use in sorted((one for one in made if one[1] is not None), key=lambda one: one[0],
+                                            reverse=True)]

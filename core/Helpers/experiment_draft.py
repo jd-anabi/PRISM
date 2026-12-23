@@ -28,7 +28,8 @@ Whether the form holds one is not guessed: what the draft makes is held beside w
 
 WHAT A SAVE MAY DO. It writes one file. An experiment that a posterior or a kept training holds stays as it is, and so
 does one named for a set PRISM checks its trainings on; each can be saved as a copy, under another name. No file is
-written over but one PRISM wrote, byte for byte, that is still what was opened.
+written over but one PRISM wrote, byte for byte, that is still what was opened. A kept training's record holds the ranges
+of its experiment and no more, so one of those ranges stays as it is too, and says that it is the ranges that are the same.
 """
 from __future__ import annotations
 
@@ -744,10 +745,23 @@ def _stays(draft: ExperimentDraft) -> tuple[str, bool]:
     if not same_one(draft):
         return "", False
     if draft.used:
-        return used_sentence(draft), True
+        return _used_words(draft), True
     if draft.original.lower() in check_sets.NAMES:
         return f"PRISM gives the name {draft.original} to a set it checks a training on, so this one stays as it is.", True
     return "", False
+
+
+def _used_words(draft: ExperimentDraft) -> str:
+    """That records hold the experiment, naming the newest; or, where every one of them is known by its ranges alone, that
+    it is the ranges that are the same."""
+    very = tuple(use for use in draft.used if not use.by_ranges)
+    if very:
+        return used_sentence(replace(draft, used=very))
+    newest, *others = draft.used
+    more = f" and {counted(len(others), 'other record')}" if others else ""
+    return (f"The ranges are those of the {'average' if newest.average else 'kept training'} '{newest.label}'{more}. "
+            f"{'None of those records says' if others else 'Its record does not say'} which experiment they came from, so this "
+            f"one stays as it is.")
 
 
 def has_changed(draft: ExperimentDraft) -> bool:

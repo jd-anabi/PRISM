@@ -16,6 +16,7 @@ WHAT THESE LOCK DOWN
 Each test saves in a folder of models and a store of records of its own; the real experiments are copied there, never
 written.
 """
+import json
 import math
 import shutil
 from dataclasses import replace
@@ -454,9 +455,9 @@ def test_an_experiment_named_for_a_check_set_is_saved_as_a_copy_alone(models):
     assert sum(one.condition is None for one in _held("mine").recordings) == 3
 
 
-def _trained(**over) -> str:
+def _trained(name="first_try", **over) -> str:
     """A posterior trained for the hair bundle's ``development`` in the test's own store; its id."""
-    return set_posterior_record(default_store(), typed_cfg(), prior="20261201T000000", name="first_try", **over).id
+    return set_posterior_record(default_store(), typed_cfg(), prior="20261201T000000", name=name, **over).id
 
 
 def test_used_reads_the_experiments_text(models):
@@ -488,13 +489,73 @@ def test_used_reads_the_experiments_text(models):
     _file("renamed").write_text(experiments.experiment_text(edited), encoding="utf-8")
     assert not open_experiment(HAIR, "renamed").used
     fit = build_set_fit_record(default_store(), posterior_name="night run", experiment=edited)
-    assert [(use.kind, use.id) for use in open_experiment(HAIR, "renamed").used] == [("fit", fit)]
+    assert [(use.kind, use.id, use.by_ranges) for use in open_experiment(HAIR, "renamed").used] == [("fit", fit, True)]
     # a training that ended while the page was open is found by the save itself
     late = open_experiment(HAIR, "copied")
     late.drives[0]["count"] = 4
     build_set_fit_record(default_store(), posterior_name="late", experiment=_held("copied"))
     with pytest.raises(Refusal, match="late"):
         save_experiment_draft(late)
+
+
+def _averaged(members, experiment, name="the_average") -> str:
+    """The average of the posteriors ``members`` in the test's own store, its record holding what a training reads of
+    ``experiment``, as the set path writes one, and its folder no copy of it; its id."""
+    held = json.loads(experiments.experiment_text(experiment))
+    return set_posterior_record(
+        default_store(), typed_cfg(), prior="20261201T000000", name=name, payload=False,
+        parents={f"member_{at}": ref for at, ref in enumerate(members, start=1)},
+        over={("training",): {"averaged": {"members": [{"id": ref} for ref in members]}},
+              ("conditioning",): {"prior": {"id": "20261201T000000", "model": HAIR}, "sets": [{"name": "generic"}],
+                                  "learned": True, "experiment": {"name": "development", **{
+                                      key: held[key] for key in ("frame_interval", "channels", "family")}}}}).id
+
+
+def test_an_average_is_asked_through_its_trainings(models):
+    """An average holds no copy of its experiment, and its trainings each hold one: it is a use of that very experiment,
+    and none of another of the same ranges, so a copy with another usual set can be changed once it is saved."""
+    own = _held("development")
+    members = [_trained("seed_1"), _trained("seed_2")]
+    average = _averaged(members, own)
+    found = records.records_of_experiment(HAIR, own)
+    assert {use.id for use in found} == {average, *members} and not any(use.by_ranges for use in found)
+    assert {use.id: use.average for use in found}[average]
+    draft = open_experiment(HAIR, "development")
+    assert "the_average" in read_experiment_draft(draft).stays and "ranges" not in read_experiment_draft(draft).stays
+    draft.name, draft.spontaneous["count"] = "four", 4
+    assert save_experiment_draft(draft) == "four"
+    again = open_experiment(HAIR, "four")
+    assert _held("four").family == own.family and not again.used and not read_experiment_draft(again).stays
+    # one training that can be read answers for them all, since an average's are trainings of one experiment
+    (default_store().path("posterior", members[0]) / records.EXPERIMENT_FILE).unlink()
+    assert {use.id for use in records.records_of_experiment(HAIR, own)} == {average, members[1]}
+    assert not records.records_of_experiment(HAIR, _held("four"))
+
+
+def test_a_match_by_the_ranges_alone_says_so(models):
+    """A kept training's record holds the ranges and no text, and so does an average none of whose trainings can be read:
+    an experiment of those ranges stays as it is, and the sentence says that it is the ranges that are the same, never
+    that this experiment was used. Where a record of its very text stands beside them, that one is named."""
+    own = _held("development")
+    late = build_set_fit_record(default_store(), posterior_name="late", experiment=own)
+    found, = records.records_of_experiment(HAIR, own)
+    assert (found.kind, found.id, found.by_ranges) == ("fit", late, True)
+    reading = read_experiment_draft(open_experiment(HAIR, "development"))
+    assert reading.can_copy and reading.stays == (
+        "The ranges are those of the kept training 'late'. Its record does not say which experiment they came from, so this "
+        "one stays as it is.")
+    member = _trained()
+    average = _averaged([member], own)
+    (default_store().path("posterior", member) / records.EXPERIMENT_FILE).write_bytes(b"\xff\xfe")
+    found = records.records_of_experiment(HAIR, own)
+    assert {use.id: use.by_ranges for use in found} == {late: True, average: True}, "a training of its own is told by its copy"
+    said = read_experiment_draft(open_experiment(HAIR, "development")).stays
+    assert said == ("The ranges are those of the average 'the_average' and one other record. None of those records says which "
+                    "experiment they came from, so this one stays as it is.")
+    assert not records.records_of_experiment(HAIR, replace(own, family=replace(own.family, spontaneous=(0, 9))))
+    _trained("second_try")
+    said = read_experiment_draft(open_experiment(HAIR, "development")).stays
+    assert said == "Used by the training 'second_try', so it stays as it is."
 
 
 def test_an_experiment_of_steps_opens_closed(models):
