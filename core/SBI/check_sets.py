@@ -24,12 +24,13 @@ recordings satisfies are refused under the experiment.
 
 FROM A FILE, OR MADE. ``read`` gives the set of one of the three names for an experiment: the file of that name in the
 model's folder of experiments, or else the one file named after it (``bench-*.json``, its twin), when it stands for the
-made set: the same recordings (``equal``), of the same variables, recorded alike, over the same ranges, at the same
-frame interval. Its words and its text are then the file's. Otherwise the made set. So the recordings of a set are
-always the made set's; the files written by hand for the hair bundle, which hold them, are read as they always were for
-a posterior trained for the experiment they were written for; and a posterior is never checked on another's. Where the
-set is made though files of its name are there, one line of the log names each with why it was passed over, in a warning
-when one of them cannot be read or two twins could each stand for the set.
+made set: the same recordings (``equal``), of the same variables, recorded alike and with the same measurement noise,
+over the same ranges, at the same frame interval. Its words and its text are then the file's, so a record's text is
+what was simulated. Otherwise the made set. So the recordings of a set are always the made set's; the files written by
+hand for the hair bundle, which hold them, are read as they always were for a posterior trained for the experiment they
+were written for; and a posterior is never checked on another's. Where the set is made though files of its name are
+there, one line of the log names each with why it was passed over, in a warning when one of them cannot be read or two
+twins could each stand for the set.
 
 WHAT A RECORD WAS READ AT. A verdict is of recordings, not of a name: an earlier build read every posterior at the
 model's own files, so what a name stood for then may be another set than what it stands for now. ``recorded_at`` gives
@@ -423,6 +424,8 @@ def _why_not(experiment: Experiment, own: Experiment) -> str:
         return "is at another frame interval"
     if not same_ranges(experiment.family, own.family):
         return "is over other ranges"
+    if not all(_same(one.noise, its.noise) for one, its in zip(experiment.channels, own.channels)):
+        return "records with another measurement noise"
     return "" if equal(experiment, own) else f"holds other recordings ({told_apart(experiment, own)})"
 
 

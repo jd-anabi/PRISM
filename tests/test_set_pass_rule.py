@@ -520,16 +520,19 @@ def test_the_twin_of_each_design_is_the_file_whose_channels_are_the_posteriors(c
     """Of the model's experiments named for a design or named after it, the one whose channels, each its name, its
     expression, its scale and its offset, in their order, are the posterior's: a posterior of x alone reads the files it
     always read, ``spontaneous-pair.json``, ``bench.json`` and ``largest.json``, and one of x and p their twins,
-    ``spontaneous-pair-two.json`` and the others. A channel's measurement noise is no part of the match. The rule of a
-    posterior of x alone hands each check the design read from that file, the variables x alone, and writes each
-    design's entry as it always did, with the design's text."""
+    ``spontaneous-pair-two.json`` and the others. One of x recorded with another measurement noise reads the same
+    recordings, made for it, so that a record's text states the noise that was simulated. The rule of a posterior of x
+    alone hands each check the design read from that file, the variables x alone, and writes each design's entry as it
+    always did, with the design's text."""
     folder = config.experiments_folder(_NAME)
     for design in set_pass_rule.DESIGNS:
         assert set_pass_rule.read_design(cfg, held.posterior, design) == read_experiment(folder / f"{design}.json")
         assert set_pass_rule.read_design(cfg, two.posterior, design) == read_experiment(folder / f"{design}-two.json")
     (x,) = held.posterior.experiment.channels
     noisy = replace(held.posterior, experiment=replace(held.posterior.experiment, channels=(replace(x, noise=3.0),)))
-    assert set_pass_rule.read_design(cfg, noisy, "bench") == read_experiment(folder / "bench.json")
+    made, bench = set_pass_rule.read_design(cfg, noisy, "bench"), read_experiment(folder / "bench.json")
+    assert made.channels == noisy.experiment.channels and made != bench
+    assert (made.conditions, made.recordings) == (bench.conditions, bench.recordings)
     checks = _Checks(held).install(monkeypatch)
     rule = set_pass_rule.pass_rule_sets(cfg, held.posterior, design="bench", store=held.store, **_SMALL)
     assert [(check, design.name, tuple(kwargs["variables"])) for check, design, kwargs in checks.calls] == [

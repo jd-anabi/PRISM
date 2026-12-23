@@ -513,6 +513,9 @@ def test_a_file_passed_over_is_named_once_with_why(cfg, held, two, tmp_path, mon
     other = replace(copied, name="longer", family=replace(own.family, length=Box(1.0, 20.0, "log")))
     assert said(_trained_for(held.posterior, other)) == [("INFO", instead.format("longer") + (
         "'bench.json' is over other ranges; 'bench-two.json' records other variables."))]
+    noisy = replace(_by_hand("development"), name="noisy", channels=(replace(own.channels[0], noise=5.0),))
+    assert said(_trained_for(held.posterior, noisy)) == [("INFO", instead.format("noisy") + (
+        "'bench.json' records with another measurement noise; 'bench-two.json' records other variables."))]
     slower = replace(copied, name="slower", frame_interval=0.002)
     assert said(_trained_for(held.posterior, slower))[0][1].startswith(
         instead.format("slower") + "'bench.json' is at another frame interval; ")
