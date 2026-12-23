@@ -1189,6 +1189,27 @@ def test_a_set_read_from_a_file_with_no_description_still_says_what_it_holds(mod
     assert infer.design_list.currentData() == "bench" and holds in infer.design_said.text(), infer.design_said.text()
 
 
+def test_how_sharp_the_predictive_check_is_is_said_of_the_model_it_was_read_on(models):
+    """What was found of the check in development is of the hair bundle's own model, and the page of a set says it of that
+    model alone; of any other it says where to read how sharp it is."""
+    from core.gui import check_readings
+    model = _saved("QUIET")
+    page = _in_use(model, _experiment(model)).screen.validate_panel
+    page.read_facts()
+    page.open_check("pass_rule:bench")
+    shown = page.design_page
+    row = page._by_key()["pass_rule:bench"]
+    for of, said, other in ((model, check_readings.NOT_SHARP_HERE_TEXT, check_readings.NOT_SHARP_TEXT),
+                            (check_readings.TIMED_MODEL, check_readings.NOT_SHARP_TEXT, check_readings.NOT_SHARP_HERE_TEXT)):
+        entry = {"name": "bench", "calibration": "c", "predictive": "p", "passes": True}
+        record = SimpleNamespace(manifest={"id": "r", "created": "2026-12-18T09:00:00+00:00",
+                                           "body": {"results": {"designs": [entry], "full_size": True}}})
+        shown.show_design("pass_rule:bench", replace(row, state="Passed", record=record, read_as="bench"), about="",
+                          posterior="held", records=(), model=of)
+        words = " ".join(_words(shown))
+        assert said in words and other not in words, of
+
+
 def test_a_narrowing_averaged_over_every_parameter_says_so():
     """A model that takes no temperature has its narrowing averaged over all of its parameters: a design's page says that
     of the number, as it says of the hair bundle's which one is left out."""

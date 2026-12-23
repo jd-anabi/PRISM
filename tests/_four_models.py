@@ -12,6 +12,9 @@ judge them and save them.
 The recordings are short and the sets small, so that a training of a few hundred rows on the card takes seconds; each
 usual set lies inside its ranges. For the three driven models the three sets a training is checked on are three
 different ones; for the one with no drive they are one and the same.
+
+Each experiment is named ``bench-day``, which is not a name for its own sake: a file so named is one the usual set is read
+from, so that a set read from a file a person wrote is gone through here, and not only sets made from the ranges.
 """
 from dataclasses import dataclass
 

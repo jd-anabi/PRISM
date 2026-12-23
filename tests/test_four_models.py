@@ -186,7 +186,8 @@ def test_a_model_of_ones_own_goes_through_every_step(typed, folder, small_rule):
     assert same == {later: first for place, later in enumerate(check_sets.NAMES)
                     for first in check_sets.NAMES[:place][:1 if not typed.drives else 0]
                     if check_sets.equal(made[first], made[later])}, same
-    assert len(_kept(store, "calibration")) >= len(at) - len(same)
+    # two records, a calibration and a predictive check, for each set of variables at each set of its own recordings
+    assert len(_kept(store, "calibration")) == 2 * len(experiments.drawn_subsets(experiment)) * (len(at) - len(same))
     for name in at:                          # each set's block says that it was run, at less than the rule's full sizes
         assert check_readings.REDUCED_RULE_TEXT in _labels(page.blocks[DESIGN_KEY.format(name)]), name
     _filled(page, {"rows": SMOKE_INPUT_USE["rows"]})
@@ -223,16 +224,16 @@ def test_a_model_of_ones_own_goes_through_every_step(typed, folder, small_rule):
     names = [*typed.params, *typed.scales]
     assert sorted(one["name"] for one in summary) == sorted(names)
     assert np.isfinite([one[at] for one in summary for at in ("q05", "median", "q95")]).all()
-    shown = repr(page.result.table_words())
-    assert "bench_1" in _labels(page) and all(name in shown for name in names), shown
+    shown = [row[0].split(" ")[0] for row in page.result.table_words().rows]
+    assert "bench_1" in _labels(page) and sorted(shown) == sorted(names), shown
 
     # step 6: a narrowing round around them, for one variable recorded
     page = screen.tsnpe_panel
     page.read_facts()
     if several:
-        assert not page.foot.main_button.isEnabled()
-        assert any(variable in said for said in [fact.sentence for fact in page.facts_from_form()]
-                   for variable, _keep in typed.recorded)
+        page._names.name.setText("narrowed_1")
+        page.read_facts()
+        assert not page.foot.main_button.isEnabled() and "the posterior in use has several variables" in page.foot.reason.text()
         assert len(_kept(store, "posterior")) == 1
         return
     assert page.obs_picker.key() == observed.id
