@@ -352,6 +352,11 @@ def _inside(experiment: Experiment) -> bool:
     return True
 
 
+def described(one: Experiment) -> str:
+    """What the set ``one`` says of itself: its description, and what it holds where the file it was read from gives none."""
+    return one.about or f"{words(one.recordings)}."
+
+
 def words(recordings) -> str:
     """What a set holds, in words: how many recordings of what length, and how many of them are driven."""
     driven = sum(one.condition is not None for one in recordings)

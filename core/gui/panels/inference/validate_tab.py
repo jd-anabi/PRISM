@@ -630,7 +630,7 @@ class ValidatePanel(StepPage):
         for name, (read, _why) in self._three.items():
             if read is None:
                 continue
-            abouts[name] = read.about
+            abouts[name] = check_sets.described(read)
             self._same[name] = next((earlier for earlier, theirs in before if check_sets.equal(read, theirs)), None)
             before.append((name, read))
         self._judged_at = self._where_judged()

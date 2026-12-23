@@ -55,6 +55,7 @@ from core import config, experiments
 from core.artifacts import Accept, default_store
 from core.Helpers import file_manager, labels
 from core.refusals import Refusal
+from core.SBI import check_sets
 
 from ... import design, record_words, set_readings, settings, style
 from ...chain import variables_of
@@ -670,7 +671,7 @@ class InferPanel(StepPage):
         """Under the design: what the design is, and the other designs offered."""
         others = [self.design_list.itemText(at) for at in range(self.design_list.count())
                   if at != self.design_list.currentIndex()]
-        about = getattr(read, "about", "") if read is not None and not isinstance(read, str) else ""
+        about = check_sets.described(read) if read is not None and not isinstance(read, str) else ""
         self.design_said.set_text(" ".join(part for part in (about, ALSO_TEXT.format(" and ".join(others))) if part))
 
     # ── the reading of the disk ──

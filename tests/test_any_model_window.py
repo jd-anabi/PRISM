@@ -13,7 +13,8 @@ WHAT THESE LOCK DOWN.
     * a table filled from a saved experiment leaves out a drive it cannot show, with its recordings, one at another phase
       among them, and says which and why;
     * the box of every recording's frame interval follows the posterior in use as soon as no row holds a file;
-    * step 4 says how long a design's sets are in all in the digits a person types;
+    * step 4 says what each design's set holds, one read from a file with no description among them, and how long the sets
+      are in all in the digits a person types;
     * steps 1 and 2 say a frame that is a coarse step for the model, and step 2 that a drive's scale changes nothing only
       where the experiment draws no such drive; how long a prior takes to build is said from a build of the same model;
     * step 6 opens at no more directions than the model has parameters;
@@ -955,6 +956,28 @@ def test_the_seconds_recorded_in_all_are_said_in_the_digits_a_person_types():
     assert ": sets of 2, 4 and 5 recordings, 5.5 s recorded in all." in said, said
     said = check_readings.all_three_text(0, None, ((2, 1_234_567.0),))
     assert ": 2 recordings, 1,234,567 s recorded in all." in said, said
+
+
+def test_a_set_read_from_a_file_with_no_description_still_says_what_it_holds(models):
+    """An experiment named bench-day, of the very recordings of the bench design, is the file that design is read from. It
+    gives no description: the design's block, its page and step 5, which can simulate a cell at it, say what the set
+    holds, and the block that another set is the same."""
+    model = _saved("QUIET")
+    experiment = replace(_experiment(model, name="bench-day"), about="")
+    (config.experiments_folder(model) / "bench-day.json").write_text(experiments.experiment_text(experiment),
+                                                                    encoding="utf-8")
+    screen = _in_use(model, experiment).screen
+    page = screen.validate_panel
+    page.read_facts()
+    holds = "2 spontaneous recordings of 10 s."
+    said = " ".join(_words(page.blocks["pass_rule:bench"]))
+    assert holds in said and "The same recordings as 'Two spontaneous recordings'" in said, said
+    page.open_check("pass_rule:bench")
+    assert holds in " ".join(_words(page.design_page))
+    infer = screen.infer_panel
+    infer.modes.set_value("cell")
+    infer.read_facts()
+    assert infer.design_list.currentData() == "bench" and holds in infer.design_said.text(), infer.design_said.text()
 
 
 def test_the_family_names_its_drives_where_the_model_has_several(models):
