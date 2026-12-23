@@ -78,8 +78,9 @@ class SimConfig:
     # manifest names its inputs by path AND content hash.
     sources: dict = field(default_factory=dict)
 
-    # Those files as they were read for this, under the same keys, "model" the model's own file and "experiment",
-    # "experiment_2" and on a run's experiments (``keeping``) among them: each its name and its bytes, the very ones its
+    # Those files as they were read for this, under the same keys, "model" the model's own file, "experiment",
+    # "experiment_2" and on a run's experiments (``keeping``) and "cell_2" and on the further cells of a run that reads
+    # several (``keeping_cells``) among them: each its name and its bytes, the very ones its
     # values come from. Every record made from this holds a copy of them (core.artifacts.copies), whatever becomes of the
     # files meanwhile. One counts only while ``sources`` names a file of its name.
     input_copies: dict = field(default_factory=dict, repr=False)
@@ -128,13 +129,22 @@ class SimConfig:
         read = [one for one in given if isinstance(one, Experiment)]
         if not read:
             return self
+        return self._naming("experiment", [one.file for one in read if one.file is not None])
+
+    def keeping_cells(self, files) -> "SimConfig":
+        """This configuration for a run that reads several cells, ``files`` each one's path and its bytes as they were read:
+        a copy that names each file once, in place of the cell this one names, or itself where there is none."""
+        return self._naming("cell", files) if files else self
+
+    def _naming(self, what: str, files) -> "SimConfig":
+        """A copy of this configuration that names ``files``, each its path and its bytes, each once, as its files of the
+        kind ``what`` ("experiment", "experiment_2" and on), in place of those it names of that kind."""
         made = copy.copy(self)
-        made.sources, made.input_copies = ({key: held for key, held in kept.items() if not key.startswith("experiment")}
+        made.sources, made.input_copies = ({key: held for key, held in kept.items() if key.split("_")[0] != what}
                                            for kept in (self.sources, self.input_copies))
-        files = dict(one.file for one in read if one.file is not None)
-        for number, (path, data) in enumerate(files.items(), start=1):
-            key = "experiment" if number == 1 else f"experiment_{number}"
-            made.sources[key], made.input_copies[key] = path, (Path(path).name, data)
+        for number, (path, data) in enumerate(dict(files).items(), start=1):
+            key = what if number == 1 else f"{what}_{number}"
+            made.sources[key], made.input_copies[key] = str(path), (Path(path).name, data)
         return made
 
     @property

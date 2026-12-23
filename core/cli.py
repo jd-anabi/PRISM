@@ -79,10 +79,11 @@ def validate_gt_file(cfg: SimConfig, cell_path: str) -> list:
     return problems
 
 
-def load_and_validate_gt(cfg: SimConfig, cell_path: str) -> list:
+def load_and_validate_gt(cfg: SimConfig, cell_path: str, *, data: "bytes | None" = None) -> list:
     """
     Parse a cell file's VALUES + initial conditions and inject them into cfg, validating (via
     SimConfig.inject_ground_truth) that the ND/rescale values lie within the bounds file's bounds.
+    ``data`` is the file's bytes where the caller has read them, so that a file is read once.
 
     :return: names of cell values the bounds file does not declare, which were therefore IGNORED
              (e.g. f_scale + the drive when a forced cell is paired with spontaneous bounds). Empty in
@@ -90,8 +91,9 @@ def load_and_validate_gt(cfg: SimConfig, cell_path: str) -> list:
     :raises Refusal: (field "cell") for a blank path or one that names no file, before the parser
              (a file that exists but does not parse keeps the parser's behaviour).
     """
-    require_file("cell", cell_path, "cell")
-    data = file_manager.read_bytes(cell_path)
+    if data is None:
+        require_file("cell", cell_path, "cell")
+        data = file_manager.read_bytes(cell_path)
     inits, param_vals, rescale_vals, forcing_vals = file_manager.parse_values_file(cell_path, data=data)
     cfg.sources["cell"], cfg.input_copies["cell"] = str(cell_path), (Path(cell_path).name, data)
     return cfg.inject_ground_truth(inits, param_vals, rescale_vals, forcing_vals)

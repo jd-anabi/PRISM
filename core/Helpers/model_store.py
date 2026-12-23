@@ -1091,6 +1091,8 @@ def _refuse_inputs_in_other_units(doc: dict, words: tuple) -> None:
 # ── what two files of a model mean ───────────────────────────────────────────────────────────────────────────────────
 #: What a units file's words are compared by: each kind of quantity a run reads in them, and the SI unit that finds it.
 _KINDS_OF_UNIT = (("length", "m"), ("time", "s"), ("force", "N"))
+#: What a drive with no scale of its own is divided by, in words.
+_OWN_SCALE = "the model's length scale over its time scale"
 
 
 def differs(one: tuple, other: tuple, *, made: str = "it") -> str:
@@ -1172,8 +1174,8 @@ def _other_equations(now: bytes, was: bytes, made: str) -> list[str]:
                            f"given in {entry.unit} now and was "
                            + ("a length per time" if before.unit is None else f"in {before.unit}")))
         if entry.scale != before.scale:
-            told.append(f"the drive {name} is divided by {entry.scale or 'x_scale/t_scale'} now and was by "
-                        f"{before.scale or 'x_scale/t_scale'}")
+            told.append(f"the drive {name} is divided by {entry.scale or _OWN_SCALE} now and was by "
+                        f"{before.scale or _OWN_SCALE}")
     mine, theirs = _workings(new), _workings(old)
     told += [f"the scale {name} is not worked out as it was" for name, working in mine.items()
              if name in theirs and not _same_working(working, theirs[name])]

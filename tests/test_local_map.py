@@ -451,6 +451,36 @@ def test_the_default_points_are_the_cells_the_box_reads_counted_once_then_the_pr
         assert box.sources.get("cell") is None and all(value is None for value, _limits in box.params_dict.values())
 
 
+def test_each_cell_read_as_a_point_is_read_once_and_kept_with_the_record(cfg, tiny, bench, monkeypatch, tmp_path):
+    """The cells a map or a rough report reads as points are files it was made from: each is read once, and the record
+    holds each as it was read, under its own name, in place of a cell the configuration was handed with. One read at
+    draws of the prior alone holds that one, as any record does; a cell left out of the points is not among them."""
+    inputs_of_your_own(monkeypatch, tmp_path)
+    folder = config.cells_folder(_NAME)
+    text = (folder / "master_spont_tier1.txt").read_text(encoding="utf-8")
+    (folder / "softer.txt").write_text(text.replace("\nk = 0.8\n", "\nk = 0.7\n"), encoding="utf-8")
+    (folder / "broken.txt").write_bytes(b"# Non-dimensional Parameters\nk = \xff\n")
+    read, whole = [], Path.read_bytes
+    monkeypatch.setattr(Path, "read_bytes", lambda path: (read.append(path), whole(path))[1])
+    _on_the_processor(monkeypatch, cfg, [])
+    small = {"seed": _SEED, "replicates": _REPLICATES, "store": tiny.store}
+
+    def kept(loaded) -> dict:
+        inputs = {key: entry for key, entry in loaded.manifest.inputs.items() if key.startswith("cell")}
+        for entry in inputs.values():
+            assert _sha256(loaded.path / entry["copy"]) == entry["sha256"] == loaded.manifest.payloads[entry["copy"]]
+        return {key: entry["copy"] for key, entry in inputs.items()}
+
+    rough = local_map.rough_sets(cfg, bench, prior_draws=0, **small)
+    assert [path.name for path in read if path.parent == folder].count("softer.txt") == 1
+    assert sorted(kept(rough).values()) == ["master_spont_tier1.txt", "softer.txt"] and set(kept(rough)) == {
+        "cell", "cell_2"}
+    mapped = local_map.map_sets(cfg, tiny.posterior, _spontaneous(tiny), cells=("softer",), prior_draws=0, **small)
+    assert kept(mapped) == {"cell": "softer.txt"}
+    drawn = local_map.rough_sets(cfg, bench, cells=(), prior_draws=1, **small)
+    assert kept(drawn) == {"cell": "master_spont_tier1.txt"}
+
+
 def test_a_cell_too_near_the_box_edge_is_refused_under_the_cell_naming_the_parameter(models, experiment, designs,
                                                                                      monkeypatch, tmp_path):
     """A cell named, in a copy of the model's folder, whose k sits at its box's low end: refused under the cell, the

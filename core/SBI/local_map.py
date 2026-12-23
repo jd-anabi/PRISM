@@ -320,12 +320,14 @@ class StatisticsReader:
 class Point:
     """A point a map is read at: its ``source``, "cell" or "prior"; the ``cells`` whose values it is, by their names,
     none for a draw; the ``draw``, numbered from 1, None for a cell; ``physical``, the box's parameters in its order,
-    float64; and ``redrawn``, the draws made again before it was kept."""
+    float64; ``redrawn``, the draws made again before it was kept; and ``files``, its cells' files, each its path and its
+    bytes as they were read."""
     source: str
     cells: tuple[str, ...]
     draw: int | None
     physical: np.ndarray
     redrawn: int
+    files: tuple[tuple[str, bytes], ...] = ()
 
     @property
     def label(self) -> str:
@@ -416,28 +418,29 @@ def _cell_path(cfg, name) -> Path:
     return path
 
 
-def _cell_values(cfg, path: Path) -> np.ndarray:
-    """The values of the cell file ``path``, the box's parameters in its order, read into a copy of ``cfg`` as a
-    cell is read (refused under the cell for one the box cannot take)."""
+def _cell_values(cfg, path: Path, data: bytes) -> np.ndarray:
+    """The values of the cell file ``path``, whose bytes are ``data``, the box's parameters in its order, read into a copy
+    of ``cfg`` as a cell is read (refused under the cell for one the box cannot take)."""
     held = cfg.copy_for_run()
-    cli.load_and_validate_gt(held, str(path))
+    cli.load_and_validate_gt(held, str(path), data=data)
     return np.array([held.params_dict[name][0] for name in held.params_dict]
                     + [held.rescale_params[name][0] for name in held.rescale_params], dtype=np.float64)
 
 
-def _holds_the_box(cfg, path: Path) -> bool:
-    """Whether the cell file ``path`` gives a value to every parameter of the box; False for one that does not parse,
-    warned of, naming the file."""
+def _read_as_a_cell(cfg, path: Path) -> "bytes | None":
+    """The bytes of the cell file ``path`` where it gives a value to every parameter of the box; None where it does not,
+    and for one that does not parse, warned of, naming the file."""
     try:
-        _inits, params, rescale, _forcing = file_manager.parse_values_file(str(path))
+        data = file_manager.read_bytes(str(path))
+        _inits, params, rescale, _forcing = file_manager.parse_values_file(str(path), data=data)
     except Refusal as refused:           # it names the file and what is wrong with it
         log.warning(f"[identifiability] a cell file is left out. {refused.message}")
-        return False
+        return None
     except Exception as error:           # noqa: BLE001 -- a file of the folder the box cannot read is no cell of it
         log.warning(f"[identifiability] the cell file '{path.name}' is left out: it does not parse "
                     f"({str(error).rstrip('.')}).")
-        return False
-    return set(_names(cfg)) <= set(params) | set(rescale)
+        return None
+    return data if set(_names(cfg)) <= set(params) | set(rescale) else None
 
 
 def points_of(cfg, sampler, experiment, designs: Designs, *, cells, prior_draws: int, seed: int,
@@ -453,7 +456,7 @@ def points_of(cfg, sampler, experiment, designs: Designs, *, cells, prior_draws:
     fine-step guard at ``experiment``'s clock. A cell named that is not kept is refused under the cell, naming it and
     why; a cell of the folder that is not is left out, saying why; a draw that is not is drawn again, counted, and the
     draws are refused under their count after ``POINT_REDRAWS`` draws again. No point at all is refused under the
-    cell."""
+    cell. Each cell's file is read once, and its point holds what was read (``Point.files``)."""
     names = _names(cfg)
     logged = identifiability.logged(cfg)
     lo, hi = _limits(cfg)
@@ -484,13 +487,14 @@ def points_of(cfg, sampler, experiment, designs: Designs, *, cells, prior_draws:
                     f"longest recording, of {int(longest[0]):,} frames, past the simulator's fine-step guard")
         return None
 
-    found: dict[tuple, list[str]] = {}
+    found: dict[tuple, dict[str, tuple[str, bytes]]] = {}
     if cells is None:
         for path in input_files.listed(config.cells_folder(cfg.model)):
-            if not _holds_the_box(cfg, path):
+            data = _read_as_a_cell(cfg, path)
+            if data is None:
                 continue
             try:
-                values = _cell_values(cfg, path)
+                values = _cell_values(cfg, path, data)
             except Refusal as error:
                 log.warning(f"[identifiability] the cell '{path.stem}' is left out: {str(error).rstrip('.')}.")
                 continue
@@ -499,24 +503,23 @@ def points_of(cfg, sampler, experiment, designs: Designs, *, cells, prior_draws:
                 log.warning(f"[identifiability] the cell '{path.stem}' is left out: {why}, and the steps about a point "
                             f"stay inside the box and the guard.")
                 continue
-            found.setdefault(tuple(values.tolist()), []).append(path.stem)
+            found.setdefault(tuple(values.tolist()), {})[path.stem] = (str(path), data)
     else:
         for name in cells:
             path = _cell_path(cfg, name)
-            file_manager.parse_values_file(str(path))        # one that cannot be read says so itself, naming the file
+            data = file_manager.read_bytes(str(path))
+            file_manager.parse_values_file(str(path), data=data)      # one that cannot be read names the file itself
             try:
-                values = _cell_values(cfg, path)
+                values = _cell_values(cfg, path, data)
             except Refusal as error:
                 raise Refusal(f"The cell '{name}' cannot be read: {str(error).rstrip('.')}.", field="cell") from None
             why = fault(values)
             if why is not None:
                 raise Refusal(f"The cell '{name}' cannot be read where it stands: {why}, and the steps about a point "
                               f"stay inside the box and the guard. Choose a cell further inside them.", field="cell")
-            held = found.setdefault(tuple(values.tolist()), [])
-            if name not in held:
-                held.append(name)
+            found.setdefault(tuple(values.tolist()), {}).setdefault(name, (str(path), data))
     points = [Point(source="cell", cells=tuple(held), draw=None, physical=np.array(values, dtype=np.float64),
-                    redrawn=0) for values, held in found.items()]
+                    redrawn=0, files=tuple(held.values())) for values, held in found.items()]
     generator = set_calibration.check_generator(POINTS, seed)
     with rng.seeded(set_calibration.check_seed(POINTS, seed), torch.device(cfg.hw.device)):
         for draw in range(1, int(prior_draws) + 1):
@@ -931,9 +934,11 @@ def _unhalved(points: list[dict]) -> bool:
                                if "members" in point else [point]))
 
 
-def _written(store, cfg, *, variant: str, parents: dict, settings: dict, results: dict, name: str, note: str,
-             if_name_taken: str):
-    """The record of kind diagnostic of the sets of recordings, its variant ``variant``, read back."""
+def _written(store, cfg, *, variant: str, points: list[Point], parents: dict, settings: dict, results: dict, name: str,
+             note: str, if_name_taken: str):
+    """The record of kind diagnostic of the sets of recordings, its variant ``variant``, read back: it holds each cell's
+    file among its ``points``, as it was read."""
+    cfg = cfg.keeping_cells([file for point in points for file in point.files])
     with store.create("diagnostic", cfg, name=name, note=note, if_name_taken=if_name_taken) as w:
         file_manager.atomic_write_text(w.payload("results.json"), json.dumps(results, indent=2, allow_nan=False))
         w.parents = dict(parents)
@@ -1017,8 +1022,9 @@ def map_sets(cfg, posterior, design, *, variables=None, cells=None, prior_draws:
                 "cells": None if cells is None else [str(one) for one in cells], "prior_draws": draws, "seed": seed,
                 "replicates": count, "route": route, "step": float(step), "cloud_calls": int(cloud_calls),
                 "cloud_spread": float(cloud_spread), "device": str(card)}
-    return _written(store, cfg, variant=VARIANT_MAP, parents={"posterior": posterior.id, "prior": prior.id},
-                    settings=settings, results=results, name=name, note=note, if_name_taken=if_name_taken)
+    return _written(store, cfg, variant=VARIANT_MAP, points=points,
+                    parents={"posterior": posterior.id, "prior": prior.id}, settings=settings, results=results,
+                    name=name, note=note, if_name_taken=if_name_taken)
 
 
 @torch.no_grad()
@@ -1113,5 +1119,6 @@ def rough_sets(cfg, experiment, *, prior=None, variables=None, cells=None, prior
                 "variables": list(subset), "cells": None if cells is None else [str(one) for one in cells],
                 "prior_draws": draws, "seed": seed, "replicates": count, "route": route, "step": float(step),
                 "cloud_calls": int(cloud_calls), "cloud_spread": float(cloud_spread), "device": str(card)}
-    return _written(store, cfg, variant=VARIANT_ROUGH, parents={} if prior is None else {"prior": prior.id},
-                    settings=settings, results=results, name=name, note=note, if_name_taken=if_name_taken)
+    return _written(store, cfg, variant=VARIANT_ROUGH, points=points,
+                    parents={} if prior is None else {"prior": prior.id}, settings=settings, results=results,
+                    name=name, note=note, if_name_taken=if_name_taken)

@@ -248,11 +248,12 @@ def _set_kept_offer(kept, runs: dict, prior_label, gone, label_of=lambda _kind, 
                  average="" if place is None else place["average"])
 
 
-def average_offer(manifest, continued_as: str) -> "Offer | None":
+def average_offer(manifest, continued_as: str, why: str = "") -> "Offer | None":
     """An average begun and not finished as an offer (``manifest``, the record of its newest finished training, as
     ``set_average.unfinished_averages`` lists it; ``continued_as``, "training" or "round", which continues it): "Training
     1 of 3 of 'tier1_avg' finished; 2 to come", with Continue, on the step that continues it: the Training step, or the
-    Narrowing round step for a narrowing round's. None for a record whose place cannot be read."""
+    Narrowing round step for a narrowing round's; ``why`` it cannot be continued now, "" when it can. None for a record
+    whose place cannot be read."""
     place = _place(manifest)
     if place is None:
         return None
@@ -262,8 +263,8 @@ def average_offer(manifest, continued_as: str) -> "Offer | None":
     at = _moment(getattr(manifest, "created", None))
     made = _when(at)
     sentence = " ".join(part for part in (f"Its last finished training was saved {made}." if made else "",
-                                          CONTINUE_TEXT) if part)
-    return Offer("average", None, getattr(manifest, "id", None), sentence, "", label=label, at=at,
+                                          "" if why else CONTINUE_TEXT) if part)
+    return Offer("average", None, getattr(manifest, "id", None), sentence, why, label=label, at=at,
                  step="narrowing" if continued_as == "round" else "training", sets=True, member=place["member"],
                  trainings=place["trainings"], average=place["average"], continued_as=continued_as)
 
@@ -272,7 +273,8 @@ def offers(histories: Iterable[dict], *, records_root: str,
            prior_label: Callable[[str], "str | None"] = lambda _ident: None,
            label: Callable[[str, str], "str | None"] = lambda _kind, _ident: None,
            gone: Callable[[object], Iterable[str]] = lambda _kept: (),
-           set_rows: Iterable = (), averages: Iterable = ()) -> tuple[Offer, ...]:
+           set_rows: Iterable = (), averages: Iterable = (),
+           otherwise: Callable[[object], Iterable[str]] = lambda _manifest: ()) -> tuple[Offer, ...]:
     """Every offer, newest first: each kept training on sets of recordings (``set_rows``, read by their attributes as
     ``KeptFit`` holds them), resumable or not, a kept narrowing round's on its own step; each average begun and not
     finished (``averages``, each its newest finished training's record and which continues it, ``(manifest, "training"
@@ -281,8 +283,8 @@ def offers(histories: Iterable[dict], *, records_root: str,
     of any records folder and any order) that kept it last, is named with it. ``prior_label`` names a kept training's
     prior by its id, as a sentence names it, None for one no longer in Records; ``label`` names a kept narrowing round's
     observation and parent posterior by their kind and id, the same way; ``gone`` says, in sentences, what of the
-    records a kept training's Resume loads is no longer in Records, and a kept training it says any of offers no
-    Resume. No history offers anything to continue: a training on sets of recordings keeps no simulation set."""
+    records a kept training's Resume loads is no longer in Records and what became of its model, and a kept training it
+    says any of offers no Resume; ``otherwise`` says the same of the model of an average to continue. No history offers anything to continue: a training on sets of recordings keeps no simulation set."""
     records = [record for record in histories if isinstance(record, dict)]
     runs = {}
     for word in (TRAINING, ROUND):
@@ -295,7 +297,8 @@ def offers(histories: Iterable[dict], *, records_root: str,
             if isinstance(fit.get("kept_id"), str) and isinstance(record.get("id"), str):
                 runs[fit["kept_id"]] = record["id"]
     found = [_set_kept_offer(row, runs, prior_label, gone, label) for row in set_rows]
-    found += [offer for offer in (average_offer(manifest, how) for manifest, how in averages) if offer is not None]
+    found += [offer for offer in (average_offer(manifest, how, " ".join(otherwise(manifest)))
+                                  for manifest, how in averages) if offer is not None]
     oldest = datetime.min.replace(tzinfo=datetime.now().astimezone().tzinfo)
     return tuple(sorted(found, key=lambda offer: offer.at or oldest, reverse=True))
 

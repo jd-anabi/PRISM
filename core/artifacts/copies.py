@@ -11,9 +11,9 @@ A copy has the file's own name (``names_for``). It is never what a run is lost f
 named as a gap in the record, ``copy`` None (``keep``). A record made before copies were kept has no ``copy`` at all, and
 reads as it always did.
 
-The model's copy says what the record was made with (``refuse_another_model``): a prior and a posterior mean nothing for a
-model whose equations or units have changed since, though it has the same name and the same parameters. What the two files
-mean is compared, never their bytes (``core.Helpers.model_store.differs``).
+The model's copy says what the record was made with (``another_model``, ``refuse_another_model``): a prior and a posterior
+mean nothing for a model whose equations or units have changed since, though it has the same name and the same parameters.
+What the two files mean is compared, never their bytes (``core.Helpers.model_store.differs``).
 """
 from __future__ import annotations
 
@@ -153,49 +153,78 @@ def _beside_it(m, told: dict) -> str:
         "a bounds file, which gives each of its parameters two limits")
 
 
-def refuse_another_model(folder, m, cfg, *, what: str, field: str, in_use: bool = False) -> None:
-    """Refuse, under ``field``, the record of manifest ``m`` in ``folder``, a ``what``, for the model of ``cfg`` where that
-    model means something else to a simulation now than the one the record was made with, by the copy the record keeps of
-    its file and the units it was made in: saying what differs, where the model it was made with is kept, and how to have
-    it again. A record that keeps no copy is read as one always was, by its model's name; so is one of a model no file
-    declares. A copy that is not as it was written is warned of, and refuses the record only where the comparison needs it:
-    the model's file being the very one the record was made with, it does not. A record ``in_use`` was read before, and its
-    copies told of then: no copy of it is read while the model's file is the one it was made with, and none is warned of."""
+def another_model(folder, m, model: str, units, *, made: str = "it") -> "tuple[str, str] | None":
+    """How the model ``model``, as it is registered now with its numbers in ``units``, differs to a simulation from the one
+    the record of manifest ``m`` in ``folder``, ``made`` in words, was made with, by the copy the record keeps of its file
+    and the units it was made in: "equations" or "units", the last when the units alone do, with what differs
+    (``model_store.differs``); or "untold", the model's file being another one and the copy of no use, with why. None when
+    the two mean the same, and for a record that keeps no copy or a model no file declares, which nothing here tells."""
     from core import registry
     from core.Helpers import model_store
-    entry, spec = m.inputs.get(prov.MODEL_FILE), registry.get(cfg.model)
+    entry, spec = m.inputs.get(prov.MODEL_FILE), registry.get(model)
     name = entry.get("copy") if isinstance(entry, dict) else None
     if not name or spec is None or spec.source is None:
-        return
-    folder, another = Path(folder), hashlib.sha256(spec.source).hexdigest() != entry.get("sha256")
-    told = changed(folder, m) if another or not in_use else {}
-    label = f"{what.capitalize()} '{m.name or m.id}'"
-
-    def refuse_untold(why: str):
-        raise Refusal(f"{label} was made with another file of the model {cfg.model} than the one in use, and what that one "
-                      f"said cannot be told: the record's copy of it, {name} in {folder}, {why}. It can be used again once "
-                      f"the model's file is the one it was made with.", field=field)
-
+        return None
     was = spec.source
-    if another:
-        if name in told:
-            refuse_untold(f"was {told[name]} it was written" if told[name].startswith("changed") else "is gone")
-        was = (folder / name).read_bytes()
+    if hashlib.sha256(was).hexdigest() != entry.get("sha256"):
+        try:
+            was = (Path(folder) / name).read_bytes()
+        except OSError:
+            return "untold", "is gone"
+        if hashlib.sha256(was).hexdigest() != entry.get("sha256"):
+            return "untold", "was changed since it was written"
+    two = (spec.source, tuple(units)), (was, tuple(m.config.get("units") or ()))
     try:
-        said = model_store.differs((spec.source, tuple(cfg.units_dict)), (was, tuple(m.config.get("units") or ())),
-                                   made=f"this {what}")
+        said = model_store.differs(*two, made=made)
+        return (model_store.told_apart(*two), said) if said else None
     except ValueError as error:                     # a refusal is a ValueError too
-        refuse_untold(f"cannot be read ({str(error).rstrip('.')})")
-    if said:
+        return "untold", f"cannot be read ({str(error).rstrip('.')})"
+
+
+def _listed(words) -> str:
+    """``words`` in a sentence: "nm, ms and pN"."""
+    *before, last = [str(word) for word in words]
+    return f"{', '.join(before)} and {last}" if before else last
+
+
+def refuse_another_model(folder, m, cfg, *, what: str, field: str, in_use: bool = False) -> None:
+    """Refuse, under ``field``, the record of manifest ``m`` in ``folder``, a ``what``, for the model of ``cfg`` where that
+    model means something else to a simulation now than the one the record was made with (``another_model``): saying what
+    differs, where the model it was made with is kept, and how to have it again. Where the units alone differ, the model
+    is the one it was made with and is not blamed: the refusal is the units', and names those it was made in beside those
+    of ``cfg``. A copy that is not as it was written is warned of, and refuses the record only where the comparison needs
+    it: the model's file being the very one the record was made with, it does not. A record ``in_use`` was read before, and
+    its copies told of then: no copy of it is read while the model's file is the one it was made with, and none is warned
+    of."""
+    entry, folder = m.inputs.get(prov.MODEL_FILE), Path(folder)
+    name = entry.get("copy") if isinstance(entry, dict) else None
+    label = f"{what.capitalize()} '{m.name or m.id}'"
+    kind, said = another_model(folder, m, cfg.model, cfg.units_dict, made=f"this {what}") or ("", "")
+    if kind == "untold":
+        raise Refusal(f"{label} was made with another file of the model {cfg.model} than the one in use, and what that one "
+                      f"said cannot be told: the record's copy of it, {name} in {folder}, {said}. It can be used again once "
+                      f"the model's file is the one it was made with.", field=field)
+    if kind == "units":
+        raise Refusal(f"{label} was made in other units than those in use: {said}. It was made in "
+                      f"{_listed(m.config['units'])}, and {_listed(cfg.units_dict)} are in use. It can be used again once "
+                      f"the units it was made in are in use.", field="units")
+    if kind:
         raise Refusal(f"{label} was made with the model {cfg.model} as it was then, and that model is another one now: "
                       f"{said}. The record's folder, {folder}, holds the model file it was made with, {name}. The {what} "
                       f"can be used again once the model says what that file and the record's units say. That file can "
                       f"also be imported as a model of another name, for what is made with it from then on: write the new "
                       f"name in it and in the file's own name, and put it in a folder with "
-                      f"{_beside_it(m, told or changed(folder, m))}.", field=field)
-    if told and not in_use:
+                      f"{_beside_it(m, changed(folder, m))}.", field=field)
+    told = {} if in_use or not name or not _is_registered(cfg.model) else changed(folder, m)
+    if told:
         warnings.warn(f"{label}: the copies its record keeps of {', '.join(told)} were changed or taken away since it was "
                       f"written. It is read all the same: its model is the one in use.", PreflightWarning, stacklevel=3)
+
+
+def _is_registered(model: str) -> bool:
+    """Whether a file declares the model ``model``, so that its records are told by what it says."""
+    from core import registry
+    return registry.source_of(model) is not None
 
 
 #: What a run is handed by one of these names is refused under a field of its own, not under what it is.

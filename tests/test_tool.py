@@ -2561,6 +2561,21 @@ def test_artifacts_show_says_a_record_of_the_earlier_design_in_one_sentence(tmp_
     assert "earlier PRISM" not in capsys.readouterr().out
 
 
+def test_artifacts_show_tells_a_copy_changed_since_its_record_was_written(tmp_path, capsys, monkeypatch):
+    """``artifacts show`` hands the renderer the record's folder with its manifest, as Records does: a copy of an input
+    file changed since is told beside its name."""
+    from core.artifacts import ArtifactStore
+    from tests._fixtures import _prior_artifact, typed_cfg
+    store = ArtifactStore(tmp_path / "A")
+    made = _prior_artifact(store, typed_cfg(), name="own_prior").id
+    (store.path("prior", made) / "units.txt").write_text("# Units\nm s\n", encoding="utf-8")
+    monkeypatch.setenv("PRISM_ARTIFACTS", str(store.root))
+    capsys.readouterr()
+    assert main(["artifacts", "show", "prior", made]) == 0
+    out = capsys.readouterr().out
+    assert "kept here as units.txt, changed since" in out and "kept here as master.txt\n" in out, out
+
+
 def test_artifacts_show_prints_the_manifest_then_the_runs_records(browse_store, capsys, monkeypatch):
     """The manifest through the ONE renderer both front ends use, then the records with
     their ``HH:MM:SS level`` stamps, then a truncation notice when the tail was cut. Asserting the

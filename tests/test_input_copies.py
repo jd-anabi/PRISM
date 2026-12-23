@@ -260,6 +260,18 @@ def test_a_run_that_reads_an_experiment_names_it_whatever_it_is_handed_to(own):
     assert "experiment" not in stage(cfg, None).input_copies and "experiment" not in cfg.input_copies
 
 
+def test_a_run_names_the_model_file_it_simulates(own):
+    """A model may be saved again after a configuration was built on it: the copy a run works on names the model's file as
+    it is registered at the run's start, which is the one the run simulates, and the caller's stays as it was built."""
+    cfg = own.cfg()
+    was = cfg.input_copies["model"]
+    _changed(own, lambda doc: doc["params"]["k"].update(value=1.0))
+    now = (own.folder / MODEL_FILE).read_bytes()
+    held = cfg.copy_for_run()
+    assert held.input_copies["model"] == (MODEL_FILE, now) != was and cfg.input_copies["model"] == was
+    assert Path(held.sources["model"]) == own.folder / MODEL_FILE
+
+
 #: A prior's build at the smallest sizes that still find a mixture, on the processor.
 _SMALL = dict(global_batch_size=64, local_batch_size=32, num_iterations=2, n_max=150, step=0.01, min_cluster_size=5,
               min_samples=2, stability_units=5.0, seed=1)
@@ -305,6 +317,33 @@ def test_no_record_but_the_prior_keeps_the_experiment_the_prior_was_built_for(ow
                              parents={"posterior": one.id, "prior": prior.id})
     for kind, ident in (("posterior", average.id), ("diagnostic", check)):
         assert set(_held(store, kind, ident)) == {"model_file", "bounds", "units"}, kind
+
+
+def test_the_pass_rule_and_the_report_keep_each_experiment_they_read_at(own, monkeypatch):
+    """The pass rule reads a posterior at several experiments, and the identifiability report at those it is given: each
+    record holds the file of every one, under its own name, beside the model's, the bounds' and the units'."""
+    from tests.test_set_pass_rule import _SMALL as RULE, _Checks
+    cfg, store = own.cfg(), own.store
+    prior = store.load_prior(cfg, _prior_artifact(store, cfg, name="p").id)
+    posterior = one_variable_set_posterior(store, cfg, prior)
+    _Checks(SimpleNamespace(store=store, posterior=posterior, prior=prior, experiment=_experiment())).install(monkeypatch)
+    rule = set_pass_rule.pass_rule_sets(cfg, posterior, store=store, **RULE)
+    names = {"model_file": MODEL_FILE, "bounds": "master_tier1.txt", "units": "units.txt"}
+
+    def experiments_of(record) -> set:
+        held = _held(store, "diagnostic", record.id)
+        assert {key: name for key, (name, _data) in held.items() if not key.startswith("experiment")} == names
+        found = {name for key, (name, _data) in held.items() if key.startswith("experiment")}
+        assert all(data == (own.folder / "experiments" / name).read_bytes() for key, (name, data) in held.items()
+                   if key.startswith("experiment"))
+        return found
+
+    assert experiments_of(rule) == {f"{name}.json" for name in set_pass_rule.DESIGNS}
+    from tests.test_set_report import _SMALL as REPORT, _simulated
+    monkeypatch.setattr(set_calibration, "simulated_observations",
+                        lambda c, one, before, designs, **how: _simulated(c, one, before, designs, **how))
+    report = set_report.report_sets(cfg, posterior, designs=("bench", "largest"), store=store, **REPORT)
+    assert experiments_of(report) == {"bench.json", "largest.json"}
 
 
 # ── the model a result was made with ─────────────────────────────────────────────────────────────────────────────────
@@ -642,6 +681,30 @@ def test_what_came_and_went_is_told_and_how_much_more_there_is():
     assert model_store.differs(unscaled, plain) == (
         "the drive F is a length per time now and was in N, and one more thing differs")
 
+    def told(now: tuple, was: tuple) -> list:
+        return model_store._other_equations(now[0], was[0], "it")
+
+    own_scale = "the model's length scale over its time scale"
+    assert told(unscaled, plain)[1:] == [f"the drive F is divided by {own_scale} now and was by f_scale"]
+    assert told(plain, unscaled)[1:] == [f"the drive F is divided by f_scale now and was by {own_scale}"]
+    # what only one of the two has is told whole both ways round, after the equation it changed
+    x = "its equation for x is not the one it was made with"
+    assert told(named, plain) == [x, "it has a named expression q now and had none"]
+    assert told(plain, named) == [x, "it has no named expression q now and had one"]
+    driven = file(variables=[{"name": "x", "drift": "-k*x + F + G", "D": "0", "init": 0}],
+                  entry_points=[{"name": "F", "unit": "N", "scale": "f_scale"}, {"name": "G", "unit": "N",
+                                                                                    "scale": "g_scale"}])
+    assert told(driven, plain) == [x, "it has a drive G now and had none"]
+    assert told(plain, driven) == [x, "it has no drive G now and had one"]
+    worked = [{"name": "F", "unit": "N", "scale": "f_scale", "derived": {"expr": "c0", "inputs": {}}}]
+    constant = file(entry_points=worked, constants={"c0": {"value": 2.0, "unit": "pN"}})
+    other = file(entry_points=[{**worked[0], "derived": {"expr": "c1", "inputs": {}}}],
+                 constants={"c1": {"value": 2.0, "unit": "pN"}})
+    assert told(constant, plain)[0] == "it has a constant c0 now and had none"
+    assert told(plain, constant)[0] == "it has no constant c0 now and had one"
+    assert told(other, constant) == ["it has a constant c1 now and had none", "it has no constant c0 now and had one",
+                                     "the scale f_scale is not worked out as it was"]
+
 
 def test_a_label_a_usual_value_or_the_format_changes_nothing(own):
     """What a simulation does not read changes nothing: a usual value, a default range and its kind, the order of the
@@ -704,6 +767,143 @@ def test_a_record_without_copies_loads_as_it_did(own):
     assert "master_tier1.txt" in text and "kept" not in text.split("Inputs")[1].split("Parents")[0], text
 
 
+def test_units_other_than_those_in_use_are_not_blamed_on_the_model(own, tmp_path):
+    """A record made with the model as it stands, in other units than those of the run it is handed to: the refusal names both
+    and says that the units have to be given back, not that the model is another one or how to import it. In the window it
+    is seen under the units of the first step, where they are given."""
+    from core.gui import fields
+    held = _loaded(own, tmp_path)
+    cfg = own.cfg(units_override=("um", "ms", "pN", "kHz"))
+    for start, record in (
+            (lambda: own.store.load_prior(cfg, held.prior.id), held.prior),
+            (lambda: set_records.load_set_posterior(own.store, cfg, "a"), held.one),
+            (lambda: set_training.train_sets(cfg, held.prior, _experiment(), seed=1, store=own.store, device="cpu"),
+             held.prior),
+            (lambda: set_calibration.calibrate_sets(cfg, held.one, _experiment(), store=own.store, device="cpu"),
+             held.one)):
+        with pytest.raises(Refusal) as refused:
+            start()
+        assert (refused.value.field, str(refused.value)) == ("units", (
+            f"{record.kind.capitalize()} '{record.name}' was made in other units than those in use: lengths are in um now "
+            f"and were in nm. It was made in nm, ms, pN and kHz, and um, ms, pN and kHz are in use. It can be used again "
+            f"once the units it was made in are in use."))
+    assert "Units" in fields.fix_sentence("units", "training") and "step 1" in fields.fix_sentence("units", "training")
+
+
+# ── a kept training ─────────────────────────────────────────────────────────────────────────────────────────────────
+def _kept_as_stopped(own, cfg, prior, experiment):
+    """A kept training of ``prior`` as a stop after its first pass leaves one, by the identity the trainer works out for
+    it, so that it can be resumed; read as the list of kept trainings reads it."""
+    from core.artifacts import manifest
+    from core.SBI import set_fit_state
+    cfg = cfg.keeping(experiment)
+    identity = {**set_training.fit_identity(cfg, prior, experiment, seed=1), "network": {}, "kernel": {}}
+    session = SetFitSession(own.store, identity=identity, region=None, posterior_name="kept", note="", cfg=cfg,
+                            config=manifest.config_from_cfg(cfg), parents={"prior": prior.id}, fingerprints={})
+    session.save_pass(_pass(1))
+    session.stopped(KeyboardInterrupt())
+    kept = set_fit_state.kept_set_fit(own.store, session.id)
+    assert kept.can_resume, kept.why_not
+    return kept
+
+
+def test_a_kept_trainings_row_says_that_its_model_has_changed_before_the_press(own, tmp_path):
+    """A kept training trains on with the very model file and the very units file it began with. Once either says something
+    else, its row says so before any press, in the words a record made with another model is refused in, and offers no
+    Resume; so it does once a file was saved again though it means the same, which the copy its record keeps tells, and
+    once the model is gone. The press says the same. Given back as they were, it is resumed."""
+    from core.gui.panels.inference import resume
+    cfg = own.cfg()
+    prior = own.store.load_prior(cfg, _prior_artifact(own.store, cfg, name="p").id)
+    kept = _kept_as_stopped(own, cfg, prior, _experiment())
+    model, units = own.folder / MODEL_FILE, own.folder / "units.txt"
+    was = model.read_bytes(), units.read_bytes()
+
+    def row() -> str:
+        offer, = resume.read_offers(own.store, tmp_path / "no history")
+        pressed = resume.set_resume_problems(kept, draft=sets_draft(), prior=prior, store=own.store)
+        assert " ".join(pressed) == offer.why_not, pressed
+        assert (offer.button == "") == bool(offer.why_not)
+        return offer.why_not
+
+    def given_back():
+        model.write_bytes(was[0])
+        units.write_bytes(was[1])
+        registry.load_user_models()
+        assert row() == ""
+
+    assert row() == ""
+    _changed(own, lambda doc: doc["variables"][0].update(drift="-(x_gs + 2*k*x) + F"))
+    assert row() == (f"Its model {TYPED_MODEL} has changed: its equation for x is not the one this training was made with. "
+                     f"It can be resumed once the model's file is the one its record keeps.")
+    given_back()
+    _changed(own, lambda doc: None, units="um ms pN kHz")
+    assert "has changed: lengths are in um now and were in nm." in row()
+    given_back()
+    _changed(own, lambda doc: doc["params"]["k"].update(value=1.0))
+    assert row() == ("The file of its model was saved again since it was kept. A training is resumed only with the very files "
+                     "it began with, so this one cannot be resumed.")
+    given_back()
+    units.write_text(units.read_text(encoding="utf-8") + "# a note\n", encoding="utf-8")
+    assert row().startswith("The units file of its model was saved again since it was kept.")
+    given_back()
+    registry.unregister(TYPED_MODEL)
+    assert f"Its model {TYPED_MODEL} is no longer in PRISM." in row()
+    registry.load_user_models()
+    _without_copies(own.store, "fit", kept.id)
+    from core.SBI import set_fit_state
+    kept = set_fit_state.kept_set_fit(own.store, kept.id)
+    assert row() == ""
+    _changed(own, lambda doc: doc["variables"][0].update(drift="-(x_gs + 2*k*x) + F"))
+    assert row().startswith("The file of its model was saved again since it was kept.")
+
+
+def test_an_average_to_continue_says_that_its_model_has_changed(own, tmp_path, monkeypatch):
+    """The trainings an average has left are trained with the model its finished ones were: its row says once that model
+    is another one now, before the press, and offers no Continue. A file saved again that means the same stops
+    nothing."""
+    from core.gui.panels.inference import resume
+    from tests._fixtures import averaging_block, set_posterior_record
+    cfg = own.cfg()
+    prior = own.store.load_prior(cfg, _prior_artifact(own.store, cfg, name="p").id)
+    first = set_posterior_record(own.store, cfg, prior=prior.id, name="avg_1",
+                                 over={("config", "averaging"): averaging_block(1, 2, "avg")})
+    m = own.store.get("posterior", first.id)
+
+    def row() -> str:
+        offer, = resume.read_offers(own.store, tmp_path / "no history")
+        pressed = resume.continue_problems(m, draft=sets_draft(), prior=prior, store=own.store)
+        assert offer.kind == "average" and " ".join(pressed) == offer.why_not, pressed
+        return offer.why_not
+
+    assert row() == ""
+    _changed(own, lambda doc: doc["params"]["k"].update(value=1.0))
+    assert row() == ""
+    _changed(own, lambda doc: doc["variables"][0].update(drift="-(x_gs + 2*k*x) + F"))
+    assert row() == (f"Its model {TYPED_MODEL} has changed: its equation for x is not the one this training was made with. "
+                     f"It can be continued once the model says what its record's copy says.")
+
+
+def test_a_resume_is_refused_by_the_trainings_own_identity_once_its_model_changed(own):
+    """The trainer holds a resume to what the training was begun with, itself: a model whose equation has changed since is
+    another simulator to it, though its prior keeps no copy to be told by, and is refused under the kept training before
+    any card is asked for; so is the same model saved again in another form, which says the same."""
+    cfg, experiment = own.cfg(), _experiment()
+    prior = own.store.load_prior(cfg, _prior_artifact(own.store, cfg, name="p").id)
+    _without_copies(own.store, "prior", prior.id)
+    prior = own.store.load_prior(cfg, prior.id)
+    kept = _kept_as_stopped(own, cfg, prior, experiment)
+    before = _files(own.store)
+    for edit in (lambda doc: doc["variables"][0].update(drift="-(x_gs + 2*k*x) + F"),
+                 lambda doc: (doc["variables"][0].update(drift="-(x_gs + k*x) + F"), doc["params"]["k"].update(value=1.0))):
+        _changed(own, edit)
+        with pytest.raises(Refusal) as refused:
+            set_training.train_sets(own.cfg(), prior, experiment, seed=1, resume_fit=kept.id, store=own.store)
+        assert (refused.value.field, str(refused.value)) == ("resume_fit", (
+            f"The kept training {kept.id} cannot be resumed: it was trained on another simulator (model_file)."))
+    assert _files(own.store) == before
+
+
 # ── a copy that is not there, or not as it was ───────────────────────────────────────────────────────────────────────
 def test_a_copy_that_cannot_be_written_never_loses_the_run(own, monkeypatch, caplog):
     """A copy that cannot be written is a line in the log and a gap named in the record, which is written whole all the
@@ -749,7 +949,7 @@ def test_a_changed_copy_is_told(own):
     (folder / "units.txt").unlink()
     assert copies.changed(folder, m) == {MODEL_FILE: "changed since", "units.txt": "gone since"}
     text = render_manifest(m, folder)
-    assert f"{MODEL_FILE}, changed since" in text and "units.txt, gone since" in text, text
+    assert f"kept here as {MODEL_FILE}, changed since" in text and "units.txt, gone since" in text, text
     with pytest.warns(UserWarning, match=f"{MODEL_FILE}.*changed or taken away"):
         assert own.store.load_prior(own.cfg(), prior.id).id == prior.id
     _changed(own, lambda doc: doc["params"]["k"].update(value=1.0))
@@ -759,6 +959,22 @@ def test_a_changed_copy_is_told(own):
     (folder / MODEL_FILE).write_bytes(kept)
     with pytest.warns(UserWarning, match="units.txt"):
         assert own.store.load_prior(own.cfg(), prior.id).id == prior.id
+
+
+def test_a_lineage_says_which_record_keeps_each_copy(own):
+    """A record shown by itself says that a copy is kept here, in the folder it is shown for. A lineage tells of several,
+    each with a folder of its own: it says that a copy is kept with each, and tells one changed or gone since."""
+    from core.artifacts import render_lineage
+    prior, one, _average = _trained(own)
+    own.store.path("prior", prior.id).joinpath("units.txt").unlink()
+    kept = own.store.path("posterior", one.id) / MODEL_FILE
+    kept.write_bytes(kept.read_bytes() + b"\n")
+    text = render_lineage(own.store, "posterior", one.id)
+    assert "kept here" not in text, text
+    trained, from_prior = text.split("2. prior")
+    assert f"a copy is kept with it, {MODEL_FILE}, changed since" in trained
+    assert "a copy is kept with it, units.txt\n" in trained and "a copy is kept with it, units.txt, gone since" in from_prior
+    assert f"a copy is kept with it, {MODEL_FILE}\n" in from_prior, from_prior
 
 
 # ── what used a model ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -792,6 +1008,26 @@ def test_a_record_made_with_other_equations_is_no_use_of_the_model(own):
     own.store.delete("posterior", one.id)
     with use_store(own.store):
         assert model_draft.open_draft(TYPED_MODEL, "master_tier1").used == ()
+
+
+def test_the_question_before_a_delete_counts_no_record_made_with_another_model(own):
+    """Deleting a model leaves the records made with it in need of one of its name. One made with other equations needs
+    another model already, so the question counts it among none."""
+    pytest.importorskip("PySide6")
+    from core.artifacts import use_store
+    from tests._fixtures import build_part, qt_app
+    from core.gui.screens.models_screen import ModelsScreen
+    qt_app()
+    cfg = own.cfg()
+    _prior_artifact(own.store, cfg, name="p")
+    with use_store(own.store):
+        models = build_part(ModelsScreen, on_saved=lambda *_args: None)
+        assert "Records holds one prior of it, which stays but needs a model of this name" in \
+            models._what_a_delete_takes(TYPED_MODEL)
+        _changed(own, lambda doc: doc["variables"][0].update(drift="-(x_gs + 2*k*x) + F"))
+        assert "Records" not in models._what_a_delete_takes(TYPED_MODEL)
+        _prior_artifact(own.store, own.cfg(), name="q")
+        assert "Records holds one prior of it, which stays but" in models._what_a_delete_takes(TYPED_MODEL)
 
 
 def test_the_list_of_models_tells_the_records_made_with_other_equations_apart():

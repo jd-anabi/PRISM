@@ -196,7 +196,7 @@ line ends.
   and units files, what it refuses, and that one that fails half way leaves every file as it was, and
   why a run could not use a bounds file; it also holds tests of the program's look, its icons, its start
   and the requests a run makes of Windows, its seven display-marked tests among them.
-  `tests/test_suite_inputs.py` (5 tests): the inputs the suites read: the copy made for the run and no
+  `tests/test_suite_inputs.py` (8 tests): the inputs the suites read: the copy made for the run and no
   other folder, whatever the shell exports; the eighteen files, byte for byte; the guard that watches
   the inputs you keep, which opens none of them; and no folder of models at all, which lists no model
   and is made by the first import or the first save.
@@ -221,11 +221,16 @@ line ends.
   proposed from the usual set, following it until one is typed; what a training cannot read refused
   under its own row; the sets shown beside the ranges the training's own draws; which experiments stay
   as they are; and a save writing one file, never one a person wrote.
-  `tests/test_experiment_page.py` (58 tests): that page itself, and the ways to it from the list of your
+  `tests/test_experiment_page.py` (59 tests): that page itself, and the ways to it from the list of your
   own models and from step 1: every part of an experiment through its control, a number half typed left
   as it stands and gone with its experiment, one typed in a unit that has changed since said, a save
   refused, an experiment a training was made for opening closed and its copy open, and nothing cut at
   the window's least size.
+  `tests/test_input_copies.py` (45 tests): the copy a record keeps of each file it was made from, as it
+  was read, whatever became of the file since; a copy that cannot be written, or was changed, said and
+  never a run lost for it; and a prior or a posterior refused, as it is loaded and as a run is handed
+  it, once its model's equations have changed or other units are in use, with what differs, how to have
+  the model again, and the same said on the row of a kept training before its Resume.
   `tests/test_any_model.py` (45 tests, 1 of them on the card): any typed model at the frames its own
   experiment records: the frame interval reaching the configuration, the prior's screen and every
   record, a prior screened at another interval said so, a temperature under whatever name the model
@@ -903,7 +908,7 @@ line ends.
   covariance against its prior's read as the generalised eigenvectors, narrowest first: the axes for
   a diagonal pair, narrowed to 0.1, 0.5 and 1, and for a mixed pair two combinations whose spreads
   fall by their narrowings, covariances of other shapes or numbers that are not finite refused.
-  `tests/test_local_map.py` (28 tests, 2 of them on the card): the local map's blocks
+  `tests/test_local_map.py` (29 tests, 2 of them on the card): the local map's blocks
   (`core.SBI.local_map`) for the typed 3D model at its spontaneous cell on its tier-1 box, eight
   replicates at the two-variable bench experiment's design cut to its two spontaneous recordings of
   500 frames: on the processor, through the processor's copy of the kernel standing in for the set

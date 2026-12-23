@@ -189,7 +189,8 @@ def _write_map(store, cfg, posterior, prior, results, *, created=None) -> str:
 def _cell(cfg, folder, name: str) -> dict:
     """The values of the cell ``name`` of ``folder`` as a point's record holds them, read as the engine reads a cell."""
     from core.SBI import local_map
-    return {one: float(value) for one, value in zip(_box(cfg), local_map._cell_values(cfg, folder / f"{name}.txt"))}
+    return {one: float(value) for one, value in zip(_box(cfg), local_map._cell_values(
+        cfg, folder / f"{name}.txt", (folder / f"{name}.txt").read_bytes()))}
 
 
 def _with_another(text: str, name: str, value: float) -> str:
@@ -1049,7 +1050,7 @@ def test_the_cells_offered_are_those_the_engine_reads(tmp_path, monkeypatch):
     (folder / "no_tau_c.txt").write_text("\n".join(kept), encoding="utf-8")
     (folder / "broken.txt").write_text("# Parameters\nk = = 3\n", encoding="utf-8")
     monkeypatch.setattr(config, "cells_folder", lambda _model: folder)
-    engine = tuple(path.stem for path in sorted(folder.glob("*.txt")) if local_map._holds_the_box(cfg, path))
+    engine = tuple(path.stem for path in sorted(folder.glob("*.txt")) if local_map._read_as_a_cell(cfg, path) is not None)
     offered = cells_holding(cfg, cells_read(cfg))
     assert offered == engine and "master_spont_tier1" in offered and not {"no_tau_c", "broken"} & set(offered)
 

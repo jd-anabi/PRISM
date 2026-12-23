@@ -318,6 +318,23 @@ def test_the_detail_pane_shows_the_manifest_and_the_run_records(tmp_path):
     assert screen.btn_save.isEnabled()
 
 
+def test_the_detail_pane_tells_a_copy_changed_since_its_record_was_written(tmp_path):
+    """The pane is handed the record's folder with its manifest: a copy of an input file changed or gone since is told
+    beside its name, and one as it was written is named alone."""
+    from tests._fixtures import typed_cfg
+    store = ArtifactStore(tmp_path)
+    made = _prior_artifact(store, typed_cfg(), name="own_prior").id
+    folder = store.path("prior", made)
+    (folder / "units.txt").write_text("# Units\nm s\n", encoding="utf-8")
+    (folder / "master.txt").unlink()
+    screen = artifact_screen(store)
+    _show_kind(screen, "prior")
+    _select_ref(screen.table, made)
+    text = screen.detail.toPlainText()
+    assert "kept here as units.txt, changed since" in text and "kept here as master.txt, gone since" in text, text
+    assert "kept here as HAIRBUNDLEGATINGSPRING3D.json\n" in text, text
+
+
 def test_the_detail_pane_states_the_gaps_a_blank_pane_would_hide(tmp_path, monkeypatch):
     """The pane's three sentences about the records, plus the stale-folder note. An artifact written
     outside any run has no log, a tail announces itself, a run that said nothing says so -- read_log answers "" there and None for no file at all,

@@ -4566,6 +4566,22 @@ def test_a_remembered_cell_is_chosen_again_only_for_the_model_it_is_a_cell_of(ow
         assert page.cell_picker.key() == ("master_weak.txt" if own else ""), page.cell_picker.key()
 
 
+def test_an_inference_on_recordings_is_handed_the_experiment_as_its_file_holds_it(tmp_path, monkeypatch):
+    """The table of recordings is written as an experiment before an inference on it starts, and the run is handed that
+    experiment read back from its file: the observation and the inference it writes then keep a copy of it."""
+    from pathlib import Path
+    from tests._fixtures import TYPED_MODEL
+    with _fifth_step(tmp_path, monkeypatch) as (_window, _screen, page, runs):
+        _ready(page, tmp_path, mode="recordings")
+        page._main_clicked()
+        assert runs["recordings"].started.wait(5), page.foot.reason.text()
+        (args, _kwargs), = runs["recordings"].calls
+        made = args[2]
+        written, = (tmp_path / "bench" / TYPED_MODEL.lower()).iterdir()
+        assert made.file is not None and Path(made.file[0]) == written and made.file[1] == written.read_bytes()
+        _run_ends(runs["recordings"])
+
+
 def test_the_remembered_rows_are_written_when_an_inference_starts_and_never_at_closing(tmp_path, monkeypatch):
     """What an inference started with is written once its run has started, each key at that moment and at no other: the
     mode, the posterior in use, and a simulated cell's file with its model and the design, or the table's files and

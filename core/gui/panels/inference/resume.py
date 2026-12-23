@@ -42,6 +42,16 @@ EXPERIMENT_GONE_TEXT = "The experiment file {} is no longer in the model's folde
 OTHER_EXPERIMENT_TEXT = "Its average was trained for the experiment {}; step 1 holds {}."
 NO_PRIOR_HELD_TEXT = "Load the prior it was trained with in step 2 first."
 OTHER_PRIOR_TEXT = "It was trained with another prior than the one in use: load its own in step 2 first."
+#: What stops a Resume, or a Continue, whatever steps 1 and 2 hold: its model gone, or another one now than it was
+#: trained with (the words of what differs, and what gives it back); and for a Resume, a file of its model saved again.
+MODEL_GONE_TEXT = "Its model {} is no longer in PRISM."
+MODEL_CHANGED_TEXT = "Its model {} has changed: {}. {}"
+MODEL_UNKNOWN_TEXT = ("The file of its model {} is not the one it was trained with, and the copy its record keeps of that "
+                      "one {}. {}")
+RESUMED_ONCE_TEXT = "It can be resumed once the model's file is the one its record keeps."
+CONTINUED_ONCE_TEXT = "It can be continued once the model says what its record's copy says."
+SAVED_AGAIN_TEXT = ("The {} of its model was saved again since it was kept. A training is resumed only with the very files "
+                    "it began with, so this one cannot be resumed.")
 #: What a step's Continue says of an average begun and not finished that another step continues.
 CONTINUED_ON_TEXT = "It is continued on {}."
 
@@ -56,7 +66,8 @@ def read_offers(store, folder) -> tuple:
     the store lists no kept training of that design), the kept narrowing rounds among them, the averages begun and not
     finished, the run history in ``folder``, each kept training's prior as a sentence names it, and a kept narrowing
     round's observation and parent posterior the same way, each record read once; a kept training whose records its
-    Resume loads are no longer in Records (``records_gone``, from those same readings) offers no Resume and says why.
+    Resume loads are no longer in Records (``records_gone``, from those same readings), or whose model has changed since
+    or is gone (``model_changed``), offers no Resume and says why, and so does an average begun and not finished.
     The one reading of these; its caller never asks while a run is live. What cannot be read offers nothing, and
     nothing raises."""
     from types import SimpleNamespace
@@ -107,7 +118,8 @@ def read_offers(store, folder) -> tuple:
 
     return continuing.offers(runs, records_root=str(store.root),
                              prior_label=lambda ident: label("prior", ident), label=label,
-                             gone=lambda row: records_gone(row, present), set_rows=set_rows, averages=averages)
+                             gone=lambda row: records_gone(row, present), set_rows=set_rows, averages=averages,
+                             otherwise=lambda manifest: average_model_changed(store, manifest))
 
 
 def _of_the_set_design(store, row, design: str) -> bool:
@@ -166,16 +178,87 @@ def of_several_variables(parents, present) -> tuple[str, ...]:
     return (SEVERAL_VARIABLES_TEXT.format(variables_words(names)),) if len(names) > 1 else ()
 
 
+def _model_now(kept, *, once: str) -> tuple[str, ...]:
+    """That the model of ``kept``, a kept training or a finished one's record with its folder ``path``, is no longer in
+    PRISM, or is another one now than it was trained with, by the copy its record keeps (``copies.another_model``), as its
+    sentence, ``once`` saying what gives it back. The units count where they were read from a file, against the model's
+    units file as it says now: units typed for the run are held to the run."""
+    from core import registry
+    from core.artifacts import copies
+    model = (getattr(kept, "config", None) or {}).get("model")
+    if not isinstance(model, str) or not model:
+        return ()
+    if registry.get(model) is None:
+        return (MODEL_GONE_TEXT.format(model),)
+    inputs, own = getattr(kept, "inputs", None) or {}, kept.config.get("units") or ()
+    if not isinstance(inputs, dict) or getattr(kept, "path", None) is None:
+        return ()
+    found = copies.another_model(kept.path, kept, model, _units_now(model) if isinstance(inputs.get("units"), dict) else own,
+                                 made="this training")
+    if found is None:
+        return ()
+    kind, said = found
+    return ((MODEL_UNKNOWN_TEXT if kind == "untold" else MODEL_CHANGED_TEXT).format(model, said, once),)
+
+
+def _units_now(model: str) -> tuple:
+    """The words of the model's units file as it is now; none for one that cannot be read."""
+    from core.Helpers import file_manager
+    try:
+        return tuple(file_manager.parse_units_file(str(config.units_file(model))))
+    except (OSError, ValueError):            # a refusal is a ValueError too
+        return ()
+
+
+def model_changed(kept) -> tuple[str, ...]:
+    """What of its model stops the Resume of the kept training ``kept`` whatever steps 1 and 2 hold, as its sentence: the
+    model gone, or another one now (``_model_now``); and, since the trainer holds a resume to the very files the training
+    began with, the model's file or its units file saved again since, though it means the same, by the digests its
+    identity holds."""
+    found = _model_now(kept, once=RESUMED_ONCE_TEXT)
+    identity = getattr(kept, "identity", None) or {}
+    began = identity.get("simulator")
+    if found or not isinstance(began, dict):
+        return found
+    import hashlib
+    from core import registry
+    model = began.get("model")
+    source = registry.source_of(model) if isinstance(model, str) else None
+    if source is None:
+        return ()
+    try:
+        units = config.units_file(model).read_bytes()
+    except (OSError, ValueError):            # a refusal, of a file that stands in two formats, is a ValueError too
+        units = None
+    for part, data, words in (("model_file", source[1], "file"), ("units", units, "units file")):
+        if isinstance(began.get(part), str) and data is not None and hashlib.sha256(data).hexdigest() != began[part]:
+            return (SAVED_AGAIN_TEXT.format(words),)
+    return ()
+
+
+def average_model_changed(store, manifest) -> tuple[str, ...]:
+    """What of its model stops the Continue of an average whose last finished training is the record ``manifest`` of
+    ``store``, as its sentence: the model gone, or another one now. The trainings left are begun anew, so a file saved
+    again that means the same stops none of them."""
+    from types import SimpleNamespace
+    try:
+        folder = store.path("posterior", manifest.id)
+    except Exception:                        # noqa: BLE001 -- a record not there is said by who reads it
+        return ()
+    return _model_now(SimpleNamespace(path=folder, config=manifest.config, inputs=manifest.inputs),
+                      once=CONTINUED_ONCE_TEXT)
+
+
 def records_gone(kept, present) -> tuple[str, ...]:
-    """What of the records the Resume of ``kept`` loads is no longer in Records, each a sentence, as ``present``
-    (``store.get``, or a reading of it) finds them: its prior; for a kept narrowing round, then the posterior it narrows
-    and its observation, and that the posterior is of several variables, when it is there and is
-    (``of_several_variables``). The one rule its press refuses by and the reading of what is offered says before any
-    press; no file is read and no device is asked."""
+    """What stops the Resume of ``kept`` whatever steps 1 and 2 hold, each a sentence. First what of the records it loads
+    is no longer in Records, as ``present`` (``store.get``, or a reading of it) finds them: its prior; for a kept narrowing
+    round, then the posterior it narrows and its observation, and that the posterior is of several variables, when it is
+    there and is (``of_several_variables``). Then what became of its model (``model_changed``). The one rule its press
+    refuses by and the reading of what is offered says before any press; no device is asked."""
     found = prior_gone(kept, present)
     if getattr(kept, "region", None) is not None:
         found += round_records_gone(kept, present) + of_several_variables(getattr(kept, "parents", None), present)
-    return found
+    return found + model_changed(kept)
 
 
 # ── a training on sets of recordings ──
@@ -242,9 +325,9 @@ def set_round_resume_call(kept) -> dict:
 
 def set_round_problems(kept, *, draft, prior, store) -> tuple[str, ...]:
     """What stops the Resume of the kept set narrowing round ``kept`` before anything is read, each a sentence: step 1
-    holding no model or another model; its prior gone from Records, none in use, or another in use; and the posterior
-    it narrows and the observation it trains around gone from Records (``round_records_gone``). The round trains for
-    its parent's experiment, whatever step 1 holds."""
+    holding no model or another model; its prior gone from Records, none in use, or another in use; the posterior
+    it narrows and the observation it trains around gone from Records (``round_records_gone``); and its model gone, or
+    changed since (``model_changed``). The round trains for its parent's experiment, whatever step 1 holds."""
     model = (getattr(kept, "config", None) or {}).get("model")
     found = []
     held_model = getattr(draft, "model", None)
@@ -259,7 +342,7 @@ def set_round_problems(kept, *, draft, prior, store) -> tuple[str, ...]:
         found.append(NO_PRIOR_HELD_TEXT)
     elif getattr(prior, "id", None) != prior_id:
         found.append(OTHER_PRIOR_TEXT)
-    return tuple(found) + round_records_gone(kept, store.get)
+    return tuple(found) + round_records_gone(kept, store.get) + model_changed(kept)
 
 
 def _trained_knobs(manifest) -> dict:
@@ -338,7 +421,8 @@ def set_resume_problems(kept, *, draft, prior, store) -> tuple[str, ...]:
     """What stops the Resume of the kept set training ``kept`` before anything starts, each a sentence: step 1 holding
     no experiment, another model or an experiment whose file is gone, or, for a training of an average, another
     experiment than its finished trainings were trained for; its prior gone from Records, none in use, or another in
-    use. A library or the training code changed is the kept training's own ``why_not``."""
+    use; and its model gone, or changed since (``model_changed``). A library or the training code changed is the kept
+    training's own ``why_not``."""
     config = getattr(kept, "config", None) or {}
     found = _held_problems(config.get("model"), (getattr(kept, "parents", None) or {}).get("prior"), draft=draft,
                            prior=prior, store=store)
@@ -347,13 +431,13 @@ def set_resume_problems(kept, *, draft, prior, store) -> tuple[str, ...]:
     experiment = getattr(draft, "experiment", "") or ""
     if named is not None and experiment and named != experiment:
         found.append(OTHER_EXPERIMENT_TEXT.format(named, experiment))
-    return tuple(found)
+    return tuple(found) + model_changed(kept)
 
 
 def continue_problems(manifest, *, draft, prior, store) -> tuple[str, ...]:
     """What stops the Continue of an average begun and not finished before anything starts, each a sentence, as
     ``set_resume_problems`` says them: its model, its experiment (the one its finished training was trained for) and
-    its prior against what steps 1 and 2 hold."""
+    its prior against what steps 1 and 2 hold; and its model gone, or another one now (``average_model_changed``)."""
     config = getattr(manifest, "config", None) or {}
     conditioning = (getattr(manifest, "body", None) or {}).get("conditioning") or {}
     found = _held_problems(config.get("model"), (getattr(manifest, "parents", None) or {}).get("prior"), draft=draft,
@@ -362,7 +446,7 @@ def continue_problems(manifest, *, draft, prior, store) -> tuple[str, ...]:
     experiment = getattr(draft, "experiment", "") or ""
     if isinstance(named, str) and named and experiment and named != experiment:
         found.append(OTHER_EXPERIMENT_TEXT.format(named, experiment))
-    return tuple(found)
+    return tuple(found) + average_model_changed(store, manifest)
 
 
 def round_records(store, cfg, posterior_ref: str, observation_ref: str, *, field: str) -> tuple:

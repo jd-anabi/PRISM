@@ -2764,9 +2764,9 @@ def test_save_as_a_plan_keeps_the_room_of_its_names_rule_from_the_moment_it_open
     assert not folder.exists()
 
 
-def test_the_save_says_to_commit_the_file(tmp_path, monkeypatch, store):
-    """A plan saved becomes the plan in use, shown in the list, with no value changed, and the page says to commit the
-    file before a long run."""
+def test_the_save_names_the_plan_and_says_nothing_more(tmp_path, monkeypatch, store):
+    """A plan saved becomes the plan in use, shown in the list, with no value changed, and the page says that it was
+    saved, by its name, and nothing of what to do with the file."""
     from tests._dialogs import answer_in_turn
     window, screen, page, folder, _clock = _the_window(tmp_path, monkeypatch)
     screen.posterior_panel.form.rows["max_passes"].set_value(7000)

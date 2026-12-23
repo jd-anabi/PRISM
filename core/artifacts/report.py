@@ -96,10 +96,11 @@ def _tree(value, indent: str) -> list:
     return lines
 
 
-def _input_lines(inputs: dict, told: "dict | None" = None) -> list:
+def _input_lines(inputs: dict, told: "dict | None" = None, *, kept: str = "kept here as") -> list:
     """The input files with their hashes, and beneath each the copy the record keeps of it, or that it keeps none; a
     record made before copies were kept says neither. ``told`` says of a copy, by its name, that it is not as it was
-    written (``copies.changed``). ``model`` is a name and not a file; a None entry is a file the
+    written (``copies.changed``). ``kept`` is what is said before a copy's name: that it is kept here, of a record shown
+    for the folder it stands in. ``model`` is a name and not a file; a None entry is a file the
     artifact does not have (a bounds-built config carries no cell). An UNHASHED file says so in words:
     the writer records ``sha256: None`` for an input that had moved by the commit
     (``ArtifactWriter._commit``), and a report that printed nothing there would read as a file that was
@@ -113,7 +114,7 @@ def _input_lines(inputs: dict, told: "dict | None" = None) -> list:
             if "copy" in v:
                 name, since = v["copy"], (told or {}).get(v["copy"])
                 lines.append(INDENT + INDENT + ("no copy of this file is kept" if name is None else
-                                                f"kept here as {name}" + (f", {since}" if since else "")))
+                                                f"{kept} {name}" + (f", {since}" if since else "")))
         else:
             lines.append(f"{INDENT}{key}: {_fmt_scalar(v)}")
     return lines
@@ -239,7 +240,8 @@ def render_lineage(store, kind: str, ref: str) -> str:
         label = m.name or "(unnamed)"
         out.append(f"{step}. {k} {label} [{m.id}]  created {m.created}")
         out.append(f"{INDENT}inputs:")
-        out += [INDENT + line for line in _input_lines(m.inputs)]
+        out += [INDENT + line for line in _input_lines(m.inputs, copies.changed(store.path(k, id_), m),
+                                                       kept="a copy is kept with it,")]
         out.append(f"{INDENT}knobs:")
         out += _pack(m.config, INDENT + INDENT)
         acc = _accepted(m)
