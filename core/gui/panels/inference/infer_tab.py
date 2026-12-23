@@ -67,13 +67,14 @@ from ...step_facts import (AMPLITUDE_BLANK_TEXT, AMPLITUDES_BLANK_TEXT, ANOTHER_
                            CELL_PROBLEM_TEXT, CELL_READS_TEXT, CHECK_OBSERVATION_BENEATH, CHECK_OBSERVATION_NAME,
                            CHECK_OBSERVATION_WORDS, CHOOSE_A_CELL_TEXT, COLUMN_TEXT, COLUMNS_TEXT,
                            check_observation_fact, DESIGN_UNREAD_BLOCKS,
-                           design_unread_words, EMPTY_DRIVE_TEXT, FILE_BLANK_TEXT, FREQUENCY_BLANK_TEXT,
+                           design_unread_words, drive_outside, EMPTY_DRIVE_TEXT, FILE_BLANK_TEXT, FREQUENCY_BLANK_TEXT,
                            INTERVAL_BLANK_TEXT, NARROW_WORDS, NO_DRIVE_READ_TEXT,
                            NO_OBSERVATION_WORDS, NO_RECORDING_TEXT, NO_VARIABLE_TEXT, OBSERVATION_KEPT_TEXT,
                            SAVED_AS_RECORDING_TEXT, SAVED_AS_TEXT, SET_INFER_USES_TEXT, TABLE_BLOCKS, TABLE_REFUSED_BLOCKS,
                            UNNAMED_OBSERVATION_TEXT, VARIABLES_BLOCKS, WHICH_DRIVE_TEXT, Fact, left_out_words,
-                           narrowed_question_words, observation_in_use, parameter_units, recording_kind,
-                           recorded_words, recording_readings, set_inference_facts, set_result_table, variables_words)
+                           length_outside, narrowed_question_words, observation_in_use, parameter_units, recording_kind,
+                           recorded_words, recording_readings, set_inference_facts, set_outside, set_result_table,
+                           variables_words)
 from ...widgets.artifact_picker import ArtifactPicker
 from ...widgets.ask import ask
 from ...widgets.form import NameAndNote, OtherName, name_trouble
@@ -529,34 +530,63 @@ class InferPanel(StepPage):
         return 0.0 if value is None else float(value)
 
     def _table_troubles(self) -> list:
-        """What stops the table of recordings, as the form holds it, each ``(sentence, number, group)`` (None where it
-        names no file row or no drive): no recording, a file or a frame interval left blank, a drive the posterior in use
-        does not read, or that does not say which it is, a frequency or an amplitude left blank, a drive that
-        holds no file."""
-        troubles = []
+        """What stops the table of recordings, as the form holds it, each ``(sentence, number, group, blocks)`` (None where
+        it names no file row or no drive; the words beside the button last): no recording, a file or a frame interval left
+        blank, a drive the posterior in use does not read, or that does not say which it is, a frequency or an amplitude left
+        blank or outside what the posterior was trained on, a drive that holds no file; and, once nothing else does, how
+        many of each there are where no set it was trained on has as many."""
+        troubles, family = [], self._family()
         entries = self.groups.entries()
+
+        def stop(sentence, number=None, group=None, blocks=TABLE_BLOCKS):
+            troubles.append((sentence, number, group, blocks))
+
         if not entries:
-            troubles.append((NO_RECORDING_TEXT, None, None))
+            stop(NO_RECORDING_TEXT)
         for place, group in enumerate(self.groups.drives(), start=1):
             tones = group.tone_values()
             named = drive_words(tones, place, group.named())
             if not self.groups.takes_drives():
-                troubles.append((NO_DRIVE_READ_TEXT.format(named), None, group))
+                stop(NO_DRIVE_READ_TEXT.format(named), group=group)
             elif group.asks_which():
-                troubles.append((WHICH_DRIVE_TEXT.format(named), None, group))
+                stop(WHICH_DRIVE_TEXT.format(named), group=group)
             elif any(frequency is None for frequency, _amplitude in tones):
-                troubles.append((FREQUENCY_BLANK_TEXT.format(named), None, group))
+                stop(FREQUENCY_BLANK_TEXT.format(named), group=group)
             elif any(amplitude is None for _frequency, amplitude in tones):
-                troubles.append(((AMPLITUDES_BLANK_TEXT if len(tones) > 1 else AMPLITUDE_BLANK_TEXT).format(named),
-                                 None, group))
+                stop((AMPLITUDES_BLANK_TEXT if len(tones) > 1 else AMPLITUDE_BLANK_TEXT).format(named), group=group)
+            elif outside := "" if family is None else drive_outside(named, tones, self._phase(), family, group.unit()):
+                stop(outside, group=group, blocks=TABLE_REFUSED_BLOCKS)
             elif not group.table.rows():
-                troubles.append((EMPTY_DRIVE_TEXT.format(named), None, group))
+                stop(EMPTY_DRIVE_TEXT.format(named), group=group)
         for entry in entries:
             if not entry.path:
-                troubles.append((FILE_BLANK_TEXT.format(entry.number), entry.number, None))
+                stop(FILE_BLANK_TEXT.format(entry.number), entry.number)
             elif entry.interval is None:
-                troubles.append((INTERVAL_BLANK_TEXT.format(entry.number), entry.number, None))
+                stop(INTERVAL_BLANK_TEXT.format(entry.number), entry.number)
+        if not troubles and family is not None:
+            for sentence, group in self._counts_outside(entries, family):
+                stop(sentence, group=group, blocks=TABLE_REFUSED_BLOCKS)
         return troubles
+
+    def _family(self):
+        """The designs the posterior in use was trained on; None with none in use."""
+        return getattr(getattr(self._set_posterior(), "experiment", None), "family", None)
+
+    def _counts_outside(self, entries, family) -> list:
+        """What of the table's counts no set of ``family`` has (``set_outside``), each sentence with the group it is of,
+        None for the table's own. Groups of the same tones on one drive are one drive, as the experiment written of them
+        has it."""
+        found: dict = {}                     # by the drive: the first group of it and how many recordings it has
+        for entry in entries:
+            if entry.drive:
+                held = found.setdefault((entry.entry_point, tuple(sorted(entry.tones))), [entry.drive, 0])
+                held[1] += 1
+        groups = self.groups.drives()
+        named = [(drive_words(groups[place - 1].tone_values(), place, groups[place - 1].named()), count)
+                 for place, count in found.values()]
+        said = set_outside(sum(not entry.drive for entry in entries), named, family)
+        places = [place for place, _count in found.values()]
+        return [(sentence, None if at is None else groups[places[at] - 1]) for sentence, at in said]
 
     def _table_key(self) -> tuple:
         """What a reading of the table is made of: the table as typed, the phase, the posterior in use and, for one of
@@ -580,8 +610,8 @@ class InferPanel(StepPage):
             troubles.append((refused, VARIABLES_BLOCKS))
         if self.mode() == "recordings":
             found = self._table_troubles()
-            for sentence, number, group in found:
-                troubles.append((sentence, TABLE_BLOCKS))
+            for sentence, number, group, blocks in found:
+                troubles.append((sentence, blocks))
                 if number is not None:
                     self.groups.say_under(number, "err", sentence)
                 elif group is not None:
@@ -768,11 +798,16 @@ class InferPanel(StepPage):
 
     def _built(self, posterior, recorded, *, wait: bool = False):
         """The table of recordings, each file read for the variables ``recorded`` (None for a posterior of one), and the
-        bench experiment of it, as the run is handed them; refused as the writer would refuse them, the name aside. With
-        ``wait``, a file still being read is waited for, as the press does."""
+        bench experiment of it, as the run is handed them; refused as the writer would refuse them, the name aside, and in
+        the page's words for a recording of a length the training had none of. With ``wait``, a file still being read is
+        waited for, as the press does."""
         rows = self.groups.value(phase=self._phase(), variables=1 if recorded is None else len(recorded), wait=wait)
         named = self._names.other_value() or "observation"
         made = experiments.bench_experiment(named, trained_for=posterior.experiment, recordings=rows)
+        for number, recording in enumerate(made.recordings, start=1):
+            outside = length_outside(number, recording.length, posterior.experiment.family)
+            if outside:
+                raise Refusal(outside, field="recordings")
         experiments.experiment_text(made)
         return rows, made
 
@@ -889,7 +924,7 @@ class InferPanel(StepPage):
     def _start_recordings(self, posterior, recorded) -> bool:
         troubles = self._table_troubles()
         if troubles:
-            sentence, number, _group = troubles[0]
+            sentence, number, *_where = troubles[0]
             self._refusal(Refusal(sentence, field="recordings" if number is None else "recording"))
             return False
         try:

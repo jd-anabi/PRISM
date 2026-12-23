@@ -869,6 +869,16 @@ EMPTY_DRIVE_TEXT = "{} holds no recording: add a file, or remove the drive."
 WHICH_DRIVE_TEXT = "{}: say which drive it is on."
 NO_DRIVE_READ_TEXT = ("{}: the posterior in use was trained on spontaneous recordings alone, and reads no driven one. "
                       "Remove this drive.")
+#: What of the table no set the posterior in use was trained on has: a number of a drive or of a recording outside its
+#: range, or another than the only one there was; a drive that is of tones, or has no constant part, where each had one;
+#: and how many recordings, drives or tones there are.
+OUTSIDE_THE_RANGE_TEXT = "{}: {}, {}, is outside {}, the range the posterior was trained on."
+NOT_THE_ONE_TEXT = "{}: {}, {}, is not {}, the one the posterior was trained on."
+NO_TONE_READ_TEXT = "{}: the posterior in use was trained on drives of other kinds, and reads no tone. Remove this drive."
+CONSTANT_PART_READ_TEXT = ("{}: the posterior in use was trained on drives with a constant part, which a drive here has "
+                           "not. Remove this drive.")
+SET_HOLDS_TEXT = "The table holds {}, and each set the posterior was trained on holds {}."
+DRIVE_HAS_TEXT = "{}: it has {}, and each drive the posterior was trained on has {}."
 #: Under the list of saved experiments, once one has filled the table but for a drive the table does not hold.
 ONE_LEFT_OUT_TEXT = "One drive of {} is left out, with its recordings: {}."
 LEFT_OUT_TEXT = "{} drives of {} are left out, with their recordings: {}."
@@ -1031,6 +1041,67 @@ def set_result_table(summary, *, units) -> "TableWords | None":
         rows.append(row + ((_estimate(one.get("truth")),) if truth else ()))
     return TableWords(columns, tuple(rows), right=frozenset({1, 2, 3, *((5,) if truth else ())}),
                       caption=RANGES_CAPTION + (TRUTH_CAPTION if truth else ""))
+
+
+def _outside_a_box(named: str, what: str, value: float, box, unit: str = "") -> str:
+    """That ``value``, ``what`` of the one ``named``, lies outside ``box``, with its unit and the range; "" inside."""
+    ends = _ends(box)
+    if ends is None or ends[0] <= value <= ends[1]:
+        return ""
+    said, low, high = (f"{one:.10g}" for one in (value, *ends))
+    if ends[0] == ends[1]:
+        return NOT_THE_ONE_TEXT.format(named, what, f"{said} {unit}".rstrip(), f"{low} {unit}".rstrip())
+    return OUTSIDE_THE_RANGE_TEXT.format(named, what, f"{said} {unit}".rstrip(), f"{low} to {high} {unit}".rstrip())
+
+
+def drive_outside(named: str, tones, phase: float, family, unit: str) -> str:
+    """Why the drive ``named``, of ``tones``, each its frequency and its amplitude in ``unit``, at ``phase``, is none that
+    ``family``, the designs the posterior in use was trained on, draws: the first of them; "" for one it draws."""
+    if "sin" not in family.kinds:
+        return NO_TONE_READ_TEXT.format(named)
+    low, high = family.components
+    if not low <= len(tones) <= high:
+        return DRIVE_HAS_TEXT.format(named, _counted(len(tones), "tone"), _span(low, high))
+    boxes = family.boxes.get("sin", {})
+    one = len(tones) == 1
+    for what, setting, values, its_unit in (
+            ("its frequency" if one else "a frequency", "freq", [frequency for frequency, _amplitude in tones], "Hz"),
+            ("its amplitude" if one else "an amplitude", "amp", [amplitude for _frequency, amplitude in tones], unit),
+            ("its phase", "phase", [phase], "rad")):
+        for value in values:
+            said = _outside_a_box(named, what, value, boxes.get(setting), its_unit)
+            if said:
+                return said
+    # a drive of the table is written with no constant part
+    return CONSTANT_PART_READ_TEXT.format(named) if _outside_a_box(named, "", 0.0, boxes.get("offset")) else ""
+
+
+def set_outside(spontaneous: int, drives: Sequence, family) -> list:
+    """What of a table's counts no design of ``family`` has: of its ``spontaneous`` recordings, of its different
+    ``drives``, each ``(how a sentence names it, its recordings)``, and of the recordings in all. Each a sentence with the
+    place of the drive it is of among them, None for one of the table."""
+    def holds(count, allowed, what, after=""):
+        if allowed[0] <= count <= allowed[1]:
+            return []
+        there = "none" if allowed[1] == 0 else _span(*allowed) + (after if allowed[1] > 1 else "")
+        return [(SET_HOLDS_TEXT.format(what, there), None)]
+
+    said = holds(spontaneous, family.spontaneous, _counted(spontaneous, "spontaneous recording"))
+    said += holds(len(drives), family.conditions, _counted(len(drives), "drive"), " different ones")
+    low, high = family.repeats
+    said += [(DRIVE_HAS_TEXT.format(named, _counted(count, "recording"), _span(low, high)), at)
+             for at, (named, count) in enumerate(drives) if not low <= count <= high]
+    total = spontaneous + sum(count for _named, count in drives)
+    return said + holds(total, family.recordings, f"{_counted(total, 'recording')} in all")
+
+
+def length_outside(number: int, length: float, family) -> str:
+    """That the recording ``number`` lasts ``length`` seconds, which none of ``family`` does; "" for one that may."""
+    return _outside_a_box(f"Recording {number}", "its length", length, family.length, "s")
+
+
+def _counted(count: int, noun: str) -> str:
+    return f"{count or 'no'} {noun}{'' if count in (0, 1) else 's'}"
 
 
 def left_out_words(name: str, left: Sequence[str]) -> str:

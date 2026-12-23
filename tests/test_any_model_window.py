@@ -7,6 +7,8 @@ WHAT THESE LOCK DOWN.
       observation's experiment on that drive; with none it offers no drive;
     * a drive typed under one posterior, or remembered, is of that drive of that model, in that unit: with a posterior that
       reads another it asks which it is, and starts nothing until that is said;
+    * a number no set of the training had, of a tone, of a recording or of how many of each there are, is said in the
+      page's words, under its drive where it is of one;
     * each row of the table stands whole at the size the window opens at and at its least;
     * a table filled from a saved experiment leaves out a drive it cannot show, with its recordings, one at another phase
       among them, and says which and why;
@@ -542,6 +544,97 @@ def test_the_table_before_step_1_holds_a_model_speaks_of_the_one_it_opens_on(mod
     drive, = page.groups.drives()
     assert "m/s" in _words(drive)
     assert isinstance(drive.which, Choice) and isinstance(drive.kind, Choice)
+
+
+# ── a number no design of the training had ───────────────────────────────────────────────────────────────────────────
+def _keys_of_a_file(words) -> list:
+    """Those of ``words`` that speak in the keys of an experiment's file."""
+    return [said for said in words if any(key in said for key in ("conditions[", "recordings[", "family", "boxes", ".amp",
+                                                                  "components", "cannot be written"))]
+
+
+def _stopped_by(page) -> list:
+    """The sentences that stop ``page``, read with its files, none of them in a file's keys."""
+    _read(page)
+    said = [fact.sentence for fact in page.facts_from_form() if fact.kind == "err"]
+    assert _keys_of_a_file([*said, *_words(page)]) == []
+    return said
+
+
+@pytest.mark.parametrize("frequency, amplitude, phase, said", [
+    ("30", "2", "0", "its amplitude, 2 N, is outside 1e-09 to 1e-06 N, the range the posterior was trained on."),
+    ("30", "-1e-7", "0", "its amplitude, -1e-07 N, is outside 1e-09 to 1e-06 N, the range the posterior was trained on."),
+    ("3000", "1e-7", "0", "its frequency, 3000 Hz, is outside 1 to 200 Hz, the range the posterior was trained on."),
+    ("30", "1e-7", "6.2", "its phase, 6.2 rad, is outside 0 to 6 rad, the range the posterior was trained on.")])
+def test_a_tone_outside_the_training_is_said_under_its_drive(models, monkeypatch, frequency, amplitude, phase, said):
+    """A tone no design of the training had is said under its drive, in the page's words, with the number, its unit and the
+    range; and starts nothing."""
+    model = two_drives_model("N")
+    page = _step5(_in_use(model, _experiment(model, ("F", "G"))))
+    drive = _one_drive(page, models, frequency=frequency, amplitude=amplitude)
+    page.form.rows["drive_phase"].set_value(phase)
+    stopped = _stopped_by(page)
+    assert stopped == [f"The tone at {frequency} Hz on F: {said}"] and drive.said() == stopped[0]
+    assert not page.foot.main_button.isEnabled() and _drives_handed(page, monkeypatch) == []
+
+
+def test_a_tone_of_two_outside_the_training_is_said_in_the_drives_own_unit(models):
+    """Of two tones the one outside is told by its number; and of a drive in m/s, in m/s."""
+    model = _saved("PUSHED", (("v", None),))
+    page = _step5(_in_use(model, _experiment(model, ("v",))))
+    drive = _one_drive(page, models)
+    drive.set_tones(2)
+    drive.frequencies[1].setText("40")
+    drive.amplitudes[1].setText("3e-3")
+    assert _stopped_by(page) == ["The tones at 30 and 40 Hz: an amplitude, 0.003 m/s, is outside 1e-09 to 1e-06 m/s, the "
+                                 "range the posterior was trained on."]
+
+
+def _trained_on(experiment, **family):
+    """``experiment`` as if its family were another in ``family``: what a posterior was trained on."""
+    return replace(experiment, family=replace(experiment.family, **family))
+
+
+@pytest.mark.parametrize("family, said", [
+    ({"spontaneous": (2, 8)}, "The table holds 1 spontaneous recording, and each set the posterior was trained on holds 2 "
+                              "to 8."),
+    ({"spontaneous": (0, 0)}, "The table holds 1 spontaneous recording, and each set the posterior was trained on holds "
+                              "none."),
+    ({"conditions": (2, 4)}, "The table holds 1 drive, and each set the posterior was trained on holds 2 to 4 different "
+                             "ones."),
+    ({"repeats": (2, 3)}, "The tone at 30 Hz: it has 1 recording, and each drive the posterior was trained on has 2 to 3."),
+    ({"recordings": (3, 16)}, "The table holds 2 recordings in all, and each set the posterior was trained on holds 3 to "
+                              "16."),
+    ({"components": (2, 2)}, "The tone at 30 Hz: it has 1 tone, and each drive the posterior was trained on has 2."),
+    ({"length": Box(5.0, 60.0, "log")}, "Recording 1: its length, 2 s, is outside 5 to 60 s, the range the posterior was "
+                                        "trained on."),
+    ({"length": Fixed(4.0)}, "Recording 1: its length, 2 s, is not 4 s, the one the posterior was trained on.")])
+def test_a_set_outside_the_training_is_said_in_the_pages_words(models, monkeypatch, family, said):
+    """The recordings of a table are counted and measured against the sets the training drew, and what is outside is said
+    in the page's words: how many there are, spontaneous, of a drive and in all, how many drives there are, how many tones
+    one has, and how long a recording is."""
+    model = _saved("PUSHED", (("v", None),))
+    used = _in_use(model, _experiment(model, ("v",)))
+    used.posterior.experiment = _trained_on(used.posterior.experiment, **family)
+    page = _step5(used)
+    _one_drive(page, models)
+    assert _stopped_by(page)[:1] == [said]
+    assert _drives_handed(page, monkeypatch) == []
+
+
+def test_two_groups_of_one_drive_are_counted_as_one(models):
+    """Two groups of the table that hold the same tones are one drive, as the experiment written of them has it: their
+    recordings are counted together, and they are not two different drives."""
+    model = _saved("PUSHED", (("v", None),))
+    used = _in_use(model, _experiment(model, ("v",)))
+    used.posterior.experiment = _trained_on(used.posterior.experiment, conditions=(0, 1), repeats=(1, 1))
+    page = _step5(used)
+    _one_drive(page, models)
+    twin = page.groups.add_drive()
+    twin.set_tone_values([(30.0, 1e-7)])
+    twin.table.rows()[0].path.set_value(_recording(models, "driven_too"))
+    assert _stopped_by(page) == ["The tone at 30 Hz: it has 2 recordings, and each drive the posterior was trained on has "
+                                 "1."]
 
 
 # ── the table filled from a saved experiment ─────────────────────────────────────────────────────────────────────────
