@@ -117,6 +117,8 @@ class InferenceScreen(QWidget):
     navigate = Signal(str, object)
     # A page's "Go to the run" was pressed.
     go_to_run = Signal()
+    # Step 1 asks for the page of an experiment: its model, and its name, "" for a new one.
+    experiment_wanted = Signal(str, str)
 
     def __init__(self, parent=None, *, plans: "Path | None" = None):
         super().__init__(parent)

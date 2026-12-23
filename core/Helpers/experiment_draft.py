@@ -118,12 +118,12 @@ class Opened:
 class ExperimentDraft:
     """An experiment as its form holds it. ``interval`` is in seconds. ``variables`` are rows of what is recorded: its
     ``name``, the ``expr`` it is, the ``scale`` it is shown in (None for no unit, "" while none is chosen), its
-    ``noise`` and how often a set records it, ``keep``. ``spontaneous`` is the ``count`` and the ``length`` of the usual
-    set's recordings without a drive, and ``drives`` a row a drive: its ``name`` in the file, "" for one just added, the
-    ``entry`` it drives, ``freq``, ``amp``, ``count`` and ``length``. ``ranges`` holds the two ends of each of
-    ``RANGES`` a person typed, or a page shows, "entries" the names of the drives drawn; ``typed`` are those a person
-    typed. ``alone`` tells an opened experiment whose ranges draw drives and whose usual set has none. ``seed`` draws
-    the sets shown beside the ranges.
+    ``noise`` (a text where it reads as no number, None where it is blank) and how often a set records it, ``keep``.
+    ``spontaneous`` is the ``count`` and the ``length`` of the usual set's recordings without a drive, and ``drives`` a
+    row a drive: its ``name`` in the file, "" for one just added, the ``entry`` it drives, ``freq``, ``amp``, ``count``
+    and ``length``. ``ranges`` holds the two ends of each of ``RANGES`` a person typed, or a page shows, "entries" the
+    names of the drives drawn; ``typed`` are those a person typed. ``alone`` tells an opened experiment whose ranges
+    draw drives and whose usual set has none. ``seed`` draws the sets shown beside the ranges.
 
     ``original`` is the name of the experiment it was opened from, None for a new one, and ``opened`` its file; ``used``
     are the records that hold it, the newest first; ``not_held`` says what of it the form has no field for, "" for
@@ -169,8 +169,10 @@ class Reading:
 
 # ── the model ────────────────────────────────────────────────────────────────────────────────────────────────────────
 def of_model(model) -> OfModel:
-    """What a form needs of ``model``, read from its files; refused as the store refuses a model file that does not
-    read."""
+    """What a form needs of ``model``, read from its files; refused where its file is gone, and as the store refuses one
+    that does not read."""
+    if not Path(config.model_file(model)).is_file():
+        raise Refusal(f"The model {model} is not here any more: its file was moved or deleted.", field="experiment")
     doc = model_store.load_user_model(config.model_file(model))
     name, entries = doc["name"], doc.get("entry_points", ())
     file = config.units_file(name)
@@ -784,14 +786,15 @@ def _placed(problem, filled: ExperimentDraft) -> Line:
     return _error(said, {"entry_points": "entries"}.get(key, key) if key in (*filled.ranges, "entry_points") else "usual")
 
 
-def _attention(filled: ExperimentDraft) -> list[Line]:
-    """What a person should know before a save, though nothing stops it."""
+def _attention(filled: ExperimentDraft, stays: str = "") -> list[Line]:
+    """What a person should know before a save, though nothing stops it; of one that ``stays`` as it is, whose noise
+    nobody can type, without asking for it."""
     lines = []
     quiet = [str(one["name"]).strip() for one in filled.variables if not one["noise"]]
     if quiet:
         lines.append(Line("warn", f"No noise of the instrument is typed for {listed(quiet)}, so the training's recordings are "
-                                  f"cleaner than yours. Type its standard deviation, measured on something that does not "
-                                  f"move."))
+                                  f"cleaner than yours." + ("" if stays else " Type its standard deviation, measured on "
+                                                            "something that does not move.")))
     if filled.of.longest and _above(filled.interval):
         for said in (frame_steps.too_slow(filled.of.longest, filled.interval),
                      frame_steps.coarse_step(filled.interval, filled.of.longest)):
@@ -836,7 +839,7 @@ def _judge(draft: ExperimentDraft) -> Reading:
                           "ranges make a training more general and a little less sharp.")]
     if stays:                                                   # what it holds is its file's, and nothing is judged of it
         held = draft.opened.experiment
-        return Reading(_ordered([*_attention(filled), *notes]), filled, experiment=held, unit=unit, stays=stays,
+        return Reading(_ordered([*_attention(filled, stays), *notes]), filled, experiment=held, unit=unit, stays=stays,
                        can_copy=can_copy)
     lines = _judge_name(draft, changed)
     if not _above(draft.interval):

@@ -281,6 +281,7 @@ class Row:
             self.unit.setVisible(False)
         self.line = _Line()
         self.under: list = []
+        self.beside: list = []
         self._heard: list = []
         self._parts = [self.label, self.origin]
         self._in_sight: list = []
@@ -501,11 +502,11 @@ class Row:
         return labeled_inputs.reading(number, self._label)
 
     def stops(self) -> list:
-        """The controls the Tab key stops at in this row, in their order, what stands under the field among them. A part
-        that names its own stops, a file row or a table of rows, is taken in its order; any other in the order its
-        controls were made."""
+        """The controls the Tab key stops at in this row, in their order, what stands beside the field and under it among
+        them. A part that names its own stops, a file row or a table of rows, is taken in its order; any other in the
+        order its controls were made."""
         stops = []
-        for part in (self.widget, *self.under):
+        for part in (self.widget, *self.beside, *self.under):
             if part is None:
                 continue
             own = getattr(part, "stops", None)
@@ -546,7 +547,7 @@ class Row:
                 part.setVisible(True)
             self.line.setVisible(self.line.says())
         else:
-            parts = [*self._parts, self.unit, *self.under]
+            parts = [*self._parts, self.unit, *self.beside, *self.under]
             parts += [part for part in (self.badge, self.widget) if part is not None]
             self._in_sight = [part for part in parts if not part.isHidden()]
             for part in (*parts, self.line):
@@ -593,6 +594,7 @@ class Row:
         else:
             grid.addLayout(left, at, 0, Qt.AlignTop)
             beside.addWidget(self.widget)
+        self._line = beside
         if isinstance(self.widget, TickedField):
             self.widget.set_unit(self.unit)
         else:
@@ -609,6 +611,14 @@ class Row:
             grid.addLayout(self.cell, at, 0, 1, 2)
         else:
             grid.addLayout(self.cell, at, 1)
+
+    def add_beside(self, widget: QWidget) -> None:
+        """Hold ``widget`` after the field, on its line, with the row: a button that acts on what the field holds."""
+        self._line.insertWidget(1 + len(self.beside), widget)
+        self.beside.append(widget)
+        if not self._shown:
+            self._in_sight.append(widget)
+            widget.setVisible(False)
 
     def add_under(self, widget: QWidget) -> None:
         """Hold ``widget`` under the field, with the row: an explanation."""
@@ -1227,11 +1237,11 @@ class Form(QWidget):
 
     def _list_rows(self) -> list:
         """The main settings' rows that hold a list, each with the room taken beside the list in its row: the label's
-        column, the gaps, and the unit and the origin that stand beside it."""
+        column, the gaps, and the buttons, the unit and the origin that stand beside it."""
         gap = self._grid.horizontalSpacing()
         label = self._grid.columnMinimumWidth(0)
-        return [(row.widget, label + gap + sum(part.minimumSizeHint().width() + gap for part in (row.unit, row.origin)
-                                               if not part.isHidden()))
+        return [(row.widget, label + gap + sum(part.minimumSizeHint().width() + gap for part in (
+                    *row.beside, row.unit, row.origin) if not part.isHidden()))
                 for row in self._main_rows if isinstance(row.widget, Choice)]
 
     def _room_beside(self, width: int) -> "int | None":

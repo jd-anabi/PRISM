@@ -1734,6 +1734,21 @@ def small_typed_model(root, name: str = "SPRINGTEST") -> str:
     return name
 
 
+def two_drives_model(second="N", name: str = "TWODRIVES", first: str = "F") -> str:
+    """A model of two variables, each with a drive of its own, saved as the window saves one, in the folder of every
+    model's a test has bound, and registered: ``first`` in newtons, and G in ``second``, or a length per time on the
+    scale of every model for None. Returns its name."""
+    from core import registry
+    from core.Helpers.model_draft import Draft, save_draft
+    entry = {"name": "G"} if second is None else {"name": "G", "unit": second, "scale": "g_scale"}
+    made = save_draft(Draft(name=name, variables=[
+        {"name": "x", "drift": f"mu*x - x^3 + {first}", "D": "d0", "init": 0.1},
+        {"name": "y", "drift": "x - y + G", "D": "0", "init": 0.0}],
+        entry_points=[{"name": first, "unit": "N", "scale": "f_scale"}, entry]))
+    registry.load_user_models()
+    return made
+
+
 @contextmanager
 def small_models_registered(root, names=SMALL_MODELS):
     """Each of the small test models ``names`` written under ``root`` (``small_typed_model``) and registered from its

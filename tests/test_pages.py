@@ -3422,6 +3422,12 @@ WALKED_NARROWING = {
 }
 
 
+def _experiment(page) -> list:
+    """The controls of step 1's experiment, in their order: the list, the ways to the page one is typed on, and the rough
+    report's."""
+    return [page.experiment_choice, page.open_experiment_button, page.new_experiment_button, page.rough_button]
+
+
 #: The rebuilt pages of the window, by the step each stands on, and the shapes its walk is read in: by the name of the
 #: shape, what is done to the page after its first show; the heading's buttons and the way to the next step that stand
 #: in that shape; the controls of its main settings; those of the fold, while it is open, or None for a shape with no
@@ -3431,7 +3437,7 @@ WALKED_NARROWING = {
 WALKED = {
     "model": {
         "as it opens": (lambda page: None, lambda page: [page.help_button],
-                        lambda page: [page.model_combo, page.experiment_choice, page.rough_button, page.plan_choice,
+                        lambda page: [page.model_combo, *_experiment(page), page.plan_choice,
                                       page.fill_button],
                         lambda page: [*_sets(page), page.units_choice, page.choose_units_button],
                         lambda page: [],
@@ -3441,7 +3447,7 @@ WALKED = {
                           page.units_choice.setCurrentIndex(page.units_choice.findData("typed")),
                           page.units_text.setText("nm ms pN kHz"), page.foot.main_button.click()),
             lambda page: [page.help_button, page.next_button],
-            lambda page: [page.model_combo, page.experiment_choice, page.rough_button, page.plan_choice,
+            lambda page: [page.model_combo, *_experiment(page), page.plan_choice,
                           page.fill_button, page.save_button],
             lambda page: [*_sets(page), page.units_choice, page.units_text, page.choose_units_button],
             lambda page: [],
@@ -3449,7 +3455,7 @@ WALKED = {
         "an experiment of two variables": (
             lambda page: page.experiment_choice.setCurrentIndex(page.experiment_choice.findData("development-two")),
             lambda page: [page.help_button],
-            lambda page: [page.model_combo, page.experiment_choice, page.rough_button, page.plan_choice,
+            lambda page: [page.model_combo, *_experiment(page), page.plan_choice,
                           page.fill_button, page.save_button],
             lambda page: [page.sets_choice.generic_box, page.sets_choice.groups, page.sets_choice.between_box,
                           page.sets_choice.learned_box, page.sets_choice.features_box, page.units_choice,
@@ -3457,7 +3463,7 @@ WALKED = {
             lambda page, small: [*([page.foot.more] if small else []), page.foot.main_button]),
         "a plan shown, its folder there": (
             _a_plan_shown, lambda page: [page.help_button],
-            lambda page: [page.model_combo, page.experiment_choice, page.rough_button, page.plan_choice,
+            lambda page: [page.model_combo, *_experiment(page), page.plan_choice,
                           page.holds_button, page.fill_button, page.open_button],
             lambda page: [*_sets(page), page.units_choice, page.choose_units_button], lambda page: [],
             lambda page, small: [*([page.foot.more] if small else []), page.foot.main_button]),

@@ -182,8 +182,8 @@ def test_a_list_with_no_model_says_why_and_applies_nothing(monkeypatch):
     foot = page.foot
     first = foot.facts.rows()[0]
     assert (first.kind, first.sentence.plain_text()) == (
-        "err", "Error. No model can be trained here yet: a typed model of your own, with a parameter to infer, "
-               "needs an experiment file at the top of its folder of experiments.")
+        "err", "Error. No model can be trained here yet: type one, with a parameter to infer, or import one, under Your "
+               "own models.")
     assert not foot.main_button.isEnabled() and foot.reason.text() == "Cannot start: no model can be trained."
     page._build_config()
     assert screen.session.draft is None

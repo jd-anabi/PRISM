@@ -227,11 +227,12 @@ class _Head(QWidget):
     """The page's head: the run's name at the left and its buttons at the right, each button at its own width. They
     stand on one row while the name, at its least room, and the buttons in sight fit side by side; else the name
     stands alone on its row and the buttons on rows of their own under it, at the right, as many to a row as fit.
-    The head never asks for more width than its widest button."""
+    ``whole`` is a part of the name that is never broken to keep the buttons beside it, whatever the least room is. The
+    head never asks for more width than its widest button."""
 
-    def __init__(self, title: QWidget, buttons) -> None:
+    def __init__(self, title: QWidget, buttons, whole: "QWidget | None" = None) -> None:
         super().__init__()
-        self._title, self._buttons = title, tuple(buttons)
+        self._title, self._buttons, self._whole = title, tuple(buttons), whole
         self._plan = None
         self._box = QVBoxLayout(self)
         self._box.setContentsMargins(0, 0, 0, 0)
@@ -270,6 +271,8 @@ class _Head(QWidget):
         gap, width = design.scaled(design.GAP["head_buttons"]), self.width()
         wide = [button.sizeHint().width() for button in shown]
         least = min(self._title.sizeHint().width(), design.scaled(NAME_LEAST_W))
+        if self._whole is not None:
+            least = max(least, self._whole.sizeHint().width())
         if self._title.isHidden() or least + sum(gap + one for one in wide) <= width:
             plan = (tuple(shown),)
         else:

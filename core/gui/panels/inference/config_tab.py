@@ -7,11 +7,14 @@ rules, which the line under each field reads as it is typed; asks before it lets
 and replaces the session with one that holds the new draft. Every row picks what the step holds, so a choice that
 differs from it reads "Changed, not applied" under its field, and in the rail.
 
-The models listed are those a training on sets of recordings trains (``set_models.trainable_models``), read when the
+The models listed are the typed ones, those a training on sets of recordings trains first (``set_models``), read when the
 page is built, at its readings and when a model of one's own is saved or deleted; a line under the list says when it
-holds one model alone. The experiment for training is one of the files at the top of the model's folder of experiments,
-read with the model and at the page's readings, opening on ``development`` when nothing is remembered; the family it
-draws from and the variables it records are said under it in one line. What each recording is read by, the statistic
+holds one model alone. One with no experiment that can be used says so under the experiment, where it offers to make
+one, and cannot be applied. The experiment for training is one of the files at the top of the model's folder of
+experiments, read with the model and at the page's readings, opening on ``development`` when nothing is remembered; the
+family it draws from and the variables it records are said under it in one line. "Open" and "New…" beside it ask the
+window for the page an experiment is typed on (``experiment_wanted``), which shows the one it saved here
+(``choose_experiment``), nothing applied. What each recording is read by, the statistic
 sets and the learned part, opens at the hybrid (the generic numbers whole and the learned part, with the numbers between
 variables for an experiment that records several) at every launch and is never remembered. Its usual value follows the
 experiment shown, and so do sets nobody chose; a choice, by an edit, a plan or a chain of loads, stands, but for the
@@ -113,8 +116,8 @@ TYPED_HERE = "typed here"
 ONLY_MODEL_TEXT = "The only model listed."
 #: Said, and beside the main button (``NO_MODEL_BLOCKS``, which nothing on the page lifts), while the list holds no
 #: model.
-NO_MODEL_TEXT = ("No model can be trained here yet: a typed model of your own, with a parameter to infer, needs an "
-                 "experiment file at the top of its folder of experiments.")
+NO_MODEL_TEXT = ("No model can be trained here yet: type one, with a parameter to infer, or import one, under Your own "
+                 "models.")
 #: Said, and beside the main button, while the model shown is not among the models listed.
 NOT_LISTED_TEXT = "{} is not among the models listed: choose one of them."
 #: Why the step cannot take a model a press names, which the form never shows: in words a sentence of the press
@@ -135,6 +138,11 @@ ROUGH_NOW_TEXT = "The experiment is now '{}'. Look at what this page offers, the
 #: be used. The line says of no family that it passed: the page holds no record of a check of it.
 FAMILY_TEXT = "Its family: {}."
 NO_EXPERIMENT_TEXT = "This model's folder of experiments holds no experiment file at its top."
+EXPERIMENT_OPEN, EXPERIMENT_NEW, EXPERIMENT_FIRST = "Open", "New…", "New experiment"
+#: Beside the main button for a model with no experiment that can be used, and why the step cannot take it, in words a
+#: sentence of the press carries.
+NO_EXPERIMENT_BLOCKS = "this model has no experiment to train for"
+NO_EXPERIMENT_WORDS = "the model {} has no experiment that can be used"
 EXPERIMENT_TROUBLE_TEXT = "The experiment {} cannot be read: {}"
 #: The same of one that reads, and records or drives what the model has not, or drives it in several units.
 EXPERIMENT_UNFIT_TEXT = "The experiment {} cannot be used. {}"
@@ -604,7 +612,7 @@ class ConfigPanel(StepPage):
         self._hint = ""                      # the plan last used with the model shown, beside the list
         self._gone = None                    # the plan the list showed until its file went, "No plan" shown since
         self._unlisted = False               # the list was set back to "No plan" by a change of model, not by a choice
-        self._trainable = set_models.trainable_models()
+        self._trainable, self._untrained = self._models_now()
         self._experiments: dict = {}         # the experiments of the model shown, by name: (the experiment, or None,
                                              # and why it cannot be read)
         self._variables = 1                  # how many variables the experiment shown last and read records, which the
@@ -620,7 +628,7 @@ class ConfigPanel(StepPage):
         self._rough_shown = None             # what that page shows of its record
         self._rough_asked = False            # whether its button was the one pressed last, for a refusal of its run
         self.model_combo = _ModelChoice()
-        self.model_combo.addItems(self._trainable)
+        self.model_combo.addItems(self._listed())
         self.model_combo.currentIndexChanged.connect(self._model_chosen)
         self.experiment_choice = Choice(most=LIST_MOST)
         self.experiment_choice.currentIndexChanged.connect(self._experiment_chosen)
@@ -630,11 +638,17 @@ class ConfigPanel(StepPage):
         self.units_text = QLineEdit()
         self.units_text.setPlaceholderText("e.g. kHz ms nm pN")
         form = self.form
-        form.add("model", self.model_combo, usual=self._trainable[0] if self._trainable else None,
+        form.add("model", self.model_combo, usual=next(iter(self._listed()), None),
                  help_text=HELP["model"])
         self.models_line = form.add_sentence("", under="model")
         experiment = form.add("experiment", self.experiment_choice, usual=USUAL_EXPERIMENT, help_text=HELP["experiment"])
         self.family_line = form.add_sentence("", under="experiment")
+        self.open_experiment_button, self.new_experiment_button = QPushButton(EXPERIMENT_OPEN), QPushButton(EXPERIMENT_NEW)
+        self.open_experiment_button.setAccessibleName("Open this experiment")
+        self.open_experiment_button.clicked.connect(lambda _checked=False: self._want_experiment(self._experiment_shown()))
+        self.new_experiment_button.clicked.connect(lambda _checked=False: self._want_experiment(""))
+        for button in (self.open_experiment_button, self.new_experiment_button):
+            experiment.add_beside(button)
         self.rough_button = QPushButton(ROUGH_WORDS)
         self.rough_button.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)            # as wide as its words
         self.rough_button.clicked.connect(self._rough_wanted)
@@ -685,6 +699,16 @@ class ConfigPanel(StepPage):
     def _draft(self):
         """The draft the step holds, or None; None too on a page with no screen."""
         return getattr(getattr(self._screen, "session", None), "draft", None)
+
+    @staticmethod
+    def _models_now() -> tuple:
+        """The models a training can be made of, by name; and, of every other typed model, why none can, by its name."""
+        trainable = tuple(set_models.trainable_models())
+        return trainable, {name: why for name, why in set_models.typed_models() if why and name not in trainable}
+
+    def _listed(self) -> tuple:
+        """The models the list holds: those a training can be made of, then the other typed ones."""
+        return (*self._trainable, *self._untrained)
 
     def _shown_trainable(self) -> bool:
         """Whether the model shown is one the new design trains, whose rows of the new design stand."""
@@ -764,9 +788,11 @@ class ConfigPanel(StepPage):
 
     def _unusable(self, model) -> tuple:
         """Why the form cannot apply ``model``, and the words beside the main button, or two empty strings when it can:
-        no model listed, or a model the list does not hold."""
+        no model listed, a model the list does not hold, or one with no experiment that can be used."""
         if not isinstance(model, str) or not model:
             return NO_MODEL_TEXT, NO_MODEL_BLOCKS
+        if model in self._untrained:
+            return self._untrained[model], NO_EXPERIMENT_BLOCKS
         if model not in self._trainable:
             return NOT_LISTED_TEXT.format(chain.model_label(model)), UNLISTED_MODEL_BLOCKS
         return "", ""
@@ -778,6 +804,8 @@ class ConfigPanel(StepPage):
         label = chain.model_label(model)
         if isinstance(model, str) and model in self._trainable:
             return ""
+        if isinstance(model, str) and model in self._untrained:
+            return NO_EXPERIMENT_WORDS.format(label)
         if isinstance(model, str) and registry.is_user_model(model):
             if registry.user_model_has_forcing(model) or not registry.is_sbi_user_model(model):
                 return (FORCING_WORDS if registry.user_model_has_forcing(model) else NO_PARAMETERS_WORDS).format(label)
@@ -785,15 +813,18 @@ class ConfigPanel(StepPage):
 
     # ── the models ──
     def list_models(self) -> None:
-        """The models the new design trains, read again: the selection stands while it is listed, and else the first is
-        chosen and heard as a change of model."""
-        self._trainable = set_models.trainable_models()
-        self.form.rows["model"].set_usual(self._trainable[0] if self._trainable else None)
+        """The typed models, read again: the selection stands while it is listed, and else the first is chosen and heard as
+        a change of model. A model shown that has an experiment now, or has none any more, has its rows told so."""
+        was, model = self._shown_trainable(), self.model_combo.currentText()
+        self._trainable, self._untrained = self._models_now()
+        self.form.rows["model"].set_usual(next(iter(self._listed()), None))
         self._relist()
+        if model and model == self.model_combo.currentText() and was != self._shown_trainable():
+            self._on_model_changed(model)
 
     def _relist(self) -> None:
         """The list of models as the models read last make it, changed only when it differs; reads nothing."""
-        names = tuple(self._trainable)
+        names = self._listed()
         combo = self.model_combo
         listed = tuple(combo.itemData(at) for at in range(combo.count()))
         if listed == names:
@@ -813,7 +844,8 @@ class ConfigPanel(StepPage):
 
     def _say_the_models(self) -> None:
         """The line under the list of models: that it is the only one, when the list holds one alone."""
-        self.models_line.set_text(ONLY_MODEL_TEXT if len(self._trainable) == 1 else "")
+        self.models_line.set_text(ONLY_MODEL_TEXT if len(self._listed()) == 1 else "")
+        self.models_line.setVisible(len(self._listed()) == 1)      # an empty line would keep its room under the list
 
     # ── the experiments ──
     def _read_experiments(self, model) -> None:
@@ -846,6 +878,9 @@ class ConfigPanel(StepPage):
                 choice.blockSignals(False)
             if self._experiment_shown() != shown:
                 self.form.rows["experiment"].kept = False
+        for part in (choice, self.open_experiment_button, self.rough_button):
+            part.setVisible(bool(names) and self.form.rows["experiment"].is_shown())
+        self.new_experiment_button.setText(EXPERIMENT_NEW if names else EXPERIMENT_FIRST)
         self._say_the_family()
         self._follow_the_experiment()
 
@@ -863,6 +898,24 @@ class ConfigPanel(StepPage):
         self.family_line.set_text("" if read is None else " ".join(
             (FAMILY_TEXT.format(family_words(read.family, read.frame_interval)),
              RECORDS_TEXT.format(variables_words(channel.name for channel in read.channels)))))
+
+    def _want_experiment(self, name: "str | None") -> None:
+        """"Open" and "New…": the page the experiment shown, or a new one for "", is typed on, which the window leads to."""
+        model = self.model_combo.currentText()
+        if model and name is not None:
+            self._screen.experiment_wanted.emit(model, name)
+
+    def choose_experiment(self, model: str, name: str) -> None:
+        """Show the experiment ``name`` of ``model``, which was just saved, as a person's choice; nothing is applied, and
+        nothing for another model than the one shown."""
+        if model != self.model_combo.currentText():
+            return
+        self.list_models()
+        self._read_experiments(model)
+        at = self.experiment_choice.findData(name)
+        if at >= 0:
+            self.experiment_choice.setCurrentIndex(at)
+        self._edited()
 
     def _experiment_chosen(self, _index: int = 0) -> None:
         self._say_the_family()
@@ -950,10 +1003,12 @@ class ConfigPanel(StepPage):
         def label(key) -> str:
             return rows[key].label_text()
 
-        if self._shown_trainable():
-            trouble = self._experiment_trouble()
+        model = self.model_combo.currentText()
+        if self._shown_trainable() or model in self._untrained:
+            trouble = self._untrained.get(model) or self._experiment_trouble()
             if trouble:
                 found["experiment"] = (trouble, trouble)
+        if self._shown_trainable():
             if self.sets_choice.reads_nothing():
                 found["sets"] = (NOTHING_TO_READ_TEXT, NOTHING_TO_READ_TEXT)
         if self._typed():
@@ -1055,7 +1110,8 @@ class ConfigPanel(StepPage):
         if not reason and self.units_choice.currentData() == "file" and words and not trouble:
             said.append(Fact("fine", UNITS_FINE_TEXT.format(_listed(words.split()))))
         return model_facts(usable_reason=reason, usable_blocks=blocks,
-                           field_facts=(*(Fact("err", line, SETTING_BLOCKS) for line, _said in found.values()), *said),
+                           field_facts=(*(Fact("err", line, SETTING_BLOCKS) for line, _said in found.values()
+                                          if line != reason), *said),
                            plan_lines=self.plan_lines())
 
     def in_use_words(self) -> tuple:
@@ -1253,9 +1309,9 @@ class ConfigPanel(StepPage):
         self.form.rows["model"].kept = False
         self._model_left()
         trainable = model in self._trainable
-        self._read_experiments(model if trainable else "")
-        for key in ("experiment", "sets"):
-            self.form.rows[key].set_shown(trainable)
+        self.form.rows["experiment"].set_shown(trainable or model in self._untrained)
+        self.form.rows["sets"].set_shown(trainable)
+        self._read_experiments(model if model in self._listed() else "")
         if not model:
             self._edited()
             return
@@ -1863,7 +1919,7 @@ class ConfigPanel(StepPage):
         while it is open."""
         self.list_models()
         model = self.model_combo.currentText()
-        self._read_experiments(model if model in self._trainable else "")
+        self._read_experiments(model if model in self._listed() else "")
         self._read_the_plans()
         if self.rough_open:
             self.rough_page.form.ease()
@@ -1881,12 +1937,12 @@ class ConfigPanel(StepPage):
     # ── what is remembered ──
     def restore_settings(self, qs) -> None:
         """The model and the experiment last applied, put back as choices and marked kept from last time until they are
-        touched: the model while the list holds it, the experiment while the model's folder holds it at its top.
+        touched: the model while a training can be made of it, the experiment while the model's folder holds it at its top.
         Nothing else is read, an older build's keys among it, and nothing is applied: what cannot be put back leaves
         its row as it opens."""
         rows = self.form.rows
         model = settings.get_str(qs, SETS_MODEL_KEY, "")
-        known = bool(model) and self.model_combo.findData(model) >= 0
+        known = bool(model) and model in self._trainable
         if known:
             self.model_combo.setCurrentText(model)
         self._on_model_changed(self.model_combo.currentText())

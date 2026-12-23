@@ -924,7 +924,7 @@ def test_no_suite_builds_a_window_a_part_or_a_step_by_hand():
     makes. A class called through a variable is not seen here; the builders take the class as an
     argument, so no suite has a reason to hold one and call it."""
     import ast
-    built = {"MainWindow", "InferenceScreen", "ModelBuilderScreen", "ArtifactScreen", "ConfigPanel", "PriorPanel",
+    built = {"MainWindow", "InferenceScreen", "ModelBuilderScreen", "ExperimentScreen", "TypedPage", "ArtifactScreen", "ConfigPanel", "PriorPanel",
              "PosteriorPanel", "ValidatePanel", "InferPanel", "TSNPEPanel",
              "HomeScreen", "SettingsScreen", "Shell", "HelpScreen",
              "ModelsScreen", "PartError", "RunView", "StepPage"}
@@ -946,7 +946,11 @@ def test_no_suite_builds_a_window_a_part_or_a_step_by_hand():
                  "ModelRow",
                  # the rows of the page a model is typed on, their choices of a unit and of a start, and its tables of
                  # numbers, which that page builds inside itself
-                 "VariableRow", "ExpressionRow", "DriveRow", "ConstantRow", "UnitChoice", "StartField", "NumberTable"}
+                 "VariableRow", "ExpressionRow", "DriveRow", "ConstantRow", "UnitChoice", "StartField", "NumberTable",
+                 # the tables of rows both typed pages have, and the rows of the page an experiment is typed on, with the
+                 # sets it shows beside them, which that page builds inside itself
+                 "Rows", "HeldNumber", "ShareRow", "RecordedRow", "SpontaneousRow", "DrivenRow", "RangeRow", "DrivesRow",
+                 "FieldRow", "RareFold", "SetBars", "DrawnSet", "CheckedSet"}
     placed = built | by_hand_still | no_window
     gui = Path(__file__).resolve().parents[1] / "core" / "gui"
     folders = sorted(p.name for p in gui.iterdir() if p.is_dir() and p.name != "__pycache__")

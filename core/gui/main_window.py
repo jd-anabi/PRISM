@@ -1,9 +1,9 @@
 """The PRISM main window: the rail down its left edge and, beside it, the page of the part in sight -- Home,
-Parameter inference (the six steps over one session, each a page of its own), Records, Your own models (their list
-and the model builder), Settings and Help. The window is built with Home alone; every other part is built the first
-time it is opened, and one that cannot be built shows why in its place while the rest of the window works. The panels
-inside the parts are reused unchanged in behaviour. ``go_to`` is the one way to move between the parts; the run's state
-stands at the rail's foot."""
+Parameter inference (the six steps over one session, each a page of its own), Records, Your own models (their list,
+the model builder and the page of an experiment), Settings and Help. The window is built with Home alone; every other
+part is built the first time it is opened, and one that cannot be built shows why in its place while the rest of the
+window works. The panels inside the parts are reused unchanged in behaviour. ``go_to`` is the one way to move between
+the parts; the run's state stands at the rail's foot."""
 import logging
 import sys
 import traceback
@@ -434,6 +434,7 @@ class MainWindow(QMainWindow):
         elif name == "inference":
             widget.navigate.connect(self.go_to)
             widget.go_to_run.connect(self.go_to_run)
+            widget.experiment_wanted.connect(self._experiment_wanted)
             # The six steps' states go to the rail and to Home each time they are worked out again, from the start with
             # what the window last read on offer, which the screen holds until it reads again.
             widget.states_changed.connect(self._states_changed)
@@ -441,6 +442,9 @@ class MainWindow(QMainWindow):
         elif name == "records":
             # A change of the store works out the gates and the states again, after the pickers have listed it.
             widget.store_changed.connect(self._store_changed)
+        elif name == "models":
+            widget.experiment_saved.connect(self._experiment_saved)
+            widget.back_to_step.connect(lambda: self.go_to("inference", "model"))
         elif name == "settings":
             widget.set_locked(controller().is_live())            # no panel, so the run's own lock does not reach it
         panels = self._panels_of(name, widget)
@@ -478,6 +482,20 @@ class MainWindow(QMainWindow):
         wrote."""
         self._refresh_model_combos()
         self._read_the_steps_again()
+
+    def _experiment_wanted(self, model: str, name: str) -> None:
+        """Step 1 asks for the experiment ``name`` of ``model``, or for a new one: the page it is typed on, in Your own
+        models. One that cannot be opened is told there, and the window stays where it is."""
+        opens = getattr(self.part("models"), "open_experiment", None)      # none on the page of a part that failed to build
+        if opens is None or opens(model, name, from_step=True):
+            self.go_to("models", "experiment" if opens is not None else None)
+
+    def _experiment_saved(self, model: str, name: str, from_step: bool) -> None:
+        """An experiment was saved, the models listed and the steps read again: step 1, when its page was opened from
+        there, shows it."""
+        inference = self._built.get("inference")
+        if from_step and inference is not None:
+            inference.config_panel.choose_experiment(model, name)
 
     def _refresh_model_combos(self):
         """Every built panel that lists models lists them again (``list_models``), keeping its selection while it is

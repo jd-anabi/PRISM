@@ -30,10 +30,9 @@ from core.experiments import Box, Fixed, Recording
 from core.Helpers import experiment_draft, model_import
 from core.Helpers.experiment_draft import (copy_trouble, new_experiment, open_experiment, proposed_ranges, read_experiment_draft,
                                            save_experiment_draft, sets_it_might_draw)
-from core.Helpers.model_draft import Draft, save_draft
 from core.refusals import FIELDS, Refusal
 from core.SBI import check_sets, design_draws, frame_steps, set_encoder, set_models
-from tests._fixtures import build_set_fit_record, set_posterior_record, typed_cfg
+from tests._fixtures import build_set_fit_record, set_posterior_record, two_drives_model, typed_cfg
 
 HAIR = "HAIRBUNDLEGATINGSPRING3D"
 #: The owner's model's folder, among the real inputs: read and copied, never written.
@@ -100,18 +99,6 @@ def _typed(name="typedone", model=HAIR, *, frequency=(2.26, 226.0)):
     if frequency:
         _type(draft, freq=frequency)
     return draft
-
-
-def _two_drives(second="N", name="TWODRIVES") -> str:
-    """A model of two variables, each with a drive of its own: F in newtons, and G in ``second``, or a length per time
-    on the scale of every model for None; registered, as the window registers one that was saved."""
-    entry = {"name": "G"} if second is None else {"name": "G", "unit": second, "scale": "g_scale"}
-    made = save_draft(Draft(name=name, variables=[
-        {"name": "x", "drift": "mu*x - x^3 + F", "D": "d0", "init": 0.1},
-        {"name": "y", "drift": "x - y + G", "D": "0", "init": 0.0}],
-        entry_points=[{"name": "F", "unit": "N", "scale": "f_scale"}, entry]))
-    registry.load_user_models()
-    return made
 
 
 def test_development_typed_in_equals_its_file(models):
@@ -369,7 +356,7 @@ def test_drives_of_two_units_are_refused_and_named(models):
     sentence names each with its unit, and stands with the drive that is the other's. Two drives of one unit, however it
     is written, can; one drive of the two alone can too."""
     for second, said in (("pN", "pN"), (None, "m/s")):
-        model = _two_drives(second, f"MIXED{said[0].upper()}")
+        model = two_drives_model(second, f"MIXED{said[0].upper()}")
         compiled = registry.get(model).compiled
         sentence = drives.one_unit(compiled, ("F", "G"))
         assert "F in N" in sentence and f"G in {said}" in sentence
@@ -380,7 +367,7 @@ def test_drives_of_two_units_are_refused_and_named(models):
         draft.drives.pop()
         _type(draft, entries=("F", "G"))
         assert _errors(draft) == [("entries", None, sentence)]
-    model = _two_drives("newton")
+    model = two_drives_model("newton")
     draft = _typed(model=model, frequency=None)
     draft.drives.append(_drive(entry="G", freq=5.0))
     made = _sound(draft).experiment
@@ -506,7 +493,7 @@ def test_mixed_units_are_refused_by_the_form_an_import_and_step_1(models, tmp_pa
     experiment that drives one of the two alone is refused nowhere."""
     from core.gui.panels.inference.config_tab import ConfigPanel
     from tests._fixtures import build_part
-    model = _two_drives(None)
+    model = two_drives_model(None)
     save_experiment_draft(_typed("alone", model, frequency=None))
     alone = open_experiment(model, "alone")
     alone.drives.append(_drive(entry="G", amp=1e-3))
@@ -538,6 +525,8 @@ def test_what_asks_for_attention(models):
     pages have; and what the ranges mean. An experiment with none of these faults says none of them."""
     draft = _typed(frequency=None)
     assert "noise" in _said(_sound(draft), "warn") and "x" in _said(_sound(draft), "warn")
+    draft.variables[0]["noise"] = "-"                                 # typed, and no number: that alone is said of it
+    assert "noise" in _said(read_experiment_draft(draft), "err") and not _said(read_experiment_draft(draft), "warn")
     draft.variables[0]["noise"] = 0.7
     assert not _said(_sound(draft), "warn")
     assert "reads any set inside these ranges, and no other" in _said(_sound(draft), "info")
@@ -619,7 +608,7 @@ def test_the_typed_models_and_why_one_cannot_be_trained(models):
     """Every typed model is named, with why no training can be set up for one: it has no experiment, or none of those it
     has can be used, the first one's fault said. One that can be trained has nothing said of it, and is one of the
     models a training is offered for; the others are not."""
-    model = _two_drives("N", "OTHERONE")
+    model = two_drives_model("N", "OTHERONE")
     assert dict(set_models.typed_models()) == {HAIR: "", model: ""}
     folder = config.experiments_folder(model)
     held = experiments.experiment_text(_held("default", model))

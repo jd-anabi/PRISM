@@ -1,21 +1,26 @@
-"""Your own models: the list of the models you typed or imported, and the builder that makes and edits one.
+"""Your own models: the list of the models you typed or imported, the builder that makes and edits one, and the page an
+experiment of one is typed on.
 
-Two pages in one part. The list names each model over what it holds and how many records used it, with the buttons that
-open it in the builder, open its folder and delete it, and each file that failed to load with the reason and the button
-that opens its folder. Its two actions type a model, which opens the builder on a blank form, and import one from a
-folder. The builder's "Back to your models" returns to the list and keeps what the form holds; before another model takes
-the form, the list asks where something was typed there and not saved. The part opens on the list in every launch and shows
-the page last shown after that; the page is never stored.
+Three pages in one part. The list names each model over what it holds and how many records used it, with the buttons that
+open it in the builder, open its experiments, open its folder and delete it, and each file that failed to load with the
+reason and the button that opens its folder. Its two actions type a model, which opens the builder on a blank form, and
+import one from a folder. The builder's "Back to your models" returns to the list and keeps what the form holds; before
+another model takes the form, the list asks where something was typed there and not saved. The page of an experiment is
+the same in both, and goes back to where it was opened from: the list, or the first step of Parameter inference, which
+opens it through the window (``open_experiment``). The part opens on the list in every launch and shows the page last shown
+after that; the page is never stored.
 """
 import logging
 from collections import Counter
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QApplication, QPushButton, QStackedWidget, QVBoxLayout, QWidget
 
 from core import config, registry
 from core.artifacts import used
 from core.Helpers import model_import, model_store
+from core.refusals import Refusal
+from core.SBI import set_models
 
 from .. import design, fonts, plans, recycle_bin, style
 from ..file_chooser import choose_folder
@@ -27,25 +32,27 @@ from ..widgets.ask import ask
 from ..widgets.message_row import MessageRow
 from ..widgets.page import Page, PageHead, Sentence, _may_wrap
 from ..widgets.ruled import Ruled
+from .experiment_screen import ExperimentScreen
 from .model_builder_screen import ModelBuilderScreen
+from .typed_page import BUSY_TITLE, OK_TEXT, lets_go
 
 log = logging.getLogger(__name__)
 
-# the keys of the two pages, the list's first: the window refuses any other page by them, before the part is built
-PAGES = ("list", "builder")
+# the keys of the three pages, the list's first: the window refuses any other page by them, before the part is built
+PAGES = ("list", "builder", "experiment")
 
 TITLE = "Your own models"
 SENTENCE = ("The models you typed or imported. Each has a folder of its own, which holds its bounds, cells, plans and "
             "experiments.")
 TYPE_WORDS, IMPORT_WORDS = "Type a model", "Import a model…"
-OPEN_WORDS, FOLDER_WORDS, DELETE_WORDS = "Open", "Open the folder", "Delete"
-NOT_SAVED_TITLE, GO_ON = "Not saved yet", "Go on with it"
-NOT_SAVED_TEXT = "The page holds what you typed for {}, which is not saved and goes if you leave it."
+OPEN_WORDS, EXPERIMENTS_WORDS, FOLDER_WORDS, DELETE_WORDS = "Open", "Experiments", "Open the folder", "Delete"
 LEAVE_AND_TYPE, LEAVE_AND_OPEN = "Leave it and type a new one", "Leave it and open {}"
+LEAVE_FOR_EXPERIMENTS = "Leave it and open those of {}"
+CANNOT_OPEN_TITLE, CANNOT_READ_MODEL = "Cannot open the experiment", "The files of the model {} cannot be read."
+BACK_TO_LIST, BACK_TO_STEP = "Back to your models", "Back to the model and options"
 NONE_TEXT = "No model yet. Type one, or import a model's folder."
 CHOOSER_TITLE = "Import a model's folder"
-BUSY_TITLE, BUSY_TEXT = "A task is running", "Wait for the running task to finish before {} a model."
-OK_TEXT = "OK"
+BUSY_TEXT = "Wait for the running task to finish before {} a model."
 
 
 def used_words(uses) -> str:
@@ -57,11 +64,11 @@ def used_words(uses) -> str:
 
 
 class ModelRow(Ruled):
-    """One model of the list: its name over a line of what it holds and what used it, its three buttons at the right, or
-    under them on a narrow page, and a light rule under it all. The words wrap, a long name inside itself, so that the
-    buttons stand whole at every width."""
+    """One model of the list: its name over a line of what it holds and what used it, its buttons at the right, or under
+    them where the name would not stand whole beside them, and a light rule under it all. The words wrap, a name wider
+    than the page inside itself, so that the buttons stand whole at every width. A model no training can be made of, with no parameter to infer, has no experiments."""
 
-    def __init__(self, name: str, *, opens, opens_folder, deletes) -> None:
+    def __init__(self, name: str, *, opens, opens_experiments, opens_folder, deletes) -> None:
         room = design.scaled(design.GAP["side_block"])
         super().__init__(bottom=design.SIZE["hair"], colour="rule_light", gap_top=room, gap_bottom=room)
         words, buttons = QWidget(), []
@@ -74,13 +81,17 @@ class ModelRow(Ruled):
         self.line = style.set_class(WrappedWords(), cls="quiet")
         lines.addWidget(self.name)
         lines.addWidget(self.line)
-        for text, does, says in ((OPEN_WORDS, opens, "Open {}"), (FOLDER_WORDS, opens_folder, "Open the folder of {}"),
+        for text, does, says in ((OPEN_WORDS, opens, "Open {}"),
+                                 (EXPERIMENTS_WORDS, opens_experiments, "Open the experiments of {}"),
+                                 (FOLDER_WORDS, opens_folder, "Open the folder of {}"),
                                  (DELETE_WORDS, deletes, "Delete {}")):
+            if does is opens_experiments and not set_models.is_typed(name):
+                continue
             button = QPushButton(text)
-            button.setAccessibleName(says.format(name))  # each row has the same three: a reader hears whose they are
+            button.setAccessibleName(says.format(name))  # each row has the same ones: a reader hears whose they are
             button.clicked.connect(lambda _checked=False, does=does: does(name))
             buttons.append(button)
-        self.box.addWidget(WordsAndButtons(words, buttons))
+        self.box.addWidget(WordsAndButtons(words, buttons, whole=self.name))
 
     def say(self, uses) -> None:
         """Say what the model holds, as it is registered, and what used it: ``uses``, its records, None when they could
@@ -112,7 +123,12 @@ class _FailedRow(Ruled):
 
 
 class ModelsScreen(QWidget):
-    """The list of your own models over the builder, one page at a time."""
+    """The list of your own models, the builder and the page of an experiment, one at a time. ``experiment_saved`` names a
+    model and the experiment of it just saved, and says whether the page was opened from the first step of Parameter
+    inference; ``back_to_step`` asks for that step again."""
+
+    experiment_saved = Signal(str, str, bool)
+    back_to_step = Signal()
 
     def __init__(self, on_saved, parent=None):
         """``on_saved(name)`` is called after a model was saved or imported (its name) or deleted (""), and when an
@@ -120,6 +136,8 @@ class ModelsScreen(QWidget):
         super().__init__(parent)
         self._on_saved = on_saved
         self.builder = ModelBuilderScreen(on_saved=self._saved, on_back=lambda: self._turn_to("list"))
+        self.experiment = ExperimentScreen(on_saved=self._saved_an_experiment, on_back=self._back_from_the_experiment)
+        self._from_step = False                    # whether the page of an experiment was opened from step 1
 
         self.page = Page()
         head = PageHead(TITLE, SENTENCE)
@@ -152,14 +170,15 @@ class ModelsScreen(QWidget):
         self._pages = QStackedWidget()
         self._pages.addWidget(self.page)
         self._pages.addWidget(self.builder)
+        self._pages.addWidget(self.experiment)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self._pages)
 
     def set_small(self, on: bool) -> None:
-        """The form of the low window, or the usual one, for both pages."""
-        self.page.set_small(on)
-        self.builder.set_small(on)
+        """The form of the low window, or the usual one, for every page."""
+        for page in (self.page, self.builder, self.experiment):
+            page.set_small(on)
 
     @reported()
     def showEvent(self, event):
@@ -167,10 +186,10 @@ class ModelsScreen(QWidget):
         super().showEvent(event)
         self._say_uses()
 
-    # ── the two pages ──
+    # ── the pages ──
     def show_page(self, name: str) -> None:
-        """Show the list ("list") or the builder ("builder"); KeyError for any other name, before anything
-        moves."""
+        """Show the list ("list"), the builder ("builder") or the page of an experiment ("experiment"); KeyError for any
+        other name, before anything moves."""
         if name not in PAGES:
             raise KeyError(f"not a page of Your own models: {name!r}")
         self._pages.setCurrentIndex(PAGES.index(name))
@@ -180,27 +199,27 @@ class ModelsScreen(QWidget):
         return PAGES[self._pages.currentIndex()]
 
     def first_focus(self) -> QWidget:
-        """Where the keyboard starts: on the builder where that page says, the model's name unless it opened closed; on
-        the list, which has no setting, the button that opens the builder, which starts no run."""
-        return self.builder.first_focus() if self.current_page() == "builder" else self.type_button
+        """Where the keyboard starts: on the builder and the page of an experiment where that page says, its name unless
+        it opened closed; on the list, which has no setting, the button that opens the builder, which starts no run."""
+        page = {"builder": self.builder, "experiment": self.experiment}.get(self.current_page())
+        return self.type_button if page is None else page.first_focus()
 
     def _turn_to(self, name: str) -> None:
         """Show a page from a button of this part, and give its first stop the keyboard, as a move does."""
         self.show_page(name)
         self.first_focus().setFocus(Qt.OtherFocusReason)
 
-    def _lets_go(self, leaves: str) -> bool:
-        """Whether the builder may show another model: at once while nothing typed on it is unsaved, else once the question
-        is answered with its other answer, ``leaves``. The safe one goes on with what is there."""
-        held = self.builder.unsaved()
-        if not held or ask(self, NOT_SAVED_TITLE, _may_wrap(NOT_SAVED_TEXT.format(held)), GO_ON, leaves, loses_work=True):
+    def _lets_go(self, page: str, leaves: str) -> bool:
+        """Whether the page ``page`` may show another model or experiment: at once while nothing typed on it is unsaved,
+        else once the question is answered with its other answer, ``leaves``. The safe one goes on with what is there."""
+        if lets_go(self, {"builder": self.builder, "experiment": self.experiment}[page].unsaved(), leaves):
             return True
-        self._turn_to("builder")
+        self._turn_to(page)
         return False
 
     def _open_builder(self) -> None:
         """"Type a model": the builder on a blank form."""
-        if not self._lets_go(LEAVE_AND_TYPE):
+        if not self._lets_go("builder", LEAVE_AND_TYPE):
             return
         self._say_imported(None)
         self.builder.reset()
@@ -210,6 +229,55 @@ class ModelsScreen(QWidget):
         """The builder saved ``name``: the list names it, then the window hears it."""
         self.refresh_models()
         self._on_saved(name)
+
+    # ── the experiments ──
+    def open_experiment(self, model: str, name: "str | None" = None, *, from_step: bool = False) -> bool:
+        """The page of an experiment on the one named ``name`` of ``model``, on a new one for "", and on the one a person
+        most likely wants for None; asked first where another is typed there and not saved. ``from_step`` says that the
+        first step of Parameter inference asks, which the way back then returns to. False, with the page not shown, for one
+        that cannot be opened, which is told; the page that goes on with what it held is shown too."""
+        leaves = LEAVE_FOR_EXPERIMENTS.format(model) if name is None else LEAVE_AND_TYPE if not name else (
+            LEAVE_AND_OPEN.format(name))
+        page = self.experiment
+        if self._lets_go("experiment", leaves):
+            try:
+                if name is None:
+                    page.open_for(model)
+                elif name:
+                    page.load(model, name)
+                else:
+                    page.begin(model)
+            except Exception as error:               # noqa: BLE001 -- a corrupt file must not crash
+                if name:
+                    why = page.cannot_open(name, error)
+                else:
+                    log.warning("No experiment of %s could be opened.", model, exc_info=error)
+                    why = error.message if isinstance(error, Refusal) else CANNOT_READ_MODEL.format(model)
+                self._tell(CANNOT_OPEN_TITLE, _may_wrap(why), "warn")
+                return False
+        self._from_step = from_step
+        page.set_back(BACK_TO_STEP if from_step else BACK_TO_LIST)
+        self._say_imported(None)
+        self._turn_to("experiment")
+        return True
+
+    def _open_experiments(self, name: str) -> None:
+        """"Experiments" of a model."""
+        self.open_experiment(name)
+
+    def _back_from_the_experiment(self) -> None:
+        """The page the experiment was opened from: the list here, or the first step of Parameter inference, for which the
+        window is asked, the list standing here when the part is opened next."""
+        self._turn_to("list")
+        if self._from_step:
+            self._from_step = False
+            self.experiment.set_back(BACK_TO_LIST)
+            self.back_to_step.emit()
+
+    def _saved_an_experiment(self, model: str, name: str) -> None:
+        """An experiment was saved: a model that had none can be trained now, so the window hears of the model first."""
+        self._on_saved(model)
+        self.experiment_saved.emit(model, name, self._from_step)
 
     # ── the actions ──
     def _tell(self, title: str, text: str, marker: str) -> None:
@@ -226,7 +294,7 @@ class ModelsScreen(QWidget):
 
     def _edit_user_model(self, name: str):
         """"Open": the builder on the model ``name``, or why its file will not open."""
-        if not self._lets_go(LEAVE_AND_OPEN.format(name)):
+        if not self._lets_go("builder", LEAVE_AND_OPEN.format(name)):
             return
         try:
             self.builder.load_existing(name)
@@ -361,8 +429,8 @@ class ModelsScreen(QWidget):
             w.setParent(None)
             w.deleteLater()
         names = registry.user_model_names()
-        self._model_rows = [ModelRow(name, opens=self._edit_user_model, opens_folder=self._open_folder,
-                                     deletes=self._delete_user_model) for name in names]
+        self._model_rows = [ModelRow(name, opens=self._edit_user_model, opens_experiments=self._open_experiments,
+                                     opens_folder=self._open_folder, deletes=self._delete_user_model) for name in names]
         self._model_rows += [_FailedRow(path, msg, opens_folder=plans.open_folder) for path, msg in registry.load_errors]
         if not self._model_rows:
             self._model_rows = [Sentence(NONE_TEXT)]

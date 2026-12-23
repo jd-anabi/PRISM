@@ -488,7 +488,7 @@ YET = ("a setting cannot be used", "this model is not listed", "the limits typed
        "the prior in use is not the posterior's own",
        "the cell does not fit", "no cell file is chosen", "the table of recordings is not complete",
        "a recording cannot be used", "the variables recorded cannot be used", "needs an observation",
-       "the observation cannot be used", "needs an experiment")
+       "the observation cannot be used", "needs an experiment", "this model has no experiment to train for")
 
 
 def test_every_block_the_pages_say_is_known_to_be_lifted_on_the_page_or_not():
