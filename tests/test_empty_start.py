@@ -504,6 +504,56 @@ def test_a_plan_with_no_experiment_is_held_to_the_one_the_list_opens_on(empty, t
         assert len(said) == problems and not any("development" in one for one in said), (plan, said)
 
 
+# ── closing with something typed ──
+def _typed_on_both(window) -> tuple:
+    """A name typed on the builder and, for a model there is, on the page of an experiment: the two pages."""
+    models = window.part("models")
+    models.builder.reset()
+    models.builder.name_edit.setText("halftyped")
+    models.experiment.begin("FIRSTCELL")
+    models.experiment.name_edit.setText("halfset")
+    return models.builder, models.experiment
+
+
+def test_closing_with_something_typed_asks(empty, monkeypatch):
+    """The window closed with something typed and not saved in the builder, on the page of an experiment, or on both, asks
+    once, in the words the pages themselves ask with, naming what is there. The safe answer keeps PRISM open on the page
+    that holds it; the other closes. With nothing typed, or as Windows ends the session, nothing is asked."""
+    app = qt_app()
+    _model()
+    window = build_window()
+    _shown(app, window)
+    window.go_to("models", "builder")
+    builder, experiment = _typed_on_both(window)
+    experiment.begin("FIRSTCELL")
+    window.go_to("home")
+    assert not window.close() and window.isVisible()
+    question = asked()
+    assert (question.title, question.answers) == ("Not saved yet", ("Close without saving", "Go on with it"))
+    assert question.sentence.replace("\u200b", "") == (
+        "Your own models holds what you typed for HALFTYPED, which is not saved and goes if you close PRISM.")
+    assert window.current_place() == ("models", "builder") and builder.name_edit.text() == "halftyped"
+    forget_asked()
+    _typed_on_both(window)
+    assert not window.close()
+    question, = all_asked()
+    assert question.sentence.replace("\u200b", "") == (
+        "Your own models holds what you typed for HALFTYPED and for the experiment halfset, neither of which is saved: both "
+        "go if you close PRISM.")
+    forget_asked()
+    choose(monkeypatch, other=True)
+    assert window.close() and not window.isVisible() and len(all_asked()) == 1
+    forget_asked()
+    for ending in (False, True):
+        other = build_window()
+        _shown(app, other)
+        other.go_to("models", "builder")
+        if ending:
+            _typed_on_both(other)
+        other._session_ending = ending
+        assert other.close() and all_asked() == [], ending
+
+
 # ── the words ──
 def _window_words():
     """Every string of the window's code that is no docstring, as (file, line, words)."""

@@ -11,8 +11,9 @@ WHAT IS WRONG stands under its own row and, in the same words, in the list befor
 would do. A save that something stops brings the first of it into sight, with the keyboard in its field. No page saves
 while a run is live.
 
-A page asks nothing as it is left: what is typed stays on it until something else is opened there, which is asked about
-first (``lets_go``) where something was typed since the page was opened or saved (``unsaved``).
+A page asks nothing as it is left: what is typed stays on it until something else is opened there, or PRISM is closed, which
+is asked about first (``lets_go``, ``lets_close``) where something was typed since the page was opened or saved
+(``unsaved``).
 """
 import copy
 import logging
@@ -43,6 +44,11 @@ BUSY_TITLE, OK_TEXT = "A task is running", "OK"
 NOTHING_CHANGED = "Nothing has changed, so no file was written."
 NOT_SAVED_TITLE, GO_ON = "Not saved yet", "Go on with it"
 NOT_SAVED_TEXT = "The page holds what you typed for {}, which is not saved and goes if you leave it."
+#: The same as PRISM closes, for one page and for both, with the answer that lets it go.
+CLOSING_TEXT = "Your own models holds what you typed for {}, which is not saved and goes if you close PRISM."
+CLOSING_BOTH_TEXT = ("Your own models holds what you typed for {} and for {}, neither of which is saved: both go if you close "
+                     "PRISM.")
+CLOSE_WITHOUT_SAVING = "Close without saving"
 
 #: How often a reading under way is looked at, in milliseconds.
 _LOOK_MS = 20
@@ -53,6 +59,16 @@ def lets_go(parent: QWidget, held: str, leaves: str) -> bool:
     """Whether what is typed on a page may go: at once where ``held``, what is not saved of it, is "", else once the
     question is answered with its other answer, ``leaves``. The safe one goes on with what is there."""
     return not held or ask(parent, NOT_SAVED_TITLE, _may_wrap(NOT_SAVED_TEXT.format(held)), GO_ON, leaves, loses_work=True)
+
+
+def lets_close(parent: QWidget, held) -> bool:
+    """Whether PRISM may close with ``held``, what is not saved of each page something was typed on, as its page names it:
+    at once for none, else once one question about all of it is answered with its other answer. The safe one goes on with
+    what is there."""
+    if not held:
+        return True
+    said = (CLOSING_TEXT if len(held) == 1 else CLOSING_BOTH_TEXT).format(*held)
+    return ask(parent, NOT_SAVED_TITLE, _may_wrap(said), GO_ON, CLOSE_WITHOUT_SAVING, loses_work=True)
 
 
 def link(words: str) -> QPushButton:
@@ -215,6 +231,21 @@ class TypedPage(QWidget):
         self._look.timeout.connect(self._look_at_it)
         self.lines: list = []                                # the rows of "Before you save"
         self._stops: list = []                               # the errors among them, which stop a save
+
+    def unsaved(self) -> str:
+        """What is on the page, as a question names it, where something was typed since it was opened, saved or begun; ""
+        where nothing was."""
+        raise NotImplementedError
+
+    def as_typed(self) -> object:
+        """What is on the page now, kept apart from it, to tell later whether anything was typed since (``typed_since``)."""
+        return copy.deepcopy(self._draft)
+
+    def typed_since(self, then) -> bool:
+        """Whether the page holds something typed or chosen since it held ``then``, which ``as_typed`` gave."""
+        held = copy.copy(self._draft)
+        held.as_opened = then
+        return self._has_changed(held)
 
     # ── the parts ──
     def _lay_out(self, title: str, sentence: str, left: QWidget, right: QWidget, above: QWidget) -> None:

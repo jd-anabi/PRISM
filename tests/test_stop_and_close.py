@@ -1354,6 +1354,48 @@ def test_a_close_while_a_close_waits_asks_nothing_and_the_window_closes_at_the_e
         assert (one_instance.current(), held.is_live()) == (None, False)
 
 
+def test_a_close_that_waits_for_a_run_has_asked_about_what_was_typed(tmp_path, monkeypatch):
+    """The window closed while a run is live and something typed for a model is not saved: the run's question comes first,
+    then that of what was typed, and only then is the run asked to stop, so that "Go on with it" stops nothing. Let go
+    once, it is not asked about again as the window closes at the run's end; what was typed meanwhile is."""
+    from core.gui import main_window
+    from tests._fixtures import whole_program
+    from tests._window_helpers import shown_off_screen
+    app = qt_app()
+    monkeypatch.setenv("PRISM_ARTIFACTS", str(tmp_path / "Artifacts"))
+    for typed_meanwhile in (False, True):
+        with whole_program() as (_app, window):
+            held = _controller_on(tmp_path / str(typed_meanwhile), Clock(_at(8, 19, 2, 11)))
+            shown_off_screen(window)
+            host, text = window.part("inference").posterior_panel, RunText(held)
+            stand_in = StandIn(takes_stops=False)
+            start_run(host, stand_in, spec=_training())
+            _say(app, stand_in, text, _runs.SETS_START)
+            builder = window.part("models").builder
+            builder.reset()
+            builder.name_edit.setText("halftyped")
+            forget_asked()
+            before = []                                    # how many questions stood asked as the run's was
+            monkeypatch.setattr(main_window, "ask", lambda *_given, **_named: (before.append(len(all_asked())), True)[1])
+            choose(monkeypatch, words="Go on with it")
+            window.close()
+            assert (window.isVisible(), held.status.state, window.current_place()) == (
+                True, "running", ("models", "builder")), "what was typed was let go, or the run stopped, with no yes to it"
+            assert [one.title for one in all_asked()] == ["Not saved yet"] and before == [0]
+            forget_asked()
+            choose(monkeypatch, words="Close without saving")
+            window.close()
+            assert (window.isVisible(), held.status.state, held.status.closing) == (True, "stopping", True)
+            assert [one.title for one in all_asked()] == ["Not saved yet"]
+            forget_asked()
+            if typed_meanwhile:
+                builder.name_edit.setText("halftyped_two")
+            stand_in.say("the line at which the stop is taken")
+            turn_until(app, lambda: not window.isVisible(), 10)
+            assert [one.title for one in all_asked()] == (["Not saved yet"] if typed_meanwhile else [])
+            forget_asked()
+
+
 # ── Windows' end of a session: its question, "shut down anyway" and "cancel" ──
 # The watch on Windows' end of a session as its module defines it, read as this file is loaded: in a test not marked
 # for the real screen the session's guard stands in for it.

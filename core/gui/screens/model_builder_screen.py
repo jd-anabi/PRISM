@@ -286,9 +286,11 @@ class ModelBuilderScreen(TypedPage):
     def unsaved(self) -> str:
         """The model on the page, as a question names it, where something was typed since it was opened, saved or begun; ""
         where nothing was."""
-        if not model_draft.has_changed(self._draft):
+        if not self._has_changed(self._draft):
             return ""
         return self._draft.name.strip().upper() or NO_NAME_YET
+
+    _has_changed = staticmethod(model_draft.has_changed)
 
     def reset(self) -> None:
         """A new model: every field as the page begins, with nothing left of the last."""

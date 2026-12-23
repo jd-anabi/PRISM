@@ -231,11 +231,12 @@ line ends.
   never a run lost for it; and a prior or a posterior refused, as it is loaded and as a run is handed
   it, once its model's equations have changed or other units are in use, with what differs, how to have
   the model again, and the same said on the row of a kept training before its Resume.
-  `tests/test_empty_start.py` (19 tests): PRISM with no model: Home's two ways to one and the way from there
+  `tests/test_empty_start.py` (20 tests): PRISM with no model: Home's two ways to one and the way from there
   to a first result, a folder it cannot read a model in said, the first model in and the last one out, what
   every step, Records and Help say, the way from nothing to the start of a training by keys, and nothing cut
-  at both sizes; and a model deleted or changed, or its units alone, while a prior or a posterior made with
-  it is in use, said on every step before a press.
+  at both sizes; a model deleted or changed, or its units alone, while a prior or a posterior made with it
+  is in use, said on every step before a press; and what was typed and not saved asked about as PRISM
+  closes.
   `tests/test_any_model.py` (45 tests, 1 of them on the card): any typed model at the frames its own
   experiment records: the frame interval reaching the configuration, the prior's screen and every
   record, a prior screened at another interval said so, a temperature under whatever name the model

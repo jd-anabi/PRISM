@@ -326,10 +326,12 @@ class ExperimentScreen(TypedPage):
     def unsaved(self) -> str:
         """The experiment on the page, as a question names it, where something was typed since it was opened, saved or
         begun; "" where nothing was."""
-        if self._draft is None or not experiment_draft.has_changed(self._draft):
+        if self._draft is None or not self._has_changed(self._draft):
             return ""
         name = self._draft.name.strip()
         return f"the experiment {name}" if name else NO_NAME_YET
+
+    _has_changed = staticmethod(experiment_draft.has_changed)
 
     # ── opening ──
     def _clear(self) -> None:

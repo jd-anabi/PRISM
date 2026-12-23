@@ -272,6 +272,7 @@ class MainWindow(QMainWindow):
                                                  # reading
         self._hears_the_screen = False           # whether the native window's changes of screen are heard yet
         self._close_at_end = False               # the close was asked for: the window closes once the run has ended
+        self._let_go: dict = {}                  # what was typed and not saved as a person let it go for that close
         self._ends_tries = False                 # ... asked while the run waited to be tried again: it ended the tries
         # From Windows' question to end the session until it is cancelled the close asks nothing.
         self._session_ending = False
@@ -1011,8 +1012,10 @@ class MainWindow(QMainWindow):
                 model = controller().model
                 if model is not None and (model.outcome in questions.CLOSES_AT or self._ends_tries):
                     QTimer.singleShot(0, self, self._close_at_the_end)
+                else:
+                    self._let_go = {}
             elif not status.closing:
-                self._close_at_end = False
+                self._close_at_end, self._let_go = False, {}
             self._ends_tries = self._ends_tries and self._close_at_end
         began, ended = status.live and not self._run_live, self._run_live and not status.live
         self._run_live = status.live
@@ -1156,6 +1159,22 @@ class MainWindow(QMainWindow):
     def event(self, event):
         return super().event(event)
 
+    def _typing_may_go(self) -> bool:
+        """Whether what a person typed under Your own models and did not save may go with PRISM: asked in one question,
+        whichever page it stands on; not again of what was let go for the close that waits, but of what was typed since. A
+        close not to be goes to what was typed."""
+        models = self._built.get("models")
+        if models is None or not hasattr(models, "unsaved"):         # never opened, or its error page
+            return True
+        held = models.unsaved(self._let_go)
+        from .screens import typed_page
+        if typed_page.lets_close(self, tuple(held.values())):
+            self._let_go = models.as_typed()
+            return True
+        self._let_go = {}
+        self.go_to("models", models.current_page() if models.current_page() in held else next(iter(held)))
+        return False
+
     def closeEvent(self, event):
         """The window never closes under a live run (starting, running, stopping or waiting to try again): the close
         is refused, then asked about. "Stop the run and close" asks the run to stop, and "Close when it has stopped",
@@ -1165,6 +1184,10 @@ class MainWindow(QMainWindow):
         at the failed end they leave. An answer given after the run ended is too late: nothing is stopped, and the
         window stays. A close while a close
         already waits asks nothing again: the window goes to the run's page, where the close can be withdrawn.
+
+        What a person typed for a model or an experiment and did not save is asked about first (``_typing_may_go``): with
+        a run live, once the close is answered and before the run is asked to stop, so that a close that waits loses
+        nothing unasked; as the close is carried out, only what was typed while it waited.
 
         From Windows' question to end the session until it is cancelled the close asks nothing: the toolkit closes a
         shown window inside Windows' end message, where a question would wait inside that message. With a run live
@@ -1190,13 +1213,18 @@ class MainWindow(QMainWindow):
                 return
             question = questions.close_question(held.status, held.model)
             if ask(self, question.title, question.sentence, question.safe, question.other,
-                   loses_work=question.loses_work, beneath=question.beneath or None):
+                   loses_work=question.loses_work, beneath=question.beneath or None) and self._typing_may_go():
                 tries = held.status.state == "retrying"              # read at the answer: a try may have begun
                 held.request_stop(closing=True)
                 self._close_at_end = held.is_live() and held.status.closing
                 self._ends_tries = self._close_at_end and tries
                 if self._close_at_end:
                     self.go_to_run()
+                else:
+                    self._let_go = {}                        # the run ended while the question stood open: no close waits
+            return
+        if not self._session_ending and not self._typing_may_go():
+            event.ignore()
             return
         held_keyboard = self.focusWidget()
         if held_keyboard is not None and not self._session_ending:

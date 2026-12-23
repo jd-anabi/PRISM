@@ -215,7 +215,7 @@ class ModelsScreen(QWidget):
     def first_focus(self) -> QWidget:
         """Where the keyboard starts: on the builder and the page of an experiment where that page says, its name unless
         it opened closed; on the list, which has no setting, the button that opens the builder, which starts no run."""
-        page = {"builder": self.builder, "experiment": self.experiment}.get(self.current_page())
+        page = self._typed_pages().get(self.current_page())
         return self.type_button if page is None else page.first_focus()
 
     # ── what Home and the first step ask for ──
@@ -236,10 +236,25 @@ class ModelsScreen(QWidget):
     def _lets_go(self, page: str, leaves: str) -> bool:
         """Whether the page ``page`` may show another model or experiment: at once while nothing typed on it is unsaved,
         else once the question is answered with its other answer, ``leaves``. The safe one goes on with what is there."""
-        if lets_go(self, {"builder": self.builder, "experiment": self.experiment}[page].unsaved(), leaves):
+        if lets_go(self, self._typed_pages()[page].unsaved(), leaves):
             return True
         self._turn_to(page)
         return False
+
+    def unsaved(self, let_go: "dict | None" = None) -> dict:
+        """What a person typed and did not save, as a question names it, by the page it stands on; nothing of a page that
+        holds only what ``let_go``, which ``as_typed`` gave, held of it already."""
+        let_go = let_go or {}
+        return {name: page.unsaved() for name, page in self._typed_pages().items()
+                if page.unsaved() and (name not in let_go or page.typed_since(let_go[name]))}
+
+    def as_typed(self) -> dict:
+        """What stands typed and not saved now, by its page, to tell later whether anything was typed since."""
+        return {name: page.as_typed() for name, page in self._typed_pages().items() if page.unsaved()}
+
+    def _typed_pages(self) -> dict:
+        """The pages something is typed on, by their names."""
+        return {"builder": self.builder, "experiment": self.experiment}
 
     def _open_builder(self) -> None:
         """"Type a model": the builder on a blank form."""
