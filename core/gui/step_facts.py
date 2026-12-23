@@ -661,12 +661,13 @@ def set_training_facts(*, unlisted: str = "", needs_prior: bool = False, needs_e
                        experiment_error: str = "", prior: str = "", experiment: str = "", total: str = "",
                        memory: str = "", uncommitted: Sequence[str] = (), others_pending: Sequence[str] = (),
                        name_facts: Sequence[Fact] = (), field_facts: Sequence[Fact] = (),
-                       plan_lines: Sequence[Fact] = ()) -> tuple[Fact, ...]:
+                       plan_lines: Sequence[Fact] = (), too_slow: str = "", screened: str = "") -> tuple[Fact, ...]:
     """The facts of the third step's averaged training, those that block first. ``unlisted``: the model step 1 holds, as
     a sentence names it, when it is not among the models listed, so that nothing is trained for it; "" for none.
     ``needs_prior``: no prior is in use; ``needs_experiment``: step 1 holds no experiment to train for, or
-    ``experiment_error`` says why it cannot be read. Then the prior in use and the experiment with its family, each one
-    sentence; how long the trainings may take, ``total``; the memory limit; each file under the model's folder git does
+    ``experiment_error`` says why it cannot be read; ``too_slow``: the model of the prior in use is too slow for the
+    experiment's frames, for which the run would be refused at once. Then the prior in use and the experiment with its
+    family, each one sentence; that the prior was ``screened`` at other frames than the experiment's, a warning; how long the trainings may take, ``total``; the memory limit; each file under the model's folder git does
     not hold as committed (``uncommitted``), a warning that never blocks; the other steps' changes not applied; the
     name's and the fields' facts; and what the plan in use says. The two checks the earlier design made before its
     training, which need the frequency response, are not said: no training on sets of recordings reads it. Reads
@@ -678,7 +679,10 @@ def set_training_facts(*, unlisted: str = "", needs_prior: bool = False, needs_e
         facts.append(Fact("lock", NEEDS_AN_EXPERIMENT, NEEDS_AN_EXPERIMENT_BLOCKS))
     elif experiment_error:
         facts.append(Fact("err", experiment_error, EXPERIMENT_UNREAD_BLOCKS))
+    if too_slow:
+        facts.append(Fact("err", too_slow, SLOW_BLOCKS))
     facts += [Fact("info", said) for said in (prior, experiment, total, memory) if said]
+    facts += [Fact("warn", screened)] if screened else []
     facts += [Fact("warn", UNCOMMITTED_TEXT.format(path)) for path in uncommitted]
     facts += [Fact("warn", said) for said in others_pending if said]
     return ordered((*facts, *name_facts, *field_facts, *plan_lines))

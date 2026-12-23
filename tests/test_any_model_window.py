@@ -830,6 +830,38 @@ def test_a_step_coarse_for_the_model_is_said_at_the_first_two_steps(models):
     assert not any("longest time scale" in said for said in _warned(second))
 
 
+def test_step_3_says_what_the_experiments_frames_do_with_the_prior(models, monkeypatch):
+    """A prior screened at frames 1 ms apart, and an experiment saved again at 2 ms: the training step says that the prior was
+    screened at another interval, as step 2 says it, and blocks nothing. At 0.5 ms the model, whose time scale reaches 2 s, is
+    too slow for its frames, for which a run is refused at once: that is an error, and the press starts nothing. At the frames
+    the prior was screened at it says neither, and nor does the view that loads a posterior."""
+    from core.SBI import frame_steps
+    model = _saved("CREEPING", time=(1000.0, 500.0, 2000.0))
+    used = _in_use(model, _experiment(model, name="mine"), posterior=False)
+    page = used.screen.posterior_panel
+    page.show_view("training")
+
+    def told() -> dict:
+        page._names.name.setText("trained")
+        page.read_facts()
+        return {kind: [fact.sentence for fact in page.facts_from_form() if fact.kind == kind and "frames" in fact.sentence]
+                for kind in ("warn", "err")}
+
+    assert told() == {"warn": [], "err": []}
+    _experiment(model, name="mine", interval=0.002)
+    other = frame_steps.other_interval(0.001, 0.002, "The prior in use")
+    assert other and told() == {"warn": [other], "err": []} and page.foot.main_button.isEnabled()
+    _experiment(model, name="mine", interval=0.0005)
+    slow = frame_steps.too_slow(2.0, 0.0005)
+    assert slow and told() == {"warn": [frame_steps.other_interval(0.001, 0.0005, "The prior in use")], "err": [slow]}
+    seen = recording_dispatch(monkeypatch)
+    assert not page.foot.main_button.isEnabled()
+    page.foot.main_button.click()
+    assert seen == []
+    page.show_view("load")
+    assert told() == {"warn": [], "err": []}
+
+
 def test_the_rough_report_says_a_model_too_slow_for_its_experiments_frames(models, monkeypatch):
     """Step 1's rough report on ranges whose longest time scale is past what a run takes in a frame of the experiment says
     so, with the longest it could be, and no press of its button starts it."""

@@ -45,7 +45,7 @@ from core.artifacts import Accept, ManifestError, default_store
 from core.artifacts.manifest import from_json_text
 from core.artifacts.store import MANIFEST, NO_MANIFEST_REASON
 from core.refusals import Refusal
-from core.SBI import set_models
+from core.SBI import frame_steps, set_models
 
 from ... import continuing, design, fonts, plans, record_words, set_readings, settings, style, texts
 from ...chain import model_label
@@ -450,7 +450,8 @@ class PosteriorPanel(StepPage):
 
     def facts_from_form(self) -> tuple:
         """The facts of the step as the form, the session and the last reading stand: the rules under their fields and
-        what stands under them; the prior and the experiment the training uses; how long its trainings may take; the
+        what stands under them; the prior and the experiment the training uses, and what the experiment's frames do with
+        that prior; how long its trainings may take; the
         memory limit; the files under the model's folder not committed; the other steps' changes not applied; the name
         and the note. In the load view, the saved posterior selected as the last
         reading read it, against the prior and the experiment in use."""
@@ -481,13 +482,29 @@ class PosteriorPanel(StepPage):
         field_facts = [Fact("err", line, SETTING_BLOCKS) for line, _said in found.values()]
         names = [fact for fact in (self._names.name_fact(), self._names.note_fact()) if fact]
         unlisted = self._unlisted_model()
-        return set_training_facts(needs_prior=prior is None, unlisted=unlisted,
+        too_slow, screened = self._at_its_frames(cfg, prior)
+        return set_training_facts(needs_prior=prior is None, unlisted=unlisted, too_slow=too_slow, screened=screened,
                                   needs_experiment=not unlisted and not self._trains(),
                                   experiment_error=self._experiment_error, prior=prior_words,
                                   experiment=experiment_words, total=total,
                                   memory=limit_words(memory_limit_in_force()), uncommitted=self._uncommitted,
                                   others_pending=self._others_pending(), name_facts=names,
                                   field_facts=field_facts, plan_lines=self.plan_lines())
+
+    def _at_its_frames(self, cfg, prior) -> tuple:
+        """What the frame interval of the experiment the training uses does with the prior in use: that the model, over the
+        ranges in use, is too slow to simulate at it, and that the prior was screened at another, each "" where it is not
+        so. The configuration in use may be at other frames, those of the experiment as it was when the prior was loaded:
+        its longest time scale is taken in seconds."""
+        if self._experiment is None or prior is None:
+            return "", ""
+        interval = self._experiment.frame_interval
+        try:
+            longest = cfg.frame_interval * cfg.t_scale_bounds[1] / cfg.dt_exp
+            return (frame_steps.too_slow(longest, interval),
+                    frame_steps.other_interval(frame_steps.screened_at(prior.manifest), interval, "The prior in use"))
+        except Exception:                    # noqa: BLE001 -- what a session holds may be anything
+            return "", ""
 
     def _load_facts(self) -> tuple:
         """The facts of the load view: what blocks a load, the prior the posterior selected was trained with against the
@@ -581,11 +598,12 @@ class PosteriorPanel(StepPage):
         saved posteriors read again, keeping the one selected; and its record, as the line under the list says it and
         the load's facts read it. Each kind is listed once, and each record of it read once, from the folder its
         listing names: the posteriors of the model in use, then the pass rule's records of those alone; what the pass
-        rule said of each posterior is worked out once, for its row and its facts, a verdict counted at the recordings
-        its designs hold now alone, which the experiment kept in the record of each one checked says, and, for a record
-        of an earlier build, the experiments of the model's folder. What cannot be read is said, never
-        raised, record by record: a kind that cannot be listed, and each record whose manifest cannot be read, torn when
-        it was listed or since; every record that can be read stays listed."""
+        rule said of each posterior is worked out once, for its row and its facts, a verdict counted only at the
+        recordings its designs hold now: those of the sets made from the experiment it was trained for, which its folder
+        keeps, or the first training's of an average. What a verdict was read at its own record says, or, for a record of
+        an earlier build, an experiment of the model's folder. What cannot be read is said, never raised, record by
+        record: a kind that cannot be listed, and each record whose manifest cannot be read, torn when it was listed or
+        since; every record that can be read stays listed."""
         store = default_store()
         draft = self._draft()
         self._saved, self._rules, self._unread, self._labels = [], [], [], {}
