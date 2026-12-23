@@ -1,6 +1,6 @@
 # The PRISM guide
 
-Checked against commit 98f5e582.
+Checked against commit 7a23f43f.
 
 This guide explains how to use PRISM, how to run it at full size, and how it is built. Each fact is
 written once, on the page it belongs to; the reading paths below take each kind of reader through the
@@ -89,7 +89,8 @@ You have recordings of a hair bundle and want to know what they say about its pa
    first run in each front end.
 2. [Bringing recordings](recordings.md), read in order: the input files, among them the run plans
    that fill every step's settings in one press, what a bench recording must be, and the
-   experiment file, which says what is recorded of a model of your own and how.
+   experiment, which says what is recorded of a model of your own and how, typed on a page of the
+   window ([Typing an experiment](recordings.md#typing-an-experiment)).
 3. [The Inference step](window.md#the-inference-settings) or
    [sets infer](command-line.md#sets-infer): run a trained posterior on your recordings, grouped by
    the drive each was made under.
@@ -151,7 +152,7 @@ You want to judge what a trained model can claim, and check it for yourself.
   models each screen supports.
 - [The command-line tool](command-line.md): every subcommand, mode and flag, with worked examples.
 - [Bringing recordings](recordings.md): the input files including run plans, what a bench recording
-  must be, defining a model of your own, and the experiment file.
+  must be, defining a model of your own, typing an experiment, and the experiment file.
 - [The science behind the settings](science.md): the reasoning behind each setting, what the last
   retrain measured, and the open questions.
 - [Architecture](architecture.md): how the code is put together, from the module map to memory

@@ -1,6 +1,6 @@
 # Bringing recordings
 
-Checked against commit 056379b6.
+Checked against commit 7a23f43f.
 
 This page is for a lab member who brings a preparation and its recordings to PRISM. It covers the
 files that describe a cell, which bounds file a cell is checked against, what a bench recording must
@@ -272,10 +272,12 @@ more: named `intermediates`, `entry_points` through which a drive enters the dri
 
 **Experiment files**, `Resources/Models/<model>/experiments/<name>.json`, one experiment per file
 (`core.config.experiments_folder`), say what is recorded of a model of your own and under which
-drives. Nine ship, all in the typed 3D model's folder; the command line's
-[sets](command-line.md#sets) family reads one, and so does the window: step 1 lists them and says the
-family of the one chosen, the Training step trains on it, and the Checks and Inference steps read the
-pass rule's three designs ([The experiment file](#the-experiment-file)). A bench experiment, written
+drives. One is typed on a page of the window
+([Typing an experiment](#typing-an-experiment)); nine ship, all in the typed 3D model's folder. The
+command line's [sets](command-line.md#sets) family reads one, and so does the window: step 1 lists them
+and says the family of the one chosen, the Training step trains on it, and the Checks and Inference
+steps read the posterior at sets of recordings made from it
+([The experiment file](#the-experiment-file)). A bench experiment, written
 from step 5's table of recordings, stands in the folder `experiments/bench/` inside it
 ([The bench experiment](#the-bench-experiment)).
 
@@ -468,11 +470,13 @@ What a bench recording must be:
 A stochastic model is typed into PRISM, or its folder is imported; neither needs code. Open the part
 Your own models (Ctrl+4). It lists the models you typed or imported, each with what it holds and what
 was made with it ("3 variables, 10 parameters, one drive. Used by 3 trainings and one prior."), and
-with three buttons: **Open**, which shows it on the page a model is typed on, **Open the folder** and
-**Delete** ([The model's folder, and deleting a model](#the-models-folder-and-deleting-a-model)). A
-model file that did not load is listed with the reason and with **Open the folder** alone, so that it
-can be mended or taken away there. At the top, **Type a model** opens a blank page and
-**Import a model…** asks for a folder ([Importing a model](#importing-a-model)).
+with four buttons: **Open**, which shows it on the page a model is typed on; **Experiments**, which
+opens the page its experiments are typed on ([Typing an experiment](#typing-an-experiment)); **Open the
+folder**; and **Delete** ([The model's folder, and deleting a
+model](#the-models-folder-and-deleting-a-model)). A model file that did not load is listed with the
+reason and with **Open the folder** alone, so that it can be mended or taken away there. At the top,
+**Type a model** opens a blank page and **Import a model…** asks for a folder ([Importing a
+model](#importing-a-model)).
 
 The part opens on its list at each launch and, within a launch, on the page you left it on. **Back to
 your models** asks nothing, and the page keeps what is typed. Where something was typed there and not
@@ -510,7 +514,7 @@ tables stay as they were.
      end "to" another; the last two are drawn at random for each simulation.
 5. **Named expressions** (**Add an expression**) are shorthands the equations use, each read from the
    variables, the parameters and the expressions above it.
-6. **Drives** (**Add a drive**) are what acts on the model from outside, such as a force on the bundle.
+6. **Drives** (**Add a drive**) are what acts on the model from outside, such as a force.
    A drive has the name the equations call it by, the unit it is given in, and what it is divided by to
    enter an equation, which has no units:
    - "the model's own scale", x_scale / t_scale; the drive is then a length per time, and the page says
@@ -526,8 +530,11 @@ tables stay as they were.
    back has the numbers it had. One you want held fixed is no parameter: write its number in the
    equation.
 8. **Scales.** `x_scale` is one unit of length and `t_scale` one unit of time, in the model's units,
-   and each drive's own scale, or what its expression reads, follows. The upper limit of `t_scale`
-   must be below 3 s, whatever its unit.
+   and each drive's own scale, or what its expression reads, follows. How high the upper limit of
+   `t_scale` may go depends on how often you record: it must be below 3,000 times the time between two
+   frames, 3 s at a frame every millisecond and 30 s at one every 10 ms. The frame interval is the
+   longest among the model's experiments, or 1 ms for a model that has none yet. The page says when the
+   limit is past that, and no run starts there.
 
 **What PRISM proposes.** A number nobody gave is proposed: a parameter's value 1, with a range as wide
 as the value on either side of it and 1 at the least; `x_scale` 10 nm, `t_scale` 10 ms, a temperature
@@ -541,8 +548,9 @@ of the range.
 **Before you save** lists, under the page, what stops the save, what is worth knowing, and which files
 a save would write, by name. What stops it also stands under its own row. Once the equations and the
 numbers are sound, PRISM runs a trial of 100 steps on the processor, undriven, at the usual values and the
-longest step a run takes, 1 ms over the upper limit of `t_scale`, and a model that does not stay finite is
-not saved. A higher upper limit makes that step finer: try it before you look for a fault in the
+longest step a run takes, and a model that does not stay finite is not saved. That step is one frame of
+the model's experiments (the longest frame interval among them, 1 ms with none) over the upper limit of
+`t_scale`. A higher upper limit makes that step finer: try it before you look for a fault in the
 equations. The typed 3D model with `t_scale` to 7.46 ms, PRISM's proposal about 3.73, is refused so, and
 runs with the limit at 40.
 
@@ -555,8 +563,9 @@ runs with the limit at 40.
 - `units.json`;
 - `experiments/default.json`, for a model that has no experiment: spontaneous recordings of the first
   variable ([The writer and the default experiment](#the-writer-and-the-default-experiment)). A
-  training needs one, so the model is listed in step 1 at once. A model with no parameter is saved too,
-  and step 1 does not list it: there is nothing in it to infer.
+  training needs one, so step 1 can use the model at once; type what you record yourself next, under
+  **Experiments** ([Typing an experiment](#typing-an-experiment)). A model with no parameter is saved
+  too, and step 1 does not list it: there is nothing in it to infer.
 
 A file that already holds the same values is not written again, whether JSON or text. A folder of the
 model's name that holds no model file, as one left behind does, becomes the new model's with what is in
@@ -575,8 +584,8 @@ sentence says what to do instead.
   hand since PRISM wrote it, and a text file always stands in the way of the JSON file of its name.
   Give the changed ranges another name under **Name of the ranges**. The typed 3D model shows it: with
   the ranges `master_spont` shown and one usual value changed, the save is refused with "The cell
-  master_spont.txt holds other usual values or starts than this page, and PRISM does not write over a file
-  you wrote. Give the ranges another name." While nothing is typed there is nothing to save, and no
+  master_spont.txt holds other usual values than this page, and PRISM does not write over a text file.
+  Give the ranges another name." While nothing is typed there is nothing to save, and no
   refusal: "Nothing has changed, so a save writes no file." New ranges need
   a name no bounds file and no cell has, in either format and in any capitals.
 - **The model's units stay while other files hold numbers in them**: the other bounds files, the other
@@ -604,7 +613,7 @@ byte of the original changes. The copy takes the ranges shown, the units, and ea
 of the original's `experiments/` that it can record and whose numbers mean there what they did; one it
 cannot take is named, with why. It takes the cell of the ranges' name as it is, byte for byte, where a
 person wrote that cell and it fits the copy's variables, ranges and units, and the page names each usual
-value and start that cell has otherwise; otherwise its cell is
+value that cell has otherwise; otherwise its cell is
 made from the usual values; where a person's cell does not fit, the page says why. Everything else stays with the original: the other
 bounds files, the other cells, the plans and the bench experiments, which the page counts. The rule
 above holds for the copy too: once a usual value of it changes, a cell it took from a person stays,
@@ -827,8 +836,10 @@ with PRISM is of version 4, and differs in `schema_version` and `rescale` alone:
   reads `p`, which depends on the bundle and the motor: its noise depends on the state, but no
   variable's on its own, so it takes the corrected step.
 - **The scales** (`rescale`) are each exactly a `value`, a range from `lo` to `hi` and a `unit`: the
-  limits above 0, `lo` below `hi` and the value inside them. `x_scale`, a length, and `t_scale`, a time
-  whose upper limit is below 3 s, are always there. Beside them may stand each scale an entry point
+  limits above 0, `lo` below `hi` and the value inside them. `x_scale`, a length, and `t_scale`, a time,
+  are always there; how high the upper limit of `t_scale` may go follows the frame interval of the
+  model's experiments ([Defining a model of your own](#defining-a-model-of-your-own)). Beside them may
+  stand each scale an entry point
   declares and, where that scale is derived, either the scale itself or the inputs it is derived
   from, never both, since with the scale given nothing reads the inputs. A unit is of the
   same kind as the one the model declares, and an input's is that very unit. Every load checks them,
@@ -935,21 +946,158 @@ its one constant Boltzmann's, for the force scale the bath temperature implies.
   **Delete** sends its whole folder, its experiments with it, to the Recycle Bin. The files that ship
   are tracked in git too, which can bring them back.
 
+## Typing an experiment
+
+An experiment says what you record of a cell. The training simulates recordings like yours, so the
+posterior it makes can read them. It is typed on a page of its own, reached in two ways:
+
+- from Your own models, with **Experiments** beside a model. The page opens on the experiment named
+  `development`, else on the first that can be opened, else on a new one;
+- from step 1, with **Open** for the experiment chosen there and **New…** for another. What you save is
+  then chosen in step 1, and **Apply model and options** puts it in use.
+
+"Experiment shown" lists the model's other experiments, **New experiment** begins one, and the button at
+the top returns to where you came from.
+
+**What you type**, at the left:
+
+1. **Name** and **Frame interval**, the time between two frames in ms. The page says beside it how many
+   frames a second that is.
+2. **What is recorded**: a row a variable (**Add a variable**). "What it is" is one of the model's
+   variables or an expression of them; "Shown in" is the scale that gives it a unit, or no unit; and the
+   noise of the instrument is a standard deviation in that unit, best measured on something that does not
+   move.
+3. **Your usual set of recordings**: what you would record of a typical cell. The first row is how many
+   recordings nothing drives, and how long each is. **Add a drive** adds a row: which drive of the model,
+   its frequency, its amplitude, how many recordings and how long each. A model with no drive has no such
+   button.
+4. **How far your sets may differ**: the ranges a training draws its sets from. For every example it
+   draws a new set, anywhere inside them. **A posterior reads any set inside these ranges, and no other.**
+   Wider ranges make a training more general and a little less sharp.
+5. **Rarely changed**: how many tones one drive may have at once, the phase, a constant force beside a
+   drive's tone, how often a set records each variable, and the description.
+
+**PRISM fills the ranges from your usual set**, and they follow it as you type. A range you type stays as
+you typed it. What is proposed:
+
+| range | proposed |
+|---|---|
+| Spontaneous recordings, Different drives, Recordings of each drive, Recordings in all | up to 8, 12, 6 and 32, or more where your usual set has more |
+| Length of a recording | from a tenth of your longest to your longest, and no higher at the lower end than your shortest |
+| Drive frequency | from a tenth of your lowest to ten times your highest, under what the frames can show |
+| Drive amplitude | from a twentieth of your smallest to three times your largest |
+| Tones at once, Phase, Constant force | 1 or 2, any phase, none |
+
+A model with several drives also has "Drives a set may have", a tick for each. They must be given in one
+unit, since every amplitude is drawn from one range.
+
+**What it makes**, at the right. "Three sets it might draw" shows three sets drawn from the ranges as the
+training draws its own, a bar a recording, and **Draw again** draws three others. "Your training will be
+checked on" shows the three sets the finished posterior is judged at
+([The pass rule](science.md#the-pass-rule)): two spontaneous recordings, your usual set, and the largest
+set the ranges hold. Look there first when a number seems harmless: a wide range of counts makes the
+largest set, and its check, long.
+
+**How long a recording may be.** A training reads recordings of 513 frames or more and simulates ones of
+8,388,608 frames at the most: at 1 ms a frame, 0.513 s to about 2 h 20 min. A length is taken to the
+nearest whole frame. A long recording also rules out the shortest time scales of the model's ranges,
+which would take too many steps: those are drawn again, and the checks say how many
+([The pass rule](science.md#the-pass-rule)). A drive's frequency must lie under half the frame rate,
+since frames show none above it.
+
+**Before you save** lists what stops the save, what is worth knowing, and the file a save would write.
+What stops it also stands under its own row. Worth knowing, though it stops nothing: that no noise was
+typed, so that the training's recordings are cleaner than yours; and that one frame is a large part of
+the model's longest time scale, so that what is simulated may differ from the model. **Save experiment**
+writes one file, `experiments/<name>.json` in the model's folder, and is refused while a run is live.
+
+**When an experiment stays as it is.** Some open closed, with the reason at the top. **Save a
+copy…** opens all but the last kind with every field open, under another name, and the first stays
+as it was:
+
+- one a training was made for. A posterior is read against the experiment it was trained for, so that one
+  is never changed under it;
+- one whose ranges are those of a kept training, or of an average whose trainings cannot be read any
+  more. Such a record holds the ranges and not which experiment they came from, and the page says so;
+- one named `spontaneous-pair`, `bench` or `largest`, the names PRISM gives the sets it checks a
+  training on;
+- one that holds what this page has no field for, such as a drive that is a step or a triangular wave. It
+  is shown and can be trained on, and is changed only in its file.
+
+An experiment file a person wrote, or changed by hand since PRISM wrote it, is not written over either:
+save yours under another name.
+
+PRISM cannot measure your instrument's noise, nor know how your cells will differ. The ranges it proposes
+are a start: widen them to hold every set you mean to read, since step 5 refuses one outside them.
+
+**One saved this way.** A model with one variable `x` and one drive `F`, a force; two spontaneous
+recordings of 10 s and two driven at 20 Hz and 1 pN, at a frame every millisecond; a noise of 2 nm; every
+range as PRISM proposed it. This is the file **Save experiment** wrote, printed with each short part on
+one line:
+
+```json
+{
+  "schema_version": 1,
+  "model": "PUSHEDWELL",
+  "about": "The first day at the bench.",
+  "frame_interval": 0.001,
+  "channels": [
+    {"name": "x", "expr": "x", "scale": "x_scale", "offset": 0.0, "noise": 2.0}
+  ],
+  "conditions": [
+    {"name": "tone", "components": [
+      {"kind": "sin", "entry_point": "F", "amp": 1e-12, "freq": 20.0, "phase": 0.0, "offset": 0.0}
+    ]}
+  ],
+  "recordings": [
+    {"condition": null, "length": 10.0},
+    {"condition": null, "length": 10.0},
+    {"condition": "tone", "length": 10.0},
+    {"condition": "tone", "length": 10.0}
+  ],
+  "family": {
+    "spontaneous": [0, 8],
+    "conditions": [0, 12],
+    "repeats": [1, 6],
+    "components": [1, 2],
+    "recordings": [1, 32],
+    "kinds": {"sin": 1.0},
+    "entry_points": ["F"],
+    "boxes": {
+      "sin": {
+        "amp":    {"lo": 5e-14, "hi": 3e-12, "scale": "log"},
+        "freq":   {"lo": 2.0, "hi": 200.0, "scale": "log"},
+        "phase":  {"lo": 0.0, "hi": 6.283185307179586, "scale": "linear"},
+        "offset": {"value": 0.0}
+      }
+    },
+    "length": {"lo": 1.0, "hi": 10.0, "scale": "log"},
+    "keep": {"x": 1.0}
+  }
+}
+```
+
+The usual set is its `recordings`, under its `conditions`; the ranges are its `family`. The next section
+says what each part means.
+
 ## The experiment file
 
 An experiment says what is recorded of a model of your own and how: the channels a recording holds,
 the drives a recording is made under, the recordings that make one observation, and the family of
 designs a training draws its recordings from. Each experiment is one JSON file,
 `Resources/Models/<model>/experiments/<name>.json`, in its model's folder
-(`core.config.experiments_folder`), and is named by its file's stem.
+(`core.config.experiments_folder`), and is named by its file's stem. The page that types one writes this
+file ([Typing an experiment](#typing-an-experiment)), and it may be written by hand, which is the only
+way to a drive that is no tone.
 `core.experiments.read_experiment` reads one and `experiment_text` makes one's text, with the
 standard library alone. The command line's [sets](command-line.md#sets) family reads an
 experiment, named by its name with `--experiment`, to train a set posterior on its family or to
 infer from bench recordings made under its conditions. The window's step 1 lists the experiments at
 the top of the model's folder (a bench experiment, in the folder `bench/` inside it, is not listed),
 says the family of the one chosen in one line, then the variables it records ("It records x and p."),
-and requires one; the Training step trains on its family, the Checks step reads the pass rule's three
-designs, Inference simulates a cell at one of them and writes a bench experiment from its table, and a
+and requires one; the Training step trains on its family, the Checks step reads the posterior at three
+sets of recordings made from it ([The pass rule](science.md#the-pass-rule)), Inference simulates a cell
+at one of them and writes a bench experiment from its table, and a
 run plan names one under its first heading
 (`experiment = development`). The test suites read the shipped experiments, simulate their recordings
 ([An experiment's recordings](architecture.md#an-experiments-recordings)) and draw designs from
@@ -1198,7 +1346,11 @@ the four of two variables):
 The last three are designs of the development family, and each carries that family as its own: an
 experiment's own recordings are one of its family's designs
 ([The reader's rules](#the-readers-rules)), so the reader refuses any of the three that the
-development family could not draw.
+development family could not draw. They are the sets a posterior trained for `development` is checked on.
+No other model needs such files: PRISM makes the three from the experiment a posterior was trained for,
+and those it makes from `development` hold these very recordings, so these files are read in their place
+([The pass rule](science.md#the-pass-rule)). A posterior trained for any other experiment, `acceptance`
+among them, is checked on sets of its own.
 
 The other four record two variables:
 
@@ -1210,7 +1362,7 @@ The other four record two variables:
   probability alone is never drawn.
 - `spontaneous-pair-two.json`, `bench-two.json` and `largest-two.json`: the three designs above,
   the same conditions and recordings, each recording the two variables under the family of
-  `development-two`.
+  `development-two`: the sets a posterior trained for it is checked on.
 
 ### The bench experiment
 
@@ -1223,15 +1375,17 @@ that a listing of the model's own experiments holds none of them. It holds the t
 channels, frame interval and family, so that its recordings are read against the family the
 posterior was trained on, and its recordings are the rows, in their order, each of the length its
 frames take at the training's frame interval. Each distinct drive is one condition, every tone a
-sine on the family's one entry point at its amplitude, frequency and phase, with no offset, named
+sine on the drive it names, or on the family's only one, at its amplitude, frequency and phase, with no
+offset, named
 `tone_<hz>` for one tone and `tones_<hz>_<hz>` for several, the frequencies from the lowest, each
 written in its shortest form with its point written `p` (31.64 Hz is `tone_31p64`); a second drive
 of the same frequencies is named with `_v2`, a third with `_v3`.
 
 A row at another frame interval than the training's is refused, naming the row by its place, from
 1, and its file: the training read its recordings at that frame interval alone. So is a row of fewer
-than 2 frames or of a number of frames that is not whole, and a driven row when the family drives
-other than one entry point. The writer takes its name from the observation the recordings are
+than 2 frames or of a number of frames that is not whole; a driven row when the family drives nothing;
+and a tone on a drive the family does not draw, or one that names none where it draws several. The
+writer takes its name from the observation the recordings are
 written under: the same text already in its file, with LF line ends or with CRLF, is reused and
 nothing is written; another text there is refused under the observation's name, and the file left
 as it was. A length the family does not draw is refused by the writer, as the reader would refuse
@@ -1242,27 +1396,34 @@ model's folder: until it is committed the tree is changed, and every record made
 written is stamped as made from a changed tree, so commit it after the inference that wrote it.
 
 In the window, step 5's table of recordings is this table: "Spontaneous recordings" first, then a
-group a drive, one tone or two, each its frequency in Hz and its amplitude in N, its files under it,
-each with its frame interval in ms ("Frame interval of every recording" fills every file's box). The
+group a drive, one tone or two, each its frequency in Hz and its amplitude in the unit the model gives
+that drive in, its files under it, each with its frame interval in ms ("Frame interval of every
+recording" fills every file's box). For a posterior trained on several drives of the model, each group
+says which it is ("Driven by F"). A group typed for another posterior keeps what it held, and where its
+drive is none of this one's it asks which it is; nothing starts until that is said. The
 files are numbered in the order they were made, which is each row's place. Before it promises an
 inference the step builds the table as the run would (each file's frames read, the bench experiment
 made for the experiment the posterior in use was trained for), and says a refusal under the row of
-the recording it names. **Run inference** writes the bench experiment under the observation's name,
+the recording it names, or under the drive when it is of a drive: a frequency, an amplitude or a phase
+the training never had, say. **Run inference** writes the bench experiment under the observation's name,
 then infers with it; a bench experiment of another table already there under that name is refused
 under the observation's name. **Fill the table** fills the drives, their kinds, frequencies and
-amplitudes, from one saved before, a blank file row a recording, and the drive's phase when its tones
-share one; a saved file it cannot read is said under its list. The bench experiment holds every channel
+amplitudes, from one saved before, a blank file row a recording. The table has one phase for every tone,
+and takes that of the first drive it fills. A drive it cannot show, one at another phase or on a drive
+the posterior was not trained on among them, is left out with its recordings and named under the list,
+with why; so is a saved file it cannot read. The bench experiment holds every channel
 of the training's experiment, whichever variables the step has ticked; the observation's record says
 which ones the files recorded. The drive's phase at the first frame
 is 0 rad unless changed under "Rarely changed" or filled so. A refusal said under a file's row names
-the row by its number, which follows the row when a row above it is taken away. The table, the frame
-intervals and the drives' amplitudes open blank at every launch; the files and the drives' kinds and
-frequencies are put back.
+the row by its number, which follows the row when a row above it is taken away. At a launch the files are
+put back, and the drives with their kinds, their frequencies and which drive of which model each is. The
+amplitudes open blank. So do the frame intervals of the files put back; a file you add opens at the
+interval the posterior in use was trained for.
 
 | the table's row | what it holds | as the command line gives it |
 |---|---|---|
 | Spontaneous recordings | each file, with its frame interval in ms | `--recording FILE=spontaneous@S` |
-| a drive of one tone | its frequency in Hz and amplitude in N, then each file with its frame interval | `--recording FILE=tone_<hz>@S`, the condition the bench experiment names |
+| a drive of one tone | its frequency in Hz and its amplitude in the drive's unit, then each file with its frame interval | `--recording FILE=tone_<hz>@S`, the condition the bench experiment names |
 | a drive of two tones ("Tones at … and … Hz") | each tone's frequency and amplitude, then each file | `--recording FILE=tones_<hz>_<hz>@S` |
 | Frame interval of every recording | one value in ms that fills every file's box | `--frame-interval S`, in seconds |
 

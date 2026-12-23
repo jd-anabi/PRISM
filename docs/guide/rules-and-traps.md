@@ -1,6 +1,6 @@
 # Rules and traps
 
-Checked against commit 056379b6.
+Checked against commit 7a23f43f.
 
 This page is for whoever changes the code. It holds the rules the code keeps, each with where it is
 enforced; the safety rules of a narrowing round, as a table, and of a set posterior's, as another;
@@ -149,7 +149,9 @@ and the variables they record, the design, the training budget and the narrowing
 science setting: every
 science setting opens at `core/config.py` on every launch (step 1's statistic sets at the generic
 numbers whole and the learned part, with the numbers between variables for an experiment of
-several), the recordings' amplitudes and frame intervals open blank at every launch, a plan fills a
+several), the recordings' amplitudes open blank at every launch, and so does the frame interval of
+every file put back, while the box of every recording's opens at the interval the posterior in use was
+trained for, a plan fills a
 form only when asked and only its name and time are remembered, as a hint, a consent is answered by
 the session that runs. A setting persisted in future that defines the measurement needs a comparison
 with `core/config.py` before the first simulation, as the earlier design's chi band and drive had.
@@ -672,10 +674,10 @@ The rules themselves are in
   `core.registry.user_model_has_forcing`, true for a model that declares an entry point (a version-3
   drive is read as one), which `is_sbi_user_model` refuses. Pinned by
   `tests/test_user_models.py::test_a_model_with_a_drive_is_still_refused_by_inference`. Neither decides
-  what is trained now: the window's step 1 lists the models of
-  `core.SBI.set_models.trainable_models`, and the command
-  line's [prior](command-line.md#prior) and [sets](command-line.md#sets) family, which drive a model
-  at its entry points, admit one (`core.tool.config_args.make_cfg`). Pinned by
+  what is trained now: the window's step 1 lists every typed model with a parameter
+  (`core.SBI.set_models.typed_models`) and applies one with an experiment that can be used, and the
+  command line's [prior](command-line.md#prior) and [sets](command-line.md#sets) family, which drive
+  a model at its entry points, admit one (`core.tool.config_args.make_cfg`). Pinned by
   `tests/test_tool.py::test_the_sets_family_runs_a_model_of_ones_own_whose_drives_enter_at_entry_points`.
 - **The page a model is typed on never drops a part it cannot show.** A save writes only what the page
   holds. Every part of a model file has its field there now, random starts, named intermediates, entry

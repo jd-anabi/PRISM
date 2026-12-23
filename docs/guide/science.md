@@ -1,6 +1,6 @@
 # The science behind the settings
 
-Checked against commit f43dbebb.
+Checked against commit 7a23f43f.
 
 ## Nondimensionalisation
 
@@ -1663,10 +1663,11 @@ given, and is one row of that family's designs; the experiment's own family bloc
   the twelve of the spontaneous box, on which the hybrid representation was measured
   ([The hybrid representation](#the-hybrid-representation)); T, which the tier-1 box adds
   ([The tier-1 constraint and temperature](#the-tier-1-constraint-and-temperature)), is reported
-  apart. The bar a set posterior's reading is held to is the hybrid representation's from one
-  spontaneous recording of 10 s, 0.69 of the prior's spread over those twelve: a set posterior given
-  two such recordings is to narrow at least as far. The check reports the reading and holds it to no
-  bar itself; the pass rule holds it to the bar ([The pass rule](#the-pass-rule)).
+  apart. The check reports the reading and holds it to no bar itself; the pass rule does. For the
+  hair bundle's twelve parameters the bar is the hybrid representation's from one spontaneous
+  recording of 10 s, 0.69 of the prior's spread: a set posterior given two such recordings is to
+  narrow at least as far. For any other model no such bar was measured, and the posterior must have
+  learned something, by its parameter that narrowed most ([The pass rule](#the-pass-rule)).
 - **A subset of the variables.** A posterior of several variables (x and the open probability p, say)
   was trained on designs that keep some of its variables and hide the others, each subset its family's
   keep draws ([Several variables](#several-variables)). It is calibrated at a design with a subset
@@ -2031,24 +2032,36 @@ average.
 A set posterior is judged by one rule (`core.SBI.set_pass_rule.pass_rule_sets`; the command line's
 [sets pass-rule](command-line.md#sets-pass-rule)), read from the checks above at fixed designs.
 
-- **The designs.** An amortized posterior is checked at three designs, in this order:
-  `spontaneous-pair`, two spontaneous recordings of 10 s; `bench`, the typical bench design, two
-  spontaneous recordings and two driven at a tone; and `largest`, the largest design of the
-  development family, 32 recordings. Each is read from the model's `experiments/` folder: the file
-  named for it (`bench.json`) when its channels, each its name, its expression, its scale and its
-  offset, in their order, are the posterior's, and else the one twin named after it (`bench-*.json`)
-  whose channels are; a twin that cannot be read is skipped, with a warning naming it. A posterior of
-  x alone reads `bench.json`, as it always did, whatever else is saved beside it; one of x and p
-  reads its twin, `bench-two.json`, the same recordings recording both. No such file, or two such
-  twins, is refused before any check runs, naming the files read and each twin that cannot be read,
-  with what is wrong in it: the twin is chosen by what it
-  records, never by a guess, and `sets sbc`, `sets ppc`, `sets step` and a cell's inference read a
-  design they are given by its name the same way. A narrowed posterior is
-  checked at its round's design alone, read from its region
-  ([Narrowing a set posterior](#narrowing-a-set-posterior)). Each design is recorded with the sha256
-  of its text as the software writes it; the round's design, which no file holds, is the
-  experiment the posterior was trained for with the round's recordings, and its sha256 is of that
-  experiment written so.
+- **The designs.** An amortized posterior is checked at three sets of recordings, made from the
+  experiment it was trained for (`core.SBI.check_sets`), in this order:
+  - `spontaneous-pair`: two spontaneous recordings, each as long as the longest of the experiment's
+    own;
+  - `bench`: the experiment's own recordings, its usual set;
+  - `largest`: the most its family draws. It takes the most spontaneous recordings the family allows,
+    fewer where a drive would otherwise find no room, then as many drives as fit beside them, then each
+    drive recorded as often as still fits. Every recording is of the longest length, and the drives are
+    single tones spread evenly on a log scale over the family's frequencies, on the model's drives in
+    turn, each at the amplitude the usual set gives that drive.
+
+  Every one lies inside the family, so that no check refuses it. Where the family holds no such set,
+  the nearest it holds is taken: a family that is always driven gives two recordings under one drive in
+  place of the spontaneous pair. For the development experiment they are two recordings of 10 s, two
+  spontaneous and two driven at 31.64 Hz, and 32 recordings under 12 drives, the hair bundle's three
+  shipped files. A set of the same recordings as an earlier one is checked once: with a usual set of
+  two spontaneous recordings, `bench` is the pair again, and passes or fails with it.
+- **A file of a design's name.** The sets need no file. One is read in a set's place, its description
+  with it, only when it holds that very set: the same recordings, of the posterior's variables, over
+  the same family, at its frame interval. The file may be named for the design (`bench.json`) or, with
+  no such file, be the one named after it (`bench-*.json`, as `bench-two.json` is for a posterior of x
+  and p). Any other file of those names is passed over, and the log says why. `sets sbc`, `sets ppc`,
+  `sets step` and a cell's inference read a design of these three names the same way; any other name
+  is a file's, which must be there. A narrowed posterior is checked at its round's design alone, read
+  from its region ([Narrowing a set posterior](#narrowing-a-set-posterior)). Each design is recorded
+  whole, its text as the software writes it with that text's sha256, so that a record says what was
+  checked whether a file held it or not.
+- **What a verdict is of.** A verdict belongs to recordings, not to a name. The Checks step counts for
+  a design the newest full-size reading of the recordings that design holds now, under whichever name
+  it was read, and says of a reading made at other recordings that it was.
 - **A design's verdict.** At each design, a calibration
   ([Calibration at a design, and the floor](#calibration-at-a-design-and-the-floor)) and a
   predictive check ([The readable predictive check](#the-readable-predictive-check)), each written as
@@ -2058,7 +2071,7 @@ A set posterior is judged by one rule (`core.SBI.set_pass_rule.pass_rule_sets`; 
   of them a bench records, so it is checked at each design with each subset of its variables its
   training drew: the whole set first, then fewer (x and p, then x alone, for the shipped twins, whose
   family keeps x in every design and p in half). A design passes only when it passes with every
-  subset, the floor judged at the spontaneous pair with each; the entry of the design reads as the
+  subset, and where its narrowing is judged, with each; the entry of the design reads as the
   subset that decides it, the first that fails, else the whole set, and lists every subset's own. A
   posterior of one variable has one subset, its own, and is judged as it always was.
 - **Paired, not independent.** Every design's checks draw from the rule's one seed, each check's
@@ -2066,14 +2079,28 @@ A set posterior is judged by one rule (`core.SBI.set_pass_rule.pass_rule_sets`; 
   their predictive checks the same: the three verdicts are paired readings of one set of truths, not
   three independent trials. A posterior that passes at all three has passed one draw of truths read
   three ways; a second rule from another seed is the independent repeat.
-- **The floor.** Judged at the spontaneous pair alone, on a box whose parameters but T are tier-1's
-  twelve, for an amortized posterior: its reading is to be at or under 0.69, the hybrid
-  representation's narrowing over those twelve from one spontaneous recording of 10 s, since two
-  such recordings are to narrow at least as far. The spontaneous pair is known by its name alone:
-  whatever the model's `spontaneous-pair.json` holds is trusted to be two spontaneous recordings of
-  10 s, and the sha256 recorded beside the reading says which file it was. No bar was measured at the driven designs, nor on
-  another box, so there the reading is reported and not judged; a narrowed posterior's narrowing is
-  read against its region's spread, not the prior's, so its floor is reported and not judged either.
+- **The floor.** Coverage alone would pass a posterior that learned nothing, so an amortized posterior
+  is held to one of two bars, at one design.
+  - **0.69, where it was measured.** For the hair bundle, on a box whose parameters but T are tier-1's
+    twelve, the average narrowing at two spontaneous recordings of 10 s is to be at or under 0.69, the
+    hybrid representation's over those twelve from one such recording: two are to narrow at least as
+    far.
+  - **It must have learned something, for any other posterior.** The parameter that narrowed most,
+    T among them, is to be at or under 0.9 of its starting range's spread, at the experiment's own
+    recordings (`bench`, or the pair where they are the same). That holds a model of your own, and the
+    hair bundle on another box or trained on recordings of another length: there 0.69 was measured on
+    other recordings, and the page says so. It is a low bar on purpose. It catches a posterior as wide
+    as its prior, and says nothing of how much more could have been learned.
+
+  At the other designs the reading is reported and not judged, with the design it is judged at. A
+  narrowed posterior's narrowing is read against its region's spread, not the prior's, so its floor is
+  reported and judged nowhere.
+- **A time scale that long recordings cut.** A time scale too short for a long recording is drawn again
+  ([Calibration at a design, and the floor](#calibration-at-a-design-and-the-floor)), so the truths lie
+  on a part of its range alone, and answers spread over that part are narrower than the range with
+  nothing learned. Where the second bar is judged, the time scale's narrowing is therefore divided by
+  the share of the draws that were kept, and the page says both numbers. Every other parameter's
+  narrowing, the average and the bar of 0.69 are read as they stand.
 - **The rule.** It passes when every design passes, with every subset, and is stated only when every
   design of the posterior was checked in its record: a design checked alone is judged, and the rule
   left unstated.
@@ -2082,15 +2109,17 @@ A set posterior is judged by one rule (`core.SBI.set_pass_rule.pass_rule_sets`; 
   its lines are wider and its predictive share is read over fewer observations, so it is a reading,
   not a verdict to act on. The predictive check is not a sharp test: a design that passes it is one
   whose readable statistics the posterior's draws reproduce, no more.
-- **How long it takes.** On averages of three trainings of the development experiment the
-  calibrations took under a minute a design, and the predictive checks about 42 s at the spontaneous
-  pair, 69 to 82 s at the bench design and 2,727 to 2,823 s at the largest: about 50 minutes in all,
-  nearly all of it the predictive check at the largest design. A posterior of two variables runs
-  each design with both and again with the position alone, its predictive checks reading both
-  variables' tests and draws with both: on the average of three one-hour trainings of
-  `development-two`, about 6 minutes at the spontaneous pair, 4 at the bench design and 201 at the
-  largest, about three and a half hours in all. The window's Checks step runs the three designs one
-  after another, or one design alone.
+- **How long it takes.** It follows what the sets hold and how much there is to simulate, so it was
+  measured for the hair bundle's three sets alone, and for no other model does the window name a time:
+  it says how many recordings of how many seconds the sets hold. On averages of three trainings of
+  the development experiment the calibrations took under a minute a design, and the predictive
+  checks about 42 s at the spontaneous pair, 69 to 82 s at the bench design and 2,727 to 2,823 s at
+  the largest: about 50 minutes in all, nearly all of it the predictive check at the largest design.
+  A posterior of two variables runs each design with both and again with the position alone, its
+  predictive checks reading both variables' tests and draws with both: on the average of three
+  one-hour trainings of `development-two`, about 6 minutes at the spontaneous pair, 4 at the bench
+  design and 201 at the largest, about three and a half hours in all. The window's Checks step runs
+  the three designs one after another, or one design alone.
 - **What was measured.** In December 2026 single six-hour trainings of the development experiment
   missed the rule at two seeds of three; two averages of three such trainings, from six seeds,
   passed it, their least coverage at 0.95 at or above 0.948 against its line of 0.922 and their floors

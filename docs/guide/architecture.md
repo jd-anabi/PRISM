@@ -1,6 +1,6 @@
 # Architecture
 
-Checked against commit 056379b6.
+Checked against commit 7a23f43f.
 
 This page is for whoever maintains the code: how `core/` is laid out, how a run flows through it,
 and why the load-bearing parts are built the way they are. Code is cited by module and function name.
@@ -241,12 +241,26 @@ when it holds nothing but a docstring.
   `fit_element_spread`). A record that averages several trainings it hands to `set_average.py`.
   It takes the models a set training trains from `set_models.py`.
 - `set_models.py`: the typed models (`is_typed`), each registered model of your own that runs at
-  its entry points, whose prior is screened on its own kernel; and the models a set training trains
-  (`trainable_models`), each typed model that holds an experiment at the top of its folder of
-  experiments. It reads the registry and the folders' listings only, and its head imports the
-  standard library alone (the registry and the configuration, which import torch, are imported as
-  it is called), so the window's step 1, its Prior step and its remembered selections list the
-  models without the set trainer, its records or the fused simulator.
+  its entry points, whose prior is screened on its own kernel; each of them with why no training can
+  be set up for it (`typed_models`), and those one can (`trainable_models`): a typed model with an
+  experiment at the top of its folder that can be used. Whether one can be is asked of the model
+  itself (`cannot_use`): the variables it records, the scale each is shown in, which the model must
+  hold or one of its bounds files range, and the drives, all in one unit. It reads the registry, the
+  experiments and the bounds files, and its head imports the standard library alone (the registry and
+  the configuration, which import torch, are imported as it is called), so the window's step 1, its
+  Prior step and its remembered selections list the models without the set trainer, its records or the
+  fused simulator.
+- `check_sets.py`: the three sets of recordings a posterior is checked on, made from the experiment it
+  was trained for (`made`, for each of `NAMES`); a file of the model's read in a set's place when it
+  holds that very set (`read`, `stands_for`); whether two sets are the same recordings (`equal`), and
+  which set a record was read at (`recorded_at`); and where the bar on a posterior's narrowing is
+  judged, and which bar it is (`bar_of`, `judged`). It imports no torch, so the experiment page shows
+  the sets while the ranges are typed ([The pass rule](science.md#the-pass-rule)).
+- `frame_steps.py`: what an experiment's frame interval does to a simulation's steps, and the
+  sentences that say so: a time scale too long for a simulation to settle at those frames
+  (`longest_time_scale`, `too_slow`), a coarse step (`coarse_step`), and a prior screened at other
+  frames than a training records (`screened_at`, `other_interval`). The model page, the steps, the
+  command line and a training's log say them in the same words.
 - `set_average.py`: an averaged set posterior (`average_sets`), several set trainings of one design
   written as one `posterior` record of the mode `"sets"` that names them as its parents, `member_1`
   to `member_8`, and holds no file of its own; read back by `set_records.load_set_posterior`
@@ -496,8 +510,13 @@ when it holds nothing but a docstring.
   (`render_lineage`).
 - `used.py`: what used a model: the priors, the posteriors and the kept trainings whose record names
   it, the newest first (`Use`, `records_of_model`, and `records_by_model` for every model at once). A
-  record an earlier PRISM made is no use. It reads manifests alone, each once for an answer. Your own
-  models counts by it, and the page a model is typed on opens a used model closed by it.
+  record an earlier PRISM made is no use. Your own
+  models counts by it, and the page a model is typed on opens a used model closed by it. And what used
+  an experiment (`records_of_experiment`), which the page an experiment is typed on opens it closed by:
+  the posteriors whose own copy of their experiment is the one asked about, an average asked through its
+  trainings; and the kept trainings, which hold their experiment's ranges and no more, told by those
+  (`Use.by_ranges`). It reads each manifest once for an answer, and the posteriors' copies of their
+  experiments.
 
 ### `core/tool`
 
@@ -542,14 +561,21 @@ when it holds nothing but a docstring.
   (`continue_with`).
 - `screens/artifact_screen.py`: the part Records, over `core.artifacts`.
 - `screens/models_screen.py`: Your own models: the list of the models typed or imported, each with what
-  it holds and what used it, its import and its delete, over the page a model is typed on, one page of
-  the two at a time. It asks before another model takes that page where something was typed there and not
-  saved (`ModelBuilderScreen.unsaved`, which asks `model_draft.has_changed`).
-- `screens/model_builder_screen.py`: the page a model is typed on (`ModelBuilderScreen`). It holds a
-  `model_draft.Draft`, hands a copy of it to a thread of its own a moment after the last key
-  (`model_draft.read_draft`), drops a reading that was overtaken, and shows what the reading found; Save
-  reads the page as it stands at the press. A used model opens closed, with **Save a copy…** and
-  **Add ranges…**.
+  it holds and what used it, its import and its delete, over the page a model is typed on and the page
+  an experiment is typed on, one page of the three at a time. It asks before another model or
+  experiment takes a page where something was typed and not saved (each page's `unsaved`).
+- `screens/typed_page.py`: what those two pages share (`TypedPage`): each holds what is typed as a
+  draft, hands a copy of it to a thread of its own a moment after the last key, drops a reading that was
+  overtaken, and shows what the reading found, each error under its row and in the list before the save;
+  a save reads the page as it stands at the press, and none is made while a run is live.
+- `screens/model_builder_screen.py`: the page a model is typed on (`ModelBuilderScreen`), over a
+  `model_draft.Draft`. A used model opens closed, with **Save a copy…** and **Add ranges…**.
+- `screens/experiment_screen.py`: the page an experiment is typed on (`ExperimentScreen`), over an
+  `experiment_draft.ExperimentDraft`, with the sets of recordings its ranges might draw and those its
+  training will be checked on beside what is typed. Your own models and step 1 open it. An experiment a
+  training was made for opens closed, with **Save a copy…**.
+- `screens/experiment_rows.py`: the rows of that page: a variable that is recorded, a drive of the
+  usual set, a range, and the sets drawn beside them.
 - `screens/model_rows.py`: the rows of that page and its two tables of numbers: a variable, a named
   expression, a drive, a constant, and a parameter's or a scale's numbers.
 - `screens/settings_screen.py`: Settings: the appearance, and This computer: the memory limit and
@@ -609,7 +635,8 @@ when it holds nothing but a docstring.
   `set_checks.step_check_sets` and `input_use_sets`, `set_training.time_sets` at the Training
   step's settings, or `check_scratch.set_card_check`), importing the set path only as such a run
   starts, or to read each design as the checks of the posterior in use read it
-  (`set_pass_rule.read_design`: a posterior of several variables reads the design's twin of them).
+  (`set_pass_rule.read_design`: the set made from the posterior's own experiment, or the file that
+  holds that set).
   Under that table, "What the data can tell" opens the report's page in the step's place, whose two
   presses dispatch `set_report.report_sets` and `local_map.map_sets`. A
   check's press of the posterior remembers it, for the Training step's list and Home's "Continue
@@ -700,8 +727,8 @@ when it holds nothing but a docstring.
 - `set_readings.py`: how the Training step reads a posterior trained on sets of recordings, with no
   toolkit and no torch: its kind (one training, an average of several, narrowed), the experiment it
   was trained for, its place in an average, the window's built-in sizes of a training, and what the
-  pass rule's newest records at full size say of it at each design (a narrowed posterior's round
-  design alone decides).
+  pass rule says of it at each design: the newest reading at full size of the recordings that design
+  holds now, under whatever name it was read (a narrowed posterior's round design alone decides).
 - `check_scratch.py`: the temporary store of the card test of sets of recordings, the check that
   keeps nothing but its result, made for the one run and removed however it ends, so that the
   process's store is never swapped and nothing the test makes reaches the records in use.
@@ -837,6 +864,12 @@ when it holds nothing but a docstring.
   whether anything was typed since it was opened or saved (`has_changed`).
   What a save may change, what a copy takes, and what holds the units are decided here. It asks
   `core.drives` in what unit a run reads a drive, and simulates none.
+- `experiment_draft.py`: an experiment as the page it is typed on holds it, with no window
+  (`ExperimentDraft`): opened from its file (`open_experiment`) or begun (`new_experiment`), its ranges
+  proposed from the usual set (`proposed_ranges`), read and judged with the sets a training might draw
+  and those it is checked on (`read_experiment_draft`), and saved as one file
+  (`save_experiment_draft`). What stays as it is, and which file a save may write over, are decided
+  here.
 - `model_import.py`: a model's folder brought in: `read_folder` reads alone and says what would come in
   and what would not, each with why, and `import_folder` copies it, each file held to the digest it was
   read with, into a folder beside its place that is then renamed, whole or not at all.
@@ -1125,7 +1158,7 @@ stage without freezing, shows its output and stops it.
 - **The set path.** Each step reaches the engine of sets of recordings where its press runs, never
   at its module's top, so that the window opens without it
   (`tests/test_recordings.py::test_only_the_recordings_path_reaches_the_drives_of_an_experiment`
-  names the window's ten files that reach the drives of an experiment through it, and where). Three
+  names the window's files that reach the drives of an experiment through it, and where). Three
   readings reach it too: the Checks and the Inference step's of the designs, with a set posterior in
   use (`set_pass_rule.read_design`); the table of recordings' of each file's frames and columns
   (`set_inference.recording_read`); and a plan's, when it names the numbers between variables for
@@ -1146,9 +1179,9 @@ stage without freezing, shows its output and stops it.
   `statistic_sets`, and Home's launch (`remembered.py`) `set_models` alone.
 - **Checks.** Step 4 reads what a set posterior's checks need once, at the page's reading, and
   works every block and row from it (`check_lineage`): a design's result page is made then, from the
-  newest records at full size that count, and never while a run is live. Every check runs on the
-  session's configuration, which is never written. The card test runs in a scratch store
-  (`check_scratch`) and keeps a result in the run's history, never a record.
+  newest records at full size of the recordings the design holds now, and never while a run is live.
+  Every check runs on the session's configuration, which is never written. The card test runs in a
+  scratch store (`check_scratch`) and keeps a result in the run's history, never a record.
 - **Plans, Home's continuing and the offers.** A plan fills the forms of every step only when asked:
   the plan row's fill, or Home's "Continue with these" when a plan was in use last time; no plan is
   applied at launch and only the name and time of the plan last used with each model are remembered.
@@ -1412,8 +1445,11 @@ reads a set posterior as the calibration does, the trained identifiability repor
 or averages those, `core/SBI/set_average.py`, `core/SBI/set_calibration.py`,
 `core/SBI/set_predictive.py`, `core/SBI/set_checks.py`, `core/SBI/set_pass_rule.py` and
 `core/SBI/set_rounds.py`, the fused simulator's two
-modules, the model as the page it is typed on holds it `core/Helpers/model_draft.py`, which asks
-`core.drives` in what unit a run reads a drive and simulates nothing with it, and the command line's
+modules, four that ask `core.drives` in what unit a run reads a drive, and simulate nothing with it:
+the model and the experiment as the pages they are typed on hold them,
+`core/Helpers/model_draft.py` and `core/Helpers/experiment_draft.py`, an import of a model's folder
+`core/Helpers/model_import.py`, and the list of the models a training trains `core/SBI/set_models.py`;
+and the command line's
 `sets` family `core/tool/sets.py`, its `identifiability` family
 `core/tool/identifiability.py`, which runs the trained report, the local map and the rough report,
 and its `prior`
@@ -1426,10 +1462,11 @@ family's settling as it does, and the inference, which reads each recording's dr
 times, are the files that import `core.SBI.recordings`, and the set trainer, the calibration, the
 predictive check and the local map, which draw their keys from them, are the four files that import
 the keys; so no
-file under `core/` but these imports the fused simulator. Twelve of the
-window's files enter the path of `core.drives`, ten of them where a press runs or a file is read, and
-the page a model is typed on, with the rows of its tables, through `core/Helpers/model_draft.py` and
-for the unit a drive is read in (`core.drives.given_in`), which it says. The ten are the card
+file under `core/` but these imports the fused simulator. Seventeen of the
+window's files enter the path of `core.drives`. Seven of them only through the four that ask for a
+unit: the page a model is typed on, the rows of its tables, the page an experiment is typed on, what
+the two pages share, the list of Your own models, the steps' own page and what the window remembers.
+The other ten enter it where a press runs or a file is read: the card
 test of sets of recordings through `core/tool/sets.py` (the command line's own run of it, in a scratch store); the
 Prior step through `core/SBI/set_prior.py`, as its build of a typed model's prior on the model's
 own kernel runs, which drives nothing, and `core/SBI/set_records.py`, as its load of the prior a set

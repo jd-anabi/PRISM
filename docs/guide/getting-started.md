@@ -1,6 +1,6 @@
 # Getting started
 
-Checked against commit f43dbebb.
+Checked against commit 7a23f43f.
 
 This page takes you from a fresh installation to a first run in each front end, and shows where
 PRISM keeps what it reads and what it writes.
@@ -96,15 +96,18 @@ PRISM keeps its inputs apart from the records its runs generate.
   window's step 1 lists them and trains for the one chosen. The window's step 5 writes a bench
   experiment, `experiments/bench/<observation>.json`, from its table of recordings as each inference
   on recordings starts ([The bench experiment](recordings.md#the-bench-experiment)).
-  Bounds, cell, units, plan and experiment files are edited by hand, and are tracked in git like the
-  rest of the inputs: commit a model you saved or imported, a plan you saved, and a bench experiment
-  step 5 wrote, before a long run,
+  An experiment is typed on a page of its own, under Your own models or from step 1
+  ([Typing an experiment](recordings.md#typing-an-experiment)); bounds, cell, units and plan files are
+  written by the window too, or by hand. All of them are tracked in git like the
+  rest of the inputs: commit a model or an experiment you saved, a model you imported, a plan you saved,
+  and a bench experiment step 5 wrote, before a long run,
   or every record the run writes is stamped as made from a changed tree; the Training and Narrowing
   round steps say each such file under "Before you start". Under Your own models, the page a model is
   typed on writes its definition, with a bounds file, a cell file, a units file and a first
   experiment, into the model's folder (`core.Helpers.model_store.save_user_model`), and never over a
-  bounds, cell or units file a person wrote; **Import a model…** copies a whole folder in; and
-  **Delete** moves a model's whole folder to the Recycle Bin
+  bounds, cell or units file a person wrote; the page an experiment is typed on writes that experiment's
+  one file, never over one a person wrote or one a training was made for; **Import a model…** copies
+  a whole folder in; and **Delete** moves a model's whole folder to the Recycle Bin
   ([Defining a model of your own](recordings.md#defining-a-model-of-your-own)).
   [Bringing recordings](recordings.md#input-files)
   describes each format. An input where the earlier layout kept it, a model file directly in
@@ -176,8 +179,10 @@ page's last reading). Under each setting a small word says where its value came 
 changed from the usual, kept from last time, "from plan NAME", or changed from the plan.
 
 1. **Model and options.** Choose the model and the experiment its posterior is trained for, then
-   press **Apply model and options**. The list holds the models a training on sets of recordings
-   trains. Under "Rarely changed" stand what each recording is read by (the statistic sets and the
+   press **Apply model and options**. The list holds every model with a parameter to infer; one with no
+   experiment that can be used stands after the others, and cannot be applied until it has one. **Open**
+   and **New…** beside the experiment open the page one is typed on. Under "Rarely changed" stand what
+   each recording is read by (the statistic sets and the
    learned part, the two together at every launch, and the numbers between variables with them for
    an experiment of several) and the units. Applying while records are in use asks first, because it
    starts a new session. The **Plan** row fills every step's settings from a plan file ([Run
@@ -207,31 +212,36 @@ changed from the usual, kept from last time, "from plan NAME", or changed from t
 4. **Checks.** The checks of a posterior trained on sets of recordings; one of the earlier design,
    or none, leaves the page saying why and runs nothing. The pass rule decides: a headline over it
    says at how many of its three designs it has passed ("The pass rule: passed at 2 of 3 designs"),
-   and a block for each design (two spontaneous recordings, the bench design, the largest design the
-   training read) says its state, what was read at its newest record at full size and **Run at this
-   design**. A narrowed posterior is decided at its round's design alone, in a block of its own. The
-   foot's main button runs the rule at all three designs (about 50 minutes for a posterior of one
-   variable, about three and a half hours for one of two), or at the round's design for a narrowed
-   posterior; each design writes its calibration's record, its predictive check's and the rule's
-   own. A block opens its design's result page (**All checks** goes back): the coverage at four
-   levels against its line, the narrowing of each parameter, the floor (judged, or reported), the
-   predictive check's flagged count with its references, reported and not judged, and its figures,
-   and the plain sentence that this check is not sharp. Under the designs, a table of the checks
-   that inform, and a tool: the step check (its **Observations at each step**), the use of each part
-   of the input (its **Held-out rows**), the timing of a short fit, at the Training step's settings,
-   and the card test, each with **Run**. The two sizes are the form's only settings; the pass rule's
-   sizes are its own and cannot be set, since it decides a design only at them. Last, "What the data
-   can tell" opens the page of the identifiability report and the local map, which say how much each
-   parameter is narrowed, and by which variable, and decide nothing ([how to read
+   and a block for each says its state, what recordings it holds, what the newest full-size reading of
+   those recordings found, and **Run at this design**. The three are made from the experiment the
+   posterior was trained for: two spontaneous recordings, the experiment's own ("The bench design") and
+   the largest set its ranges hold. A narrowed posterior is decided at its round's design alone, in
+   a block of its own. The foot's main button runs the rule at all three designs, or at the round's
+   design for a narrowed posterior. For the hair bundle that takes about 50 minutes for a posterior
+   of one variable and about three and a half hours for one of two; for another model the time is
+   not known beforehand, and "Before you start" says what the three hold instead. Each design writes
+   its calibration's record, its predictive check's and the rule's own. A block opens its design's
+   result page (**All checks** goes back): the coverage at four levels against its line, the
+   narrowing of each parameter, the floor (judged, or reported: 0.69 for the hair bundle, and for
+   any other model that it learned something at all), the predictive check's flagged count with its
+   references, reported and not judged, and its figures, and the plain sentence that this check is
+   not sharp. Under the designs, a table of the checks that inform, and a tool: the step check (its
+   **Observations at each step**), the use of each part of the input (its **Held-out rows**), the
+   timing of a short fit, at the Training step's settings, and the card test, each with **Run**. The
+   two sizes are the form's only settings; the pass rule's sizes are its own and cannot be set,
+   since it decides a design only at them. Last, "What the data can tell" opens the page of the
+   identifiability report and the local map, which say how much each parameter is narrowed, and by
+   which variable, and decide nothing ([how to read
    them](window.md#the-identifiability-report-the-map-and-the-rough-report)). A record counts only
    for the posterior it was made for, matched by id. The timing writes a diagnostic record; the card
    test keeps nothing but its result, in the run's history.
 5. **Inference.** Choose what to run a posterior trained on sets of recordings on ("Run on"). "Your
    recordings" is a table of recordings grouped by drive: "Spontaneous recordings" first, then a
    group a drive (**Add a drive**), one tone or two, each its frequency in Hz and its amplitude in
-   N, and under each group its files (**Add a file**), each with its frame interval in ms. **Frame
-   interval of every recording** fills every file's box; a file's own box can differ. The files are
-   numbered in the order they were made. The amplitudes and the frame intervals open blank at every
+   the drive's unit, and under each group its files (**Add a file**), each with its frame interval in
+   ms. **Frame interval of every recording** opens at the interval the posterior was trained for and
+   fills every file's box; a file's own box can differ. The files are
+   numbered in the order they were made. The amplitudes open blank at every
    launch and must be typed; **Fill the table** fills the drives from a bench experiment saved
    before ([The bench experiment](recordings.md#the-bench-experiment)). With a posterior of several
    variables, tick under "Variables recorded" those the recordings hold; a `.csv` is read by its
@@ -316,23 +326,25 @@ A short training (one training to average, a few minutes for it) gives a posteri
 chain working and nothing more: at that size neither the posterior nor its checks mean anything. The
 Training step opens at a full-size run, three trainings of up to 6 hours each, about 18 hours on the
 graphics card, which [The retrain runbook](retrain.md) walks through. The Checks step's card test
-runs the whole route at small sizes in a few minutes and keeps nothing.
+runs the whole route at small sizes in a few minutes, on the model and the experiment in use, and keeps
+nothing: run it on a model of your own before its first long training.
 [The window](window.md) covers every setting, and
 [The inference settings](window.md#the-inference-settings) says what each setting really changes.
 
 ## A first run on the command line
 
-The tool's own end-to-end run is `sets smoke`, the card test of sets of recordings: on the typed 3D
-model over its own `master_tier1.txt`, it builds a prior, trains a set posterior, calibrates it,
-checks it, infers from recordings it simulates and narrows around them. Everything but the prior
-runs at small sizes, and the prior is built at its full default size, so the run takes several
-minutes; it needs the card:
+The tool's own end-to-end run is `sets smoke`, the card test of sets of recordings: it builds a prior,
+trains a set posterior, calibrates it, checks it, infers from recordings it simulates and narrows around
+them. With no flag it does so on the hair bundle, the typed 3D model over its own
+`master_tier1.txt`. Everything but the prior runs at small sizes, and the prior is built at its full
+default size, so the run takes several minutes; it needs the card:
 
 ```bash
 python -m core sets smoke
 ```
 
-It takes no `--bounds`: its model, its file and its sizes are its own. Every other command but the
+For a model of your own, name the model, its bounds file and its experiment, all three
+([sets smoke](command-line.md#sets-smoke)); its sizes are its own. Every other command but the
 `artifacts` family requires `--bounds`: the bounds file declares which parameters are inferred and
 over what box, and a posterior loads only under the bounds file it was trained with.
 
@@ -375,8 +387,8 @@ named in the singular, and its directory in the plural.
 
 - a figure window's **Save As…**, Records' **Save…** and **Lineage report…**, and `artifacts summary
   --out` each write where you choose;
-- a save, an import or a delete under Your own models, a plan saved from the window and a bench
-  experiment step 5 writes change the inputs root, as described under
+- a model or an experiment saved under Your own models, an import or a delete there, a plan saved from
+  the window and a bench experiment step 5 writes change the inputs root, as described under
   [Inputs and records](#inputs-and-records).
 
 **What a record holds.** A record's directory holds:

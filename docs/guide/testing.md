@@ -1,6 +1,6 @@
 # Testing
 
-Checked against commit 056379b6.
+Checked against commit 7a23f43f.
 
 This page is for whoever changes the code: the interpreter and the environment a check needs, the
 test gates and their markers, the card tests the fast gate runs, the command lines that run the
@@ -112,8 +112,8 @@ and the session guards).
     inference's from sets of recordings, the calibration's of a set posterior, its predictive
     check's, its step check's and input use's, its pass rule's, its narrowing round's, the averaged
     set posterior's, the card test's of the whole route, the drill's of a training ended like a power
-    cut, the prior's screened on the model's own kernel, and the identifiability report's local
-    map's and trained report's: 9 in
+    cut, the prior's screened on the model's own kernel, the identifiability report's local
+    map's and trained report's, and those of models that are not the hair bundle: 9 in
     `tests/test_statistic_sets.py`, 5 in `tests/test_between_set.py`, 5 in
     `tests/test_driven_numbers.py`, 10 in `tests/test_statistics_graphs.py`, 41 in
     `tests/test_set_simulation.py`,
@@ -122,9 +122,10 @@ and the session guards).
     `tests/test_set_predictive.py`, 2 in `tests/test_set_checks.py`, 3 in
     `tests/test_set_pass_rule.py`, 5 in `tests/test_set_rounds.py`, 3 in `tests/test_set_average.py`,
     1 in `tests/test_set_card.py`, 1 in `tests/test_set_fit_drill.py`, 2 in
-    `tests/test_set_prior.py`, 2 in `tests/test_local_map.py` and 1 in `tests/test_set_report.py`
-    ([The representation's card tests](#the-representations-card-tests)); 178 in all, in
-    twenty-three suites ([The card tests in the fast gate](#the-card-tests-in-the-fast-gate));
+    `tests/test_set_prior.py`, 2 in `tests/test_local_map.py`, 1 in `tests/test_set_report.py`, 1 in
+    `tests/test_any_model.py` and 4 in `tests/test_four_models.py`
+    ([The representation's card tests](#the-representations-card-tests)); 183 in all, in
+    twenty-five suites ([The card tests in the fast gate](#the-card-tests-in-the-fast-gate));
   - `display`: needs a real screen, and is skipped offscreen. In PowerShell,
     `$env:QT_QPA_PLATFORM = "windows"; python -m pytest -m display; Remove-Item Env:QT_QPA_PLATFORM`
     runs these on the real screen, since the root `conftest.py` only defaults the variable; they
@@ -155,7 +156,7 @@ and the session guards).
   the summary the chain and Home read, the card test in a scratch store; and the page: each design's
   block and its result page, the table of the checks that inform, what each press dispatches and
   remembers, the two sizes, how the page is made, and what it never says.
-  `tests/test_report_page.py` (61 tests): the identifiability report's page and step 1's rough
+  `tests/test_report_page.py` (64 tests): the identifiability report's page and step 1's rough
   report: what the view says of a record's results, with what a record could not read never a number,
   and what makes a figure read otherwise than it looks said beside it (a claim its confirming posterior
   refutes, a log ratio that left observations out, a coverage below its line, a time scale drawn
@@ -163,13 +164,13 @@ and the session guards).
   record's limits); that the report's row counts its claims by how they stand; what each page offers,
   refuses under its own rows and hands its stage, each design offered by a name the posterior that
   confirms reads too, and a posterior to confirm asked for only where one can answer; which record
-  is the current one, what is said of one whose files have changed, and of a point whose cell's file
-  has; what is put back when the posterior, the experiment or a file changes, and said, and that a
-  thing left unticked stays so when it goes and returns; that with a run live, when nothing is read,
-  the page opened offers what the last reading found with every choice as it stood, and a record
-  whose files no reading has looked at since it was made says so and is not said to be of changed
-  files; that a posterior brought into use then is never shown as the last one; and that nothing of
-  either page is remembered. Every step that runs
+  is the current one, what is said of one read at other recordings than its designs hold now, and of a
+  point whose cell's file has changed; what is put back when the posterior, the experiment or a file
+  changes, and said, and that a thing left unticked stays so when it goes and returns; that with a
+  run live, when nothing is read, the page opened offers what the last reading found with every
+  choice as it stood, and a record whose designs no reading has looked at since it was made says so,
+  and is not said to be of other recordings; that a posterior brought into use then is never shown
+  as the last one; and that nothing of either page is remembered. Every step that runs
   something on sets of recordings is pinned with the engine standing in: the call each press
   dispatches, with the settings it was handed, and what the step does with the record it returns. The shared stand-ins and builders are
   `tests/_fixtures.py` (`build_window`, `build_part`, `build_inference`, `build_run_host`),
@@ -184,24 +185,44 @@ and the session guards).
   and units files, what it refuses, and that one that fails half way leaves every file as it was, and
   why a run could not use a bounds file; it also holds tests of the program's look, its icons, its start
   and the requests a run makes of Windows, its seven display-marked tests among them.
-  `tests/test_input_files.py` (68 tests): the bounds, cell and units files as JSON: read back as their
+  `tests/test_input_files.py` (92 tests): the bounds, cell and units files as JSON: read back as their
   text is, a file typed wrongly refused with its place, a text bounds file with a comment that would hide a
   name refused, a name in both formats refused wherever it is
   read, and PRISM writing over none but the files it wrote and nobody changed since.
-  `tests/test_model_draft.py` (146 tests): a model as the page it is typed on holds it, with no window:
+  `tests/test_model_draft.py` (147 tests): a model as the page it is typed on holds it, with no window:
   the hair-bundle model typed in from nothing is the model of its file, down to the kernel's text; four
   other models typed, saved and read back; what PRISM proposes and that nothing typed is lost; what a
   save may change, what a copy takes, and what holds the units; what was typed since a model was opened;
   the advice on an equation that cannot be read; the trial.
-  `tests/test_builder_page.py` (78 tests): that page itself: the tables following the equations as they
+  `tests/test_builder_page.py` (79 tests): that page itself: the tables following the equations as they
   are typed, every part of a model through its control, each error under its own row, a save refused
   while a run is live, a used model opening closed, and nothing cut at the window's least size.
   `tests/test_model_import.py` (65 tests): a model's folder imported byte for byte, whole or not at all,
   what is left out named with why, what used a model, and the delete, which sends the whole folder or
-  nothing. The list of your own models, its import and its delete are in `tests/test_shell.py`.
-  `tests/test_registry.py`: the registry holds the models of your own alone, none until they are
-  loaded from their files. `tests/test_model_store.py`: the names a model may be saved under, a name
-  of a model an earlier PRISM shipped among them.
+  nothing.
+  `tests/test_experiment_draft.py` (34 tests): an experiment as the page it is typed on holds it, with
+  no window: the hair bundle's experiments typed in from nothing are those of their files; the ranges
+  proposed from the usual set, following it until one is typed; what a training cannot read refused
+  under its own row; the sets shown beside the ranges the training's own draws; which experiments stay
+  as they are; and a save writing one file, never one a person wrote.
+  `tests/test_experiment_page.py` (52 tests): that page itself, and the ways to it from the list of your
+  own models and from step 1: every part of an experiment through its control, a number half typed left
+  as it stands, a save refused, an experiment a training was made for opening closed and its copy open,
+  and nothing cut at the window's least size.
+  `tests/test_any_model.py` (43 tests, 1 of them on the card): any typed model at the frames its own
+  experiment records: the frame interval reaching the configuration, the prior's screen and every
+  record, a prior screened at another interval said so, a temperature under whatever name the model
+  gives it, and a step coarse for the model said.
+  `tests/test_any_model_window.py` (58 tests): the window's steps and the card test on such a
+  model: step 5's drives by their names and in their units, a drive typed for another posterior asked
+  about, the interval that follows the posterior in use, what steps 1, 2 and 4 say of the model, and
+  step 6's directions.
+  `tests/test_four_models.py` (4 tests, all on the card): four small models taken through the window's
+  own steps, 1 to 6 ([The representation's card tests](#the-representations-card-tests)); the models are
+  in `tests/_four_models.py`. The list of your own models, its import and its delete are in
+  `tests/test_shell.py`. `tests/test_registry.py`: the registry holds the models of your own alone,
+  none until they are loaded from their files. `tests/test_model_store.py`: the names a model may be
+  saved under, a name of a model an earlier PRISM shipped among them.
   `tests/test_drives.py`: a drive at an entry point (`core.drives`) and the conversion of physical
   units into a cell's (`core.Helpers.units`); it writes no file, and registers the two models it
   simulates in memory and takes them out again.
@@ -463,7 +484,7 @@ and the session guards).
   inside and minus infinity outside, its draws holding no history, a region that keeps none of the
   prior refused, and every row, at the round's fixed design, inside the region, a row past the guard
   drawn again whole and counted.
-  `tests/test_set_inference.py` (82 tests, 3 of them on the card): the inference from sets of
+  `tests/test_set_inference.py` (83 tests, 3 of them on the card): the inference from sets of
   recordings, which the command line's [sets infer](command-line.md#sets-infer) runs: bench recordings read with a set posterior of the typed 3D model's development family cut to
   recordings of 1 to 2 s, its networks fresh: on the processor, a tone read in cycles per unit of the
   cell's time; a recording's drive its condition's at its own frame times, a spontaneous one's 0;
@@ -645,6 +666,12 @@ and the session guards).
   step check of 8 observations at a design of a spontaneous recording and a tone, and an input use
   of 64 rows of each draw; and an input use of an average of it and a second training, 64 rows of each
   draw read by each member.
+  `tests/test_check_sets.py` (34 tests): the three sets a posterior is checked on (`core.SBI.check_sets`):
+  made from the hair bundle's experiments, they are the files shipped for it, recording for recording;
+  made from any ranges, they lie inside them, the nearest where the ranges hold no such set; a file read
+  in a set's place only when it holds that very set; a set equal to an earlier one checked once; where
+  0.69 is judged and where a posterior must only have learned something, its time scale read against the
+  part of its range its recordings leave it; and what the records keep and the pages say of all this.
   `tests/test_set_pass_rule.py` (17 tests, 3 of them on the card): the pass rule of a set posterior,
   which the command line's [sets pass-rule](command-line.md#sets-pass-rule) runs
   ([The pass rule](science.md#the-pass-rule)), for a set posterior of the typed 3D model's
@@ -658,10 +685,10 @@ and the session guards).
   it refused; each check's record written unnamed from one seed, and the rule's naming them as
   parents under keys the store will not delete them under; each check's record named by a line as it
   is written, so that a rule out of the card's memory at a later design leaves those written named;
-  and every refusal before any check runs; each design read from the file named for it when its
-  channels are the posterior's, whatever else is named after it, else from the one twin named after
-  it whose channels are, a twin that cannot be read skipped with a warning, none or two twins refused
-  naming the files read and each twin that cannot be read, with what is wrong in it; a
+  and every refusal before any check runs; a design of any name but the rule's three read from the file
+  named for it when its channels are the posterior's, whatever else is named after it, else from the
+  one twin named after it whose channels are, a twin that cannot be read skipped with a warning, none or
+  two twins refused naming the files read and each twin that cannot be read, with what is wrong in it; a
   posterior of two variables read at each design with every subset its training drew, the whole set
   first, its checks' records named under keys the store will not delete them under and its lineage
   read; and the rule passing only when every design passes with every subset, a design read as the
@@ -720,7 +747,7 @@ and the session guards).
   trainings and continued after the first, on real records, to its narrowed average; and a round of
   an average of two tiny trainings stopped right after its second training's first pass is saved,
   resumed from the kept training in its kept region, drawing none, to its narrowed average.
-  `tests/test_set_average.py` (74 tests, 3 of them on the card): the averaged set posterior, which the
+  `tests/test_set_average.py` (75 tests, 3 of them on the card): the averaged set posterior, which the
   command line's [sets average](command-line.md#sets-average) writes
   ([An averaged set posterior](science.md#an-averaged-set-posterior)), for set posteriors of the
   typed 3D model's development family cut to recordings of 1 to 2 s, their networks fresh, each of
@@ -1099,9 +1126,11 @@ and the session guards).
     pass rule `core/SBI/set_pass_rule.py`, the step check and the input use `core/SBI/set_checks.py`,
     the narrowing round `core/SBI/set_rounds.py`, the prior built on a model's own kernel
     `core/SBI/set_prior.py`, the identifiability report's local map `core/SBI/local_map.py` and its
-    trained report `core/SBI/set_report.py`, the fused simulator's two modules, the model as the page
-    it is typed on holds it `core/Helpers/model_draft.py`, which asks in what unit a run reads a drive
-    and simulates nothing with it, and the command
+    trained report `core/SBI/set_report.py`, the fused simulator's two modules, four that ask in what
+    unit a run reads a drive and simulate nothing with it (the model and the experiment as the pages they
+    are typed on hold them, `core/Helpers/model_draft.py` and `core/Helpers/experiment_draft.py`, the
+    import of a model's folder `core/Helpers/model_import.py`, and the list of the models a training
+    trains `core/SBI/set_models.py`), and the command
     line's `sets` family `core/tool/sets.py`, its `identifiability` family
     `core/tool/identifiability.py` and its `prior` `core/tool/prior.py` with, through them, the
     tool's package `core/tool/__init__.py` and its entry `core/__main__.py` (a module taken from a
@@ -1109,10 +1138,11 @@ and the session guards).
     package); the set simulation call, the set trainer and the inference are the files that import
     `core.SBI.recordings`, and the set trainer, the calibration, the predictive check and the local map
     are the four files that import the keys, so of the front ends the command line's
-    `sets` family and the window's steps run the fused simulator, and twelve of the window's files
-    enter the path of `core.drives`: the page a model is typed on and the rows of its tables through
-    `core/Helpers/model_draft.py`, the page asking `core.drives` itself for that unit, neither of them
-    simulating with it; and ten each where a press runs, and two of the steps, the plans and
+    `sets` family and the window's steps run the fused simulator, and seventeen of the window's files
+    enter the path of `core.drives`: seven only through the four that ask for a unit, none of them
+    simulating with it (the page a model is typed on, the rows of its tables, the page an experiment is
+    typed on, what the two pages share, the list of your own models, the steps' own page and what the
+    window remembers); and ten each where a press runs, and two of the steps, the plans and
     the table of recordings where they read a file: the card test of sets of recordings through
     `core/tool/sets.py`; the Prior step through `core/SBI/set_prior.py` and `core/SBI/set_records.py`; the Inference step
     through `core/SBI/set_inference.py`, `core/SBI/set_predictive.py` and, for the designs it reads,
@@ -1247,13 +1277,13 @@ and the command line's card test of them, [sets smoke](command-line.md#sets-smok
 calibration does; the trained identifiability report, `core/SBI/set_report.py`, reads a set
 posterior through the calibration; and the command line's `identifiability` family
 (`core/tool/identifiability.py`) runs the trained report, the local map and the rough report. Their
-card tests are the 120 gpu-marked tests of their nineteen suites, the card test's own, the drill's,
-the local map's and the trained report's among them, which run inside every fast gate when a card is
-present. After touching one of the twenty-two, or
+card tests are the 125 gpu-marked tests of their twenty-one suites, the card test's own, the drill's,
+the local map's, the trained report's and those of models that are not the hair bundle among them,
+which run inside every fast gate when a card is present. After touching one of the twenty-two, or
 `core/tool/sets.py`, `core/tool/identifiability.py`, `core/Solvers/nvrtc.py`,
 `core/Solvers/fused.py` or `core/SBI/recordings.py`, which they run on the card, run them alone, a
 quick check of the change rather than a gate, from the repository root:
-`python -m pytest -m gpu tests/test_statistic_sets.py tests/test_driven_numbers.py tests/test_statistics_graphs.py tests/test_set_simulation.py tests/test_set_encoder.py tests/test_set_training.py tests/test_set_inference.py tests/test_set_calibration.py tests/test_set_predictive.py tests/test_set_checks.py tests/test_set_pass_rule.py tests/test_set_rounds.py tests/test_set_average.py tests/test_set_card.py tests/test_set_fit_drill.py tests/test_set_prior.py tests/test_between_set.py tests/test_local_map.py tests/test_set_report.py -q`.
+`python -m pytest -m gpu tests/test_statistic_sets.py tests/test_driven_numbers.py tests/test_statistics_graphs.py tests/test_set_simulation.py tests/test_set_encoder.py tests/test_set_training.py tests/test_set_inference.py tests/test_set_calibration.py tests/test_set_predictive.py tests/test_set_checks.py tests/test_set_pass_rule.py tests/test_set_rounds.py tests/test_set_average.py tests/test_set_card.py tests/test_set_fit_drill.py tests/test_set_prior.py tests/test_between_set.py tests/test_local_map.py tests/test_set_report.py tests/test_any_model.py tests/test_four_models.py -q`.
 
 - `tests/test_statistic_sets.py`, 9: on the card, the generic set's two kernels compiled and loaded,
   with no warning record (a source that stopped compiling would leave torch's operations computing
@@ -1450,6 +1480,17 @@ quick check of the change rather than a gate, from the repository root:
   stage framed and finished; each `[prism]` line a record the store holds, and no other record but
   the prior; the files each inference read giving its observation's digest; the narrowed posterior's
   inference recording its consent; and the whole under 15 minutes.
+- `tests/test_four_models.py`, 4: four small models that are not the hair bundle, each typed, saved,
+  given an experiment and taken through the window's own six steps on the card, by the window's own
+  presses, at small sizes: one with no drive, filmed every 10 ms, whose three sets to check on are one
+  and the same; one of two variables, both recorded; one pushed by a force; and one pushed by two,
+  filmed at 2,400 frames a second. Each trains, is checked at its own three sets, infers recordings
+  simulated at its usual set and read from files, and narrows around them, or is told that a posterior
+  of several variables is not narrowed; every record is read back and every page is read. Nothing is
+  asked of what they learned: a training of three passes knows nothing. About 1 min 45 s in all.
+- `tests/test_any_model.py`, 1: the times a prior's screen steps along, made on the card without the
+  configuration's whole grid and held to it bit for bit, for the hair bundle's boxes, at a frame interval
+  that is no short decimal and for a slow model.
 - `tests/test_set_fit_drill.py`, 1: the command line's `sets train` for the typed 3D model over its
   own tier-1 box, its own tiny prior installed in the test's own store and named by `--prior`: a
   training of three passes of 64 rows, and a validation of 32, on the development family's own

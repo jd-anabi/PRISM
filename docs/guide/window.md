@@ -1,6 +1,6 @@
 # The window
 
-Checked against commit f43dbebb.
+Checked against commit 7a23f43f.
 
 This page describes the PySide6 window part by part: what each part is for, every setting of the six
 steps of parameter inference and what it really changes, what a run's page shows, what the window
@@ -25,7 +25,7 @@ The window opens on Home. A rail on the left lists the parts, in this order, eac
 | Home | Ctrl+1 | what to do next, where your work stands, the latest records and the last runs |
 | Parameter inference | Ctrl+2 | infer a cell's model parameters from recordings, in six steps, described below |
 | Records | Ctrl+3 | everything PRISM has written, and what each record was made from, as [Browsing the store](getting-started.md#browsing-the-store) describes |
-| Your own models | Ctrl+4 | the models you typed or imported, each with **Open**, **Open the folder** and **Delete**; **Type a model**, **Import a model…**, and the page a model is typed on, which [Defining a model of your own](recordings.md#defining-a-model-of-your-own) describes |
+| Your own models | Ctrl+4 | the models you typed or imported, each with **Open**, **Experiments**, **Open the folder** and **Delete**; **Type a model**, **Import a model…**; the page a model is typed on, which [Defining a model of your own](recordings.md#defining-a-model-of-your-own) describes; and the page an experiment is typed on, which [Typing an experiment](recordings.md#typing-an-experiment) describes |
 | Settings | Ctrl+5 | Appearance (Follow Windows, Light or Dark) and This computer: the memory limit and "Keep this computer awake while a run is live" |
 | Help | Ctrl+6, F1 | what each part's settings mean, and the keys |
 
@@ -103,9 +103,9 @@ Only one run can be live in the whole window, because a run's output is captured
 - Closing the window during a run asks "Close PRISM?". **Keep running** is the default; **Stop the
   run and close** stops the run and closes the window once it has stopped, and until then the run's
   page offers to withdraw the stop and the close. A run that fails instead leaves the window open.
-- While a run is live, Your own models saves, imports and deletes no model: each press is told "Wait
-  for the running task to finish", and what is typed stays on its page. A model can be opened and typed
-  meanwhile. Records has its own rule, in
+- While a run is live, Your own models saves, imports and deletes no model, and saves no experiment:
+  each press is told "Wait for the running task to finish", and what is typed stays on its page. A model
+  or an experiment can be opened and typed meanwhile. Records has its own rule, in
   [Browsing the store](getting-started.md#browsing-the-store).
 
 ### The dialogs
@@ -129,8 +129,11 @@ Only one run can be live in the whole window, because a run's output is captured
   region's own. The predictive check of the observation the result stands on asks it too. How each
   consent is recorded is in [The artifact store](getting-started.md#the-artifact-store).
 - **Remove this recording?** and **Remove this drive?** On Inference's table of recordings, a row
-  that holds a file or a frame interval, and a drive that holds a file, ask before they go, **Keep
-  it** being the default.
+  that holds a file, or a frame interval you typed or changed, asks before it goes, and so does a drive
+  that holds such a row. **Keep it** is the default. A blank row goes unasked, its interval only the one
+  the page filled in.
+- **Not saved yet.** Your own models asks before it opens another model or another experiment on a page
+  where something was typed and not saved. **Go on with it** is the default.
 
 ### What a run shows
 
@@ -151,8 +154,9 @@ the settings file.
   average. A stop taken during it lands at the averaging's next line of output, so the average may be
   saved before the stop is taken: the end then says so, and Records lists it; one not saved, and a
   failure in the averaging, leave **Continue** to write it.
-- **Checks** shows the pass rule's run design by design, and its result page the coverage at 0.5,
-  0.8, 0.9 and 0.95 with each line, the narrowing, the floor, and the predictive check's flagged
+- **Checks** shows the pass rule's run design by design, and its result page the recordings the design
+  holds, the coverage at 0.5, 0.8, 0.9 and 0.95 with each line, the narrowing, the floor with what the
+  posterior was held to and whether it is judged here, and the predictive check's flagged
   count with its references, reported and not judged ([The pass rule](science.md#the-pass-rule)).
   A posterior of several variables is checked at each design once for each set of them its training
   drew, and the page has a line for each: "x alone: Failed, decided here. The least coverage at 0.95
@@ -183,7 +187,7 @@ the value. **Default** is the value a box opens at and a flag falls back to.
 | step | field | flag | argument | default | what it really changes |
 |---|---|---|---|---|---|
 | 1 | Model | `--model` | the configuration's model | the first model a training on sets of recordings trains, HAIRBUNDLEGATINGSPRING3D as PRISM ships, or the model applied last while it is still listed | Which model's equations are simulated and inferred. Each press of **Apply model and options** starts a new session, even with the same model; when the session holds work it asks first ([the dialogs](#the-dialogs)). |
-| 1 | Experiment for training | `sets train --experiment` | `train_sets(experiment)` | development | The experiment file, at the top of the model's folder of experiments, whose family of recordings the posterior is trained on; the line under the list says that family in one sentence, then names the variables the experiment records. A bench experiment, in the folder `bench/` inside it, is not listed. The experiment is required: a model whose folder holds none cannot be applied. |
+| 1 | Experiment for training | `sets train --experiment` | `train_sets(experiment)` | development, or the first of the list for a model without one | The experiment, at the top of the model's folder of experiments, whose family of recordings the posterior is trained on; the line under the list says that family in one sentence, then names the variables the experiment records. **Open** opens it on the page it is typed on, and **New…** (**New experiment** for a model that has none) begins another there ([Typing an experiment](recordings.md#typing-an-experiment)). A bench experiment, in the folder `bench/` inside it, is not listed. The experiment is required: a model with none that can be used cannot be applied. |
 | 1 | Statistic sets, the learned part (under "Rarely changed") | `sets train --set`, `--no-learned` | `train_sets(sets=, learned=)` | the generic numbers whole and the learned part; for an experiment of several variables, the numbers between variables too | What each recording is read by: the generic numbers, whole or some of their groups; the numbers between variables, read off each pair of them, which only an experiment of several variables can tick; the learned part, which reads each recording's trace and spectrogram; the hand-made features. "A choice with nothing to read" is refused. It opens at its default at every launch. The default follows the experiment, and so does the row until a hand or a plan chooses otherwise; that choice stays when another experiment is chosen, but an experiment of one variable leaves the numbers between variables out of it, and a sentence under the row says so until an experiment of several brings them back or the row is edited. |
 | 1 | Units (under "Rarely changed") | none: the tool reads the model's units file | the configuration's units | the model's units file | Declares what the numbers in the bounds and cell files mean, from the model's units file, typed here, or from a units file chosen with **Choose a units file…**. It never converts them, so a change reinterprets the files rather than rescaling them. |
 | 1 | Plan | none: the tool reads no plan | none | "No plan" at every launch | Fills the forms of every step from a run plan, when **Fill the forms from this plan** is pressed ([Run plans](recordings.md#run-plans)). |
@@ -204,27 +208,27 @@ the value. **Default** is the value a box opens at and a flag falls back to.
 | 3 | Validation rows (under "Rarely changed") | `sets train --validation-rows` | `train_sets(validation_rows=)` | 4096 | The rows of the validation, drawn once. |
 | 3 | Most passes (under "Rarely changed") | `sets train --max-passes` | `train_sets(max_passes=)` | 1000 | A ceiling on passes; the time and the patience usually stop a training first. |
 | 3 | Seed (under "Rarely changed") | `sets train --seed` | `train_averaged_sets(seed=)` | blank | "Blank: drawn and recorded." The trainings take this seed and those after it. Never remembered. |
-| 3 | Saved posterior | `--posterior` on the `sets` commands | `set_records.load_set_posterior` | the posterior in use last | On the view "Use a saved posterior instead…", a saved posterior to load, its table's columns Name, Created, Kind (One training, Average of 3, Narrowed, Narrowed, average of 3), Experiment and Passed the pass rule. **Average saved trainings** averages 2 to 8 finished single trainings of one experiment into a new posterior, named in "Name of the average", with **Average these** (the command line's `sets average`). |
+| 3 | Saved posterior | `--posterior` on the `sets` commands | `set_records.load_set_posterior` | the posterior in use last | On the view "Use a saved posterior instead…", a saved posterior to load, its table's columns Name, Created, Kind (One training, Average of 3, Narrowed, Narrowed, average of 3), Experiment and Passed the pass rule. The last says "Passed at 3 of 3 designs", with ", no measured bar" after it where the posterior was held only to having learned something; "Not checked"; or "Read at other recordings", for a pass rule read at others than its designs hold now. **Average saved trainings** averages 2 to 8 finished single trainings of one experiment into a new posterior, named in "Name of the average", with **Average these** (the command line's `sets average`). |
 | 4 | Observations at each step | `sets step --observations` | `step_check_sets(observations=)` | 2000 (at least 4) | The observations the step check reads at each step. |
 | 4 | Held-out rows | `sets input-use --rows` | `input_use_sets(rows=)` | 8192 (at least 2) | The held-out rows the use of each part of the input reads. |
 | 4 | Designs (the report's page) | `identifiability report --design`, repeated | `report_sets(designs=)` | the pass rule's three | The designs the report reads the posterior at. The model's other experiments that the posterior can be read at are listed too, unticked, each by a name that a posterior trained without one of the variables reads as well: `development`, say, which a posterior of x and p reads from `development-two.json` and one of x alone from `development.json`. A narrowed posterior has no such row: it is read at its round's design. |
 | 4 | Threshold (the report's page) | `identifiability report --threshold` | `report_sets(threshold=)` | blank: no claim is made | The narrowing at which a variable is claimed needed for a parameter, above 0 and below 1. |
 | 4 | Confirming (the report's page) | `identifiability report --confirm`, repeated | `report_sets(confirming=)` | None for each variable | For each variable the training left out of some designs, a posterior trained without it, which confirms its claims or goes against them. The row stands once a threshold is typed. A variable the training kept in every design has no list, since no report can judge whether it is needed; the line under "Threshold" names it. |
 | 4 | Points of the map, Draws from the prior (the report's page) | `identifiability map --cell`, `--prior-draws` | `map_sets(cells=, prior_draws=)` | every cell of the model that gives every parameter, and 8 draws | Where the map is read: each point is simulated many times. |
-| 4 | Map at (the report's page) | `identifiability map --design` | `map_sets(design)` | the bench design | The design whose recordings the map reads, with every variable the posterior was trained on; for a narrowed posterior, its round's design alone. |
+| 4 | Map at (the report's page) | `identifiability map --design` | `map_sets(design)` | the bench design: the experiment's own recordings | The design whose recordings the map reads, with every variable the posterior was trained on; for a narrowed posterior, its round's design alone. |
 | 5 | Run on | `sets infer --recording` or `--cell` | `set_inference.infer_sets` or `infer_cell_sets` | Your recordings | "Your recordings" runs the posterior on the table of recordings grouped by drive; "A simulated cell" simulates a cell file of the model in use at a design, on the card, and runs on what it simulated. |
 | 5 | Variables recorded | `sets infer --variables` | `infer_sets(variables=)`, `infer_cell_sets(variables=)` | all of them | Which of the posterior's variables every recording holds, or which the inference reads of a simulated cell; the others are hidden, as the training hid them. A set the training never drew is refused. The row stands only for a posterior of several variables. |
-| 5 | Frame interval of every recording, in ms | `sets infer --frame-interval` (in s) | `GivenRecording(frame_interval=)` | blank at every launch | "Opens blank; fills every file's box below." A file's own box can then differ. Each must be the frame interval of the experiment the posterior was trained for. |
-| 5 | Recordings, grouped by drive | `sets infer --recording PATH=CONDITION@S`, repeated | `infer_sets(experiment, recordings)` | one blank spontaneous row | "Spontaneous recordings" first, then a group a drive, of one tone or two ("Tones at … and … Hz", with an amplitude for each), its frequency in Hz and its amplitude in N (blank at every launch); each file under its drive with its frame interval; **Add a file**, **Add a drive**. The files are "Numbered in the order they were made.", the place a refusal names a recording by. A `.csv` is read by its last columns, and the line under its row says which columns are read as which variable, marked Attention where the file may hold another variable there: read it before the press ([why](recordings.md#recording-files-and-drive-frequencies)). The drives are saved as a bench experiment named after the observation, `experiments/bench/<observation>.json` in the model's folder, when the inference starts ([The bench experiment](recordings.md#the-bench-experiment)). |
-| 5 | Fill the drives from a saved experiment | `sets infer --experiment bench/NAME` | `experiments.read_experiment` | none | **Fill the table** fills the drives, their kinds, frequencies and amplitudes, from a bench experiment saved before, a blank file row a recording. |
+| 5 | Frame interval of every recording, in ms | `sets infer --frame-interval` (in s) | `GivenRecording(frame_interval=)` | the interval the posterior in use was trained for; blank with none in use | "Opens at the interval the posterior in use was trained for, until a file is chosen; fills every file's box below." Once a file is chosen the box stays as it is, whatever posterior comes into use. A file's own box can differ. Each must be the frame interval of the experiment the posterior was trained for. |
+| 5 | Recordings, grouped by drive | `sets infer --recording PATH=CONDITION@S`, repeated | `infer_sets(experiment, recordings)` | one blank spontaneous row | "Spontaneous recordings" first, then a group a drive, of one tone or two ("Tones at … and … Hz", with an amplitude for each), its frequency in Hz and its amplitude in the unit the model gives that drive in (blank at every launch); each file under its drive with its frame interval; **Add a file**, **Add a drive**. For a posterior trained on several drives of the model, each group says which it is ("Driven by F"); for one trained on no drive, none can be added. The files are "Numbered in the order they were made.", the place a refusal names a recording by. A `.csv` is read by its last columns, and the line under its row says which columns are read as which variable, marked Attention where the file may hold another variable there: read it before the press ([why](recordings.md#recording-files-and-drive-frequencies)). The drives are saved as a bench experiment named after the observation, `experiments/bench/<observation>.json` in the model's folder, when the inference starts ([The bench experiment](recordings.md#the-bench-experiment)). |
+| 5 | Fill the drives from a saved experiment | `sets infer --experiment bench/NAME` | `experiments.read_experiment` | none | **Fill the table** fills the drives, their kinds, frequencies, amplitudes and phase, from a bench experiment saved before, a blank file row a recording. The table holds one phase for every tone, that of the first drive filled. A drive it cannot show is left out with its recordings, and named under the list with why: one at another phase, one on a drive the posterior was not trained on, one that is no tone. |
 | 5 | Cell file, with **Edit the values by hand** | `sets infer --cell` | `infer_cell_sets(cell=)` | none | "The model's own cells, from its cells folder." The link opens the file in the computer's editor, and the page reads its values again. |
-| 5 | Design to simulate it at | `sets infer --design` | `infer_cell_sets(design=)` | the bench design | One of the pass rule's three designs, read from the model's folder of experiments; for a posterior of several variables, the design of the same recordings that records them (`bench-two`). |
+| 5 | Design to simulate it at | `sets infer --design` | `infer_cell_sets(design=)` | the bench design | One of the pass rule's three designs, made from the experiment the posterior in use was trained for; the line under it says what recordings it holds. |
 | 5 | Posterior draws (under "Rarely changed") | `sets infer --n-samples` | `infer_sets(n_samples=)` | 1000 | The samples drawn from the posterior. |
 | 5 | Drive phase at the first frame (under "Rarely changed") | none | `experiments.Tone(phase=)` | 0 rad | The phase every tone of the table is at on a recording's first frame. |
 | 5 | Name of the observation, Name of the inference | `sets infer --observation-name`, `--name` | the two records' names | blank | The observation's name is required: the bench experiment is written under it. |
 | 6 | Observation | `sets round --observation` | `round_sets(observation)` | the observation the last round used | The observation on sets of recordings the region is drawn around, one an inference wrote. A narrowed posterior's list offers only its own observation. |
 | 6 | Region level | `sets round --level` | `round_sets(hpd_level=)` | 0.999 | The share of the parent's draws at the observation the region holds, along each direction narrowed. Generous on purpose; under 0.99 it says "Tighter than 0.99. Narrowing removes part of the prior for good; no later round gets it back." |
-| 6 | Directions narrowed | `sets round --directions` | `round_sets(n_directions=)` | 5 | The parent's best-constrained principal axes the region narrows; the rest keep the prior's full width. At most the model's parameters. |
+| 6 | Directions narrowed | `sets round --directions` | `round_sets(n_directions=)` | 5, or the model's parameters when it has fewer (the flag's default stays 5) | The parent's best-constrained principal axes the region narrows; the rest keep the prior's full width. At most the model's parameters. |
 | 6 | Trainings (shown, never typed) | none | the parent's members | the parent's count | "Trainings: 3, as the posterior in use": as many trainings as the posterior in use averages, each trained in the one region. |
 | 6 | Time for each training; the rows, the most passes and the seed (under "Rarely changed") | `sets round --budget-minutes`, `--pass-rows`, `--validation-rows`, `--max-passes`, `--seed` | `round_sets(wall_s=, pass_rows=, validation_rows=, max_passes=, seed=)` | as on the Training step | As on the Training step, for each of the round's trainings. |
 
@@ -243,14 +247,35 @@ around this observation**.
 **The Checks step's list.** "The pass rule" decides, a row a design: "Two spontaneous recordings",
 "The bench design" and "The largest design" for an amortized posterior, "At its round's design" for
 a narrowed one, each with **Run at this design**; **Run the pass rule at all three designs** runs
-them one after another, and the head line says "The pass rule: passed at 3 of 3 designs". "Before
-you start" says how long the three take: "in about 50 minutes" for a posterior of one variable, and
-"in about three and a half hours" for one of two, since each design is checked with each set of
-variables the training drew; for more than two no time was measured, and none is said. "Informs, and
-a tool" lists the "Step check", the "Use of each part of the input", the "Timing of a short fit" and
-"The card test", each with **Run**: they inform, and decide nothing. The card test trains, checks
-and infers at a small size on the graphics card in a scratch store that goes with it, and keeps
-nothing but its result in the run's history. "What the data can tell" lists the two readings
+them one after another, and the head line says "The pass rule: passed at 3 of 3 designs".
+
+The three are made from the experiment the posterior was trained for, and each row says what its own
+holds: "The largest set the experiment's ranges hold: 5 recordings of 0.5 s, 2 spontaneous and 3
+driven, under 3 drives." A row whose recordings are those of another says so: "The same recordings as
+'Two spontaneous recordings', so the pass rule checks them once." A design's state is the newest
+full-size reading of the recordings it holds now, so a reading made at other recordings leaves it "Not
+run yet", and the row says which it was made at.
+
+The line under the head says when a pass means less than it may seem to:
+
+- "No bar on its narrowing was measured for this model, so it was held to having learned something."
+  That is every model but the hair bundle. For a hair bundle recorded otherwise than the bar was, the
+  line names those recordings instead.
+- "It was trained on spontaneous recordings alone, so it was never checked on driven ones."
+
+"Before you start" says how long the three take only where it was measured, on the hair bundle at its
+shipped designs: "in about 50 minutes" for a posterior of one variable, and "in about three and a half
+hours" for one of two, since each design is checked with each set of variables the training drew. For
+any other posterior it says what the sets hold instead: "The three designs run one after another: sets
+of 2, 4 and 16 recordings, 1,020 s recorded in all. How long that takes is not known."
+
+"Informs, and a tool" lists the "Step check", the "Use of each part of the input", the "Timing of a
+short fit" and "The card test", each with **Run**: they inform, and decide nothing. The card test
+trains, checks and infers at a small size on the graphics card, on the model, the bounds file and
+the experiment in use, in a scratch store that goes with it, and keeps nothing but its result in the
+run's history: it says whether your own model runs through every step before a long training does.
+For an experiment of several variables it leaves out the narrowing round, and its row says so. "What
+the data can tell" lists the two readings
 [below](#the-identifiability-report-the-map-and-the-rough-report). A check's result page offers
 **All checks** and **Run again**. The pass rule's sizes are its checks' full sizes, which only
 decide at those sizes, and no box changes them; the calibration at half the step ([The calibration
@@ -285,7 +310,7 @@ report" and "The local map". Both have **Open its page**, and it is one page, in
 **Run the report** stands under the report's rows and **Map at this design** under the map's, with
 the latest result of each below them, and **Back to the checks** returns. The foot's main button
 stays the pass rule's while the page is open: **Run the pass rule at all three designs** starts that
-run, three and a half hours for a posterior of two variables, and not the report. On step 1, **The
+run, which can take hours, and not the report. On step 1, **The
 rough report…** opens a page in the form's place, with **Run the rough report**, and **Back to the
 model and options** returns. The rough report reads the statistics of the experiment shown on the
 form, applied or not, and needs no prior and no posterior, so it can be read before anything is
@@ -296,17 +321,17 @@ of the variables ticked, whatever is ticked on step 1's form. Choosing a bounds 
 nothing in step 2.
 
 Each page shows the latest record and the day it was made, of the posterior in use or, on step 1, of
-the experiment and the bounds file chosen; Records lists them all. One read at a design whose file
-has changed since is not shown, and the page says so. One made while Checks was out of sight, or of
-a posterior brought into use while a run is live, is said to be there, its designs' files not
-compared yet, until the page next reads them. Nothing is read while a run is live: the page then
-offers what its last reading found, and for a posterior that came into use since it offers nothing
-and says "What this page offers is read once the run in hand is over." The report's page follows the
-posterior in use: when another comes into use, the designs, the confirming posteriors and the map's
-design chosen for the last one are put back as they open, and the page names those it put back. The
-threshold, the draws and the points ticked stay; the points are put back too where the model's cells
-are no longer those offered before. A press that finds such a change says so and starts nothing, so
-that you can look first.
+the experiment and the bounds file chosen; Records lists them all. One read at other recordings than
+its designs hold now is not shown, and the page says so, naming the design. One made while Checks was
+out of sight, or of a posterior brought into use while a run is live, is said to be there, not compared
+yet with what its designs hold, until the page next reads them. Nothing is read while a run is live:
+the page then offers what its last reading found, and for a posterior that came into use since it
+offers nothing and says "What this page offers is read once the run in hand is over." The report's
+page follows the posterior in use: when another comes into use, the designs, the confirming
+posteriors and the map's design chosen for the last one are put back as they open, and the page
+names those it put back. The threshold, the draws and the points ticked stay; the points are put
+back too where the model's cells are no longer those offered before. A press that finds such a
+change says so and starts nothing, so that you can look first.
 
 **Reading the report's table.** A row is a design and a set of variables ("x alone", "x and p"), and
 a column a parameter.
@@ -388,9 +413,10 @@ know what it told you that `x` alone would not have. You have a posterior traine
 the shipped experiment `development-two`. The answer takes a second training.
 
 1. **Train a posterior without the variable.** It is trained on the same experiment with that
-   variable taken out: `development` is `development-two` without `p`; for an experiment of your own,
-   save a copy with the variable's channel and its entry in `keep` taken out and nothing else changed
-   ([The experiment file](recordings.md#the-experiment-file)). On Model and options choose it in
+   variable taken out: `development` is `development-two` without `p`. For an experiment of your own,
+   open it from step 1 with **Open**, press **Save a copy…**, take the variable's row out of "What is
+   recorded", change nothing else and save
+   ([Typing an experiment](recordings.md#typing-an-experiment)). On Model and options choose it in
    "Experiment for training" and press **Apply model and options**. On Prior, load the prior the
    first posterior was trained from: a posterior from any other prior is refused as a confirming one.
    On Training, give it as many trainings as the first had and the same time for each, and start it.
@@ -499,7 +525,7 @@ and this one does not read is ignored, never restored.
 | 2, Prior | the bounds file and the prior, as they come into use with a model trained for an experiment (`inference_sets/bounds`, `inference_sets/prior`) | the seven sweep and clustering boxes; the limits typed by hand, which always open on the file |
 | 3, Training | the posterior last in use, whatever brought it into use (a training's end, a load, a check's or an inference's press; `inference_sets/posterior`); Trainings to average and Time for each training, as a training starts (`inference_sets/trainings`, `inference_sets/wall_s`) | the rows under "Rarely changed" (the rows of a pass, the validation rows and the most passes) and the seed, which is never remembered |
 | 4, Checks | the posterior, as above | both boxes; the report's designs, threshold and confirming posteriors; the map's points, draws and design; the seed is drawn for each run |
-| 5, Inference | the mode; the table's drives, by their kinds and frequencies, and its files (`inference_sets/infer/recordings`); the cell file, for the model it was chosen for; the design; with a posterior of several variables, those the recordings record, put back only for a posterior of the same variables (`inference_sets/infer/variables`); all written as an inference starts (`inference_sets/infer/`); the observation it wrote (`inference_sets/observation`) | every amplitude and every frame interval, the box of every recording's among them; the draws and the drive's phase; the names and the note; the consent of a narrowed posterior, asked at every run |
+| 5, Inference | the mode; the table's drives, by their kinds and frequencies, with which drive of which model each is, and its files (`inference_sets/infer/recordings`); the cell file, for the model it was chosen for; the design; with a posterior of several variables, those the recordings record, put back only for a posterior of the same variables (`inference_sets/infer/variables`); all written as an inference starts (`inference_sets/infer/`); the observation it wrote (`inference_sets/observation`) | every amplitude, blank; every frame interval, at the one the posterior in use was trained for, and blank for the files put back; the draws and the drive's phase; the names and the note; the consent of a narrowed posterior, asked at every run |
 | 6, Narrowing round | the observation and Time for each training, as a round starts (`inference_sets/round/observation`, `inference_sets/round/wall_s`) | Region level and Directions narrowed; the rows under "Rarely changed" and the seed |
 | Records | the kind and the table's sort | nothing |
 | Settings | the appearance; the memory limit and the keep-awake switch, for this computer | nothing |
@@ -507,8 +533,9 @@ and this one does not read is ignored, never restored.
 
 So the steps remember selections (the model, the experiment, the bounds file, the saved records in
 use, the recordings' files, their drives' kinds and frequencies and the variables they record, the
-cell file, the mode and the design) and the training budget; the amplitudes and the frame intervals
-of the recordings open blank, and every other setting opens at its default on every launch. The
+cell file, the mode and the design) and the training budget; the amplitudes of the recordings open
+blank, their frame intervals are never remembered, and every other setting opens at its default on
+every launch. The
 reasons, one per rule:
 
 - **A science setting is never remembered**, because a remembered one outlives a change to
@@ -536,7 +563,7 @@ Not every part accepts every model.
 
 | part | models of your own | on the command line |
 |---|---|---|
-| Parameter inference | only one a training on sets of recordings trains (`core.SBI.set_models.trainable_models`): one with at least one parameter and an experiment file at the top of its folder of experiments. The typed 3D model ships with its experiments, and a model saved from the page it is typed on gets a first one with its save; a model no registry holds is refused. With none, step 1 says so | `prior` and the `sets` family take a model of your own with at least one parameter, and drive it at its entry points ([prior](command-line.md#prior), [sets](command-line.md#sets)); the commands of the earlier design, which took the built-in models, are gone ([Commands that are gone](command-line.md#commands-that-are-gone)) |
+| Parameter inference | step 1 lists every one with at least one parameter. One with no experiment, or none that can be used, is listed after the others and cannot be applied: step 1 says why, and offers **New experiment**. The typed 3D model ships with its experiments, and a model saved from the page it is typed on gets a first one with its save | `prior` and the `sets` family take a model of your own with at least one parameter, and drive it at its entry points ([prior](command-line.md#prior), [sets](command-line.md#sets)); the commands of the earlier design, which took the built-in models, are gone ([Commands that are gone](command-line.md#commands-that-are-gone)) |
 | Records | all | `artifacts` |
 | Your own models | all. **Open** shows every part of a model; one that a record was made with opens closed, and gains ranges or is copied | none |
 
