@@ -84,8 +84,11 @@ CANNOT_OPEN = "The experiment {} cannot be opened. {}"
 CANNOT_READ = "Its file cannot be read."
 CANNOT_BEGIN, CANNOT_READ_MODEL = "No new experiment can be begun. {}", "The files of its model cannot be read."
 #: What is said of a number typed while another unit stood beside it than the one it is read in now: an amplitude, with its
-#: drive and its unit, and the two ends of a range, by its label, or the one of them that was.
+#: drive and its unit, a noise, with its variable and what that is shown in, and the two ends of a range, by its label, or
+#: the one of them that was.
 AMPLITUDE_TYPED_IN = "The amplitude {} was typed in {}, and {} is given in {}: the number stands as it was typed."
+THE_VARIABLE = "the variable"
+NOISE_TYPED_IN = "The noise {} of {} was typed {}, and {} is shown {} now: the number stands as it was typed."
 RANGE_TYPED_IN = ("The range of the {}, {} to {}, was typed in {}, and is in {} now: its numbers stand as they were typed.")
 END_TYPED_IN = "The {} end of the range of the {}, {}, was typed in {}, and is in {} now: it stands as it was typed."
 #: How often a variable is recorded, in the line of what is rarely changed.
@@ -97,6 +100,11 @@ SAVED = "Saved {}."
 def _another(was: str, unit: str) -> bool:
     """Whether a number typed in ``was`` is another one in ``unit``; not where either is not known."""
     return bool(was and unit) and not model_store.one_unit(was, unit)
+
+
+def _in_unit(unit: str) -> str:
+    """What a number is given in, ``unit``, as a sentence says it; "" is no unit."""
+    return f"in {unit}" if unit else "with no unit"
 
 
 def _how_often(share: "float | None") -> str:
@@ -525,12 +533,16 @@ class ExperimentScreen(TypedPage):
 
     def _typed_elsewhere(self) -> list:
         """That a number stands as it was typed while another unit stood beside it: an amplitude of the usual set, once another
-        drive is chosen, and each end of a range a person typed, once the usual set is of another drive. Until it is typed
-        again."""
+        drive is chosen, a variable's noise, once it is shown in another unit or in none, and each end of a range a person
+        typed, once the usual set is of another drive. Until it is typed again."""
         said = []
         for amplitude, was, drive, unit in (row.typed_elsewhere() for row in self.drives):
             if amplitude and drive and _another(was, unit):
                 said.append(AMPLITUDE_TYPED_IN.format(amplitude, was, drive, unit))
+        for noise, was, name, unit in (row.typed_elsewhere() for row in self.variables):
+            if noise and None not in (was, unit) and (_another(was, unit) or bool(was) != bool(unit)):
+                said.append(NOISE_TYPED_IN.format(noise, name or THE_VARIABLE, _in_unit(was), name or THE_VARIABLE,
+                                                  _in_unit(unit)))
         for key in ("amp", "offset"):
             row = self.ranges[key]
             if key not in self._draft.typed or row.isHidden() or None in row.held():

@@ -300,6 +300,46 @@ def test_a_number_half_typed_goes_with_the_experiment_it_was_typed_in(page):
     assert not _said(page, "err"), _said(page, "err")
 
 
+def test_a_noise_typed_in_one_unit_and_shown_in_another_is_said(page, models):
+    """The instrument's noise is in the unit its variable is shown in. One typed for one unit, and the variable shown in
+    another since, or in none, is said before the save with both, until it is typed again; nothing is said while none is
+    chosen, of no noise, or of what an opened file holds. It stops no save."""
+    from core.gui.screens.experiment_rows import NO_UNIT
+    row = page.variables[0]
+
+    def told() -> list:
+        page.read_now()
+        return [said.removeprefix("Attention. ") for said in _said(page, "warn").split("\n") if "was typed" in said]
+
+    _type(row.name, "x")
+    row.scale.setCurrentIndex(0)
+    first = row.unit.text()
+    other = next(at for at in range(row.scale.count()) if row._units[at][1] not in ("", first))
+    second = row._units[other][1]
+    none = row.scale.findText(NO_UNIT)
+    assert told() == []
+    _type(row.noise, "2")
+    assert told() == []
+    row.scale.setCurrentIndex(other)
+    assert told() == [f"The noise 2 of x was typed in {first}, and x is shown in {second} now: the number stands as it was "
+                      "typed."]
+    assert not any("noise 2" in said for said in _said(page, "err").split("\n"))
+    row.scale.setCurrentIndex(none)
+    assert told() == [f"The noise 2 of x was typed in {first}, and x is shown with no unit now: the number stands as it was "
+                      "typed."]
+    row.scale.setCurrentIndex(0)
+    assert told() == []
+    row.scale.setCurrentIndex(other)
+    _type(row.noise, "3")
+    assert told() == []                                                  # typed again, in the unit it stands in
+    row.scale.setCurrentIndex(0)
+    _type(row.noise, "0")
+    row.scale.setCurrentIndex(other)
+    assert told() == []                                                  # nothing is nothing in any unit
+    page.load(HAIR, "development")
+    assert told() == []
+
+
 def test_a_number_typed_in_one_unit_and_read_in_another_is_said(page, models):
     """An amplitude and its range typed under a drive in newtons are the same numbers under one in piconewtons. Each is said
     before the save, with the number, until it is typed again, one end of the range alone where the other was; neither

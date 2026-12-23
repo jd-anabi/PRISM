@@ -194,11 +194,13 @@ class RecordedRow(_Begun):
         self.scale.setFixedWidth(design.scaled(SCALE_W))
         self.noise = HeldNumber()
         self.unit = _unit("", widest(scales.values()))
+        self._beside = None                                      # what the noise was in as it was typed: ``_shown_in``
         self.share = ShareRow()
         for at, part in enumerate((self.name, self.expr, self.scale, self.noise, self.unit, self.remove)):
             self.grid.addWidget(part, 0, at)
         self.grid.addWidget(self.line, 1, 0, 1, 6)
         variable_columns(self.grid, scales.values())
+        self.noise.textChanged.connect(self._noise_typed)        # first, so that the page reads the unit it was typed in
         for field in (self.name, self.expr, self.noise, self.share.share):
             field.textChanged.connect(self.changed)
         self.scale.currentIndexChanged.connect(self._scale_chosen)
@@ -210,6 +212,19 @@ class RecordedRow(_Begun):
     def _say_the_unit(self) -> None:
         at = self.scale.currentIndex()
         self.unit.setText(self._units[at][1] if at >= 0 else "")
+
+    def _shown_in(self) -> "str | None":
+        """The unit the variable is shown in, "" for none, and None while nothing is chosen."""
+        return self.unit.text() if self.scale.currentIndex() >= 0 else None
+
+    def _noise_typed(self, _text: str) -> None:
+        self._beside = self._shown_in()
+
+    def typed_elsewhere(self) -> tuple:
+        """The noise as it stands, "" for none and for what is no number yet, what it was in as it was typed, the variable's
+        name, and what that is shown in: for the page, which says it where the two units are not one."""
+        noise = self.noise.text().strip() if self.noise.value_or_none() else ""      # zero is zero in any unit
+        return noise, self._beside, self.name.text().strip(), self._shown_in()
 
     def number(self, at: int) -> None:
         """Name every control for a screen reader, as the variable in place ``at``."""
@@ -230,6 +245,7 @@ class RecordedRow(_Begun):
         self.expr.setCursorPosition(0)
         self._show_in(held["scale"])
         self.noise.hold(held["noise"])
+        self._beside = self._shown_in()                          # a noise is held in what its variable is shown in
         self.share.share.hold(held["keep"])
 
     def _show_in(self, chosen: "str | None") -> None:
@@ -246,6 +262,7 @@ class RecordedRow(_Begun):
         """What stands in ``old``, this variable's row as it was made for its model's units before."""
         _stand_as([*self._fields(), self.share.share], [*old._fields(), old.share.share])
         self._show_in(old.value()["scale"])
+        self._beside = old._beside
         self.began = old.began
 
     def _fields(self) -> list:

@@ -221,11 +221,11 @@ line ends.
   proposed from the usual set, following it until one is typed; what a training cannot read refused
   under its own row; the sets shown beside the ranges the training's own draws; which experiments stay
   as they are; and a save writing one file, never one a person wrote.
-  `tests/test_experiment_page.py` (59 tests): that page itself, and the ways to it from the list of your
+  `tests/test_experiment_page.py` (60 tests): that page itself, and the ways to it from the list of your
   own models and from step 1: every part of an experiment through its control, a number half typed left
-  as it stands and gone with its experiment, one typed in a unit that has changed since said, a save
-  refused, an experiment a training was made for opening closed and its copy open, and nothing cut at
-  the window's least size.
+  as it stands and gone with its experiment, one typed in a unit that has changed since said (an
+  amplitude, an end of a range, a noise), a save refused, an experiment a training was made for opening
+  closed and its copy open, and nothing cut at the window's least size.
   `tests/test_input_copies.py` (45 tests): the copy a record keeps of each file it was made from, as it
   was read, whatever became of the file since; a copy that cannot be written, or was changed, said and
   never a run lost for it; and a prior or a posterior refused, as it is loaded and as a run is handed
