@@ -537,9 +537,9 @@ def test_prism_overwrites_only_what_it_wrote(kind, tmp_path):
 
 
 def test_starts_are_no_reason_to_refuse_a_cell(tmp_path):
-    """No run reads the starts a cell gives. A person's cell that differs in them alone holds what PRISM would write, so it is
-    left as it is and stops nothing, in either format, and so does one that gives a scale or a drive beside; PRISM's own is
-    written again, so that it says what the model does. One with other variables' starts is another cell."""
+    """No run reads the starts a cell gives. A person's cell that differs in them alone holds what PRISM would write, so it
+    is left as it is and stops nothing, in either format, and so does one that gives a scale or a drive beside; PRISM's own
+    is written again, so that it says what the model does. One with other variables' starts is another cell."""
     path, text = tmp_path / "default.json", _written("cell")
     start = next(line for line in _AS_TEXT["cell"].splitlines() if "_init" in line)
     moved = start.replace(start.split("=")[1], " 0.625")
@@ -549,7 +549,7 @@ def test_starts_are_no_reason_to_refuse_a_cell(tmp_path):
     there.write_text(_AS_TEXT["cell"].replace(start, moved.replace("_init", "z_init")), encoding="utf-8")
     assert not input_files.already_holds(path, text)
     there.write_text(_AS_TEXT["cell"] + "f_scale = 10\n# Forcing Parameters\namp = 0\n", encoding="utf-8")
-    assert input_files.already_holds(path, text)                                    # more than PRISM would write, and all of it
+    assert input_files.already_holds(path, text)                                    # all PRISM would write, and more
     there.write_text(_AS_TEXT["cell"].replace("x_scale", "f_scale"), encoding="utf-8")
     assert not input_files.already_holds(path, text)
     there.unlink()

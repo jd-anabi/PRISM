@@ -95,11 +95,12 @@ recordings simulated at the usual set, written as the files ``sets infer`` reads
 infers, the observation that inference writes read back and its digest held to the recordings written; a predictive check
 of that observation; a narrowing round of two passes around it; and an inference from the narrowed posterior on the same
 files, the posterior read with the consent to read a narrowed one. A round narrows a posterior of one variable alone, so
-for an experiment of several the card test leaves out the last two, and says so. Each stage is framed on the console (its banner,
-then its seconds, or the stage it failed in), and each record it writes is reported. The stages' seeds are the seed
-given and those after it, one a stage, so that no stage draws what another drew. It writes to a fresh temporary store
-unless ``--store-root`` names one, and the recordings it simulates are written in a folder of their own inside that
-store. It shows that the route runs on the card, not that anything is calibrated: at these sizes no check has power.
+for an experiment of several the card test leaves out the last two, and says so. Each stage is framed on the console
+(its banner, then its seconds, or the stage it failed in), and each record it writes is reported. The stages' seeds are
+the seed given and those after it, one a stage, so that no stage draws what another drew. It writes to a fresh temporary
+store unless ``--store-root`` names one, and the recordings it simulates are written in a folder of their own inside
+that store. It shows that the route runs on the card, not that anything is calibrated: at these sizes no check has
+power.
 
 Torch-free at import, like every parser module: the stage modules are imported inside the handlers, so ``--help``
 costs no torch import.

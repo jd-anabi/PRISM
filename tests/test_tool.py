@@ -1491,7 +1491,8 @@ def test_every_sets_smoke_flag_reaches_the_card_test(tool_env, monkeypatch, caps
     assert experiment == experiments.read_experiment(folder / "development.json")
     assert [check_sets.read(folder, name, experiment) for name in tool_sets.SMOKE_DESIGNS] == [
         experiments.read_experiment(folder / f"{name}.json") for name in ("spontaneous-pair", "bench")]
-    assert "stages=prior,train,sbc,step,input-use,infer,ppc,round,infer narrowed " in out and "'development' family" in out, out
+    assert "stages=prior,train,sbc,step,input-use,infer,ppc,round,infer narrowed " in out, out
+    assert "'development' family" in out, out
     assert set(kw) == {"prior", "seed", "device", "store"}
     assert (kw["prior"], kw["seed"], kw["device"]) == ("tp", 7, "cpu")
     assert Path(kw["store"].root) == given_root
@@ -1644,13 +1645,15 @@ def test_the_sets_family_help_costs_no_torch(tool_env, monkeypatch, capsys, tmp_
     configuration and the names alone; no parser of the family matches an abbreviated option. The timing of a short fit
     takes the training's flags but the resumption of a kept one, the count of trainings and the continuation after a
     finished one, and the inference takes the observation's name; the card test takes the model, the bounds file, the
-    experiment, --device, --seed, --store-root and --prior alone, none of them required, and is the one mode whose store is a fresh temporary one unless --store-root names one. A bare
-    ``sets`` names its modes. Ctrl-C gets each mode's own note: a set training and a narrowing round name their kept
-    training, and a set training the continuation of an average stopped between two of its trainings, an inference names the observation a stop between its two records leaves, and how to remove it, an
-    average, a calibration, a predictive check, a step check, an input use and a timing say that they keep nothing
-    until they are whole, the pass rule that the checks it finished are kept and its own record is written only once
-    every design is checked, and the card test that what its finished stages wrote stays in its store and nothing
-    resumes it. ``--help`` costs no torch import, checked in a FRESH interpreter because this process imported torch
+    experiment, --device, --seed, --store-root and --prior alone, none of them required, and is the one mode whose store
+    is a fresh temporary one unless --store-root names one. A bare ``sets`` names its modes. Ctrl-C gets each mode's own
+    note: a set training and a narrowing round name their kept training, and a set training the continuation of an
+    average stopped between two of its trainings, an inference names the observation a stop between its two records
+    leaves, and how to remove it, an average, a calibration, a predictive check, a step check, an input use and a timing
+    say that they keep nothing until they are whole, the pass rule that the checks it finished are kept and its own
+    record is written only once every design is checked, and the card test that what its finished stages wrote stays in
+    its store and nothing resumes it. ``--help`` costs no torch import, checked in a FRESH interpreter because this
+    process imported torch
     long ago."""
     import subprocess
     import sys

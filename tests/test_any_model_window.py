@@ -27,6 +27,7 @@ from core.artifacts import ArtifactStore, default_store, use_store
 from core.experiments import Box, ComponentSpec, Condition, Fixed, Recording
 from core.Helpers import model_store
 from core.SBI import set_records
+from tests._dialogs import asked, forget_asked
 from tests._fixtures import (_prior_artifact, build_window, install_config, install_draft, qt_app, recording_dispatch,
                              set_posterior_record, sets_draft, two_drives_model)
 from tests._runs import turn_until
@@ -336,6 +337,22 @@ def test_the_table_before_any_posterior_speaks_of_the_model_step_1_holds(models)
     assert not other.groups.add_drive_button.isVisibleTo(other)
 
 
+def test_the_table_before_step_1_holds_a_model_speaks_of_the_one_it_opens_on(models, monkeypatch):
+    """As its lists of files do. The two lists of a drive show the arrow every list has."""
+    from core.gui.widgets.choice import Choice
+    for name in registry.user_model_names():                   # those an earlier test left, which step 1 would list
+        monkeypatch.delitem(registry._SPECS, name)
+    pushed = _saved("PUSHED", (("v", None),))
+    _experiment(pushed, ("v",))
+    page = build_window().part("inference").infer_panel
+    page.modes.set_value("recordings")
+    page.read_facts()
+    page.groups.add_drive_button.click()
+    drive, = page.groups.drives()
+    assert "m/s" in _words(drive)
+    assert isinstance(drive.which, Choice) and isinstance(drive.kind, Choice)
+
+
 # ── the table filled from a saved experiment ─────────────────────────────────────────────────────────────────────────
 def _tone(entry: str, freq: float = 30.0, *, kind: str = "sin", offset: float = 0.0) -> ComponentSpec:
     settings = {"sin": {"amp": 1e-7, "freq": freq, "phase": 0.0, "offset": offset}, "step": {"amp": 1e-7, "onset": 0.5}}
@@ -378,9 +395,9 @@ def test_a_fill_leaves_a_drive_the_table_cannot_show_and_says_which(models):
     assert [entry.drive for entry in page.groups.entries()] == [0, 1, 1, 2, 2], "a recording under another's drive"
     kind, said = _line(page, "bench")
     assert kind == "warn"
-    assert said == ("4 drives of earlier are left out, with their recordings: three has 3 tones, and a drive here has one or "
-                    "two; stepped is not of tones alone; pushed has a constant part, which a drive here has not; across is on "
-                    "F and G at once.")
+    assert said == ("4 drives of earlier are left out, with their recordings: three has 3 tones, and a drive here has one "
+                    "or two; stepped is not of tones alone; pushed has a constant part, which a drive here has not; across "
+                    "is on F and G at once.")
 
 
 def test_a_fill_that_leaves_nothing_out_says_nothing(models):
@@ -405,8 +422,8 @@ def test_a_fill_leaves_a_drive_the_posterior_never_drew(models):
     _bench(page, trained, {"mine": (_tone("F", 12.0),), "other": (_tone("G", 13.0),)})
     drive, = page.groups.drives()
     assert drive.tone_values() == ((12.0, 1e-7),)
-    assert _line(page, "bench") == ("warn", "One drive of earlier is left out, with its recordings: other is on G, which the "
-                                            "posterior in use was not trained on.")
+    assert _line(page, "bench") == ("warn", "One drive of earlier is left out, with its recordings: other is on G, which "
+                                            "the posterior in use was not trained on.")
 
 
 # ── the frame interval, once no file is there ────────────────────────────────────────────────────────────────────────
@@ -466,6 +483,32 @@ def test_a_step_coarse_for_the_model_is_said_at_the_first_two_steps(models):
     assert not any("longest time scale" in said for said in _warned(second))
 
 
+def test_the_rough_report_says_a_model_too_slow_for_its_experiments_frames(models, monkeypatch):
+    """Step 1's rough report on ranges whose longest time scale is past what a run takes in a frame of the experiment says
+    so, with the longest it could be, and no press of its button starts it."""
+    from core.SBI import frame_steps
+    model = _saved("CREEPING", time=(500.0, 300.0, 4000.0))
+    _experiment(model)
+    window = build_window()
+    window._on_user_models_changed()
+    page = window.part("inference").config_panel
+    page.model_combo.setCurrentText(model)
+    page.read_facts()
+    page.rough_button.click()
+    rough = page.rough_page
+    files = rough.picker.combo
+    files.setCurrentIndex(files.findData("default.json"))
+    page.read_facts()
+    said = frame_steps.too_slow(4.0, 0.001)
+    assert "below 3 s, and it is 4 s" in said
+    line = rough.form.rows["bounds"].line
+    assert page.rough_open and (line.kind, line.words) == ("err", said)
+    seen = recording_dispatch(monkeypatch)
+    forget_asked()
+    rough.run_button.click()
+    assert seen == [] and asked().sentence == said
+
+
 def test_a_drives_scale_is_said_to_change_nothing_only_where_no_recording_is_driven(models):
     """The ranges give each drive a scale. A posterior trained for an experiment that drives neither learns neither, one
     for an experiment of one learns that one, and one of both has nothing said."""
@@ -479,10 +522,10 @@ def test_a_drives_scale_is_said_to_change_nothing_only_where_no_recording_is_dri
     ends = ("cannot change what is observed, so its estimate will be the prior's. Choose a bounds file that does not list "
             "it, or an experiment that draws {}.")
     told = {
-        "quiet": ["This bounds file lists f_scale, but a posterior trained on it reads spontaneous recordings only, where no "
-                  "drive acts: f_scale " + ends.format("drives"),
-                  "This bounds file lists g_scale, but a posterior trained on it reads spontaneous recordings only, where no "
-                  "drive acts: g_scale " + ends.format("drives")],
+        "quiet": ["This bounds file lists f_scale, but a posterior trained on it reads spontaneous recordings only, where "
+                  "no drive acts: f_scale " + ends.format("drives"),
+                  "This bounds file lists g_scale, but a posterior trained on it reads spontaneous recordings only, where "
+                  "no drive acts: g_scale " + ends.format("drives")],
         "one": ["This bounds file lists g_scale, but a posterior trained on it reads no recording driven by G: g_scale "
                 + ends.format("that drive")],
         "both": []}
@@ -514,8 +557,8 @@ def test_how_long_a_prior_takes_is_said_from_a_build_of_the_same_model(models):
 
     assert built(1, 92, None) == ("The last build on this computer took 1 min 32 s, and does not say of which model, so the "
                                   "time is not known for this one.", "Build a new prior")
-    assert built(2, 45, "OTHERONE") == ("The last build on this computer took 45 s, of the model OTHERONE, so the time is not "
-                                        "known for this one.", "Build a new prior")
+    assert built(2, 45, "OTHERONE") == ("The last build on this computer took 45 s, of the model OTHERONE, so the time is "
+                                        "not known for this one.", "Build a new prior")
     words = "Build a new prior (about a minute and a half)"
     assert built(3, 92, model) == ("About a minute and a half: the last build on this computer took 1 min 32 s.", words)
     assert built(4, 45, "OTHERONE") == (
@@ -621,6 +664,21 @@ def test_a_scales_unit_is_the_one_its_drive_is_given_in(models):
     assert used.cfg.inferred_labels[-4:] == [
         r"$x_{\mathrm{scale}}$ (nm/ND)", r"$t_{\mathrm{scale}}$ (ms/ND)", r"$v\_scale$ (nm / ms per ND)",
         r"$push$ (pN/ND)"]
+
+
+def test_the_usual_experiment_is_the_one_step_1_opens_on(models):
+    """A model with no experiment named development is not told that its own is changed from a usual one it has not: the
+    usual one is the first of its list, which step 1 opens on, and another of the model's is changed from that."""
+    model = _saved("QUIET")
+    screen = _in_use(model, _experiment(model)).screen
+    for name, differs in (("bench-set", False), ("wider", True)):
+        _experiment(model, name=name)
+        install_draft(screen, sets_draft(model, name))
+        screen.config_panel.list_models()
+        screen.prior_panel.read_facts()
+        said = " ".join(_words(screen.prior_panel))
+        assert "development" not in said, said
+        assert ("Experiment for training wider (usual bench-set)" in said) is differs, said
 
 
 def test_why_a_model_cannot_be_taken_is_never_that_it_has_a_drive(models, monkeypatch):

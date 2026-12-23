@@ -1280,7 +1280,8 @@ def _longest_interval(draft: Draft) -> tuple[float, str]:
     with them, and whose it is, as a sentence says it after the number: the frames a run of it can have that take the
     longest step, and that let its time scale be the longest. The one PRISM's first experiment has, and "", for a model with
     none."""
-    held = [experiment.frame_interval for _what, _path, experiment in _experiments_of(draft.original)] if draft.original else []
+    read = _experiments_of(draft.original) if draft.original else []
+    held = [experiment.frame_interval for _what, _path, experiment in read]
     return (max(held), ", the longest frame interval among this model's experiments,") if held else (
         experiments.FRAME_INTERVAL_S, "")
 
@@ -1324,8 +1325,8 @@ def _judge_trial(draft: Draft, compiled, doc: dict, units: dict, interval: float
         at = int(ran_away.any(dim=0).nonzero()[0])
         which = compiled.var_names[int(ran_away[:, at].nonzero()[0])]
         return [Line("err", f"A trial of {TRIAL_STEPS} steps does not stay finite: {which} is no number any more after step "
-                            f"{at}. Its step is the longest a run takes, {frame_steps.in_ms(interval)}{whose} over the upper "
-                            f"limit of t_scale, and a higher limit makes it finer: try that first. Then look at the "
+                            f"{at}. Its step is the longest a run takes, {frame_steps.in_ms(interval)}{whose} over the "
+                            f"upper limit of t_scale, and a higher limit makes it finer: try that first. Then look at the "
                             f"equations, the usual values and the starts.", field="equation")]
     most = "" if _too_slow(draft, units, interval) else (
         f", and the upper limit of t_scale is under {frame_steps.longest_time_scale(interval):g} s, the most it can be")
@@ -1700,8 +1701,8 @@ def _cell_to_copy(draft: Draft, name: str, texts: dict, compiled, given) -> tupl
 
 
 def _otherwise_in_the_cell(draft: Draft, compiled, given, cell: Path) -> list[str]:
-    """Each usual value that the cell file ``cell`` gives otherwise than the page, with both numbers. Its starts are left out:
-    no run reads them."""
+    """Each usual value that the cell file ``cell`` gives otherwise than the page, with both numbers. Its starts are left
+    out: no run reads them."""
     _starts, params, scales, _drives = file_manager.parse_values_file(cell)
     return [f"{one} {_said(held)}, not {_said(typed)}" for one, held, typed in (
         *((one, params[one], draft.params[one]["value"]) for one in compiled.param_names),

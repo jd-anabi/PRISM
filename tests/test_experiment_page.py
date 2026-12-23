@@ -426,7 +426,8 @@ def test_a_drive_given_as_a_speed_has_a_constant_speed(page, models):
     drive.entry.setCurrentIndex(1)
     page.read_now()
     assert row.unit.text() == "m/s" and row.label.text() == "Constant speed"
-    assert row.lo.accessibleName() == "Lower end of constant speed" and row.hi.accessibleName() == "Upper end of constant speed"
+    assert (row.lo.accessibleName(), row.hi.accessibleName()) == ("Lower end of constant speed",
+                                                                  "Upper end of constant speed")
     assert "Constant speed: none." in page.fold.summary.text()
 
 
@@ -746,7 +747,8 @@ def test_a_drive_the_model_no_longer_has_can_be_taken_out_of_the_ranges(page, mo
     choose(monkeypatch, other=True)
     page.drives[1].remove.click()
     page.read_now()
-    assert len(page.drives) == 1 and page.ranges["entries"].line.words == f"{model} has no drive G." and page.ranges["entries"].isVisibleTo(page)
+    entries = page.ranges["entries"]
+    assert len(page.drives) == 1 and entries.line.words == f"{model} has no drive G." and entries.isVisibleTo(page)
     ticks["G"].setChecked(False)
     page.read_now()
     assert page.ranges["entries"].line.words == "" and not _said(page, "err")

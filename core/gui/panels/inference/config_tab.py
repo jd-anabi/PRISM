@@ -862,9 +862,9 @@ class ConfigPanel(StepPage):
     # ── the experiments ──
     def _read_experiments(self, model, units: tuple = ()) -> None:
         """The experiments at the top of the model's folder of experiments, each read whole and held to the model, listed
-        again: the one shown stands while it is listed, else ``development``, else the first; with them the model's longest
-        time scale, in the ``units`` of its file where they were just read. The line of its family and the statistic sets
-        follow."""
+        again: the one shown stands while it is listed, else ``development``, else the first, which is the row's usual one;
+        with them the model's longest time scale, in the ``units`` of its file where they were just read. The line of
+        its family and the statistic sets follow."""
         names = experiment_names(config.experiments_folder(model)) if model else ()
         compiled, read = getattr(registry.get(model), "compiled", None) if names else None, {}
         ranged = set_models.scales_ranged(set_models.bounds_files(model)) if names else None
@@ -879,6 +879,8 @@ class ConfigPanel(StepPage):
             except Exception as error:               # noqa: BLE001 -- a file that cannot be read is said, not raised
                 read[name] = (None, EXPERIMENT_TROUBLE_TEXT.format(name, f"{type(error).__name__}: {error}"))
         self._experiments = read
+        opens_on = USUAL_EXPERIMENT if USUAL_EXPERIMENT in names or not names else names[0]
+        self.form.rows["experiment"].set_usual(opens_on)
         choice, shown = self.experiment_choice, self._experiment_shown()
         listed = tuple(choice.itemData(at) for at in range(choice.count()))
         if listed != names:
@@ -887,8 +889,7 @@ class ConfigPanel(StepPage):
                 choice.clear()
                 for name in names:
                     choice.addItem(name, name)
-                pick = shown if shown in names else USUAL_EXPERIMENT if USUAL_EXPERIMENT in names else None
-                choice.setCurrentIndex(choice.findData(pick) if pick is not None else 0 if names else -1)
+                choice.setCurrentIndex(choice.findData(shown if shown in names else opens_on) if names else -1)
             finally:
                 choice.blockSignals(False)
             if self._experiment_shown() != shown:
@@ -1124,7 +1125,8 @@ class ConfigPanel(StepPage):
         if not reason and self._shown_trainable() and experiment is not None:
             said.append(Fact("info", APPLYING_TEXT.format(experiment)))
             read, _trouble = self._experiments.get(experiment, (None, ""))
-            coarse = frame_steps.coarse_step(read.frame_interval, self._longest) if read is not None and self._longest else ""
+            known = read is not None and self._longest
+            coarse = frame_steps.coarse_step(read.frame_interval, self._longest) if known else ""
             if coarse:
                 said.append(Fact("warn", coarse))
         words, _where, trouble = self._units_read.get(model, ("", "", ""))

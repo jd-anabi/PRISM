@@ -641,8 +641,8 @@ def test_a_copy_of_a_kept_trainings_ranges_says_that_it_will_stay_as_it_is(model
     build_set_fit_record(default_store(), posterior_name="late", experiment=_held("development"))
     draft = open_experiment(HAIR, "development")
     draft.name, draft.spontaneous["count"] = "four", 4
-    told = ("The ranges are those of the kept training 'late', so once saved this one stays as it is, until that training is "
-            "finished or deleted.")
+    told = ("The ranges are those of the kept training 'late', so once saved this one stays as it is, until that training "
+            "is finished or deleted.")
     assert told in _said(_sound(draft), "warn").split("\n")
     draft.variables[0]["noise"] = 0.25
     assert "kept training" not in _said(_sound(draft))
@@ -792,7 +792,8 @@ def test_a_scale_that_a_bounds_file_alone_ranges_is_one_the_model_has(models, tm
                        family=replace(held.family, keep={"y": 1.0}))
         _file(name, model).write_text(experiments.experiment_text(made), encoding="utf-8")
     bounds = config.bounds_folder(model)
-    text = ("# Non-dimensional Parameters\nmu in (0.5, 2)\nd0 in (0.01, 1)\n\n# Dimensional Parameters\nx_scale in (1, 100)\n"
+    text = ("# Non-dimensional Parameters\nmu in (0.5, 2)\nd0 in (0.01, 1)\n\n# Dimensional Parameters\n"
+            "x_scale in (1, 100)\n"
             "t_scale in (5, 20)\nf_scale in (0.5, 2)\ng_scale in (0.5, 2)\n{}\n# Forcing Parameters\n")
     mine, sentence = bounds / "mine.txt", f"It shows y in y_scale, which {model} does not have."
     away = tmp_path / "away"

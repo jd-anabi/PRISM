@@ -418,10 +418,11 @@ class InferPanel(StepPage):
 
     def _show_the_drives(self) -> None:
         """The drives the table offers, each in its own unit: those the posterior in use was trained on, and with none in
-        use those of the model step 1 holds."""
+        use those of the model step 1 holds, or opens on while it holds none."""
         from core.SBI import set_models
         experiment = getattr(self._set_posterior(), "experiment", None)
-        self.groups.set_drives(set_models.drives_of(getattr(experiment, "model", None) or self._model(), experiment))
+        model = getattr(experiment, "model", None) or self._model() or opening_model() or None
+        self.groups.set_drives(set_models.drives_of(model, experiment))
 
     def _give_the_interval(self) -> None:
         """The box of every recording's frame interval filled with that of the experiment the posterior in use was trained

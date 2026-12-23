@@ -349,8 +349,8 @@ TOOK_TEXT = "{}: the last build on this computer took {}."
 #: whose it was, whose time is none of this one's.
 TOOK_OF_THIS_TEXT = "{}: the last build of this model on this computer took {}."
 TOOK_OF_ANOTHER_TEXT = ("The last build on this computer took {}, of the model {}, so the time is not known for this one.")
-TOOK_OF_NONE_TEXT = ("The last build on this computer took {}, and does not say of which model, so the time is not known for "
-                     "this one.")
+TOOK_OF_NONE_TEXT = ("The last build on this computer took {}, and does not say of which model, so the time is not known "
+                     "for this one.")
 #: How a posterior trained on a bounds file reads, by the kind of observation a configuration made from it has.
 READS = {"chi": "a frequency response", "forced": "a spontaneous recording and one driven recording",
          "spontaneous": "a spontaneous recording only"}
@@ -867,8 +867,8 @@ AMPLITUDES_BLANK_TEXT = "{}: an amplitude is blank."
 EMPTY_DRIVE_TEXT = "{} holds no recording: add a file, or remove the drive."
 #: A drive that stands in the table while several may be meant, and while the posterior in use reads none.
 WHICH_DRIVE_TEXT = "{}: say which drive it is on."
-NO_DRIVE_READ_TEXT = ("{}: the posterior in use was trained on spontaneous recordings alone, and reads no driven one. Remove "
-                      "this drive.")
+NO_DRIVE_READ_TEXT = ("{}: the posterior in use was trained on spontaneous recordings alone, and reads no driven one. "
+                      "Remove this drive.")
 #: Under the list of saved experiments, once one has filled the table but for a drive the table does not hold.
 ONE_LEFT_OUT_TEXT = "One drive of {} is left out, with its recordings: {}."
 LEFT_OUT_TEXT = "{} drives of {} are left out, with their recordings: {}."

@@ -31,7 +31,7 @@ import threading
 from dataclasses import dataclass
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 from core import experiments
 from core.refusals import Refusal
@@ -39,6 +39,7 @@ from core.refusals import Refusal
 from .. import design, style
 from ..step_facts import LEADS, Fact, RemoveQuestion, columns_fact
 from .ask import ask
+from .choice import Choice
 from .form import RowTable, dress
 from .labeled_inputs import FloatField, PathField
 from .message_row import MessageRow
@@ -319,7 +320,7 @@ class Group(QWidget):
         box.setSpacing(design.scaled(design.GAP["field_message"]))
         self.which = None
         if tones:
-            self.which = QComboBox()
+            self.which = Choice()
             self.which.setAccessibleName(WHICH_WORDS)
             self.which.setPlaceholderText(WHICH_WORDS)
             self.which.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
@@ -341,7 +342,7 @@ class Group(QWidget):
             title.setTextFormat(Qt.PlainText)
             head.addWidget(title)
         else:
-            self.kind = QComboBox()
+            self.kind = Choice()
             for count, words in KINDS:
                 self.kind.addItem(words, count)
             self.kind.setCurrentIndex(self.kind.findData(tones))

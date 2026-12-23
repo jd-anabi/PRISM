@@ -751,7 +751,8 @@ class PriorPanel(StepPage):
         except Exception:                    # noqa: BLE001 -- what a session holds may be anything
             said = []
         try:
-            unread = {} if self._experiment is None else set_models.never_read(self._experiment, cfg.model, cfg.rescale_params)
+            unread = ({} if self._experiment is None
+                      else set_models.never_read(self._experiment, cfg.model, cfg.rescale_params))
             built, quiet = bounds_in_use(cfg), self._experiment is None or not self._experiment.family.driven
             text = (FORCE_SCALE_TYPED_TEXT if not built else
                     FORCE_SCALE_TEXT if not self._typed() and _named(self.bounds_picker.key()) == _named(built)
