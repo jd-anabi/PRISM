@@ -7,7 +7,8 @@ A fact is a marker with its lead word, one or two plain sentences, and, for what
 beside the button. Every "Error." and every "Blocked." blocks and nothing else does, and a fact that says otherwise is
 refused as it is made, so that a marker never disagrees with the button.
 
-Nothing here imports the toolkit or the engine: a step's facts are worked out and tested as values, with no widget.
+Nothing here imports the toolkit or loads torch, and of the engine only the rule of a recording's length and the
+refusals' words are read: a step's facts are worked out and tested as values, with no widget.
 """
 import math
 from collections.abc import Callable, Iterable, Sequence

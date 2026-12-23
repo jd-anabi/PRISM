@@ -75,7 +75,8 @@ The configuration is in three files: `pytest.ini` (the test folders and the mark
 The suites' inputs are the hair bundle's eighteen files in `tests/inputs`: its model file, its units, three
 bounds files, four cells and nine experiments. For each run the root `conftest.py` copies them into a
 new folder for temporary files, names that folder in `PRISM_RESOURCES` before anything imports
-`core.config`, and removes it as the run ends. So a run finds the same model on every computer, with
+`core.config`, and removes it as the run ends (one a killed run left goes as a later run starts, once a
+day old). So a run finds the same model on every computer, with
 your own models in `Resources/`, with none, or with no such folder. The files are held to their bytes
 by their digests (`tests/test_suite_inputs.py`), and `.gitattributes` keeps git from changing their
 line ends.
@@ -1075,8 +1076,8 @@ line ends.
     same bytes, so that a file a test wrote there, in a model's folder or beside `Models`, in a folder of
     the earlier layout such as `Bounds`, fails it; a failure names the root and the paths that changed,
     never what a file holds;
-  - `_no_model_saved_among_the_inputs`: a model saved, deleted or imported in that copy is refused
-    before anything is touched, though a test that took it out again would leave the folder as it was:
+  - `_no_model_saved_among_the_inputs`: a model saved, deleted or imported in that copy, or in your own
+    `Resources/`, is refused before anything is touched, though a test that took it out again would leave the folder as it was:
     every other test reads it. A test that saves or deletes one binds `config.MODELS_PATH` to a
     folder of its own first ([Writing tests](#writing-tests)), and one that did not fails at its end
     (`_every_model_saved_in_a_folder_of_the_tests_own`), whatever caught the refusal;

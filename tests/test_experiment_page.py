@@ -390,6 +390,24 @@ def test_each_end_of_a_range_is_in_the_unit_it_was_typed_in(page, models):
     assert told() == [end.format("upper", name, "11")], "the lower end was typed in the unit it is read in"
 
 
+def test_an_end_the_page_proposes_again_is_in_the_unit_shown_then(page, models):
+    """An amplitude's range the page proposed while the drive was in newtons is proposed again, in the same figures, once it
+    is in piconewtons: the lower end, not zero, is then in piconewtons, so an upper end typed beside it leaves nothing to
+    say of either."""
+    model = two_drives_model("pN")
+    page.begin(model)
+    drive, row = _usual(page, amp="2"), page.ranges["amp"]
+    page.read_now()
+    proposed = row.lo.text()
+    assert proposed not in ("", "0"), proposed
+    drive.entry.setCurrentIndex(1)
+    page.read_now()
+    assert row.lo.text() == proposed and row.unit.text() == "pN"
+    _type(row.hi, "50")
+    page.read_now()
+    assert "range of the drive amplitude" not in _said(page, "warn"), _said(page, "warn")
+
+
 def test_an_amplitude_range_that_outlives_its_drive_says_the_unit_it_was_typed_in(page, models, monkeypatch):
     """The drive an amplitude range was typed for is taken away, and the range that stands is of the other drive, in its own
     unit: that is said."""

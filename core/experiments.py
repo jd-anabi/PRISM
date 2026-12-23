@@ -61,10 +61,10 @@ experiment of their own, written in the ``BENCH_FOLDER`` inside the model's fold
 of them. It is made for the experiment ``trained_for`` a posterior was trained for, and holds that experiment's model,
 channels, frame interval and family, so that its recordings are checked against the family the posterior was trained
 on; its own recordings are the rows, in their order, each of the length its frames take at the training's frame
-interval. A row's frame interval is the training's, which read its recordings at that interval alone; a row at
-another, or of fewer than ``FEWEST_FRAMES`` frames or a number of frames that is not whole, or of a tone on an entry
-point the family draws no drive on, is refused under the recordings, naming the row by its place, from 1, and its
-file. A tone names the entry point it is on; one that names none is on the family's only one, and is refused where the
+interval, or of the end of the family's range that length rounds to (``length_in``). A row's frame interval is the
+training's, which read its recordings at that interval alone; a row at another, or of fewer than ``FEWEST_FRAMES``
+frames or a number of frames that is not whole, or of a tone on an entry point the family draws no drive on, is refused
+under the recordings, naming the row by its place, from 1, and its file. A tone names the entry point it is on; one that names none is on the family's only one, and is refused where the
 family draws drives on several. Each distinct drive, its tones taken from the lowest frequency, is one condition, every
 tone a ``sin`` on its entry point at its amplitude, frequency and phase, its offset 0: named ``tone_<hz>`` for one tone
 and ``tones_<hz>_<hz>`` for several, each frequency written in its shortest form with its point written ``p`` (31.64 Hz

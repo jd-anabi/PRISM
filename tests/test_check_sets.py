@@ -921,7 +921,10 @@ def test_the_page_says_which_parameters_were_not_looked_at():
                                     (None, None, ""), ([], whole, ""), (None, whole, "")):
         assert check_results.floor_section("bench", {"floor": floor(left_out)}, manifest) == (
             "Failed", f"{held_to}{but}k narrowed most, to 0.950 of its range."), (left_out, manifest)
-    for left_out, but, row in ((["Theta"], "Of the parameters but Theta, ", "narrowing of k, the narrowest but Theta"),
+    for left_out, but, row in ((["Theta"], "Of the parameters but Theta, ",
+                                "narrowing of k, the narrowest, Theta not counted"),
+                               (["Theta", "T_a"], "Of the parameters but Theta and T_a, ",
+                                "narrowing of k, the narrowest, Theta and T_a not counted"),
                                ([], "", "narrowing of k, the narrowest"), (None, "", "narrowing of k, the narrowest")):
         (_state, line), = check_results.subset_lines({"variables": ["x"], "subsets": [
             {"variables": ["x"], "passes": False, "floor": floor(left_out)}]})

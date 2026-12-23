@@ -18,7 +18,7 @@ import pytest
 from core import config, registry
 from core.Helpers import model_import, model_store
 from core.SBI import set_models
-from tests._fixtures import TYPED_MODEL, two_drives_model
+from tests._fixtures import TYPED_MODEL, erased, two_drives_model
 
 REPO = Path(__file__).resolve().parents[1]
 #: The files the suites' inputs are copied from.
@@ -100,12 +100,16 @@ def test_the_copy_holds_the_eighteen_files():
 def test_an_exported_root_never_reaches_a_test(tmp_path):
     """A folder of inputs a person exported in the shell that starts a run, holding a model of theirs, is not what the
     suites read: a run started so passes the test above, and leaves that folder as it was. The copy such a run makes for
-    itself, in the computer's folder for temporary files, is gone when it ends."""
+    itself, in the computer's folder for temporary files, is gone when it ends, and so is one a run killed long ago left
+    there."""
     theirs, temporary = tmp_path / "theirs", tmp_path / "temporary"
     own = theirs / "Models" / "mine" / "MINE.json"
     own.parent.mkdir(parents=True)
     own.write_text("{}", encoding="utf-8")
-    temporary.mkdir()
+    left = temporary / "prism-test-inputs-left" / "Models"
+    left.mkdir(parents=True)
+    for folder in (left, left.parent):
+        os.utime(folder, (0, 0))                                         # a run killed long ago left it
     before = _files(theirs)
     env = dict(os.environ, PRISM_RESOURCES=str(theirs), TEMP=str(temporary), TMP=str(temporary), TMPDIR=str(temporary))
     done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
@@ -116,6 +120,75 @@ def test_an_exported_root_never_reaches_a_test(tmp_path):
     assert done.returncode == 0 and "2 passed" in done.stdout, done.stdout + done.stderr
     assert _files(theirs) == before
     assert list(temporary.glob("prism-test-inputs-*")) == []
+
+
+def test_a_copy_a_killed_run_left_is_removed_a_day_later(request, tmp_path, monkeypatch):
+    """A run that is killed leaves its copy among the temporary files. The next run removes, as it starts, those nothing was
+    written in for a day; a younger one, which a run that is going may be reading, the one this process reads, however
+    old, a file, and a folder of another name stay. One that cannot be removed or read stops nothing."""
+    here = REPO / "conftest.py"
+    root = next(plugin for plugin in request.config.pluginmanager.get_plugins()
+                if getattr(plugin, "__file__", None) and Path(plugin.__file__).resolve() == here)
+
+    def left(name: str, hours: float, *, written: "float | None" = None) -> Path:
+        """A copy ``hours`` old, a file deep in it written ``written`` hours ago where that is given."""
+        folder = tmp_path / name
+        (folder / "Models" / "one").mkdir(parents=True)
+        (folder / "Models" / "one" / "ONE.json").write_text("{}", encoding="utf-8")
+        for path in (*folder.rglob("*"), folder):
+            then = time.time() - 3600 * hours
+            os.utime(path, (then, then))
+        if written is not None:
+            then = time.time() - 3600 * written
+            os.utime(folder / "Models" / "one" / "ONE.json", (then, then))
+        return folder
+
+    old = [left("prism-test-inputs-old", 25), left("prism-test-inputs-older", 700)]
+    stay = [left("prism-test-inputs-young", 23), left("prism-test-inputs-written", 700, written=1),
+            left("prism-test-inputs-this", 700), left("prism-other", 700)]
+    (tmp_path / "prism-test-inputs-file").write_text("a file", encoding="utf-8")
+    os.utime(tmp_path / "prism-test-inputs-file", (0, 0))
+    monkeypatch.setenv("PRISM_RESOURCES", str(stay[2]))
+
+    def fails(*_args, **_kwargs):
+        raise PermissionError("held by another program")
+
+    for module, name in ((root.shutil, "rmtree"), (root.os, "stat"), (root.Path, "glob")):
+        with monkeypatch.context() as patch:
+            patch.setattr(module, name, fails)
+            root._remove_old_copies(tmp_path)
+    assert all(folder.is_dir() for folder in (*old, *stay))
+    root._remove_old_copies(tmp_path)
+    assert not any(folder.exists() for folder in old), old
+    assert all((folder / "Models" / "one" / "ONE.json").is_file() for folder in stay)
+    assert (tmp_path / "prism-test-inputs-file").is_file()
+
+
+def test_a_save_in_a_persons_own_folder_is_refused_before_it_happens(request, tmp_path, monkeypatch):
+    """A test that names the folder of the models a person keeps, the repository's own, and saves, deletes or imports a
+    model there is refused before anything is touched, as it is among the copy's: what a save wrote over could not be
+    brought back. Tried over a folder of the test's own in that one's place, with the guards as they stand for the whole
+    run."""
+    guards = _guards(request)
+    theirs = tmp_path / "Resources"
+    own = theirs / "Models" / "umtesttheirs" / "UMTESTTHEIRS.json"
+    own.parent.mkdir(parents=True)
+    own.write_text("their words", encoding="utf-8")
+    before = _files(theirs)
+    monkeypatch.setattr(guards, "REAL_INPUTS", theirs)
+    monkeypatch.setattr(config, "MODELS_PATH", theirs / "Models")
+    doc = {"schema_version": 1, "name": "UMTESTTHEIRS", "params": {"k": 1.0},
+           "rescale": {"x_scale": 1.0, "t_scale": 1.0},
+           "variables": [{"name": "x", "drift": "-k*x", "D": "0", "init": 0.0, "forcing": None}]}
+    found = model_import.read_folder(KEPT / _BUNDLE)
+    for does, folder in ((lambda: model_store.save_user_model(doc), own.parent),
+                         (lambda: model_store.delete_user_model("UMTESTTHEIRS", recycle=erased), own.parent),
+                         (lambda: model_import.import_folder(found), config.model_folder(TYPED_MODEL))):
+        with pytest.raises(AssertionError, match="among the inputs a person keeps"):
+            does()
+        assert guards.SAVED_AMONG_THE_INPUTS == [str(folder)]
+        guards.SAVED_AMONG_THE_INPUTS.clear()
+        assert _files(theirs) == before
 
 
 def test_the_real_folder_is_watched_and_never_read(request, tmp_path, monkeypatch):

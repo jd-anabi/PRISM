@@ -7,8 +7,8 @@ errors the step check's paired difference may lie from nought (``STEP_ERRORS``),
 the predictive check may flag (``PREDICTIVE_SHARE``). Each is the set path's own, written here as a number because the
 module that holds it loads torch; a test holds each equal to the set path's.
 
-Nothing here imports the toolkit, torch or the engine's settings: only the checks' keys and the window's words for a
-duration, beside the standard library.
+Nothing here imports the toolkit, torch or the engine's settings: only the checks' keys and the window's words, for a
+duration and for several names, beside the standard library.
 """
 import math
 from collections.abc import Mapping
@@ -165,7 +165,7 @@ FLOOR_ELSEWHERE_WORDS = "judged at two recordings"
 FLOOR_REPORTED_AT_WORDS = "narrowing, reported: judged at {}"
 FLOOR_ELSEWHERE_AT_WORDS = "judged at {}"
 BEST_WORDS = "narrowing of {}, the narrowest"
-BEST_BUT_WORDS = "narrowing of {}, the narrowest but {}"
+BEST_BUT_WORDS = "narrowing of {}, the narrowest, {} not counted"
 FLOOR_NARROWED_WORDS = "not judged for a narrowed posterior"
 FLAGGED_WORDS = "cells flagged of {:,}"
 FLAGGED_NOTHING_WORDS = "cells flagged"

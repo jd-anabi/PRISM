@@ -220,24 +220,26 @@ def _no_inputs_written(_inputs_are_a_copy):
     check_inputs_kept(folder, held, kept)
 
 
-#: Every model something asked to save or to delete among the inputs every suite reads, in order; nothing was written for
-#: any.
+#: Every model something asked to save or to delete among the inputs every suite reads, or among those a person keeps, in
+#: order; nothing was written for any.
 SAVED_AMONG_THE_INPUTS: list = []
 
 
 def refuses_the_inputs(does, folder_of, real: Path):
     """``does`` as the guard below has it: refused, with nothing touched, where the folder it would write or delete in, which
-    ``folder_of`` gives from its arguments, lies in ``real``."""
+    ``folder_of`` gives from its arguments, lies in ``real``, or in the folder of the inputs a person keeps
+    (``REAL_INPUTS``), whose watch tells of a write only once it is made."""
     import functools
 
     @functools.wraps(does)
     def refuses(*args, **kwargs):
         folder = Path(folder_of(*args, **kwargs))
-        if folder.resolve().is_relative_to(real):
-            SAVED_AMONG_THE_INPUTS.append(str(folder))
-            raise AssertionError(f"a test asked to save, delete or import a model among the inputs every suite reads: "
-                                 f"{folder}. Bind config.MODELS_PATH to a folder of the test's own with monkeypatch "
-                                 f"first.")
+        for place, whose in ((real, "every suite reads"), (REAL_INPUTS.resolve(), "a person keeps")):
+            if folder.resolve().is_relative_to(place):
+                SAVED_AMONG_THE_INPUTS.append(str(folder))
+                raise AssertionError(f"a test asked to save, delete or import a model among the inputs {whose}: "
+                                     f"{folder}. Bind config.MODELS_PATH to a folder of the test's own with monkeypatch "
+                                     f"first.")
         return does(*args, **kwargs)
 
     refuses.folder_of, refuses.real = folder_of, real
@@ -250,10 +252,10 @@ def _no_model_saved_among_the_inputs(_inputs_are_a_copy):
     guard above sees nothing; but what a test does there every other could meet, and one that failed between the two
     would leave it on every later list. So for the whole session the three ways into a model's folder, the store's
     ``write_all``, through which every save goes, and its ``delete_user_model``, and ``model_import.import_folder``,
-    refuse one in the folder of every model's the suites read: the path is kept in SAVED_AMONG_THE_INPUTS, nothing is
-    touched, and an AssertionError is raised. A test that saves, deletes or imports a model binds
-    ``config.MODELS_PATH`` to a folder of its own first. One asked for after the last test has looked fails the run
-    here."""
+    refuse one in the folder of every model's the suites read, and one anywhere in the inputs a person keeps: the path is
+    kept in SAVED_AMONG_THE_INPUTS, nothing is touched, and an AssertionError is raised. A test that saves, deletes or
+    imports a model binds ``config.MODELS_PATH`` to a folder of its own first. One asked for after the last test has
+    looked fails the run here."""
     from core import config
     from core.Helpers import model_import, model_store
     real = Path(config.MODELS_PATH).resolve()
@@ -282,7 +284,8 @@ def _none_was_asked_for(who: str) -> None:
     """SAVED_AMONG_THE_INPUTS emptied; an AssertionError that says ``who`` asked, when it held any."""
     asked = list(SAVED_AMONG_THE_INPUTS)
     SAVED_AMONG_THE_INPUTS.clear()
-    assert not asked, f"{who} asked to save, delete or import a model among the inputs every suite reads: {asked}"
+    assert not asked, (f"{who} asked to save, delete or import a model among the inputs every suite reads, or those a "
+                       f"person keeps: {asked}")
 
 
 @pytest.fixture
