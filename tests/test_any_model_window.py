@@ -1162,8 +1162,9 @@ def test_the_seconds_recorded_in_all_are_said_in_the_digits_a_person_types():
     assert half != 0.5
     said = check_readings.all_three_text(0, None, ((2, 2 * half), (4, 4 * half), (5, 5 * half)))
     assert ": sets of 2, 4 and 5 recordings, 5.5 s recorded in all." in said, said
-    said = check_readings.all_three_text(0, None, ((2, 1_234_567.0),))
-    assert ": 2 recordings, 1,234,567 s recorded in all." in said, said
+    for seconds, words in ((1_234_567.0, "1,234,567"), (999_999.6, "1,000,000"), (100_000.4, "100,000"), (99_999.5, "99,999.5")):
+        said = check_readings.all_three_text(0, None, ((2, seconds),))
+        assert f": 2 recordings, {words} s recorded in all." in said, said
 
 
 def test_a_set_read_from_a_file_with_no_description_still_says_what_it_holds(models):

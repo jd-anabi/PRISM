@@ -106,9 +106,10 @@ SETS_RUN = {2: "Two of the three designs hold the same recordings, so two sets r
 SETS_RECORD, ONE_SET_RECORDS = ": sets of {} recordings, {} s recorded in all", ": {} recording{}, {} s recorded in all"
 #: After it, since nothing in what they record says how long the rule takes on another model.
 NO_TIME_KNOWN_TEXT = "How long that takes is not known."
-#: The seconds recorded in all from which they are said whole. Under it they are said in six figures: a recording is a whole
-#: number of frames, so at an interval of no short decimal its length is a hair off the one a person typed.
-WHOLE_SECONDS_FROM = 1e6
+#: The seconds recorded in all from which they are said whole, where six figures are whole seconds. Under it they are said
+#: in six figures: a recording is a whole number of frames, so at an interval of no short decimal its length is a hair off
+#: the one a person typed.
+WHOLE_SECONDS_FROM = 1e5
 #: What a stop of the pass rule keeps, as its stop's question, the close's question, the reason Windows is given at the
 #: end of a session and its run's end say it: each design's calibration and its predictive check write their records
 #: as each finishes, and the rule's own record, the one that decides, is written last; at every design, and at one.
