@@ -60,8 +60,8 @@ log = logging.getLogger(__name__)
 
 #: The three sets, by the names the checks and their records hold them under, in the order they are checked in.
 NAMES = ("spontaneous-pair", "bench", "largest")
-#: The set the measured bar is judged at, and the usual set, any other posterior's.
-PAIR, USUAL = NAMES[0], NAMES[1]
+#: The set the measured bar is judged at; the usual set, any other posterior's; and the largest.
+PAIR, USUAL, LARGEST = NAMES
 #: What a posterior's narrowing is held to: the bar measured, or that it learned something.
 MEASURED, LEARNED = "measured", "learned"
 #: What the measured bar was measured on: tier-1's twelve parameters, the hair bundle's but the temperature, at two
@@ -441,6 +441,16 @@ def judged(rule: str, experiment: Experiment, usual: Experiment) -> bool:
     measured one at the recordings it was measured at, the other at the usual set's, whatever name they are checked
     under."""
     return _where_measured(experiment) if rule == MEASURED else equal(experiment, usual)
+
+
+def draws_a_drive(experiment: Experiment) -> bool:
+    """Whether the largest set ``experiment``'s ranges hold has a driven recording: with none, no set a posterior
+    trained for it is checked on has one, however many drives the ranges draw at most. For ranges that hold no set at
+    all, whether they draw a drive."""
+    try:
+        return any(one.condition is not None for one in made(LARGEST, experiment).recordings)
+    except Refusal:
+        return _drives(experiment.family) > 0
 
 
 # ── from a file, or made ─────────────────────────────────────────────────────────────────────────────────────────────

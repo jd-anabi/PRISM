@@ -208,7 +208,8 @@ RULE_OPEN_TEXT = "Inference can be run now; {} designs are still to pass."
 ROUND_OPEN_TEXT = "Inference can be run now; its round's design is still to pass."
 RULE_ALL_PASSED_TEXT = "This posterior has passed the pass rule at every design."
 ROUND_ALL_PASSED_TEXT = "This posterior has passed the pass rule at its round's design."
-#: What follows any of them for a posterior whose ranges draw no drive, so that a pass is not read as more than it is.
+#: What follows any of them for a posterior whose largest set holds no drive, so that a pass is not read as more than
+#: it is.
 NEVER_DRIVEN_TEXT = "It was trained on spontaneous recordings alone, so it was never checked on driven ones."
 #: What follows any of them for a posterior no bar on its narrowing was measured for; and for one of the parameters the
 #: bar was measured on, but on other recordings.

@@ -280,6 +280,29 @@ def test_two_sets_are_equal_when_their_recordings_and_drives_are():
         assert not check_sets.equal(trained, other) and not check_sets.equal(other, trained)
 
 
+def test_a_posterior_is_driven_where_its_largest_set_holds_a_drive(cfg, held, tmp_path, monkeypatch,  # noqa: F811
+                                                                   caplog):
+    """Whether a posterior was ever checked on driven recordings is read off its largest set, not off the most drives
+    its ranges draw: ranges that draw up to 12 drives, but one spontaneous recording at least and one recording in all,
+    never hold one. The rule's last line and the line over the designs then say so, as they do for ranges that draw no
+    drive; for the hair bundle's own, neither does."""
+    from core.gui import set_readings
+    _folder(tmp_path, monkeypatch)
+    trained = _by_hand("development")
+    alone = replace(trained, conditions=(), recordings=(Recording(None, 10.0),),
+                    family=replace(trained.family, spontaneous=(1, 8), recordings=(1, 1)))
+    assert alone.family.conditions[1] == 12
+    caplog.set_level("INFO", logger="core")
+    for experiment, driven in ((trained, True), (alone, False), (_quiet(), False)):
+        assert check_sets.draws_a_drive(experiment) is driven
+        assert set_readings.draws_a_drive(SimpleNamespace(experiment=experiment, family=experiment.family)) is driven
+        _Checks(held).install(monkeypatch)
+        caplog.clear()
+        set_pass_rule.pass_rule_sets(cfg, _trained_for(held.posterior, experiment), store=held.store, **_SMALL)
+        said = [one.getMessage() for one in caplog.records if "never checked on driven recordings" in one.getMessage()]
+        assert len(said) == (0 if driven else 1), (driven, said)
+    assert set_readings.draws_a_drive(SimpleNamespace()) is True
+
 def test_the_sets_are_made_without_torch():
     """The module and the sets it makes load no torch, so that a page can show them while ranges are typed."""
     script = ("import sys\nfrom core import experiments\nfrom core.SBI import check_sets\n"

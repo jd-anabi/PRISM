@@ -75,10 +75,12 @@ def sets_to_check(draft) -> dict:
 
 
 def draws_a_drive(posterior) -> bool:
-    """Whether the ranges the posterior in use was trained over draw a driven recording; True for one that holds no
-    ranges to read."""
-    counts = getattr(getattr(posterior, "family", None), "conditions", None)
-    return counts is None or counts[1] > 0
+    """Whether the largest set of the experiment the posterior in use was trained for holds a driven recording
+    (``check_sets.draws_a_drive``); True for one that holds no experiment to read."""
+    from core import experiments
+    from core.SBI import check_sets
+    trained = getattr(posterior, "experiment", None)
+    return not isinstance(trained, experiments.Experiment) or check_sets.draws_a_drive(trained)
 
 
 def _members(manifest) -> "int | None":

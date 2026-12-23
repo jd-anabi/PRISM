@@ -13,11 +13,11 @@ posterior of the hair bundle trained for the experiment its files were written f
 alone on ``bench.json`` and one of x and p on its twin ``bench-two.json``, and one trained for any other is checked at
 its own recordings and never on them. A design whose recordings are those of an earlier one, under the same drives
 (``check_sets.equal``), as a usual set of two spontaneous recordings is, is not checked again: its entry names the
-earlier (``same_as``), holds what was read there, and passes with it. A posterior whose ranges draw no drive is checked
-on spontaneous recordings alone, and the rule's last line says so. At each design, with each subset of the posterior's
-variables its training drew (``experiments.drawn_subsets``: the whole set first, then fewer; one subset, the one
-variable, for a posterior of one), a calibration and then a predictive check each handed the subset, each from the
-rule's seed, each written as the check writes its own, unnamed, under the rule's note.
+earlier (``same_as``), holds what was read there, and passes with it. A posterior whose largest set holds no driven
+recording is checked on spontaneous recordings alone, and the rule's last line says so. At each design, with each subset
+of the posterior's variables its training drew (``experiments.drawn_subsets``: the whole set first, then fewer; one
+subset, the one variable, for a posterior of one), a calibration and then a predictive check each handed the subset,
+each from the rule's seed, each written as the check writes its own, unnamed, under the rule's note.
 The three designs' checks all draw from the rule's one seed, so they draw largely the same truths, and their verdicts
 are paired, not independent: three passes are not three independent pieces of evidence. A design passes when:
     * its calibration's coverage holds, every parameter at every level (its ``passes``);
@@ -509,8 +509,8 @@ def pass_rule_sets(cfg, posterior, *, design: "str | None" = None, observations:
              + (("passes" if passes else "fails") + (" at its design." if len(entries) == 1 else " at its designs.")
                 if every else f"not stated, the design '{names[0]}' checked alone.")
              + ("" if full_size else " Read below the checks' full sizes, it is a reading, not a verdict.")
-             + ("" if posterior.family.conditions[1] else " It was never checked on driven recordings: the ranges the "
-                                                          "posterior was trained over draw no drive."))
+             + ("" if check_sets.draws_a_drive(replace(posterior.experiment, family=posterior.family)) else
+                " It was never checked on driven recordings: the ranges the posterior was trained over hold none."))
     settings = {"designs": names, "observations": count, "n_samples": n, "predictive_observations": predictive_count,
                 "seed": seed}
     results = _plain({"mode": "sets", "what": WHAT, "full_size": full_size, "seed": seed,
