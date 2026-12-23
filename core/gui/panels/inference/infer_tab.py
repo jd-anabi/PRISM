@@ -121,8 +121,8 @@ DRAWS = 1000
 _PLACE = ("inference", "infer")
 #: The rows each mode shows.
 _RECORDING_ROWS = ("frame_interval", "recordings", "bench", "drive_phase")
-#: Those of them that are of a drive alone: off the page for a posterior that reads no driven recording.
-_DRIVE_ROWS = ("bench", "drive_phase")
+#: The one of them that is of a drive alone: off the page for a posterior that reads no driven recording.
+_DRIVE_ROWS = ("drive_phase",)
 _CELL_ROWS = ("cell", "design")
 #: The engine's sentence of a refusal that names a recording opens with its place.
 _PLACE_OPENS = "Recording "
@@ -306,7 +306,7 @@ class InferPanel(StepPage):
         self.groups = RecordingGroups()
         form.add_wide("recordings", self.groups)
         form.add_sentence(NUMBERED_TEXT, under="recordings")
-        opening = opening_model()                          # its folders until step 1 applies a model
+        opening = self._opening = opening_model()          # its folders until step 1 applies a model
         self.bench_picker = ArtifactPicker(config.bench_experiments_folder(opening), keep=_is_bench_file,
                                            parent=self, keeps_selection=True, hint=CHOOSE_BENCH)
         bench = form.add("bench", self.bench_picker.combo, label=BENCH_LABEL)
@@ -418,10 +418,10 @@ class InferPanel(StepPage):
 
     def _show_the_drives(self) -> None:
         """The drives the table offers, each in its own unit: those the posterior in use was trained on, and with none in
-        use those of the model step 1 holds, or opens on while it holds none."""
+        use those of the model step 1 holds, or, as last read, opens on while it holds none. Reads nothing."""
         from core.SBI import set_models
         experiment = getattr(self._set_posterior(), "experiment", None)
-        model = getattr(experiment, "model", None) or self._model() or opening_model() or None
+        model = getattr(experiment, "model", None) or self._model() or self._opening or None
         self.groups.set_drives(set_models.drives_of(model, experiment))
 
     def _give_the_interval(self) -> None:
@@ -652,7 +652,10 @@ class InferPanel(StepPage):
         cfg, posterior = self._held()
         self._held_for = (cfg, posterior)
         model = self._model()
-        if model is not None:
+        if model is None:
+            self._opening = opening_model()
+            self._show_the_drives()
+        else:
             folder = config.cells_folder(model)
             if folder != self.cell_picker.base_path or not self._cell_looked:
                 mine = self._remembered.get(SET_CELL_MODEL_KEY) == model

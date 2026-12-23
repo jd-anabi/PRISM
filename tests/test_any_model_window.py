@@ -223,6 +223,24 @@ def test_a_model_with_no_drive_is_offered_none(models):
     assert not page.form.rows["drive_phase"].is_shown(), "the phase of a drive no recording has"
 
 
+def test_a_model_with_no_drive_fills_its_table_from_a_saved_experiment(models):
+    """Each inference writes the experiment of its table, one of spontaneous recordings alone too: a saved one fills the
+    rows and their interval again."""
+    model = _saved("QUIET")
+    experiment = _experiment(model)
+    page = _step5(_in_use(model, experiment))
+    assert page.fill_button.isVisibleTo(page) and page.bench_picker.combo.isVisibleTo(page)
+    folder = config.bench_experiments_folder(model)
+    folder.mkdir(parents=True)
+    made = replace(experiment, name="earlier", recordings=(Recording(None, 2.0),) * 3)
+    (folder / "earlier.json").write_text(experiments.experiment_text(made), encoding="utf-8")
+    page.read_facts()
+    page.bench_picker.restore_key("earlier.json")
+    page.every.setText("")
+    page.fill_button.click()
+    assert [entry.interval for entry in page.groups.entries()] == [1.0] * 3 and _line(page, "bench")[1] == ""
+
+
 def test_a_model_with_a_drive_its_posterior_never_drew_is_offered_none(models):
     """What the table offers is what the posterior in use was trained on: with one trained on spontaneous recordings alone
     a model's drive is not offered; with one of its other experiment, trained on that drive, it is."""
@@ -298,6 +316,23 @@ def test_with_one_drive_nothing_asks_which(models):
     drive, = page.groups.drives()
     assert not drive.which.isVisibleTo(page) and drive.which not in drive.stops()
     assert [entry.entry_point for entry in page.groups.entries()] == [None, None]
+
+
+def test_the_experiments_are_not_read_as_the_gates_are_refreshed(models, monkeypatch):
+    """While step 1 holds no model the table speaks of the one it opens on, whose name takes a reading of the models'
+    experiments: the page's own reading asks, and no refresh of the gates does."""
+    from core.SBI import set_models
+    pushed = _saved("PUSHED", (("v", None),))
+    _experiment(pushed, ("v",))
+    screen = build_window().part("inference")
+    asked_for = []
+    known = set_models.trainable_models
+    monkeypatch.setattr(set_models, "trainable_models", lambda: asked_for.append(1) or known())
+    for _time in range(3):
+        screen.infer_panel.refresh_local_gates()
+    assert asked_for == []
+    screen.infer_panel.read_facts()
+    assert len(asked_for) == 1
 
 
 def test_which_drive_is_remembered_and_never_guessed(models):
