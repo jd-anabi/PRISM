@@ -13,6 +13,7 @@ WHAT THESE LOCK DOWN.
     * a table filled from a saved experiment leaves out a drive it cannot show, with its recordings, one at another phase
       among them, and says which and why;
     * the box of every recording's frame interval follows the posterior in use as soon as no row holds a file;
+    * step 4 says how long a design's sets are in all in the digits a person types;
     * steps 1 and 2 say a frame that is a coarse step for the model, and step 2 that a drive's scale changes nothing only
       where the experiment draws no such drive; how long a prior takes to build is said from a build of the same model;
     * step 6 opens at no more directions than the model has parameters;
@@ -942,6 +943,18 @@ def test_the_words_of_the_checks_time_follow_what_it_was_read_on():
         "The three designs run one after another: sets of 2, 4 and 32 recordings, 2,080 s recorded in all; the one that "
         "passed is read again. How long that takes is not known.")
     assert said(0, None, ()) == "The three designs run one after another."
+
+
+def test_the_seconds_recorded_in_all_are_said_in_the_digits_a_person_types():
+    """At 2,400 frames a second a recording typed as half a second is 1,200 frames of an interval typed to six digits, a
+    hair more than half a second: eleven of them are said to be 5.5 s, and a long time keeps its thousands apart."""
+    from core.gui import check_readings
+    half = 1200 * 0.416667e-3
+    assert half != 0.5
+    said = check_readings.all_three_text(0, None, ((2, 2 * half), (4, 4 * half), (5, 5 * half)))
+    assert ": sets of 2, 4 and 5 recordings, 5.5 s recorded in all." in said, said
+    said = check_readings.all_three_text(0, None, ((2, 1_234_567.0),))
+    assert ": 2 recordings, 1,234,567 s recorded in all." in said, said
 
 
 def test_the_family_names_its_drives_where_the_model_has_several(models):

@@ -106,6 +106,9 @@ SETS_RUN = {2: "Two of the three designs hold the same recordings, so two sets r
 SETS_RECORD, ONE_SET_RECORDS = ": sets of {} recordings, {} s recorded in all", ": {} recording{}, {} s recorded in all"
 #: After it, since nothing in what they record says how long the rule takes on another model.
 NO_TIME_KNOWN_TEXT = "How long that takes is not known."
+#: The seconds recorded in all from which they are said whole. Under it they are said in six figures: a recording is a whole
+#: number of frames, so at an interval of no short decimal its length is a hair off the one a person typed.
+WHOLE_SECONDS_FROM = 1e6
 #: What a stop of the pass rule keeps, as its stop's question, the close's question, the reason Windows is given at the
 #: end of a session and its run's end say it: each design's calibration and its predictive check write their records
 #: as each finishes, and the rule's own record, the one that decides, is written last; at every design, and at one.
@@ -283,6 +286,11 @@ def timed(model: str, sets) -> bool:
     return model == TIMED_MODEL and bool(sets) and tuple(sets[-1]) == TIMED_LARGEST
 
 
+def _in_all(seconds: float) -> str:
+    """So many seconds recorded, as a sentence gives them (``WHOLE_SECONDS_FROM``)."""
+    return f"{seconds:,.0f}" if seconds >= WHOLE_SECONDS_FROM else f"{seconds:,.6g}"
+
+
 def all_three_text(passed: int, variables: "int | None", sets=()) -> str:
     """What is said beside the button that runs the pass rule at every design, when ``passed`` of them have passed, for a
     posterior of ``variables`` variables, or None where no time was measured on its model at its sets (``timed``). With no
@@ -291,7 +299,7 @@ def all_three_text(passed: int, variables: "int | None", sets=()) -> str:
     said, then = ALL_THREE_TIMES.get(variables, ""), ""
     runs = ALL_RUN if said else SETS_RUN.get(len(sets), ALL_RUN)
     if sets and not said:
-        counts, seconds = [f"{count:,}" for count, _seconds in sets], f"{sum(length for _count, length in sets):,.10g}"
+        counts, seconds = [f"{count:,}" for count, _seconds in sets], _in_all(sum(length for _count, length in sets))
         said = (ONE_SET_RECORDS.format(counts[0], "" if counts[0] == "1" else "s", seconds) if len(sets) == 1 else
                 SETS_RECORD.format(f"{', '.join(counts[:-1])} and {counts[-1]}", seconds))
         then = f" {NO_TIME_KNOWN_TEXT}"
