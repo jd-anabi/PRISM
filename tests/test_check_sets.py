@@ -673,6 +673,22 @@ def test_the_learning_bar_reads_the_parameter_that_narrowed_most(cfg, held, tmp_
     assert bench["same_as"] == "spontaneous-pair" and largest["floor"]["judged_at"] == "spontaneous-pair"
 
 
+def test_a_temperature_never_meets_the_learning_bar_alone(cfg, held, tmp_path, monkeypatch):  # noqa: F811
+    """The parameter that narrowed most is looked for among those the averaged reading counts: a temperature the model takes
+    as given is told by no recording, so narrowed to 0.6 beside others at 0.95 it does not say that the posterior learned
+    something, and the usual set fails, naming one of the others. One of them at 0.8 does."""
+    _folder(tmp_path, monkeypatch)
+    others = [name for name in cfg.params_dict if name != "lam"] + list(cfg.rescale_params)
+    (temperature,) = cfg.assumed_params
+    assert temperature in others
+    for narrowing, best, holds in (({}, others[0], False), ({"beta": 0.8}, "beta", True)):
+        _Narrowed(held, names=others, narrowing={temperature: 0.6, **narrowing}, usual=0.95).install(monkeypatch)
+        rule = set_pass_rule.pass_rule_sets(cfg, held.posterior, store=held.store, **_SMALL)
+        entry = _entry(rule, "bench")
+        assert (entry["floor"]["best"]["parameter"], entry["floor"]["holds"]) == (best, holds), entry["floor"]
+        assert entry["passes"] is holds and rule.results["passes"] is holds
+
+
 def test_the_learning_bar_is_held_with_every_subset_of_the_variables(cfg, two, tmp_path, monkeypatch,  # noqa: F811
                                                                      caplog):
     """A posterior of x and p that no bar was measured for must have learned something with each subset of its

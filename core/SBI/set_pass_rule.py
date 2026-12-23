@@ -31,9 +31,10 @@ posterior was checked in its record: a design named alone is checked and judged,
 
 THE FLOOR. The calibration's floor reading is its parameters' narrowing, each its draws' standard deviation in the
 flow's coordinates, the prior's being 1 there, averaged over the box's parameters but its temperature, which is
-reported apart; beside it stands the parameter that narrowed most, of every one, with its narrowing (``best``). An
-amortized posterior is held to one of two bars (``check_sets.bar_of``), and the entry it is judged in says which
-(``rule``):
+reported apart; beside it stands the parameter that narrowed most, of those the average counts, with its narrowing
+(``best``): a temperature the model takes as given is told by no recording, so its narrowing says nothing of what was
+learned. An amortized posterior is held to one of two bars (``check_sets.bar_of``), and the entry it is judged in says
+which (``rule``):
     * ``"measured"``: the reading is at most 0.69 (``FLOOR_BAR``), judged at two spontaneous recordings of 10 s, on a
       box whose parameters but its temperature are tier-1's twelve (``TIER_1``, in any order). It is the narrowing the
       hybrid representation reached over those twelve from one such recording, and a set posterior given two is to
@@ -317,9 +318,10 @@ def _time_scale(calibration: dict) -> "dict | None":
 
 
 def _best(calibration: dict, time_scale: "dict | None") -> dict:
-    """The parameter of the ``calibration`` that narrowed most and its narrowing, each None when none can be read; the
-    time scale's as ``time_scale`` has it read, where any was drawn again."""
-    read = _narrowings(calibration)
+    """The parameter of the ``calibration`` that narrowed most, of those its averaged reading counts, and its narrowing,
+    each None when none can be read; the time scale's as ``time_scale`` has it read, where any was drawn again."""
+    counted = set(calibration["floor"]["parameters"])
+    read = {name: narrowing for name, narrowing in _narrowings(calibration).items() if name in counted}
     if time_scale is not None and time_scale["narrowing"] is not None:
         read[time_scale["parameter"]] = time_scale["narrowing"]
     name = min(read, key=read.get, default=None)
