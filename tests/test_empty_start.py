@@ -202,6 +202,67 @@ def test_a_folder_prism_cannot_read_a_model_in_is_said_and_led_to(empty):
     assert "Failed to load TORN.json" in said and "a model's file has the name of its folder" in said
 
 
+def _refuses(monkeypatch, folder, error) -> list:
+    """The system answers every listing of ``folder`` with ``error`` until the list returned is emptied."""
+    import os
+    refused = [os.path.normcase(folder)]
+    for name in ("listdir", "scandir"):
+        real = getattr(os, name)
+
+        def lists(path=".", *, real=real):
+            if os.path.normcase(path) in refused:
+                raise error
+            return real(path)
+
+        monkeypatch.setattr(os, name, lists)
+    return refused
+
+
+@pytest.mark.parametrize("error", [PermissionError(13, "Access is denied"),
+                                   OSError(22, "The cloud file provider is not running")], ids=["denied", "not there now"])
+@pytest.mark.parametrize("beside", [False, True], ids=["alone", "beside a model"])
+def test_a_folder_the_system_will_not_list_is_said_and_takes_no_page_away(empty, monkeypatch, error, beside):
+    """A folder among the models that Windows will not let PRISM look in: every part opens, Your own models lists it with
+    what Windows said, and with no model Home names it. A model beside it is read as ever."""
+    (empty / "locked").mkdir(parents=True)
+    if beside:
+        _model()
+    _refuses(monkeypatch, empty / "locked", error)
+    registry.load_user_models()
+    window = build_window()
+    home = _home(window)
+    assert home.is_empty() == (not beside) and registry.user_model_names() == ["FIRSTCELL"] * beside
+    assert ("The folder locked stands among your models" in _words(home)) == (not beside)
+    for part in ("inference", "records", "models", "settings", "help"):
+        window.go_to(part)
+        assert "could not be opened" not in _words(window.part(part)), part
+    said = _words(window.part("models"))
+    assert f"Failed to load LOCKED.json: the folder locked cannot be looked in: {error.strerror}." in said, said
+
+
+def test_the_models_folder_itself_refused_a_file_in_its_place_or_a_folder_just_gone_take_no_page_away(empty, monkeypatch):
+    """The folder of every model's, which Windows will not let PRISM look in: Home and Your own models open and say so. A file
+    in its place holds no model; a folder gone between the listing and its reading, or a file by then, is no folder."""
+    (empty / "gone").mkdir(parents=True)
+    refused = _refuses(monkeypatch, empty, PermissionError(13, "Access is denied"))
+    registry.load_user_models()
+    window = build_window()
+    assert _home(window).is_empty() and "PRISM cannot look in the folder of your models." in _words(window.part("home"))
+    window.go_to("models")
+    assert "the folder of your models cannot be looked in: Access is denied." in _words(window.part("models"))
+    refused.clear()
+    for error in (FileNotFoundError(2, "gone"), NotADirectoryError(20, "a file")):
+        refused = _refuses(monkeypatch, empty / "gone", error)
+        registry.load_user_models()
+        assert "Start with a model" in _words(_home(build_window())), error
+        refused.clear()
+    shutil.rmtree(empty)
+    empty.write_text("not a folder", encoding="utf-8")
+    registry.load_user_models()
+    home = _home(build_window())
+    assert home.is_empty() and not home.unread.isVisibleTo(home)
+
+
 def test_the_last_model_deleted_brings_the_empty_home(empty, monkeypatch):
     """The last model deleted from its row: Home is the empty one again, and lists the records that stay, not that there are
     none; the steps that would go on with the model say it is gone, and Records opens its record."""

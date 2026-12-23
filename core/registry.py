@@ -114,14 +114,23 @@ def user_model_names() -> list:
 
 def folders_without_a_model() -> list:
     """(path, message) of each folder among the models that holds files and no model file, the one named for the folder:
-    the path is that file's, which is not there. A folder copied there by hand under another name, most often."""
+    the path is that file's, which is not there. A folder copied there by hand under another name, most often; or one the
+    system will not list, with what it said. Where that is the folder of every model's, the path is its own."""
+    from core.Helpers import model_store
+    try:
+        folders = model_store.folders_of_models()
+    except (FileNotFoundError, NotADirectoryError):             # no model saved yet, or a file in the folder's place
+        return []
+    except OSError as error:
+        return [(config.MODELS_PATH, f"the folder of your models cannot be looked in: {error.strerror or error}.")]
     found = []
-    folders = sorted(path for path in config.MODELS_PATH.iterdir() if path.is_dir()) if config.MODELS_PATH.is_dir() else []
-    for folder in folders:
-        files = [path.name for path in folder.iterdir()]
-        if files and f"{folder.name}.json".lower() not in (name.lower() for name in files):
+    for folder, files in folders:
+        missing = folder / f"{folder.name.upper()}.json"
+        if isinstance(files, OSError):
+            found.append((missing, f"the folder {folder.name} cannot be looked in: {files.strerror or files}."))
+        elif files and f"{folder.name}.json".lower() not in (name.lower() for name in files):
             others = sorted(name for name in files if name.lower().endswith(".json"))
-            found.append((folder / f"{folder.name.upper()}.json",
+            found.append((missing,
                           f"the folder {folder.name} holds no such file, and a model's file has the name of its folder, in "
                           f"capitals." + (f" It holds {others[0]}: if that is the model, name the folder "
                                           f"{others[0][:-len('.json')].lower()}." if len(others) == 1 else "")))

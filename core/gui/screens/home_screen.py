@@ -48,6 +48,7 @@ _THE_WAY = (
 #: Of what stands among the models that PRISM cannot read, with the words of the link that leads to why.
 _ONE_UNREAD = "The folder {} stands among your models, and PRISM cannot read a model in it."
 _SEVERAL_UNREAD = "{} folders stand among your models in which PRISM cannot read a model: {}."
+_NOT_LOOKED_IN = "PRISM cannot look in the folder of your models."
 _SEE_WHY = "See why"
 _NAMED_UNREAD = 3                # how many of those folders Home names
 
@@ -123,9 +124,11 @@ def _capital(words: str) -> str:
 
 def _unread_words(folders) -> str:
     """What Home says of the ``folders`` among the models that PRISM cannot read a model in, the first of them by name; ""
-    for none."""
+    for none. A name of "" is the folder of every model's itself, of which no other folder is known."""
     if not folders:
         return ""
+    if "" in folders:
+        return _NOT_LOOKED_IN
     if len(folders) == 1:
         return _may_wrap(_ONE_UNREAD.format(folders[0]))
     more = len(folders) - _NAMED_UNREAD

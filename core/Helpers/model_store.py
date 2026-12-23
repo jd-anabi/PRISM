@@ -96,6 +96,7 @@ by the t_scale LOWER bound.
 """
 import contextlib
 import copy
+import fnmatch
 import functools
 import json
 import logging
@@ -230,14 +231,39 @@ def _finite(value, label: str) -> float:
     return v
 
 
+def folders_of_models() -> list:
+    """Each folder among the models, sorted, with the names of what stands in it, or, for one the system will not list, the
+    error it gave; one gone since the folders were listed, or a file by then, is left out. Raises what the system says of
+    the folder of every model's itself, which is not there before the first model."""
+    found = []
+    for folder in sorted(path for path in config.MODELS_PATH.iterdir() if _may_be_a_folder(path)):
+        try:
+            found.append((folder, [path.name for path in folder.iterdir()]))
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        except OSError as error:
+            found.append((folder, error))
+    return found
+
+
+def _may_be_a_folder(path: Path) -> bool:
+    try:
+        return path.is_dir()
+    except OSError:                                    # listed next, which says why it cannot be asked
+        return True
+
+
 def list_user_models() -> list:
     """Saved user-model JSON paths, sorted by name: in each model's folder, the JSON file named for that folder, the
     model's name in capitals (``config.model_file``); a JSON file named for another folder is no model file. Sorted by
     the file's name as the system compares names, as they were when every model file stood in one folder. Empty if the
-    folder doesn't exist yet."""
-    if not config.MODELS_PATH.is_dir():
+    folder doesn't exist yet, and without the models of a folder the system will not list (``folders_of_models``)."""
+    try:
+        folders = folders_of_models()
+    except OSError:
         return []
-    found = [path for path in config.MODELS_PATH.glob("*/*.json") if path.stem.lower() == path.parent.name.lower()]
+    found = [folder / name for folder, names in folders if not isinstance(names, OSError) for name in names
+             if fnmatch.fnmatch(name, "*.json") and Path(name).stem.lower() == folder.name.lower()]
     return sorted(found, key=lambda path: Path(path.name))
 
 

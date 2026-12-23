@@ -15,7 +15,7 @@ from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QAbstractScrollArea, QApplication, QMainWindow,
                                QPlainTextEdit, QPushButton, QTabBar, QTextEdit, QToolButton, QWidget)
 
-from core import registry
+from core import config, registry
 from core.artifacts import KIND_DIRS, StoreError, default_store
 
 from . import (chain, continuing, design, keys, one_instance, outdated, record_words, remembered, settings, style,
@@ -117,9 +117,10 @@ _OWN_INSET = {"records": 9, "help": 9}
 
 
 def _unread_folders() -> tuple:
-    """The folders that stand among the models and in which PRISM cannot read one, by their names."""
-    return tuple(dict.fromkeys(path.parent.name for path, _why in (*registry.load_errors,
-                                                                   *registry.folders_without_a_model())))
+    """The folders that stand among the models and in which PRISM cannot read one, by their names, "" the folder of every
+    model's itself."""
+    return tuple(dict.fromkeys("" if path == config.MODELS_PATH else path.parent.name for path, _why in (
+        *registry.load_errors, *registry.folders_without_a_model())))
 
 
 def _is_a_button(widget: QWidget) -> bool:
