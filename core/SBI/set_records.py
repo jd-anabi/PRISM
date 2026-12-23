@@ -252,12 +252,12 @@ def load_set_posterior(store, cfg, ref: str, *, accept=None) -> LoadedSetPosteri
     model, one of the same name whose equations or units have changed since (``copies.refuse_another_model``), set or
     order of inferred parameters, box, simulator version, record clock, step divisor or set version, for a file that is
     not the one written, and for a record that lacks a part it reads, naming the part (one that lacks its conditioning or
-    its transform the store itself refuses, as an incomplete record). A narrowed posterior is refused, under the posterior, for a region that cannot be read or
-    whose parent is not its record's, and then, before any file but the manifest is read, without the consent to read
-    a narrowed posterior that ``accept`` (an ``Accept``) gives, under that consent; with it, it is read back with its
-    region and the consent among those it was read under. An average (core/SBI/set_average.py) is read by its own
-    reader after these checks: a narrowed average, the trainings of one narrowing round averaged, is so read only with
-    that consent, and its members with it."""
+    its transform the store itself refuses, as an incomplete record). A narrowed posterior is refused, under the
+    posterior, for a region that cannot be read or whose parent is not its record's, and then, before any file but the
+    manifest is read, without the consent to read a narrowed posterior that ``accept`` (an ``Accept``) gives, under that
+    consent; with it, it is read back with its region and the consent among those it was read under. An average
+    (core/SBI/set_average.py) is read by its own reader after these checks: a narrowed average, the trainings of one
+    narrowing round averaged, is so read only with that consent, and its members with it."""
     try:
         m = store.get("posterior", ref)
         sub = store.path("posterior", ref)

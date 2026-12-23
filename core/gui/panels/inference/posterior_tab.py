@@ -18,10 +18,8 @@ applied): the step says so, and trains and loads nothing for it.
 The form holds what the averaged training reads, each as an argument of its call: the trainings averaged and the time
 for each, and, folded, the rows of a pass and of the validation, the most passes and the seed (blank: drawn and
 recorded). "Before you start" says the prior and the experiment it trains for with its family, how long its trainings
-may take on the card, the memory limit, and, as a warning that never blocks, each file under the model's folder git
-does not hold as committed, since the run's records are then stamped as made from a changed tree. No check of the
-prior is asked about before a start: the two checks the earlier design made before its training read the frequency
-response, which no training on sets of recordings reads.
+may take on the card and the memory limit. No check of the prior is asked about before a start: the two checks the
+earlier design made before its training read the frequency response, which no training on sets of recordings reads.
 
 The kept trainings are listed under what the step holds: each kept training on sets of recordings, with which training
 of how many of its average it is, with Resume and Delete; and each average begun and not finished whose next training is
@@ -230,7 +228,6 @@ class PosteriorPanel(StepPage):
         self._unread: list = []              # what the last reading of them could not read, each as a sentence
         self._experiment = None              # the experiment step 1 holds, as the last reading read it
         self._experiment_error = ""          # why it could not be read
-        self._uncommitted: tuple = ()        # the files under the model's folder git does not hold as committed
         self._made = None                    # the posterior a run of this page returned, until the run has ended
         self._handed = None                  # the name and the note this page's last training was handed
         self._moved_to = ""                  # the posterior the list was last moved to at a run's end, by its id
@@ -451,10 +448,9 @@ class PosteriorPanel(StepPage):
     def facts_from_form(self) -> tuple:
         """The facts of the step as the form, the session and the last reading stand: the rules under their fields and
         what stands under them; the prior and the experiment the training uses, and what the experiment's frames do with
-        that prior; how long its trainings may take; the
-        memory limit; the files under the model's folder not committed; the other steps' changes not applied; the name
-        and the note. In the load view, the saved posterior selected as the last
-        reading read it, against the prior and the experiment in use."""
+        that prior; how long its trainings may take; the memory limit; the other steps' changes not applied; the name and
+        the note. In the load view, the saved posterior selected as the last reading read it, against the prior and the
+        experiment in use."""
         if self.view == "load":
             return self._load_facts()
         found = self.problems()
@@ -487,7 +483,7 @@ class PosteriorPanel(StepPage):
                                   needs_experiment=not unlisted and not self._trains(),
                                   experiment_error=self._experiment_error, prior=prior_words,
                                   experiment=experiment_words, total=total,
-                                  memory=limit_words(memory_limit_in_force()), uncommitted=self._uncommitted,
+                                  memory=limit_words(memory_limit_in_force()),
                                   others_pending=self._others_pending(), name_facts=names,
                                   field_facts=field_facts, plan_lines=self.plan_lines())
 
@@ -552,10 +548,9 @@ class PosteriorPanel(StepPage):
     # ── the reading of the disk ──
     def read_disk(self) -> None:
         """What the run history and the kept trainings offer, and what the checks need, each read by the screen; in the
-        load view the saved posteriors and what the pass rule said of each; else the experiment step 1 holds and the
-        files under the model's folder git does not hold as committed. The reading after the typing stops reads neither
-        what is offered nor what the checks need, nor git, and in the load view, once it is listed, no list: typing makes
-        no record and no file, and the record chosen is said from what the listing read."""
+        load view the saved posteriors and what the pass rule said of each; else the experiment step 1 holds. The
+        reading after the typing stops reads neither what is offered nor what the checks need, and in the load view,
+        once it is listed, no list: typing makes no record, and the record chosen is said from what the listing read."""
         if not self._lists_wait and self._screen is not None and hasattr(self._screen, "read_offers"):
             self._said_on_row = {}
             self._screen.read_offers()
@@ -568,9 +563,6 @@ class PosteriorPanel(StepPage):
                 self._read_the_saved()
             return
         self._read_the_experiment()
-        if not self._lists_wait:
-            draft = self._draft()
-            self._uncommitted = self.uncommitted_files(config.model_folder(draft.model)) if self._trains() else ()
 
     def _read_the_experiment(self) -> None:
         """The experiment step 1 holds, read from its file, or why it cannot be read."""

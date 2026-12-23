@@ -12,9 +12,8 @@ argument, under the rules a training's own rows are held to. A level under 0.99 
 
 With a posterior in use that was narrowed around one observation, the observations it cannot be used on are listed
 greyed. An observation an inference makes is chosen in the list once that run has ended, the line under it saying what
-it replaced. Nothing is read while a run is live: the observations' records, the kept rounds and the files git does not
-hold as committed are read by the page's reading alone. The observation chosen and the time for each training are
-remembered once a round has started with them.
+it replaced. Nothing is read while a run is live: the observations' records and the kept rounds are read by the page's
+reading alone. The observation chosen and the time for each training are remembered once a round has started with them.
 
 The kept narrowing rounds are listed under what is in use, as the screen last read what is offered: each kept round on
 sets of recordings, with which training of how many of its round it is, with Resume and Delete; Resume trains on in the
@@ -29,7 +28,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
-from core import config, rng
+from core import rng
 from core.artifacts import default_store
 from core.artifacts.store import MANIFEST
 from core.refusals import Refusal, require_at_least, require_between
@@ -150,7 +149,6 @@ class TSNPEPanel(StepPage):
         self._handed = None                  # the parent posterior and the observation the last round was handed
         self._names_handed = ("", "")        # the name and the note the last round was handed
         self._bodies: dict = {}              # the body of the observation chosen at the last reading, by its id
-        self._uncommitted: tuple = ()        # the files under the model's folder git does not hold as committed
         self._resuming = None                # the kept round a Resume is starting, until its run is dispatched
         self._last_resumed = None            # the id of the kept round or the average this page last took up
         self._said_on_row: dict = {}         # what stops a kept round's Resume, by its id, until the page next reads
@@ -629,7 +627,7 @@ class TSNPEPanel(StepPage):
         names = [fact for fact in (self._names.name_fact(), self._names.note_fact()) if fact]
         field_facts = [*observation_facts, *(Fact("err", line, SETTING_BLOCKS) for line, _said in found.values())]
         return round_facts(several=several, needs=needs, uses=uses, prior_own=prior_own or None, total=total,
-                           tight=tight, memory=limit_words(memory_limit_in_force()), uncommitted=self._uncommitted,
+                           tight=tight, memory=limit_words(memory_limit_in_force()),
                            others_pending=self._others_pending(), name_facts=names, field_facts=field_facts,
                            plan_lines=self.plan_lines())
 
@@ -646,9 +644,8 @@ class TSNPEPanel(StepPage):
     def read_disk(self) -> None:
         """What the checks need and what is offered, read by the screen, the sentences said on the kept rounds' rows
         taken back with it; the observations listed again and, with a posterior narrowed around one in use, each one's
-        digest; the list moved to the observation in use; the label of the prior the posterior was trained with; and
-        the files under the model's folder git does not hold as committed. The reading after the typing stops reads
-        neither what is offered nor what the checks need, nor git: typing makes no record and no file."""
+        digest; the list moved to the observation in use; and the label of the prior the posterior was trained with. The
+        reading after the typing stops reads neither what is offered nor what the checks need: typing makes no record."""
         screen = self._screen
         if not self._lists_wait and screen is not None and hasattr(screen, "read_checks"):
             screen.read_checks()
@@ -684,9 +681,6 @@ class TSNPEPanel(StepPage):
                 self._trained_with = record_words.label_of(_Record(store.get("prior", ref)))
             except Exception:                # noqa: BLE001 -- a prior no longer in Records is said so
                 self._trained_with = ""
-        if not self._lists_wait:
-            model = getattr(self._draft(), "model", None)
-            self._uncommitted = self.uncommitted_files(config.model_folder(model)) if model else ()
 
     def _timer_fired(self) -> None:
         """The reading after the typing stops reads no kept round and nothing the checks need: typing makes none."""

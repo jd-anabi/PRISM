@@ -2780,8 +2780,7 @@ def test_the_save_says_to_commit_the_file(tmp_path, monkeypatch, store):
     assert page.plan_choice.currentText() == "zz_saved" and page.open_button.isEnabled()
     assert _said(page.plan_in_use) == "In use: plan zz_saved, filled 8 Oct 2026, 12:04."
     assert page.in_use.said.sentence.plain_text() == (
-        "Information. Saved as plan zz_saved. Commit this file before a long run, or the run's records are marked as "
-        "made from a changed tree.")
+        "Information. Saved as plan zz_saved.")
     assert [_said(one.plan_line) for one in screen.step_pages()] == ["Plan: zz_saved"] * 6
     assert screen.posterior_panel.form.rows["max_passes"].origin.text() == "from plan zz_saved"
 

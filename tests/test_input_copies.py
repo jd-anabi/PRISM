@@ -4,6 +4,7 @@ prior or a posterior is refused for a model whose equations or units have change
 Every file here is a copy of the suites' own, in a folder of the test's: a test edits it, or saves its model again, as a
 person would.
 """
+import ast
 import hashlib
 import json
 import logging
@@ -16,7 +17,7 @@ import pytest
 import torch
 
 from core import cli, config, experiments, registry
-from core.artifacts import ArtifactStore, copies, render_manifest, used
+from core.artifacts import ArtifactStore, copies, provenance, render_manifest, used
 from core.Helpers import model_store
 from core.refusals import Refusal
 from core.SBI import set_average, set_inference, set_records
@@ -24,6 +25,7 @@ from core.SBI.set_fit_state import DESIGN, SetFitSession
 from core.SBI.set_inference import GivenRecording
 from tests._fixtures import TYPED_MODEL, _prior_artifact, one_variable_set_posterior, write_diagnostic
 
+REPO = Path(__file__).resolve().parents[1]
 MODEL_FILE = f"{TYPED_MODEL}.json"
 
 
@@ -542,3 +544,23 @@ def test_the_list_of_models_tells_the_records_made_with_other_equations_apart():
     assert [uses_sentences(uses) for uses in ((), (training, prior), (old,), (training, old, old, older))] == [
         [], ["Used by one training and one prior."], ["One training was made with other equations."],
         ["Used by one training.", "2 trainings were made with other equations.", "One prior was made in other units."]]
+
+
+# ── no git ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+def test_no_page_advises_a_commit():
+    """A record holds the files it was made from, so nobody has to commit one for its sake: no text a person could be
+    shown, any string of the program but its docstrings, asks for a commit or names a file as not committed."""
+    said = []
+    for path in sorted((REPO / "core").rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        accounts = {id(node.body[0].value) for node in ast.walk(tree)
+                    if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
+                    and node.body and isinstance(node.body[0], ast.Expr)}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in accounts:
+                words = node.value.lower()
+                if any(word in words for word in ("commit this", "commit it", "commit the", "not committed", "changed tree",
+                                                  "uncommitted", "git add")):
+                    said.append((path.name, node.lineno, node.value))
+    assert said == [], said
+    assert not hasattr(provenance, "uncommitted_under")

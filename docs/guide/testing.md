@@ -1077,10 +1077,11 @@ line ends.
     the earlier layout such as `Bounds`, fails it; a failure names the root and the paths that changed,
     never what a file holds;
   - `_no_model_saved_among_the_inputs`: a model saved, deleted or imported in that copy, or in your own
-    `Resources/`, is refused before anything is touched, though a test that took it out again would leave the folder as it was:
-    every other test reads it. A test that saves or deletes one binds `config.MODELS_PATH` to a
-    folder of its own first ([Writing tests](#writing-tests)), and one that did not fails at its end
-    (`_every_model_saved_in_a_folder_of_the_tests_own`), whatever caught the refusal;
+    `Resources/`, is refused before anything is touched, though a test that took it out again would
+    leave the folder as it was: every other test reads it. A test that saves or deletes one binds
+    `config.MODELS_PATH` to a folder of its own first ([Writing tests](#writing-tests)), and one that
+    did not fails at its end (`_every_model_saved_in_a_folder_of_the_tests_own`), whatever caught the
+    refusal;
   - `_no_sbi_logs`: `<repo>/sbi-logs` must not exist, checked at setup as well as teardown, so a
     leftover tree makes every run error before its first test.
 - **One session fixture is no guard and sets nothing**, `_long_lived_objects_set_aside`: it takes one

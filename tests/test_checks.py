@@ -1029,8 +1029,8 @@ def _averaged_by_the_engine(store, cfg, prior):
 
 
 def test_a_saved_average_counts_the_designs_it_passed_as_the_checks_step_does(tmp_path, monkeypatch):
-    """An average of trainings keeps no experiment of its own beside its record: that stands with the trainings it
-    averages. Its verdicts are counted all the same, in the saved posteriors' column and in the sentence of the one
+    """An average of trainings keeps no experiment of its own beside its record, which holds copies of the model's file, the
+    bounds and the units alone: the experiment stands with the trainings it averages. Its verdicts are counted all the same, in the saved posteriors' column and in the sentence of the one
     selected, as on the Checks step: here an average the set path itself made, passed at all three designs. One whose
     first training is gone says that the experiment it was trained for could not be read, and so does a training whose
     own file of it cannot be read; neither blames the record of the check."""
@@ -1046,7 +1046,7 @@ def test_a_saved_average_counts_the_designs_it_passed_as_the_checks_step_does(tm
         stand_in = averaged_record(store, cfg, prior=prior.id, members=[one.id for one in trainings], name="stand_in")
         held = [{file.name for file in store.path("posterior", one.id).iterdir()} - {"log.txt"}
                 for one in (average, stand_in)]
-        assert held == [{"manifest.json"}] * 2, held
+        assert held == [{"manifest.json", "HAIRBUNDLEGATINGSPRING3D.json", "master.txt", "units.txt"}] * 2, held
         for posterior in (average, trainings[1]):
             build_pass_rule_record(store, cfg, posterior=posterior.id, prior=prior.id,
                                    designs=dict.fromkeys(check_catalogue.DESIGNS, True), created=_at(8, 12, 0))

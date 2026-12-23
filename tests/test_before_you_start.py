@@ -743,69 +743,15 @@ def _page_said(page) -> list:
     return [(row.kind, row.sentence.plain_text()) for row in page.foot.facts.rows()]
 
 
-def _a_repository(tmp_path):
-    """A repository of the test's own holding a model's folder, its two files committed, then one of them changed:
-    (the folder, a function that runs git in the repository)."""
-    import subprocess
-    repository = tmp_path / "repository"
-    folder = repository / "models" / "typed"
-    folder.mkdir(parents=True)
-
-    def git(*args):
-        subprocess.run(["git", "-c", "user.name=suite", "-c", "user.email=suite@example.invalid", *args],
-                       cwd=str(repository), check=True, capture_output=True)
-
-    git("init", "-q")
-    (folder / "units.txt").write_text("ms nm\n", encoding="utf-8")
-    (folder / "development.json").write_text("{}\n", encoding="utf-8")
-    git("add", "-A")
-    git("commit", "-q", "-m", "inputs")
-    (folder / "development.json").write_text('{"changed": true}\n', encoding="utf-8")
-    return folder, git
-
-
-def test_asking_git_what_is_not_committed_writes_nothing_in_the_repository(tmp_path):
-    """Asking git which files under a model's folder are not committed leaves the repository's index as it was, even
-    for a committed file whose time changed and whose text did not, which git would otherwise note in its index as it
-    reads it: such a write moves what the window watches of the repository, and the window would ask again."""
-    import os
-    from core.artifacts import provenance
-    folder, _git = _a_repository(tmp_path)
-    units = folder / "units.txt"
-    later = units.stat().st_mtime_ns + 5_000_000_000
-    os.utime(units, ns=(later, later))
-    index = folder.parents[1] / ".git" / "index"
-    before = (index.stat().st_mtime_ns, index.read_bytes())
-    assert provenance.uncommitted_under(folder) == ("development.json",)
-    assert (index.stat().st_mtime_ns, index.read_bytes()) == before, "asking git wrote its index"
-
-
-def _not_committed(page) -> list:
-    """What "Before you start" says now of the files not committed."""
-    return [words for _kind, words in _page_said(page) if "is not committed" in words]
-
-
-def test_before_you_start_gives_the_total_time_and_names_uncommitted_files_as_attention(tmp_path, monkeypatch):
+def test_before_you_start_gives_the_total_time(tmp_path, monkeypatch):
     """"Before you start" says the prior in use and the experiment with its family, the trainings and how long they may
-    take on the card ("3 trainings of up to 6 hours each: about 18 hours on the graphics card"), and the memory limit;
-    and each file under the model's folder git does not hold as committed, as a warning that never blocks, once git
-    has answered: a changed file is named, and once it is committed nothing is said. Outside a repository nothing is
-    said either."""
-    from core import config
+    take on the card ("3 trainings of up to 6 hours each: about 18 hours on the graphics card"), and the memory limit."""
     from core.gui.step_facts import family_words
     from tests._fixtures import qt_app, training_of_the_typed_model
-    from tests._runs import turn_until
-    app = qt_app()
-    folder, git = _a_repository(tmp_path)
+    qt_app()
     with training_of_the_typed_model(tmp_path, monkeypatch) as (screen, page, cfg, prior):
-        # The model's folder in a repository of the test's own, once its configuration is made from the real one; its
-        # experiments read where they ship.
-        experiments = config.experiments_folder(screen.session.draft.model)
-        monkeypatch.setattr(config, "experiments_folder", lambda model: experiments)
-        monkeypatch.setattr(config, "model_folder", lambda model: folder)
         page.names.name.setText("dev_avg")
         page.read_facts()
-        turn_until(app, lambda: _not_committed(page), 10.0)
         said = _page_said(page)
         read = screen.session.draft.read_experiment()
         count = len(cfg.params_dict) + len(cfg.rescale_params)
@@ -813,139 +759,9 @@ def test_before_you_start_gives_the_total_time_and_names_uncommitted_files_as_at
         assert ("info", f"Information. The experiment is development, chosen in step 1: "
                         f"{family_words(read.family, read.frame_interval)}.") in said, said
         assert ("info", "Information. 3 trainings of up to 6 hours each: about 18 hours on the graphics card.") in said, said
-        assert [(kind, words) for kind, words in said if "is not committed" in words] == [(
-            "warn", "Attention. The file development.json under the model's folder is not committed: the records this training "
-                    "writes are stamped as made from a changed tree. Commit it before a long run.")], said
         assert page.foot.main_button.isEnabled(), page.foot.reason.text()
         page.form.rows["trainings"].widget.setText("1")
         page.form.rows["wall_s"].widget.set_value(5400)
         page.read_facts()
         assert any(kind == "info" and words.startswith("Information. 1 training of up to 1 hour 30 minutes: about ")
                    for kind, words in _page_said(page)), _page_said(page)
-        git("add", "-A")
-        git("commit", "-q", "-m", "changed")
-        page.read_facts()
-        turn_until(app, lambda: not _not_committed(page), 10.0)
-        monkeypatch.setattr(config, "model_folder", lambda model: tmp_path / "nowhere")
-        page.read_facts()
-        turn_until(app, lambda: page._uncommitted_of is None, 10.0)
-        assert not _not_committed(page), _page_said(page)
-
-
-def test_the_files_not_committed_are_asked_of_git_off_the_windows_thread_until_the_folder_changes(tmp_path,
-                                                                                                  monkeypatch):
-    """Git is asked which files under the model's folder are not committed on a thread of its own, never the
-    window's, and its answer is held until the folder changes: a reading of the folder as it was asks nothing and says
-    what was answered, git having written nothing as it was asked; a file added under it is asked of again, and so is a
-    commit, which moves the repository's index; the page is drawn again when each answer comes in."""
-    import threading
-    from core import config
-    from core.artifacts import provenance
-    from core.gui.panels.inference.step_page import UNCOMMITTED
-    from tests._fixtures import qt_app, training_of_the_typed_model
-    from tests._runs import turn_until
-    app = qt_app()
-    folder, git = _a_repository(tmp_path)
-    with training_of_the_typed_model(tmp_path, monkeypatch) as (screen, page, cfg, prior):
-        experiments = config.experiments_folder(screen.session.draft.model)
-        monkeypatch.setattr(config, "experiments_folder", lambda model: experiments)
-        monkeypatch.setattr(config, "model_folder", lambda model: folder)
-        UNCOMMITTED.wait()
-        asked, real = [], provenance.uncommitted_under
-
-        def counted(where):
-            if Path(where) == folder:
-                asked.append(threading.current_thread() is threading.main_thread())
-            return real(where)
-
-        monkeypatch.setattr(provenance, "uncommitted_under", counted)
-        page.names.name.setText("dev_avg")
-        page.read_facts()
-        turn_until(app, lambda: _not_committed(page), 10.0)
-        assert asked == [False] and "development.json" in _not_committed(page)[0], (asked, _page_said(page))
-        settled = len(asked)
-        page.read_facts()
-        assert (len(asked), page._uncommitted_of, any(asked)) == (settled, None, False) and _not_committed(page), asked
-        (folder / "notes.txt").write_text("a note\n", encoding="utf-8")
-        page.read_facts()
-        turn_until(app, lambda: len(_not_committed(page)) == 2, 10.0)
-        assert len(asked) == settled + 1 and not any(asked), asked
-        settled = len(asked)
-        git("add", "-A")
-        git("commit", "-q", "-m", "changed")
-        page.read_facts()
-        turn_until(app, lambda: not _not_committed(page), 10.0)
-        assert len(asked) == settled + 1 and not any(asked), asked
-
-
-def test_a_change_landing_while_git_is_asked_is_asked_of_again_at_the_next_reading(tmp_path, monkeypatch):
-    """Git's answer is held at the folder as it stood when the asking began: a commit that lands while git is asked
-    (here, right after git has answered) leaves the folder changed since, so the answer is said as git gave it and the
-    next reading asks again, off the window's thread, and the line it no longer holds goes."""
-    from core import config
-    from tests._fixtures import qt_app, training_of_the_typed_model
-    from tests._runs import turn_until
-    app = qt_app()
-    folder, git = _a_repository(tmp_path)
-    with training_of_the_typed_model(tmp_path, monkeypatch) as (screen, page, cfg, prior):
-        experiments = config.experiments_folder(screen.session.draft.model)
-        monkeypatch.setattr(config, "experiments_folder", lambda model: experiments)
-        monkeypatch.setattr(config, "model_folder", lambda model: folder)
-
-        def committed_meanwhile(real):
-            answer = real()
-            if len(asked) == 1:
-                git("add", "-A")
-                git("commit", "-q", "-m", "landed while git was asked")
-            return answer
-
-        asked = _git_stood_in(monkeypatch, folder, committed_meanwhile)
-        page.names.name.setText("dev_avg")
-        page.read_facts()
-        turn_until(app, lambda: _not_committed(page), 10.0)
-        assert asked == [False] and "development.json" in _not_committed(page)[0], (asked, _page_said(page))
-        page.read_facts()
-        turn_until(app, lambda: not _not_committed(page), 10.0)
-        assert asked == [False, False], asked
-
-
-def _git_stood_in(monkeypatch, folder, answer) -> list:
-    """Git's answer for ``folder`` stood in by ``answer(real)``, ``real`` the asking itself; each asking of ``folder``
-    recorded by whether it ran on the window's thread. Returns that record."""
-    import threading
-    from core.artifacts import provenance
-    from core.gui.panels.inference.step_page import UNCOMMITTED
-    UNCOMMITTED.wait()
-    asked, real = [], provenance.uncommitted_under
-
-    def stood_in(where):
-        if Path(where) != folder:
-            return real(where)
-        asked.append(threading.current_thread() is threading.main_thread())
-        return answer(lambda: real(where))
-
-    monkeypatch.setattr(provenance, "uncommitted_under", stood_in)
-    return asked
-
-
-def test_a_failed_asking_of_git_is_not_held_and_the_next_reading_asks_again(tmp_path, monkeypatch):
-    """When git cannot answer inside a repository (its time ran out, or it could not start), which files are not
-    committed is not known: nothing is said of them and nothing is held, so the next reading asks again, off the
-    window's thread, and says what git answers then."""
-    from core import config
-    from tests._fixtures import qt_app, training_of_the_typed_model
-    from tests._runs import turn_until
-    app = qt_app()
-    folder, _git = _a_repository(tmp_path)
-    with training_of_the_typed_model(tmp_path, monkeypatch) as (screen, page, cfg, prior):
-        experiments = config.experiments_folder(screen.session.draft.model)
-        monkeypatch.setattr(config, "experiments_folder", lambda model: experiments)
-        monkeypatch.setattr(config, "model_folder", lambda model: folder)
-        asked = _git_stood_in(monkeypatch, folder, lambda real: None if len(asked) == 1 else real())
-        page.names.name.setText("dev_avg")
-        page.read_facts()
-        turn_until(app, lambda: asked and page._uncommitted_of is None, 10.0)
-        assert asked == [False] and not _not_committed(page), (asked, _page_said(page))
-        page.read_facts()
-        turn_until(app, lambda: _not_committed(page), 10.0)
-        assert asked == [False, False] and "development.json" in _not_committed(page)[0], (asked, _page_said(page))

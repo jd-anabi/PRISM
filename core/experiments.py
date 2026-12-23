@@ -64,16 +64,16 @@ on; its own recordings are the rows, in their order, each of the length its fram
 interval, or of the end of the family's range that length rounds to (``length_in``). A row's frame interval is the
 training's, which read its recordings at that interval alone; a row at another, or of fewer than ``FEWEST_FRAMES``
 frames or a number of frames that is not whole, or of a tone on an entry point the family draws no drive on, is refused
-under the recordings, naming the row by its place, from 1, and its file. A tone names the entry point it is on; one that names none is on the family's only one, and is refused where the
-family draws drives on several. Each distinct drive, its tones taken from the lowest frequency, is one condition, every
-tone a ``sin`` on its entry point at its amplitude, frequency and phase, its offset 0: named ``tone_<hz>`` for one tone
-and ``tones_<hz>_<hz>`` for several, each frequency written in its shortest form with its point written ``p`` (31.64 Hz
-is ``31p64``), and a second drive of the same frequencies given ``_v2``, a third ``_v3``. The writer writes the
-experiment's canonical text as ``<name>.json``, its name the observation's the recordings are written under: the same
-text there already, with LF line ends or with every one a CRLF, is reused and nothing is written; another text there
-is refused under the observation's name, the file left as it was; a name that cannot be a file's is refused under it
-too. What the reader would refuse of the experiment, as a length its family does not draw, is refused by the writer
-under the experiment.
+under the recordings, naming the row by its place, from 1, and its file. A tone names the entry point it is on; one that
+names none is on the family's only one, and is refused where the family draws drives on several. Each distinct drive,
+its tones taken from the lowest frequency, is one condition, every tone a ``sin`` on its entry point at its amplitude,
+frequency and phase, its offset 0: named ``tone_<hz>`` for one tone and ``tones_<hz>_<hz>`` for several, each frequency
+written in its shortest form with its point written ``p`` (31.64 Hz is ``31p64``), and a second drive of the same
+frequencies given ``_v2``, a third ``_v3``. The writer writes the experiment's canonical text as ``<name>.json``, its
+name the observation's the recordings are written under: the same text there already, with LF line ends or with every
+one a CRLF, is reused and nothing is written; another text there is refused under the observation's name, the file left
+as it was; a name that cannot be a file's is refused under it too. What the reader would refuse of the experiment, as a
+length its family does not draw, is refused by the writer under the experiment.
 """
 import difflib
 import itertools

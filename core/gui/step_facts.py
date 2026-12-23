@@ -598,8 +598,6 @@ SET_PRIOR_TEXT = "The prior in use is {}, {} parameters, chosen in step 2."
 SET_EXPERIMENT_TEXT = "The experiment is {}, chosen in step 1: {}."
 SET_TOTAL_TEXT = "{:,} trainings of up to {} each: {} on the graphics card."
 SET_ONE_TOTAL_TEXT = "1 training of up to {}: {} on the graphics card."
-UNCOMMITTED_TEXT = ("The file {} under the model's folder is not committed: the records this training writes are "
-                    "stamped as made from a changed tree. Commit it before a long run.")
 SET_IN_USE_TEXT = "{}, for the experiment {}, trained with {}. Saved as a record."
 SET_IN_USE_BARE_TEXT = "{}. Saved as a record."
 
@@ -662,17 +660,17 @@ def set_posterior_in_use(label: str, kind: str, experiment: str, prior: str) -> 
 
 def set_training_facts(*, unlisted: str = "", needs_prior: bool = False, needs_experiment: bool = False,
                        experiment_error: str = "", prior: str = "", experiment: str = "", total: str = "",
-                       memory: str = "", uncommitted: Sequence[str] = (), others_pending: Sequence[str] = (),
-                       name_facts: Sequence[Fact] = (), field_facts: Sequence[Fact] = (),
+                       memory: str = "", others_pending: Sequence[str] = (), name_facts: Sequence[Fact] = (),
+                       field_facts: Sequence[Fact] = (),
                        plan_lines: Sequence[Fact] = (), too_slow: str = "", screened: str = "") -> tuple[Fact, ...]:
     """The facts of the third step's averaged training, those that block first. ``unlisted``: the model step 1 holds, as
     a sentence names it, when it is not among the models listed, so that nothing is trained for it; "" for none.
     ``needs_prior``: no prior is in use; ``needs_experiment``: step 1 holds no experiment to train for, or
     ``experiment_error`` says why it cannot be read; ``too_slow``: the model of the prior in use is too slow for the
     experiment's frames, for which the run would be refused at once. Then the prior in use and the experiment with its
-    family, each one sentence; that the prior was ``screened`` at other frames than the experiment's, a warning; how long the trainings may take, ``total``; the memory limit; each file under the model's folder git does
-    not hold as committed (``uncommitted``), a warning that never blocks; the other steps' changes not applied; the
-    name's and the fields' facts; and what the plan in use says. The two checks the earlier design made before its
+    family, each one sentence; that the prior was ``screened`` at other frames than the experiment's, a warning that
+    never blocks; how long the trainings may take, ``total``; the memory limit; the other steps' changes not applied;
+    the name's and the fields' facts; and what the plan in use says. The two checks the earlier design made before its
     training, which need the frequency response, are not said: no training on sets of recordings reads it. Reads
     nothing."""
     facts = [Fact("lock", UNLISTED_MODEL_TEXT.format(unlisted), UNLISTED_MODEL_BLOCKS)] if unlisted else []
@@ -686,7 +684,6 @@ def set_training_facts(*, unlisted: str = "", needs_prior: bool = False, needs_e
         facts.append(Fact("err", too_slow, SLOW_BLOCKS))
     facts += [Fact("info", said) for said in (prior, experiment, total, memory) if said]
     facts += [Fact("warn", screened)] if screened else []
-    facts += [Fact("warn", UNCOMMITTED_TEXT.format(path)) for path in uncommitted]
     facts += [Fact("warn", said) for said in others_pending if said]
     return ordered((*facts, *name_facts, *field_facts, *plan_lines))
 
@@ -1268,8 +1265,8 @@ def narrows_around(posterior, digest) -> bool:
 
 
 def round_facts(*, several: str = "", needs: Sequence[str] = (), uses: str = "", prior_own=None, total: str = "",
-                tight: bool = False, result: bool = True, memory: str = "", uncommitted: Sequence[str] = (),
-                others_pending: Sequence[str] = (), name_facts: Sequence[Fact] = (), field_facts: Sequence[Fact] = (),
+                tight: bool = False, result: bool = True, memory: str = "", others_pending: Sequence[str] = (),
+                name_facts: Sequence[Fact] = (), field_facts: Sequence[Fact] = (),
                 plan_lines: Sequence[Fact] = ()) -> tuple[Fact, ...]:
     """The facts of the sixth step, in the order of its table, those that block first. ``several``: what is said of a
     posterior in use of several variables, which no round narrows, "" for any other; it blocks until another posterior
@@ -1279,8 +1276,7 @@ def round_facts(*, several: str = "", needs: Sequence[str] = (), uses: str = "",
     is not, which blocks, the first "" for a prior no longer in Records, which a sentence of its own says; None when
     nothing can be said. ``total``: how long the round's trainings may take on the card. ``tight``: the region's level
     is under ``REGION_WARN_BELOW``, a warning that never blocks. ``result``: that the posterior made replaces the one
-    in use. Then the memory limit, each file under the model's folder git does not hold as committed (``uncommitted``),
-    a warning that never blocks, the other steps' changes not applied, the names', the fields' and the plan's facts.
+    in use. Then the memory limit, the other steps' changes not applied, the names', the fields' and the plan's facts.
     Reads nothing."""
     blocks = {"posterior": (NEEDS_A_POSTERIOR, NEEDS_A_POSTERIOR_BLOCKS),
               "prior": (NEEDS_A_PRIOR, NEEDS_A_PRIOR_BLOCKS),
@@ -1303,7 +1299,6 @@ def round_facts(*, several: str = "", needs: Sequence[str] = (), uses: str = "",
         facts.append(Fact("warn", ROUND_RESULT_TEXT))
     if memory:
         facts.append(Fact("info", memory))
-    facts += [Fact("warn", UNCOMMITTED_TEXT.format(path)) for path in uncommitted]
     facts += [Fact("warn", said) for said in others_pending if said]
     return ordered((*facts, *name_facts, *field_facts, *plan_lines))
 
