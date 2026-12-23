@@ -912,11 +912,12 @@ class ValidatePanel(StepPage):
         return {key: rows[key].value() for key in TIMED_SETTINGS}, rows["seed"].value()
 
     def _start_card_test(self) -> None:
-        """The card test on the configuration in use, in a scratch store, from a seed drawn now."""
-        cfg = getattr(self.session, "cfg", None)
-        if cfg is None:
+        """The card test on the configuration in use, for the experiment step 1 holds, in a scratch store, from a seed drawn
+        now."""
+        cfg, draft = getattr(self.session, "cfg", None), self.session.draft
+        if cfg is None or not getattr(draft, "experiment", ""):
             return
-        self.dispatch(check_scratch.set_card_check, cfg, seed=random.randrange(DRAWN_SEED_BELOW))
+        self.dispatch(check_scratch.set_card_check, cfg, draft.read_experiment(), seed=random.randrange(DRAWN_SEED_BELOW))
 
     def _remember(self, started: bool, posterior) -> None:
         """A check of ``posterior`` that started remembers it as the posterior last checked, for Home."""

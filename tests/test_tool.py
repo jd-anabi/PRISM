@@ -854,9 +854,9 @@ def test_the_sets_help_gives_the_built_in_sizes():
 def test_sets_smoke_keeps_its_own_sizes(monkeypatch):
     """The card test trains with the set trainer's own training, at its own small sizes, a pass of 256 rows, a
     validation of 128 and three passes, and narrows at a pass of 256 rows, a validation of 128 and two passes, whatever
-    the trainer's built-in sizes are. Its experiments, the card's presence and its prior stand in, and the trainer
-    stops it."""
+    the trainer's built-in sizes are. The card's presence and its prior stand in, and the trainer stops it."""
     import torch
+    from core import experiments
     from core.SBI import set_average, set_records, set_training
     from core.tool import sets as tool_sets
     assert tool_sets.SMOKE_TRAINING == {"pass_rows": 256, "validation_rows": 128, "max_passes": 3}
@@ -874,15 +874,13 @@ def test_sets_smoke_keeps_its_own_sizes(monkeypatch):
         raise AssertionError("the card test trained through the averaged training")
 
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
-    monkeypatch.setattr(tool_sets, "experiment_of",
-                        lambda cfg, name: SimpleNamespace(name=name, conditions=(), frame_interval=0.001))
-    monkeypatch.setattr(tool_sets, "_design", lambda cfg, name: SimpleNamespace(name=name, conditions=()))
     monkeypatch.setattr(set_records, "load_training_prior", lambda store, cfg, ref: "PRIOR")
     monkeypatch.setattr(set_training, "train_sets", trained)
     monkeypatch.setattr(set_average, "train_averaged_sets", spent)
-    cfg = SimpleNamespace(at_frame_interval=lambda seconds: cfg)
+    cfg = SimpleNamespace(at_frame_interval=lambda seconds: cfg, model="UMSMOKED")
     with pytest.raises(_Stopped):
-        tool_sets.smoke_sets(cfg, prior="p", device="cuda", store=SimpleNamespace())
+        tool_sets.smoke_sets(cfg, experiments.default_experiment("UMSMOKED", "x"), prior="p", device="cuda",
+                             store=SimpleNamespace())
     ((kwargs),) = handed
     assert {key: kwargs[key] for key in tool_sets.SMOKE_TRAINING} == tool_sets.SMOKE_TRAINING
     assert "wall_s" not in kwargs and "trainings" not in kwargs
@@ -1420,17 +1418,11 @@ def _sets_timing_argv(bounds, *more):
     return ["sets", "timing", *_cfg(bounds), "--prior", "tp", "--experiment", "development", *more]
 
 
-def test_every_sets_timing_and_smoke_flag_reaches_its_function_as_a_keyword(tool_env, monkeypatch, capsys, tmp_path):
+def test_every_sets_timing_flag_reaches_its_function_as_a_keyword(tool_env, monkeypatch, capsys, tmp_path):
     """Every flag of ``sets timing`` is one keyword of the timing of a short set fit, given only when the flag is, as
     ``sets train``'s are: the budget, given in minutes, in seconds; each ``--set`` a set's name and the numbers or groups
     chosen from it; the learned part's choice always; a seed drawn and handed on when none is given. It resumes nothing,
-    so it takes no --resume-fit. Every flag of ``sets smoke`` reaches the card test as a keyword: --prior the prior's
-    reference, handed on only when given; --seed the seed, 0 when not given; --device the device; and --store-root the
-    root of the store it is handed, a fresh temporary one when not given. The card test is of the typed 3D model over its
-    own tier-1 box, its prior built on its own kernel over the same box; it takes no configuration flag but --device, no
-    name and no note."""
-    import shutil
-
+    so it takes no --resume-fit."""
     from core import experiments
     from core.SBI import set_records, set_training
     from core.tool import sets as tool_sets
@@ -1473,6 +1465,20 @@ def test_every_sets_timing_and_smoke_flag_reaches_its_function_as_a_keyword(tool
     refused = _refused_lines(capsys.readouterr().err)
     assert len(refused) == 1 and refused[0].endswith(" (--budget-minutes)") and timed.calls == [], refused
 
+
+def test_every_sets_smoke_flag_reaches_the_card_test(tool_env, monkeypatch, capsys, tmp_path):
+    """Every flag of ``sets smoke`` reaches the card test: --prior the prior's reference, handed on only when given;
+    --seed the seed, 0 when not given; --device the device; and --store-root the root of the store it is handed, a fresh
+    temporary one when not given. --model, --bounds and --experiment name what it runs on, all three or none: with none,
+    the typed 3D model over its own tier-1 box and its development experiment, at the pair and the bench set of its own
+    files. It takes no name and no note. For an experiment of several variables its first lines leave the narrowing
+    round out of the stages."""
+    import shutil
+
+    from core import experiments
+    from core.SBI import check_sets
+    from core.tool import sets as tool_sets
+    bounds, _cell, root = tool_env
     smoked = _Rec(SimpleNamespace(seconds={"prior": 1.0, "train": 2.0}))
     monkeypatch.setattr(tool_sets, "smoke_sets", smoked)
     given_root = tmp_path / "smoke store"
@@ -1480,7 +1486,12 @@ def test_every_sets_timing_and_smoke_flag_reaches_its_function_as_a_keyword(tool
     assert main(["sets", "smoke", "--store-root", str(given_root), "--prior", "tp", "--seed", "7", "--device",
                  "cpu"]) == 0
     out = capsys.readouterr().out
-    (cfg,), kw = smoked.calls[0]
+    (cfg, experiment), kw = smoked.calls[0]
+    folder = config.experiments_folder("HAIRBUNDLEGATINGSPRING3D")
+    assert experiment == experiments.read_experiment(folder / "development.json")
+    assert [check_sets.read(folder, name, experiment) for name in tool_sets.SMOKE_DESIGNS] == [
+        experiments.read_experiment(folder / f"{name}.json") for name in ("spontaneous-pair", "bench")]
+    assert "stages=prior,train,sbc,step,input-use,infer,ppc,round,infer narrowed " in out and "'development' family" in out, out
     assert set(kw) == {"prior", "seed", "device", "store"}
     assert (kw["prior"], kw["seed"], kw["device"]) == ("tp", 7, "cpu")
     assert Path(kw["store"].root) == given_root
@@ -1490,18 +1501,30 @@ def test_every_sets_timing_and_smoke_flag_reaches_its_function_as_a_keyword(tool
     assert "[cfg] model=HAIRBUNDLEGATINGSPRING3D mode=SETS device=cpu" in out and "[smoke]" in out, out
     smoked.calls.clear()
     assert main(["sets", "smoke", "--device", "cpu"]) == 0
-    (cfg,), kw = smoked.calls[0]
+    _given, kw = smoked.calls[0]
     made = Path(kw["store"].root)
     try:
         assert set(kw) == {"seed", "device", "store"} and kw["seed"] == 0, kw
         assert made.name.startswith("prism_smoke_") and made != Path(root), made
     finally:
         shutil.rmtree(made, ignore_errors=True)
-    for bad in (["--bounds", bounds], ["--name", "s"], ["--experiment", "development"], ["--stor", "x"]):
+    hair, both = "HAIRBUNDLEGATINGSPRING3D", "development-two"
+    smoked.calls.clear()
+    capsys.readouterr()
+    assert main(["sets", "smoke", "--device", "cpu", "--store-root", str(given_root), "--model", hair, "--bounds",
+                 str(config.bounds_folder(hair) / "master.txt"), "--experiment", both]) == 0
+    out = capsys.readouterr().out
+    (cfg, experiment), _kw = smoked.calls[0]
+    assert (cfg.model, Path(cfg.sources["bounds"]).name, experiment.name) == (hair, "master.txt", both)
+    assert "stages=prior,train,sbc,step,input-use,infer,ppc " in out and f"'{both}' family" in out, out
+    for bad in (["--bounds", bounds], ["--name", "s"], ["--experiment", "development"], ["--stor", "x"],
+                ["--model", hair], ["--model", hair, "--experiment", "development"], ["--model", hair, "--bounds", bounds]):
         smoked.calls.clear()
         capsys.readouterr()
         assert main(["sets", "smoke", "--device", "cpu", *bad]) == 2, bad
         assert smoked.calls == [], bad
+        if bad[0] in ("--bounds", "--experiment", "--model"):
+            assert "--model, --bounds and --experiment go together" in capsys.readouterr().err, bad
 
 
 def test_the_sets_consents_reach_the_loader_and_the_stage_only_when_given(tool_env, monkeypatch, capsys):
@@ -1620,8 +1643,8 @@ def test_the_sets_family_help_costs_no_torch(tool_env, monkeypatch, capsys, tmp_
     alone; the average, which refuses a narrowed member whatever is given, takes neither, and takes its members, the
     configuration and the names alone; no parser of the family matches an abbreviated option. The timing of a short fit
     takes the training's flags but the resumption of a kept one, the count of trainings and the continuation after a
-    finished one, and the inference takes the observation's name; the card test takes --device, --seed, --store-root and
-    --prior alone, and is the one mode whose store is a fresh temporary one unless --store-root names one. A bare
+    finished one, and the inference takes the observation's name; the card test takes the model, the bounds file, the
+    experiment, --device, --seed, --store-root and --prior alone, none of them required, and is the one mode whose store is a fresh temporary one unless --store-root names one. A bare
     ``sets`` names its modes. Ctrl-C gets each mode's own note: a set training and a narrowing round name their kept
     training, and a set training the continuation of an average stopped between two of its trainings, an inference names the observation a stop between its two records leaves, and how to remove it, an
     average, a calibration, a predictive check, a step check, an input use and a timing say that they keep nothing
@@ -1664,7 +1687,9 @@ def test_the_sets_family_help_costs_no_torch(tool_env, monkeypatch, capsys, tmp_
                                                                                        "--continue-after"}
     assert {"--trainings", "--continue-after"} <= set(train._option_string_actions)
     assert "--observation-name" in infer._option_string_actions
-    assert set(smoke._option_string_actions) == {"-h", "--help", "--device", "--seed", "--store-root", "--prior"}
+    assert set(smoke._option_string_actions) == {"-h", "--help", "--model", "--bounds", "--experiment", "--device", "--seed",
+                                                 "--store-root", "--prior"}
+    assert not any(action.required for action in smoke._actions)
     assert smoke.get_default("temp_store_root") is True and smoke.get_default("seed") == 0
     assert "--accept-truncated" not in train._option_string_actions
     assert all("--accept-truncated" in mode._option_string_actions

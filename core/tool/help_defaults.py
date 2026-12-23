@@ -108,7 +108,10 @@ _PER_LEAF = {
                     "--batch-frames": (BEHAVIOUR, "measured on the card"),
                     "--call-frames": (BEHAVIOUR, "measured on the card")},
     # the card test of sets of recordings: its own store, and the model's own prior built unless one is named
-    "sets smoke": {"--device": (VALUE, None), "--seed": (VALUE, None),
+    "sets smoke": {"--model": (BEHAVIOUR, "HAIRBUNDLEGATINGSPRING3D"),
+                   "--bounds": (BEHAVIOUR, "that model's own master_tier1.txt"),
+                   "--experiment": (BEHAVIOUR, "that model's development"),
+                   "--device": (VALUE, None), "--seed": (VALUE, None),
                    "--store-root": (BEHAVIOUR, "a fresh temporary directory, left on disk"),
                    "--prior": (BEHAVIOUR, "the model's own, built on its kernel over the same box")},
     # the trained report: the pass rule's designs unless some are named, no claim without a threshold, and the sizes and

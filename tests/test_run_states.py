@@ -842,7 +842,7 @@ def test_every_place_that_starts_a_run_hands_the_controller_a_spec():
         "timing": (inference.validate_panel, set_training.time_sets, (cfg, None, None),
                    {"sets": (("generic", None),), "learned": True, "seed": 3, "device": "cuda", "wall_s": 7200.0},
                    ("Check", ("inference", "checks"), "Stop this check…", ("diagnostic",), no, yes, no, yes)),
-        "card test": (inference.validate_panel, check_scratch.set_card_check, (cfg,), {"seed": 0},
+        "card test": (inference.validate_panel, check_scratch.set_card_check, (cfg, None), {"seed": 0},
                       ("Check", ("inference", "checks"), "Stop this check…", (), no, yes, no, yes)),
         "identifiability report": (inference.validate_panel, set_report.report_sets, (cfg, amortized),
                                    {"designs": ("bench",), "threshold": 0.7, "device": "cuda"},

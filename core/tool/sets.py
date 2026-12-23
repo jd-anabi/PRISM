@@ -85,14 +85,17 @@ it (``config_args.make_cfg``), as it does for ``prior``.
 ``sets train`` takes the prior ``prior`` builds for that model on its own kernel (``set_records.load_training_prior``),
 and refuses one an earlier PRISM made.
 
-THE CARD TEST (``smoke``, ``smoke_sets``). The typed 3D model over its own tier-1 box, its prior built on its own kernel
-over the same box at the build's own sizes (or the prior ``--prior`` names, loaded), then, in
-small sizes on the card, each stage a public stage of its own: a training of three passes on the development family; a
-calibration at the spontaneous pair; a step check at the bench design; the use of each part of the input; recordings
-simulated at the bench design, written as the files ``sets infer`` reads and inferred from as ``sets infer`` infers,
-the observation that inference writes read back and its digest held to the recordings written; a predictive check of
-that observation; a narrowing round of two passes around it; and an inference from the narrowed posterior on the same
-files, the posterior read with the consent to read a narrowed one. Each stage is framed on the console (its banner,
+THE CARD TEST (``smoke``, ``smoke_sets``). The model, the bounds file and the experiment that ``--model``, ``--bounds`` and
+``--experiment`` name, all three or none; with none, the typed 3D model over its own tier-1 box and its development
+experiment. Its prior is built on its own kernel over the same box at the build's own sizes (or the prior ``--prior``
+names, loaded), then, in small sizes on the card, each stage a public stage of its own: a training of three passes on the
+experiment's family; a calibration at the spontaneous pair and a step check at the usual set, ``bench``, both the sets the
+pass rule reads for a posterior trained for the experiment (``check_sets.read``); the use of each part of the input;
+recordings simulated at the usual set, written as the files ``sets infer`` reads and inferred from as ``sets infer``
+infers, the observation that inference writes read back and its digest held to the recordings written; a predictive check
+of that observation; a narrowing round of two passes around it; and an inference from the narrowed posterior on the same
+files, the posterior read with the consent to read a narrowed one. A round narrows a posterior of one variable alone, so
+for an experiment of several the card test leaves out the last two, and says so. Each stage is framed on the console (its banner,
 then its seconds, or the stage it failed in), and each record it writes is reported. The stages' seeds are the seed
 given and those after it, one a stage, so that no stage draws what another drew. It writes to a fresh temporary store
 unless ``--store-root`` names one, and the recordings it simulates are written in a folder of their own inside that
@@ -101,6 +104,7 @@ store. It shows that the route runs on the card, not that anything is calibrated
 Torch-free at import, like every parser module: the stage modules are imported inside the handlers, so ``--help``
 costs no torch import.
 """
+import logging
 import math
 import random
 import tempfile
@@ -110,6 +114,8 @@ from types import SimpleNamespace
 
 from . import config_args, help_defaults
 from .config_args import UsageError, add_config_flags, add_name_flags, knobs, report
+
+log = logging.getLogger(__name__)
 
 #: What Ctrl-C leaves behind in a training: the posterior is written only when the training ends, and the training
 #: is kept, after its last saved pass, when a [fit] line says so.
@@ -181,13 +187,15 @@ _TIMING_KNOBS = tuple(knob for knob in _TRAIN_KNOBS if knob not in ("resume_fit"
 _ROUND_KNOBS = ("hpd_level", "n_directions", "pass_rows", "validation_rows", "batch_frames", "max_passes",
                 "resume_fit", "continue_after")
 
-#: The card test's model, and the bounds file of its own folder it is configured over and its prior built over.
-SMOKE_MODEL, SMOKE_BOUNDS = "HAIRBUNDLEGATINGSPRING3D", "master_tier1.txt"
-#: The experiments it reads: the family it trains on, the design it calibrates at, and the bench design its step check,
+#: What the card test runs on when nothing is named: its model, the bounds file of the model's own folder it is configured
+#: over and its prior built over, and the experiment it trains for.
+SMOKE_MODEL, SMOKE_BOUNDS, SMOKE_EXPERIMENT = "HAIRBUNDLEGATINGSPRING3D", "master_tier1.txt", "development"
+#: The two sets made from its experiment that it reads: the one it calibrates at, and the usual set, which its step check,
 #: its inferences, its predictive check and its round are at.
-SMOKE_FAMILY, SMOKE_PAIR, SMOKE_BENCH = "development", "spontaneous-pair", "bench"
-#: Its stages, in their order, and its small sizes.
+SMOKE_DESIGNS = SMOKE_PAIR, SMOKE_BENCH = "spontaneous-pair", "bench"
+#: Its stages, in their order, those of the narrowing round, which takes one variable, and its small sizes.
 SMOKE_STAGES = ("prior", "train", "sbc", "step", "input-use", "infer", "ppc", "round", "infer narrowed")
+SMOKE_ROUND_STAGES = ("round", "infer narrowed")
 SMOKE_TRAINING = {"pass_rows": 256, "validation_rows": 128, "max_passes": 3}
 SMOKE_CALIBRATION = {"observations": 8, "n_samples": 50}
 SMOKE_STEP = {"observations": 8}
@@ -582,17 +590,26 @@ def _round(args, store) -> int:
 # ── the card test ────────────────────────────────────────────────────────────────────────────────────────────────────
 def _smoke(args, store) -> int:
     from core import config
-    box = str(config.bounds_folder(SMOKE_MODEL) / SMOKE_BOUNDS)
-    cfg = config_of(SimpleNamespace(model=SMOKE_MODEL, bounds=box, device=args.device))
-    made = "(build the model's own on its kernel)"
-    print(f"[smoke] stages={','.join(SMOKE_STAGES)} seed={args.seed} prior={args.prior or made} store={store.root}",
+    named = [args.model, args.bounds, args.experiment]
+    if any(named) and not all(named):
+        raise UsageError("--model, --bounds and --experiment go together: give all three, the model, its bounds file and "
+                         f"its experiment, or none, for {SMOKE_MODEL} on its own {SMOKE_BOUNDS} and {SMOKE_EXPERIMENT}.")
+    if not any(named):
+        named = [SMOKE_MODEL, str(config.bounds_folder(SMOKE_MODEL) / SMOKE_BOUNDS), SMOKE_EXPERIMENT]
+    model, box, name = named[0], named[1], experiment_name(named[2])
+    cfg = config_of(SimpleNamespace(model=model, bounds=box, device=args.device))
+    experiment = experiment_of(cfg, name)
+    stages, made = smoke_stages(experiment), "(build the model's own on its kernel)"
+    print(f"[smoke] stages={','.join(stages)} seed={args.seed} prior={args.prior or made} store={store.root}",
           flush=True)
+    narrowed = (f", a predictive check and a round of {SMOKE_ROUND['max_passes']} passes" if "round" in stages
+                else " and a predictive check")
     print(f"[smoke] a training of {SMOKE_TRAINING['max_passes']} passes of {SMOKE_TRAINING['pass_rows']} rows on the "
-          f"'{SMOKE_FAMILY}' family; checks at '{SMOKE_PAIR}' and '{SMOKE_BENCH}'; inferences, a predictive check and a "
-          f"round of {SMOKE_ROUND['max_passes']} passes at '{SMOKE_BENCH}'.", flush=True)
+          f"'{experiment.name}' family; checks at '{SMOKE_PAIR}' and '{SMOKE_BENCH}'; inferences{narrowed} at "
+          f"'{SMOKE_BENCH}'.", flush=True)
     began = time.time()
     given = {} if args.prior is None else {"prior": args.prior}
-    done = smoke_sets(cfg, seed=args.seed, device=str(cfg.hw.device), store=store, **given)
+    done = smoke_sets(cfg, experiment, seed=args.seed, device=str(cfg.hw.device), store=store, **given)
     print(f"\n[smoke] ALL STAGES COMPLETED in {time.time() - began:.1f}s "
           f"({', '.join(f'{stage} {seconds:.0f}s' for stage, seconds in done.seconds.items())})")
     print("[smoke] This says the route of sets of recordings RUNS on the card. It says nothing about calibration: at "
@@ -605,30 +622,38 @@ def _reported(made):
     return made
 
 
-def smoke_sets(cfg, *, prior: "str | None" = None, seed: int = 0, device: str = "cuda", store):
-    """The card test of sets of recordings (the module's account) on ``cfg``, the typed model over its box, writing to
-    ``store``: the prior ``prior`` names loaded, or one built for the model on its own kernel over the same box, at the
-    seed ``seed``; then each stage on the card ``device`` at ``seed`` and the seeds after it, one a stage, each framed on
-    the console. Returns each stage's wall seconds (``seconds``), the records written and the recordings' digest.
+def smoke_stages(experiment) -> tuple:
+    """The stages the card test runs for ``experiment``, in their order: for several variables, all but the narrowing
+    round, which narrows a posterior of one variable alone, and the inference from it."""
+    return SMOKE_STAGES if len(experiment.channels) == 1 else tuple(
+        stage for stage in SMOKE_STAGES if stage not in SMOKE_ROUND_STAGES)
+
+
+def smoke_sets(cfg, experiment, *, prior: "str | None" = None, seed: int = 0, device: str = "cuda", store):
+    """The card test of sets of recordings (the module's account) on ``cfg``, a typed model over its box, for
+    ``experiment``, one of the model's, writing to ``store``: the prior ``prior`` names loaded, or one built for the model
+    on its own kernel over the same box, at the seed ``seed``; then each stage (``smoke_stages``) on the card ``device`` at
+    ``seed`` and the seeds after it, one for each of ``SMOKE_STAGES``, each framed on the console. Its round narrows as
+    many directions as a round does by default, or as the box has parameters when that is fewer. Returns each stage's wall
+    seconds (``seconds``), the records written and the recordings' digest.
 
     Refused before anything is spent: a device that is not a card, or no card, under the device; a seed out of range,
-    for any stage, under the seed; and an experiment it reads that is refused, under the experiment or the design."""
+    for any stage, under the seed; and an experiment whose ranges hold no such set, under the experiment."""
     import torch
-    from core import rng
+    from core import config, rng
     from core.artifacts import Accept
     from core.config import named_device
     from core.refusals import Refusal
-    from core.SBI import (set_calibration, set_checks, set_inference, set_predictive, set_prior, set_records,
-                          set_rounds, set_training)
+    from core.SBI import (check_sets, set_calibration, set_checks, set_inference, set_predictive, set_prior, set_records,
+                          set_rounds, set_training, truncate)
     card = named_device(device)
     if card.type != "cuda" or not torch.cuda.is_available():
         raise Refusal(f"The card test of sets of recordings runs on the card alone; got the device {device!r}.",
                       field="device")
     rng.require_seed(seed)
     seeds = {stage: rng.require_seed(seed + number) for number, stage in enumerate(SMOKE_STAGES)}
-    family = experiment_of(cfg, SMOKE_FAMILY)
-    cfg = cfg.at_frame_interval(family.frame_interval)
-    pair, bench = _design(cfg, SMOKE_PAIR), _design(cfg, SMOKE_BENCH)
+    cfg = cfg.at_frame_interval(experiment.frame_interval)
+    pair, bench = (check_sets.read(config.experiments_folder(cfg.model), name, experiment) for name in SMOKE_DESIGNS)
     _refuse_a_condition_named_spontaneous(bench)
     seconds, records = {}, []
 
@@ -680,7 +705,7 @@ def smoke_sets(cfg, *, prior: "str | None" = None, seed: int = 0, device: str = 
 
     loaded_prior = run("prior", made_prior)
     posterior = run("train", lambda: kept(set_training.train_sets(
-        cfg, loaded_prior, family, seed=seeds["train"], device=device, store=store, **SMOKE_TRAINING)))
+        cfg, loaded_prior, experiment, seed=seeds["train"], device=device, store=store, **SMOKE_TRAINING)))
     run("sbc", lambda: kept(set_calibration.calibrate_sets(
         cfg, posterior, pair, seed=seeds["sbc"], device=device, store=store, **SMOKE_CALIBRATION)))
     run("step", lambda: kept(set_checks.step_check_sets(
@@ -690,12 +715,20 @@ def smoke_sets(cfg, *, prior: "str | None" = None, seed: int = 0, device: str = 
     recordings, written, observation = run("infer", lambda: simulated_and_inferred(posterior, loaded_prior))
     run("ppc", lambda: kept(set_predictive.predictive_check_sets(
         cfg, posterior, observation=observation, seed=seeds["ppc"], device=device, store=store)))
-    rounded = run("round", lambda: kept(set_rounds.round_sets(
-        cfg, posterior, loaded_prior, observation, seed=seeds["round"], device=device, store=store, **SMOKE_ROUND)))
-    # The narrowed posterior is read with the consent to read one, which its inference then records.
-    run("infer narrowed", lambda: inferred(
-        set_records.load_set_posterior(store, cfg, rounded.id, accept=Accept(truncated=True)), recordings, written,
-        "infer narrowed"))
+    if "round" in smoke_stages(experiment):
+        parameters = len(cfg.params_dict) + len(cfg.rescale_params)
+        fewer = {} if parameters >= truncate.DEFAULT_N_DIRECTIONS else {"n_directions": parameters}
+        rounded = run("round", lambda: kept(set_rounds.round_sets(
+            cfg, posterior, loaded_prior, observation, seed=seeds["round"], device=device, store=store, **fewer,
+            **SMOKE_ROUND)))
+        # The narrowed posterior is read with the consent to read one, which its inference then records.
+        run("infer narrowed", lambda: inferred(
+            set_records.load_set_posterior(store, cfg, rounded.id, accept=Accept(truncated=True)), recordings, written,
+            "infer narrowed"))
+    else:
+        log.info(f"[smoke] the experiment '{experiment.name}' records several variables "
+                 f"({', '.join(channel.name for channel in experiment.channels)}), and a narrowing round narrows a "
+                 f"posterior of one variable alone: the card test leaves out the round and the inference from it.")
     return SimpleNamespace(seconds=seconds, records=records, digest=observation.digest, recordings=recordings)
 
 
@@ -821,8 +854,16 @@ def _register_timing(modes) -> None:
 
 def _register_smoke(modes) -> None:
     text = ("run sets of recordings end to end at small sizes on the card: a training on the model's own prior, its "
-            "checks, an inference of recordings written as files, a narrowing round and an inference from it")
+            "checks, an inference of recordings written as files and, for recordings of one variable, a narrowing round "
+            "and an inference from it")
     smoke = modes.add_parser("smoke", help=text, description=text, allow_abbrev=False)
+    value_flag(smoke, _SMOKE, "--model", default=None, metavar="NAME",
+                help="the model to run on, given with --bounds and --experiment or not at all")
+    value_flag(smoke, _SMOKE, "--bounds", default=None, metavar="PATH",
+                help="the model's bounds file, which its prior is built over, given with --model and --experiment")
+    value_flag(smoke, _SMOKE, "--experiment", default=None, metavar="NAME",
+                help=f"the experiment to train for, given with --model and --bounds, by its name: {NAMED}; the checks "
+                     f"and the inferences are at the pair and the usual set made from it")
     value_flag(smoke, _SMOKE, "--device", choices=("auto", "cpu", "cuda"), default="auto",
                 help="auto picks the card when CUDA is present with compute capability 8.0 or above, and cuda "
                      "requires it; the card test runs on the card alone, so any other device is refused")

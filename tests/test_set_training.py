@@ -940,7 +940,7 @@ def test_a_malformed_device_is_refused_naming_the_device(store, nothing_built):
         "Draws": lambda: set_predictive.Draws(None, None, None, None, count=1, seed=_SEED, device=bad),
         "step_check_sets": lambda: set_checks.step_check_sets(None, None, None, device=bad),
         "input_use_sets": lambda: set_checks.input_use_sets(None, None, device=bad),
-        "smoke_sets": lambda: tool_sets.smoke_sets(None, device=bad, store=store),
+        "smoke_sets": lambda: tool_sets.smoke_sets(None, None, device=bad, store=store),
     }
     for site, call in sites.items():
         with pytest.raises(Refusal) as refused:

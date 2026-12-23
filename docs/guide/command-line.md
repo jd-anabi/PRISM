@@ -1202,6 +1202,9 @@ stages, each a public stage of its own, run in this order:
 9. `infer narrowed` — an inference from the narrowed posterior on the same files, the posterior read
    with the consent to read a narrowed one, which that inference records.
 
+- `--model NAME` — the model to run on, given with `--bounds` and `--experiment` or not at all (default HAIRBUNDLEGATINGSPRING3D).
+- `--bounds PATH` — the model's bounds file, which its prior is built over (default that model's own master_tier1.txt).
+- `--experiment NAME` — the experiment to train for; the checks and the inferences are at the pair and the usual set made from it (default that model's development).
 - `--device auto|cpu|cuda` — `auto` picks the card as [Configuration flags](#configuration-flags) says; the card test runs on the card alone, so any other device is refused (default auto).
 - `--seed N` — the seed of the first stage; each stage after it draws from the next, so that no stage draws what another drew (default 0).
 - `--store-root PATH` — the store the card test writes, the recordings it simulates in a folder of their own inside it (default a fresh temporary directory, left on disk).

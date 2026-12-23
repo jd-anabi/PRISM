@@ -560,8 +560,8 @@ def test_informing_checks_read_done_or_look_closer_never_passed(tmp_path):
 
 
 def test_the_card_test_runs_in_a_scratch_store_and_leaves_nothing(tmp_path, monkeypatch):
-    """The card test of sets of recordings is the command line's, run on the configuration in use, in a scratch store of
-    its own that is gone when the run ends, finished or failed: nothing it writes reaches the store in
+    """The card test of sets of recordings is the command line's, run on the configuration and the experiment in use, in a
+    scratch store of its own that is gone when the run ends, finished or failed: nothing it writes reaches the store in
     use. Its result is its stages' seconds. The set path is loaded as the run starts, never as the window's module of
     scratch stores is imported."""
     from core.artifacts import default_store
@@ -570,8 +570,8 @@ def test_the_card_test_runs_in_a_scratch_store_and_leaves_nothing(tmp_path, monk
     from tests._fixtures import models_of_your_own, typed_cfg, write_diagnostic
     held = []
 
-    def smoke(cfg, *, seed, device, store, **more):
-        held.append((cfg, seed, device, store.root, more))
+    def smoke(cfg, experiment, *, seed, device, store, **more):
+        held.append((cfg, seed, device, store.root, {"experiment": experiment, **more}))
         write_diagnostic(store, None, diagnostic="sets", variant="step", parents={"posterior": _SET_POSTERIOR})
         assert store.list("diagnostic"), "the stand-in wrote nothing"
         if seed == 13:
@@ -582,14 +582,14 @@ def test_the_card_test_runs_in_a_scratch_store_and_leaves_nothing(tmp_path, monk
     before = list(default_store().list("diagnostic"))
     with models_of_your_own():
         cfg = typed_cfg()
-        done = check_scratch.set_card_check(cfg, seed=7)
+        done = check_scratch.set_card_check(cfg, "THE EXPERIMENT", seed=7)
         assert done == check_scratch.CardCheck({"seconds": {"prior": 1.5, "train": 2.25},
                                                 "stages_run": ["prior", "train"]})
         (given, seed, device, root, more), = held
-        assert (given is cfg, seed, device, more) == (True, 7, "cpu", {})
+        assert (given is cfg, seed, device, more) == (True, 7, "cpu", {"experiment": "THE EXPERIMENT"})
         assert not Path(root).exists(), root
         with pytest.raises(RuntimeError, match="the card failed"):
-            check_scratch.set_card_check(cfg, seed=13)
+            check_scratch.set_card_check(cfg, "THE EXPERIMENT", seed=13)
         assert not Path(held[-1][3]).exists()
     assert list(default_store().list("diagnostic")) == before
     code = ("import sys, core.gui.check_scratch; "
@@ -663,8 +663,8 @@ def test_each_row_and_the_all_three_button_dispatch_their_stage(tmp_path, monkey
     design, one run; a narrowed posterior's round's button and the foot's both run it with no design named, which is its
     round's. The step check runs at the bench design (a narrowed posterior's at its round's), the use of each part of the
     input on the posterior, each at the form's size; the timing on the prior and the experiment step 1 holds with the
-    Training step's settings and a seed; the card test on the configuration in use. Every check runs on the card, and
-    a press of a check of the posterior remembers it as the posterior last checked."""
+    Training step's settings and a seed; the card test on the configuration in use and that experiment. Every check runs
+    on the card, and a press of a check of the posterior remembers it as the posterior last checked."""
     from core import experiments
     from core.gui import remembered, settings as st
     from core.SBI import set_checks, set_pass_rule, set_training
@@ -706,8 +706,8 @@ def test_each_row_and_the_all_three_button_dispatch_their_stage(tmp_path, monkey
             **{key: rows[key].value() for key in ("wall_s", "pass_rows", "validation_rows", "max_passes")}}
         assert isinstance(timed["seed"], int) and 0 <= timed["seed"] < 2 ** 31
         card_fn, card_args, _kwargs = seen[7]
-        assert (card_fn.__name__, card_args, sorted(_the_calls([seen[7]])[0][2])) == ("set_card_check", (cfg,),
-                                                                                       ["seed"])
+        assert (card_fn.__name__, card_args, sorted(_the_calls([seen[7]])[0][2])) == (
+            "set_card_check", (cfg, draft.read_experiment()), ["seed"])
         assert [key for *_rest, key in calls[4:]] == ["step", "input_use", "timing", "card_test"]
         specs = [kwargs["spec"] for _fn, _args, kwargs in seen]
         assert [(spec.word, spec.place, spec.name, spec.check["sizes"]) for spec in specs] == [

@@ -9,7 +9,9 @@ WHAT THESE LOCK DOWN.
       why;
     * the box of every recording's frame interval follows the posterior in use as soon as no row holds a file;
     * steps 1 and 2 say a frame that is a coarse step for the model, and step 2 that a drive's scale changes nothing only
-      where the experiment draws no such drive; how long a prior takes to build is said from a build of the same model.
+      where the experiment draws no such drive; how long a prior takes to build is said from a build of the same model;
+    * the card test runs on the model, its ranges and the experiment in use, at the pair and the usual set made from that
+      experiment; for one of several variables it leaves out its narrowing round, and says so.
 
 The models are typed here, small, and saved in a folder of each test's own with a store of its own.
 """
@@ -633,3 +635,130 @@ def test_why_a_model_cannot_be_taken_is_never_that_it_has_a_drive(models, monkey
     page.read_facts()
     assert page.cannot_take("BARE") == ("the model BARE has no free parameters to infer, so parameter inference cannot use "
                                         "it")
+
+
+# ── the card test ────────────────────────────────────────────────────────────────────────────────────────────────────
+def _two_variables(model: str) -> object:
+    """An experiment of ``model``, a model of the variables x and y, that records both, saved."""
+    made = _experiment(model, ("F",))
+    first, = made.channels
+    made = replace(made, channels=(first, replace(first, name="y", expr="y")),
+                   family=replace(made.family, keep={"x": 1.0, "y": 0.5}))
+    (config.experiments_folder(model) / f"{made.name}.json").write_text(experiments.experiment_text(made), encoding="utf-8")
+    return made
+
+
+@pytest.fixture
+def stages(monkeypatch):
+    """Every stage of the card test a stand-in that notes its name, what it was handed beside the configuration and its
+    keywords, with a card that is there; the list they are noted in."""
+    import torch
+    from core.SBI import set_calibration, set_checks, set_inference, set_predictive, set_prior, set_rounds, set_training
+    from core.tool import sets
+    ran = []
+
+    def stage(name, made):
+        def called(cfg, *given, **kwargs):
+            ran.append((name, given, kwargs))
+            return made
+        return called
+
+    def record(kind, **more):
+        return SimpleNamespace(kind=kind, id=f"the_{kind}", path=f"/{kind}", **more)
+
+    inferred = record("inference", manifest=SimpleNamespace(parents={"observation": "obs"}))
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(sets, "report", lambda *_made: None)
+    monkeypatch.setattr(set_records, "load_training_prior", lambda _store, _cfg, ref: record("prior", ref=ref))
+    monkeypatch.setattr(set_records, "load_set_posterior", lambda _store, _cfg, ref, **_consents: record("posterior"))
+    monkeypatch.setattr(set_inference, "load_set_observation", lambda *_given: record("observation", digest="same"))
+    monkeypatch.setattr(set_inference, "recordings_digest", lambda _written: "same")
+    monkeypatch.setattr(sets, "_simulated_recordings", lambda cfg, posterior, prior, design, **_more: (
+        ran.append(("simulated", (design,), {})) or ([], [])))
+    for module, function, name, made in (
+            (set_prior, "build_set_prior", "prior", record("prior")), (set_training, "train_sets", "train",
+                                                                       record("posterior")),
+            (set_calibration, "calibrate_sets", "sbc", record("calibration")),
+            (set_checks, "step_check_sets", "step", record("diagnostic")),
+            (set_checks, "input_use_sets", "input-use", record("diagnostic")),
+            (set_inference, "infer_sets", "infer", inferred),
+            (set_predictive, "predictive_check_sets", "ppc", record("calibration")),
+            (set_rounds, "round_sets", "round", record("posterior"))):
+        monkeypatch.setattr(module, function, stage(name, made))
+    return ran
+
+
+def _tested(model: str, experiment, folder, **more):
+    """The card test run on ``model``'s own ranges for ``experiment``, its stages stood in for, with a stand-in for its store
+    that writes in ``folder``."""
+    from core.tool import sets
+    cfg = sets_draft(model, experiment.name).make_config(str(config.bounds_folder(model) / "default.json"),
+                                                         hw=config.cpu_device())
+    store = SimpleNamespace(root=folder, path=lambda kind, ref: folder / kind / ref)
+    return sets.smoke_sets(cfg, experiment, device="cuda", store=store, **more)
+
+
+def test_the_card_test_runs_every_stage_for_a_model_of_one_variable(models, stages, tmp_path):
+    """The training is of the experiment given, the calibration at the pair made from it and every other design its usual
+    set, with no file of either among the model's experiments. Its round narrows no more directions than the model has
+    parameters, and each stage has a seed of its own."""
+    from core.SBI import check_sets
+    model = _saved("QUIET")
+    experiment = _experiment(model, name="plain")
+    done = _tested(model, experiment, tmp_path, seed=5)
+    assert list(done.seconds) == ["prior", "train", "sbc", "step", "input-use", "infer", "ppc", "round", "infer narrowed"]
+    assert [name for name, _given, _more in stages] == ["prior", "train", "sbc", "step", "input-use", "simulated", "infer",
+                                                        "ppc", "round", "infer"]
+    held = {name: given for name, given, _more in stages}
+    pair, usual = check_sets.made("spontaneous-pair", experiment), check_sets.made("bench", experiment)
+    assert held["train"][1] == experiment and held["sbc"][1] == pair and held["step"][1] == usual
+    assert held["simulated"] == (usual,) and held["infer"][1] == usual
+    more = {name: kwargs for name, _given, kwargs in stages}
+    assert more["round"]["n_directions"] == 4                           # k, d, x_scale and t_scale
+    assert [more[name]["seed"] for name in ("prior", "train", "sbc", "step", "input-use", "ppc", "round")] == [
+        5, 6, 7, 8, 9, 11, 12]
+
+
+def test_the_card_test_leaves_out_its_round_for_several_variables_and_says_so(models, stages, tmp_path, caplog):
+    """A narrowing round narrows a posterior of one variable alone, so the card test of an experiment of several runs every
+    other stage, each from the seed it has among them all, and says what it leaves out."""
+    import logging
+    model = two_drives_model()
+    with caplog.at_level(logging.INFO, logger="core"):
+        done = _tested(model, _two_variables(model), tmp_path, seed=5)
+    assert list(done.seconds) == ["prior", "train", "sbc", "step", "input-use", "infer", "ppc"]
+    assert "round" not in [name for name, _given, _more in stages]
+    assert [more["seed"] for name, _given, more in stages if name == "ppc"] == [11]
+    said, = (record.getMessage() for record in caplog.records if "leaves out" in record.getMessage())
+    assert "'bench-set' records several variables (x, y)" in said and "narrowing round" in said, said
+
+
+def test_the_card_test_of_the_window_is_of_the_experiment_step_1_holds(models, monkeypatch):
+    """A press hands the card test the configuration in use and the experiment step 1 holds; its row says that it leaves out
+    the narrowing round for an experiment of several variables, and only for one."""
+    from core.gui import check_readings, check_scratch
+    left_out = check_readings.CARD_SEVERAL_TEXT
+    assert "narrowing round" in left_out
+    seen = recording_dispatch(monkeypatch)
+    quiet, both = _saved("QUIET"), two_drives_model()
+    for model, experiment, said in ((quiet, _experiment(quiet), check_readings.CARD_TOOL_TEXT),
+                                    (both, _two_variables(both), f"{check_readings.CARD_TOOL_TEXT} {left_out}")):
+        used = _in_use(model, experiment, posterior=False)
+        page = used.screen.validate_panel
+        page.read_facts()
+        line = page.informing["card_test"]
+        assert line.reading.plain_text() == said, model
+        line.button.click()
+        stage, given, _more = seen.pop()
+        assert stage is check_scratch.set_card_check and given == (used.cfg, experiment), model
+
+
+def test_the_card_test_says_the_experiment_it_cannot_be_run_on(models, stages, tmp_path):
+    """Ranges that hold no set of recordings are refused under the experiment, before any stage runs."""
+    from core.refusals import Refusal
+    model = _saved("QUIET")
+    experiment = _experiment(model)
+    experiment = replace(experiment, family=replace(experiment.family, length=Fixed(0.00015)))
+    with pytest.raises(Refusal) as refused:
+        _tested(model, experiment, tmp_path)
+    assert refused.value.field == "experiment" and stages == []
