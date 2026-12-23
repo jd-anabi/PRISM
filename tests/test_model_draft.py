@@ -384,8 +384,8 @@ def test_a_cell_or_bounds_file_a_person_wrote_is_no_error_until_something_is_typ
     model_draft.note_typed(draft, "params", "k", "value")
     (line,) = _errors(draft)
     assert (line.field, line.sentence) == ("ranges", (
-        "The cell master_spont.txt holds other usual values or starts than this page, and PRISM does not write over a file "
-        "you wrote. Give the ranges another name."))
+        "The cell master_spont.txt holds other usual values than this page, and PRISM does not write over a text file. Give "
+        "the ranges another name."))
     draft.name = "COPYSAVED"
     after = model_draft.go_on_with(draft, save_draft(draft))
     assert not model_draft.has_changed(after) and NOTHING in _said(_sound(after), "ok")
@@ -401,8 +401,8 @@ def test_a_cell_or_bounds_file_a_person_wrote_is_no_error_until_something_is_typ
     draft.params["k"]["hi"] = 3.0
     (line,) = _errors(draft)
     assert (line.field, line.sentence) == ("ranges", (
-        "The bounds file default.txt holds other ranges than this page, and PRISM does not write over a file you wrote. Give "
-        "the ranges another name."))
+        "The bounds file default.txt holds other ranges than this page, and PRISM does not write over a text file. Give the "
+        "ranges another name."))
 
 
 def test_what_was_typed_is_told_from_what_was_not(models):
@@ -410,8 +410,9 @@ def test_what_was_typed_is_told_from_what_was_not(models):
     opened, saved or begun. A blank row added, a number PRISM proposed and one typed as it stood are nothing typed."""
     new = model_draft.begun(Draft(variables=[_variable("", "", "0", 0.0)]))
     new.variables.append(_variable("", "", "0", 0.0))
-    new.entry_points.append({"name": "", "unit": "pN", "scale": "", "derived": {"expr": "", "inputs": {}}})
-    assert not model_draft.has_changed(new)
+    for scale in ("", model_draft.FIRST_DRIVE_SCALE):                   # as the page's own blank row has it
+        new.entry_points.append({"name": "", "unit": "pN", "scale": scale, "derived": {"expr": "", "inputs": {}}})
+        assert not model_draft.has_changed(new), scale
     for change in ({"name": "own"}, {"ranges": "wide"}, {"units": ("um", "ms", "pN")}, {"variables": [_variable()]},
                    {"intermediates": [{"name": "a", "expr": ""}]}, {"entry_points": [{"name": "F"}]}):
         assert model_draft.has_changed(dataclasses.replace(new, **change)), change
@@ -1391,7 +1392,7 @@ def test_a_copy_takes_the_cell_a_person_wrote_as_it_is(models):
     draft.name = "COPYONE"
     draft.params["k"]["value"] = 0.7
     said = _said(_sound(draft), "ok")
-    assert "The copy takes the cell master_spont as it is, and it holds other numbers than this page: k 0.8, not 0.7," in \
+    assert "The copy takes the cell master_spont as it is, and it holds other numbers than this page: k 0.8, not 0.7." in \
         _said(read_draft(draft), "warn")
     assert "cells/master_spont.txt" in said and "the cell master_spont as it is" in said, said
     assert "2 other bounds files" in said and "3 other cells" in said, said
@@ -1405,9 +1406,10 @@ def test_a_copy_takes_the_cell_a_person_wrote_as_it_is(models):
     _read_together("COPYONE", "master_spont")
 
 
-def test_a_start_the_cell_gives_otherwise_is_told(models):
-    """A person's cell goes with a copy as it is, so each start and usual value the page has otherwise is named, a few by name
-    and the rest by number; a start drawn from a range is otherwise only outside it, and equal numbers are not named."""
+def test_what_the_cell_gives_otherwise_is_told_and_its_starts_are_not(models):
+    """A person's cell goes with a copy as it is, so each usual value the page has otherwise is named, a few by name and the
+    rest by number, and equal numbers are not. No run reads a cell's starts, so none is named, and none stops a save of the
+    model, whose person's cell stays as it is."""
     _owners(models)
     draft = open_draft(HAIR, "master_spont")
     draft.name = "COPYSTART"
@@ -1417,11 +1419,17 @@ def test_a_start_the_cell_gives_otherwise_is_told(models):
     draft.variables[0]["init"] = 0.9
     draft.variables[1]["init"] = {"draw": "uniform", "lo": -2.0, "hi": 0.0}
     draft.variables[2]["init"] = {"draw": "uniform", "lo": 0.6, "hi": 0.9}
-    said = _said(_sound(draft), "warn")
-    assert "than this page: the start of x -0.11, not 0.9 and the start of c 0.5, not 0.6 to 0.9." in said, said
-    for one in ("k", "n", "beta", "s"):
+    assert "other numbers" not in _said(_sound(draft))
+    for one in ("k", "n", "beta", "s", "lam", "tau"):
         draft.params[one]["value"] *= 1.01
-    assert "and 2 more numbers." in _said(_sound(draft), "warn")
+    said = _said(_sound(draft), "warn")
+    assert "than this page: k " in said and "and 2 more numbers." in said and "start" not in said, said
+    held = _held(config.cells_folder(HAIR))
+    draft = open_draft(HAIR, "master_spont")
+    draft.variables[0]["init"] = 0.9
+    _sound(draft)
+    assert save_draft(draft) == HAIR and _held(config.cells_folder(HAIR)) == held
+    assert open_draft(HAIR, "master_spont").variables[0]["init"] == 0.9
 
 
 def _give_t(draft):

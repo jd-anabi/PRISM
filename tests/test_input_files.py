@@ -285,7 +285,7 @@ def test_a_broken_text_bounds_file_read_as_it_stands_drops_no_line_of_a_paramete
     section are read past."""
     path = _file(tmp_path, "broken.txt",
                  "written above every heading\n# Parameters\n\nk in (0, 1)\nn 5 6\nbeta\nbeta 2 3\ns in (1, 2)\n# Notes\n"
-                 "k 3 4\n# Dimensional Parameters\nx_scale in (1, 2)\nT 280 310\n# Forcing Parameters\namp = 3\n")
+                 "k was 3 to 4\n# Dimensional Parameters\nx_scale in (1, 2)\nT 280 310\n# Forcing Parameters\namp = 3\n")
     params, scales, drives, units = file_manager.parse_bounds_file(path, strict=False)
     assert list(params.items()) == [("k", (None, (0.0, 1.0))), ("n", (None, ())), ("beta", (None, ())),
                                     ("s", (None, (1.0, 2.0)))]
@@ -331,11 +331,25 @@ def test_a_comment_inside_a_part_of_a_text_bounds_file_hides_no_name(comment, tm
         file_manager.parse_bounds_file(_file(tmp_path, "bare.txt", "k in (0, 1)\n"))
 
 
+@pytest.mark.parametrize("comment", ["# the bath, room temperature", "# Initial Conditions are drawn, not read"])
+@pytest.mark.parametrize("line", ["T 280 310", "T = 300 in (280, 310)", "T (K) = 300 (280, 310)", "T in [2.8e2, 310]"])
+def test_a_scale_under_a_comment_is_refused_however_it_is_written(line, comment, tmp_path):
+    """A name with its two limits that nothing would read is refused in each spelling a person gives it, a bare pair and one
+    beside a value among them, and under a comment that speaks of the starts, whose own lines are read past."""
+    text = (config.bounds_folder(TYPED_MODEL) / "master_tier1.txt").read_text(encoding="utf-8")
+    path = _file(tmp_path, "warm.txt", text.replace("T in (280, 310)", f"{comment}\n{line}"))
+    for strict in (True, False):
+        with pytest.raises(Refusal) as refused:
+            file_manager.parse_bounds_file(path, strict=strict)
+        assert refused.value.field == "bounds" and f"{line!r} stands under line" in refused.value.message, strict
+
+
 def test_a_comment_that_hides_nothing_reads_as_before(tmp_path):
     """A comment above a part's name, one with no name with brackets under it, and the starts an older file gives with
     limits beside them are read past, in both ways of reading; so is each of the hair bundle's own files."""
     text = ("# a bundle of the older kind\n\n# Initial Conditions\nx_init in (0, 1)\n# Parameters\nk in (0, 1)\n"
-            "# Dimensional Parameters\nx_scale in (1, 2)\n# measured on a Monday\nby two people\n# Forcing Parameters\n"
+            "# Dimensional Parameters\nx_scale in (1, 2)\n# measured on a Monday\nby two people (Bundle 3)\n"
+            "Cell (frog sacculus)\n# Forcing Parameters\n"
             "amp in (0, 6)\n# the end\n")
     path = _file(tmp_path, "older.txt", text)
     for strict in (True, False):
@@ -520,6 +534,42 @@ def test_prism_overwrites_only_what_it_wrote(kind, tmp_path):
     for text in (new, _written(kind)):
         why = input_files.may_write(path, text)
         assert why and "default.txt" in why and advice in why and other not in why, why
+
+
+def test_starts_are_no_reason_to_refuse_a_cell(tmp_path):
+    """No run reads the starts a cell gives. A person's cell that differs in them alone holds what PRISM would write, so it is
+    left as it is and stops nothing, in either format, and so does one that gives a scale or a drive beside; PRISM's own is
+    written again, so that it says what the model does. One with other variables' starts is another cell."""
+    path, text = tmp_path / "default.json", _written("cell")
+    start = next(line for line in _AS_TEXT["cell"].splitlines() if "_init" in line)
+    moved = start.replace(start.split("=")[1], " 0.625")
+    assert start != moved
+    there = _file(tmp_path, "default.txt", _AS_TEXT["cell"].replace(start, moved))
+    assert input_files.already_holds(path, text)
+    there.write_text(_AS_TEXT["cell"].replace(start, moved.replace("_init", "z_init")), encoding="utf-8")
+    assert not input_files.already_holds(path, text)
+    there.write_text(_AS_TEXT["cell"] + "f_scale = 10\n# Forcing Parameters\namp = 0\n", encoding="utf-8")
+    assert input_files.already_holds(path, text)                                    # more than PRISM would write, and all of it
+    there.write_text(_AS_TEXT["cell"].replace("x_scale", "f_scale"), encoding="utf-8")
+    assert not input_files.already_holds(path, text)
+    there.unlink()
+    document = json.loads(_TYPED["cell"])
+    name = next(iter(document["initial"]))
+    document["initial"][name] = 0.625
+    path.write_text(json.dumps(document), encoding="utf-8")                         # typed by hand
+    assert input_files.already_holds(path, text) and input_files.may_write(path, text)
+    values = file_manager.parse_values_file(path)
+    path.write_text(input_files.cell_text(*values), encoding="utf-8")               # PRISM's own
+    assert not input_files.already_holds(path, text) and input_files.may_write(path, text) is None
+
+
+def test_a_text_file_is_not_said_to_be_a_persons(tmp_path):
+    """A text file of a name may be a person's, or one an earlier PRISM wrote: the sentence says only that it is text."""
+    for kind, holds in (("bounds", "other ranges"), ("cell", "other usual values"), ("units", "other units")):
+        _file(tmp_path, "default.txt", _AS_TEXT[kind])
+        why = input_files.may_write(tmp_path / "default.json", _written(kind))
+        assert why.startswith(f"default.txt holds {holds} than this page, and PRISM does not write over a text file"), why
+        assert "you wrote" not in why
 
 
 def test_a_file_is_prisms_own_until_a_person_changes_it(tmp_path):

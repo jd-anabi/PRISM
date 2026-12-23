@@ -66,7 +66,8 @@ def used_words(uses) -> str:
 class ModelRow(Ruled):
     """One model of the list: its name over a line of what it holds and what used it, its buttons at the right, or under
     them where the name would not stand whole beside them, and a light rule under it all. The words wrap, a name wider
-    than the page inside itself, so that the buttons stand whole at every width. A model no training can be made of, with no parameter to infer, has no experiments."""
+    than the page inside itself, so that the buttons stand whole at every width. A model no training can be made of,
+    with no parameter to infer, has no experiments."""
 
     def __init__(self, name: str, *, opens, opens_experiments, opens_folder, deletes) -> None:
         room = design.scaled(design.GAP["side_block"])

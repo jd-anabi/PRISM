@@ -2147,29 +2147,55 @@ def test_a_file_written_into_the_real_inputs_fails_the_run(request, tmp_path, mo
     assert [ast.unparse(one) for one in guard.decorator_list] == ["pytest.fixture(scope='session', autouse=True)"]
 
 
-def test_no_test_saves_or_deletes_a_model_among_the_real_inputs(request):
-    """With no folder of models of a test's own bound, a save and a delete of a model are refused before anything is
-    touched, though what they would leave behind is nothing: a killed run would leave the rest. The refusal is kept, so
-    that a test that swallowed it fails at its end."""
+def test_no_test_saves_or_deletes_a_model_among_the_real_inputs(request, tmp_path, monkeypatch):
+    """With no folder of models of a test's own bound, a save, a delete and an import of a model are refused before anything
+    is touched, though what they would leave behind is nothing: a killed run would leave the rest. The refusal is kept, so
+    that a test that swallowed it fails at its end, and the next one as it begins where a fixture of a module or of the
+    session did. The three ways stand guarded over the real folder; they are tried here over one of the test's own in its
+    place, so that a guard that broke would write nothing among the real inputs."""
     from core import config
-    from core.Helpers import model_store
+    from core.Helpers import model_import, model_store
     from tests._fixtures import erased
     guards = _guards(request)
+    real, stand_in = config.MODELS_PATH.resolve(), tmp_path / "Models"
+    assert real.is_relative_to(config.RESOURCES_ROOT.resolve())
+    for module, name in ((model_store, "write_all"), (model_store, "delete_user_model"), (model_import, "import_folder")):
+        guarded = getattr(module, name)
+        assert guarded.real == real, name
+        monkeypatch.setattr(module, name, guards.refuses_the_inputs(guarded.__wrapped__, guarded.folder_of, stand_in))
+    monkeypatch.setattr(config, "MODELS_PATH", stand_in)
     folder = config.model_folder("UMTESTREAL")
-    assert not folder.exists() and folder.is_relative_to(config.RESOURCES_ROOT)
+    found = SimpleNamespace(name="UMTESTREAL", folder=tmp_path, files=(), digests=())
     doc = {"schema_version": 1, "name": "UMTESTREAL", "params": {"k": 1.0}, "rescale": {"x_scale": 1.0, "t_scale": 1.0},
            "variables": [{"name": "x", "drift": "-k*x", "D": "0", "init": 0.0, "forcing": None}]}
     for does in (lambda: model_store.save_user_model(doc),
-                 lambda: model_store.delete_user_model("UMTESTREAL", recycle=erased)):
+                 lambda: model_store.delete_user_model("UMTESTREAL", recycle=erased),
+                 lambda: model_import.import_folder(found)):
         with pytest.raises(AssertionError, match="among the real inputs"):
             does()
-        assert guards.SAVED_AMONG_THE_INPUTS == [str(folder)] and not folder.exists()
-        around = guards._every_model_saved_in_a_folder_of_the_tests_own.__wrapped__()
-        next(around)
-        guards.SAVED_AMONG_THE_INPUTS.append(str(folder))
-        with pytest.raises(AssertionError, match="UMTESTREAL|umtestreal"):
-            next(around)
+        assert guards.SAVED_AMONG_THE_INPUTS == [str(folder)] and not stand_in.exists()
+        around = guards._every_model_saved_in_a_folder_of_the_tests_own.__wrapped__
+        with pytest.raises(AssertionError, match="before this test.*umtestreal"):
+            next(around())                                   # asked for by a fixture set up before the test's own
         assert guards.SAVED_AMONG_THE_INPUTS == []
+        a_test = around()
+        next(a_test)
+        guards.SAVED_AMONG_THE_INPUTS.append(str(folder))
+        with pytest.raises(AssertionError, match="umtestreal"):
+            next(a_test)
+        assert guards.SAVED_AMONG_THE_INPUTS == []
+
+
+def test_a_model_asked_for_after_the_last_test_fails_the_run(request, monkeypatch):
+    """What a fixture of a module or of the session asks for as it is taken down, after the last test has looked, is told as
+    the session ends."""
+    guards = _guards(request)
+    session = guards._no_model_saved_among_the_inputs.__wrapped__()
+    next(session)
+    guards.SAVED_AMONG_THE_INPUTS.append("umtestlast")
+    with pytest.raises(AssertionError, match="umtestlast"):
+        next(session)
+    assert guards.SAVED_AMONG_THE_INPUTS == []
 
 
 def test_the_test_model_is_taken_out_however_its_test_ends(tmp_path, monkeypatch):

@@ -140,15 +140,15 @@ def _no_inputs_written():
     (``config.RESOURCES_ROOT``, which holds the folder of every model's, ``Resources/Models``, alone), hold at the end
     of the session exactly what they held at its start, every model's folder whole: the same paths, and each file the
     same bytes. The root is watched whole, not the folder of every model's alone, so that a file written beside that
-    folder, into a folder of the earlier layout such as ``Resources/Bounds`` by a path made from the root, fails the
-    run as one written into a model's folder does. It sits beside _no_sbi_logs for the same reason: the suites leave
-    the repository as they found it. A file a test left there would be read by the next launch as one of the person's
-    own -- a model left there is listed among the person's models, a plan among the model's plans -- and the bytes are
+    folder, into a folder of the earlier layout such as ``Resources/Bounds`` by a path made from the root, fails the run
+    as one written into a model's folder does. It sits beside _no_sbi_logs for the same reason: the suites leave the
+    repository as they found it. A file a test left there would be read by the next launch as one of the person's own --
+    a model left there is listed among the person's models, a plan among the model's plans -- and the bytes are
     compared, as _settings_home compares the real settings file's, because a file written over leaves the listing as it
     was and cannot be brought back. No suite writes there even for a while: a model is saved and deleted in a folder of
-    the test's own (``_no_model_saved_among_the_inputs``). A file saved there by hand while the run is going, a model, an
-    input file, a plan or an experiment, fails it. The listing is tests/_settings_folder.py's and the check is ``check_inputs_kept`` above, which names the paths that
-    changed, never what a file holds."""
+    the test's own (``_no_model_saved_among_the_inputs``). A file saved there by hand while the run is going, a model,
+    an input file, a plan or an experiment, fails it. The listing is tests/_settings_folder.py's and the check is
+    ``check_inputs_kept`` above, which names the paths that changed, never what a file holds."""
     from core import config
     from tests import _settings_folder
     folder = config.RESOURCES_ROOT
@@ -162,47 +162,62 @@ def _no_inputs_written():
 SAVED_AMONG_THE_INPUTS: list = []
 
 
+def refuses_the_inputs(does, folder_of, real: Path):
+    """``does`` as the guard below has it: refused, with nothing touched, where the folder it would write or delete in, which
+    ``folder_of`` gives from its arguments, lies in ``real``."""
+    import functools
+
+    @functools.wraps(does)
+    def refuses(*args, **kwargs):
+        folder = Path(folder_of(*args, **kwargs))
+        if folder.resolve().is_relative_to(real):
+            SAVED_AMONG_THE_INPUTS.append(str(folder))
+            raise AssertionError(f"a test asked to save, delete or import a model among the real inputs: {folder}. Bind "
+                                 f"config.MODELS_PATH to a folder of the test's own with monkeypatch first.")
+        return does(*args, **kwargs)
+
+    refuses.folder_of, refuses.real = folder_of, real
+    return refuses
+
+
 @pytest.fixture(scope="session", autouse=True)
 def _no_model_saved_among_the_inputs():
     """A model saved in ``Resources/Models`` and taken out again leaves the folder as it was, so the guard above sees
     nothing; but a run killed between the two leaves it on the person's list, and a model of theirs of that name would be
-    written over and then deleted. So for the whole session the store's two ways into a model's folder, ``write_all``,
-    through which every save goes, and ``delete_user_model``, refuse one in the real folder of every model's: the path is
-    kept in SAVED_AMONG_THE_INPUTS, nothing is touched, and an AssertionError is raised. A test that saves or deletes a
-    model binds ``config.MODELS_PATH`` to a folder of its own first."""
-    import functools
+    written over and then deleted. So for the whole session the three ways into a model's folder, the store's
+    ``write_all``, through which every save goes, and its ``delete_user_model``, and ``model_import.import_folder``, refuse
+    one in the real folder of every model's: the path is kept in SAVED_AMONG_THE_INPUTS, nothing is touched, and an
+    AssertionError is raised. A test that saves, deletes or imports a model binds ``config.MODELS_PATH`` to a folder of its
+    own first. One asked for after the last test has looked fails the run here."""
     from core import config
-    from core.Helpers import model_store
+    from core.Helpers import model_import, model_store
     real = Path(config.MODELS_PATH).resolve()
-
-    def guarded(does, folder_of):
-        @functools.wraps(does)
-        def refuses(*args, **kwargs):
-            folder = Path(folder_of(*args, **kwargs))
-            if folder.resolve().is_relative_to(real):
-                SAVED_AMONG_THE_INPUTS.append(str(folder))
-                raise AssertionError(f"a test asked to save or delete a model among the real inputs: {folder}. Bind "
-                                     f"config.MODELS_PATH to a folder of the test's own with monkeypatch first.")
-            return does(*args, **kwargs)
-        return refuses
-
     mp = pytest.MonkeyPatch()
-    mp.setattr(model_store, "write_all", guarded(model_store.write_all, lambda writes, folder: folder))
-    mp.setattr(model_store, "delete_user_model",
-               guarded(model_store.delete_user_model, lambda name, **_how: config.model_folder(name)))
+    for module, name, folder_of in (
+            (model_store, "write_all", lambda writes, folder: folder),
+            (model_store, "delete_user_model", lambda name, **_how: config.model_folder(name)),
+            (model_import, "import_folder", lambda found: config.model_folder(found.name))):
+        mp.setattr(module, name, refuses_the_inputs(getattr(module, name), folder_of, real))
     yield
     mp.undo()
+    _none_was_asked_for("after the last test, a fixture")
 
 
 @pytest.fixture(autouse=True)
 def _every_model_saved_in_a_folder_of_the_tests_own():
     """SAVED_AMONG_THE_INPUTS holds this test's alone, and one asked for FAILS it here, at teardown: what the guard raised
-    may have been caught, by a page that told it as a refusal or by a test's own tidying."""
-    SAVED_AMONG_THE_INPUTS.clear()
+    may have been caught, by a page that told it as a refusal or by a test's own tidying. One already there as the test
+    begins was asked for by a fixture of its module or of the session, set up first, and is told before the test runs."""
+    _none_was_asked_for("before this test, a fixture of its module or of the session")
     yield
+    _none_was_asked_for("the test")
+
+
+def _none_was_asked_for(who: str) -> None:
+    """SAVED_AMONG_THE_INPUTS emptied; an AssertionError that says ``who`` asked, when it held any."""
     asked = list(SAVED_AMONG_THE_INPUTS)
     SAVED_AMONG_THE_INPUTS.clear()
-    assert not asked, f"the test asked to save or delete a model among the real inputs: {asked}"
+    assert not asked, f"{who} asked to save, delete or import a model among the real inputs: {asked}"
 
 
 @pytest.fixture
@@ -238,9 +253,9 @@ def _long_lived_objects_set_aside():
 @pytest.fixture(scope="session", autouse=True)
 def _settings_home(tmp_path_factory):
     """The settings location is NEVER the real PRISM.ini during a test process, at any scope. This
-    is the session half: a path under the session temp that does not exist until Qt writes it,
-    installed before any module- or session-scoped fixture can build a panel (pytest sets higher
-    scopes up first), so a panel built by a module-scoped fixture restores from an empty file too. The function half is _isolated_settings, below.
+    is the session half: a path under the session temp that does not exist until Qt writes it, installed before any
+    module- or session-scoped fixture can build a panel (pytest sets higher scopes up first), so a panel built by a
+    module-scoped fixture restores from an empty file too. The function half is _isolated_settings, below.
 
     Teardown asserts the developer's real user-scope file is byte-identical, mirroring
     _sandbox_default_store's assertion on the real Artifacts/: a saved value winning over config.py is

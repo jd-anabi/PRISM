@@ -6,8 +6,9 @@ spontaneous recordings first and a group a drive of one tone or two, each file w
 cell", a cell file of the model in use simulated at one of the pass rule's three designs. The drives of the table are
 those the posterior in use was trained on, each in its own unit, and until one is in use those of the model step 1 holds.
 The lists of saved bench experiments and of cell files stand in the model in use's own folders, and in those of the model
-step 1 opens on until a model is in use. Rarely changed: the posterior draws, and the drive's phase at the first frame. The observation is named, and its name is required: the drives are
-saved under it as a bench experiment, in the model's folder of bench experiments, when the inference starts.
+step 1 opens on until a model is in use. Rarely changed: the posterior draws, and the drive's phase at the first frame.
+The observation is named, and its name is required: the drives are saved under it as a bench experiment, in the model's
+folder of bench experiments, when the inference starts.
 
 With a posterior of several variables in use, "Variables recorded" asks which of them the recordings record, in both
 modes: a tick box each, in the experiment's order, all ticked until one is taken off, and a file then holds a column
@@ -22,8 +23,9 @@ posterior in use was trained for as it comes into use, the one an inference read
 follows the posterior only while the table holds no file, and again as soon as a row taken away leaves none, since a
 frame interval is a fact of the recording, which its file does not hold: with a file in the table no posterior moves an
 interval, and a recording of other frames than the training's is refused. What a person typed there, or in a file's own
-box, cleared, or filled from a saved experiment stands whatever posterior follows. The amplitudes open blank. Nothing is remembered as it is typed: the mode, the
-table's drives (their kinds and frequencies) and its files, the cell file with its model, the design, and the variables
+box, cleared, or filled from a saved experiment stands whatever posterior follows. The amplitudes open blank. Nothing is
+remembered as it is typed: the mode, the table's drives (their kinds and frequencies) and its files, the cell file with
+its model, the design, and the variables
 recorded with those they were ticked among are remembered once an inference has started with them, and put back at the
 next launch; never an amplitude, a frame interval, a name, a note or a consent.
 

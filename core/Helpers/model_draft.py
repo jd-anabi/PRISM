@@ -56,6 +56,8 @@ log = logging.getLogger(__name__)
 KNOWN_CONSTANTS = {"k_B": {"value": 1.380649e-23, "unit": "J/K"}}
 #: The units a new model starts with: a length, a time and a force.
 FIRST_UNITS = ("nm", "ms", "pN")
+#: What a drive's own scale is called until another name is typed.
+FIRST_DRIVE_SCALE = "f_scale"
 #: The unit an input of a drive's scale has until another is given.
 FIRST_INPUT_UNIT = unit_rules.KELVIN
 #: The trial every model is run for before it is saved: its steps, and the seed of its starts and of its noise.
@@ -229,10 +231,12 @@ def has_changed(draft: Draft) -> bool:
 
 
 def _outline(draft: Draft) -> tuple:
-    """What ``draft`` holds beside its numbers, for ``has_changed``: the names, the units, and the texts of its rows."""
+    """What ``draft`` holds beside its numbers, for ``has_changed``: the names, the units, and the texts of its rows. A drive
+    with no name, no expression and the scale every new row has is none."""
     texts = _texts(draft)
-    texts["entry_points"] = [entry for entry in texts.get("entry_points", ()) if any(
-        str(entry.get(key) or "").strip() for key in ("name", "scale")) or entry.get("derived", {}).get("expr")]
+    texts["entry_points"] = [entry for entry in texts.get("entry_points", ()) if str(entry.get("name") or "").strip()
+                             or str(entry.get("scale") or "").strip() not in ("", FIRST_DRIVE_SCALE)
+                             or entry.get("derived", {}).get("expr")]
     return (str(draft.name or "").strip().upper(), str(draft.ranges or "").strip(),
             tuple(str(unit or "").strip() for unit in (*draft.units, *draft.more_units)), texts, draft.constants)
 
@@ -988,10 +992,11 @@ def _scales_of(draft: Draft, texts: dict, units: dict) -> tuple[dict, dict, list
 
     The model file keeps its own entry of each scale that the equations still declare and the ranges shown do not give,
     with the usual value typed since: so ranges that lack a scale take nothing out of it. It never has a drive's scale
-    beside what that is worked out from, unless another drive reads it (``_not_both``). So what it has comes first: a scale
-    the ranges give and it has not goes with the ranges alone where it has something that one is worked out from, though
-    another drive reads that too, and where the two cannot stand together; any other is taken in. Two of its own that changed equations no longer let stand together lose one, a scale the ranges give where
-    they give one of them. A scale whose numbers did not change keeps the unit the file gives it."""
+    beside what that is worked out from, unless another drive reads it (``_not_both``). So what it has comes first: a
+    scale the ranges give and it has not goes with the ranges alone where it has something that one is worked out from,
+    though another drive reads that too, and where the two cannot stand together; any other is taken in. Two of its own
+    that changed equations no longer let stand together lose one, a scale the ranges give where they give one of them. A
+    scale whose numbers did not change keeps the unit the file gives it."""
     own, words, entries = _own_scales(draft), _words(draft), texts.get("entry_points", ())
     declared = model_store.needed_scales(texts)
     worked_out = {entry["scale"] for entry in (draft.opened.doc.get("entry_points", ()) if draft.opened else ())
@@ -1057,7 +1062,7 @@ def read_draft(draft: Draft) -> Reading:
 def _judge(draft: Draft) -> tuple[Reading, dict]:
     """The reading of ``draft``, and how it is saved: what the store is told beside the document; or, for ranges that are
     added alone, the one file, (path, text), as ``alone``; or ``nothing``, for a model in which nothing was typed and whose
-    ranges stand in a file that is not written over."""
+    ranges stand in a file that is not written over, or whose own file alone a save would write, in today's form."""
     draft = copy.deepcopy(draft)
     name, lines = _judge_name(draft)
     adds_ranges = _adds_ranges(draft)
@@ -1107,6 +1112,9 @@ def _judge(draft: Draft) -> tuple[Reading, dict]:
                 how = {"ranges": draft.ranges, "units": words, "drives": draft.drives, "scales": given, "cell": cell}
                 writes = [*model_store.writes_of_save(doc, **how)[1], *also]
                 how["also"] = also
+                alone_there = [path for path, _held in writes] == [config.model_file(name)]
+                if alone_there and _same_model(draft) and not has_changed(draft):
+                    how, writes, saves = {"nothing": True}, [], False       # an older form of its file, and nothing typed
             if not any(line.kind == "err" for line in lines):
                 lines.append(_what_is_written(draft, name, [path for path, _held in writes], how.get("cell")))
         except Refusal as refused:
@@ -1683,7 +1691,7 @@ def _cell_to_copy(draft: Draft, name: str, texts: dict, compiled, given) -> tupl
     if why:
         return None, [Line("warn", f"The cell {there[0].stem} does not fit the copy, whose own is made from the usual values. "
                                    f"{why}", of_save=True)]
-    other = _otherwise_in_the_cell(draft, texts, compiled, given, there[0])
+    other = _otherwise_in_the_cell(draft, compiled, given, there[0])
     if not other:
         return there[0], []
     said = listed(other if len(other) < 6 else [*other[:4], counted(len(other) - 4, "more number")])
@@ -1691,21 +1699,13 @@ def _cell_to_copy(draft: Draft, name: str, texts: dict, compiled, given) -> tupl
                                    f"page: {said}.", of_save=True)]
 
 
-def _otherwise_in_the_cell(draft: Draft, texts: dict, compiled, given, cell: Path) -> list[str]:
-    """Each usual value and start that the cell file ``cell`` gives otherwise than the page, with both numbers. A start that
-    is drawn from a range is otherwise only outside it."""
-    starts, params, scales, _drives = file_manager.parse_values_file(cell)
-    said = [f"{one} {_said(held)}, not {_said(typed)}" for one, held, typed in (
+def _otherwise_in_the_cell(draft: Draft, compiled, given, cell: Path) -> list[str]:
+    """Each usual value that the cell file ``cell`` gives otherwise than the page, with both numbers. Its starts are left out:
+    no run reads them."""
+    _starts, params, scales, _drives = file_manager.parse_values_file(cell)
+    return [f"{one} {_said(held)}, not {_said(typed)}" for one, held, typed in (
         *((one, params[one], draft.params[one]["value"]) for one in compiled.param_names),
         *((one, scales[one], draft.scales[one]["value"]) for one in given)) if held != typed]
-    for row in texts["variables"]:
-        held, start = starts[f"{row['name']}_init"], row["init"]
-        if model_store.is_random_start(start):
-            if not start["lo"] <= held <= start["hi"]:
-                said.append(f"the start of {row['name']} {_said(held)}, not {_said(start['lo'])} to {_said(start['hi'])}")
-        elif held != start:
-            said.append(f"the start of {row['name']} {_said(held)}, not {_said(start)}")
-    return said
 
 
 def _cell_beside_ranges(draft: Draft, texts: dict, compiled, given, cell: Path) -> str:
@@ -1765,19 +1765,26 @@ def _ranges_alone(draft: Draft, parameters, units: dict) -> tuple[Path, str]:
 
 
 def save_draft(draft: Draft) -> str:
-    """Save ``draft``, and return the model's name. It is read as it stands now, and refused, as a ``Refusal`` under the
-    field of the first error, when there is one; and again whether a record was made with the model it would write over,
-    since a training may have ended while the draft was open. Nothing is changed by a save that is refused or fails."""
+    """Save ``draft`` as ``saved`` does, and return the model's name."""
+    return saved(draft)[0]
+
+
+def saved(draft: Draft) -> tuple[str, bool]:
+    """Save ``draft``, and return the model's name and whether a file was written, which none is where nothing has
+    changed. It is read as it stands now, and refused, as a ``Refusal`` under the field of the first error, when there
+    is one; and again whether a record was made with the model it would write over, since a training may have ended
+    while the draft was open. Nothing is changed by a save that is refused or fails."""
     if draft.original is not None:
         draft = replace(draft, used=records.records_of_model(draft.original))
     reading, how = _judge(draft)
     stops = next((line for line in reading.lines if line.kind == "err"), None)
     if stops is not None:
         raise Refusal(stops.sentence, field=stops.field)
+    wrote = all(line.sentence != _NOTHING for line in reading.lines)
     if "nothing" in how:
-        return draft.original
+        return draft.original, wrote
     if "alone" in how:
         model_store.write_all([how["alone"]], config.model_folder(draft.original))
-        return draft.original
+        return draft.original, wrote
     model_store.save_user_model(reading.doc, **how)
-    return reading.doc["name"]
+    return reading.doc["name"], wrote

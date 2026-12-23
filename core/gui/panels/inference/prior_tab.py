@@ -981,8 +981,9 @@ class PriorPanel(StepPage):
 
     def on_draft_set(self, draft) -> None:
         """Step 1 applied: the list of bounds files points at the folder a configuration of the model is built from, its
-        own, its selection kept where that folder holds it, else the file that came into use last for this model, which is said
-        when it has gone; a plan's bounds file that waits, which waits only for the model it was filled for, is selected
+        own, its selection kept where that folder holds it, else the file that came into use last for this model, which
+        is said when it has gone; a plan's bounds file that waits, which waits only for the model it was filled for, is
+        selected
         by its name in that folder before either, and said in the plan's words when it is not there; for another model
         it is let go, unsaid; the limits typed by hand follow."""
         model = getattr(draft, "model", None)

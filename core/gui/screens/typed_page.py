@@ -39,6 +39,8 @@ log = logging.getLogger(__name__)
 BEFORE_TITLE = "Before you save"
 KEEP_IT = "Keep it"
 BUSY_TITLE, OK_TEXT = "A task is running", "OK"
+#: What the foot says of a save in which nothing had changed.
+NOTHING_CHANGED = "Nothing has changed, so no file was written."
 NOT_SAVED_TITLE, GO_ON = "Not saved yet", "Go on with it"
 NOT_SAVED_TEXT = "The page holds what you typed for {}, which is not saved and goes if you leave it."
 

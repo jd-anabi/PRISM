@@ -350,9 +350,9 @@ def named(folder, stem: str, field: str) -> "Path | None":
 def may_write(path, text: str) -> "str | None":
     """Why PRISM does not write ``text`` (one of this module's texts) at ``path``, a ``.json`` file, in a sentence a
     page can show; None when it may: nothing is there, or a file PRISM wrote that nobody changed since, or one typed by
-    hand that holds the same values. A text file of that name stands in the way whatever it holds. The sentence says what
-    the file holds otherwise and ends with what to do: a bounds file and a cell go by the name of the ranges, and a units
-    file has one name alone, so another cannot be chosen for it."""
+    hand that holds the same values. A text file of that name stands in the way whatever it holds, a person's or an earlier
+    PRISM's. The sentence says what the file holds otherwise and ends with what to do: a bounds file and a cell go by the
+    name of the ranges, and a units file has one name alone, so another cannot be chosen for it."""
     path = Path(path)
     kind, wanted = _of_text(text)
     advice = ": rename or remove it first." if kind is _UNITS else ". Give the ranges another name."
@@ -360,6 +360,7 @@ def may_write(path, text: str) -> "str | None":
     there = twin if twin is not None and twin.is_file() else path if path.exists() else None
     if there is None:
         return None
+    held = None
     if there == path:
         try:
             held, own = _held(kind, path)
@@ -367,9 +368,11 @@ def may_write(path, text: str) -> "str | None":
             return f"{path.name} is there and cannot be read, so PRISM leaves it as it is{advice}"
         if own or held == wanted:
             return None
-    otherwise = {_BOUNDS: "other ranges", _CELL: "other usual values or starts", _UNITS: "other units"}[kind]
-    yours = "you wrote or changed by hand" if there == path else "you wrote"
-    return f"{there.name} holds {otherwise} than this page, and PRISM does not write over a file {yours}{advice}"
+    otherwise = {_BOUNDS: "other ranges", _CELL: "other usual values", _UNITS: "other units"}[kind]
+    if kind is _CELL and held is not None and _gives_all_of(held, wanted):
+        otherwise = "other starts"
+    whose = "a file you wrote or changed by hand" if there == path else "a text file"
+    return f"{there.name} holds {otherwise} than this page, and PRISM does not write over {whose}{advice}"
 
 
 def is_prisms_own(path) -> bool:
@@ -394,8 +397,9 @@ def _held(kind: _Kind, path) -> tuple:
 
 def already_holds(path, text: str) -> bool:
     """Whether the file of the name of ``path``, in either format, holds the values of ``text`` (one of this module's
-    texts): the same names and numbers in the same order. False when there is none, when it stands in both formats, and
-    when it cannot be read."""
+    texts): the same names and numbers in the same order. A person's cell may give other numbers for its starts, which no run
+    reads, and a scale or a drive that ``text`` has not; PRISM's own is written again, to say what the model does. False when
+    there is none, when it stands in both formats, and when it cannot be read."""
     from core.Helpers import file_manager
     path = Path(path)
     kind, wanted = _of_text(text)
@@ -410,7 +414,16 @@ def already_holds(path, text: str) -> bool:
         return False
     # The mappings are ordered, so they are equal only in the same order; a text bounds file's fourth part, the units
     # written beside its names, is read by nobody and has no place in the other format.
+    if kind is _CELL and not is_prisms_own(there):
+        return _gives_all_of(held, wanted)
     return (held[:3] if kind is _BOUNDS else held) == wanted
+
+
+def _gives_all_of(held: tuple, wanted: tuple) -> bool:
+    """Whether a cell of the values ``held`` gives every number of ``wanted`` but the starts', which need only be of the same
+    variables."""
+    beside = [{name: one[name] for name in other if name in one} for one, other in zip(held[2:], wanted[2:])]
+    return list(held[0]) == list(wanted[0]) and held[1] == wanted[1] and beside == [dict(one) for one in wanted[2:]]
 
 
 def _of_text(text: str) -> tuple:

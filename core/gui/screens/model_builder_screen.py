@@ -42,15 +42,15 @@ from ..widgets.page import _may_wrap
 from ..widgets.ruled import Ruled, SectionHead
 from .model_rows import (FORCES, LENGTHS, NAME_W, TIMES, ConstantRow, DriveRow, ExpressionRow, NumberTable, StartField,
                          UnitChoice, VariableRow, column_gap, comma_in, flat, outline, table_title)
-from .typed_page import Rows, TypedPage, note
+from .typed_page import NOTHING_CHANGED, Rows, TypedPage, note
 
 log = logging.getLogger(__name__)
 
 TITLE = "Your model"
 SENTENCE = "Type the equations. PRISM finds the parameters in them and asks for a range for each."
 EQUATIONS_NOTE = ("One row a variable. The first is what a recording measures, unless the experiment says otherwise. The "
-                  "rate is how fast the variable changes. The noise is its strength D: each step of a simulation scales its noise by the square root of 2D, "
-                  "and 0 is none.")
+                  "rate is how fast the variable changes. The noise is its strength D: each step of a simulation scales its "
+                  "noise by the square root of 2D, and 0 is none.")
 #: The functions an equation may name, as a person writes them.
 FUNCTIONS = ("sin", "cos", "tan", "asin", "acos", "atan", "sinh", "cosh", "tanh", "exp", "log", "sqrt", "abs", "sign")
 EQUATION_HELP = ("An equation holds the variables, the named expressions, the drives, numbers, pi, + - * / ^ ( ), and "
@@ -638,7 +638,8 @@ class ModelBuilderScreen(TypedPage):
             self._draft.used = used.records_of_model(self._draft.original)
 
     def _write(self, draft) -> str:
-        return model_draft.save_draft(draft)
+        name, self._wrote = model_draft.saved(draft)
+        return name
 
     def _first_of(self, row, line) -> "QWidget | None":
         return row.name if row is not None else self._missing(line)
@@ -651,6 +652,9 @@ class ModelBuilderScreen(TypedPage):
         fresh, at = model_draft.go_on_with(draft, name), self.scroller.verticalScrollBar().value()
         self._open(fresh)
         self.scroller.verticalScrollBar().setValue(at)
+        if not self._wrote:
+            self._say_foot("fine", NOTHING_CHANGED)
+            return
         listed_now = " It is in every list of models now." if self.parameters.rows else ""   # step 1 lists none without
         self._say_foot("fine", f"Saved the ranges {fresh.ranges} of {name}." if added else f"Saved {name}.{listed_now}")
         if self._on_saved:

@@ -40,7 +40,6 @@ CONSTANT_UNITS = ("J/K", "J", "nm", "ms", "pN", "K")
 STARTS = {"": "a number", "whole": "a whole number from", "uniform": "any number from"}
 #: What a drive is divided by, in the order the list shows them.
 OWN_SCALE, NAMED_SCALE, WORKED_OUT = "the model's own scale", "a scale of its own", "an expression"
-FIRST_DRIVE_SCALE = "f_scale"
 #: How a name that a drive's expression reads is given.
 A_SCALE, A_CONSTANT = "a scale with a range", "a constant"
 #: How the training reads a parameter, by the word a model file has for it.
@@ -408,7 +407,7 @@ class DriveRow(_Row):
         self.divided = Choice()
         self.divided.addItems([OWN_SCALE, NAMED_SCALE, WORKED_OUT])
         self.scale = _text("")
-        self.scale.setText(FIRST_DRIVE_SCALE)
+        self.scale.setText(model_draft.FIRST_DRIVE_SCALE)
         self.expression = _text("", "such as n*k_B*T/x_scale")
         self.asked: dict = {}
         self._labels: dict = {}
@@ -519,7 +518,7 @@ class DriveRow(_Row):
         self.divided.setCurrentIndex(self.divided.findText(
             WORKED_OUT if derived else NAMED_SCALE if "scale" in held else OWN_SCALE))
         self.unit.show_unit(held.get("unit", DRIVE_UNITS[0]))
-        self.scale.setText(held.get("scale", FIRST_DRIVE_SCALE))
+        self.scale.setText(held.get("scale", model_draft.FIRST_DRIVE_SCALE))
         self._units = dict(derived["inputs"]) if derived else {}
         self.expression.setText(derived["expr"] if derived else "")
 

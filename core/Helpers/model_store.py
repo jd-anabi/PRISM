@@ -977,9 +977,9 @@ def write_all(writes: list, folder: Path) -> None:
             except OSError:                                     # never made, or something else is in it
                 pass
         if left:
-            raise OSError(f"{str(_named(failure, path, folder)).rstrip('.')}. What stood in {_listed(left)} before the save could not be put "
-                          f"back either, so the model's files no longer agree: save the model again before it is used."
-                          ) from failure
+            raise OSError(f"{str(_named(failure, path, folder)).rstrip('.')}. What stood in {_listed(left)} before the save "
+                          f"could not be put back either, so the model's files no longer agree: save the model again before "
+                          f"it is used.") from failure
         told = _named(failure, path, folder, " Nothing was saved.")
         if told is failure:
             raise

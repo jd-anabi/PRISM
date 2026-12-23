@@ -42,7 +42,7 @@ from ..widgets.ruled import Ruled, SectionHead
 from .experiment_rows import (END_W, CheckedSet, DrawnSet, DrivenRow, DrivesRow, FieldRow, HeldNumber, RangeRow, RareFold,
                               RecordedRow, SpontaneousRow, bars_key, recorded_titles, usual_titles)
 from .model_rows import _label, comma_in, flat
-from .typed_page import Rows, TypedPage, lets_go, link, note
+from .typed_page import NOTHING_CHANGED, Rows, TypedPage, lets_go, link, note
 
 log = logging.getLogger(__name__)
 
@@ -82,7 +82,7 @@ LEAVE_AND_OPEN, LEAVE_AND_BEGIN = "Leave it and open {}", "Leave it and begin a 
 NO_NAME_YET = "an experiment with no name yet"
 CANNOT_OPEN = "The experiment {} cannot be opened. {}"
 CANNOT_READ = "Its file cannot be read."
-SAVED, NOTHING_CHANGED = "Saved {}.", "Nothing has changed, so no file was written."
+SAVED = "Saved {}."
 
 
 class ExperimentScreen(TypedPage):

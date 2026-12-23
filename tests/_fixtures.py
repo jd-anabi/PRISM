@@ -302,8 +302,8 @@ def _prior_artifact(store, cfg, *, name="p", lows=None, highs=None, keys=None, m
 
     ``screen`` is the mark its body's ``stability`` holds (None for none): by default the one the stage that builds a
     prior of its model writes, none for a model an earlier PRISM shipped, whose prior the design before sets of
-    recordings screened, and ``"kernel"`` for a model of one's own, whose prior is screened on its own kernel (core/SBI/set_prior.py). A model of one's own's prior
-    with ``screen=None`` is one an earlier PRISM made.
+    recordings screened, and ``"kernel"`` for a model of one's own, whose prior is screened on its own kernel
+    (core/SBI/set_prior.py). A model of one's own's prior with ``screen=None`` is one an earlier PRISM made.
 
     ``mask`` records a DIFFERENT log-box mask in the manifest than the one the payload's box was
     actually built in. It is the only way to provoke load_prior's log-mask refusal: the mask is
@@ -443,10 +443,10 @@ def install_sbitest():
     """Register the SBITEST user model and emit its bounds/cells/units triple; ``(bounds, cell, teardown)``.
 
     A one-variable OU process with two ND parameters and no drive -- the smallest thing that can carry
-    a real prior, a real flow and a real observation. ``save_user_model`` writes the model's folder,
-    ``sbitest/`` in the folder of every model's, which is one of the test's own (``inputs_of_your_own``):
-    ``bounds/``, ``cells/``, ``units.json`` and ``SBITEST.json``, so the two paths returned are REAL FILES: that is what lets the command-line tool be driven with
-    ``--bounds``/``--cell`` exactly as an operator would drive it, instead of against a hand-built
+    a real prior, a real flow and a real observation. ``save_user_model`` writes the model's folder, ``sbitest/`` in the
+    folder of every model's, which is one of the test's own (``inputs_of_your_own``): ``bounds/``, ``cells/``,
+    ``units.json`` and ``SBITEST.json``, so the two paths returned are REAL FILES: that is what lets the command-line
+    tool be driven with ``--bounds``/``--cell`` exactly as an operator would drive it, instead of against a hand-built
     config no flag could have produced. ``teardown`` removes the files the install wrote, by name, then
     the folders left empty, and unregisters the model; call it from a ``finally``, or install through
     ``sbitest_installed``, which does. Any other file that stands there by then, one a test wrote among
@@ -654,9 +654,10 @@ def build_fit_record(store, *, passes: int = 3, stopped: "str | None" = "on_purp
     ``complete`` says its fit ended before its posterior was written; ``unresumable`` is the sentence
     that says why it cannot be resumed. ``identity`` is the identity the record keeps, a dict of every part of
     ``fit_state.IDENTITY_PARTS`` as today's training wrote one for a configuration; with none handed it is the
-    smallest one, whose parts are zeros. ``saved_at`` is when its last pass was saved, an ISO moment with its zone; now when none is handed. ``region`` makes the
-    record a narrowing round's kept training: the region as ``region_dict`` gives it, with ``parents`` naming the
-    ``prior``, the ``simulation`` (the set's folder), the ``parent_posterior`` and the ``observation``.
+    smallest one, whose parts are zeros. ``saved_at`` is when its last pass was saved, an ISO moment with its zone; now
+    when none is handed. ``region`` makes the record a narrowing round's kept training: the region as ``region_dict``
+    gives it, with ``parents`` naming the ``prior``, the ``simulation`` (the set's folder), the ``parent_posterior`` and
+    the ``observation``.
     ``cfg=None``, like ``build_browse_store``'s rows: nothing here reads a bounds file or trains anything.
 
     :returns: the record's id.
@@ -793,8 +794,9 @@ def write_observation(store, cfg, *, name: str = "", note: str = "", digest: str
     """One ``observation`` record, its manifest alone (no payload, so a loader refuses it; the readers of manifests
     read it): every key of its kind, ``note`` as its note, ``digest`` as the observation's digest and as the
     fingerprint the engine records, ``mode`` the kind of observation (the configuration's when None, else
-    "spontaneous"), the conditioning block its last build wrote for that kind of observation, with its width replaced by ``width`` when that is handed (the forcing part then the width
-    less the summary's part), and an experimental source whose recordings are not listed. One of frequency response
+    "spontaneous"), the conditioning block its last build wrote for that kind of observation, with its width replaced by
+    ``width`` when that is handed (the forcing part then the width less the summary's part), and an experimental source
+    whose recordings are not listed. One of frequency response
     holds the frequencies its driven recordings were made at, one for each of the block's driven recordings, as the
     engine records them in the cell's units; one of another kind holds none. Returns the record's id."""
     mode = mode or getattr(cfg, "observation_mode", "spontaneous")
@@ -1647,12 +1649,12 @@ def models_listed(monkeypatch, names) -> None:
 def hopf_listed(monkeypatch, *more, units: bool = False) -> None:
     """Hopf listed on step 1 after the typed model, and ``more`` after it, as further models a training on sets of
     recordings trains, each reading the typed model's experiments: so that a test can choose another model on the form.
-    Hopf's inputs are read from its folder under the folder of every model's, which a test's own copy of the inputs holds
-    (``inputs_of_your_own``): the inputs are copied for the test, under a temporary folder, when the folder of every
-    model's holds no Hopf, as PRISM's own holds none. With ``units``, Hopf's units file is read as "ms nm", so that its units differ from the typed model's. Bound before the
-    window is built, on the lists the window reads (``models_listed``). Hopf stands in the
-    registry, with its four parameters' names, as a model no file declares, so that a configuration can be made of it;
-    the registry holds no such model once the test ends."""
+    Hopf's inputs are read from its folder under the folder of every model's, which a test's own copy of the inputs
+    holds (``inputs_of_your_own``): the inputs are copied for the test, under a temporary folder, when the folder of
+    every model's holds no Hopf, as PRISM's own holds none. With ``units``, Hopf's units file is read as "ms nm", so
+    that its units differ from the typed model's. Bound before the window is built, on the lists the window reads
+    (``models_listed``). Hopf stands in the registry, with its four parameters' names, as a model no file declares, so
+    that a configuration can be made of it; the registry holds no such model once the test ends."""
     from core import config, registry
     from core.Helpers import file_manager
     if not (config.MODELS_PATH / "hopf").is_dir():
@@ -2159,9 +2161,10 @@ TWO_LINES = ("The saved set for these settings holds 4,812 of 5,000 batches, so 
 
 
 def _the_stand_in_page(step: str = "training"):
-    """The class of the page ``build_step_page`` makes when it is handed none, built for the step ``step`` (a key of the six steps): a step as awkward as a real one. Its form
-    holds a grouped number, a float, a list and a ticked field among the main settings and in the fold, the name and the
-    note of a required record, and a value that is only shown; its main button has the longest words a real one has; and
+    """The class of the page ``build_step_page`` makes when it is handed none, built for the step ``step`` (a key of the
+    six steps): a step as awkward as a real one. Its form holds a grouped number, a float, a list and a ticked field
+    among the main settings and in the fold, the name and the note of a required record, and a value that is only shown;
+    its main button has the longest words a real one has; and
     one rule read live on "Batches", said under the field at every drawing, as every ruled row of a real page is. It
     keeps what it is told: ``readings``, how often its disk was read; ``pressed``, how often its button got through;
     ``said``, the facts it hands the foot; ``in_use``'s words in ``held``."""

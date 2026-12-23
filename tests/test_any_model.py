@@ -463,7 +463,7 @@ def test_a_temperature_names_the_scale_it_stands_for(tmp_path):
     scale for a force's f_scale, and any other as the model does."""
     entry = {"name": "V", "unit": "m/s", "scale": "v_scale", "derived": {"expr": "k*k_B*Temp/drag", "inputs": {"Temp": "K"}}}
     slow = _doc("ANYDRAG", [_variable("x", "-k*x + V", "d")], entry_points=[entry],
-                constants={"k_B": {"value": 1.380649e-23, "unit": "J/K"}, "drag": {"value": 1e-9, "unit": "N*s"}},
+                constants={**_K_B, "drag": {"value": 1e-9, "unit": "N*s"}},
                 scales={"Temp": _scale(300.0, 280.0, 310.0, "K")})
     for doc, scale, other in ((slow, "v_scale", "force scale"), (_warm(), "force scale", "f_scale")):
         with _typed(tmp_path, doc):

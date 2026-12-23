@@ -682,9 +682,10 @@ class RecordingGroups(QWidget):
         """The rows of the table the bench experiment is written from, in the order made: each file's frames read by
         ``frames`` (by default as an inference reads them for ``variables`` variables, on a thread of their own, a file
         read before for as many not read again while its modification time and its size stand: ``FileFrames``), its frame
-        interval in seconds, and its group's tones, on the drive the group is of, at ``phase`` radians at the first frame. A file that cannot be read is
-        refused under the recording, or under its columns when it holds another count of them, naming it by its place and
-        its file, unless a file before it is still being read; a blank is the page's to say first. While a file is being
+        interval in seconds, and its group's tones, on the drive the group is of, at ``phase`` radians at the first
+        frame. A file that cannot be read is refused under the recording, or under its columns when it holds another
+        count of them, naming it by its place and its file, unless a file before it is still being read; a blank is the
+        page's to say first. While a file is being
         read, ``FramesPending`` is raised once every file's reading is under way, unless ``wait``, which waits for
         each."""
         entries = self.entries()

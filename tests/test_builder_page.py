@@ -564,7 +564,7 @@ def test_a_save_is_refused_while_a_run_is_live(page, models, monkeypatch):
 def test_a_save_that_fails_is_told_and_the_page_keeps_what_it_holds(page, monkeypatch):
     """A disk that refuses is told in its own words; the page stands as it was."""
     _small(page)
-    monkeypatch.setattr(model_draft, "save_draft", lambda draft: (_ for _ in ()).throw(OSError("the disk is full")))
+    monkeypatch.setattr(model_draft, "saved", lambda draft: (_ for _ in ()).throw(OSError("the disk is full")))
     forget_asked()
     choose(monkeypatch, other=False)
     page.save_button.click()
@@ -604,6 +604,22 @@ def test_a_model_with_no_parameter_is_not_said_to_be_in_every_list(page):
     assert page.told == ["TYPEDONE"] and page.said.words == "Saved TYPEDONE."
 
 
+def test_a_blank_drive_row_is_nothing_typed_and_a_save_that_writes_nothing_says_so(page, models):
+    """A drive added and left blank is nothing a person typed, so nothing is asked before another model is shown; and a save
+    in which nothing changed says that no file was written, never that the model was saved, and tells nobody."""
+    _small(page)
+    page.save_button.click()
+    assert page.said.words.startswith("Saved TYPEDONE.") and page.told == ["TYPEDONE"]
+    before = _held(models)
+    page.save_button.click()
+    assert page.said.words == "Nothing has changed, so no file was written." and _held(models) == before
+    assert page.told == ["TYPEDONE"]
+    page.reset()
+    page._drives.add_button.click()
+    page.read_now()
+    assert page.unsaved() == ""
+
+
 def test_a_copy_just_saved_shows_no_error(page, models):
     """A copy takes the cell a person wrote as it is, and PRISM writes over no file of a person's: with nothing typed since
     the save that is no error, and the page says that a save writes nothing. What is typed next is told in words that say
@@ -619,8 +635,8 @@ def test_a_copy_just_saved_shows_no_error(page, models):
     assert "Nothing has changed, so a save writes no file." in _said(page, "fine")
     _type(page.parameters.rows["k"].value, "0.7")
     page.read_now()
-    said = ("The cell master_spont.txt holds other usual values or starts than this page, and PRISM does not write over a "
-            "file you wrote. Give the ranges another name.")
+    said = ("The cell master_spont.txt holds other usual values than this page, and PRISM does not write over a text file. "
+            "Give the ranges another name.")
     assert page.ranges_line.words == said and said in _said(page, "err")
     assert page._ranges_note.text() == (
         "The ranges are saved under this name as a bounds file, the usual values as a cell of the same name. The Prior step "
