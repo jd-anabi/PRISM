@@ -482,14 +482,71 @@ def test_a_used_experiment_opens_closed_and_its_copy_open(page, models, monkeypa
     page.copy_button.click()
     assert "already" in checks[0]("development") and checks[0]("mine") is None
     assert page.name_edit.text() == "mine" and page.name_edit.isEnabled() and page.used_box.isHidden()
-    assert "a copy of development. development stays as it is" in _said(page, "fine")
     _type(page.spontaneous.count, "3")
+    page.read_now()
+    assert "a copy of development. development stays as it is" in _said(page, "fine")
     page.save_button.click()
     assert page.told == [(HAIR, "mine")] and _file("development").read_bytes() == before
     assert sum(one.condition is None for one in _held("mine").recordings) == 3
     page.load(HAIR, "development")
     page.load(HAIR, "development-two")                       # one opened after a closed one is open
     assert page.used_box.isHidden() and page.save_button.isEnabled() and page.variables[1].name.isEnabled()
+
+
+def test_a_copy_in_which_nothing_differs_yet_is_not_saved(page, monkeypatch):
+    """The copy of an experiment a training was made for holds, until something is typed, what that one holds: a save would
+    write a file that opens closed too. It is said before the save, which writes nothing, and gone with the first change."""
+    _trained()
+    page.load(HAIR, "development")
+    before = _files(config.experiments_folder(HAIR))
+    monkeypatch.setattr("core.gui.screens.experiment_screen.ask_text", lambda *_said, **_more: "mine")
+    page.copy_button.click()
+    assert "Nothing in this copy differs from development yet" in _said(page, "err") and page.save_button.isEnabled()
+    assert not [row for row, _field in page._places().values() if row.line.says()], "it is about no one row"
+    page.save_button.click()
+    assert _files(config.experiments_folder(HAIR)) == before and page.told == [] and not page.is_closed()
+    assert "One thing stops the save" in page.said.words
+    _type(page.spontaneous.count, "3")
+    page.read_now()
+    assert not _said(page, "err")
+    page.save_button.click()
+    assert page.told == [(HAIR, "mine")] and not page.is_closed()
+
+
+def test_a_copys_name_typed_through_the_originals_leaves_it_open(page, monkeypatch):
+    """Every key of a name on its way to another one leaves the copy open and the keyboard where it is; the original's own
+    name is an error under Name, and no save writes over it."""
+    _trained()
+    page.load(HAIR, "development")
+    monkeypatch.setattr("core.gui.screens.experiment_screen.ask_text", lambda *_said, **_more: "mine")
+    page.copy_button.click()
+    _type(page.spontaneous.count, "3")
+    for name in ("developmen", "development", "Development"):
+        page.name_edit.setText(name)
+        page.read_now()
+        assert not page.is_closed() and page.name_edit.isEnabled() and page.used_box.isHidden(), name
+        assert page.name_row.line.says() == (name.lower() == "development"), name
+        assert page.unsaved(), name
+    assert "already" in page.name_row.line.words
+    before = _file("development").read_bytes()
+    page.save_button.click()
+    assert _file("development").read_bytes() == before and page.told == [] and not page.is_closed()
+    page.name_edit.setText("development-b")
+    page.save_button.click()
+    assert page.told == [(HAIR, "development-b")] and _file("development").read_bytes() == before
+
+
+def test_one_renamed_before_its_original_was_trained_on_is_a_copy_too(page):
+    """An experiment nothing was made for is given another name, and a training of it ends: a save finds that, and from then
+    on what is typed is a copy, open under any name."""
+    page.load(HAIR, "development")
+    page.name_edit.setText("a b")
+    _trained()
+    page.save_button.click()
+    assert "no space" in page.name_row.line.words and "Nothing in this copy" in _said(page, "err") and not page.is_closed()
+    page.name_edit.setText("development")
+    page.read_now()
+    assert not page.is_closed() and "already" in page.name_row.line.words
 
 
 def test_an_experiment_of_a_checks_name_opens_closed_with_a_copy(page):

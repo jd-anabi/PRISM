@@ -594,6 +594,7 @@ class ExperimentScreen(TypedPage):
         name = ask_text(self, COPY_TITLE, COPY_SENTENCE.format(draft.original), "Its name", "Open the copy", check=trouble,
                         room=(trouble("-"),))
         if name:
+            draft.copied = True
             self.name_edit.setText(name)
             self.read_now()
             self.name_edit.setFocus(Qt.TabFocusReason)
@@ -605,6 +606,7 @@ class ExperimentScreen(TypedPage):
         draft.of = experiment_draft.of_model(draft.model)
         if draft.original is not None:
             draft.used = tuple(used.records_of_experiment(draft.model, draft.opened.experiment))
+            draft.copied |= bool(draft.used) and not experiment_draft.same_one(draft)
 
     def _show_what_stops_it(self) -> None:
         self._asked = True

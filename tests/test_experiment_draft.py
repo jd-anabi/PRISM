@@ -511,6 +511,37 @@ def _averaged(members, experiment, name="the_average") -> str:
                                       key: held[key] for key in ("frame_interval", "channels", "family")}}}}).id
 
 
+def test_a_copy_that_differs_in_nothing_is_not_saved(models):
+    """What a training was made for is told by its text, so a copy that holds the same would stay as it is once it is saved:
+    it is refused before it, of no row, and nothing is written; anything of its text changed, it is saved and stays open. Its
+    name typed through the original's is an error of the name, and it is a copy still."""
+    _trained()
+    draft = open_experiment(HAIR, "development")
+    draft.name, draft.copied = "mine", True
+    (part, row, said), = _errors(draft)
+    assert (part, row) == (None, None) and said.startswith("Nothing in this copy differs from development yet"), said
+    reading = read_experiment_draft(draft)
+    assert len(reading.drawn) == 3 and not reading.stays and "A save writes" not in _said(reading)
+    with pytest.raises(Refusal, match="Nothing in this copy") as refused:
+        save_experiment_draft(draft)
+    assert refused.value.field == "experiment" and not _file("mine").exists()
+    for name in ("development", "DEVELOPMENT", " development "):
+        draft.name = name
+        reading = read_experiment_draft(draft)
+        assert not reading.stays and [part for part, _row, _said in _errors(draft)] == ["name", None], name
+        assert "already" in _errors(draft)[0][2], name
+        with pytest.raises(Refusal):
+            save_experiment_draft(draft)
+    draft.name, draft.about = "mine", "the second cell"
+    _sound(draft)
+    assert save_experiment_draft(draft) == "mine"
+    assert not open_experiment(HAIR, "mine").used
+    # nothing was made for this one, so two files of one text are no trouble
+    draft = open_experiment(HAIR, "bench")
+    draft.name, draft.copied = "like_bench", True
+    assert save_experiment_draft(draft) == "like_bench"
+
+
 def test_an_average_is_asked_through_its_trainings(models):
     """An average holds no copy of its experiment, and its trainings each hold one: it is a use of that very experiment,
     and none of another of the same ranges, so a copy with another usual set can be changed once it is saved."""

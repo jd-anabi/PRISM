@@ -30,6 +30,7 @@ WHAT A SAVE MAY DO. It writes one file. An experiment that a posterior or a kept
 does one named for a set PRISM checks its trainings on; each can be saved as a copy, under another name. No file is
 written over but one PRISM wrote, byte for byte, that is still what was opened. A kept training's record holds the ranges
 of its experiment and no more, so one of those ranges stays as it is too, and says that it is the ranges that are the same.
+A copy in which nothing differs yet is not saved: it holds what the record does, so it would stay as it is as well.
 """
 from __future__ import annotations
 
@@ -126,9 +127,10 @@ class ExperimentDraft:
     names of the drives drawn; ``typed`` are those a person typed. ``alone`` tells an opened experiment whose ranges
     draw drives and whose usual set has none. ``seed`` draws the sets shown beside the ranges.
 
-    ``original`` is the name of the experiment it was opened from, None for a new one, and ``opened`` its file; ``used``
-    are the records that hold it, the newest first; ``not_held`` says what of it the form has no field for, "" for
-    nothing. ``of`` is the model. ``as_opened`` is the draft as it was opened, saved or begun."""
+    ``original`` is the name of the experiment it was opened from, None for a new one, and ``opened`` its file; ``copied``
+    tells one that a person opened to be a copy of that one, whatever name is typed in it; ``used`` are the records that
+    hold it, the newest first; ``not_held`` says what of it the form has no field for, "" for nothing. ``of`` is the
+    model. ``as_opened`` is the draft as it was opened, saved or begun."""
     model: str
     name: str = ""
     about: str = ""
@@ -142,6 +144,7 @@ class ExperimentDraft:
     seed: int = 0
     original: str | None = None
     opened: Opened | None = None
+    copied: bool = False
     used: tuple = ()
     not_held: str = ""
     of: OfModel | None = None
@@ -499,7 +502,7 @@ def _said(number: float) -> str:
     return f"{number:,}" if isinstance(number, int) else f"{number:g}"
 
 
-def _error(sentence: str, part: str, row=None) -> Line:
+def _error(sentence: str, part: str | None, row=None) -> Line:
     if part == "name":
         return Line("err", sentence, field="experiment_name", row=row, part=part)
     return Line("err", sentence, field="experiment", row=row, part=part)
@@ -722,8 +725,9 @@ def _can_name_a_file(name: str) -> bool:
 
 def same_one(draft: ExperimentDraft) -> bool:
     """Whether a save of ``draft`` would write the experiment it was opened from, not a new one or a copy: one name in
-    other capitals is one file on Windows."""
-    return draft.original is not None and str(draft.name or "").strip().casefold() == draft.original.casefold()
+    other capitals is one file on Windows. One opened to be a copy is one while its name is typed through that one's."""
+    return (draft.original is not None and not draft.copied
+            and str(draft.name or "").strip().casefold() == draft.original.casefold())
 
 
 def _file_otherwise(draft: ExperimentDraft) -> str:
@@ -873,8 +877,11 @@ def _judge(draft: ExperimentDraft) -> Reading:
     elif experiment is not None:
         try:
             # the name is the file's and no part of its text
-            experiments.experiment_text(experiment)
+            text = experiments.experiment_text(experiment)
             notes.append(Line("ok", "Your usual set lies inside the ranges."))
+            if draft.used and not same_one(draft) and text == experiments.experiment_text(draft.opened.experiment):
+                lines.append(_error(f"Nothing in this copy differs from {draft.original} yet, so once saved it would stay as "
+                                    f"it is too. Change something in it first.", None))
         except experiments.ExperimentRefusal as refused:
             lines += [_placed(problem, filled) for problem in refused.problems]
             experiment = None
