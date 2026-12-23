@@ -811,6 +811,25 @@ def test_the_card_test_of_the_window_is_of_the_experiment_step_1_holds(models, m
         assert stage is check_scratch.set_card_check and given == (used.cfg, experiment), model
 
 
+def test_the_card_tests_row_follows_the_experiment_applied_while_another_step_is_shown(models):
+    """Another experiment applied in step 1 is the one the row speaks of once the Checks step is shown again."""
+    from core.gui import check_readings
+    both = two_drives_model()
+    _experiment(both, name="alone")
+    several = _two_variables(both)
+    window = build_window()
+    screen = window.part("inference")
+    page = screen.validate_panel
+    window.show()
+    for name, left_out in (("alone", False), (several.name, True), ("alone", False)):
+        window.go_to("inference", "model")
+        install_draft(screen, sets_draft(both, name))
+        window.go_to("inference", "checks")
+        said = page.informing["card_test"].reading.plain_text()
+        assert (check_readings.CARD_SEVERAL_TEXT in said) is left_out, (name, said)
+    window.hide()
+
+
 def test_the_card_test_says_the_experiment_it_cannot_be_run_on(models, stages, tmp_path):
     """Ranges that hold no set of recordings are refused under the experiment, before any stage runs."""
     from core.refusals import Refusal

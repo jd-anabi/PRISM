@@ -214,6 +214,7 @@ class ValidatePanel(StepPage):
         self.open_key: "str | None" = None
         self._abouts: dict = {}
         self._abouts_for: "str | tuple | None" = None  # what those were read for (``_in_use``); None before any reading
+        self._read_for: "tuple | None" = None  # what step 1 and step 3 held at the last reading; None once that is told
         self._judged_at: "str | None" = None  # the design such a posterior's narrowing is judged at; None: not known
         self._same: dict = {}               # by its name, the design before it whose recordings a design's are, or None
         self._three: dict = {}               # each design of the rule as last read: (its experiment, why it is not read)
@@ -500,8 +501,12 @@ class ValidatePanel(StepPage):
 
     def refresh_local_gates(self) -> None:
         """What is in use, the headline, the blocks and the table, from the last reading and what is in use now; no
-        reading."""
+        reading. Another experiment or posterior in use than the last reading's marks the page to read again: soon while
+        it is shown, else at its next showing."""
         self._draw(read=False)
+        if self._read_for is not None and any(now is not then for now, then in zip(self._held(), self._read_for)):
+            self._read_for = None
+            self.read_soon()
         super().refresh_local_gates()
 
     def set_controls_enabled(self, enabled: bool) -> None:
@@ -563,17 +568,23 @@ class ValidatePanel(StepPage):
         super().read_facts()
 
     def read_disk(self) -> None:
-        """What the checks need, read by the screen; each design's sentence, for the posterior in use; the designs as
-        they are now, and what the report's page offers; then the blocks, the
-        table and an open page drawn from them."""
-        read = getattr(self._screen, "read_checks", None)
-        if callable(read):
-            read()
+        """What the checks need, read by the screen, how many variables step 1's experiment records before it; each
+        design's sentence, for the posterior in use; the designs as they are now, and what the report's page offers; then
+        the blocks, the table and an open page drawn from them."""
+        self._read_for = self._held()
+        for name in ("read_variables", "read_checks"):
+            read = getattr(self._screen, name, None)
+            if callable(read):
+                read()
         self._abouts = self._read_abouts()
         self._read_designs()
         self.report_page.ease()
         self._moved = self._offer_told() if self.open_key in self.telling else False
         self._draw(read=True)
+
+    def _held(self) -> tuple:
+        """What step 1 holds, and the posterior in use."""
+        return getattr(getattr(self._screen, "session", None), "draft", None), self._set_posterior()
 
     def _model_held(self) -> str:
         """The model of the configuration in use; "" for none."""

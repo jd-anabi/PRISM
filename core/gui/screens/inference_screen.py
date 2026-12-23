@@ -213,8 +213,8 @@ class InferenceScreen(QWidget):
     # ── what the checks need ──
     def read_checks(self) -> None:
         """The one reading of what the checks need, held as ``checks_held``: every check record's manifest, the run
-        history of the records folder in use, how many variables the experiment step 1 holds records and, with a set
-        posterior in use, its model's experiments; then the steps' states worked out again. Nothing while a run is live, the last reading standing."""
+        history of the records folder in use and, with a set posterior in use, its model's experiments; then the steps'
+        states worked out again. Nothing while a run is live, the last reading standing."""
         if controller().is_live():
             return
         from core.artifacts import default_store
@@ -222,7 +222,6 @@ class InferenceScreen(QWidget):
         store = default_store()
         records = check_lineage.read_records(store)
         histories = tuple(history.runs_of(controller().folder(), records_root=str(store.root)))
-        self._recorded = self._variables_recorded()
         set_held = self.set_in_use()
         model = self._model_of_the_posterior() if set_held.posterior is not None else ""
         files = set_readings.files_of(config.experiments_folder(model)) if model else {}
@@ -239,21 +238,23 @@ class InferenceScreen(QWidget):
         said = (getattr(manifest, "config", None) or {}).get("model") or getattr(self.session.cfg, "model", None)
         return said if isinstance(said, str) else ""
 
-    def _variables_recorded(self) -> tuple:
-        """What step 1 holds, and how many variables its experiment records, from its file: 0 while it holds none, and for
-        one that cannot be read."""
+    def read_variables(self) -> None:
+        """How many variables the experiment step 1 holds records, from its file, kept with what step 1 holds: 0 while it
+        holds none, and for one that cannot be read. The Checks step alone says it, so its reading asks for it, and no
+        other reads the file for it."""
         from core.refusals import Refusal
         draft = getattr(self.session, "draft", None)
         try:
-            return draft, len(draft.read_experiment().channels) if getattr(draft, "experiment", "") else 0
+            self._recorded = draft, len(draft.read_experiment().channels) if getattr(draft, "experiment", "") else 0
         except Refusal:
-            return draft, 0
+            self._recorded = draft, 0
 
     def set_in_use(self) -> check_lineage.SetHeld:
         """What is in use, as the checks of a set posterior read it: the prior and the posterior held, the posterior only
         when it was trained on sets of recordings, whether it was narrowed, how many trainings it averages, the
-        experiment step 1 holds and whether it records several variables, as last read, whether the largest set of the experiment the posterior was trained for holds a drive,
-        and the recordings each design of the pass rule holds for it now. Reads nothing."""
+        experiment step 1 holds and whether it records several variables, as last read, whether the largest set of the
+        experiment the posterior was trained for holds a drive, and the recordings each design of the pass rule holds
+        for it now. Reads nothing."""
         session = self.session
         prior, posterior = getattr(session, "inf_prior", None), getattr(session, "posterior", None)
         manifest = getattr(posterior, "manifest", None)
