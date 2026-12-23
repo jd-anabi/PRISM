@@ -25,3 +25,7 @@ __pycache__/
 
 # VS Code's settings for this folder: each person's own, kept out of git status for the same reason.
 /.vscode/
+
+# The models a person types or imports, each with its folder of files: their own, kept on their computer and
+# in no checkout. PRISM ships none; the suites read a copy of their own, tests/inputs.
+/Resources/Models/
