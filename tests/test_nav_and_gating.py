@@ -108,7 +108,7 @@ def test_the_window_offers_three_appearance_choices_and_no_ticks():
     assert after.value("appearance/mode") == "dark"
     assert after.value("appearance/system_accent") == "1" and after.value("appearance/force_inter") == "1"
 
-def test_every_step_opens_and_its_state_follows_the_session(store):
+def test_every_step_opens_and_its_state_follows_the_session(store, typed_listed):
     """No step is ever disabled: whatever the session holds, each of the six steps opens as the page shown. The
     states the screen works out are the rules' own for that session, and which steps can start follows it: a
     model lets the prior start, a prior the training, a posterior the inference, and the checks, before the screen
@@ -146,7 +146,7 @@ def test_every_step_opens_and_its_state_follows_the_session(store):
                                                       checks=inf.checks_summary()), held
         assert [state.can_start for state in inf.step_states()] == can_start, held
 
-def test_the_narrowing_rounds_button_is_greyed_with_its_reason():
+def test_the_narrowing_rounds_button_is_greyed_with_its_reason(typed_listed):
     """The narrowing round needs a posterior, its prior AND an observation on disk, and its start is greyed with the
     first of what it needs said beside it -- and its round must train on rows drawn inside a REGION of the prior,
     never by fitting the posterior.
@@ -650,7 +650,7 @@ def test_every_field_key_has_a_window_control_and_the_fix_sentences_name_it():
         "recording_columns": "Set it in the 'Recordings, grouped by drive' box in step 5, Inference.",
         "frame_interval": "Set it in the 'Frame interval of every recording' box in step 5, Inference.",
         "drive_phase": "Set it in the 'Drive phase at the first frame' box in step 5, Inference.",
-        "design": "Set it in the 'Design to simulate it at' box in step 5, Inference.",
+        "design": "Set it in the 'Set of recordings to simulate' box in step 5, Inference.",
         # the variables its recordings record: one not the posterior's, and a set of them its training never drew
         "variables": "Set it in the 'Variables recorded' box in step 5, Inference.",
         "variables_drawn": "Set it in the 'Variables recorded' box in step 5, Inference.",
@@ -714,7 +714,7 @@ def test_every_field_key_has_a_window_control_and_the_fix_sentences_name_it():
     assert table == {"recordings", "recording", "recording_condition", "recording_length", "recording_interval",
                      "recording_columns"}
     assert gui_fields.fix_sentence("design", here="checks") == (
-        "Correct the design's file in the model's folder of experiments.")
+        "Correct the set's file in the model's folder of experiments.")
     assert gui_fields.fix_sentence("experiment", here="infer") == (
         "Change the recordings, grouped by drive, on this page: their drives are saved as an experiment.")
     # what the report's page and the rough report's page hold under a key the table names on another step
@@ -1029,7 +1029,7 @@ def test_a_saved_view_says_whether_no_prior_is_saved_or_none_is_chosen(store, ty
     assert page.prior_picker.key() == "" and page.foot.reason.text() == "Cannot start yet: no saved prior is chosen."
 
 
-def test_with_no_model_applied_the_prior_page_is_blocked_first(store):
+def test_with_no_model_applied_the_prior_page_is_blocked_first(store, typed_listed):
     """With no model applied the step's need comes first, "Blocked." with its words, and nothing can be loaded or built
     whatever else the page says."""
     from tests._fixtures import qt_app
@@ -1042,7 +1042,7 @@ def test_with_no_model_applied_the_prior_page_is_blocked_first(store):
     assert page.foot.reason.text().startswith("Cannot start yet: needs a model") and not page.foot.main_button.isEnabled()
 
 
-def test_with_no_model_applied_a_saved_prior_is_compared_with_no_bounds_file(store):
+def test_with_no_model_applied_a_saved_prior_is_compared_with_no_bounds_file(store, typed_listed):
     """With no model applied the bounds list selects no file, so a saved prior chosen is compared with none: the facts
     are the need for a model and the plan's line, and none says what it was built on or names a bounds file selected.
     What it was built on stands under the list of saved priors."""
@@ -1519,7 +1519,7 @@ def test_a_list_read_again_keeps_its_selection_and_never_falls_to_the_first_file
     assert today.combo.currentIndex() == 0
 
 
-def test_too_many_directions_are_refused_as_they_are_typed(monkeypatch):
+def test_too_many_directions_are_refused_as_they_are_typed(monkeypatch, typed_listed):
     """The round's rows are judged as they are typed, in the window's words under each field, by the engine's own rules,
     and greys the start: directions more than the model's parameters ("At most 13: the model has 13 parameters."), and
     fewer than 1; a region level outside (0, 1); a blank level; the rows of a pass under a training's own rule. At the
@@ -2031,7 +2031,7 @@ def test_the_gui_control_table_matches_the_tabs_labels():
         "recording_condition": "Recordings, grouped by drive", "recording_length": "Recordings, grouped by drive",
         "recording_interval": "Recordings, grouped by drive", "recording_columns": "Recordings, grouped by drive",
         "frame_interval": "Frame interval of every recording",
-        "design": "Design to simulate it at", "drive_phase": "Drive phase at the first frame",
+        "design": "Set of recordings to simulate", "drive_phase": "Drive phase at the first frame",
         "variables": "Variables recorded", "variables_drawn": "Variables recorded",
         "experiment": "Experiment for training",
         "sets": "Statistic sets", "learned": "Statistic sets",
@@ -2068,7 +2068,7 @@ def test_the_gui_control_table_matches_the_tabs_labels():
         assert page.form.rows[key].label_text() == gui_fields.label(key), f"the Inference page's {key} row is not named"
     src = code_only(InferPanel.__init__)
     for literal in ("'Recordings, grouped by drive'", "'Frame interval of every recording'",
-                    "'Design to simulate it at'", "'Drive phase at the first frame'", "'Posterior draws'"):
+                    "'Set of recordings to simulate'", "'Drive phase at the first frame'", "'Posterior draws'"):
         assert literal not in src, f"a literal row label {literal} survives in InferPanel.__init__"
 
 
@@ -2450,7 +2450,7 @@ def test_the_model_list_shows_the_models_names_and_speaks_the_engines(monkeypatc
     qt_app()
     screen = build_inference()
     combo = screen.config_panel.model_combo
-    typed = "Hair bundle, gating spring, 3D (typed)"
+    typed = "HAIRBUNDLEGATINGSPRING3D"
     assert [combo.itemText(n) for n in range(combo.count())] == [typed, "HOPF"]
     assert [combo.itemData(n) for n in range(combo.count())] == [TYPED_MODEL, "HOPF"]
     assert combo.currentText() == TYPED_MODEL and combo.itemText(combo.currentIndex()) == typed

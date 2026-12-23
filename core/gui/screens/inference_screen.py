@@ -29,7 +29,7 @@ from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 from core import config
 
-from .. import chain, check_lineage, continuing, keys, record_words, remembered, set_readings
+from .. import chain, check_lineage, continuing, keys, outdated, record_words, remembered, set_readings
 from .. import plans as window_plans
 from ..load_chain import LoadChain
 from ..panels.inference import resume as resuming
@@ -119,6 +119,8 @@ class InferenceScreen(QWidget):
     go_to_run = Signal()
     # Step 1 asks for the page of an experiment: its model, and its name, "" for a new one.
     experiment_wanted = Signal(str, str)
+    # Step 1 asks for a model where there is none, by the window's word for how: typed, or imported.
+    model_wanted = Signal(str)
 
     def __init__(self, parent=None, *, plans: "Path | None" = None):
         super().__init__(parent)
@@ -144,6 +146,8 @@ class InferenceScreen(QWidget):
         self.checks_held: ChecksHeld | None = None
         self._set_rows_for: tuple = (None, None)
         self._recorded: tuple = (None, 0, "")   # what step 1 held at the last reading, its experiment's variables and digest
+        # What was held as the models were last asked after it, and what of it can no longer be gone on from.
+        self._told_otherwise: tuple = ((None,) * 4, {})
 
         self.config_panel = ConfigPanel(self)
         self.prior_panel = PriorPanel(self)
@@ -453,6 +457,41 @@ class InferenceScreen(QWidget):
         if getattr(status, "live", False):
             self.clear_notice()
 
+    # ── a model that is not what it was ──
+    def _rests_on(self) -> tuple:
+        """What the session holds that its model may no longer go with: the draft, the configuration, the prior and the
+        posterior."""
+        held = self.session
+        return tuple(getattr(held, slot, None) for slot in ("draft", "cfg", "inf_prior", "posterior"))
+
+    def read_the_model(self) -> None:
+        """Whether what is in use can still be gone on from, read again (``core.gui.outdated.read``): the steps, the rail and
+        Home drawn again where that changed. Nothing while a run is live."""
+        if controller().is_live():
+            return
+        was, told = self.outdated(), outdated.read(self.session)
+        self._told_otherwise = (self._rests_on(), told)
+        if told != was:
+            self.refresh_gates()
+
+    def outdated(self) -> dict:
+        """What the session holds that can no longer be gone on from, by the step that holds it, as last read: nothing of
+        what came into use since."""
+        (draft, cfg, prior, posterior), told = self._told_otherwise
+        now = self._rests_on()
+        same = {"model": draft is now[0] and cfg is now[1], "prior": prior is now[2], "training": posterior is now[3]}
+        return {step: why for step, why in told.items() if draft is now[0] and same[step]}
+
+    def held_off(self, step: str) -> tuple:
+        """What "Before you start" of ``step`` says of a model that is not what it was, or of there being none, and whether
+        it is all the step says there (``core.gui.outdated.facts_for``)."""
+        return outdated.facts_for(step, self.outdated(), applied=getattr(self.session, "draft", None) is not None,
+                                  none_held=outdated.no_model())
+
+    def goes_on_from(self, step: str) -> bool:
+        """Whether what the steps up to ``step`` hold can be gone on from."""
+        return not any(keys.step_number(held) <= keys.step_number(step) for held in self.outdated())
+
     # ── what a reopened window offers ──
     def offers(self) -> tuple:
         """What the run history and the kept trainings offer, newest first, as last read (``read_offers``)."""
@@ -465,12 +504,13 @@ class InferenceScreen(QWidget):
         self.recompute_states()
 
     def read_offers(self) -> None:
-        """Read what the run history and the kept trainings offer, and work out the steps' states again; the Training
-        step draws its list of kept trainings from it. While a run is live nothing is read and the last reading
-        stands."""
+        """Read whether what is in use can still be gone on from, and what the run history and the kept trainings offer, and
+        work out the steps' states again; the Training step draws its list of kept trainings from it. While a run is live
+        nothing is read and the last reading stands."""
         if controller().is_live():
             return
         from core.artifacts import default_store
+        self.read_the_model()
         self._offers = resuming.read_offers(default_store(), controller().folder())
         self.recompute_states()
         self.posterior_panel.redraw()
@@ -801,7 +841,8 @@ class InferenceScreen(QWidget):
                                          observation_on_offer=self.tsnpe_panel.observation_on_offer(),
                                          label=record_words.label_of, retrying=status.state == "retrying",
                                          kept=continuing.for_the_steps(self._offers),
-                                         kept_round=continuing.for_the_round(self._offers))
+                                         kept_round=continuing.for_the_round(self._offers),
+                                         no_model=outdated.no_model(), outdated=self.outdated())
         self.states_changed.emit(self._states)
 
     def step_states(self) -> tuple:

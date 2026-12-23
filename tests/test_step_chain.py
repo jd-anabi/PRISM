@@ -776,14 +776,13 @@ def test_checks_is_in_hand_while_a_deciding_check_that_applies_is_open():
 
 
 def test_the_models_are_written_as_the_window_names_them():
-    """The typed three-dimensional model by its own words, and every other model as it was stored, the names of the
-    models PRISM once shipped among them: the window's table of names holds the typed model alone."""
+    """Every model as it was stored, the names of the models PRISM once shipped among them: the window has no table of
+    names of its own."""
     assert chain.model_label("NADROWSKI") == "NADROWSKI"
     assert chain.model_label("HOPF") == "HOPF"
     assert chain.model_label("BP") == "BP"
     assert chain.model_label("SHM") == "SHM"
-    assert chain.model_label("HAIRBUNDLEGATINGSPRING3D") == "Hair bundle, gating spring, 3D (typed)"
-    assert sorted(chain._MODEL_NAMES) == ["HAIRBUNDLEGATINGSPRING3D"]
+    assert chain.model_label("HAIRBUNDLEGATINGSPRING3D") == "HAIRBUNDLEGATINGSPRING3D"
     assert chain.model_label("") == chain.model_label(None) == chain.model_label(object()) == "unnamed"
 
 
@@ -794,7 +793,7 @@ _LIVE = ("and no other run can start until it ends. You can still move around an
 _LAST = SimpleNamespace(model="HAIRBUNDLEGATINGSPRING3D", experiment="development", bounds="master_tier1.txt",
                         prior="20261001T222900", prior_words="the prior retrain_prior", posterior="20261003T031200",
                         posterior_words="the posterior retrain", plan="retrain")
-_LAST_SAID = ("Last time: the model Hair bundle, gating spring, 3D (typed), the experiment development, the bounds "
+_LAST_SAID = ("Last time: the model HAIRBUNDLEGATINGSPRING3D, the experiment development, the bounds "
               "file master_tier1.txt, the prior retrain_prior, the posterior retrain, the plan retrain. Nothing is "
               "loaded until you press the button.")
 
@@ -869,7 +868,7 @@ def _offer(kind, **held):
                  held.pop("sentence", f"what the {kind} says"), held.pop("why_not", ""), **held)
 
 
-def test_a_resumable_kept_set_training_makes_step_three_unfinished_after_its_pass_with_no_prior(store):
+def test_a_resumable_kept_set_training_makes_step_three_unfinished_after_its_pass_with_no_prior(store, typed_listed):
     """A kept training on sets of recordings that can be resumed, as a reopened window reads it, turns step 3 to
     "Unfinished" after the pass it holds, before any prior is in use, since its Resume reads its own; one whose own
     record says it cannot be resumed, and a kept training of today's design, change no step; and step 3 holding a
@@ -900,8 +899,8 @@ def test_the_rail_says_an_unfinished_averaged_training_by_its_training_and_pass(
     of 3 kept after pass 41", in the rail "Unfinished: training 2 of 3, pass 41", and one of its own "Unfinished: pass
     41"; a kept narrowing round of an average says it alike on step 6, "Training 2 of 3 of the narrowing round kept after
     pass 41". Step 3 holding an average says "tier1_avg, average of 3", and a narrowed one ", narrowed" after it;
-    Checks holding the pass rule's count with none open says "Done: 3 of 3 designs passed"; and step 1 names the typed
-    three-dimensional model "Hair bundle, gating spring, 3D (typed)"."""
+    Checks holding the pass rule's count with none open says "Done: 3 of 3 sets passed"; and step 1 names a model
+    as it was stored, "HAIRBUNDLEGATINGSPRING3D"."""
     from core.gui.check_lineage import ChecksSummary
     member = _offer("resume", kept="k", epoch=41, sets=True, member=2, trainings=3, average="tier1_avg")
     state = chain.step_states(_session(**_MODEL), kept=member)[2]
@@ -924,13 +923,13 @@ def test_the_rail_says_an_unfinished_averaged_training_by_its_training_and_pass(
                                posterior=SimpleNamespace(truncation=None))
     states = chain.step_states(_session(**{**_TRAINED, "posterior": narrowed}))
     assert (states[2].detail, states[5].detail) == ("tier1_round, average of 3, narrowed", "tier1_round"), states
-    summary = ChecksSummary(3, 3, False, False, False, True, "", "Passed at 3 of 3 designs", "",
-                            count_words="3 of 3 designs passed")
+    summary = ChecksSummary(3, 3, False, False, False, True, "", "Passed at 3 of 3 sets", "",
+                            count_words="3 of 3 sets passed")
     state = chain.step_states(_session(**_TRAINED), checks=summary)[3]
-    assert (state.marker, state.rail_words) == ("done", "Done: 3 of 3 designs passed"), state
-    assert chain.model_label("HAIRBUNDLEGATINGSPRING3D") == "Hair bundle, gating spring, 3D (typed)"
+    assert (state.marker, state.rail_words) == ("done", "Done: 3 of 3 sets passed"), state
+    assert chain.model_label("HAIRBUNDLEGATINGSPRING3D") == "HAIRBUNDLEGATINGSPRING3D"
     state = chain.step_states(_session(draft=SimpleNamespace(model="HAIRBUNDLEGATINGSPRING3D")))[0]
-    assert state.rail_words == "Done: Hair bundle, gating spring, 3D (typed)", state
+    assert state.rail_words == "Done: HAIRBUNDLEGATINGSPRING3D", state
 
 
 def test_a_kept_round_makes_step_six_unfinished_before_its_needs():
@@ -1166,31 +1165,31 @@ def test_a_live_run_and_an_unseen_end_come_before_continue_with_these():
 
 
 @pytest.mark.parametrize("picks, said", [
-    (dict(), "the model Hair bundle, gating spring, 3D (typed), the experiment development"),
-    (dict(experiment=None), "the model Hair bundle, gating spring, 3D (typed)"),
-    (dict(experiment=""), "the model Hair bundle, gating spring, 3D (typed)"),
+    (dict(), "the model HAIRBUNDLEGATINGSPRING3D, the experiment development"),
+    (dict(experiment=None), "the model HAIRBUNDLEGATINGSPRING3D"),
+    (dict(experiment=""), "the model HAIRBUNDLEGATINGSPRING3D"),
     (dict(model="SHM"), "the model SHM, the experiment development"),
     (dict(model="NADROWSKI", experiment="largest", bounds="cell.txt"),
      "the model NADROWSKI, the experiment largest, the bounds file cell.txt"),
     (dict(bounds="sub\\master_tier1.txt"),
-     "the model Hair bundle, gating spring, 3D (typed), the experiment development, the bounds file "
+     "the model HAIRBUNDLEGATINGSPRING3D, the experiment development, the bounds file "
      "sub/master_tier1.txt"),
     (dict(bounds="master.txt", prior="p1", prior_words="the prior retrain_prior"),
-     "the model Hair bundle, gating spring, 3D (typed), the experiment development, the bounds file master.txt, "
+     "the model HAIRBUNDLEGATINGSPRING3D, the experiment development, the bounds file master.txt, "
      "the prior retrain_prior"),
     (dict(bounds="master.txt", prior="p1", prior_words="the unnamed prior, 1 Oct 2026, 22:29", posterior="q1",
           posterior_words="the unnamed posterior, 3 Oct 2026, 03:12"),
-     "the model Hair bundle, gating spring, 3D (typed), the experiment development, the bounds file master.txt, "
+     "the model HAIRBUNDLEGATINGSPRING3D, the experiment development, the bounds file master.txt, "
      "the unnamed prior, 1 Oct 2026, 22:29, the unnamed posterior, 3 Oct 2026, 03:12"),
     (dict(plan="retrain"),
-     "the model Hair bundle, gating spring, 3D (typed), the experiment development, the plan retrain"),
+     "the model HAIRBUNDLEGATINGSPRING3D, the experiment development, the plan retrain"),
     (dict(bounds="master_tier1.txt", prior="p1", prior_words="the prior retrain_prior",
           posterior="q1", posterior_words="the posterior retrain", plan="retrain"),
-     "the model Hair bundle, gating spring, 3D (typed), the experiment development, the bounds file "
+     "the model HAIRBUNDLEGATINGSPRING3D, the experiment development, the bounds file "
      "master_tier1.txt, the prior retrain_prior, the posterior retrain, the plan retrain"),
-    (dict(prior="p1", prior_words=""), "the model Hair bundle, gating spring, 3D (typed), the experiment development"),
+    (dict(prior="p1", prior_words=""), "the model HAIRBUNDLEGATINGSPRING3D, the experiment development"),
     (dict(posterior_words="the posterior retrain"),
-     "the model Hair bundle, gating spring, 3D (typed), the experiment development"),
+     "the model HAIRBUNDLEGATINGSPRING3D, the experiment development"),
 ], ids=["model and experiment", "no experiment", "a blank experiment", "a model of your own", "a built-in model's",
         "a sub-folder", "a prior", "unnamed records", "a plan", "everything", "a prior with no words",
         "words with no posterior"])
@@ -1508,7 +1507,7 @@ def test_a_later_steps_change_not_applied_is_said_on_that_step_alone_and_never_i
         assert chain.step_in_hand(unread) != "checks", "Checks was in hand with no summary of its checks"
 
 
-def test_steps_four_to_six_keep_the_chains_words_for_a_model_inference_cannot_take(monkeypatch):
+def test_steps_four_to_six_keep_the_chains_words_for_a_model_inference_cannot_take(monkeypatch, typed_listed):
     """With no model on step 1's list, as when no model a training on sets of recordings trains is there, nothing is
     applied: step 1 still reads "Now: choose a model" in the rail, the reason it cannot be applied stands beside its
     own button, and steps 4 to 6 read the chain's own words, before and after the checks are read."""

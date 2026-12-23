@@ -57,7 +57,7 @@ from .step_page import StepPage
 TITLE = "Checks"
 SENTENCE = "Whether the posterior in use can be trusted. The pass rule decides; the other checks inform."
 #: The main button for a narrowed posterior, which is checked at its round's design alone.
-ROUND_MAIN_WORDS = "Run the pass rule at its round's design"
+ROUND_MAIN_WORDS = "Run the pass rule at its round's set"
 #: The link above a design's result page that goes back to the step's page.
 ALL_CHECKS_WORDS = "All checks"
 #: The same link above the report's page.
@@ -68,10 +68,10 @@ NOT_ON_SETS_POSTERIOR_TEXT = ("The posterior in use was not trained on sets of r
                               "only one that was: train one in step 3, or load a saved one.")
 NOT_ON_SETS_POSTERIOR_BLOCKS = "the posterior in use is not one of sets of recordings"
 #: What a run of the pass rule writes, said before it starts.
-WRITES_TEXT = ("Each design writes its calibration's record, its predictive check's and the pass rule's own, under "
+WRITES_TEXT = ("Each set writes its calibration's record, its predictive check's and the pass rule's own, under "
                "Records.")
 #: What the round's block says of its design, which no experiment file names.
-ROUND_ABOUT_TEXT = "The design of the observation the round narrowed the posterior on."
+ROUND_ABOUT_TEXT = "The recordings of the observation the round narrowed the posterior on."
 #: What the block of a design says whose recordings are those of a design before it.
 SAME_RECORDINGS_TEXT = "The same recordings as '{}', so the pass rule checks them once."
 #: The design the step check is read at for an amortized posterior.
@@ -417,11 +417,16 @@ class ValidatePanel(StepPage):
             return None
         return check_lineage.design_readings(held, kept.records, kept.files)
 
+    def _goes_on(self) -> bool:
+        goes_on = getattr(self._screen, "goes_on_from", None)
+        return not callable(goes_on) or goes_on(self.step)
+
     def _enable_buttons(self) -> None:
         """Each button greyed while a run is live or what its check reads is not in use: a posterior trained on sets of
         recordings for the designs, the step check and the use of each part of the input; a prior and an experiment for
-        the timing; a model of one's own configured for the card test."""
-        live = controller().is_live()
+        the timing; a model of one's own configured for the card test. All of them while what is in use can no longer be
+        gone on from, its model not being what it was."""
+        live = controller().is_live() or not self._goes_on()
         posterior = self._set_posterior() is not None
         for block in self.blocks.values():
             block.button.setEnabled(posterior and not live)

@@ -111,18 +111,18 @@ STOP_AVERAGING = "Stop averaging"
 #: What the load view says of the posterior selected, beside the prior it was trained with.
 FOR_EXPERIMENT_TEXT = "It was trained for the experiment {}, the one step 1 holds."
 OTHER_EXPERIMENT_TEXT = "It was trained for the experiment {}; step 1 holds {}."
-RULE_PASSED_TEXT = "It passed the pass rule at all {} designs, read last on {}."
-RULE_SOME_TEXT = "It passed the pass rule at {} of {} designs, read last on {}."
-RULE_ROUND_TEXT = "It {} the pass rule at its round's design, read on {}."
+RULE_PASSED_TEXT = "It passed the pass rule at all {} sets, read last on {}."
+RULE_SOME_TEXT = "It passed the pass rule at {} of {} sets, read last on {}."
+RULE_ROUND_TEXT = "It {} the pass rule at its round's set, read on {}."
 RULE_NONE_TEXT = "The pass rule has not been read of it at its full size."
 #: The same where it was read of it, but at no recordings that any of its designs holds now, or at ones not told.
-RULE_ELSEWHERE_TEXT = ("The pass rule was read of it at other recordings than its designs' now, so none of them counts "
+RULE_ELSEWHERE_TEXT = ("The pass rule was read of it at other recordings than its sets' now, so none of them counts "
                        "as passed.")
-RULE_UNKNOWN_TEXT = ("The pass rule was read of it at recordings its records do not tell, so none of its designs "
+RULE_UNKNOWN_TEXT = ("The pass rule was read of it at recordings its records do not tell, so none of its sets "
                      "counts as passed.")
 #: The same of a posterior whose own experiment, which says what its designs hold, cannot be read.
 RULE_NO_EXPERIMENT_TEXT = ("The experiment it was trained for could not be read, so what the pass rule read of it "
-                           "cannot be compared with its designs, and none of them counts as passed.")
+                           "cannot be compared with its sets, and none of them counts as passed.")
 #: The sentence of a posterior read at no design, by the words of its row in the list.
 RULE_NOWHERE = {set_readings.NOT_CHECKED: RULE_NONE_TEXT, set_readings.READ_ELSEWHERE: RULE_ELSEWHERE_TEXT,
                 set_readings.READ_UNKNOWN: RULE_UNKNOWN_TEXT, set_readings.EXPERIMENT_UNREAD: RULE_NO_EXPERIMENT_TEXT}

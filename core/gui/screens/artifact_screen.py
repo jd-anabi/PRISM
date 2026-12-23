@@ -52,6 +52,23 @@ KIND_LABELS = {
     "fit": "Unfinished trainings",
 }
 
+# What stands on the status line while a kind has no record, and in the pane beside the empty table: what will be here,
+# and that reading it asks nothing of the model it was made for.
+NONE_YET = {
+    "prior": "No priors yet: each one built in step 2 of Parameter inference is kept here.",
+    "posterior": "No posteriors yet: each training, each average and each narrowing round keeps the one it makes here.",
+    "observation": ("No observations yet: each inference in step 5 of Parameter inference keeps the recordings it read "
+                    "here."),
+    "calibration": ("No calibrations yet: the pass rule, in step 4 of Parameter inference, keeps one here for each set it "
+                    "reads."),
+    "inference": "No inferences yet: each one made in step 5 of Parameter inference is kept here.",
+    "diagnostic": "No diagnostics yet: the pass rule and the other checks of step 4 of Parameter inference are kept here.",
+    "fit": "No unfinished trainings: one that stops partway is kept here until it is resumed or deleted.",
+}
+WHAT_RECORDS_HOLD = ("Records keeps each prior, training, check and inference as it ends, with a copy of the files it was "
+                     "made from: the model's, its ranges, its units and its experiment. Choose one to read what it was "
+                     "made with and what it found. It can be read here without its model.")
+
 # The tail of a run's records the pane shows. A ceiling, not a budget: a training run's log is
 # unbounded and the pane is a text box.
 LOG_MAX_BYTES = 1 << 20
@@ -283,12 +300,13 @@ class ArtifactScreen(QWidget):
                              error=True)
             return False
         self.table.set_rows(kind, rows)
+        self.detail.setPlaceholderText("" if rows else WHAT_RECORDS_HOLD)
         self._apply_sort(kind)
         # Explicitly, not off the signal: set_rows leaves nothing selected, and a table that was
         # already empty emits no change -- so a stale pane would outlive the rows it described.
         self._on_selection_changed()
         if not rows:
-            self._set_status("Nothing here yet.")
+            self._set_status(NONE_YET[kind])
             return True
         bad = sum(1 for s in rows if not s.complete)
         self._set_status(f"{len(rows)} row(s): {len(rows) - bad} complete, {bad} incomplete.")

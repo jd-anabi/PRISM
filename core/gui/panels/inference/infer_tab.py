@@ -633,16 +633,15 @@ class InferPanel(StepPage):
             elif self._cell_read == (path, cfg) and self._cell_problems:
                 troubles.append((CELL_PROBLEM_TEXT.format("; ".join(self._cell_problems)), CELL_BLOCKS))
             chosen = self.design_list.currentData()
-            read = self._design_read.get(chosen)
+            read, shown = self._design_read.get(chosen), self.design_list.currentText()
             if isinstance(read, str):
-                troubles.append((design_unread_words(chosen, read), DESIGN_UNREAD_BLOCKS))
+                troubles.append((design_unread_words(chosen, shown, read), DESIGN_UNREAD_BLOCKS))
             elif read is not None:
                 lengths = [recording.length for recording in read.recordings]
                 count = len(lengths)
                 said = f"{count} recording{'' if count == 1 else 's'} of " + (
                     f"{lengths[0]:g} s" if len(set(lengths)) == 1 else ", ".join(f"{one:g}" for one in lengths) + " s")
                 draws = self.form.rows["n_samples"].value()
-                shown = self.design_list.currentText()
                 writes = CELL_DESIGN_TEXT.format(shown[:1].lower() + shown[1:], said,
                                                  f"{draws:,}" if isinstance(draws, int) else "")
             self._say_the_design(read)
@@ -668,7 +667,7 @@ class InferPanel(StepPage):
         return tuple(facts)
 
     def _say_the_design(self, read) -> None:
-        """Under the design: what the design is, and the other designs offered."""
+        """Under the set: what it is, and the others offered."""
         others = [self.design_list.itemText(at) for at in range(self.design_list.count())
                   if at != self.design_list.currentIndex()]
         about = check_sets.described(read) if read is not None and not isinstance(read, str) else ""

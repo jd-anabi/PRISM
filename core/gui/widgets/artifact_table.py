@@ -25,15 +25,15 @@ _LEADING = ("Name", "Created")
 # conditioning geometry, so a mode column could only ever be blank for it.
 _EXTRA_COLUMNS: dict[str, tuple[str, ...]] = {
     "prior": (),
-    # A posterior's and an observation's design: the experiment it was made for (a narrowed posterior's with the
+    # The experiment a posterior and an observation were made for (a narrowed posterior's with the
     # observation it was narrowed around, an observation's with its recordings' count); the earlier design's records
     # their width.
-    "posterior": ("Mode", "Design", "Amortized"),
-    "observation": ("Mode", "Design"),
-    # A check's record says which check it is, the design it was read at and whether it passed, from its results.
-    "calibration": ("Check", "Design", "Result"),
+    "posterior": ("Mode", "Experiment", "Amortized"),
+    "observation": ("Mode", "Experiment"),
+    # A check's record says which check it is, the set of recordings it was read at and whether it passed, from its results.
+    "calibration": ("Check", "Set", "Result"),
     "inference": (),
-    "diagnostic": ("Check", "Design", "Result"),
+    "diagnostic": ("Check", "Set", "Result"),
     # A kept training shows the posterior it is to write, the passes it holds and its state's word,
     # which says more than a Finished column could: whether a process is training it now, how it
     # stopped, and whether it can be resumed.
@@ -50,10 +50,10 @@ DEFAULT_SORT = (1, 1)
 # The columns whose cell STARTS with a number and must sort by that number. Sorting them as text
 # puts "10/12 batches" above "9/12", and "Points" is a column of exactly that shape -- so the key
 # lives here, named by column title, rather than in a per-kind branch that the next numeric column
-# would have to remember to join. "Design" and "Passes" are here for the same reason: a record of the earlier design
-# shows its width there, and "100" sorts before "50" as text, and "10" before "9"; a design by its name has no leading
+# would have to remember to join. "Experiment" and "Passes" are here for the same reason: a record of the earlier design
+# shows its width there, and "100" sorts before "50" as text, and "10" before "9"; an experiment's name has no leading
 # number, so its text decides.
-NUMERIC_COLUMNS: frozenset = frozenset({"Progress", "Design", "Passes"})
+NUMERIC_COLUMNS: frozenset = frozenset({"Progress", "Experiment", "Passes"})
 
 # The checks of a record on sets of recordings, and the designs they are read at, by the words the Checks step names
 # them with; a check or a design the window does not name is shown as its record names it.
@@ -62,7 +62,7 @@ _CHECK_WORDS = {"calibration": "Calibration", "predictive": "Predictive check", 
                 "identifiability report": "Identifiability report", "local map": "Local map",
                 "rough report": "Rough report"}
 _DESIGN_WORDS = {"spontaneous-pair": "Two spontaneous recordings", "bench": "Your usual set",
-                 "largest": "The largest set", "round": "At its round's design"}
+                 "largest": "The largest set", "round": "At its round's set"}
 _RESULT_WORDS = {"passed": "Passed", "failed": "Failed"}
 
 _LEADING_NUMBER = re.compile(r"^\s*(-?\d+(?:\.\d+)?)")

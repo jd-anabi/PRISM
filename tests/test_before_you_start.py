@@ -474,7 +474,7 @@ def test_plan_facts_read_the_form_of_their_own_step_and_what_the_others_hold():
 #: file or a record that cannot be read, and a record made for another model.
 FINAL = ("this model cannot be used", "no model can be trained", "the bounds file cannot be read", "the prior cannot be read",
          "this prior is for another model", "the posterior cannot be read", "this posterior is for another model",
-         "the experiment cannot be read", "the design cannot be read")
+         "the experiment cannot be read", "the set of recordings cannot be read")
 #: The blocks a person lifts on the page: a field, a choice (a model listed for the new design in place of one of
 #: today's design held), a name, a step applied, a record chosen or made, a prior or a posterior loaded (a posterior
 #: trained on sets of recordings in place of one of today's design, for the Checks step).
@@ -488,20 +488,25 @@ YET = ("a setting cannot be used", "this model is not listed", "the limits typed
        "the prior in use is not the posterior's own",
        "the cell does not fit", "no cell file is chosen", "the table of recordings is not complete",
        "a recording cannot be used", "the variables recorded cannot be used", "needs an observation",
-       "the observation cannot be used", "needs an experiment", "this model has no experiment to train for")
+       "the observation cannot be used", "needs an experiment", "this model has no experiment to train for",
+       "its model is no longer in PRISM", "the units of its model have changed",
+       "the prior in use was made with another model", "the posterior in use was made with another model",
+       "the prior in use was made in other units", "the posterior in use was made in other units")
 
 
 def test_every_block_the_pages_say_is_known_to_be_lifted_on_the_page_or_not():
     """Every block a page of the rebuilt steps can say beside its button, read from the names of the facts' module, the
-    form's and the pages' that end in BLOCKS, is either lifted on the page and reads "Cannot start yet:", or is not and
-    reads "Cannot start:". A block added without a place in one of the two fails here."""
-    from core.gui import step_facts
+    form's, the pages' and those of a model that is not what it was that end in BLOCKS, is either lifted on the page and
+    reads "Cannot start yet:", or is not and reads "Cannot start:". A block added without a place in one of the two fails here."""
+    from core.gui import outdated, step_facts
     from core.gui.panels.inference import config_tab, infer_tab, posterior_tab, prior_tab, tsnpe_tab, validate_tab
     from core.gui.widgets import form
     said = {value for module in (step_facts, form, config_tab, prior_tab, posterior_tab, validate_tab, infer_tab,
                                  tsnpe_tab)
             for name, value in vars(module).items() if name.endswith("BLOCKS") and isinstance(value, str)}
     said |= {form.NEEDS_A_NAME}
+    said |= {value.format(what) for name, value in vars(outdated).items() if name.endswith("BLOCKS")
+             for what in ("prior", "posterior")}
     assert set(step_facts.FINAL_BLOCKS) == set(FINAL)
     assert said == set(FINAL) | set(YET), (sorted(said - set(FINAL) - set(YET)), sorted((set(FINAL) | set(YET)) - said))
 

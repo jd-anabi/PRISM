@@ -37,6 +37,10 @@ _SPECS: dict = {}
 # (path, message) per model file that failed to load -- listed under Your own models, never raised.
 load_errors: list = []
 
+# What the models' folder held as it was read last, each model file by its path, its size and when it was written; None
+# before the first reading (``load_what_came``).
+_read_last: "frozenset | None" = None
+
 
 def get(name: str) -> "ModelSpec | None":
     return _SPECS.get(str(name).upper())
@@ -108,12 +112,57 @@ def user_model_names() -> list:
     return [s.name for s in _SPECS.values() if s.is_user_model]
 
 
+def folders_without_a_model() -> list:
+    """(path, message) of each folder among the models that holds files and no model file, the one named for the folder:
+    the path is that file's, which is not there. A folder copied there by hand under another name, most often."""
+    found = []
+    folders = sorted(path for path in config.MODELS_PATH.iterdir() if path.is_dir()) if config.MODELS_PATH.is_dir() else []
+    for folder in folders:
+        files = [path.name for path in folder.iterdir()]
+        if files and f"{folder.name}.json".lower() not in (name.lower() for name in files):
+            others = sorted(name for name in files if name.lower().endswith(".json"))
+            found.append((folder / f"{folder.name.upper()}.json",
+                          f"the folder {folder.name} holds no such file, and a model's file has the name of its folder, in "
+                          f"capitals." + (f" It holds {others[0]}: if that is the model, name the folder "
+                                          f"{others[0][:-len('.json')].lower()}." if len(others) == 1 else "")))
+    return found
+
+
+def _files_now() -> frozenset:
+    """Each model file of the models' folder as it is now, by its path, its size and when it was written."""
+    from core.Helpers import model_store
+    held = set()
+    for path in model_store.list_user_models():
+        try:
+            told = Path(path).stat()
+        except OSError:                                         # gone since it was listed
+            continue
+        held.add((str(path), told.st_size, told.st_mtime_ns))
+    return frozenset(held)
+
+
+def load_what_came() -> bool:
+    """With no model registered, the models' folder read again where a model's file stands there that was not there, or
+    was another file, at the last reading: a model put there by hand while PRISM is open. Whether a model came of it. A
+    process that has not read the folder yet reads nothing here."""
+    global _read_last
+    if _read_last is None:
+        return False
+    was, _read_last = _read_last, _files_now()
+    if user_model_names() or not _read_last - was:
+        return False
+    load_user_models()
+    return bool(user_model_names())
+
+
 def load_user_models() -> None:
     """Scan config.MODELS_PATH (at CALL time -- tests monkeypatch the path) and register every valid
     saved model; collect per-file failures into ``load_errors``. Idempotent; never raises."""
+    global _read_last
     from core.Helpers import model_store
 
     load_errors.clear()
+    _read_last = _files_now()
     for path in model_store.list_user_models():
         try:
             source = Path(path).read_bytes()

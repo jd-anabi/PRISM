@@ -469,7 +469,7 @@ def test_home_keeps_one_main_button_and_its_access_key():
         assert [button.text() for button in shown if "&" in button.text()] == [words]
 
 
-def test_the_window_reads_for_home_its_session_its_run_and_every_record_of_the_store_in_use(tmp_path):
+def test_the_window_reads_for_home_its_session_its_run_and_every_record_of_the_store_in_use(tmp_path, typed_listed):
     """What the window hands Home: the inference screen's session and its six steps, once the screen is built, the
     run's status, live with its place while a run is live (the step whose run it is then reads "Now"), and every
     record of the store in use that has a manifest, of every kind, each with its label, the word for its kind and
@@ -535,7 +535,7 @@ def test_homes_records_name_an_unnamed_record_in_local_time_and_leave_out_what_c
                                           ["Unnamed calibration", "Calibration", ""]]
 
 
-def test_home_opens_each_part_step_and_kind_through_go_to(tmp_path):
+def test_home_opens_each_part_step_and_kind_through_go_to(tmp_path, typed_listed):
     """Each place Home asks for is opened by ``go_to``: a part its own page (Help the help, Your own models their
     list), a step its page, one that cannot start yet too, and a record's kind the records at that kind. Home reads again each time it is opened,
     and while it is shown when the steps' states are worked out again, when a run starts or ends and when its end is
@@ -570,12 +570,12 @@ def test_home_opens_each_part_step_and_kind_through_go_to(tmp_path):
         try:
             window.show()
             assert home.is_first_time()
-            window.part("inference").session = SbiSession(draft=SimpleNamespace(model="NADROWSKI"))
+            window.part("inference").session = SbiSession(draft=SimpleNamespace(model="HAIRBUNDLEGATINGSPRING3D"))
             assert home.is_first_time(), "Home read while it was shown and nothing told it to"
             window.part("inference").refresh_gates()
             assert not home.is_first_time() and home.next_heading.label.text() == "Next: build or load a prior"
             home.navigate.emit("records", None)
-            window.part("inference").session = SbiSession(draft=SimpleNamespace(model="NADROWSKI"),
+            window.part("inference").session = SbiSession(draft=SimpleNamespace(model="HAIRBUNDLEGATINGSPRING3D"),
                                                          inf_prior=SimpleNamespace(name="p"))
             window.part("inference").refresh_gates()
             assert home.next_heading.label.text() == "Next: build or load a prior", "Home read while hidden"
@@ -774,7 +774,7 @@ def test_an_old_run_of_a_place_this_window_no_longer_has_is_listed_and_opens_not
         assert history.read(folder / f"{gone[-1][0]}.json")["acknowledged"] is True, "an unseen end was not seen"
 
 
-def test_a_live_run_ends_the_first_time_page(tmp_path):
+def test_a_live_run_ends_the_first_time_page(tmp_path, typed_listed):
     """On a computer where nothing has been made, Home opens on its first-time page. A run started from the window
     ends that page at once, while Home is in sight, and Home does not go back to it once the run has ended: the run
     is then in the history of the records folder in use."""
@@ -978,7 +978,7 @@ def test_go_to_shows_the_part_marks_the_rail_and_says_so_before_it_returns():
         ("inference", "infer"), ["infer"], False), "a click on the row of a step that cannot start did not open it"
 
 
-def test_go_to_gives_the_page_the_keyboard_and_escape_in_the_rail_gives_it_back():
+def test_go_to_gives_the_page_the_keyboard_and_escape_in_the_rail_gives_it_back(typed_listed):
     """After a move the keyboard is on the page's first setting: the control a page names to start at (Home's
     main button, Help's text, "Type a model" on Your own models' list, which has no setting),
     or else its first control that is not a button that does something, nor a tab bar, nor an area that only
@@ -1191,7 +1191,7 @@ def test_the_chain_follows_the_session_and_the_run(tmp_path, typed_listed):
                                                   force_params_dict={}, has_forcing=False,
                                                   observation_mode="spontaneous"))
         assert inference.step_states() == rules() and spoken() == [state.spoken for state in rules()]
-        assert rules()[0].rail_words == "Done: Hair bundle, gating spring, 3D (typed)", rules()[0]
+        assert rules()[0].rail_words == "Done: HAIRBUNDLEGATINGSPRING3D", rules()[0]
         prior = SimpleNamespace(kind="prior", id="p1", name="",
                                 manifest=SimpleNamespace(created="2026-10-03T14:02:00+00:00"))
         inference.session.inf_prior = prior
@@ -1208,10 +1208,10 @@ def test_the_chain_follows_the_session_and_the_run(tmp_path, typed_listed):
             assert spoken()[2] == "Step 3, Training. Now: running"
         assert inference.step_states() == rules() and spoken() == [state.spoken for state in rules()]
         assert inference.checks_summary() is not None and spoken()[3] == (
-            "Step 4, Checks. Now: the pass rule: passed at 0 of 3 designs (3 wait for step 3)"), spoken()[3]
+            "Step 4, Checks. Now: the pass rule: passed at 0 of 3 sets (3 wait for step 3)"), spoken()[3]
 
 
-def test_the_narrowing_round_reads_an_observation_written_after_the_window_opened(tmp_path):
+def test_the_narrowing_round_reads_an_observation_written_after_the_window_opened(tmp_path, typed_listed):
     """The steps' states are worked out after the pages' own gates, from what the round's own reading found: once an
     observation is in the store and the round reads again (as it does when it is shown, and at a run's end while it is
     in sight), the narrowing round no longer waits for an observation, in the rail."""
@@ -1222,7 +1222,7 @@ def test_the_narrowing_round_reads_an_observation_written_after_the_window_opene
     build_browse_store(tmp_path / "full")
     write_set_observation(ArtifactStore(tmp_path / "full"), typed_cfg(), name="cell_sets")
     made = SimpleNamespace(created="2026-10-03T14:02:00+00:00")
-    session = SbiSession(draft=SimpleNamespace(model="NADROWSKI"), cfg=object(),
+    session = SbiSession(draft=SimpleNamespace(model="HAIRBUNDLEGATINGSPRING3D"), cfg=object(),
                          inf_prior=SimpleNamespace(kind="prior", id="p1", name="p", manifest=made),
                          posterior=SimpleNamespace(kind="posterior", id="q1", name="q", manifest=made,
                                                    posterior=SimpleNamespace(truncation=None)))
@@ -1656,7 +1656,7 @@ def test_during_a_run_every_setting_is_locked_but_appearance_and_every_page_read
             "the memory limit stayed locked after the run")
 
 
-def test_the_chain_says_running_and_stopping_on_the_step_of_the_run(tmp_path, monkeypatch):
+def test_the_chain_says_running_and_stopping_on_the_step_of_the_run(tmp_path, monkeypatch, typed_listed):
     """The steps read the run's status. A run live on a step other than the step in hand reads "Now: running" on
     that step, and the step in hand keeps its own "Now". A training stopping reads "Now: stopping" on its step; once
     stopped, with batches saved in a simulation set, the Training step says no batch to continue from, in the rail or
@@ -1668,7 +1668,7 @@ def test_the_chain_says_running_and_stopping_on_the_step_of_the_run(tmp_path, mo
     held, _clock = _on_the_runs_clock(tmp_path)
     window = build_window()
     inference, rail, home = window.part("inference"), window.shell.rail, window.part("home")
-    inference.session = SbiSession(draft=SimpleNamespace(model="NADROWSKI"),
+    inference.session = SbiSession(draft=SimpleNamespace(model="HAIRBUNDLEGATINGSPRING3D"),
                                    inf_prior=SimpleNamespace(name="retrain_prior"))
     inference.refresh_gates()
     _shown_off_screen(window)                       # shown: Home reads as it is opened
@@ -2099,7 +2099,7 @@ def test_the_current_row_stays_in_view_when_the_rail_has_less_room():
             window.hide()
 
 
-def test_the_current_row_stays_in_view_when_a_step_above_it_takes_a_second_line(tmp_path, monkeypatch):
+def test_the_current_row_stays_in_view_when_a_step_above_it_takes_a_second_line(tmp_path, monkeypatch, typed_listed):
     """In a low window at 150 % text the open step, the last of the chain, stays in view when a step above it takes
     its second line again (the inference step becomes the step in hand once the session holds no observation): the
     list grows while the room it has stays as it was. The checks are not read here, as the round's reading would read
@@ -2121,7 +2121,7 @@ def test_the_current_row_stays_in_view_when_a_step_above_it_takes_a_second_line(
         rail, inference = window.shell.rail, window.part("inference")
         monkeypatch.setattr(inference, "read_checks", lambda: None)
         try:
-            inference.session = SbiSession(draft=SimpleNamespace(model="NADROWSKI"), cfg=object(),
+            inference.session = SbiSession(draft=SimpleNamespace(model="HAIRBUNDLEGATINGSPRING3D"), cfg=object(),
                                            inf_prior=held("prior", "p1"), posterior=held("posterior", "q1"),
                                            observation=held("observation", "o1"))
             inference.refresh_gates()
@@ -4768,7 +4768,7 @@ def test_a_store_change_reaches_only_the_built_parts_and_a_part_built_later_list
                               for picker in listed), "a part built later lists the store as it was"
 
 
-def test_home_reads_an_empty_session_before_parameter_inference_is_built(tmp_path):
+def test_home_reads_an_empty_session_before_parameter_inference_is_built(tmp_path, typed_listed):
     """Until Parameter inference is built Home reads a session that holds nothing, and that session's six steps'
     states as the rules give them, which the rail shows too: the states the part works out when it is built, so
     that its first opening changes nothing Home or the rail say. Home's reading builds no part."""
@@ -8407,7 +8407,7 @@ def test_a_press_by_code_with_no_model_of_last_time_builds_nothing(store, tmp_pa
 
 # ══ Home: what was in use last time ══
 #: Home's sentence for what ``_a_launch_before`` leaves, without the plan, and its last words.
-_LAST_TIME = ("Last time: the model Hair bundle, gating spring, 3D (typed), the experiment development, the bounds "
+_LAST_TIME = ("Last time: the model HAIRBUNDLEGATINGSPRING3D, the experiment development, the bounds "
               "file master.txt, the prior typed_prior, the posterior zz_sets")
 _UNTIL_PRESSED = ". Nothing is loaded until you press the button."
 #: A plan last used with the typed model: the hand-made features beside the generic numbers, no learned part, units
@@ -8492,7 +8492,7 @@ def test_one_press_applies_step_one_and_loads_the_prior_and_the_posterior(store,
     assert (status.live, status.unacknowledged_end, status.state) == (False, False, "idle"), status
     assert not (tmp_path / "runs").exists() or list((tmp_path / "runs").iterdir()) == [], "a load wrote a history"
     assert (home.next_heading.label.text(), home._next_sentence.plain_text(), home.next_button.text()) == (
-        "Next: check the posterior", "The pass rule: passed at 0 of 3 designs", "&Open Checks")
+        "Next: check the posterior", "The pass rule: passed at 0 of 3 sets", "&Open Checks")
     first = inference.config_panel
     assert (first.plan_choice.currentText(), first.form.rows["plan"].line.words, first.fill_button.text()) == (
         "No plan", "", "Return the forms to the usual values")
@@ -8648,7 +8648,7 @@ def test_the_plans_values_its_waiting_bounds_file_and_its_line_survive_the_press
     inference.config_panel.model_combo.setCurrentText("HOPF")
     choose(monkeypatch, words="Continue with these")
     _press_continue(window, home)
-    assert all_asked()[-1].items[0] == "Model: HOPF becomes Hair bundle, gating spring, 3D (typed)", (
+    assert all_asked()[-1].items[0] == "Model: HOPF becomes HAIRBUNDLEGATINGSPRING3D", (
         all_asked()[-1].items)
     prior = inference.prior_panel
     assert inference.plan_source.name == "zz_last" and inference.session.draft.model == TYPED_MODEL
@@ -9011,7 +9011,7 @@ def test_the_first_time_page_stands_before_what_was_in_use_last_time(store, tmp_
     window.go_to("home")
     assert not home.is_first_time() and home.next_button.text() == "&Continue with these"
     assert home._next_sentence.plain_text() == (
-        "Last time: the model Hair bundle, gating spring, 3D (typed), the experiment largest. Nothing is loaded "
+        "Last time: the model HAIRBUNDLEGATINGSPRING3D, the experiment largest. Nothing is loaded "
         "until you press the button.")
 
 
@@ -9701,7 +9701,7 @@ def test_continue_with_these_names_another_models_plan_shown_as_becoming_no_plan
     window.go_to("home")
     choose(monkeypatch, default=True)
     home.next_button.click()
-    assert asked().items == ("Model: HOPF becomes Hair bundle, gating spring, 3D (typed)",
+    assert asked().items == ("Model: HOPF becomes HAIRBUNDLEGATINGSPRING3D",
                              "Plan: hopf_plan becomes No plan"), (
         asked().items)
 

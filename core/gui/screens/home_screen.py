@@ -1,6 +1,7 @@
 """Home: what to do next, where each step of parameter inference stands, what each part of PRISM is for, the
 newest records and the latest runs; on a computer where nothing has been made yet, two plain choices in place of
-the next step.
+the next step, and a third where the model has no experiment to train for; and while PRISM holds no model, the two ways
+to give it one and the way from there to a first result.
 
 Home states only what the function it is handed reads, at the moment it reads. It reads once when it is built,
 again when it is told to while it is shown, and once when it is shown after it was marked to read again; never
@@ -18,9 +19,10 @@ from .. import chain, design, fonts, keys, style
 from ..reported import reported
 from ..run import ends
 from ..widgets.message_row import MessageRow
-from ..widgets.page import Columns, Page, PageHead, Sentence
+from ..widgets.page import Columns, Page, PageHead, Sentence, _may_wrap
 from ..widgets.rule_table import Column, RuleTable, StateCell, TextCell
-from ..widgets.ruled import SectionHead
+from ..widgets.ruled import Ruled, SectionHead
+from ..widgets.ways_in import Ways, WaysIn
 
 LATEST = 5                       # how many of the newest records Home lists
 LAST_RUNS = 3                    # how many of the latest runs Home lists
@@ -30,8 +32,33 @@ _FIRST_HEAD = ("What do you want to do?",
                "PRISM simulates the models you type, and infers a model's parameters from recordings. Nothing has been "
                "made yet.")
 
+# While PRISM holds no model: the head over the two ways to give it one (``WaysIn``), and what stands under them.
+_EMPTY_HEAD = ("Start with a model",
+               "PRISM infers a cell's parameters from recordings of it. It holds no model yet, so the first thing to do is "
+               "give it one.")
+#: The way from no model to a first result: what comes, what it is, and what it waits for.
+_THE_WAY_TITLE = "From here to a first result"
+_THE_WAY = (
+    ("A model", "Equations and parameters, typed or imported.", "Now"),
+    ("An experiment", "What you record of a cell, how it is driven, and how far your recordings may differ.",
+     "Needs a model"),
+    ("Parameter inference", "Six steps: train on simulated recordings, check the training, then infer from yours.",
+     "Needs an experiment"),
+)
+#: Of what stands among the models that PRISM cannot read, with the words of the link that leads to why.
+_ONE_UNREAD = "The folder {} stands among your models, and PRISM cannot read a model in it."
+_SEVERAL_UNREAD = "{} folders stand among your models in which PRISM cannot read a model: {}."
+_SEE_WHY = "See why"
+_NAMED_UNREAD = 3                # how many of those folders Home names
+
+# The first opening's third choice, for a model that has no experiment a training can be made for, and what it asks for.
+_AN_EXPERIMENT = "Type an experiment"
+_AN_EXPERIMENT_SENTENCE = ("What you record of a cell and how it is driven. {} has none to train for yet, and a training "
+                           "needs one.")
+_ASKS_AN_EXPERIMENT = "type_an_experiment"
+
 # The first opening's two choices, in their order: the button's words, the sentence beside it, and the part and
-# page the button opens. The first is the main one.
+# page the button opens. The first is the main one, but where an experiment is needed first.
 _CHOICES = (
     ("Begin parameter inference", "Six steps, each needing the one before. It starts with choosing a model.",
      "inference", "model"),
@@ -70,8 +97,10 @@ class HomeFacts:
     for none: nothing runs, and no end waits to be seen), every record of the store in use, whether the records
     folder in use has a run in its history or a run is live, the latest runs of that folder, newest first, and what
     was in use last time (None for nothing read); the sentence a press left on Home ("" for none): where its chain of
-    loads stopped, or why it could not start one; and the checks' summary Parameter inference last worked out (None
-    before it is built, and before it has read the checks)."""
+    loads stopped, or why it could not start one; the checks' summary Parameter inference last worked out (None
+    before it is built, and before it has read the checks); whether PRISM holds no model, the folders among the models
+    that it cannot read one in, by their names, and the model that has no experiment a training can be made for, where no
+    model has one ("" otherwise)."""
     session: object
     states: tuple
     run: object
@@ -82,11 +111,26 @@ class HomeFacts:
     offers: tuple = ()
     notice: str = ""
     checks: object = None
+    no_model: bool = False
+    unread: tuple[str, ...] = ()
+    needs_an_experiment: str = ""
 
 
 def _capital(words: str) -> str:
     """Words as a table's cell begins them, with a capital letter."""
     return words[:1].upper() + words[1:]
+
+
+def _unread_words(folders) -> str:
+    """What Home says of the ``folders`` among the models that PRISM cannot read a model in, the first of them by name; ""
+    for none."""
+    if not folders:
+        return ""
+    if len(folders) == 1:
+        return _may_wrap(_ONE_UNREAD.format(folders[0]))
+    more = len(folders) - _NAMED_UNREAD
+    named = ", ".join(folders[:_NAMED_UNREAD]) + (f" and {more} more" if more > 0 else "")
+    return _may_wrap(_SEVERAL_UNREAD.format(len(folders), named))
 
 
 def _newest(records) -> list:
@@ -140,18 +184,55 @@ class _MainButton(QPushButton):
         event.accept()
 
 
+def _label(words: str, cls: str = "", *, wraps: bool = False) -> QLabel:
+    """Words of a row, as they are written."""
+    label = QLabel(words)
+    label.setTextFormat(Qt.PlainText)
+    label.setWordWrap(wraps)
+    if cls:
+        style.set_class(label, cls=cls)
+    if cls == "strong":                                  # given at build: one given after a sheet dressed it is dropped
+        label.setFont(fonts.inter("strong"))
+    return label
+
+
+class _TheWay(QWidget):
+    """The way from no model to a first result: a row for each thing, its number, its name, what it is and what it waits
+    for, between two heavy rules."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        lines = QVBoxLayout(self)
+        lines.setContentsMargins(0, 0, 0, 0)
+        lines.setSpacing(0)
+        lines.addWidget(SectionHead(_THE_WAY_TITLE))
+        room = design.scaled(design.GAP["side_block"])
+        rows = Ruled(bottom=design.SIZE["rule"], gap_top=room, gap_bottom=room)
+        grid = QGridLayout()
+        grid.setContentsMargins(design.scaled(design.SIZE["table_lead"]), 0, 0, 0)
+        grid.setHorizontalSpacing(design.scaled(design.SIZE["table_col_gap"]))
+        grid.setVerticalSpacing(design.scaled(design.GAP["side_block"]))
+        grid.setColumnStretch(2, 1)
+        for at, (name, what, waits) in enumerate(_THE_WAY):
+            for column, label in enumerate((_label(str(at + 1)), _label(name, "strong"), _label(what, wraps=True),
+                                            _label(waits, "quiet"))):
+                grid.addWidget(label, at, column, Qt.Alignment() if column == 2 else Qt.AlignTop)
+        rows.box.addLayout(grid)
+        lines.addWidget(rows)
+
+
 class _Body(QWidget):
-    """The middle of Home: the next step, or the two choices, over two columns. It hands the width the page gives
+    """The middle of Home: the next step, or the choices, over two columns. It hands the width the page gives
     it on to the columns, which stand one above the other on a narrow page."""
 
-    def __init__(self, top: QWidget, choices: QWidget, columns: Columns) -> None:
+    def __init__(self, tops, columns: Columns) -> None:
         super().__init__()
         self._columns = columns
         lines = QVBoxLayout(self)
         lines.setContentsMargins(0, 0, 0, 0)
         lines.setSpacing(0)
-        lines.addWidget(top)
-        lines.addWidget(choices)
+        for top in tops:
+            lines.addWidget(top)
         lines.addSpacing(design.scaled(design.GAP["block"]))
         lines.addWidget(columns)
 
@@ -164,8 +245,9 @@ class HomeScreen(QWidget):
     """Home. ``read`` gives what Home states, as a ``HomeFacts``; ``navigate(part, page)`` asks for a place to be
     opened: a part and one of its pages, a step of parameter inference as ("inference", step), or the records of
     one kind as ("records", kind); ``open_run(run)`` asks for a run's page to be opened, by the run's id: a row of
-    "Last runs", or the next step of a run whose end has not been seen; ``action_pressed(action)`` asks for what the
-    main button does in place of opening a place, "continue_with_these" for what was in use last time."""
+    "Last runs", or the next step of a run whose end has not been seen; ``action_pressed(action)`` asks for what a
+    button does in place of opening a place, "continue_with_these" for what was in use last time, "type_a_model" and
+    "import_a_model" for the two ways to give PRISM a model, and "type_an_experiment" for the model that has none."""
 
     navigate = Signal(str, object)
     open_run = Signal(str)
@@ -177,7 +259,7 @@ class HomeScreen(QWidget):
         super().__init__(parent)
         self._read = read
         self._stale = False
-        self._first = False
+        self._first = self._empty = False
         self._next = None
         self._rows: dict = {}            # each table's view: the rows it holds, to fill it again only on a change
         self._opens: dict = {}           # each table's view: the place each of its rows opens
@@ -220,22 +302,38 @@ class HomeScreen(QWidget):
         lines.addWidget(self._next_sentence)
         lines.addLayout(buttons)
 
-        # the first opening: two buttons, each with its sentence beside it
-        self._choices_block = QWidget()
-        grid = QGridLayout(self._choices_block)
-        grid.setContentsMargins(0, 0, 0, 0)
-        grid.setHorizontalSpacing(design.scaled(design.SIZE["table_col_gap"]))
-        grid.setVerticalSpacing(design.scaled(design.SIZE["row_gap"]))
-        grid.setColumnStretch(1, 1)
-        self.choices = []
-        for row, (words, sentence, part, page) in enumerate(_CHOICES):
-            button = QPushButton(style.access_key(words) if row == 0 else words)
-            if row == 0:
-                style.set_class(button, cls="primary")
+        # the first opening: two buttons, each with its sentence beside it, under the experiment where one is needed first
+        self._choices_block = Ways([(_AN_EXPERIMENT, ""), *((words, sentence) for words, sentence, _part, _page
+                                                            in _CHOICES)])
+        self.experiment_button, *self.choices = self._choices_block.buttons
+        self.experiment_button.clicked.connect(lambda _checked=False: self._asks(_ASKS_AN_EXPERIMENT))
+        for button in self.choices:
             button.clicked.connect(self._choice_pressed)
-            grid.addWidget(button, row, 0)
-            grid.addWidget(Sentence(sentence), row, 1, Qt.AlignVCenter)
-            self.choices.append(button)
+
+        # with no model: the two ways to give PRISM one, what stands among the models that it cannot read, and the way to a
+        # first result
+        self._empty_block = QWidget()
+        ways = WaysIn()
+        ways.asked.connect(self._asks)
+        self.ways_in = ways.buttons
+        self.unread = MessageRow("warn", "")
+        self.unread_link = style.set_class(QPushButton(_SEE_WHY), cls="link")
+        self.unread_link.setAccessibleName("See why PRISM cannot read it, under Your own models")
+        self.unread_link.setCursor(Qt.PointingHandCursor)
+        self.unread_link.setFixedHeight(design.scaled(design.SIZE["line_h"]))
+        self.unread_link.clicked.connect(lambda _checked=False: self.navigate.emit("models", "list"))
+        self._unread_block = QWidget()
+        beside = QHBoxLayout(self._unread_block)
+        beside.setContentsMargins(0, 0, 0, 0)
+        beside.setSpacing(design.scaled(design.GAP["action"]))
+        beside.addWidget(self.unread, 1)
+        beside.addWidget(self.unread_link, 0, Qt.AlignVCenter)
+        lines = QVBoxLayout(self._empty_block)
+        lines.setContentsMargins(0, 0, 0, 0)
+        lines.setSpacing(design.scaled(design.GAP["head_to_body"]))
+        lines.addWidget(ways)
+        lines.addWidget(self._unread_block)
+        lines.addWidget(_TheWay())
 
         # the three tables
         self.steps_table = RuleTable([Column("Step", "fit"), Column("State", "fit"), Column("Holds or waits for")])
@@ -254,7 +352,8 @@ class HomeScreen(QWidget):
         self._all_records.setFixedHeight(design.scaled(design.SIZE["line_h"]))
         self._all_records.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
         self._all_records.clicked.connect(self._all_records_pressed)
-        self._no_records = Sentence("No records yet.", quiet=True)
+        self._no_records = Ruled(top=design.SIZE["rule"], gap_top=design.scaled(design.GAP["head_table"]))
+        self._no_records.box.addWidget(Sentence("No records yet.", quiet=True))
 
         # the steps at the left; the parts and the latest records at the right
         self._left = QWidget()
@@ -266,13 +365,14 @@ class HomeScreen(QWidget):
         blocks = QVBoxLayout(right)
         blocks.setContentsMargins(0, 0, 0, 0)
         blocks.setSpacing(design.scaled(design.GAP["block"]))
-        blocks.addWidget(_block(_heading("The parts of PRISM"), self.parts_table))
+        self._parts_block = _block(_heading("The parts of PRISM"), self.parts_table)
+        blocks.addWidget(self._parts_block)
         blocks.addWidget(_block(_heading("Latest records", self._all_records), self.records_table, self._no_records))
         self._runs_block = _block(_heading("Last runs"), self.runs_table)
         blocks.addWidget(self._runs_block)
         blocks.addStretch(1)
         self._columns = Columns(self._left, right, stretch=(2, 3))     # the parts' lines need the wider column
-        self.page.add_scrolling(_Body(self._next_block, self._choices_block, self._columns))
+        self.page.add_scrolling(_Body((self._next_block, self._choices_block, self._empty_block), self._columns))
 
         self._fill_parts()
         self._fill(read())
@@ -290,8 +390,13 @@ class HomeScreen(QWidget):
         self._stale = True
 
     def is_first_time(self) -> bool:
-        """Whether Home shows its first opening: no record, no run and nothing chosen when it last read."""
+        """Whether Home shows its first opening: no record, no run and nothing chosen when it last read, and a model there
+        to choose."""
         return self._first
+
+    def is_empty(self) -> bool:
+        """Whether Home shows the two ways to give PRISM a model: it held none when Home last read."""
+        return self._empty
 
     def set_small(self, on: bool) -> None:
         """The low window, or the ordinary one again."""
@@ -300,7 +405,11 @@ class HomeScreen(QWidget):
     def first_focus(self) -> QWidget | None:
         """The control the keyboard starts at: the main button, which opens a page, or, for what was in use last time,
         applies it and loads it."""
-        return self.choices[0] if self._first else self.next_button
+        if self._empty:
+            return self.ways_in[0]
+        if not self._first:
+            return self.next_button
+        return self.choices[0] if self.experiment_button.isHidden() else self.experiment_button
 
     @reported(QWidget.showEvent)
     def showEvent(self, event):
@@ -309,21 +418,30 @@ class HomeScreen(QWidget):
             self._fill(self._read())
 
     def _fill(self, facts: HomeFacts) -> None:
-        """Show ``facts``: the first opening or the page of a project under way, the steps, the newest records and
-        the latest runs, which are left out while there are none, and on the first opening."""
+        """Show ``facts``: with no model the ways to give PRISM one, but while a run is live, whose page is the one place to
+        go; else the first opening or the page of a project under way, the steps, the newest records and the latest runs,
+        which are left out while there are none, and on the first opening."""
         self._stale = False
-        self._first = chain.first_time(has_records=bool(facts.records), has_runs=facts.has_runs,
-                                       session=facts.session)
-        title, sentence = _FIRST_HEAD if self._first else _HEAD
+        self._empty = facts.no_model and not getattr(facts.run, "live", False)
+        self._first = not self._empty and chain.first_time(has_records=bool(facts.records), has_runs=facts.has_runs,
+                                                           session=facts.session)
+        title, sentence = _EMPTY_HEAD if self._empty else _FIRST_HEAD if self._first else _HEAD
         self._head.title.setText(title)
         self._head.set_sentence(sentence)
+        self._empty_block.setVisible(self._empty)
+        self._unread_block.setVisible(bool(facts.unread))
+        self.unread.set_sentence(_unread_words(facts.unread))
+        needs = facts.needs_an_experiment if self._first else ""
+        self._choices_block.show_way(0, bool(needs))
+        self._choices_block.sentences[0].set_text(_may_wrap(_AN_EXPERIMENT_SENTENCE.format(needs)))
         self._choices_block.setVisible(self._first)
-        self._next_block.setVisible(not self._first)
-        self._left.setVisible(not self._first)
+        self._next_block.setVisible(not self._first and not self._empty)
+        self._left.setVisible(not self._first and not self._empty)
+        self._parts_block.setVisible(not self._empty)
         self._next = chain.next_step(facts.session, facts.states, run=facts.run, picks=facts.picks,
                                      offers=facts.offers, checks=facts.checks)
         self.notice.set_sentence(facts.notice)
-        self.notice.setVisible(bool(facts.notice) and not self._first)
+        self.notice.setVisible(bool(facts.notice))
         self.next_heading.set_text(self._next.heading)
         self._next_sentence.set_text(self._next.sentence)
         self._next_sentence.setVisible(bool(self._next.sentence))
@@ -384,6 +502,11 @@ class HomeScreen(QWidget):
         """The link beside the button: the page of the run whose end has not been seen."""
         if self._next is not None and self._next.run is not None:
             self.open_run.emit(self._next.run)
+
+    def _asks(self, action: str) -> None:
+        """A button that does something in place of opening a place."""
+        self.pressed.emit()
+        self.action_pressed.emit(action)
 
     def _choice_pressed(self) -> None:
         for button, (_words, _sentence, part, page) in zip(self.choices, _CHOICES):

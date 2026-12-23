@@ -550,10 +550,12 @@ def test_what_is_in_use_goes_on_while_its_model_is_the_same(own, tmp_path, recwa
 
 def test_a_training_pressed_on_a_prior_of_a_model_revised_since_is_refused_where_it_is_seen(own, tmp_path, monkeypatch):
     """A model deleted on Your own models and one of the same name imported in its place, revised, while a prior made with
-    the first is in use: "Start training" ends in the refusal's words, in a question a person sees and on the page after
-    it, and nothing is trained or written."""
+    the first is in use: the page says so and "Start training" is greyed. A start pressed on a page that has not read it
+    ends in the refusal's words, in a question a person sees and on the page after it, and nothing is trained or
+    written."""
     pytest.importorskip("PySide6")
     from core.artifacts import use_store
+    from core.gui import outdated
     from core.gui.run.controller import controller
     from core.gui.screens import models_screen
     from tests._fixtures import (all_asked, answer_chooser, build_window, choose, erased, forget_asked, install_config,
@@ -596,11 +598,15 @@ def test_a_training_pressed_on_a_prior_of_a_model_revised_since_is_refused_where
         page.show_view("training")
         page.names.name.setText("trained")
         page.read_facts()
-        assert screen.session.inf_prior is prior and page.foot.main_button.isEnabled(), page.foot.reason.text()
+        said = "its equation for x is not the one this prior was made with"
+        assert screen.session.inf_prior is prior and not page.foot.main_button.isEnabled()
+        assert page.foot.reason.text() == "Cannot start yet: the prior in use was made with another model."
+        monkeypatch.setattr(outdated, "read", lambda _session: {})
+        page.read_facts()
+        assert page.foot.main_button.isEnabled(), page.foot.reason.text()
         page.foot.main_button.click()
         turn_until(app, lambda: not controller().is_live(), 30.0)
         told, = all_asked()
-        said = "its equation for x is not the one this prior was made with"
         assert f"Prior 'p' was made with the model {TYPED_MODEL} as it was then" in told.sentence, told.sentence
         assert said in told.sentence
         assert any(said in fact.sentence.plain_text() for fact in page.foot.facts.rows()), "the page says nothing of it"

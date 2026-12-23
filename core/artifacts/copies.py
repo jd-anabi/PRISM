@@ -237,16 +237,18 @@ def refuse_in_use(cfg, given: dict) -> None:
     under its name, and the run would then simulate the one with what was learned of the other. Those of a sequence are
     each looked at, and an average's members with it. A record of another model by name is left to the stage, which refuses
     it in its own words."""
-    from .store import Loaded                       # the store reads its records with this module
-
-    def held(value):
-        for one in value if isinstance(value, (list, tuple)) else (value,):
-            if isinstance(one, Loaded) and one.kind in ("prior", "posterior"):
-                yield one
-                yield from held(tuple(getattr(one, "members", None) or ()))
-
     for name, value in given.items():
-        for record in held(value):
+        for record in records_among(value):
             if record.manifest.config.get("model") == cfg.model:
                 refuse_another_model(record.path, record.manifest, cfg, what=record.kind,
                                      field=_FIELD_OF.get(name, record.kind), in_use=True)
+
+
+def records_among(value):
+    """Each prior and posterior read from the store that ``value`` is, or holds as a sequence, and each training an average
+    among them averages; nothing for anything else."""
+    from .store import Loaded                       # the store reads its records with this module
+    for one in value if isinstance(value, (list, tuple)) else (value,):
+        if isinstance(one, Loaded) and one.kind in ("prior", "posterior"):
+            yield one
+            yield from records_among(tuple(getattr(one, "members", None) or ()))

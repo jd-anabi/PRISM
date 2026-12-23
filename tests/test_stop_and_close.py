@@ -30,10 +30,10 @@ _STOPPING_PASS = "Stopping: takes effect when this pass ends, up to about 74 sec
 # What a stop of a check keeps: the pass rule writes each check's record as it finishes and its own, which alone
 # decides, last; the card test works in a scratch store; every other check writes its one record at its end.
 _RULE_DECIDES = ("The pass rule's own record, which alone decides, is written only when it finishes: a stopped rule "
-                 "decides no design, and must be run again to decide.")
-_ALL_KEPT = ("The calibration and the predictive check of each design already finished stay in Records. "
+                 "decides nothing, and must be run again to decide.")
+_ALL_KEPT = ("The calibration and the predictive check of each set already finished stay in Records. "
              + _RULE_DECIDES)
-_ONE_KEPT = ("A calibration or a predictive check already finished at this design stays in Records. "
+_ONE_KEPT = ("A calibration or a predictive check already finished at this set stays in Records. "
              + _RULE_DECIDES)
 _CARD_KEPT = ("The card test works in a scratch store that goes with it, and only a finished test keeps its result, "
               "in the run's history: nothing of this one is kept.")

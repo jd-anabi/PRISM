@@ -13,7 +13,7 @@ follows white space and ``#`` on a setting line is a remark, never read:
     sets = generic=spectrum,peak   # Statistic sets
 
     # Prior
-    bounds = master_tier1.txt      # Bounds file
+    bounds = default.json          # Bounds file
 
     # Training
     trainings = 3                  # Trainings to average
@@ -109,7 +109,7 @@ _REASONS: dict[str, tuple[str, ...]] = {
                                     "confirm"),
     "it is the folder the plan stands in": ("model",),
     "it is measured on the card for each training on sets of recordings": ("batch_frames", "call_frames"),
-    "it is a size of the pass rule's checks, which decide a design only at their full sizes": (
+    "it is a size of the pass rule's checks, which decide only at their full sizes": (
         # the draws a predictive check takes of each observation, and the observations each predictive check of the
         # pass rule simulates
         "draws", "predictive_observations"),

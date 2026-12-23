@@ -44,7 +44,7 @@ from core.refusals import Refusal
 
 from . import texts
 from .run.controller import controller
-from .session import USUAL_EXPERIMENT
+from .session import opens_on
 from .step_facts import Fact, origin_words
 from .widgets.form import TickedField
 
@@ -257,8 +257,8 @@ def window_problems(values: dict, *, bounds_folder, experiments_folder=None) -> 
             problems.append(engine_plans.PlanProblem(None, "Model and options", "sets",
                                                      SETS_TEXT.format(said.rstrip("."))))
         else:
-            said = "" if experiments_folder is None else _pairs_trouble(named, experiment or USUAL_EXPERIMENT,
-                                                                        experiments_folder)
+            said = "" if experiments_folder is None else _pairs_trouble(
+                named, experiment or opens_on(experiment_names(experiments_folder)), experiments_folder)
             if said:
                 problems.append(engine_plans.PlanProblem(None, "Model and options", "sets", said))
     return problems

@@ -340,7 +340,12 @@ class StepPage(RunHost, QWidget):
         """The plain button under the result that names the next step, or none."""
         self._next_step = step
         self.next_button.setText(words)
-        self.next_button.setVisible(step is not None)
+        self._show_next()
+
+    def _show_next(self) -> None:
+        """The way on to the next step, while what this one and those before it hold can be gone on from."""
+        goes_on = getattr(self._screen, "goes_on_from", None)
+        self.next_button.setVisible(self._next_step is not None and (not callable(goes_on) or goes_on(self.step)))
 
     def _help_pressed(self) -> None:
         self._screen.navigate.emit("help", None)
@@ -369,8 +374,10 @@ class StepPage(RunHost, QWidget):
         """"Before you start" and the main button as the form and the session stand: reads nothing."""
         live = controller().is_live()
         refused = tuple(fact for sentence, why in self.form.refusals() for fact in refused_facts((sentence,), why))
-        facts = ordered(((self._head_fact,) if self._head_fact is not None else ()) + refused
-                        + tuple(self.facts_from_form()))
+        first, alone = self._held_off()
+        own = tuple(self.facts_from_form())              # asked for in any case: it draws the rows' own lines too
+        facts = first if alone else ordered(((self._head_fact,) if self._head_fact is not None else ()) + refused + first
+                                            + own)
         self._say_changed()
         self.say_the_plan()
         said = getattr(self._screen, "notice_on", lambda _where: "")(self.step)
@@ -383,6 +390,12 @@ class StepPage(RunHost, QWidget):
         self.foot.set_main_enabled(not nothing and not any(fact.blocks for fact in facts),
                                    reason_beside(facts, live=live, nothing_to_apply=nothing))
         self.foot.set_reading(reading_words(self._read_at, live=live))
+
+    def _held_off(self) -> tuple:
+        """What stops the step whatever its form holds, as its screen last read it: a model that is not what it was, or none
+        at all; and whether that is all there is to say."""
+        asked = getattr(self._screen, "held_off", None)
+        return asked(self.step) if callable(asked) else ((), False)
 
     def _say_changed(self) -> None:
         """Under each selection row that shows something other than what the step holds, "Changed, not applied" and what
@@ -434,8 +447,9 @@ class StepPage(RunHost, QWidget):
 
         held = {"model": model, "prior": lambda: label("inf_prior"), "training": lambda: label("posterior"),
                 "infer": lambda: label("observation")}
+        otherwise = getattr(screen, "outdated", dict)()     # said in full by the step's own facts, and not twice
         for step in held:
-            if step in pending and keys.step_number(step) < keys.step_number(self.step):
+            if step in pending and step not in otherwise and keys.step_number(step) < keys.step_number(self.step):
                 said.append(pending_words(keys.step_number(step), keys.step(step).name, held[step]()))
         return said
 
@@ -469,9 +483,10 @@ class StepPage(RunHost, QWidget):
         if not controller().is_live():
             self.form.ease()
             self.read_disk()
-            read_plan = getattr(self._screen, "read_plan_file", None)
-            if callable(read_plan):
-                read_plan()
+            for name in ("read_the_model", "read_plan_file"):
+                read = getattr(self._screen, name, None)
+                if callable(read):
+                    read()
             if self.names is not None:
                 self.names.check_now()
             self._read_at, self._head_fact, self.stale = self.now(), None, False

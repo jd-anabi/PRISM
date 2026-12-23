@@ -890,7 +890,7 @@ def test_the_page_says_which_bar_a_posterior_was_held_to(tmp_path, monkeypatch):
             store = default_store()
             reading = set_readings.pass_rule_of([store.get("diagnostic", row.id) for row in store.list("diagnostic")],
                                                 posterior.id, sets=set_readings.sets_of(posterior.experiment))
-            assert reading.words == f"Passed at {2 if best <= 0.9 else 1} of 3 designs, no measured bar"
+            assert reading.words == f"Passed at {2 if best <= 0.9 else 1} of 3 sets, no measured bar"
 
 
 def test_the_page_says_which_parameters_were_not_looked_at():
@@ -972,7 +972,7 @@ def test_the_page_says_where_the_bar_was_measured_for_its_own_model(tmp_path, mo
         store = default_store()
         reading = set_readings.pass_rule_of([store.get("diagnostic", row.id) for row in store.list("diagnostic")],
                                             posterior.id, sets=set_readings.sets_of(posterior.experiment))
-        assert reading.words == "Passed at 3 of 3 designs, no bar measured on its recordings"
+        assert reading.words == "Passed at 3 of 3 sets, no bar measured on its recordings"
         assert not any("for this model" in words for words in (headline, *said))
 
 

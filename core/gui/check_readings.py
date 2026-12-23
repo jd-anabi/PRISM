@@ -116,10 +116,10 @@ WHOLE_SECONDS_FROM = 1e5
 #: as each finishes, and the rule's own record, the one that decides, is written last; at every design, and at one.
 #: And the other answer of its stop, which stops the rule and discards none of the records already written.
 PASS_RULE_DECIDES_TEXT = ("The pass rule's own record, which alone decides, is written only when it finishes: a stopped "
-                          "rule decides no design, and must be run again to decide.")
-PASS_RULE_STOP_TEXT = ("The calibration and the predictive check of each design already finished stay in Records. "
+                          "rule decides nothing, and must be run again to decide.")
+PASS_RULE_STOP_TEXT = ("The calibration and the predictive check of each set already finished stay in Records. "
                        + PASS_RULE_DECIDES_TEXT)
-PASS_RULE_ONE_STOP_TEXT = ("A calibration or a predictive check already finished at this design stays in Records. "
+PASS_RULE_ONE_STOP_TEXT = ("A calibration or a predictive check already finished at this set stays in Records. "
                            + PASS_RULE_DECIDES_TEXT)
 PASS_RULE_STOP_ANSWER = "Stop the pass rule"
 #: What a stop of the card test keeps: it works in a scratch store that goes when it ends, and only a finished test
@@ -184,7 +184,7 @@ STEP_NO_DENSITY_TEXT = "the log densities at the two steps could not be compared
 BEYOND_WORDS, WITHIN_WORDS = "beyond", "within"
 #: What the step check's row says before a record of it exists, at the usual set or at a round's design.
 STEP_RUNS_TEXT = "Simulates observations at your usual set, at the step and at half the step."
-STEP_RUNS_NARROWED_TEXT = "Simulates observations at its round's design, at the step and at half the step."
+STEP_RUNS_NARROWED_TEXT = "Simulates observations at its round's set, at the step and at half the step."
 #: What the record of the use of each part of the input says, and what its row says before one exists.
 INPUT_USE_ONE_TEXT = "The loss rises most with the part '{}' replaced by its mean: {}."
 INPUT_USE_EACH_TEXT = "Read on each of the average's {} trainings; the loss rises most with {}."
@@ -372,7 +372,7 @@ def _timing_reading(results: Mapping) -> Reading:
 #: What a record of the identifiability report says in its row: the designs it read, and at a threshold how many claims
 #: it makes and how each stands, or that none can be judged.
 REPORT_ONE_TEXT = "Read at {}."
-REPORT_SEVERAL_TEXT = "Read at {:,} designs."
+REPORT_SEVERAL_TEXT = "Read at {:,} sets of recordings."
 REPORT_CLAIMS_TEXT = "At a threshold of {:g} it makes {} that a parameter needs a variable: {}."
 REPORT_NO_CLAIM_TEXT = "At a threshold of {:g} it makes no claim that a parameter needs a variable."
 REPORT_UNJUDGED_TEXT = "At a threshold of {:g} nothing can be judged: every set of variables read holds every variable."
@@ -385,7 +385,7 @@ REFUTED_CLAIMS_WORDS = "{:,} refuted, since a posterior trained without the vari
 #: A map's or a rough report's design and points, and what the rows of the report and of the map say before a record.
 POINTS_TEXT = "Read at {}: {:,} of {:,} points read."
 REPORT_RUNS_TEXT = "Reads how much the posterior narrows each parameter."
-MAP_RUNS_TEXT = "Reads what a design's recordings tell of each parameter near a point."
+MAP_RUNS_TEXT = "Reads what a set's recordings tell of each parameter near a point."
 
 
 def design_words(name) -> str:

@@ -319,8 +319,8 @@ def _bytes(folder, data) -> Path:
     ("design", "it is a pick, not a setting"),
     # a predictive check's draws of each observation, and the pass rule's predictive checks' observations: the pass
     # rule decides a design only at its full sizes
-    ("draws", "it is a size of the pass rule's checks, which decide a design only at their full sizes"),
-    ("predictive_observations", "it is a size of the pass rule's checks, which decide a design only at their full sizes"),
+    ("draws", "it is a size of the pass rule's checks, which decide only at their full sizes"),
+    ("predictive_observations", "it is a size of the pass rule's checks, which decide only at their full sizes"),
     # the local map's replicates and how it reads a point, which no step of the window holds; and what the report's page
     # of the window opens at its usual value each time
     ("replicates", "it is a setting of the local map that no step of the window holds"),
@@ -375,13 +375,13 @@ def test_every_registered_key_is_allowed_or_refused_for_a_stated_reason():
         "it belongs to the computer": 1, "it belongs to one run": 4,
         "it is a consent": 2, "it is a pick, not a setting": 18, "it is the folder the plan stands in": 1,
         "it is measured on the card for each training on sets of recordings": 2,
-        "it is a size of the pass rule's checks, which decide a design only at their full sizes": 2,
+        "it is a size of the pass rule's checks, which decide only at their full sizes": 2,
         "it is not a setting of the inference steps": 13,
         "it is a setting of the local map that no step of the window holds": 2,
         "it is chosen anew for each identifiability report and map": 2}
     assert reasons["it is a setting of the local map that no step of the window holds"] == {"replicates", "route"}
     assert reasons["it is chosen anew for each identifiability report and map"] == {"prior_draws", "threshold"}
-    assert reasons["it is a size of the pass rule's checks, which decide a design only at their full sizes"] == {
+    assert reasons["it is a size of the pass rule's checks, which decide only at their full sizes"] == {
         "draws", "predictive_observations"}
     assert reasons["it is a pick, not a setting"] == {
         "prior", "posterior", "observation", "cell", "resume_fit", "drive_phase",
@@ -1435,7 +1435,7 @@ def test_a_plan_fills_the_checks_sizes_only_on_a_press(tmp_path, monkeypatch, st
     assert (check_forms.call_arguments(checks.form, "step"), check_forms.call_arguments(checks.form, "input_use")) == (
         {"observations": 1000}, {"rows": 4096})
     assert seen == [], "a fill started a run"
-    for held, reason in (("draws = 50", "it is a size of the pass rule's checks, which decide a design only at their "
+    for held, reason in (("draws = 50", "it is a size of the pass rule's checks, which decide only at their "
                                         "full sizes"),):
         name = held.split(" ")[0]
         _plan(folder, f"# Checks\nobservations = 600\n{held}\n", f"with_{name}")

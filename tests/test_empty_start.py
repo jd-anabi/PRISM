@@ -1,0 +1,580 @@
+"""PRISM with no model of its own: what each part says, and the way from there to a training.
+
+WHAT THESE LOCK DOWN.
+    * Home with no model offers the two ways to give PRISM one, and the way from there to a first result; it says which
+      folders among the models it cannot read a model in, and lists the records that stay when their model has gone;
+    * a model that comes in by a save, an import or by hand brings the usual Home at its next reading, and the last one
+      deleted takes it away; with no experiment a training can be made for, Home offers to type one;
+    * the first step offers the same two ways, and every step after it says that it needs a model;
+    * Records says what it will hold, and Help where to begin, whether or not there is a model;
+    * from nothing to the start of a training by keys alone;
+    * a model deleted or changed while a prior or a posterior made with it is in use is said on every step before a press,
+      with the record and what differs, and choosing another, or giving the model back what it said, lifts it; so are the
+      units of its file, which applying the first step again takes;
+    * a plan that names no experiment is held to the one the model's list opens on;
+    * the sets of recordings a check is read at are called sets in every word of the window;
+    * closing PRISM asks about what was typed and not saved, once, and never as Windows ends the session;
+    * nothing is cut or lies over anything else at the size the window opens at and at its least.
+
+Every folder is the test's own: the models', the records' and the settings'. No run starts: what a press would run is
+stood in for.
+"""
+import ast
+import json
+import re
+import shutil
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("PySide6")
+
+from PySide6.QtCore import QPoint
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QAbstractButton, QLabel
+
+from core import cli, config, registry
+from core.artifacts import ArtifactStore, default_store, use_store
+from core.gui.screens.artifact_screen import NONE_YET
+from core.gui.widgets.ways_in import WAYS_IN
+from core.Helpers.model_draft import Draft, save_draft
+from tests import test_any_model_window as typed_models
+from tests._dialogs import all_asked, answer_chooser, asked, choose, forget_asked
+from tests._fixtures import build_window, qt_app
+from tests._runs import StandIn, turn_until
+from tests._window_helpers import in_front, press, shown_off_screen
+
+_LEAD = re.compile(r"^(Blocked|Attention|Error|Information|Fine)\. ")
+STEPS = ("model", "prior", "training", "checks", "infer", "narrowing")
+TYPE, IMPORT = (words for words, _sentence, _asks in WAYS_IN)
+
+
+@pytest.fixture
+def empty(tmp_path, monkeypatch):
+    """PRISM as it comes: no folder of models, no record and no model registered. Yields where the models' folder goes; what
+    was registered before is put back."""
+    qt_app()
+    monkeypatch.setattr(config, "RESOURCES_ROOT", tmp_path / "Resources")
+    monkeypatch.setattr(config, "MODELS_PATH", tmp_path / "Resources" / "Models")
+    monkeypatch.setattr(cli, "detect_device", config.cpu_device)
+    held, errors = [registry.get(name) for name in registry.user_model_names()], list(registry.load_errors)
+    for spec in held:
+        registry.unregister(spec.name)
+    try:
+        registry.load_user_models()
+        with use_store(ArtifactStore(tmp_path / "Artifacts")):
+            yield config.MODELS_PATH
+    finally:
+        for name in registry.user_model_names():
+            registry.unregister(name)
+        for spec in held:
+            registry.register(spec)
+        registry.load_errors[:] = errors
+
+
+def _model(name: str = "FIRSTCELL", *, experiments: bool = True, rate: str = "mu*x - x^3 + F") -> str:
+    """A model of one variable saved as the window saves one, with no experiment where ``experiments`` is False; not told to
+    any window."""
+    made = save_draft(Draft(name=name, variables=[{"name": "x", "drift": rate, "D": "d0", "init": 0.1}],
+                            entry_points=[{"name": "F", "unit": "pN", "scale": "f_scale"}]))
+    if not experiments:
+        shutil.rmtree(config.experiments_folder(made))
+    registry.load_user_models()
+    return made
+
+
+def _home(window):
+    """Home as it stands once it is read again."""
+    window.go_to("home")
+    home = window.part("home")
+    home._fill(home._read())
+    return home
+
+
+def _words(widget) -> str:
+    """Every word in sight on ``widget``, a line a label or a button."""
+    found = [part.text().replace("&", "").replace("\u200b", "") for kind in (QLabel, QAbstractButton)
+             for part in widget.findChildren(kind) if part.isVisibleTo(widget) and part.text()]
+    return re.sub(r"<[^>]+>", "", "\n".join(found))
+
+
+def _facts(page) -> list:
+    page.read_facts()
+    return [(row.kind, _LEAD.sub("", row.sentence.plain_text().replace("\u200b", ""))) for row in page.foot.facts.rows()]
+
+
+def _steps(screen) -> dict:
+    """The six steps' pages, by their keys."""
+    return dict(zip(STEPS, screen.step_pages()))
+
+
+def _shown(app, window, size=(1300, 820)) -> None:
+    shown_off_screen(window, *size)
+    for _turn in range(4):
+        app.processEvents()
+
+
+# ── Home ──
+def test_an_empty_prism_opens_on_the_two_ways_in(empty):
+    """Home with no model: "Start with a model", its two ways, each with its sentence, the first the main button where the
+    keyboard starts; the way from there to a first result; and no records yet. Nothing of the usual page stands beside it."""
+    window = build_window()
+    home = window.part("home")
+    assert home.is_empty() and not home.is_first_time()
+    assert home._head.title.text() == "Start with a model"
+    assert [button.text().replace("&", "") for button in home.ways_in] == [TYPE, IMPORT] == ["Type a model", "Import a model…"]
+    assert home.first_focus() is home.ways_in[0] and home.ways_in[0].property("cls") == "primary"
+    assert home.ways_in[1].property("cls") != "primary"
+    said = _words(home)
+    for words in ("Its equations, its parameters and the range of each.", "A model folder from another computer",
+                  "From here to a first result", "An experiment", "Needs a model", "Needs an experiment", "No records yet."):
+        assert words in said, (words, said)
+    for words in ("What do you want to do?", "Begin parameter inference", "The parts of PRISM", "Next:"):
+        assert words not in said, (words, said)
+
+
+def test_each_way_in_is_the_one_of_your_own_models(empty, monkeypatch):
+    """"Type a model" of Home opens the builder on a blank form, and asks first where a model typed there is not saved;
+    "Import a model…" asks for a folder and, with none chosen, leaves Home as it was."""
+    window = build_window()
+    home, models = window.part("home"), window.part("models")
+    window.go_to("home")
+    home.ways_in[0].click()
+    assert window.current_place() == ("models", "builder")
+    models.builder.name_edit.setText("HALFTYPED")
+    window.go_to("home")
+    home.ways_in[0].click()
+    assert asked().title == "Not saved yet" and models.builder.name_edit.text() == "HALFTYPED"
+    forget_asked()
+    window.go_to("home")
+    answer_chooser(monkeypatch, "")
+    home.ways_in[1].click()
+    assert window.current_place()[0] == "home" and home.is_empty()
+
+
+def test_importing_the_first_model_brings_the_usual_home(empty, monkeypatch, tmp_path):
+    """The first model imported from Home: the list says what came in, and Home at its next reading is the usual one."""
+    _model()
+    folder = tmp_path / "elsewhere" / "firstcell"
+    shutil.copytree(config.model_folder("FIRSTCELL"), folder)
+    shutil.rmtree(empty)
+    registry.unregister("FIRSTCELL")
+    window = build_window()
+    home = window.part("home")
+    assert home.is_empty()
+    answer_chooser(monkeypatch, str(folder))
+    home.ways_in[1].click()
+    assert registry.user_model_names() == ["FIRSTCELL"]
+    assert window.current_place()[0] == "models" and "FIRSTCELL came in" in _words(window.part("models"))
+    home = _home(window)
+    assert home.is_first_time() and not home.is_empty() and "What do you want to do?" in _words(home)
+
+
+def test_a_model_put_there_by_hand_is_read_as_home_is_opened(empty):
+    """A model's folder copied among the models while PRISM is open: the next place opened finds it, with nothing pressed
+    for it; a folder with no file of a model is asked of the disk once and no more."""
+    window = build_window()
+    _model()
+    for name in registry.user_model_names():
+        registry.unregister(name)                      # as if its folder had been put there by hand, and read by nobody
+    registry._read_last = frozenset()
+    window.go_to("records")
+    home = _home(window)
+    assert registry.user_model_names() == ["FIRSTCELL"] and not home.is_empty()
+    window.go_to("inference", "model")
+    assert window.part("inference").config_panel.model_combo.currentText() == "FIRSTCELL"
+
+
+def test_a_folder_prism_cannot_read_a_model_in_is_said_and_led_to(empty):
+    """A folder with a model's file that does not load, and one whose file has another name, are no models: Home is the empty
+    one, names them, and leads to Your own models, where each stands with why."""
+    for folder, name, text in (("torn", "TORN.json", "{"), ("mymodel copy", "MYMODEL.json", "{}")):
+        (empty / folder).mkdir(parents=True)
+        (empty / folder / name).write_text(text, encoding="utf-8")
+    registry.load_user_models()
+    window = build_window()
+    home = _home(window)
+    assert home.is_empty() and "2 folders stand among your models in which PRISM cannot read a model" in _words(home)
+    assert "torn" in _words(home) and "mymodel copy" in _words(home)
+    home.unread_link.click()
+    assert window.current_place() == ("models", "list")
+    said = _words(window.part("models"))
+    assert "Failed to load TORN.json" in said and "a model's file has the name of its folder" in said
+
+
+def test_the_last_model_deleted_brings_the_empty_home(empty, monkeypatch):
+    """The last model deleted from its row: Home is the empty one again, and lists the records that stay, not that there are
+    none; the steps that would go on with the model say it is gone, and Records opens its record."""
+    used = typed_models._in_use(typed_models._saved("ONLYONE"), typed_models._experiment("ONLYONE"))
+    window, models = used.window, used.window.part("models")
+    assert not _home(window).is_empty()
+    from core.gui import recycle_bin
+    monkeypatch.setattr(recycle_bin, "move_to_recycle_bin", lambda path: (shutil.rmtree(path), True)[1])
+    choose(monkeypatch, other=True)
+    models._delete_user_model("ONLYONE")
+    forget_asked()
+    home = _home(window)
+    said = _words(home)
+    assert home.is_empty() and "No records yet." not in said and home.records_table.isVisibleTo(home)
+    window.go_to("inference", "model")
+    step1 = used.screen.config_panel
+    step1.read_facts()
+    assert step1.none_block.isVisibleTo(step1) and not step1.form.isVisibleTo(step1)
+    assert not step1.in_use.pending.isVisibleTo(step1), "choices below are counted, and none is below"
+    for step in STEPS[1:]:
+        page = _steps(used.screen)[step]
+        facts = _facts(page)
+        assert len(facts) == 1 and facts[0][0] == "lock" and "ONLYONE is no longer in PRISM" in facts[0][1], (step, facts)
+        assert not page.foot.main_button.isEnabled(), step
+        assert page.next_button.isHidden(), step
+    window.go_to("records")
+    records = window.part("records")
+    records.refresh()
+    assert records.status.text() != NONE_YET["prior"] and records.table.topLevelItemCount() >= 1
+
+
+def test_home_offers_an_experiment_to_a_model_that_has_none(empty):
+    """A model with no experiment a training can be made for: Home keeps its two choices under "Type an experiment", which
+    opens the page of a new one of that model; with one saved, the two alone are back."""
+    model = _model(experiments=False)
+    window = build_window()
+    home = _home(window)
+    assert home.is_first_time() and home.experiment_button.isVisibleTo(home)
+    assert home.first_focus() is home.experiment_button and home.experiment_button.property("cls") == "primary"
+    assert home.choices[0].property("cls") != "primary" and f"{model} has none to train for yet" in _words(home)
+    home.experiment_button.click()
+    models = window.part("models")
+    assert window.current_place() == ("models", "experiment")
+    models.experiment.name_edit.setText("first")
+    models.experiment.read_now()
+    models.experiment.save_button.click()
+    assert (config.experiments_folder(model) / "first.json").is_file(), _words(models.experiment)
+    home = _home(window)
+    assert not home.experiment_button.isVisibleTo(home) and home.first_focus() is home.choices[0]
+    assert home.choices[0].property("cls") == "primary"
+
+
+# ── the steps ──
+def test_step_1_offers_both_ways_and_the_steps_after_say_they_need_a_model(empty):
+    """With no model the first step holds the two ways in the place of its form and cannot be applied; each step after it
+    says one thing, that it needs a model, on its page and in the rail. A model saved lifts it."""
+    window = build_window()
+    window.go_to("inference", "model")
+    screen = window.part("inference")
+    page = screen.config_panel
+    assert _facts(page) == [("lock", "Needs a model: type one, or import one.")]
+    assert [button.text().replace("&", "") for button in page.ways_in.buttons] == [TYPE, IMPORT]
+    assert page.none_block.isVisibleTo(page) and not page.form.isVisibleTo(page) and not page.foot.main_button.isEnabled()
+    assert page.first_focus() is page.ways_in.buttons[0]
+    for step in STEPS[1:]:
+        after = _steps(screen)[step]
+        assert _facts(after) == [("lock", "Needs a model: PRISM holds none yet. Type or import one in step 1, Model and "
+                                          "options.")], step
+        assert not after.foot.main_button.isEnabled(), step
+    assert [(state.key, state.detail) for state in screen._states][1:] == [(step, "Needs a model") for step in STEPS[1:]]
+    page.ways_in.buttons[0].click()
+    assert window.current_place() == ("models", "builder")
+    _model()
+    window._on_user_models_changed()
+    window.go_to("inference", "model")
+    assert page.none_block.isHidden() and page.form.isVisibleTo(page) and page.model_combo.currentText() == "FIRSTCELL"
+    assert page.foot.main_button.isEnabled(), page.foot.reason.text()
+
+
+def test_from_nothing_to_the_start_of_a_training(empty, monkeypatch):
+    """By keys alone, from an empty PRISM: the builder from Home, a model typed and saved, an experiment typed and saved, the
+    first step applied, a prior built and a training started, whose own work is stood in for."""
+    from core.gui.run.controller import controller
+    from core.SBI import set_average, set_prior
+    from tests._fixtures import _prior_artifact
+    app = qt_app()
+    window = build_window()
+    _shown(app, window)
+    with in_front(window):
+        window.part("home").first_focus().setFocus()
+        press(window, "Space")
+        models = window.part("models")
+        assert models.current_page() == "builder"
+        builder = models.builder
+        row = builder.variables[0]
+        for field, text in ((builder.name_edit, "BYKEYS"), (row.name, "x"), (row.rate, "-k*x"), (row.noise, "d")):
+            field.setFocus()
+            field.selectAll()
+            QTest.keyClicks(field, text)
+        builder.read_now()
+        builder.save_button.setFocus()
+        press(window, "Space")
+        assert registry.user_model_names() == ["BYKEYS"], _words(builder)
+        forget_asked()
+        assert models.open_experiment("BYKEYS", "")
+        page = models.experiment
+        page.name_edit.setFocus()
+        page.name_edit.selectAll()
+        QTest.keyClicks(page.name_edit, "firstset")
+        page.read_now()
+        page.save_button.setFocus()
+        press(window, "Space")
+        assert (config.experiments_folder("BYKEYS") / "firstset.json").is_file(), _words(page)
+        press(window, "Alt+1")
+        screen = window.part("inference")
+        step1 = screen.config_panel
+        assert window.current_place()[0] == "inference" and step1.model_combo.currentText() == "BYKEYS"
+        step1.read_facts()
+        step1.foot.main_button.setFocus()
+        press(window, "Space")
+        assert screen.session.draft is not None and screen.session.draft.model == "BYKEYS", _facts(step1)
+        press(window, "Alt+2")
+        step2 = screen.prior_panel
+        step2.read_facts()
+        build = StandIn(word="Prior build")
+        monkeypatch.setattr(set_prior, "build_set_prior", build)
+        step2.bounds_picker.combo.setFocus()
+        press(window, "Down")
+        step2.names.name.setFocus()
+        QTest.keyClicks(step2.names.name, "bykeys")
+        step2.read_facts()
+        assert step2.foot.main_button.isEnabled(), _facts(step2)
+        step2.foot.main_button.setFocus()
+        press(window, "Space")
+        assert build.started.wait(5)
+        (cfg,), _settings = build.calls[-1]
+        made = _prior_artifact(default_store(), cfg, name="bykeys").id
+        build.release(default_store().load_prior(cfg, made))
+        turn_until(app, lambda: not controller().is_live(), 10.0)
+        assert screen.session.inf_prior.id == made
+        press(window, "Alt+3")
+        step3 = screen.posterior_panel
+        step3.read_facts()
+        train = StandIn(word="Training")
+        monkeypatch.setattr(set_average, "train_averaged_sets", train)
+        step3.names.name.setFocus()
+        QTest.keyClicks(step3.names.name, "bykeys_post")
+        step3.read_facts()
+        assert step3.foot.main_button.isEnabled(), _facts(step3)
+        step3.foot.main_button.setFocus()
+        press(window, "Space")
+        assert train.started.wait(5), (_facts(step3), [one.sentence for one in all_asked()])
+        (of, prior, _experiment), _settings = train.calls[-1]
+        assert (of.model, prior.id) == ("BYKEYS", made)
+        train.release(None)
+        turn_until(app, lambda: not controller().is_live(), 10.0)
+        forget_asked()
+
+
+# ── every part ──
+@pytest.mark.parametrize("folder", ["none", "unreadable"])
+def test_every_part_opens_with_no_models_folder(empty, folder):
+    """With no folder of models at all, and with one that holds only what cannot be read, every part and every step opens;
+    nothing is written where the models go."""
+    if folder == "unreadable":
+        (empty / "torn").mkdir(parents=True)
+        (empty / "torn" / "TORN.json").write_text("{", encoding="utf-8")
+        registry.load_user_models()
+    window = build_window()
+    for part, page in (("home", None), *(("inference", step) for step in STEPS), ("records", None), ("models", "list"),
+                       ("models", "builder"), ("models", "experiment"), ("settings", None), ("help", None)):
+        window.go_to(part, page) if page else window.go_to(part)
+        assert window.current_place()[0] == part, (part, page)
+    assert all_asked() == [] and (folder == "unreadable" or not empty.exists())
+
+
+def test_records_and_help_say_what_they_are_for_before_there_is_anything(empty):
+    """Records with nothing in it says what each kind will hold and that a record is read without its model; Help opens with
+    where to begin, and names each setting as its page does, with no field name of the program."""
+    window = build_window()
+    window.go_to("records")
+    records = window.part("records")
+    records.refresh()
+    assert records.status.text() == ("No priors yet: each one built in step 2 of Parameter inference is kept here.")
+    assert "It can be read here without its model." in records.detail.placeholderText()
+    from core.artifacts import KIND_DIRS
+    assert set(NONE_YET) == set(KIND_DIRS)
+    text = window.part("help").viewer.toPlainText()
+    assert text.startswith("Where to begin") and "PRISM comes with no model" in text
+    assert "a record can be read there without its model" in text
+    for word in ("SbiSession", "InferenceScreen", "tsnpe_obs", "n_samples", "sweep_iters", "bounds_source"):
+        assert word not in text, word
+    for label in ("Experiment for training", "Statistic sets", "Bounds file, chosen or typed"):
+        assert label in text, label
+
+
+# ── a model that is not what it was ──
+def test_a_changed_model_is_said_on_every_step_before_a_press(empty):
+    """A model saved again with other equations while a prior and a posterior made with it are in use: steps 2 and 3 say it of
+    their own record and can start; step 4 and the steps after it cannot, name the posterior and what differs; the way on
+    from steps 2 and 3 is gone, Home does not offer to go on, and the rail marks the step. The model given back what it
+    said lifts it all."""
+    from core.artifacts.store import Loaded
+    model = typed_models._saved("CHANGES")
+    used = typed_models._in_use(model, typed_models._experiment(model))
+    window, screen, record = used.window, used.screen, used.posterior.manifest
+    folder = next(one.path for one in default_store().list("posterior"))
+
+    class Held(Loaded):
+        """The posterior as the store's loader holds one, its networks aside."""
+        experiment, family, region = used.posterior.experiment, used.posterior.family, None
+
+    screen.session.posterior = Held("posterior", record.id, record.name, record, folder)
+    screen.refresh_gates()
+    file = config.model_folder(model) / f"{model}.json"
+    was = file.read_bytes()
+    for page in (screen.prior_panel, screen.posterior_panel, screen.validate_panel):
+        page.read_facts()
+    assert not screen.outdated() and not screen.prior_panel.next_button.isHidden()
+    doc = json.loads(was)
+    doc["variables"][0]["drift"] = "-2*k*x"
+    file.write_text(json.dumps(doc), encoding="utf-8")
+    registry.load_user_models()
+    window._on_user_models_changed()
+    label = used.posterior.manifest.name or used.posterior.id
+    for step, page in (("prior", screen.prior_panel), ("training", screen.posterior_panel)):
+        said = [sentence for kind, sentence in _facts(page) if kind == "warn" and "is another one now" in sentence]
+        assert len(said) == 1, (step, _facts(page))
+        assert page.next_button.isHidden(), step
+    for step in ("checks", "infer", "narrowing"):
+        facts = _facts(_steps(screen)[step])
+        stops = [sentence for kind, sentence in facts if kind == "lock" and label in sentence]
+        assert len(stops) == 1 and "x" in stops[0] and "posterior" in stops[0], (step, facts)
+        assert not _steps(screen)[step].foot.main_button.isEnabled(), step
+    states = {state.key: state for state in screen._states}
+    assert states["training"].word.startswith("Attention") or states["training"].marker == "warn", states["training"]
+    home = _home(window)
+    assert "is another one now" in _words(home), _words(home)
+    file.write_bytes(was)
+    registry.load_user_models()
+    window._on_user_models_changed()
+    for page in (screen.prior_panel, screen.posterior_panel, screen.validate_panel):
+        assert not any("is another one now" in sentence for _kind, sentence in _facts(page))
+    assert screen.outdated() == {} and not screen.prior_panel.next_button.isHidden()
+    assert screen.validate_panel.foot.main_button.isEnabled(), _facts(screen.validate_panel)
+
+
+def test_changed_units_are_said_until_step_1_is_applied_again(empty, monkeypatch):
+    """The units of the model's file changed while a prior and a posterior are in use: every step says it, with which
+    changed, and those after the first cannot start; step 1 can be applied again, which takes them."""
+    model = typed_models._saved("INUNITS")
+    used = typed_models._in_use(model, typed_models._experiment(model))
+    window, screen = used.window, used.screen
+    units = config.units_file(model)
+    units.write_text(units.read_text(encoding="utf-8").replace("nm", "um"), encoding="utf-8")
+    window.go_to("inference", "prior")
+    for step in STEPS[1:]:
+        page = _steps(screen)[step]
+        stops = [sentence for kind, sentence in _facts(page) if kind == "lock" and "The units of the model INUNITS have changed"
+                 in sentence]
+        assert len(stops) == 1 and "um" in stops[0] and "nm" in stops[0], (step, _facts(page))
+        assert not page.foot.main_button.isEnabled(), step
+    step1 = screen.config_panel
+    assert [kind for kind, sentence in _facts(step1) if "The units of the model INUNITS have changed" in sentence] == ["warn"]
+    assert step1.foot.main_button.isEnabled(), step1.foot.reason.text()
+    assert "Next: apply the model and options again" in _words(_home(window))
+    choose(monkeypatch, other=True)
+    step1.foot.main_button.click()
+    forget_asked()
+    assert screen.outdated() == {} and screen.session.posterior is None
+    assert not any("have changed" in sentence for _kind, sentence in _facts(step1))
+
+
+# ── what a plan leaves out ──
+def test_a_plan_with_no_experiment_is_held_to_the_one_the_list_opens_on(empty, tmp_path):
+    """A model with no experiment named development: a plan that names statistic sets and no experiment is held to the
+    experiment step 1 opens on, the first by name. That one records one variable, so a plan that reads the numbers between
+    variables cannot be used, and says so before it fills anything."""
+    model = typed_models._saved("NODEV")
+    typed_models._experiment(model, name="alpha")
+    names = [path.stem for path in sorted(config.experiments_folder(model).glob("*.json"))]
+    assert "development" not in names
+    from core.gui.session import opens_on
+    assert opens_on(names) == names[0] and opens_on(["a", "development"]) == "development" and opens_on([]) == "development"
+    window = build_window()
+    window._on_user_models_changed()
+    window.go_to("inference", "model")
+    page = window.part("inference").config_panel
+    assert page.model_combo.currentText() == model and page.experiment_choice.currentData() == names[0]
+    page._screen.plans_folder = tmp_path / "plans"
+    folder = page._plans_folder()
+    folder.mkdir(parents=True)
+    (folder / "one.txt").write_text("# Model and options\nsets = generic\n", encoding="utf-8")
+    (folder / "pairs.txt").write_text("# Model and options\nsets = generic between\n", encoding="utf-8")
+    for plan, problems in (("one", 0), ("pairs", 1)):
+        page.plan_choice.before_opening()
+        assert page.plan_choice.findData(plan) > 0
+        page.plan_choice.setCurrentIndex(page.plan_choice.findData(plan))
+        said = [line.text() for line in page.plan_problems if not line.isHidden()]
+        assert len(said) == problems and not any("development" in one for one in said), (plan, said)
+
+
+# ── the words ──
+def _window_words():
+    """Every string of the window's code that is no docstring, as (file, line, words)."""
+    root = Path(__file__).resolve().parents[1] / "core" / "gui"
+    for path in sorted(root.rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        docs = {id(node.body[0].value) for node in ast.walk(tree)
+                if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef)) and node.body
+                and isinstance(node.body[0], ast.Expr) and isinstance(node.body[0].value, ast.Constant)}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docs:
+                yield path.name, node.lineno, node.value
+
+
+def test_the_window_calls_a_set_of_recordings_a_set():
+    """No sentence and no title of the window says design, but the one that tells an earlier PRISM's training, and the opening
+    of the engine's own refusal, by which it is told from others; a word alone in lower case is a key of a record. No sentence says that PRISM ships a model, or names one it once did."""
+    said = [(name, line, words) for name, line, words in _window_words()
+            if re.search(r"\b[Dd]esigns?\b", words) and (" " in words.strip() or words[:1].isupper())]
+    assert [(name, words) for name, _line, words in said] == [
+        ("history.py", "it is a training of the design before sets of recordings, which the window no longer shows"),
+        ("step_facts.py", "The design '{}'")], said
+    named = [(name, line, words) for name, line, words in _window_words()
+             if re.search(r"\bship(s|ped)?\b|hair ?bundle|nadrowski|\bhopf\b", words, re.I)]
+    from core.gui.check_readings import TIMED_MODEL                # the model its times were measured on
+    assert {(name, words) for name, _line, words in named} == {("check_readings.py", TIMED_MODEL)}, named
+
+
+def test_the_three_sets_have_one_name_each():
+    """The page of an experiment, the rows of step 4, its record's column in Records and step 5's list call the three sets
+    of the pass rule by the same names."""
+    from core.gui.check_catalogue import DESIGN_KEY, DESIGNS, set_entry
+    from core.gui.widgets.artifact_table import _DESIGN_WORDS
+    from core.Helpers import experiment_draft
+    names = {name: set_entry(DESIGN_KEY.format(name)).name for name in DESIGNS}
+    assert names == {"spontaneous-pair": "Two spontaneous recordings", "bench": "Your usual set", "largest": "The largest set"}
+    assert {name: _DESIGN_WORDS[name] for name in DESIGNS} == names
+    text = Path(experiment_draft.__file__).read_text(encoding="utf-8")
+    assert all(f'"{words}"' in text for words in names.values())
+
+
+# ── nothing is cut ──
+def _overlaps(widget) -> list:
+    """The labels and buttons in sight on ``widget`` that lie over one another, or whose words do not fit in them."""
+    parts = [part for kind in (QLabel, QAbstractButton) for part in widget.findChildren(kind)
+             if part.isVisible() and re.search(r"[A-Za-z0-9]", part.text()) and not part.visibleRegion().isEmpty()]
+    boxes = [(part, part.visibleRegion().boundingRect().translated(part.mapTo(widget, QPoint(0, 0)))) for part in parts]
+    wrong = []
+    for at, (one, box) in enumerate(boxes):
+        if isinstance(one, QLabel) and one.wordWrap():
+            if one.heightForWidth(one.width()) > one.height() + 1:
+                wrong.append(("cut", one.text()))
+        elif one.sizeHint().width() > one.width() + 1:
+            wrong.append(("cut", one.text()))
+        for other, its in boxes[at + 1:]:
+            if not one.isAncestorOf(other) and not other.isAncestorOf(one) and box.intersects(its):
+                wrong.append(("over", one.text(), other.text()))
+    return wrong
+
+
+@pytest.mark.parametrize("size", [(1300, 820), (900, 600)])
+def test_nothing_is_cut_on_the_pages_of_an_empty_prism(empty, size):
+    """Home, the first two steps, Your own models and Home with a folder that cannot be read, at the size the window opens
+    at and at its least: no word is cut and none lies over another."""
+    app = qt_app()
+    (empty / "a folder of a rather long name").mkdir(parents=True)
+    (empty / "a folder of a rather long name" / "OTHER.json").write_text("{}", encoding="utf-8")
+    window = build_window()
+    for part, page in (("home", None), ("inference", "model"), ("inference", "prior"), ("models", "list")):
+        window.go_to(part, page) if page else window.go_to(part)
+        _shown(app, window, size)
+        held = window.part(part) if part != "inference" else _steps(window.part(part))[page]
+        assert _overlaps(held) == [], (part, page, _overlaps(held))
+    window.hide()

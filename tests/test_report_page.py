@@ -284,7 +284,7 @@ def test_the_view_says_each_row_its_directions_and_what_was_never_drawn():
                               "development-two": [_subset(("x", "p"), {"k": 0.2, "tau": 0.3, "s": 0.4, "n": None}),
                                                   _unread(("p",))]}))
     table = view.narrowing.table_words()
-    assert table.columns == ("Design and variables", "k", "tau", "s", "n", "Least coverage at 0.95", "Log ratio")
+    assert table.columns == ("Recordings and variables", "k", "tau", "s", "n", "Least coverage at 0.95", "Log ratio")
     assert table.rows == (
         ("Your usual set, x and p", "0.310", "0.520", "0.900", "0.400", "0.953 (0.922)", "14.33 ± 0.11"),
         ("development-two, x and p", "0.200", "0.300", "0.400", "not read", "0.953 (0.922)", "14.33 ± 0.11"))
@@ -383,7 +383,7 @@ def test_a_claim_with_no_confirming_posterior_reads_not_confirmed():
     assert rows[("p", "tau")][2] == "not needed: no set of variables reaches the threshold"
     assert rows[("x", "every parameter")][2].startswith("cannot be judged")
     for status, read, words in (("confirmed", 0.8, "confirmed"),
-                                ("unconfirmed", None, "not confirmed: a design could not be read")):
+                                ("unconfirmed", None, "not confirmed: a set of recordings could not be read")):
         view.show_report(_report(designs, threshold=0.7, claims=[{**claim, "status": status}], not_judged=not_judged,
                                  confirming=[_confirmed("p", {"bench": {"k": read, "tau": 0.9, "n": 0.5}})]))
         assert by_variable(view.claims.table_words())[("p", "k")][3] == words
@@ -510,19 +510,19 @@ def test_a_claim_the_confirming_posterior_refutes_says_the_figure_that_does():
     table = view.claims.table_words()
     said = {row[0]: row[4] for row in table.rows}
     assert said["k"] == "not confirmed: a posterior trained without it narrows it to 0.665 at The largest set"
-    assert said["tau"] == "confirmed" and said["n"] == "not confirmed: a design could not be read"
+    assert said["tau"] == "confirmed" and said["n"] == "not confirmed: a set of recordings could not be read"
     needed = {row[0]: row[3] for row in table.rows}
     assert (needed["k"], needed["tau"], needed["n"]) == ("needed, for this posterior alone", "needed", "needed")
     claims[0]["by"][0]["rarely_drawn"] = claims[1]["by"][0]["rarely_drawn"] = True
     view.show_report(results)
     needed = {row[0]: row[3] for row in view.claims.table_words().rows}
-    assert needed["k"] == "needed, for this posterior alone, at a design rarely drawn"
-    assert needed["tau"] == "needed, at a design rarely drawn"
+    assert needed["k"] == "needed, for this posterior alone, at a set of recordings rarely drawn"
+    assert needed["tau"] == "needed, at a set of recordings rarely drawn"
     assert "confirms or refutes" in table.caption and "confirms or refutes" in report_page.CONFIRMING_HINT
     manifest = {"kind": "diagnostic", "body": {"diagnostic": "sets", "variant": "identifiability report",
                                                "results": results}}
     words = check_readings.read_set("report", manifest).words
-    assert words == ("Read at 3 designs. At a threshold of 0.7 it makes 3 claims that a parameter needs a variable: "
+    assert words == ("Read at 3 sets of recordings. At a threshold of 0.7 it makes 3 claims that a parameter needs a variable: "
                      "1 confirmed, 1 not confirmed, 1 refuted, since a posterior trained without the variable reaches "
                      "the threshold too."), words
     results["claims"] = claims[1:]
@@ -891,7 +891,7 @@ def test_a_posterior_to_confirm_is_asked_for_only_where_one_could_answer(tmp_pat
         page.open_check("report")
         held = page.report_page
         confirm, threshold = held.report_form.rows["confirm"], held.report_form.rows["threshold"].widget
-        kept = "The training kept x in every design, so no report can judge whether it is needed."
+        kept = "The training kept x in every set of recordings, so no report can judge whether it is needed."
         assert held.threshold_hint.plain_text().startswith("Blank makes no claim")
         assert held.threshold_hint.plain_text().endswith(kept)
         threshold.setText("0.7")
@@ -904,8 +904,8 @@ def test_a_posterior_to_confirm_is_asked_for_only_where_one_could_answer(tmp_pat
         assert held.report_form.rows["threshold"].value() == 0.7
         assert not confirm.is_shown() and not confirm.widget.lists
         assert held.threshold_hint.plain_text() == (
-            "The training kept x and p in every design, so nothing can be read without them: at a threshold their need "
-            "cannot be judged.")
+            "The training kept x and p in every set of recordings, so nothing can be read without them: at a "
+            "threshold their need cannot be judged.")
     (tmp_path / "one").mkdir()
     with _checks_of_a_set_posterior(tmp_path / "one", monkeypatch) as (_screen, page, _cfg, _prior, _posterior):
         page.open_check("report")
@@ -953,8 +953,8 @@ def test_what_the_pages_presses_cannot_read_is_refused_under_the_pages_own_rows(
             box.setChecked(False)
         forget_asked()
         held.run_button.click()
-        assert asked().sentence == "Tick at least one design." and not asked().beneath
-        assert refused(report["design"]) == ("err", "Tick at least one design.")
+        assert asked().sentence == "Tick at least one set of recordings." and not asked().beneath
+        assert refused(report["design"]) == ("err", "Tick at least one set of recordings.")
         report["design"].widget.boxes["bench"].setChecked(True)
         report["threshold"].widget.setText("0.7")
         picker = report["confirm"].widget.lists["p"]
@@ -1346,7 +1346,7 @@ def test_a_narrowed_posteriors_page_reads_its_rounds_design_alone(tmp_path, monk
         seen, held = recording_dispatch(monkeypatch), page.report_page
         assert [key for key, row in held.report_form.rows.items() if row.is_shown()] == []
         assert "round" in held.lead.plain_text()
-        assert held.map_form.rows["design"].words() == "At its round's design"
+        assert held.map_form.rows["design"].words() == "At its round's set"
         held.run_button.click()
         held.map_button.click()
         calls = _the_calls(seen)
@@ -1433,7 +1433,7 @@ def _once_read(screen, *variants) -> None:
 #: What a record whose files no reading has looked at says of them, and what one of changed files does.
 _WAITS, _CHANGED = "not been compared", "changed since"
 #: What one read at other recordings than its design's now says.
-_ELSEWHERE = "was read at other recordings than the design"
+_ELSEWHERE = "was read at other recordings than the set"
 
 
 def test_the_page_opened_while_a_run_is_live_keeps_every_choice_and_says_no_file_is_gone(tmp_path, monkeypatch):
@@ -1713,7 +1713,7 @@ def test_a_report_is_current_while_its_designs_hold_its_recordings(tmp_path, mon
         view = page.report_page.view
         assert view.narrowing.table_words().rows[0][1] == "0.310" and len(view.points) == 1
         said = " ".join(view.words())
-        assert ("The one of 18 Dec 2026, 09:00 was read at other recordings than the design 'The largest set' holds "
+        assert ("The one of 18 Dec 2026, 09:00 was read at other recordings than the set 'The largest set' holds "
                 "now, so it is not shown.") in said and _CHANGED not in said, said
         assert page.telling["report"].state.text().startswith("Done")
         assert page.telling["local_map"].state.text().startswith("Done")
@@ -1748,7 +1748,7 @@ def test_a_design_whose_name_holds_braces_is_named_as_it_is(tmp_path, monkeypatc
         _write_report(default_store(), cfg, posterior, prior, _report(
             {name: [_subset(("x",), dict.fromkeys(_box(cfg), 0.31))]}, digests={name: kept}), created=_at(8))
         page.read_facts()
-        said = ("The one of 18 Dec 2026, 08:00 was read at other recordings than the design 'a{b}' holds now, so it is "
+        said = ("The one of 18 Dec 2026, 08:00 was read at other recordings than the set 'a{b}' holds now, so it is "
                 "not shown.")
         assert page.telling["report"].reading.plain_text() == said
         page.open_check("report")

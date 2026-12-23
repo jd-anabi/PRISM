@@ -52,7 +52,7 @@ UNBOUNDED_WORDS = "unbounded"
 ROW_TEXT = "{}, {}"
 ALONE_WORDS = "{} alone"
 RARELY_TEXT = "{} (rarely drawn)"
-ROW_COLUMN = "Design and variables"
+ROW_COLUMN = "Recordings and variables"
 COVERAGE_COLUMN = "Least coverage at {:g}"
 RATIO_COLUMN = "Log ratio"
 NARROWING_CAPTION = ("How far the posterior narrows each parameter: its spread as a share of the prior's. 1 tells nothing "
@@ -63,7 +63,7 @@ RATIO_FOOTNOTE = "The log ratio is how much was learned of all the parameters to
 AT_THE_LEAST_WORDS = ", at the least"
 AT_THE_LEAST_OF_SOME_WORDS = ": at the least in a row that left no observation out of it"
 NOT_AT_THE_LEAST_WORDS = ""
-RARELY_FOOTNOTE = ("Rarely drawn: under 1 % of the designs the training drew were like it, so it is read less "
+RARELY_FOOTNOTE = ("Rarely drawn: under 1 % of the sets of recordings the training drew were like it, so it is read less "
                    "reliably.")
 #: What makes a row's figures read otherwise than they look, the rows named: a coverage below its line, with each
 #: parameter and the levels it falls short at; one not read; a log ratio that left out observations, or every one; and time
@@ -101,10 +101,10 @@ CLAIMS_CAPTION = ("Which variable each parameter needs, at a threshold of {:g}: 
                   "this posterior narrows to the threshold with it and never without it. A posterior trained without the "
                   "variable confirms or refutes it.")
 NEEDED_WORDS = "needed"
-NEEDED_RARELY_WORDS = "needed, at a design rarely drawn"
+NEEDED_RARELY_WORDS = "needed, at a set of recordings rarely drawn"
 #: The same of a claim the confirming posterior refutes, which the report's own posterior alone makes.
 NEEDED_HERE_WORDS = "needed, for this posterior alone"
-NEEDED_HERE_RARELY_WORDS = "needed, for this posterior alone, at a design rarely drawn"
+NEEDED_HERE_RARELY_WORDS = "needed, for this posterior alone, at a set of recordings rarely drawn"
 NOT_NEEDED_WORDS = "not needed"
 NOT_REACHED_WORDS = "not needed: no set of variables reaches the threshold"
 UNJUDGED_WORDS = "cannot be judged: every set of variables read holds it"
@@ -114,7 +114,7 @@ EVERY_PARAMETER_WORDS = "every parameter"
 CONFIRMED_WORDS = "confirmed"
 REFUTED_TEXT = "not confirmed: a posterior trained without it narrows it to {} at {}"
 NONE_WITHOUT_WORDS = "not confirmed: no posterior trained without it"
-UNREAD_CONFIRMING_WORDS = "not confirmed: a design could not be read"
+UNREAD_CONFIRMING_WORDS = "not confirmed: a set of recordings could not be read"
 
 # ── a map's words ──
 MAP_LEAD_TEXT = "Read at {}, with {}. Each point is simulated {:,} times, and as many times again at each of the {}."

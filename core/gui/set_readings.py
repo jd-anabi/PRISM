@@ -45,7 +45,7 @@ NARROWED_AVERAGE_OF = "Narrowed, average of {}"
 #: The pass rule's designs, in their order, as its record names them, and the design a narrowed posterior is checked at.
 DESIGNS = ("spontaneous-pair", "bench", "largest")
 ROUND = "round"
-ROUND_WORDS = "At its round's design"
+ROUND_WORDS = "At its round's set"
 #: A design's state, as its row says it.
 PASSED, FAILED, NOT_RUN, DOES_NOT_APPLY = "Passed", "Failed", "Not run yet", "Does not apply"
 #: The words of the saved view's column for a posterior the pass rule has read at no design.
@@ -55,13 +55,13 @@ READ_ELSEWHERE = "Read at other recordings"
 READ_UNKNOWN = "Read at recordings not known"
 #: The same of one it has read, whose own experiment cannot be read, so that its designs' recordings are not known.
 EXPERIMENT_UNREAD = "Its experiment could not be read"
-PASSED_AT = "Passed at {} of {} designs"
+PASSED_AT = "Passed at {} of {} sets"
 #: What follows it for a posterior no bar on its narrowing was measured for; and for one of the parameters the bar was
 #: measured on, but on other recordings.
 NO_MEASURED_BAR = ", no measured bar"
 MEASURED_ELSEWHERE = ", no bar measured on its recordings"
-PASSED_AT_ITS_ROUND = "Passed at its round's design"
-FAILED_AT_ITS_ROUND = "Failed at its round's design"
+PASSED_AT_ITS_ROUND = "Passed at its round's set"
+FAILED_AT_ITS_ROUND = "Failed at its round's set"
 VARIANT = "pass rule"
 #: How a record names what a posterior with no measured bar on its narrowing is held to, as the pass rule writes it.
 LEARNED_RULE = "learned"

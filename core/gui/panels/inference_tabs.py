@@ -1,4 +1,7 @@
-"""Parameter inference, in six steps over ONE shared SbiSession owned by the InferenceScreen.
+"""Infers a model's parameters from recordings of a cell, in six steps, each needing the one before: Model and options,
+Prior, Training, Checks, Inference and Narrowing round. Under each setting's name, what it means.
+
+The six steps stand over ONE shared SbiSession owned by the InferenceScreen, in this order:
 
     Model and options -> Prior -> Training -> Checks -> Inference -> Narrowing round
 

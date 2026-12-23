@@ -153,7 +153,7 @@ CONTROL: dict[str, tuple[str | tuple[str, ...], str] | str | None] = {
     "recordings": _TABLE, "recording": _TABLE, "recording_condition": _TABLE, "recording_length": _TABLE,
     "recording_interval": _TABLE, "recording_columns": _TABLE,
     "frame_interval": ("infer", "Frame interval of every recording"),
-    "design": ("infer", "Design to simulate it at"),
+    "design": ("infer", "Set of recordings to simulate"),
     # the variables the recordings record: one not the posterior's, and a set of them its training never drew
     "variables": _VARIABLES, "variables_drawn": _VARIABLES,
     # the identifiability report's page at the Checks step: its threshold, the draws the local map reads, and the
@@ -195,7 +195,7 @@ ON_A_PART = {("note", "records"): f"Edit it in the Note box {_in('records')}.",
                 for kind in ("bounds", "cell", "experiment")}}
 #: What a step says of a refusal of its own run under a setting the table names on another step's form: one its page
 #: does not show, or one a page of its own holds under another label.
-ON_A_STEP = {("design", "checks"): "Correct the design's file in the model's folder of experiments.",
+ON_A_STEP = {("design", "checks"): "Correct the set's file in the model's folder of experiments.",
              ("experiment", "infer"): "Change the recordings, grouped by drive, on this page: their drives are saved "
                                       "as an experiment.",
              # the identifiability report's page at the Checks step, and the rough report's at step 1

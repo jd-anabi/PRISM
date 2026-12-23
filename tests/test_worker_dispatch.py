@@ -1616,11 +1616,11 @@ def test_columns_for_names_all_seven_kinds_after_name_and_created():
 
     assert set(at._EXTRA_COLUMNS) == set(KIND_DIRS), "a kind has no column list (or has a stale one)"
     assert columns_for("prior") == ("Name", "Created", "Note")
-    assert columns_for("posterior") == ("Name", "Created", "Mode", "Design", "Amortized", "Note")
-    assert columns_for("observation") == ("Name", "Created", "Mode", "Design", "Note")
-    assert columns_for("calibration") == ("Name", "Created", "Check", "Design", "Result", "Note")
+    assert columns_for("posterior") == ("Name", "Created", "Mode", "Experiment", "Amortized", "Note")
+    assert columns_for("observation") == ("Name", "Created", "Mode", "Experiment", "Note")
+    assert columns_for("calibration") == ("Name", "Created", "Check", "Set", "Result", "Note")
     assert columns_for("inference") == ("Name", "Created", "Note")
-    assert columns_for("diagnostic") == ("Name", "Created", "Check", "Design", "Result", "Note")
+    assert columns_for("diagnostic") == ("Name", "Created", "Check", "Set", "Result", "Note")
     assert columns_for("fit") == ("Name", "Created", "For", "Passes", "State", "Note")
     for kind in KIND_DIRS:
         cols = columns_for(kind)

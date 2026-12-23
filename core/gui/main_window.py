@@ -7,6 +7,7 @@ the parts; the run's state stands at the rail's foot."""
 import logging
 import sys
 import traceback
+from dataclasses import replace
 from datetime import datetime
 
 from PySide6.QtCore import QEvent, QEventLoop, QTimer, Qt, Signal
@@ -14,9 +15,12 @@ from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QAbstractScrollArea, QApplication, QMainWindow,
                                QPlainTextEdit, QPushButton, QTabBar, QTextEdit, QToolButton, QWidget)
 
+from core import registry
 from core.artifacts import KIND_DIRS, StoreError, default_store
+from core.SBI import set_models
 
-from . import chain, continuing, design, keys, one_instance, record_words, remembered, settings, style, this_computer
+from . import (chain, continuing, design, keys, one_instance, outdated, record_words, remembered, settings, style,
+               this_computer)
 from .panels.run_host import RunHost
 from .panels.inference_tabs import ConfigPanel, InferPanel, PosteriorPanel, PriorPanel, TSNPEPanel, ValidatePanel
 from .reported import reported
@@ -105,9 +109,24 @@ _PANEL_PARTS = {ConfigPanel: "inference", PriorPanel: "inference", PosteriorPane
 # ordinary text size, scaled with it. Home, Settings and the list of Your own models keep the look's own page margin, and
 # so do the steps of Parameter inference, each a page of the look, and a part's error page.
 _PLACE_MARGIN = 12
+# what a button of Home or of step 1 asks for that gives PRISM what it needs first
+_GIVES = ("type_a_model", "import_a_model", "type_an_experiment")
 # how far in a part's own first frame or first line stands already, at every text size: the toolkit's own margin
 # round a layout that sets none, 9. The window gives each part the rest of the place's margin.
 _OWN_INSET = {"records": 9, "help": 9}
+
+
+def _unread_folders() -> tuple:
+    """The folders that stand among the models and in which PRISM cannot read one, by their names."""
+    return tuple(dict.fromkeys(path.parent.name for path, _why in (*registry.load_errors,
+                                                                   *registry.folders_without_a_model())))
+
+
+def _needs_an_experiment() -> str:
+    """The first model a training could be made of, where none of them has an experiment that can be used; "" where one
+    has, and with no such model."""
+    typed = set_models.typed_models()
+    return typed[0][0] if typed and all(why for _name, why in typed) else ""
 
 
 def _is_a_button(widget: QWidget) -> bool:
@@ -435,6 +454,7 @@ class MainWindow(QMainWindow):
             widget.navigate.connect(self.go_to)
             widget.go_to_run.connect(self.go_to_run)
             widget.experiment_wanted.connect(self._experiment_wanted)
+            widget.model_wanted.connect(self._give_it)
             # The six steps' states go to the rail and to Home each time they are worked out again, from the start with
             # what the window last read on offer, which the screen holds until it reads again.
             widget.states_changed.connect(self._states_changed)
@@ -489,6 +509,33 @@ class MainWindow(QMainWindow):
         opens = getattr(self.part("models"), "open_experiment", None)      # none on the page of a part that failed to build
         if opens is None or opens(model, name, from_step=True):
             self.go_to("models", "experiment" if opens is not None else None)
+
+    def _give_it(self, action: str) -> None:
+        """Home, or step 1, with no model or no experiment to train for: the page a model is typed on, a model's folder
+        asked for and copied in, or the page an experiment is typed on, each by the way Your own models itself has to it. A
+        model that came in is said on the list there; with none, the window stays where it is."""
+        models = self.part("models")
+        if not isinstance(models, ModelsScreen):             # the page of a part that failed to build says so
+            self.go_to("models")
+        elif action == "type_a_model":
+            self.go_to("models", "builder")                  # first, so that what it asks stands over the page it asks of
+            models.type_a_model()
+        elif action == "import_a_model":
+            if models.import_a_model():
+                self.go_to("models", "list")
+        elif action == "type_an_experiment":
+            if models.open_experiment(_needs_an_experiment(), ""):
+                self.go_to("models", "experiment")
+
+    def _look_for_models(self) -> None:
+        """With no model, one put among the models by hand since the folder was last read is read, and every part hears of
+        it. Nothing while a run is live."""
+        if controller().is_live() or not registry.load_what_came():
+            return
+        models = self._built.get("models")
+        if models is not None:
+            models.refresh_models()
+        self._on_user_models_changed()
 
     def _experiment_saved(self, model: str, name: str, from_step: bool) -> None:
         """An experiment was saved, the models listed and the steps read again: step 1, when its page was opened from
@@ -556,7 +603,7 @@ class MainWindow(QMainWindow):
             return inference.step_states()
         offered = getattr(self, "_offers", ())
         return chain.step_states(SbiSession(), label=record_words.label_of, kept=continuing.for_the_steps(offered),
-                                 kept_round=continuing.for_the_round(offered))
+                                 kept_round=continuing.for_the_round(offered), no_model=outdated.no_model())
 
     def _home_facts(self) -> HomeFacts:
         """What Home states, read now: Parameter inference's session and its six steps as last worked out (before
@@ -583,8 +630,13 @@ class MainWindow(QMainWindow):
         offers = inference.offers() if inference is not None else self._offers
         notice = inference.notice_on("home") if inference is not None else ""
         checks = inference.checks_summary() if inference is not None else None
-        return HomeFacts(session, self._step_states(), status, records, has_runs=bool(runs) or status.live,
-                         runs=runs, picks=picks, offers=offers, notice=notice, checks=checks)
+        facts = HomeFacts(session, self._step_states(), status, records, has_runs=bool(runs) or status.live,
+                          runs=runs, picks=picks, offers=offers, notice=notice, checks=checks)
+        if outdated.no_model():
+            return replace(facts, no_model=True, unread=_unread_folders())
+        if chain.first_time(has_records=bool(records), has_runs=facts.has_runs, session=session):
+            return replace(facts, needs_an_experiment=_needs_an_experiment())
+        return facts
 
     def _home_pressed(self) -> None:
         """Home's main button pressed, whatever it does: the sentence a press left on Home goes."""
@@ -599,7 +651,12 @@ class MainWindow(QMainWindow):
         step 1 is applied, and reads again at each load's end, as at every run's. "resume" takes the offer Home's next
         step names (``offer_pressed``), and "continue" the average begun and not finished that it names;
         "open_round" opens the Narrowing round page on the kept round Home names,
-        resuming nothing. Nothing while a run is live, with nothing read, or for an action this window does not know."""
+        resuming nothing. "type_a_model", "import_a_model" and "type_an_experiment" are the ways to give PRISM what it needs
+        first (``_give_it``), during a run too, which says itself what it holds off. Nothing else while a run is live, with
+        nothing read, or for an action this window does not know."""
+        if action in _GIVES:
+            self._give_it(action)
+            return
         if controller().is_live():
             return
         offered = getattr(getattr(self._built.get("home"), "next", None), "offer", None)
@@ -801,6 +858,7 @@ class MainWindow(QMainWindow):
             self.shell.rail.repaint()
             self._build(part)
         widget = self.shell.part_widget(part)
+        self._look_for_models()
         if part == "inference" and part in self._built:
             self._inference_opened = True
         records = self._built.get("records")
@@ -1005,6 +1063,7 @@ class MainWindow(QMainWindow):
         """The window came to the front, or went from it: in front, an end whose page is in sight is seen."""
         super().changeEvent(event)
         if event.type() == QEvent.ActivationChange and self.isActiveWindow():
+            self._look_for_models()          # a person may have put one there by hand meanwhile
             self._seen()
 
     @reported(QMainWindow.keyPressEvent)

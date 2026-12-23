@@ -22,7 +22,7 @@ from tests._window_helpers import _apply, _line, _pick, _units_file
 pytestmark = pytest.mark.usefixtures("typed_listed")
 
 #: The typed model as the window names it.
-TYPED_WORDS = "Hair bundle, gating spring, 3D (typed)"
+TYPED_WORDS = "HAIRBUNDLEGATINGSPRING3D"
 #: The pages of Parameter inference built on the step page, by their files beside it.
 REBUILT = ("config_tab.py", "prior_tab.py", "posterior_tab.py", "validate_tab.py", "infer_tab.py", "tsnpe_tab.py")
 #: The files of a check's page, its form and its result, beside the Checks list's.
@@ -171,9 +171,9 @@ def test_the_prior_step_and_homes_picks_load_the_set_path_only_as_a_build_or_a_l
     assert proc.returncode == 0, proc.stderr
 
 
-def test_a_list_with_no_model_says_why_and_applies_nothing(monkeypatch):
-    """With no model a training on sets of recordings trains, the list is empty, the rows of the new design stand out
-    of sight, and the step says why under its foot and beside its greyed button; a press applies nothing."""
+def test_a_list_with_no_model_says_why_and_applies_nothing(monkeypatch, typed_listed):
+    """With no model a training on sets of recordings trains, the list is empty, the form stands out of sight with the ways
+    to a model in its place, and the step says why under its foot and beside its greyed button; a press applies nothing."""
     from tests._fixtures import models_listed
     models_listed(monkeypatch, lambda: ())
     screen, page = _first_step()
@@ -182,8 +182,8 @@ def test_a_list_with_no_model_says_why_and_applies_nothing(monkeypatch):
     foot = page.foot
     first = foot.facts.rows()[0]
     assert (first.kind, first.sentence.plain_text()) == (
-        "err", "Error. No model can be trained here yet: type one, with a parameter to infer, or import one, under Your "
-               "own models.")
+        "lock", "Blocked. Needs a model with a parameter to infer: type one, or import one.")
+    assert page.none_block.isVisibleTo(page) and not page.form.isVisibleTo(page)
     assert not foot.main_button.isEnabled() and foot.reason.text() == "Cannot start: no model can be trained."
     page._build_config()
     assert screen.session.draft is None
@@ -696,8 +696,8 @@ def test_the_fold_counts_the_choices_changed_in_it_and_stays_as_it_was_left():
 
 
 def test_a_model_chosen_reads_its_units_file_again_and_a_drawing_does_not(monkeypatch):
-    """The units file is read as its model is chosen, so a file written since says its new units; drawing the page,
-    whatever it says of the units, reads it no more."""
+    """The units file is read as its model is chosen, and once at a reading of the page, so a file written since says its
+    new units; drawing the page, whatever it says of the units, reads it no more."""
     from core.Helpers import file_manager
     hopf_listed(monkeypatch, units=True)
     declared, reads = ["kHz ms nm pN"], []
@@ -709,8 +709,10 @@ def test_a_model_chosen_reads_its_units_file_again_and_a_drawing_does_not(monkey
     read = len(reads)
     page.redraw()
     page.refresh_local_gates()
-    page.read_facts()
     assert len(reads) == read, "a drawing read the units file again"
+    page.read_facts()
+    assert len(reads) == read + 1, "a reading of the page read the units file more than once, or not at all"
+    read = len(reads)
     declared[0] = "s pN nm ms"
     _pick(page.model_combo, TYPED_MODEL)
     assert len(reads) == read + 1, "choosing a model read more than its own units file"
@@ -5974,17 +5976,17 @@ def test_the_saved_view_lists_set_posteriors_with_their_kind_and_the_pass_rule(t
         page.read_facts()
         table = page.saved_table.view.model()
         shown = [[table.item(row, column).text() for column in (0, 2, 3, 4)] for row in range(table.rowCount())]
-        assert shown == [["dev_n", "Narrowed", "obs_2026_12_08", "Passed at its round's design"],
-                         ["dev_avg", "Average of 2", "development", "Passed at 3 of 3 designs"],
+        assert shown == [["dev_n", "Narrowed", "obs_2026_12_08", "Passed at its round's set"],
+                         ["dev_avg", "Average of 2", "development", "Passed at 3 of 3 sets"],
                          ["dev_s2", "One training", "development", "Not checked"],
-                         ["dev_s1", "One training", "development", "Passed at 0 of 3 designs"]], shown
+                         ["dev_s1", "One training", "development", "Passed at 0 of 3 sets"]], shown
         listed = {page.post_picker.combo.itemData(at) for at in range(page.post_picker.combo.count())}
         assert listed - {None, ""} == {narrowed, average, two, one}, listed
         page.saved_table.select_row(1)
         assert page.post_picker.key() == average
         page.read_facts()
         said = _facts(page)
-        assert any(kind == "info" and words.startswith("Information. It passed the pass rule at all 3 designs, read last on 7 Dec")
+        assert any(kind == "info" and words.startswith("Information. It passed the pass rule at all 3 sets, read last on 7 Dec")
                    for kind, words in said), said
         assert ("info", "Information. It was trained for the experiment development, the one step 1 holds.") in said, said
         seen = recording_dispatch(monkeypatch)
@@ -6035,10 +6037,10 @@ def test_a_saved_record_that_cannot_be_read_is_said_and_every_other_stays_listed
         listed = {page.post_picker.combo.itemData(at) for at in range(page.post_picker.combo.count())} - {None, ""}
         boxes = {ident for ident, _box in page.average_boxes}
         if torn == "posterior":
-            want = {"dev_s1": "Passed at 1 of 3 designs", "dev_s2": "Passed at 0 of 3 designs"}
+            want = {"dev_s1": "Passed at 1 of 3 sets", "dev_s2": "Passed at 0 of 3 sets"}
             kept, said = {one, two}, "Attention. A saved posterior cannot be read, so it is not listed: "
         else:
-            want = {"dev_s1": "Passed at 1 of 3 designs", "dev_s2": "Not checked", "dev_s3": "Not checked"}
+            want = {"dev_s1": "Passed at 1 of 3 sets", "dev_s2": "Not checked", "dev_s3": "Not checked"}
             kept, said = {one, two, three}, "Attention. A check's record cannot be read, so what it says is left out: "
         assert (shown, listed, boxes) == (want, kept, kept), (shown, listed, boxes)
         facts = [words for kind, words in _facts(page) if kind == "warn" and words.startswith(said)]
@@ -6097,14 +6099,14 @@ def test_pass_rule_of_reads_the_newest_full_size_record_for_each_design():
     reading = set_readings.pass_rule_of(manifests, "post", sets=sets)
     assert [(one.design, one.state, one.record) for one in reading.designs] == [
         ("spontaneous-pair", "Passed", "a"), ("bench", "Failed", "b"), ("largest", "Passed", "a")]
-    assert (reading.passed, reading.of, reading.words) == (2, 3, "Passed at 2 of 3 designs")
+    assert (reading.passed, reading.of, reading.words) == (2, 3, "Passed at 2 of 3 sets")
     assert set_readings.pass_rule_of(manifests[2:3], "post", sets=sets).words == "Not checked"
     narrowed = set_readings.pass_rule_of([record("e", "2026-12-09T12:00:00+00:00", {"round": True})], "post",
                                          narrowed=True)
     assert [(one.words, one.state, one.deciding) for one in narrowed.designs] == [
         ("spontaneous-pair", "Does not apply", False), ("bench", "Does not apply", False),
-        ("largest", "Does not apply", False), ("At its round's design", "Passed", True)]
-    assert (narrowed.passed, narrowed.of, narrowed.words) == (1, 1, "Passed at its round's design")
+        ("largest", "Does not apply", False), ("At its round's set", "Passed", True)]
+    assert (narrowed.passed, narrowed.of, narrowed.words) == (1, 1, "Passed at its round's set")
 
 
 def test_pass_rule_of_reads_a_verdict_only_from_true_or_false():
@@ -6127,7 +6129,7 @@ def test_pass_rule_of_reads_a_verdict_only_from_true_or_false():
     assert [(one.design, one.state, one.record, one.unread) for one in reading.designs] == [
         ("spontaneous-pair", "Not run yet", None, True), ("bench", "Failed", "a", False),
         ("largest", "Not run yet", None, True)]
-    assert (reading.passed, reading.of, reading.words) == (0, 1, "Passed at 0 of 3 designs")
+    assert (reading.passed, reading.of, reading.words) == (0, 1, "Passed at 0 of 3 sets")
     alone = set_readings.pass_rule_of(manifests[1:], "post", sets=sets)
     assert ([one.state for one in alone.designs], alone.words) == (["Not run yet"] * 3, "Not checked")
     assert not any(one.unread for one in set_readings.pass_rule_of(manifests[:1], "post", sets=sets).designs)
@@ -6159,12 +6161,12 @@ def test_a_designs_verdict_is_the_newest_reading_of_its_recordings():
         return [(one.state, one.record, one.read_as, one.elsewhere) for one in reading.designs], reading.words
 
     whole = record("a", "2026-12-07", *((design_read(name, quiet), True) for name in set_readings.DESIGNS))
-    assert said([whole]) == ([("Passed", "a", name, None) for name in set_readings.DESIGNS], "Passed at 3 of 3 designs")
+    assert said([whole]) == ([("Passed", "a", name, None) for name in set_readings.DESIGNS], "Passed at 3 of 3 sets")
     alone = record("b", "2026-12-08", (design_read("spontaneous-pair", quiet), False))
     assert said([whole, alone])[0][:2] == [("Failed", "b", "spontaneous-pair", None)] * 2
     after = record("c", "2026-12-09", (design_read("bench", quiet), True))
     assert said([after, whole, alone]) == ([("Passed", "c", "bench", None)] * 2 + [("Passed", "a", "largest", None)],
-                                           "Passed at 3 of 3 designs")
+                                           "Passed at 3 of 3 sets")
     # the hair bundle's own sets, for a posterior trained for it: another usual set, and another drive
     (tone,) = trained.conditions
     louder = dataclasses.replace(trained, conditions=(dataclasses.replace(tone, components=(dataclasses.replace(
@@ -6173,7 +6175,7 @@ def test_a_designs_verdict_is_the_newest_reading_of_its_recordings():
                        (louder, "4 recordings of 10 s, 2 spontaneous and 2 driven, under other drives")):
         read = record("d", "2026-12-08", (design_read("bench", own), True))
         assert said([read], set_readings.sets_of(trained))[0][1] == ("Not run yet", None, "", ("d", words))
-        assert said([read], set_readings.sets_of(trained))[1] == ("Passed at 1 of 3 designs" if own is quiet else
+        assert said([read], set_readings.sets_of(trained))[1] == ("Passed at 1 of 3 sets" if own is quiet else
                                                                   "Read at other recordings")
     # a record of an earlier build, by its digest alone
     old = record("e", "2026-12-08", (design_read("bench", text=False), True))

@@ -25,9 +25,8 @@ _DOING = {"model": "Choose a model", "prior": "Choose a prior", "training": "Set
 # are counted and a deciding check that applies is still open
 _IN_HAND = ("model", "prior", "training", "checks", "infer")
 
-# the typed model of the hair bundle with its gating spring, as the window names it; any other model of your own keeps
-# the name it was stored under
-_MODEL_NAMES = {"HAIRBUNDLEGATINGSPRING3D": "Hair bundle, gating spring, 3D (typed)"}
+# what step 1 is doing while there is no model to choose
+_NONE_TO_CHOOSE = "Type or import one"
 
 # the experiment applied, as Home's sentence of what was in use last time says it, and its last words
 _EXPERIMENT = "the experiment {}"
@@ -40,7 +39,9 @@ class StepState:
     ``rail_words`` is the step's second line in the rail. A step that is done holds a record or a model, and its
     detail is that name; any other detail is words, which a sentence writes with a small first letter. ``pending``
     says the step holds something and a choice on its page differs from it. ``may_be_in_hand`` says the step can be
-    the step in hand at all: Checks only while its checks are counted."""
+    the step in hand at all: Checks only while its checks are counted. ``outdated`` says why what the step holds
+    can no longer be gone on from (``core.gui.outdated.Outdated``); None where it can, and for a step that holds
+    nothing."""
     key: str
     number: int
     marker: str
@@ -51,6 +52,7 @@ class StepState:
     done: bool
     pending: bool = False
     may_be_in_hand: bool = True
+    outdated: object = None
 
     @property
     def spoken(self) -> str:
@@ -65,11 +67,8 @@ class StepState:
 
 
 def model_label(name) -> str:
-    """A model as the window names it: the typed hair-bundle model by its words, any other model of your own as it was
-    stored, and "unnamed" for anything that is not a name."""
-    if isinstance(name, str) and name:
-        return _MODEL_NAMES.get(name, name)
-    return "unnamed"
+    """A model as the window names it: as it was stored, and "unnamed" for anything that is not a name."""
+    return name if isinstance(name, str) and name else "unnamed"
 
 
 def _narrowed(posterior) -> bool:
@@ -119,16 +118,16 @@ def _kept_words(kept, what: str) -> "tuple[str, str] | None":
 
 
 def _state(key: str, marker: str, detail: str, rail_words: str, can_start: bool, pending: bool = False,
-           may_be_in_hand: bool = True) -> StepState:
+           may_be_in_hand: bool = True, outdated=None) -> StepState:
     return StepState(key, keys.step_number(key), marker, _WORDS[marker], detail, rail_words, can_start,
-                     marker == "done", pending, may_be_in_hand)
+                     marker == "done", pending, may_be_in_hand, outdated)
 
 
 def _counted(checks) -> "tuple[str | None, str, str, str, bool]":
     """What Checks says of the checks' summary ``checks``, read by its attributes: its marker, None while a deciding
     check that applies is open and none failed or needs a closer look; its words in the rail; its detail, the headline
     with the summary's second line in brackets after it; its count, "2 of 6 passed", or the summary's own count where it
-    has one, "2 of 3 designs passed"; and whether it may be the step in hand. With none open, failed or to look closer
+    has one, "2 of 3 sets passed"; and whether it may be the step in hand. With none open, failed or to look closer
     at, a deciding check no run can pass for the posterior in use reads "Attention" and leaves the step in hand to the
     next step: it is not passed, and no run of this step can pass it."""
     count = (getattr(checks, "count_words", "") or
@@ -149,7 +148,8 @@ def _counted(checks) -> "tuple[str | None, str, str, str, bool]":
 
 def step_states(session, *, live: str | None = None, stopping: bool = False, pending: frozenset = frozenset(),
                 checks=None, observation_on_offer: bool = False, label: Callable[[object], str] | None = None,
-                retrying: bool = False, kept=None, kept_round=None) -> tuple[StepState, ...]:
+                retrying: bool = False, kept=None, kept_round=None, no_model: bool = False,
+                outdated=None) -> tuple[StepState, ...]:
     """The six steps' states, in the steps' order, from what ``session`` holds.
 
     ``live`` is the key of the step whose run is live, ``stopping`` whether that run is stopping, and ``retrying``
@@ -165,16 +165,24 @@ def step_states(session, *, live: str | None = None, stopping: bool = False, pen
     kept training to resume, by its place in an average and the pass it holds, or an average begun and not finished,
     by the trainings it finished; anything offered to step 6 changes nothing of step 3. ``kept_round`` is what they
     offer step 6, the same way: a kept narrowing round to resume, or a narrowing round's average to continue.
+    ``no_model`` says that PRISM holds no model, so that with none applied step 1 has one typed or imported, and every step
+    after it needs one. ``outdated`` is what the session holds that can no longer be gone on from, by the step that holds
+    it (``core.gui.outdated.read``): that step reads "Attention" with why, and is in hand again, and the steps after it
+    need what it is to hold in its place.
 
-    For each step the first rule that holds decides: a live run, a change not applied, what the step holds, for steps
-    3 and 6 what is offered to them, which needs nothing first since a kept training names its own records and a
-    continuation loads them, what the step needs first, and last "Now" for the step in hand or "To come" for any
-    other."""
+    For each step the first rule that holds decides: a live run, what can no longer be gone on from, a change not
+    applied, what the step holds, for steps 3 and 6 what is offered to them, which needs nothing first since a kept
+    training names its own records and a continuation loads them, what the step needs first, and last "Now" for the step
+    in hand or "To come" for any other."""
     draft = getattr(session, "draft", None)
     prior = getattr(session, "inf_prior", None)
     posterior = getattr(session, "posterior", None)
     observation = getattr(session, "observation", None)
-    narrowed, several = _narrowed(posterior), len(variables_of(posterior)) > 1
+    outdated = outdated or {}
+    # what the steps after can go on from
+    prior_held = None if "prior" in outdated else prior
+    posterior_held = None if "training" in outdated else posterior
+    narrowed, several = _narrowed(posterior_held), len(variables_of(posterior_held)) > 1
     counted = checks is not None
 
     def named(record) -> str:
@@ -194,14 +202,19 @@ def step_states(session, *, live: str | None = None, stopping: bool = False, pen
     needs = {
         "model": None,
         "prior": None if draft is not None else "Needs a model",
-        "training": None if prior is not None else "Needs a prior",
-        "checks": ((None if getattr(checks, "can_check", False) is True else "Needs a prior") if counted
+        "training": None if prior_held is not None else "Needs a prior",
+        "checks": ("Needs a prior" if prior is not None and prior_held is None
+                   else "Needs a posterior" if posterior is not None and posterior_held is None
+                   else (None if getattr(checks, "can_check", False) is True else "Needs a prior") if counted
                    else "Needs a prior" if prior is None else "Needs a posterior" if posterior is None else None),
-        "infer": None if posterior is not None else "Needs a posterior",
-        "narrowing": ("Needs a posterior" if posterior is None else "Needs a posterior of one variable" if several
-                      else "Needs a prior" if prior is None else None if observation_on_offer
+        "infer": None if posterior_held is not None else "Needs a posterior",
+        "narrowing": ("Needs a posterior" if posterior_held is None else "Needs a posterior of one variable" if several
+                      else "Needs a prior" if prior_held is None else None if observation_on_offer
                       else "Needs an observation"),
     }
+    first = getattr(outdated.get("model"), "needs", "") or ("Needs a model" if draft is None and no_model else "")
+    if first:                                # nothing after step 1 can start before it is applied again
+        needs = {key: first if key != "model" else None for key in needs}
 
     states, waiting = [], {}
     for place in keys.STEPS:
@@ -210,6 +223,10 @@ def step_states(session, *, live: str | None = None, stopping: bool = False, pen
         if key == live:
             words = "Stopping" if stopping else "Waiting to try again" if retrying else "Running"
             states.append(_state(key, "now", words, f"Now: {words.lower()}", can_start, may_be_in_hand=may))
+        elif key in outdated:
+            why = outdated[key]
+            words = f"{why.words[:1].lower()}{why.words[1:]}"
+            states.append(_state(key, "warn", f"{holds[key]}: {words}", f"Attention: {words}", can_start, outdated=why))
         elif key in pending:
             states.append(_state(key, "warn", "Changed, not applied", "Changed, not applied", can_start,
                                  holds[key] is not None, may))
@@ -228,7 +245,7 @@ def step_states(session, *, live: str | None = None, stopping: bool = False, pen
                 waiting[key] = (detail, f"Now: {count}")
         else:
             states.append(_state(key, "later", "", "To come", True, may_be_in_hand=may))
-            doing = _DOING.get(key, "")
+            doing = _NONE_TO_CHOOSE if key == "model" and no_model else _DOING.get(key, "")
             waiting[key] = (doing, f"Now: {doing.lower()}")
     in_hand = step_in_hand(states)
     if in_hand in waiting:
@@ -333,10 +350,11 @@ def next_step(session, states, *, run=None, picks=None, offers=(), checks=None) 
     offered for, the button takes the offer and "See what happened" stands beside it). Then the newest offer that can be
     taken: resume a kept training, for a kept narrowing round the page that lists it, or continue an average begun and
     not finished on its own step, a narrowing round's on the Narrowing round step. Then, with no model chosen and
-    a model in use last time, what was in use last time, which the button applies and loads, staying on Home. Then the step in
-    hand among ``states``, which reads the steps in their order (no model, no prior, no posterior, a deciding check that
-    applies still open, no observation); otherwise nothing is waiting, and the narrowing round is offered, or Records
-    once the posterior in use is a narrowed one, or one of several variables, which no round narrows."""
+    a model in use last time, what was in use last time, which the button applies and loads, staying on Home. Then the
+    step in hand among ``states``, which reads the steps in their order (no model, no prior, no posterior, a deciding
+    check that applies still open, no observation), with why where the step holds what can no longer be gone on from;
+    otherwise nothing is waiting, and the narrowing round is offered, or Records once the posterior in use is a narrowed
+    one, or one of several variables, which no round narrows."""
     place = getattr(run, "place", None)
     if place is not None:
         part, page = place
@@ -369,7 +387,10 @@ def next_step(session, states, *, run=None, picks=None, offers=(), checks=None) 
         headline = getattr(checks, "headline", "")
         return replace(_NEXT["checks"], sentence=headline if isinstance(headline, str) else "")
     if in_hand is not None:
-        return _NEXT[in_hand]
+        why = next((getattr(state, "outdated", None) for state in states if state.key == in_hand), None)
+        if why is None:
+            return _NEXT[in_hand]
+        return replace(_NEXT[in_hand], sentence=why.sentence, heading=why.heading or _NEXT[in_hand].heading)
     if _narrowed(getattr(session, "posterior", None)):
         return Next("Next: nothing is waiting", "A narrowing round was made: the posterior in use is the narrowed "
                     "one.", "Open Records", "records", None)

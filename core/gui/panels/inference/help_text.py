@@ -1,17 +1,16 @@
-"""The inference steps' "?"-badge help copy, keyed by field. Shared: several keys serve two or
-three steps (tobs, num_runs, run_size), so there is one table rather than one per step. Also
-listed in Help, through the inference_tabs module path."""
-
+"""The inference steps' "?"-badge help copy, keyed by field. Shared: a key may serve several
+steps, so there is one table rather than one per step. Also listed in Help, through the
+inference_tabs module path, each entry under the name its setting has on its page (``NAMES``)."""
 
 # Help text shown by the "?" badge next to each option. Drafted from the code/science; user reviews.
 HELP = {
     "model": "Which model to train a posterior for. Listed are the models you typed, each with its prior screened on its "
              "own simulator. A training needs one with at least one experiment that can be used.",
-    "experiment": "The experiment the posterior is trained for: a file at the top of the model's folder of "
-                  "experiments (Resources/Models/<model>/experiments). Its family is the range of designs a "
-                  "training draws its recordings from — how many, how long, spontaneous or driven, at which "
-                  "tones — and its frame interval the time between two frames. A posterior reads only "
-                  "recordings of a design its family holds.",
+    "experiment": "The experiment the posterior is trained for, typed under Your own models or here, and kept in "
+                  "the model's folder of experiments (Resources/Models/<model>/experiments). Its family is the "
+                  "range of the sets of recordings a training draws — how many, how long, spontaneous or driven, "
+                  "at which tones — and its frame interval the time between two frames. A posterior reads only "
+                  "sets of recordings its family holds.",
     "sets": "What each recording is read by. The generic numbers are computed the same way for any model, "
             "whole or by group; the numbers between variables say how each pair of variables moves together, "
             "for an experiment that records several; the learned part reads each recording's trace and "
@@ -25,8 +24,8 @@ HELP = {
             "simulator uses them to generate a synthetic observation.",
     "n_samples": "How many draws are taken from the posterior for the estimates, the corner plot and the check of "
                  "what it predicts. More draws make the percentiles steadier and the run longer.",
-    "prior": "Load a saved prior from the store, or choose “(from scratch)” to construct a new "
-             "stability-screened parameter prior.",
+    "prior": "A prior saved in Records, to load in place of building a new one. It holds the parameters "
+             "that keep the model stable, over the ranges of the bounds file it was built on.",
     "tsnpe_obs": "The observation to narrow around. An inference in step 5 makes one -- an amortized "
                  "posterior has none when it is SAVED, which is why there is a list here rather than an "
                  "automatic choice. A posterior already narrowed takes only the observation it was "
@@ -74,10 +73,17 @@ HELP = {
              "those numbers mean — it never converts them, so changing it re-interprets your files "
              "rather than rescaling them. Plot axes and unit labels follow this choice. Frequency is "
              "special: the pipeline consumes a drive frequency as inverse cell TIME, so for an `ms` cell "
-             "the frequency unit must be kHz — a mismatch is reported when the config is built.",
+             "the frequency unit must be kHz — a mismatch is said when a prior is built or loaded.",
     "units_mode": "Take the units from the model's units file (units.json or units.txt in "
                   "Resources/Models/<model>), or type them directly as space-separated tokens.",
     "units_text": "Space-separated unit tokens, one per physical dimension — e.g. “nm ms pN kHz”. Any "
                   "unit pint understands works; they are matched to quantities by DIMENSION, not order.",
 }
 
+#: The name each entry has in Help: the control whose label it is called by there, by its field key
+#: (``core.gui.fields.label``), or the words themselves where several entries are of one control.
+NAMES = {"tsnpe_obs": ("observation",), "tsnpe_hpd": ("hpd_level",), "tsnpe_dirs": ("n_directions",),
+         "sweep_iters": ("num_iterations",), "sweep_max_sets": ("max_sets",), "sweep_step": ("walk_step",),
+         "sweep_units": ("stability_units",), "cluster_size": ("min_cluster_size",), "cluster_samples": ("min_samples",),
+         "bounds_source": "Bounds file, chosen or typed", "units_mode": "Units, from the file or typed",
+         "units_text": "Units, as they are typed"}

@@ -48,15 +48,15 @@ ALL_DESIGNS_KEY = "pass_rule"
 SET_GROUPS = ("The pass rule", "Informs, and a tool", "What the data can tell")
 #: The words of a design's button before a record of it exists and after; of an informing check's before; of the one
 #: button that runs the pass rule at every design, one after another; and of the button that stops the pass rule.
-AT_THIS_DESIGN_WORDS = "Run at this design"
-AGAIN_AT_THIS_DESIGN_WORDS = "Run again at this design"
+AT_THIS_DESIGN_WORDS = "Run at this set"
+AGAIN_AT_THIS_DESIGN_WORDS = "Run again at this set"
 RUN_WORDS = "Run"
-ALL_THREE_WORDS = "Run the pass rule at all three designs"
+ALL_THREE_WORDS = "Run the pass rule at all three sets"
 STOP_THE_RULE_WORDS = "Stop the pass rule…"
 #: The words of the buttons, on their own pages, that run the identifiability report, the local map and the rough report;
 #: and of the button of the first two's rows at the Checks step, which opens the page both stand on.
 RUN_REPORT_WORDS = "Run the report"
-RUN_MAP_WORDS = "Map at this design"
+RUN_MAP_WORDS = "Map at this set"
 RUN_ROUGH_WORDS = "Run the rough report"
 OPEN_PAGE_WORDS = "Open its page"
 
@@ -80,9 +80,9 @@ SET_CHECKS: tuple[CheckEntry, ...] = (
                "observation's, at the largest set the ranges hold?",
                "The pass rule", "Decides", AT_THIS_DESIGN_WORDS, STOP_THE_RULE_WORDS, "diagnostic", "sets",
                "pass rule"),
-    CheckEntry(DESIGN_KEY.format(ROUND), 4, "At its round's design",
+    CheckEntry(DESIGN_KEY.format(ROUND), 4, "At its round's set",
                "Is the narrowed posterior honest about its uncertainty, and do its draws simulate recordings like the "
-               "observation's, at the design of the observation its round narrowed it on?",
+               "observation's, at the recordings of the observation its round narrowed it on?",
                "The pass rule", "Decides", AT_THIS_DESIGN_WORDS, STOP_THE_RULE_WORDS, "diagnostic", "sets",
                "pass rule"),
     CheckEntry("step", 5, "Step check",
@@ -98,11 +98,11 @@ SET_CHECKS: tuple[CheckEntry, ...] = (
                "Trains, checks and infers at a small size on the graphics card.",
                "Informs, and a tool", "Tool", RUN_WORDS, STOP_THIS_WORDS, "", None, None),
     CheckEntry("report", 9, "The identifiability report",
-               "How much does the posterior narrow each parameter, at each design and each set of variables?",
+               "How much does the posterior narrow each parameter, at each set of recordings and each set of variables?",
                "What the data can tell", "Informs", RUN_REPORT_WORDS, STOP_THIS_WORDS, "diagnostic", "sets",
                "identifiability report"),
     CheckEntry("local_map", 10, "The local map",
-               "How much do a design's recordings tell of each parameter near a point, as the posterior reads them?",
+               "How much do a set's recordings tell of each parameter near a point, as the posterior reads them?",
                "What the data can tell", "Informs", RUN_MAP_WORDS, STOP_THIS_WORDS, "diagnostic", "sets",
                "local map"),
     CheckEntry("rough", 11, "The rough report",

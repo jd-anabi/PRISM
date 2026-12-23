@@ -2,13 +2,14 @@
 experiment of one is typed on.
 
 Three pages in one part. The list names each model over what it holds and how many records used it, with the buttons that
-open it in the builder, open its experiments, open its folder and delete it, and each file that failed to load with the
-reason and the button that opens its folder. Its two actions type a model, which opens the builder on a blank form, and
-import one from a folder. The builder's "Back to your models" returns to the list and keeps what the form holds; before
-another model takes the form, the list asks where something was typed there and not saved. The page of an experiment is
-the same in both, and goes back to where it was opened from: the list, or the first step of Parameter inference, which
-opens it through the window (``open_experiment``). The part opens on the list in every launch and shows the page last shown
-after that; the page is never stored.
+open it in the builder, open its experiments, open its folder and delete it, then each file that failed to load and each
+folder that holds no model's file, with the reason and the button that opens the folder. Its two actions type a model,
+which opens the builder on a blank form, and import one from a folder; Home and the first step of Parameter inference
+ask for them too while there is no model (``type_a_model``, ``import_a_model``). The builder's "Back to your models"
+returns to the list and keeps what the form holds; before another model takes the form, the list asks where something was
+typed there and not saved. The page of an experiment is the same in both, and goes back to where it was opened from: the
+list, or the first step of Parameter inference, which opens it through the window (``open_experiment``). The part opens on
+the list in every launch and shows the page last shown after that; the page is never stored.
 """
 import logging
 from collections import Counter
@@ -157,7 +158,7 @@ class ModelsScreen(QWidget):
         self.type_button = style.set_class(QPushButton(style.access_key(TYPE_WORDS)), cls="primary")
         self.type_button.clicked.connect(self._open_builder)
         self.import_button = QPushButton(IMPORT_WORDS)
-        self.import_button.clicked.connect(self._import_pressed)
+        self.import_button.clicked.connect(lambda _checked=False: self._import_pressed())
         head.add_action(self.type_button)
         head.add_action(self.import_button)
         self.page.add_fixed(head)
@@ -216,6 +217,16 @@ class ModelsScreen(QWidget):
         it opened closed; on the list, which has no setting, the button that opens the builder, which starts no run."""
         page = {"builder": self.builder, "experiment": self.experiment}.get(self.current_page())
         return self.type_button if page is None else page.first_focus()
+
+    # ── what Home and the first step ask for ──
+    def type_a_model(self) -> None:
+        """The builder on a blank form, as "Type a model" opens it."""
+        self._open_builder()
+
+    def import_a_model(self) -> bool:
+        """A model's folder asked for and copied in, as "Import a model…" does it. Whether a model came in, which the list
+        then says."""
+        return self._import_pressed()
 
     def _turn_to(self, name: str) -> None:
         """Show a page from a button of this part, and give its first stop the keyboard, as a move does."""
@@ -321,16 +332,16 @@ class ModelsScreen(QWidget):
         """"Open the folder" of a model: its own, in Windows' file window."""
         plans.open_folder(config.model_folder(name))
 
-    def _import_pressed(self) -> None:
+    def _import_pressed(self) -> bool:
         """"Import a model…": a folder is asked for, read, and copied in; the list and the window then name its model,
         and the page says what came in and what did not. A folder that cannot come in is told with the reason, and
         nothing of it is there; the models are read again all the same, since one put there by hand while PRISM is open
-        may be what the reason speaks of."""
+        may be what the reason speaks of. Whether a model came in."""
         if self._held_off("importing"):
-            return
+            return False
         folder = choose_folder(self, CHOOSER_TITLE)
         if not folder or self._held_off("importing"):        # a run may have started while the folder was chosen
-            return
+            return False
         self._say_imported(None)
         listed, found, problem = registry.user_model_names(), None, ""
         QApplication.setOverrideCursor(Qt.WaitCursor)
@@ -347,9 +358,10 @@ class ModelsScreen(QWidget):
             if registry.user_model_names() != listed:
                 self._on_saved("")
             self._tell("Model not imported", problem, "err")
-            return
+            return False
         self._say_imported(found)
         self._on_saved(found.name)
+        return True
 
     def _delete_user_model(self, name: str):
         """"Delete": asked first, in words that say what goes, where to, and what stays; then the whole folder is moved
@@ -434,9 +446,9 @@ class ModelsScreen(QWidget):
         self._notice_box.setVisible(bool(self._notices))
 
     def refresh_models(self) -> None:
-        """Rebuild the user-model list (one row per registered model + any startup load failures). The rows it held are
-        taken away by name, never through the layout's items: the wrapper of an item stays registered after its
-        layout has let the item go."""
+        """Rebuild the user-model list: one row per registered model, then one for each file that did not load and each
+        folder that holds no model's file. The rows it held are taken away by name, never through the layout's items: the
+        wrapper of an item stays registered after its layout has let the item go."""
         for w in self._model_rows:
             self._models_list.removeWidget(w)
             w.setParent(None)
@@ -444,7 +456,8 @@ class ModelsScreen(QWidget):
         names = registry.user_model_names()
         self._model_rows = [ModelRow(name, opens=self._edit_user_model, opens_experiments=self._open_experiments,
                                      opens_folder=self._open_folder, deletes=self._delete_user_model) for name in names]
-        self._model_rows += [_FailedRow(path, msg, opens_folder=plans.open_folder) for path, msg in registry.load_errors]
+        self._model_rows += [_FailedRow(path, msg, opens_folder=plans.open_folder) for path, msg in
+                             (*registry.load_errors, *registry.folders_without_a_model())]
         if not self._model_rows:
             self._model_rows = [Sentence(NONE_TEXT)]
         for row in self._model_rows:

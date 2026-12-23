@@ -11,17 +11,18 @@ The models listed are the typed ones, those a training on sets of recordings tra
 page is built, at its readings and when a model of one's own is saved or deleted; a line under the list says when it
 holds one model alone. One with no experiment that can be used says so under the experiment, where it offers to make
 one, and cannot be applied. The experiment for training is one of the files at the top of the model's folder of
-experiments, read with the model and at the page's readings, opening on ``development`` when nothing is remembered; the
-family it draws from and the variables it records are said under it in one line. "Open" and "New…" beside it ask the
-window for the page an experiment is typed on (``experiment_wanted``), which shows the one it saved here
-(``choose_experiment``), nothing applied. What each recording is read by, the statistic
-sets and the learned part, opens at the hybrid (the generic numbers whole and the learned part, with the numbers between
-variables for an experiment that records several) at every launch and is never remembered. Its usual value follows the
-experiment shown, and so do sets nobody chose; a choice, by an edit, a plan or a chain of loads, stands, but for the
-numbers between variables, which an experiment of one variable leaves out, the row saying so, until one of several
-brings them back. A choice that reads nothing is refused under the learned part, as the trainer refuses it. The model
-and the experiment are put back as they were last applied, as choices; nothing else is read from the settings file, and
-nothing is written but by applying.
+experiments, read with the model and at the page's readings, opening on the one named ``development``, where there is
+one, else on the first, when nothing is remembered; the family it draws from and the variables it records are said under
+it in one line. "Open" and "New…" beside it ask the window for the page an experiment is typed on
+(``experiment_wanted``), which shows the one it saved here (``choose_experiment``), nothing applied. With no model in the
+list the two ways to give PRISM one stand in the form's place (``model_wanted``). What each recording is read by, the
+statistic sets and the learned part, opens at the hybrid (the generic numbers whole and the learned part, with the
+numbers between variables for an experiment that records several) at every launch and is never remembered. Its usual
+value follows the experiment shown, and so do sets nobody chose; a choice, by an edit, a plan or a chain of loads,
+stands, but for the numbers between variables, which an experiment of one variable leaves out, the row saying so, until
+one of several brings them back. A choice that reads nothing is refused under the learned part, as the trainer refuses
+it. The model and the experiment are put back as they were last applied, as choices; nothing else is read from the
+settings file, and nothing is written but by applying.
 
 A chain of loads, as Home's "Continue with these" starts one, applies its model and its options asking nothing
 (``apply_quietly``), a model the list holds alone; one it does not hold applies nothing, and the chain says why
@@ -62,10 +63,11 @@ from ... import chain, check_lineage, design, fields, plans, settings, style, te
 from ...file_chooser import choose_file
 from ...remembered import (EXPERIMENT_KEY, LAST_USED_AT_KEY, LAST_USED_KEY, SETS_BOUNDS_KEY, SETS_MODEL_KEY,
                            experiment_names)
+from ...outdated import UNITS_BLOCKS
 from ...reported import reported
 from ...run.controller import controller
 from ...run.model import RunSpec
-from ...session import HYBRID, USUAL_EXPERIMENT, ConfigDraft, usual_sets
+from ...session import HYBRID, USUAL_EXPERIMENT, ConfigDraft, opens_on, usual_sets
 from ...step_facts import (NO_MODEL_BLOCKS, NOT_HELD, RECORDS_TEXT, UNLISTED_MODEL_BLOCKS, Fact, SelectionRow,
                            family_words, held_value, model_facts, model_in_use, sets_words, units_words,
                            variables_words)
@@ -78,6 +80,8 @@ from ...widgets.labeled_inputs import FloatField, IntField
 from ...widgets.marker import painted_icon
 from ...widgets.message_row import MessageRow
 from ...widgets.rule_table import Column, RuleTable, TextCell
+from ...widgets.ruled import SectionHead
+from ...widgets.ways_in import WaysIn
 from .check_forms import check_spec
 from .help_text import HELP
 from .prior_tab import bounds_folder_of, configuration_on
@@ -113,12 +117,18 @@ UNITS_UNREAD = "This model's units cannot be read: {}"
 #: Units held from a units file that gave no words, as a line under the row names them.
 THE_UNITS_FILE = "the model's units file"
 TYPED_HERE = "typed here"
+#: Where units in use come from that the model's file no longer gives.
+FILE_AS_IT_WAS = "the model's file as it was"
 #: Under the list of models, when it holds one alone.
 ONLY_MODEL_TEXT = "The only model listed."
 #: Said, and beside the main button (``NO_MODEL_BLOCKS``, which nothing on the page lifts), while the list holds no
-#: model.
-NO_MODEL_TEXT = ("No model can be trained here yet: type one, with a parameter to infer, or import one, under Your own "
-                 "models.")
+#: model: with none in PRISM, and with none that has a parameter to infer; and the same under "In use". The two ways to
+#: give PRISM one stand in the form's place, under the heading.
+NO_MODEL_TEXT = "Needs a model: type one, or import one."
+NONE_TO_TRAIN_TEXT = "Needs a model with a parameter to infer: type one, or import one."
+NO_MODEL_YET = "PRISM holds no model yet."
+NONE_TO_TRAIN_YET = "No model here has a parameter to infer, which a training needs."
+NO_MODEL_HEADING = "Start with a model"
 #: Said, and beside the main button, while the model shown is not among the models listed.
 NOT_LISTED_TEXT = "{} is not among the models listed: choose one of them."
 #: Why the step cannot take a model a press names, which the form never shows: in words a sentence of the press
@@ -563,10 +573,11 @@ class _SetsField:
 
     def usual_beside(self, held):
         """The usual value beside the settings ``held`` of the step, by their names: the sets' is that of the experiment
-        held there, the usual one where none is."""
+        held there, and where none is, that of the experiment the model's list opens on."""
         if self.key != "sets":
             return self.usual()
-        return engine_plans.sets_text(self._page.usual_sets_of(held.get("experiment") or USUAL_EXPERIMENT))
+        return engine_plans.sets_text(self._page.usual_sets_of(held.get("experiment")
+                                                              or self._page.form.rows["experiment"].usual()))
 
     def label_text(self) -> str:
         return self._row.label_text()
@@ -679,9 +690,18 @@ class ConfigPanel(StepPage):
         self.rough_page.pressed.connect(self._rough_pressed)
         self.rough_page.bounds_changed.connect(self._rough_bounds_changed)
         self.rough_page.joined.connect(self._a_stop_joined)
+        self.ways_in = WaysIn()
+        self.ways_in.asked.connect(self._want_a_model)
+        self.none_block = QWidget(self)
+        lines = QVBoxLayout(self.none_block)
+        lines.setContentsMargins(0, 0, 0, 0)
+        lines.setSpacing(design.scaled(design.GAP["block"]))
+        lines.addWidget(SectionHead(NO_MODEL_HEADING))
+        lines.addWidget(self.ways_in)
         at = self._body.indexOf(self.in_use) + 1
         self._body.insertWidget(at, self.back, 0, Qt.AlignLeft)
         self._body.insertWidget(at + 1, self.rough_page)
+        self._body.insertWidget(at + 2, self.none_block)
         self.back.setVisible(False)
         self.rough_page.setVisible(False)
         self._units_field = _UnitsField(self)
@@ -771,6 +791,21 @@ class ConfigPanel(StepPage):
                 self._units_read[model] = ("", "", f"{type(error).__name__}: {error}")
         return self._units_read[model]
 
+    def _read_the_units(self, model: str) -> None:
+        """The units file of the model shown, read again, for one written since: its line, and the box of typed units while
+        they come from that file."""
+        was = self._units_read.pop(model, None)
+        if not model or self._units_of(model) == was:
+            return
+        self._say_the_units_file()
+        if not self._typed():
+            self.units_text.blockSignals(True)
+            try:
+                self._seeded = self._units_of(model)[0]
+                self.units_text.setText(self._seeded)
+            finally:
+                self.units_text.blockSignals(False)
+
     def _units_said(self, override, model) -> str:
         """Units held as a sentence names them, and where they come from: "kHz ms nm pN, from the model's file"; a units
         file other than the model's, by its name."""
@@ -778,22 +813,32 @@ class ConfigPanel(StepPage):
             words = self._units_of(model)[0]
             return UNITS_FROM.format(words, "the model's file") if words else ""
         if isinstance(override, (tuple, list)):
-            return f"{units_words(override)}, {TYPED_HERE}"
+            return (UNITS_FROM.format(units_words(override), FILE_AS_IT_WAS) if self._own_units_changed() else
+                    f"{units_words(override)}, {TYPED_HERE}")
         if isinstance(override, (str, Path)) and str(override) in self._file_units:
             return UNITS_FROM.format(units_words(self._file_units[str(override)]), f"the file {Path(override).name}")
         return ""
 
     def _held_units(self, draft):
         """The units a draft holds as the form compares them: a units file other than the model's by its path, which the
-        row's third choice names; else as held."""
+        row's third choice names; the words the model's own file held, once it holds others that what is in use was not made
+        in; else as held."""
         held = held_value(draft, "units_override")
+        if held is None and self._own_units_changed():
+            return tuple(self._screen.session.cfg.units_dict)
         return str(held) if isinstance(held, Path) else held
+
+    def _own_units_changed(self) -> bool:
+        """Whether the units of the model's file have changed since the step was applied, as the screen last read them, so
+        that applying it again takes them."""
+        told = getattr(self._screen, "outdated", dict)()
+        return getattr(told.get("model"), "blocks", "") == UNITS_BLOCKS
 
     def _unusable(self, model) -> tuple:
         """Why the form cannot apply ``model``, and the words beside the main button, or two empty strings when it can:
         no model listed, a model the list does not hold, or one with no experiment that can be used."""
         if not isinstance(model, str) or not model:
-            return NO_MODEL_TEXT, NO_MODEL_BLOCKS
+            return NO_MODEL_TEXT if not registry.user_model_names() else NONE_TO_TRAIN_TEXT, NO_MODEL_BLOCKS
         if model in self._untrained:
             return self._why_untrained(model), NO_EXPERIMENT_BLOCKS
         if model not in self._trainable:
@@ -854,14 +899,21 @@ class ConfigPanel(StepPage):
             self._on_model_changed(combo.currentText())
 
     def _say_the_models(self) -> None:
-        """The line under the list of models: that it is the only one, when the list holds one alone."""
+        """The line under the list of models: that it is the only one, when the list holds one alone; and with none in the
+        list, the two ways to give PRISM a model in the place of the form, which has nothing to choose from."""
+        none = not self._listed()
+        moved = none == self.none_block.isHidden()
+        self.none_block.setVisible(none)
+        self.form.setVisible(not none and not self.rough_open)
+        if moved:
+            self._a_stop_joined()
         self.models_line.set_text(ONLY_MODEL_TEXT if len(self._listed()) == 1 else "")
         self.models_line.setVisible(len(self._listed()) == 1)      # an empty line would keep its room under the list
 
     # ── the experiments ──
     def _read_experiments(self, model, units: tuple = ()) -> None:
         """The experiments at the top of the model's folder of experiments, each read whole and held to the model, listed
-        again: the one shown stands while it is listed, else ``development``, else the first, which is the row's usual one;
+        again: the one shown stands while it is listed, else the one the list opens on (``opens_on``), the row's usual one;
         with them the model's longest time scale, in the ``units`` of its file where they were just read. The line of
         its family and the statistic sets follow."""
         names = experiment_names(config.experiments_folder(model)) if model else ()
@@ -878,8 +930,8 @@ class ConfigPanel(StepPage):
             except Exception as error:               # noqa: BLE001 -- a file that cannot be read is said, not raised
                 read[name] = (None, EXPERIMENT_TROUBLE_TEXT.format(name, f"{type(error).__name__}: {error}"))
         self._experiments = read
-        opens_on = USUAL_EXPERIMENT if USUAL_EXPERIMENT in names or not names else names[0]
-        self.form.rows["experiment"].set_usual(opens_on)
+        first = opens_on(names)
+        self.form.rows["experiment"].set_usual(first)
         choice, shown = self.experiment_choice, self._experiment_shown()
         listed = tuple(choice.itemData(at) for at in range(choice.count()))
         if listed != names:
@@ -888,7 +940,7 @@ class ConfigPanel(StepPage):
                 choice.clear()
                 for name in names:
                     choice.addItem(name, name)
-                choice.setCurrentIndex(choice.findData(shown if shown in names else opens_on) if names else -1)
+                choice.setCurrentIndex(choice.findData(shown if shown in names else first) if names else -1)
             finally:
                 choice.blockSignals(False)
             if self._experiment_shown() != shown:
@@ -914,6 +966,10 @@ class ConfigPanel(StepPage):
             (FAMILY_TEXT.format(family_words(read.family, read.frame_interval, several=set_models.has_several_drives(
                 self.model_combo.currentText()))),
              RECORDS_TEXT.format(variables_words(channel.name for channel in read.channels)))))
+
+    def _want_a_model(self, way: str) -> None:
+        """One of the two ways to give PRISM a model: the window's own, as Home's."""
+        self._screen.model_wanted.emit(way)
 
     def _want_experiment(self, name: "str | None") -> None:
         """"Open" and "New…": the page the experiment shown, or a new one for "", is typed on, which the window leads to."""
@@ -1131,6 +1187,8 @@ class ConfigPanel(StepPage):
         words, _where, trouble = self._units_read.get(model, ("", "", ""))
         if not reason and self.units_choice.currentData() == "file" and words and not trouble:
             said.append(Fact("fine", UNITS_FINE_TEXT.format(_listed(words.split()))))
+        if not self._listed():               # nothing else of the page is worth saying before there is one to choose
+            return (Fact("lock", reason, blocks),)
         return model_facts(usable_reason=reason, usable_blocks=blocks,
                            field_facts=(*(Fact("err", line, SETTING_BLOCKS) for line, _said in found.values()
                                           if line != reason), *said),
@@ -1140,7 +1198,8 @@ class ConfigPanel(StepPage):
         """What the step holds. The draft names its units only when they are not the model's own file."""
         draft = self._draft()
         if draft is None:
-            return "", NOTHING_YET
+            return "", (NOTHING_YET if self._listed() else NO_MODEL_YET if not registry.user_model_names() else
+                        NONE_TO_TRAIN_YET)
         override = getattr(draft, "units_override", None)
         units = "" if override is None else self._units_said(override, getattr(draft, "model", None))
         return model_in_use(draft, units)
@@ -1178,7 +1237,7 @@ class ConfigPanel(StepPage):
         was, self.rough_open = self.rough_open, on
         if on and not controller().is_live():
             self._rough_moved = self._read_rough()
-        self.form.setVisible(not on)
+        self.form.setVisible(not on and bool(self._listed()))
         self.back.setVisible(on)
         self.rough_page.setVisible(on)
         if self._keys_ordered:
@@ -1291,10 +1350,10 @@ class ConfigPanel(StepPage):
         return False
 
     def _say_changed(self) -> None:
-        """As every step says it; but with the rough report's page in the form's place no choice stands below "In use",
-        and the page names the experiment it reads itself."""
+        """As every step says it; but with the rough report's page in the form's place, which names the experiment it reads
+        itself, or the two ways to a model, no choice stands below "In use"."""
         super()._say_changed()
-        if self.rough_open:
+        if self.rough_open or not self.none_block.isHidden():
             self.in_use.set_pending(0)
 
     def set_controls_enabled(self, enabled: bool) -> None:
@@ -1303,12 +1362,16 @@ class ConfigPanel(StepPage):
         super().set_controls_enabled(enabled)
 
     def region_stops(self) -> list:
-        """With the rough report's page open, the way back and the page."""
-        return [self.back, *self.rough_page.stops()] if self.rough_open else super().region_stops()
+        """With the rough report's page open, the way back and the page; with no model, the two ways to one."""
+        return [self.back, *self.rough_page.stops()] if self.rough_open else [*self.ways_in.buttons,
+                                                                              *super().region_stops()]
 
     def first_focus(self):
-        """With the rough report's page open, its way back; else the form's first setting."""
-        return self.back if self.rough_open else super().first_focus()
+        """With the rough report's page open, its way back; with no model, the first of the two ways to one; else the form's
+        first setting."""
+        if self.rough_open:
+            return self.back
+        return super().first_focus() if self.none_block.isHidden() else self.ways_in.buttons[0]
 
     def to_the_form(self) -> None:
         """The form in sight: the rough report's page, which stands in its place, goes back first."""
@@ -1936,11 +1999,12 @@ class ConfigPanel(StepPage):
         plans.open_folder(self._plans_folder())
 
     def read_disk(self) -> None:
-        """The models the new design trains, listed again; the experiments of the model shown, read again; the model's
-        plans, listed again, and the plan the list shows, read again; and what the rough report's page offers and shows,
-        while it is open."""
+        """The models the new design trains, listed again; the units and the experiments of the model shown, read again; the
+        model's plans, listed again, and the plan the list shows, read again; and what the rough report's page offers and
+        shows, while it is open."""
         self.list_models()
         model = self.model_combo.currentText()
+        self._read_the_units(model)
         self._read_experiments(model if model in self._listed() else "")
         self._read_the_plans()
         if self.rough_open:

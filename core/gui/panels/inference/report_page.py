@@ -41,24 +41,24 @@ from ...widgets.tick_list import TickList
 
 TITLE = "The identifiability report"
 TITLE_OF = "The identifiability report of '{}'"
-LEAD = "What each parameter's posterior narrows to, at each design and each set of variables its training drew."
-NARROWED_LEAD = ("A narrowed posterior is read at its round's design alone, with every variable its recordings hold, so its "
+LEAD = "What each parameter's posterior narrows to, at each set of recordings and each set of variables its training drew."
+NARROWED_LEAD = ("A narrowed posterior is read at its round's set alone, with every variable its recordings hold, so its "
                  "report says what each parameter narrows to and not which variable it needs.")
 NO_POSTERIOR_LEAD = ("The report and the map read a posterior trained on sets of recordings: train one in step 3, or load "
                      "a saved one.")
 WAITS_LEAD = "What this page offers is read once the run in hand is over."
 REPORT_HEADING, MAP_HEADING = "The report", "The map"
 #: The rows that stand under a key the window's table of controls names on another step.
-DESIGNS_LABEL, POINTS_LABEL, MAP_AT_LABEL = "Designs", "Points of the map", "Map at"
+DESIGNS_LABEL, POINTS_LABEL, MAP_AT_LABEL = "Sets of recordings", "Points of the map", "Map at"
 THRESHOLD_HINT = "Blank makes no claim of which variable is needed. A claim is made of a parameter narrowed to it or below."
 ONE_VARIABLE_HINT = ("The posterior reads one variable, so nothing can be read without it: at a threshold its need cannot "
                      "be judged.")
 #: What follows the threshold's sentence of the variables the training kept in every design, and what stands in its place
 #: where it kept every one.
-KEPT_ONE_TEXT = " The training kept {} in every design, so no report can judge whether it is needed."
-KEPT_SEVERAL_TEXT = " The training kept {} in every design, so no report can judge whether they are needed."
-ALL_KEPT_HINT = ("The training kept {} in every design, so nothing can be read without them: at a threshold their need "
-                 "cannot be judged.")
+KEPT_ONE_TEXT = " The training kept {} in every set of recordings, so no report can judge whether it is needed."
+KEPT_SEVERAL_TEXT = " The training kept {} in every set of recordings, so no report can judge whether they are needed."
+ALL_KEPT_HINT = ("The training kept {} in every set of recordings, so nothing can be read without them: at a "
+                 "threshold their need cannot be judged.")
 CONFIRMING_HINT = ("A posterior trained without a variable, on the same experiment and from the same prior, confirms or "
                    "refutes that the variable is needed.")
 POINTS_HINT = "The model's cells that give every parameter, then the draws."
@@ -69,7 +69,7 @@ PRIOR_DRAWS = int(FIELDS["prior_draws"].default)
 #: The design the map is read at until another is chosen, as its file is named.
 MAP_AT = "bench"
 #: What a press is refused with that no stage says.
-NO_DESIGN_TEXT = "Tick at least one design."
+NO_DESIGN_TEXT = "Tick at least one set of recordings."
 NO_POINT_TEXT = "There is no point to read: tick a point, or draw at least one from the prior."
 NOT_WITHOUT_TEXT = "'{}' was trained on {}, so it cannot confirm that {} is needed: pick one trained on {}."
 NARROWED_CONFIRMS_TEXT = "'{}' is from a narrowing round, so it confirms nothing: pick one trained without a round."

@@ -215,7 +215,7 @@ def test_the_checks_are_the_pass_rule_by_design_then_the_informing_checks_and_th
         ("pass_rule:spontaneous-pair", 1, "Two spontaneous recordings", "The pass rule", "Decides"),
         ("pass_rule:bench", 2, "Your usual set", "The pass rule", "Decides"),
         ("pass_rule:largest", 3, "The largest set", "The pass rule", "Decides"),
-        ("pass_rule:round", 4, "At its round's design", "The pass rule", "Decides"),
+        ("pass_rule:round", 4, "At its round's set", "The pass rule", "Decides"),
         ("step", 5, "Step check", "Informs, and a tool", "Informs"),
         ("input_use", 6, "Use of each part of the input", "Informs, and a tool", "Informs"),
         ("timing", 7, "Timing of a short fit", "Informs, and a tool", "Informs"),
@@ -236,11 +236,11 @@ def test_the_checks_are_the_pass_rule_by_design_then_the_informing_checks_and_th
         *[("diagnostic", "sets", "pass rule")] * 4, ("diagnostic", "sets", "step"), ("diagnostic", "sets", "input use"),
         ("diagnostic", "sets", "timing"), ("", None, None), ("diagnostic", "sets", "identifiability report"),
         ("diagnostic", "sets", "local map"), ("diagnostic", "sets", "rough report")]
-    assert [one.button for one in listed] == ["Run at this design"] * 4 + ["Run"] * 4 + [
-        "Run the report", "Map at this design", "Run the rough report"]
+    assert [one.button for one in listed] == ["Run at this set"] * 4 + ["Run"] * 4 + [
+        "Run the report", "Map at this set", "Run the rough report"]
     assert (check_catalogue.AGAIN_AT_THIS_DESIGN_WORDS, check_catalogue.ALL_THREE_WORDS,
             check_catalogue.OPEN_PAGE_WORDS) == (
-        "Run again at this design", "Run the pass rule at all three designs", "Open its page")
+        "Run again at this set", "Run the pass rule at all three sets", "Open its page")
     assert [check_catalogue.design_of(one.key) for one in listed] == [
         "spontaneous-pair", "bench", "largest", "round", None, None, None, None, None, None, None]
     assert check_catalogue.design_of("pass_rule:other") is None and check_catalogue.design_of("band") is None
@@ -417,39 +417,39 @@ def test_the_headline_counts_the_designs_passed(tmp_path):
     assert (none.passed, none.of, none.failed, none.look_closer, none.open, none.can_check) == (
         0, 3, False, False, True, True)
     assert (none.headline, none.sentence, none.second_line, none.count_words) == (
-        "The pass rule: passed at 0 of 3 designs", "Inference can be run now; 3 designs are still to pass.",
-        "3 not run yet", "0 of 3 designs passed")
+        "The pass rule: passed at 0 of 3 sets", "Inference can be run now; 3 sets are still to pass.",
+        "3 not run yet", "0 of 3 sets passed")
     build_step_record(store, None, posterior=_SET_POSTERIOR, prior=_SET_PRIOR, accuracy=0.9, mean=-0.5)
     build_pass_rule_record(store, None, posterior=_SET_POSTERIOR, prior=_SET_PRIOR,
                            designs={"spontaneous-pair": True, "bench": True}, created=_at(8, 12, 0))
     two = summary()
     assert (two.passed, two.of, two.failed, two.look_closer, two.open) == (2, 3, False, False, True)
     assert (two.headline, two.sentence, two.second_line) == (
-        "The pass rule: passed at 2 of 3 designs", "Inference can be run now; 1 design is still to pass.",
+        "The pass rule: passed at 2 of 3 sets", "Inference can be run now; 1 set is still to pass.",
         "1 not run yet")
-    assert _counted(two)[1] == "To come: 2 of 3 designs passed" and _counted(two)[3] == "2 of 3 designs passed"
+    assert _counted(two)[1] == "To come: 2 of 3 sets passed" and _counted(two)[3] == "2 of 3 sets passed"
     build_pass_rule_record(store, None, posterior=_SET_POSTERIOR, prior=_SET_PRIOR, designs={"largest": False},
                            created=_at(8, 13, 0))
     failed = summary()
     assert (failed.passed, failed.failed, failed.sentence, failed.second_line) == (
         2, True, "Failed: 'The largest set'.", "1 failed")
-    assert _counted(failed)[1] == "Error: 2 of 3 designs passed"
+    assert _counted(failed)[1] == "Error: 2 of 3 sets passed"
     build_pass_rule_record(store, None, posterior=_SET_POSTERIOR, prior=_SET_PRIOR, designs={"largest": True},
                            created=_at(8, 14, 0))
     passed = summary()
     assert (passed.passed, passed.of, passed.failed, passed.open, passed.headline, passed.sentence) == (
-        3, 3, False, False, "The pass rule: passed at 3 of 3 designs",
-        "This posterior has passed the pass rule at every design.")
-    assert _counted(passed)[1] == "Done: 3 of 3 designs passed"
+        3, 3, False, False, "The pass rule: passed at 3 of 3 sets",
+        "This posterior has passed the pass rule at every set.")
+    assert _counted(passed)[1] == "Done: 3 of 3 sets passed"
     waiting = summary(_set_held(posterior=None))
     assert (waiting.headline, waiting.sentence, waiting.second_line, waiting.can_check) == (
-        "The pass rule: passed at 0 of 3 designs", check_lineage.RULE_NEEDS_POSTERIOR_TEXT, "3 wait for step 3", True)
+        "The pass rule: passed at 0 of 3 sets", check_lineage.RULE_NEEDS_POSTERIOR_TEXT, "3 wait for step 3", True)
     nothing = summary(_set_held(posterior=None, prior=None))
     assert (nothing.sentence, nothing.can_check) == (check_lineage.NOTHING_YET_TEXT, False)
 
 
 def test_a_narrowed_posterior_is_decided_at_its_rounds_design(tmp_path):
-    """A narrowed posterior is checked at its round's design alone: the rule's three designs do not apply to it, even
+    """A narrowed posterior is checked at its round's set alone: the rule's three designs do not apply to it, even
     where a record of its holds them, and the row at its round's design decides; the headline says whether it passed
     there, and the step check is made at that design. An amortized posterior lists no row at a round's design."""
     from core.artifacts import ArtifactStore
@@ -466,11 +466,11 @@ def test_a_narrowed_posterior_is_decided_at_its_rounds_design(tmp_path):
                           "step", "input_use", "timing", "card_test"]
     assert [rows[key].state for key in check_catalogue.SET_DECIDING] == ["Does not apply"] * 3 + ["Not run yet"]
     assert {rows[key].line for key in check_catalogue.SET_DECIDING[:3]} == {
-        "Does not apply. A narrowed posterior is checked at its round's design alone."}
+        "Does not apply. A narrowed posterior is checked at its round's set alone."}
     assert rows["step"].line == f"Not run yet. {check_readings.STEP_RUNS_NARROWED_TEXT}"
     assert (said.passed, said.of, said.open, said.headline, said.sentence, said.count_words) == (
-        0, 1, True, "The pass rule: not passed at its round's design",
-        "Inference can be run now; its round's design is still to pass.", "its round's design not passed")
+        0, 1, True, "The pass rule: not passed at its round's set",
+        "Inference can be run now; its round's set is still to pass.", "its round's set not passed")
     build_pass_rule_record(store, None, posterior=_SET_POSTERIOR, prior=_SET_PRIOR,
                            designs={"bench": True, "largest": True, "spontaneous-pair": True}, created=_at(8, 12, 0))
     build_pass_rule_record(store, None, posterior=_SET_POSTERIOR, prior=_SET_PRIOR, designs={"round": False},
@@ -478,14 +478,14 @@ def test_a_narrowed_posterior_is_decided_at_its_rounds_design(tmp_path):
     rows, said = read()
     assert [rows[key].state for key in check_catalogue.SET_DECIDING] == ["Does not apply"] * 3 + ["Failed"]
     assert (said.failed, said.headline, said.sentence) == (
-        True, "The pass rule: not passed at its round's design", "Failed: 'At its round's design'.")
+        True, "The pass rule: not passed at its round's set", "Failed: 'At its round's set'.")
     build_pass_rule_record(store, None, posterior=_SET_POSTERIOR, prior=_SET_PRIOR, designs={"round": True},
                            created=_at(8, 14, 0))
     rows, said = read()
     assert rows["pass_rule:round"].state == "Passed"
     assert (said.passed, said.of, said.failed, said.open, said.headline, said.sentence, said.count_words) == (
-        1, 1, False, False, "The pass rule: passed at its round's design",
-        "This posterior has passed the pass rule at its round's design.", "its round's design passed")
+        1, 1, False, False, "The pass rule: passed at its round's set",
+        "This posterior has passed the pass rule at its round's set.", "its round's set passed")
     amortized = _set_rows(store)
     assert "pass_rule:round" not in amortized and amortized["pass_rule:bench"].state == "Passed"
     assert amortized["step"].line == f"Not run yet. {check_readings.STEP_RUNS_TEXT}"
@@ -735,7 +735,7 @@ def test_each_row_and_the_all_three_button_dispatch_their_stage(tmp_path, monkey
         assert [page.blocks[key].state_line.sentence.plain_text() for key in shown[:3]] == [
             f"Does not apply. {check_lineage.ROUND_ONLY_TEXT}"] * 3
         page.blocks["pass_rule:round"].button.click()
-        assert page.foot.main_button.text().replace("&", "") == "Run the pass rule at its round's design"
+        assert page.foot.main_button.text().replace("&", "") == "Run the pass rule at its round's set"
         page._main_clicked()
         page.informing["step"].button.click()
         calls = _the_calls(seen)
@@ -856,7 +856,7 @@ def test_the_checks_read_a_two_variable_posteriors_twin(held, ending, tmp_path, 
 def _said_of_the_design(page) -> list:
     """What "Before you start" of ``page`` says is wrong with a design, each sentence whole."""
     said = [row.sentence.plain_text() for row in page.foot.facts.rows() if row.kind == "err"]
-    return [words for words in said if "The design '" in words]
+    return [words for words in said if "The design '" in words or "Your usual set cannot be read" in words]
 
 
 def test_a_design_no_file_gives_is_made_from_the_posteriors_experiment(tmp_path, monkeypatch):
@@ -927,7 +927,7 @@ def test_a_design_of_an_earlier_ones_recordings_says_so_and_a_posterior_never_dr
                                   "designs": [entry("spontaneous-pair", None), entry("bench", "spontaneous-pair"),
                                               entry("largest", None)]})
         page.read_facts()
-        assert page.headline.text() == "The pass rule: passed at 3 of 3 designs"
+        assert page.headline.text() == "The pass rule: passed at 3 of 3 sets"
         assert page.headline_sentence.plain_text().endswith(
             "It was trained on spontaneous recordings alone, so it was never checked on driven ones.")
         made = {name: check_sets.made(name, experiment).about for name in check_sets.NAMES}
@@ -956,7 +956,7 @@ def test_a_posterior_trained_on_a_drive_no_set_holds_says_which(tmp_path, monkey
             posterior.experiment, posterior.family = experiment, experiment.family
             page.read_facts()
             line = page.headline_sentence.plain_text()
-            assert line.endswith(f"designs are still to pass. {said}") is last, line
+            assert line.endswith(f"sets are still to pass. {said}") is last, line
             assert ("never checked" in line) is last, line
         posterior.experiment, posterior.family = alone, alone.family
         monkeypatch.setattr(set_readings, "is_narrowed", lambda _manifest: True)
@@ -1003,21 +1003,21 @@ def test_a_pass_counts_only_at_the_recordings_a_design_holds_now(tmp_path, monke
             build_pass_rule_record(default_store(), cfg, posterior=posterior.id, prior=prior.id, text=False,
                                    designs=dict.fromkeys(check_catalogue.DESIGNS, True), created=_at(8, 12, 0))
             said = _read_everywhere(screen, page, posterior)
-            assert said["headline"] == f"The pass rule: passed at {passed} of 3 designs"
+            assert said["headline"] == f"The pass rule: passed at {passed} of 3 sets"
             assert (said["passed"], said["count"], said["column"]) == (
-                passed, f"{passed} of 3 designs passed", f"Passed at {passed} of 3 designs")
+                passed, f"{passed} of 3 sets passed", f"Passed at {passed} of 3 sets")
             assert said["lines"]["spontaneous-pair"] == said["lines"]["bench"] == f"Passed, {_DAY}."
             block = page.blocks["pass_rule:largest"]
             if experiment == "development":
                 assert said["lines"]["largest"] == f"Passed, {_DAY}."
-                assert said["said"] == [f"Information. It passed the pass rule at all 3 designs, read last on {_DAY}."]
+                assert said["said"] == [f"Information. It passed the pass rule at all 3 sets, read last on {_DAY}."]
                 continue
             assert said["lines"]["largest"] == (
-                f"Not run yet. A reading of {_DAY} was made at other recordings than this design's now: 32 recordings "
+                f"Not run yet. A reading of {_DAY} was made at other recordings than this set's now: 32 recordings "
                 "of 10 s, 8 spontaneous and 24 driven.")
             assert "32 recordings of 60 s" in block.about.plain_text()
-            assert not block.decided and block.button.text() == "Run at this design"
-            assert said["said"][0].startswith("Information. It passed the pass rule at 2 of 3 designs"), said["said"]
+            assert not block.decided and block.button.text() == "Run at this set"
+            assert said["said"][0].startswith("Information. It passed the pass rule at 2 of 3 sets"), said["said"]
 
 
 def _averaged_by_the_engine(store, cfg, prior):
@@ -1040,7 +1040,7 @@ def test_a_saved_average_counts_the_designs_it_passed_as_the_checks_step_does(tm
     from tests._fixtures import averaged_record, build_pass_rule_record, training_of_the_typed_model
     unread = ("Its experiment could not be read",
               ["Information. The experiment it was trained for could not be read, so what the pass rule read of it "
-               "cannot be compared with its designs, and none of them counts as passed."])
+               "cannot be compared with its sets, and none of them counts as passed."])
     with training_of_the_typed_model(tmp_path, monkeypatch) as (screen, _training, cfg, prior):
         store, page = default_store(), screen.validate_panel
         trainings, average = _averaged_by_the_engine(store, cfg, prior)
@@ -1054,13 +1054,13 @@ def test_a_saved_average_counts_the_designs_it_passed_as_the_checks_step_does(tm
             screen.session.posterior = posterior
             screen.refresh_gates()
             said = _read_everywhere(screen, page, posterior)
-            assert said["headline"] == "The pass rule: passed at 3 of 3 designs", posterior.name
-            assert said["column"] == "Passed at 3 of 3 designs", posterior.name
-            assert said["said"] == [f"Information. It passed the pass rule at all 3 designs, read last on {_DAY}."]
+            assert said["headline"] == "The pass rule: passed at 3 of 3 sets", posterior.name
+            assert said["column"] == "Passed at 3 of 3 sets", posterior.name
+            assert said["said"] == [f"Information. It passed the pass rule at all 3 sets, read last on {_DAY}."]
         (store.path("posterior", trainings[1].id) / "experiment.json").write_text("{ torn", encoding="utf-8")
         said = _read_everywhere(screen, page, trainings[1])
         assert (said["column"], said["said"]) == unread
-        assert _read_everywhere(screen, page, average)["column"] == "Passed at 3 of 3 designs", "the first is whole"
+        assert _read_everywhere(screen, page, average)["column"] == "Passed at 3 of 3 sets", "the first is whole"
         shutil.rmtree(store.path("posterior", trainings[0].id))
         said = _read_everywhere(screen, page, average)
         assert (said["column"], said["said"]) == unread
@@ -1087,12 +1087,12 @@ def test_two_equal_designs_follow_the_newest_reading_of_their_recordings(tmp_pat
 
         assert run(dict.fromkeys(check_catalogue.DESIGNS, True), 8) == {pair: f"Passed, {_DAY}.",
                                                                        bench: f"Passed, {_DAY}."}
-        assert page.headline.text() == "The pass rule: passed at 3 of 3 designs"
+        assert page.headline.text() == "The pass rule: passed at 3 of 3 sets"
         assert run({pair: False}, 9) == {
             pair: "Failed, 9 Oct 2026, 12:00. An earlier run passed (8 Oct 2026, 12:00).",
             bench: "Failed, 9 Oct 2026, 12:00. Read at 'Two spontaneous recordings', whose recordings are the same. An "
                    "earlier run passed (8 Oct 2026, 12:00)."}
-        assert page.headline.text() == "The pass rule: passed at 1 of 3 designs"
+        assert page.headline.text() == "The pass rule: passed at 1 of 3 sets"
         assert (screen.checks_summary().passed, screen.checks_summary().failed) == (1, True)
         page.blocks[f"pass_rule:{bench}"].name_link.click()
         assert page.design_page.title.text().endswith(": Failed")
@@ -1108,7 +1108,7 @@ def test_two_equal_designs_follow_the_newest_reading_of_their_recordings(tmp_pat
         assert after[bench] == "Passed, 11 Oct 2026, 12:00. An earlier run failed (9 Oct 2026, 12:00)."
         assert after[pair] == ("Passed, 11 Oct 2026, 12:00. Read at 'Your usual set', whose recordings are the same. "
                                "An earlier run failed (9 Oct 2026, 12:00).")
-        assert page.headline.text() == "The pass rule: passed at 3 of 3 designs"
+        assert page.headline.text() == "The pass rule: passed at 3 of 3 sets"
 
 
 def test_a_reading_that_cannot_be_compared_is_not_counted(tmp_path, monkeypatch):
@@ -1127,11 +1127,11 @@ def test_a_reading_that_cannot_be_compared_is_not_counted(tmp_path, monkeypatch)
         said = _read_everywhere(screen, page, posterior)
         assert set(said["lines"].values()) == {
             f"Not run yet. A reading of {_DAY} does not count: its record does not tell which recordings it was read "
-            "at, so it cannot be compared with this design."}
-        assert (said["headline"], said["passed"]) == ("The pass rule: passed at 0 of 3 designs", 0)
+            "at, so it cannot be compared with this set."}
+        assert (said["headline"], said["passed"]) == ("The pass rule: passed at 0 of 3 sets", 0)
         assert said["column"] == "Read at recordings not known"
         assert said["said"] == ["Information. The pass rule was read of it at recordings its records do not tell, so "
-                                "none of its designs counts as passed."]
+                                "none of its sets counts as passed."]
 
 
 def test_with_no_posterior_in_use_the_designs_are_those_of_the_experiment_in_step_1(tmp_path, monkeypatch):
@@ -1201,7 +1201,7 @@ def test_a_refused_design_is_refused_under_the_design(tmp_path, monkeypatch):
         page.informing["step"].button.click()
         told = asked()
         assert (told.title, told.sentence) == ("Check your inputs", words)
-        fix = "Correct the design's file in the model's folder of experiments."
+        fix = "Correct the set's file in the model's folder of experiments."
         first = page.foot.facts.rows()[0]
         assert (first.kind, first.sentence.plain_text()) == ("err", f"Error. {words} {fix}")
         infer = screen.infer_panel
@@ -1236,7 +1236,7 @@ def test_a_design_refused_in_words_that_name_none_is_said_to_be_unreadable(tmp_p
             infer.modes.set_value("cell")
             infer.cell_picker.restore_key("master_spont_tier1.txt")
             infer.read_facts()
-            assert _said_of_the_design(infer) == [f"Error. The design 'bench' cannot be read: {words}"]
+            assert _said_of_the_design(infer) == [f"Error. Your usual set cannot be read: {words}"]
         assert seen == []
 
 
@@ -1509,8 +1509,8 @@ def test_the_page_says_the_headline_the_blocks_and_the_informing_rows(tmp_path, 
         build_pass_rule_record(default_store(), cfg, posterior=posterior.id, prior=prior.id,
                                designs={"spontaneous-pair": True, "bench": True})
         page.read_facts()
-        assert page.headline.text() == "The pass rule: passed at 2 of 3 designs"
-        assert page.headline_sentence.plain_text() == "Inference can be run now; 1 design is still to pass."
+        assert page.headline.text() == "The pass rule: passed at 2 of 3 sets"
+        assert page.headline_sentence.plain_text() == "Inference can be run now; 1 set is still to pass."
         assert page.verdict_marker.kind == "half"
         label, sentence = page.in_use_words()
         assert (label, sentence) == screen.posterior_panel.in_use_words() and "dev_avg" in label
@@ -1520,8 +1520,8 @@ def test_the_page_says_the_headline_the_blocks_and_the_informing_rows(tmp_path, 
                   for key, block in page.blocks.items() if block.isVisibleTo(page)}
         assert states == {"pass_rule:spontaneous-pair": "Passed", "pass_rule:bench": "Passed",
                           "pass_rule:largest": "Not run yet"}
-        assert page.blocks["pass_rule:bench"].button.text() == "Run again at this design"
-        assert page.blocks["pass_rule:largest"].button.text() == "Run at this design"
+        assert page.blocks["pass_rule:bench"].button.text() == "Run again at this set"
+        assert page.blocks["pass_rule:largest"].button.text() == "Run at this set"
         lines = {key: (line.state.text(), line.reading.plain_text(), line.marker.kind)
                  for key, line in page.informing.items()}
         assert lines == {

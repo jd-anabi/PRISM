@@ -133,7 +133,7 @@ def test_a_kind_with_nothing_in_it_is_not_a_root_that_cannot_be_read(tmp_path):
     store = ArtifactStore(tmp_path)                    # nothing written at all
     screen = artifact_screen(store)
     assert screen.table.topLevelItemCount() == 0
-    assert screen.status.text() == "Nothing here yet.", screen.status.text()
+    assert screen.status.text() == "No priors yet: each one built in step 2 of Parameter inference is kept here."
     assert not (tmp_path / KIND_DIRS["prior"]).exists(), "listing must not create the directory"
 
     def _boom(kind):
@@ -1457,7 +1457,7 @@ def test_records_mode_names_an_average_and_a_narrowed_posterior(store):
     scr = artifact_screen(store)
     _show_kind(scr, "posterior")
     assert [scr.table.headerItem().text(c) for c in range(scr.table.columnCount())] == [
-        "Name", "Created", "Mode", "Design", "Amortized", "Note"]
+        "Name", "Created", "Mode", "Experiment", "Amortized", "Note"]
     assert _cells_of(scr.table, ids["one"])["Mode"] == "sets"
     assert _cells_of(scr.table, ids["average"])["Mode"] == "sets, average of 3"
     narrowed = _cells_of(scr.table, ids["narrowed"])
@@ -1481,8 +1481,8 @@ def test_records_design_reads_a_posteriors_experiment_and_an_observations_record
     ids = _set_records(store)
     scr = artifact_screen(store)
     _show_kind(scr, "posterior")
-    assert _cells_of(scr.table, ids["one"])["Design"] == "development"
-    assert _cells_of(scr.table, ids["narrowed"])["Design"] == "development, cell_b"
+    assert _cells_of(scr.table, ids["one"])["Experiment"] == "development"
+    assert _cells_of(scr.table, ids["narrowed"])["Experiment"] == "development, cell_b"
     (narrowed,) = [row for row in store.list("posterior") if row.id == ids["narrowed"]]
     assert browse._design(narrowed) == "development, cell_b"
     gone = set_posterior_record(
@@ -1492,13 +1492,13 @@ def test_records_design_reads_a_posteriors_experiment_and_an_observations_record
     (row,) = [row for row in store.list("posterior") if row.id == gone]
     assert row.design == "development, 20260101T000000", row.design
     width = store.get("posterior", ids["earlier"]).body["conditioning"]["width"]
-    assert _cells_of(scr.table, ids["earlier"])["Design"] == str(width)
+    assert _cells_of(scr.table, ids["earlier"])["Experiment"] == str(width)
     _show_kind(scr, "observation")
     assert [scr.table.headerItem().text(c) for c in range(scr.table.columnCount())] == [
-        "Name", "Created", "Mode", "Design", "Note"]
-    assert _cells_of(scr.table, ids["observation"])["Design"] == "development, 2 recordings"
+        "Name", "Created", "Mode", "Experiment", "Note"]
+    assert _cells_of(scr.table, ids["observation"])["Experiment"] == "development, 2 recordings"
     width = store.get("observation", ids["earlier_observation"]).body["conditioning"]["width"]
-    assert _cells_of(scr.table, ids["earlier_observation"])["Design"] == str(width)
+    assert _cells_of(scr.table, ids["earlier_observation"])["Experiment"] == str(width)
 
 
 def test_calibrations_and_diagnostics_show_their_check_and_design(store):
@@ -1518,28 +1518,28 @@ def test_calibrations_and_diagnostics_show_their_check_and_design(store):
     scr = artifact_screen(store)
     _show_kind(scr, "calibration")
     assert [scr.table.headerItem().text(c) for c in range(scr.table.columnCount())] == [
-        "Name", "Created", "Check", "Design", "Result", "Note"]
+        "Name", "Created", "Check", "Set", "Result", "Note"]
     cells = _cells_of(scr.table, ids["calibration"])
-    assert (cells["Check"], cells["Design"], cells["Result"]) == ("Calibration", "Your usual set", "Passed")
+    assert (cells["Check"], cells["Set"], cells["Result"]) == ("Calibration", "Your usual set", "Passed")
     cells = _cells_of(scr.table, ids["predictive"])
-    assert (cells["Check"], cells["Design"], cells["Result"]) == ("Predictive check", "Your usual set", "Failed")
+    assert (cells["Check"], cells["Set"], cells["Result"]) == ("Predictive check", "Your usual set", "Failed")
     cells = _cells_of(scr.table, ids["earlier_calibration"])
-    assert (cells["Check"], cells["Design"], cells["Result"]) == ("", "", "")
+    assert (cells["Check"], cells["Set"], cells["Result"]) == ("", "", "")
     _show_kind(scr, "diagnostic")
     assert [scr.table.headerItem().text(c) for c in range(scr.table.columnCount())] == [
-        "Name", "Created", "Check", "Design", "Result", "Note"]
+        "Name", "Created", "Check", "Set", "Result", "Note"]
     cells = _cells_of(scr.table, ids["pass_rule"])
-    assert (cells["Check"], cells["Design"], cells["Result"]) == (
+    assert (cells["Check"], cells["Set"], cells["Result"]) == (
         "The pass rule", "Two spontaneous recordings, Your usual set", "Failed")
     cells = _cells_of(scr.table, ids["step"])
-    assert (cells["Check"], cells["Design"]) == ("Step check", "The largest set")
+    assert (cells["Check"], cells["Set"]) == ("Step check", "The largest set")
     cells = _cells_of(scr.table, ids["timing"])
-    assert (cells["Check"], cells["Design"]) == ("Timing of a short fit", "development")
+    assert (cells["Check"], cells["Set"]) == ("Timing of a short fit", "development")
     for variant in ("step", "input use"):
         cells = _cells_of(scr.table, ids[f"{variant} saying passes"])
-        assert (cells["Design"], cells["Result"]) == ("Your usual set", ""), (variant, cells)
+        assert (cells["Set"], cells["Result"]) == ("Your usual set", ""), (variant, cells)
     cells = _cells_of(scr.table, ids["earlier_diagnostic"])
-    assert (cells["Check"], cells["Design"], cells["Result"]) == ("laplace", "", "")
+    assert (cells["Check"], cells["Set"], cells["Result"]) == ("laplace", "", "")
 
 
 def test_records_name_the_identifiability_checks(store):

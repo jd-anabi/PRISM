@@ -36,9 +36,9 @@ EARLIER_WORDS = {"Passed": "passed", "Failed": "failed", "Look closer": "needed 
 #: and, for a design not run yet, of the newest reading of its name that is not of its recordings now, or that does not
 #: tell which it was of.
 READ_THERE_TEXT = "Read at '{}', whose recordings are the same."
-OTHER_RECORDINGS_TEXT = "A reading of {} was made at other recordings than this design's now: {}."
+OTHER_RECORDINGS_TEXT = "A reading of {} was made at other recordings than this set's now: {}."
 RECORDINGS_UNKNOWN_TEXT = ("A reading of {} does not count: its record does not tell which recordings it was read at, "
-                           "so it cannot be compared with this design.")
+                           "so it cannot be compared with this set.")
 
 #: The sentence under the headline while nothing is in use, and once a design failed.
 NOTHING_YET_TEXT = "Nothing can be checked yet. Build or load a prior in step 2."
@@ -208,17 +208,17 @@ def _in_passing(names: Sequence[str], last: str = EITHER_WORD) -> str:
 # tool. The headline counts the designs passed.
 
 #: What a design's row says that does not apply to a narrowed posterior.
-ROUND_ONLY_TEXT = "A narrowed posterior is checked at its round's design alone."
+ROUND_ONLY_TEXT = "A narrowed posterior is checked at its round's set alone."
 #: The pass rule's headline, for an amortized posterior and for a narrowed one, and the sentences under it.
-RULE_HEADLINE_TEXT = "The pass rule: passed at {} of {} designs"
-ROUND_PASSED_TEXT = "The pass rule: passed at its round's design"
-ROUND_NOT_PASSED_TEXT = "The pass rule: not passed at its round's design"
+RULE_HEADLINE_TEXT = "The pass rule: passed at {} of {} sets"
+ROUND_PASSED_TEXT = "The pass rule: passed at its round's set"
+ROUND_NOT_PASSED_TEXT = "The pass rule: not passed at its round's set"
 RULE_NEEDS_POSTERIOR_TEXT = "The pass rule reads a posterior: train one in step 3, or load a saved one."
-RULE_ONE_OPEN_TEXT = "Inference can be run now; 1 design is still to pass."
-RULE_OPEN_TEXT = "Inference can be run now; {} designs are still to pass."
-ROUND_OPEN_TEXT = "Inference can be run now; its round's design is still to pass."
-RULE_ALL_PASSED_TEXT = "This posterior has passed the pass rule at every design."
-ROUND_ALL_PASSED_TEXT = "This posterior has passed the pass rule at its round's design."
+RULE_ONE_OPEN_TEXT = "Inference can be run now; 1 set is still to pass."
+RULE_OPEN_TEXT = "Inference can be run now; {} sets are still to pass."
+ROUND_OPEN_TEXT = "Inference can be run now; its round's set is still to pass."
+RULE_ALL_PASSED_TEXT = "This posterior has passed the pass rule at every set."
+ROUND_ALL_PASSED_TEXT = "This posterior has passed the pass rule at its round's set."
 #: What follows any of them for a posterior whose largest set holds no drive, so that a pass is not read as more than
 #: it is.
 NEVER_DRIVEN_TEXT = "It was trained on spontaneous recordings alone, so it was never checked on driven ones."
@@ -230,9 +230,9 @@ LEARNED_TEXT = "No bar on its narrowing was measured for this model, so it was h
 LEARNED_ELSEWHERE_TEXT = ("The bar of {:g} on its narrowing was measured on two spontaneous recordings of {:g} s, "
                           "which this posterior's are not, so it was held to having learned something.")
 #: The count the rail says.
-DESIGNS_COUNT_TEXT = "{} of {} designs passed"
-ROUND_COUNT_PASSED_TEXT = "its round's design passed"
-ROUND_COUNT_OPEN_TEXT = "its round's design not passed"
+DESIGNS_COUNT_TEXT = "{} of {} sets passed"
+ROUND_COUNT_PASSED_TEXT = "its round's set passed"
+ROUND_COUNT_OPEN_TEXT = "its round's set not passed"
 
 
 @dataclass(frozen=True)
@@ -434,11 +434,11 @@ def _tool_row(one, held: SetHeld, histories: Sequence[Mapping]) -> CheckRow:
 
 #: What a row and a page say of a record read at a design whose file has changed since, or is gone, with its day; and of
 #: one read at other recordings than the design named holds now.
-CHANGED_SINCE_TEXT = ("The one of {} was read at a design whose file has changed since, or can no longer be read, so it "
+CHANGED_SINCE_TEXT = ("The one of {} was read at a set whose file has changed since, or can no longer be read, so it "
                       "is not shown.")
-READ_ELSEWHERE_TEXT = "The one of {} was read at other recordings than the design '{}' holds now, so it is not shown."
+READ_ELSEWHERE_TEXT = "The one of {} was read at other recordings than the set '{}' holds now, so it is not shown."
 #: What a row and a page say of a record shown before its designs were looked at.
-NOT_COMPARED_TEXT = ("The recordings it was read at have not been compared with its designs' yet: that is read once "
+NOT_COMPARED_TEXT = ("The recordings it was read at have not been compared with its sets' yet: that is read once "
                      "the run in hand is over.")
 
 
