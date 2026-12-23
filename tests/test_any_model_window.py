@@ -529,19 +529,22 @@ def test_a_build_says_of_which_model_it_is(models, monkeypatch):
 
 
 # ── what every page says of the model in use ─────────────────────────────────────────────────────────────────────────
-def test_no_page_names_the_hair_bundle_for_another_model(models):
-    """Home before anything is made, each step's page with a model of another kind in use, and the page a model is typed
-    on say nothing of the hair bundle, nor of its tone."""
-    from core.gui.screens.model_builder_screen import ModelBuilderScreen
+def test_no_page_names_the_hair_bundle_for_another_model(models, monkeypatch):
+    """Home before anything is made, each step's page with a model of another kind in use, and the pages the model and its
+    experiment are typed on say nothing of the hair bundle, nor of its tone."""
+    for name in registry.user_model_names():                   # those an earlier test left, which step 1 would list
+        monkeypatch.delitem(registry._SPECS, name)
     window = build_window()
     pages = {"Home": window.part("home")}
     model = _saved("QUIET")
     used = _in_use(model, _experiment(model))
-    screen = used.screen
+    screen, typed = used.screen, used.window.part("models")
+    typed.builder.load_existing(model)
+    typed.experiment.load(model, "bench-set")
     screen.config_panel.model_combo.setCurrentText(model)
     pages |= {"step 1": screen.config_panel, "step 2": screen.prior_panel, "step 3": screen.posterior_panel,
               "step 4": screen.validate_panel, "step 5": _step5(used), "step 6": screen.tsnpe_panel,
-              "the builder": ModelBuilderScreen(model)}
+              "the page a model is typed on": typed.builder, "the page of its experiment": typed.experiment}
     for name, page in pages.items():
         if hasattr(page, "read_facts"):
             page.read_facts()

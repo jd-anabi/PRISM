@@ -174,8 +174,8 @@ def test_the_prior_step_and_homes_picks_load_the_set_path_only_as_a_build_or_a_l
 def test_a_list_with_no_model_says_why_and_applies_nothing(monkeypatch):
     """With no model a training on sets of recordings trains, the list is empty, the rows of the new design stand out
     of sight, and the step says why under its foot and beside its greyed button; a press applies nothing."""
-    from core.SBI import set_models
-    monkeypatch.setattr(set_models, "trainable_models", lambda: ())
+    from tests._fixtures import models_listed
+    models_listed(monkeypatch, lambda: ())
     screen, page = _first_step()
     assert page.model_combo.count() == 0
     assert not page.form.rows["experiment"].is_shown() and not page.form.rows["sets"].is_shown()
@@ -1444,9 +1444,9 @@ def test_a_remembered_model_taken_from_the_list_is_no_longer_said_to_be_kept(mon
     """A model of your own put back from last time and then deleted: the list falls to the first model it lists, which
     nobody kept."""
     from core import config, registry
-    from core.SBI import set_models
+    from tests._fixtures import models_listed
     trainable = [TYPED_MODEL]
-    monkeypatch.setattr(set_models, "trainable_models", lambda: tuple(trainable))
+    models_listed(monkeypatch, lambda: tuple(trainable))
     own = config.experiments_folder
     monkeypatch.setattr(config, "experiments_folder",
                         lambda model: own(TYPED_MODEL if model == "UMTESTKEPT" else model))

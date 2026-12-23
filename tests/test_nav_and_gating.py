@@ -348,7 +348,7 @@ def test_a_new_file_row_starts_blank_and_floatfield_accepts_none():
     given.set_value(("/tmp/a.npy", 1.5))
     assert given.interval.text() == "1.5" and given.value() == ("/tmp/a.npy", 1.5), "a value handed still shows"
 
-    table = RecordingGroups()
+    table = build_part(RecordingGroups)
     assert [entry.interval for entry in table.entries()] == [None], "the table opens with one blank row"
     drive = table.add_drive(1)
     assert drive.tone_values() == ((None, None),) and table.entries()[-1].interval is None
@@ -2467,10 +2467,10 @@ def test_a_saved_model_reaches_the_rebuilt_list(monkeypatch, typed_listed):
     own name, and the selection stands; one deleted while it is chosen falls to the first model listed, and the page
     hears it as a change of model: its units line follows."""
     from core import registry
-    from core.SBI import set_models
+    from tests._fixtures import models_listed
     from tests._fixtures import TYPED_MODEL, qt_app
     trainable = [TYPED_MODEL]
-    monkeypatch.setattr(set_models, "trainable_models", lambda: tuple(trainable))
+    models_listed(monkeypatch, lambda: tuple(trainable))
     qt_app()
     window = build_window()
     page = window.part("inference").config_panel

@@ -424,18 +424,27 @@ class RangeRow(_Row):
         super().__init__()
         ends = [_count(width=END_W) if whole else HeldNumber(width=END_W) for _end in range(2)]
         self.lo, self.hi = ends
-        for field, said in zip(ends, ("Lower end of {}", "Upper end of {}")):
-            field.setAccessibleName(said.format(words[:1].lower() + words[1:]))
-        label = _wrapped(words)
-        label.setFixedWidth(design.scaled(LABEL_W))
+        self._name_the_fields(words)
+        self.label = _wrapped(words)
+        self.label.setFixedWidth(design.scaled(LABEL_W))
         self.unit, self.comes_to = _label(unit), _label("", "small")
-        for at, part in enumerate((label, self.lo, _label("to"), self.hi, self.unit, self.comes_to)):
+        for at, part in enumerate((self.label, self.lo, _label("to"), self.hi, self.unit, self.comes_to)):
             self.grid.addWidget(part, 0, at)
         self.grid.addWidget(self.line, 1, 0, 1, 7)
         self.grid.setColumnStretch(6, 1)
         self._typed = self._showing = False
         for field in ends:
             field.textChanged.connect(self._text_changed)
+
+    def _name_the_fields(self, words: str) -> None:
+        for field, said in ((self.lo, "Lower end of {}"), (self.hi, "Upper end of {}")):
+            field.setAccessibleName(said.format(words[:1].lower() + words[1:]))
+
+    def call(self, words: str) -> None:
+        """Call the range ``words``, on its label and to a screen reader."""
+        if self.label.text() != words:
+            self.label.setText(words)
+            self._name_the_fields(words)
 
     def _text_changed(self, *_text) -> None:
         self._typed |= not self._showing

@@ -40,6 +40,7 @@ import logging
 import math
 import re
 from dataclasses import dataclass, field, replace
+from functools import cache
 from pathlib import Path
 
 from core import config, drives, experiments
@@ -48,6 +49,7 @@ from core.experiments import Box, Channel, ComponentSpec, Condition, Experiment,
 from core.Helpers import file_manager, model_draft, model_store
 from core.Helpers.model_draft import Line, used_sentence
 from core.Helpers.model_import import counted, listed
+from core.Helpers.units import dimension
 from core.refusals import Refusal
 from core.SBI import check_sets, frame_steps, set_models
 
@@ -84,12 +86,13 @@ _A_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 # What each kind of drive the form has no field for is called.
 _KINDS = {"step": "steps", "triangular": "triangular waves", "exponential": "drives that grow or decay"}
 _NOTHING = "Nothing has changed, so a save writes no file."
-# What each range is called in a sentence.
+# What each range is called in a sentence, but the constant part of a drive, which its unit names (``_called``).
 _CALLED = {"spontaneous": "spontaneous recordings", "conditions": "different drives", "repeats": "recordings of each drive",
            "recordings": "recordings in all", "length": "the length of a recording", "freq": "the drive's frequency",
-           "amp": "the drive's amplitude", "components": "tones at once", "phase": "the drive's phase",
-           "offset": "the constant force"}
+           "amp": "the drive's amplitude", "components": "tones at once", "phase": "the drive's phase"}
 _UNITS = {"length": "s", "freq": "Hz", "phase": "rad"}
+# What a drive that stays the same is, by a unit of its kind.
+_CONSTANT = {"N": "force", "m/s": "speed", "m": "displacement"}
 
 
 @dataclass(frozen=True)
@@ -339,13 +342,13 @@ def _not_held(draft: ExperimentDraft, experiment: Experiment) -> str:
                 f"saved.")
     first = [condition.components[0].settings for condition in experiment.conditions]
     drawn = {**(family.boxes.get("sin", {}) if family.conditions[1] else {}), "length": family.length}
-    otherwise = [(_CALLED[key], "evenly" if box.scale == "linear" else "on a log scale") for key, box in drawn.items()
+    otherwise = [(_called(key, draft), "evenly" if box.scale == "linear" else "on a log scale") for key, box in drawn.items()
                  if isinstance(box, Box) and box.scale != _SCALES[key]]
     made = _experiment(_filled(draft))
     reason = next((said for said, holds in (
         ("drives a cell of its usual set with several tones at once",
          any(len(condition.components) > 1 for condition in experiment.conditions)),
-        ("gives a drive of its usual set a phase or a constant force",
+        (f"gives a drive of its usual set a phase or a {_constant_in(draft)}",
          any(settings["phase"] or settings["offset"] for settings in first)),
         ("gives recordings of one kind several lengths", any(len(held) > 1 for held in lengths.values())),
         (f"records {listed(one.name for one in experiment.channels if one.offset)} shifted",
@@ -365,6 +368,38 @@ def _same(made: Experiment, held: Experiment) -> bool:
             and sorted(map(repr, made.recordings)) == sorted(map(repr, held.recordings))
             and (mine == theirs or (quiet and (mine.spontaneous, mine.recordings, mine.length)
                                     == (theirs.spontaneous, theirs.recordings, theirs.length))))
+
+
+def constant_words(unit: str) -> str:
+    """What is constant in a drive given in ``unit``: "constant force", "constant speed"; "constant part" for a unit no word
+    is known for, and for "", drives of several."""
+    kind = _dimension(unit)
+    return f"constant {next((word for known, word in _CONSTANT.items() if kind == _dimension(known)), 'part')}"
+
+
+@cache
+def _dimension(unit: str) -> object:
+    try:
+        return dimension(unit) if unit else None
+    except ValueError:                                          # a unit pint cannot read
+        return None
+
+
+def _constant_in(draft: ExperimentDraft) -> str:
+    """The same of the drives of ``draft``, those of its usual set and its ranges."""
+    return constant_words(_unit_of(draft, (*(one["entry"] for one in draft.drives), *draft.ranges.get("entries", ()))))
+
+
+def _called(key: str, draft: ExperimentDraft) -> str:
+    """What the range ``key`` of ``draft`` is called in a sentence."""
+    return f"the {_constant_in(draft)}" if key == "offset" else _CALLED[key]
+
+
+def _unit_of(draft: ExperimentDraft, entries) -> str:
+    """The unit the drives ``entries`` share, those of them that the model has, or else its first; "" for drives of
+    several."""
+    driven = [name for name in entries if name in draft.of.drives] or list(draft.of.drives)[:1]
+    return "" if drives.one_unit(draft.of.compiled, driven) or not driven else draft.of.drives[driven[0]]
 
 
 # ── what PRISM proposes ──────────────────────────────────────────────────────────────────────────────────────────────
@@ -563,6 +598,9 @@ def _judge_usual(draft: ExperimentDraft) -> list[Line]:
         lines.append(_error("Your usual set has no recording yet: type how many are spontaneous, or add a drive.", "usual"))
     elif alone["count"] > MOST:
         lines.append(_error(f"A set has {MOST:,} recordings at the most.", "count", "spontaneous"))
+    counts = [_count(one["count"]) for one in (alone, *draft.drives)]
+    if max(counts) <= MOST < sum(counts):
+        lines.append(_error(f"A set has {MOST:,} recordings at the most, and your usual set has {sum(counts):,}.", "usual"))
     if _count(alone["count"]):
         lines += _judge_length(alone["length"], interval, "spontaneous")
     units = dict(draft.of.drives)
@@ -640,7 +678,7 @@ def _judge_range(filled: ExperimentDraft, key: str) -> str:
     lo, hi = filled.ranges[key]
     interval = filled.interval if _above(filled.interval) else None
     if not (_number(lo) and _number(hi)):
-        return f"Type both ends of the range of {_CALLED[key].removeprefix('the ')}."
+        return f"Type both ends of the range of {_called(key, filled).removeprefix('the ')}."
     if key in _COUNTS:
         least = _COUNTS[key]
         if not (isinstance(lo, int) and isinstance(hi, int)) or lo < least:
@@ -680,7 +718,7 @@ def _outside(filled: ExperimentDraft, key: str) -> str:
     elif key == "phase":
         held = [(0.0, "drives of phase 0")] if driven else []
     elif key == "offset":
-        held = [(0.0, "drives with no constant force")] if driven else []
+        held = [(0.0, f"drives with no {_constant_in(filled)}")] if driven else []
     elif key == "components":
         held = [(1, "drives of one tone")] if driven else []
     elif key == "repeats":
@@ -817,6 +855,20 @@ def _used_words(draft: ExperimentDraft) -> str:
             f"one stays as it is.")
 
 
+def _will_stay(draft: ExperimentDraft, made: Experiment) -> list[Line]:
+    """That ``made``, a copy of the experiment ``draft`` was opened from, stays as it is from its save on, for its ranges are
+    those of a record that says no more of its experiment; none where they are not."""
+    held = [use for use in draft.used if use.by_ranges]
+    if not held or not records.same_ranges(made, draft.opened.experiment):
+        return []
+    newest, *others = held
+    more = f" and {counted(len(others), 'other record')}" if others else ""
+    until = ("each of them is finished or deleted" if others else
+             "that average is deleted" if newest.average else "that training is finished or deleted")
+    return [Line("warn", f"The ranges are those of the {'average' if newest.average else 'kept training'} '{newest.label}'"
+                         f"{more}, so once saved this one stays as it is, until {until}.")]
+
+
 def has_changed(draft: ExperimentDraft) -> bool:
     """Whether ``draft`` holds something typed or chosen since it was opened, saved or begun. A drive just added, whose
     frequency and amplitude are blank, is nothing typed, nor is a number typed as it stood."""
@@ -891,7 +943,7 @@ def _to_show(draft: ExperimentDraft, reading: Reading) -> Experiment | None:
     each of which would be made here."""
     filled = reading.filled
     if (_judge_what_is_recorded(draft) or _judge_keep(draft) or not _above(draft.interval)
-            or any(_count(one["count"]) > MOST for one in (filled.spontaneous, *filled.drives))
+            or sum(_count(one["count"]) for one in (filled.spontaneous, *filled.drives)) > MOST
             or any(_judge_range(filled, key) for key in filled.ranges if key != "entries")
             or not filled.ranges.get("entries", True)):
         return None
@@ -901,9 +953,7 @@ def _to_show(draft: ExperimentDraft, reading: Reading) -> Experiment | None:
 def _judge(draft: ExperimentDraft) -> Reading:
     """``read_experiment_draft`` without the sets it shows."""
     filled, (stays, can_copy), changed = _filled(draft), _stays(draft), has_changed(draft)
-    driven = [name for name in (*(one["entry"] for one in draft.drives), *filled.ranges.get("entries", ()))
-              if name in draft.of.drives] or list(draft.of.drives)[:1]
-    unit = "" if drives.one_unit(draft.of.compiled, driven) or not driven else draft.of.drives[driven[0]]
+    unit = _unit_of(draft, (*(one["entry"] for one in draft.drives), *filled.ranges.get("entries", ())))
     notes = [Line("info", "A posterior trained for this experiment reads any set inside these ranges, and no other. Wider "
                           "ranges make a training more general and a little less sharp.")]
     if stays:                                                   # what it holds is its file's, and nothing is judged of it
@@ -931,6 +981,8 @@ def _judge(draft: ExperimentDraft) -> Reading:
             if draft.used and not same_one(draft) and text == experiments.experiment_text(draft.opened.experiment):
                 lines.append(_error(f"Nothing in this copy differs from {draft.original} yet, so once saved it would stay as "
                                     f"it is too. Change something in it first.", None))
+            elif not same_one(draft):
+                lines += _will_stay(draft, experiment)
         except experiments.ExperimentRefusal as refused:
             lines += [_placed(problem, filled) for problem in refused.problems]
             experiment = None

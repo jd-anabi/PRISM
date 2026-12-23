@@ -3598,11 +3598,11 @@ def test_the_widest_model_name_a_person_can_save_fits_the_first_step_at_the_leas
     viewport at the window's least size with the fold open, for the body never scrolls sideways."""
     from core import config, registry
     from core.Helpers import model_store
-    from core.SBI import set_models
+    from tests._fixtures import models_listed
     from tests._fixtures import TYPED_MODEL
     name = "W" * 24
     assert model_store.NAME_RE.match(name) and not model_store.NAME_RE.match(name + "W"), "the longest name moved"
-    monkeypatch.setattr(set_models, "trainable_models", lambda: (TYPED_MODEL, name))
+    models_listed(monkeypatch, lambda: (TYPED_MODEL, name))
     own = config.experiments_folder
     monkeypatch.setattr(config, "experiments_folder", lambda model: own(TYPED_MODEL if model == name else model))
     registry.register(registry.ModelSpec(name, ["a"], is_user_model=True, n_vars=1))

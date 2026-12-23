@@ -335,6 +335,18 @@ def test_a_count_over_the_most_is_refused_and_never_built(models, monkeypatch):
     _type(draft, **every)
     draft.spontaneous["count"], draft.drives[0]["count"] = most - 2, 2
     assert len(_sound(draft).drawn) == 3
+    # and so is a set whose counts pass it together, where each alone does not
+    for typed in ((), tuple(every)):
+        draft = _typed()
+        _type(draft, **{key: every[key] for key in typed})
+        draft.spontaneous["count"], draft.drives[0]["count"] = most, 1
+        made.clear()
+        reading = read_experiment_draft(draft)
+        assert ("usual", None, "A set has 1,000 recordings at the most, and your usual set has 1,001.") in _errors(draft)
+        assert reading.experiment is None and not reading.drawn and not reading.checked
+        with pytest.raises(Refusal, match="1,000 recordings at the most"):
+            save_experiment_draft(draft)
+        assert not made
 
 
 def test_the_sets_drawn_are_the_trainings_own(models):
@@ -620,6 +632,44 @@ def test_a_match_by_the_ranges_alone_says_so(models):
     _trained("second_try")
     said = read_experiment_draft(open_experiment(HAIR, "development")).stays
     assert said == "Used by the training 'second_try', so it stays as it is."
+
+
+def test_a_copy_of_a_kept_trainings_ranges_says_that_it_will_stay_as_it_is(models):
+    """A copy of an experiment that a kept training holds, in which the usual set alone differs, is of that training's
+    ranges too, and closes as soon as it is saved: that is said before the save, and stops nothing. Other ranges, or
+    another noise, are nobody's, and nothing is said."""
+    build_set_fit_record(default_store(), posterior_name="late", experiment=_held("development"))
+    draft = open_experiment(HAIR, "development")
+    draft.name, draft.spontaneous["count"] = "four", 4
+    told = ("The ranges are those of the kept training 'late', so once saved this one stays as it is, until that training is "
+            "finished or deleted.")
+    assert told in _said(_sound(draft), "warn").split("\n")
+    draft.variables[0]["noise"] = 0.25
+    assert "kept training" not in _said(_sound(draft))
+    draft.variables[0]["noise"] = _held("development").channels[0].noise
+    _type(draft, spontaneous=(0, 9))
+    assert "kept training" not in _said(_sound(draft))
+    draft = open_experiment(HAIR, "development")
+    draft.name, draft.spontaneous["count"] = "four", 4
+    assert save_experiment_draft(draft) == "four"
+    assert "late" in read_experiment_draft(open_experiment(HAIR, "four")).stays
+
+
+def test_what_is_constant_is_said_in_the_words_of_the_drives_unit(models):
+    """A drive given as a speed has no constant force: what is constant is a speed, and a part where drives of several
+    units, or of one no word is known for, share the row."""
+    said = experiment_draft.constant_words
+    assert [said(unit) for unit in ("N", "pN", "m/s", "nm/ms", "m", "", "1/s")] == [
+        "constant force", "constant force", "constant speed", "constant speed", "constant displacement", "constant part",
+        "constant part"]
+    draft = _typed(model=two_drives_model(None), frequency=None)
+    draft.drives = [_drive(entry="G", amp=1e-3)]
+    _type(draft, offset=(1e-3, 2e-3))
+    (part, _row, sentence), = _errors(draft)
+    assert part == "offset" and "drives with no constant speed" in sentence and "force" not in sentence
+    _type(draft, offset=(1e-3, None))
+    (_part, _row, sentence), = _errors(draft)
+    assert sentence == "Type both ends of the range of constant speed."
 
 
 def test_an_experiment_of_steps_opens_closed(models):

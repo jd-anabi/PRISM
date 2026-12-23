@@ -4796,7 +4796,7 @@ def test_a_part_built_later_reads_the_appearance_and_the_models_in_force(monkeyp
     they are when it is built: Settings marks the appearance in force, and a panel lists the models in force, step 1
     those a training on sets of recordings trains."""
     from core.config import VALID_MODELS
-    from core.SBI import set_models
+    from tests._fixtures import models_listed
     qt_app()
     window = build_window()
     window.set_appearance_mode("dark")
@@ -4804,7 +4804,7 @@ def test_a_part_built_later_reads_the_appearance_and_the_models_in_force(monkeyp
     window.go_to("settings")
     assert window.part("settings")._radios["dark"].isChecked(), "Settings built later shows another appearance"
     VALID_MODELS.append("DUFFING")                                 # a model of your own, saved
-    monkeypatch.setattr(set_models, "trainable_models", lambda: ("DUFFING",))
+    models_listed(monkeypatch, lambda: ("DUFFING",))
     try:
         window._on_user_models_changed("DUFFING")
         assert "inference" not in window.built_parts()

@@ -113,6 +113,13 @@ def records_of_model(model, *, store=None) -> tuple[Use, ...]:
     return records_by_model(store=store).get(str(model).upper(), ())
 
 
+def same_ranges(one, other) -> bool:
+    """Whether a training reads the experiments ``one`` and ``other`` as one, so that a record that keeps no text cannot
+    tell which of the two it was made for."""
+    held, theirs = (json.loads(experiments.experiment_text(experiment)) for experiment in (one, other))
+    return all(held[part] == theirs[part] for part in _TRAINED_ON)
+
+
 def records_of_experiment(model, experiment, *, store=None) -> list[Use]:
     """The posteriors and the kept trainings of ``model`` that hold ``experiment``, the newest first; [] for one nothing
     was trained for. An experiment is the same one when its file's text is, whatever the file is called; a record that keeps

@@ -146,6 +146,8 @@ NO_EXPERIMENT_WORDS = "the model {} has no experiment that can be used"
 EXPERIMENT_TROUBLE_TEXT = "The experiment {} cannot be read: {}"
 #: The same of one that reads, and records or drives what the model has not, or drives it in several units.
 EXPERIMENT_UNFIT_TEXT = "The experiment {} cannot be used. {}"
+#: The fault of the experiment shown, of a model none of whose experiments can be used.
+NONE_USABLE_TEXT = "No experiment of {} can be used. {}"
 #: The statistic sets: each part's tick and the words beside it, the list of the generic numbers' groups, and the line
 #: under the row, which says the default: for an experiment of one variable, and for one of several.
 GENERIC_WORDS = "The generic numbers"
@@ -703,9 +705,10 @@ class ConfigPanel(StepPage):
 
     @staticmethod
     def _models_now() -> tuple:
-        """The models a training can be made of, by name; and, of every other typed model, why none can, by its name."""
-        trainable = tuple(set_models.trainable_models())
-        return trainable, {name: why for name, why in set_models.typed_models() if why and name not in trainable}
+        """The models a training can be made of, by name; and, of every other typed model, why none can, by its name: one
+        reading of their experiments."""
+        typed = tuple(set_models.typed_models())
+        return tuple(name for name, why in typed if not why), {name: why for name, why in typed if why}
 
     def _listed(self) -> tuple:
         """The models the list holds: those a training can be made of, then the other typed ones."""
@@ -793,10 +796,19 @@ class ConfigPanel(StepPage):
         if not isinstance(model, str) or not model:
             return NO_MODEL_TEXT, NO_MODEL_BLOCKS
         if model in self._untrained:
-            return self._untrained[model], NO_EXPERIMENT_BLOCKS
+            return self._why_untrained(model), NO_EXPERIMENT_BLOCKS
         if model not in self._trainable:
             return NOT_LISTED_TEXT.format(chain.model_label(model)), UNLISTED_MODEL_BLOCKS
         return "", ""
+
+    def _why_untrained(self, model: str) -> str:
+        """Why no training can be set up for ``model``, none of whose experiments can be used: the fault of the one shown,
+        while the list shows its; else as the models were read."""
+        if model == self.model_combo.currentText() and self._experiment_shown() is not None:
+            trouble = self._experiment_trouble()
+            if trouble:
+                return NONE_USABLE_TEXT.format(chain.model_label(model), trouble)
+        return self._untrained[model]
 
     def cannot_take(self, model) -> str:
         """Why ``apply_quietly`` would apply nothing for ``model`` before the model stands on the form, in words a
@@ -1009,7 +1021,7 @@ class ConfigPanel(StepPage):
 
         model = self.model_combo.currentText()
         if self._shown_trainable() or model in self._untrained:
-            trouble = self._untrained.get(model) or self._experiment_trouble()
+            trouble = self._why_untrained(model) if model in self._untrained else self._experiment_trouble()
             if trouble:
                 found["experiment"] = (trouble, trouble)
         if self._shown_trainable():

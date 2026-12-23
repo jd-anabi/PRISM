@@ -427,6 +427,8 @@ class ExperimentScreen(TypedPage):
         phase, force = (ranges.get(key) for key in ("phase", "offset"))
         self.ranges["phase"].comes_to.setText(ANY_PHASE if phase == list(FULL_CIRCLE) else "")
         self.ranges["offset"].comes_to.setText(NO_FORCE if force == [0, 0] else "")
+        constant = experiment_draft.constant_words(reading.unit)
+        self.ranges["offset"].call(constant[:1].upper() + constant[1:])
         self._say_the_fold(ranges)
         self._show_the_sets(reading)
         self._say((*self._not_numbers(reading.lines), *reading.lines))
@@ -435,13 +437,13 @@ class ExperimentScreen(TypedPage):
     def _say_the_fold(self, ranges: dict) -> None:
         """What stands under "Rarely changed", counted and in one line."""
         said = []
-        for key, (words, _unit, _whole) in RARELY.items():
+        for key in RARELY:
             if key in ranges:
                 row = self.ranges[key]
                 ends = [field.text().strip() or "blank" for field in (row.lo, row.hi)]
                 come = row.comes_to.text().removesuffix(" phase") or (
                     ends[0] if ends[0] == ends[1] else " to ".join(ends) + f" {row.unit.text()}".rstrip())
-                said.append(f"{words}: {come}.")
+                said.append(f"{row.label.text()}: {come}.")
         shares = [f"{row.name.text().strip() or 'it'} in " + (
             "every set" if row.share.share.value_or_none() == 1 else f"{row.share.share.text().strip() or 'blank'} of the sets")
             for row in self.variables]

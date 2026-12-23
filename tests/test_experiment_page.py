@@ -416,6 +416,20 @@ def test_drives_of_two_units_are_refused_under_the_second(page, models):
     assert page.told == []
 
 
+def test_a_drive_given_as_a_speed_has_a_constant_speed(page, models):
+    """The row of what is constant in a drive is called by the drive's own unit, on the page, to a screen reader and in the
+    line of what is rarely changed."""
+    page.begin(two_drives_model(None))
+    drive = _usual(page)
+    row = page.ranges["offset"]
+    assert row.label.text() == "Constant force" and "Constant force: none." in page.fold.summary.text()
+    drive.entry.setCurrentIndex(1)
+    page.read_now()
+    assert row.unit.text() == "m/s" and row.label.text() == "Constant speed"
+    assert row.lo.accessibleName() == "Lower end of constant speed" and row.hi.accessibleName() == "Upper end of constant speed"
+    assert "Constant speed: none." in page.fold.summary.text()
+
+
 def test_attention_and_what_a_save_writes_are_said(page):
     """No noise typed, what the ranges mean and the file a save writes are said before it, and nothing of a file that will
     not be written."""
@@ -981,6 +995,46 @@ def test_step_1_opens_one_it_cannot_use_and_says_why_one_cannot_be_opened(models
         step.new_experiment_button.click()
         assert asked().sentence == f"The model {model} is not here any more: its file was moved or deleted."
         assert window.current_place() == ("inference", "model")
+    finally:
+        window.hide()
+
+
+def test_step_1_says_the_fault_of_the_experiment_it_shows(models):
+    """Of a model none of whose experiments can be used, the row of the experiment says why the one shown cannot, not the
+    first by name, and the foot says so too."""
+    model = two_drives_model(None)
+    folder = config.experiments_folder(model)
+    (folder / "default.json").unlink()                         # the one a model is saved with, which can be used
+    (folder / "broken.json").write_text("{", encoding="utf-8")
+    mixed = replace(experiments.default_experiment(model, "x"), name="mixed", family=_held("development").family)
+    mixed = replace(mixed, family=replace(mixed.family, entry_points=("F", "G")))
+    (folder / "mixed.json").write_text(experiments.experiment_text(mixed), encoding="utf-8")
+    window = build_window()
+    try:
+        window.go_to("inference", "model")
+        step = window.part("inference").config_panel
+        step.model_combo.setCurrentText(model)
+        for name, word in (("mixed", "must share one unit"), ("broken", "cannot be read"), ("mixed", "must share one unit")):
+            step.experiment_choice.setCurrentIndex(step.experiment_choice.findData(name))
+            step.read_facts()
+            words = step.form.rows["experiment"].line.words
+            assert words.startswith(f"No experiment of {model} can be used. The experiment {name} ") and word in words, words
+            said = [fact.sentence for fact in step.facts_from_form() if fact.kind == "err"]
+            assert said == [words]
+            assert not step.foot.main_button.isEnabled()
+    finally:
+        window.hide()
+
+
+def test_step_1_reads_each_experiment_once_as_it_lists_the_models(models, monkeypatch):
+    """Which models can be trained and why the others cannot are one reading of their experiments."""
+    window = build_window()
+    try:
+        window.go_to("inference", "model")
+        step, read, real = window.part("inference").config_panel, [], experiments.read_experiment
+        monkeypatch.setattr(experiments, "read_experiment", lambda path: (read.append(path), real(path))[1])
+        step.list_models()
+        assert read and len(read) == len(set(read)), read
     finally:
         window.hide()
 
