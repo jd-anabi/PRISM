@@ -24,8 +24,8 @@ def _cfg(bounds):
     return ["--bounds", bounds, "--device", "cpu"]
 
 
-#: The experiment the stand-in posteriors were trained for, whose variables and ranges the stand-in designs hold, so
-#: that a design is read from the file named for it, as the checks read a design of the posterior's own ranges.
+#: The experiment the stand-in posteriors were trained for, whose variables, ranges and sets' recordings the stand-in
+#: designs hold, so that a design is read from the file named for it, as the checks read one of the posterior's own.
 _TRAINED_FOR = experiments.default_experiment("SBITEST", "x")
 
 
@@ -35,9 +35,12 @@ def _trained(ref: str = "sp"):
 
 
 def _design_held(name: str, *conditions: str):
-    """A design standing in for the file named ``name``: ``_TRAINED_FOR``'s variables and ranges, with
-    ``conditions``."""
-    return replace(_TRAINED_FOR, name=name, conditions=tuple(SimpleNamespace(name=one) for one in conditions))
+    """A design standing in for the file named ``name``: ``_TRAINED_FOR``'s variables and ranges, with ``conditions``,
+    which none of its recordings is made under; for one of the pass rule's three, the recordings that set is made of,
+    which a file must hold to stand for it."""
+    of = check_sets.made(name, _TRAINED_FOR) if name in check_sets.NAMES else _TRAINED_FOR
+    return replace(of, name=name, conditions=tuple(SimpleNamespace(name=one, components=())
+                                                    for one in conditions))
 
 
 def _typed_box() -> str:

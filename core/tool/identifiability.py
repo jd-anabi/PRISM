@@ -146,8 +146,9 @@ def _register_report(modes) -> None:
                     help="a design to read the posterior at, by its name: its file in the model's folder of "
                          "experiments, without .json, the file of that name when it records the posterior's "
                          "variables, else the one twin named after it, NAME-*.json, that does; spontaneous-pair, bench "
-                         "and largest need no file: with none of the posterior's ranges, each is made from the "
-                         "experiment it was trained for. Give it once a design. A bench experiment is refused")
+                         "and largest need no file: each is made from the experiment the posterior was trained for, and "
+                         "a file of its name is read only when it holds the same recordings. Give it once a design. A "
+                         "bench experiment is refused")
     sets.value_flag(reported, _REPORT, "--threshold", type=float, default=None, metavar="X",
                     help="the narrowing, the posterior's spread over the prior's, at which a variable is claimed "
                          "needed for a parameter: when some design and subset holding it reach X or below and none "

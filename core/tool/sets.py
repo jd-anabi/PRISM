@@ -30,8 +30,9 @@ when the handler runs; or by the bench folder's name, a slash and its name (a ba
 that name in the model's folder of bench experiments inside it (``config.bench_experiments_folder``). A name with any
 other folder in it is a usage error. ``sbc``'s, ``ppc``'s and ``step``'s ``--design``, and ``infer``'s beside
 ``--cell``, name one the same way; a design file the reader refuses is refused under the design, since there it is the
-design that is at fault. The pass rule's three designs need no file: where the folder holds none of the posterior's
-variables and ranges, each is made from the experiment it was trained for (core/SBI/check_sets.py).
+design that is at fault. The pass rule's three designs need no file: each is made from the experiment the posterior was
+trained for, and a file of its name stands for it only when it holds the same recordings, under the posterior's
+variables and ranges (core/SBI/check_sets.py).
 
 THE FLAGS. Every flag is one keyword of its stage, given only when the flag is, so that each default stays with the
 stage that owns it. Three are not handed on as typed. ``--budget-minutes`` is given in minutes, and the handler hands
@@ -290,7 +291,8 @@ def design_for(cfg, posterior, name: str):
     simulated at for it: for a name below the bench folder, the bench experiment of that name (``_design``); else read
     as the pass rule reads each of its designs (``set_pass_rule.read_design``): from the model's folder of experiments,
     the file of that name when it is of the posterior's variables, else the one twin named after it that is; and, for
-    one of the rule's three with no such file of the posterior's ranges, made from the experiment it was trained for."""
+    one of the rule's three with no such file of the posterior's ranges and of that set's recordings, made from the
+    experiment it was trained for."""
     if "/" in name:
         return _design(cfg, name)
     from core.SBI import set_pass_rule
@@ -728,8 +730,8 @@ _EXPERIMENT_HELP = f"the experiment the recordings are made under, by its name: 
 #: each of its own.
 _DESIGN_HELP = (f"the experiment whose recordings are the design, by its name: {NAMED}; the file of that name when it "
                 "records the posterior's variables, else the one twin named after it, NAME-*.json, that does; "
-                "spontaneous-pair, bench and largest need no file: with none of the posterior's ranges, each is made "
-                "from the experiment it was trained for")
+                "spontaneous-pair, bench and largest need no file: each is made from the experiment the posterior was "
+                "trained for, and a file of its name is read only when it holds the same recordings")
 
 
 def accept_flags(p, *, other_observation: bool) -> None:
