@@ -39,6 +39,10 @@ from tests._runs import (LATER_STAGE_LINE, PLACES, Clock, StandIn, a_worker_that
                          controller_on, later_stage_spec, start_run, turn_until)
 from tests._window_helpers import in_front, shown_off_screen
 
+#: Every page is read here with a model listed, as it is met once there is one: with none a step says that alone, which
+#: ``tests/test_empty_start.py`` holds.
+pytestmark = pytest.mark.usefixtures("typed_listed")
+
 BLOCKS = "the name cannot be used"
 #: Each rebuilt page by its step, as the standing tests a page joins in its own task name it: the stand-in, then the
 #: pages of the window.
