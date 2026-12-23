@@ -609,8 +609,9 @@ def _trained_on(experiment, **family):
                               "16."),
     ({"components": (2, 2)}, "The tone at 30 Hz: it has 1 tone, and each drive the posterior was trained on has 2."),
     ({"length": Box(5.0, 60.0, "log")}, "Recording 1: its length, 2 s, is outside 5 to 60 s, the range the posterior was "
-                                        "trained on."),
-    ({"length": Fixed(4.0)}, "Recording 1: its length, 2 s, is not 4 s, the one the posterior was trained on.")])
+                                        "trained on. Only a longer recording will do."),
+    ({"length": Fixed(4.0)}, "Recording 1: its length, 2 s, is not 4 s, the one the posterior was trained on. Only a longer "
+                             "recording will do.")])
 def test_a_set_outside_the_training_is_said_in_the_pages_words(models, monkeypatch, family, said):
     """The recordings of a table are counted and measured against the sets the training drew, and what is outside is said
     in the page's words: how many there are, spontaneous, of a drive and in all, how many drives there are, how many tones
@@ -622,6 +623,40 @@ def test_a_set_outside_the_training_is_said_in_the_pages_words(models, monkeypat
     _one_drive(page, models)
     assert _stopped_by(page)[:1] == [said]
     assert _drives_handed(page, monkeypatch) == []
+
+
+@pytest.mark.parametrize("interval, frames, length, most", [
+    (0.001, 10001, "10.001", "10,000"), (0.002, 6000, "12", "5,000"), (1 / 2400, 24001, "10.00041667", "24,000")])
+def test_a_recording_too_long_says_how_many_of_its_frames_to_keep(models, monkeypatch, interval, frames, length, most):
+    """A recording a frame longer than the range the posterior was trained on, one saved with both its ends say, is refused
+    with what to do: to cut its file to its first frames, as many as the range takes. The file so cut is taken."""
+    model = _saved("PUSHED", (("v", None),))
+    used = _in_use(model, _experiment(model, ("v",), interval=interval))
+    used.posterior.experiment = _trained_on(used.posterior.experiment, length=Box(1.0, 10.0, "log"))
+    page = _step5(used)
+    row, = page.groups.spontaneous.table.rows()
+    page._names.other_name.setText("cut")
+    row.path.set_value(_recording(models, "whole", frames))
+    said = (f"Recording 1: its length, {length} s, is outside 1 to 10 s, the range the posterior was trained on. Cut its file "
+            f"to its first {most} frames, the most that range takes.")
+    assert _stopped_by(page) == [said] and page.groups.reading(1) == ("err", f"Error. {said}")
+    assert _drives_handed(page, monkeypatch) == []
+    row.path.set_value(_recording(models, "short", int(most.replace(",", ""))))
+    assert _stopped_by(page) == []
+
+
+def test_a_length_the_range_holds_no_whole_frames_of_says_nothing_of_a_cut():
+    """A cut is spoken of only where one would do: at frames 3 s apart, no recording is as long as a range of 10 to 11 s, or
+    of 10 s alone, asks for."""
+    from core.gui.step_facts import length_outside
+    family = SimpleNamespace(length=Box(10.0, 11.0, "log"))
+    assert length_outside(1, 12.0, family, 3.0) == ("Recording 1: its length, 12 s, is outside 10 to 11 s, the range the "
+                                                    "posterior was trained on.")
+    assert length_outside(2, 9.0, family, 3.0).endswith("trained on. Only a longer recording will do.")
+    assert length_outside(1, 12.0, SimpleNamespace(length=Fixed(10.0)), 3.0).endswith("the posterior was trained on.")
+    assert length_outside(1, 12.0, SimpleNamespace(length=Fixed(10.0)), 2.0).endswith(
+        "trained on. Cut its file to its first 5 frames, the most that range takes.")
+    assert length_outside(1, 10.5, family, 3.0) == ""
 
 
 def test_two_groups_of_one_drive_are_counted_as_one(models):

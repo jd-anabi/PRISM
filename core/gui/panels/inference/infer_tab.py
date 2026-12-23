@@ -806,7 +806,7 @@ class InferPanel(StepPage):
         named = self._names.other_value() or "observation"
         made = experiments.bench_experiment(named, trained_for=posterior.experiment, recordings=rows)
         for number, recording in enumerate(made.recordings, start=1):
-            outside = length_outside(number, recording.length, posterior.experiment.family)
+            outside = length_outside(number, recording.length, posterior.experiment.family, made.frame_interval)
             if outside:
                 raise Refusal(outside, field="recordings")
         experiments.experiment_text(made)

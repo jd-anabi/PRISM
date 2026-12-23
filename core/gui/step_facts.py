@@ -874,6 +874,9 @@ NO_DRIVE_READ_TEXT = ("{}: the posterior in use was trained on spontaneous recor
 #: and how many recordings, drives or tones there are.
 OUTSIDE_THE_RANGE_TEXT = "{}: {}, {}, is outside {}, the range the posterior was trained on."
 NOT_THE_ONE_TEXT = "{}: {}, {}, is not {}, the one the posterior was trained on."
+#: What to do with a recording whose length is outside, after either: the first frames of a longer one are a recording.
+CUT_TEXT = "Cut its file to its first {:,} frames, the most that range takes."
+ONLY_LONGER_TEXT = "Only a longer recording will do."
 NO_TONE_READ_TEXT = "{}: the posterior in use was trained on drives of other kinds, and reads no tone. Remove this drive."
 CONSTANT_PART_READ_TEXT = ("{}: the posterior in use was trained on drives with a constant part, which a drive here has "
                            "not. Remove this drive.")
@@ -1095,9 +1098,23 @@ def set_outside(spontaneous: int, drives: Sequence, family) -> list:
     return said + holds(total, family.recordings, f"{_counted(total, 'recording')} in all")
 
 
-def length_outside(number: int, length: float, family) -> str:
-    """That the recording ``number`` lasts ``length`` seconds, which none of ``family`` does; "" for one that may."""
-    return _outside_a_box(f"Recording {number}", "its length", length, family.length, "s")
+def length_outside(number: int, length: float, family, interval: float) -> str:
+    """That the recording ``number`` lasts ``length`` seconds, which none of ``family`` does, and what to do: to cut its
+    file to as many of its frames, ``interval`` seconds apart, as the range takes, where it takes any; "" for one that
+    may."""
+    def outside(seconds: float) -> str:
+        return _outside_a_box(f"Recording {number}", "its length", seconds, family.length, "s")
+
+    said = outside(length)
+    if not said:
+        return ""
+    low, high = _ends(family.length)
+    if length < low:
+        return f"{said} {ONLY_LONGER_TEXT}"
+    most = math.floor(high / interval) + 1
+    while most > 0 and most * interval > high:                  # as a length is held to the range, however the quotient rounds
+        most -= 1
+    return said if most < 1 or outside(most * interval) else f"{said} {CUT_TEXT.format(most)}"
 
 
 def _counted(count: int, noun: str) -> str:
