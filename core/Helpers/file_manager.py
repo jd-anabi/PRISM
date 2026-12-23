@@ -128,11 +128,12 @@ BOUNDS_PATTERN = re.compile(fr'^\s*(?P<name>\w+)\s*(?:\(\s*(?P<units>[^)]+)\s*\)
 BOUNDS_ONLY_PATTERN = re.compile(fr'^\s*(?P<name>\w+)\s*(?:\(\s*(?P<units>[^)]+)\s*\))?\s*(?:in\s+)?[\[\(](?P<tup>.*?)[\]\)]\s*$')
 
 
-# A name with its two limits, however a person writes them: with brackets or bare, beside a value or alone. It is what a
-# line that nothing would read is looked at for, wider than what the reader takes.
+# A name with its two limits, however a person writes them: with brackets or bare, beside a value or alone; and a name
+# with "in" and brackets, whatever a slip of the hand left in them. It is what a line that nothing would read is looked at
+# for, wider than what the reader takes.
 _TWO = fr'{FLOAT_REGEX}\s*[,;\s]\s*{FLOAT_REGEX}'
-LIMITS_PATTERN = re.compile(fr'^\s*(?P<name>\w+)\s*(?:\([^)]*\)\s*)?(?:=\s*{FLOAT_REGEX}\s+)?(?:in\s+)?'
-                            fr'(?:[\[\(]\s*{_TWO}\s*[\]\)]|{_TWO})\s*$')
+LIMITS_PATTERN = re.compile(fr'^\s*(?P<name>\w+)\s*(?:\([^)]*\)\s*)?(?:=\s*{FLOAT_REGEX}\s+)?'
+                            fr'(?:(?:in\s+)?(?:[\[\(]\s*{_TWO}\s*[\]\)]|{_TWO})|\bin\s*[\[\(].*[\]\)])\s*$')
 
 
 # --- The bounds, units and values parsers ---
