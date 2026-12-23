@@ -125,6 +125,8 @@ FLOOR_BAR = 0.69
 #: The bar of a posterior none was measured for, on its parameter that narrowed most: its answers at most this share of
 #: its starting range's spread, so that the posterior has learned something.
 LEARNED_BAR = 0.9
+#: The time scale by its name in every box: the dimensional parameter the fine-step guard reads.
+TIME_SCALE = "t_scale"
 #: Tier-1's twelve parameters, the box's but the temperature, on which the floor's bar was measured.
 TIER_1 = check_sets.TIER_1
 #: The level the least coverage is reported at.
@@ -297,18 +299,16 @@ def _narrowings(calibration: dict) -> dict:
             if one.get("narrowing") is not None and math.isfinite(one["narrowing"])}
 
 
-def _time_scale(cfg, calibration: dict) -> "dict | None":
-    """What the time scale of ``cfg``'s box, the dimensional parameter whose column the fine-step guard reads, is read
-    against in the ``calibration`` (the module's account): its name, the share of its draws ``drawn_again``, and its
-    narrowing against the rest of its range, None when it cannot be read. None where no time scale was drawn again, as
-    for a narrowed posterior, whose rows are drawn again whole."""
+def _time_scale(calibration: dict) -> "dict | None":
+    """What the time scale (``TIME_SCALE``) is read against in the ``calibration`` (the module's account): its name, the
+    share of its draws ``drawn_again``, and its narrowing against the rest of its range, None when it cannot be read.
+    None where no time scale was drawn again, as for a narrowed posterior, whose rows are drawn again whole."""
     observations = calibration.get("observations") or {}
     simulated, again = observations.get("simulated") or 0, observations.get("time_scales_redrawn") or 0
     if not again:
         return None
-    name = list(cfg.rescale_idx)[cfg.rescale_idx["t_scale"]]
-    narrowing, drawn = _narrowings(calibration).get(name), simulated + again
-    return {"parameter": name, "drawn_again": again / drawn,
+    narrowing, drawn = _narrowings(calibration).get(TIME_SCALE), simulated + again
+    return {"parameter": TIME_SCALE, "drawn_again": again / drawn,
             "narrowing": None if narrowing is None or not simulated else narrowing * drawn / simulated}
 
 
@@ -322,11 +322,11 @@ def _best(calibration: dict, time_scale: "dict | None") -> dict:
     return {"parameter": name, "narrowing": read.get(name)}
 
 
-def _floor(cfg, calibration: dict, experiment, judged_on) -> dict:
+def _floor(calibration: dict, experiment, judged_on) -> dict:
     """The floor at the design read from ``experiment`` (the module's account), judged where the posterior's bar is:
     ``judged_on`` the posterior's spontaneous pair and its usual set, None for a narrowed posterior's, which is judged
     at none."""
-    held, time_scale = calibration["floor"], _time_scale(cfg, calibration)
+    held, time_scale = calibration["floor"], _time_scale(calibration)
     best = _best(calibration, time_scale)
     floor = {"spread": held["spread"], "temperature": held["temperature"], "best": best, "time_scale": time_scale,
              "measured_elsewhere": None, "judged": False, "rule": None, "bar": FLOOR_BAR, "holds": None,
@@ -344,10 +344,10 @@ def _floor(cfg, calibration: dict, experiment, judged_on) -> dict:
     return floor
 
 
-def _entry(cfg, name: str, digest: str, calibration, predictive, experiment, judged_on) -> dict:
+def _entry(name: str, digest: str, calibration, predictive, experiment, judged_on) -> dict:
     """One design's entry of the record (the module's account)."""
     read, checked = calibration.results, predictive.results
-    floor = _floor(cfg, read, experiment, judged_on)
+    floor = _floor(read, experiment, judged_on)
     coverage, passes = bool(read["passes"]), bool(checked["passes"])
     return {"name": name, "sha256": digest, "calibration": calibration.id, "predictive": predictive.id,
             "coverage_holds": coverage, "least_coverage": _least(read), "floor": floor,
@@ -492,7 +492,7 @@ def pass_rule_sets(cfg, posterior, *, design: "str | None" = None, observations:
                                                               observations=predictive_count, seed=seed,
                                                               device=device, note=note, store=store)
             log.info(f"[sets] the predictive check at {at} is written as calibration {predictive.id}.")
-            entry = _entry(cfg, at_design, record["sha256"], calibration, predictive, experiment, judged_on)
+            entry = _entry(at_design, record["sha256"], calibration, predictive, experiment, judged_on)
             if several:
                 entry["variables"] = list(subset)
             log.info(_said(label, entry))
