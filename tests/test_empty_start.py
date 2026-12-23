@@ -231,6 +231,7 @@ def test_the_last_model_deleted_brings_the_empty_home(empty, monkeypatch):
     records = window.part("records")
     records.refresh()
     assert records.status.text() != NONE_YET["prior"] and records.table.topLevelItemCount() >= 1
+    assert "can be read here without its model" in records.detail.placeholderText() and not records.detail.toPlainText()
 
 
 def test_home_offers_an_experiment_to_a_model_that_has_none(empty):
@@ -436,6 +437,8 @@ def test_a_changed_model_is_said_on_every_step_before_a_press(empty):
         stops = [sentence for kind, sentence in facts if kind == "lock" and label in sentence]
         assert len(stops) == 1 and "x" in stops[0] and "posterior" in stops[0], (step, facts)
         assert not _steps(screen)[step].foot.main_button.isEnabled(), step
+    assert "3 sets are still to pass." in _words(screen.validate_panel)
+    assert "Inference can be run now" not in _words(screen.validate_panel)
     states = {state.key: state for state in screen._states}
     assert states["training"].word.startswith("Attention") or states["training"].marker == "warn", states["training"]
     home = _home(window)
@@ -447,6 +450,7 @@ def test_a_changed_model_is_said_on_every_step_before_a_press(empty):
         assert not any("is another one now" in sentence for _kind, sentence in _facts(page))
     assert screen.outdated() == {} and not screen.prior_panel.next_button.isHidden()
     assert screen.validate_panel.foot.main_button.isEnabled(), _facts(screen.validate_panel)
+    assert "Inference can be run now; 3 sets are still to pass." in _words(screen.validate_panel)
 
 
 def test_changed_units_are_said_until_step_1_is_applied_again(empty, monkeypatch):

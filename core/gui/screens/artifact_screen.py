@@ -193,6 +193,7 @@ class ArtifactScreen(QWidget):
         self.detail.setReadOnly(True)
         self.detail.setLineWrapMode(QPlainTextEdit.NoWrap)
         self.detail.setFont(fonts.fixed())
+        self.detail.setPlaceholderText(WHAT_RECORDS_HOLD)    # while no record is chosen
 
         self.btn_save = QPushButton("Save…")
         self.btn_save.setToolTip("Write what is shown here to a text file")
@@ -300,7 +301,6 @@ class ArtifactScreen(QWidget):
                              error=True)
             return False
         self.table.set_rows(kind, rows)
-        self.detail.setPlaceholderText("" if rows else WHAT_RECORDS_HOLD)
         self._apply_sort(kind)
         # Explicitly, not off the signal: set_rows leaves nothing selected, and a table that was
         # already empty emits no change -- so a stale pane would outlive the rows it described.

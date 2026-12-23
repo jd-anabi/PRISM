@@ -295,7 +295,8 @@ class InferenceScreen(QWidget):
         """The checks' summary the chain of steps and Home read, worked out from the last reading with what the session
         holds now, reading nothing: the designs of the pass rule passed. None before the first reading."""
         found = self.check_rows()
-        return None if found is None else check_lineage.set_summary(found, held=self.set_in_use())
+        return None if found is None else check_lineage.set_summary(found, held=self.set_in_use(),
+                                                                    goes_on=self.goes_on_from("checks"))
 
     def pending(self) -> frozenset[str]:
         """The steps whose page shows a choice other than what the step holds: each page that has rows that pick what

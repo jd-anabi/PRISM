@@ -217,6 +217,8 @@ RULE_NEEDS_POSTERIOR_TEXT = "The pass rule reads a posterior: train one in step 
 RULE_ONE_OPEN_TEXT = "Inference can be run now; 1 set is still to pass."
 RULE_OPEN_TEXT = "Inference can be run now; {} sets are still to pass."
 ROUND_OPEN_TEXT = "Inference can be run now; its round's set is still to pass."
+#: How those three open, left out where no step can go on from what is in use.
+_CAN_BE_RUN = "Inference can be run now; "
 RULE_ALL_PASSED_TEXT = "This posterior has passed the pass rule at every set."
 ROUND_ALL_PASSED_TEXT = "This posterior has passed the pass rule at its round's set."
 #: What follows any of them for a posterior whose largest set holds no drive, so that a pass is not read as more than
@@ -672,10 +674,11 @@ def _held_to_learning(row: CheckRow) -> str:
     return LEARNED_TEXT if elsewhere is None else LEARNED_ELSEWHERE_TEXT.format(*elsewhere)
 
 
-def set_summary(found: Sequence[CheckRow], *, held: SetHeld) -> ChecksSummary:
+def set_summary(found: Sequence[CheckRow], *, held: SetHeld, goes_on: bool = True) -> ChecksSummary:
     """What the chain of steps and Home read of a set posterior's checks: the designs passed, of the three, or of the
     one a narrowed posterior is decided at; whether one failed; whether one is still open; the headline and the
-    sentence under it. The informing checks never fail the posterior, nor hold the checks open."""
+    sentence under it, which says that an inference can be run only where what is in use can be gone on from
+    (``goes_on``). The informing checks never fail the posterior, nor hold the checks open."""
     deciding = [row for row in found if row.key in SET_DECIDING and row.state != "Does not apply"]
     passed, of = sum(row.state == "Passed" for row in deciding), len(deciding)
     failed = [row for row in deciding if row.state == "Failed"]
@@ -695,6 +698,9 @@ def set_summary(found: Sequence[CheckRow], *, held: SetHeld) -> ChecksSummary:
     elif still:
         sentence = (ROUND_OPEN_TEXT if narrowed else RULE_ONE_OPEN_TEXT if len(still) == 1
                     else RULE_OPEN_TEXT.format(len(still)))
+        if not goes_on:
+            left = sentence.removeprefix(_CAN_BE_RUN)
+            sentence = left[:1].upper() + left[1:]
     else:
         sentence = ROUND_ALL_PASSED_TEXT if narrowed else RULE_ALL_PASSED_TEXT
     learned = next(filter(None, map(_held_to_learning, deciding)), "")
