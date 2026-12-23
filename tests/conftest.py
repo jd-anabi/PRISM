@@ -11,7 +11,13 @@ each kept, and no other by name. One more, at session scope, sets what is alive 
 collected aside from the collector of cycles, so that the collection each test's end asks for walks
 only what the tests made since. And one, the first set up, clears the two settings of the environment
 the suites must not read, ``PRISM_ARTIFACTS`` and ``PRISM_VRAM_CEILING_GIB``, for the whole session.
+
+The inputs the suites read are a copy of ``tests/inputs`` the root conftest.py makes for each run, never the
+models a person keeps in the repository's ``Resources``: one session fixture holds the run to that copy, one
+holds the copy to what it held, and one watches the person's folder from outside, opening no file of it.
 """
+import os
+import stat
 from pathlib import Path
 
 import pytest
@@ -19,6 +25,9 @@ import pytest
 #: The settings of the environment a person exports in a shell for a check or a run, which the suites must not read:
 #: the records' root, and the memory limit of a simulation batch, which takes precedence over the one Settings keeps.
 CLEARED_SETTINGS = ("PRISM_ARTIFACTS", "PRISM_VRAM_CEILING_GIB")
+
+#: The folder of the inputs a person keeps, their own models in it, or nothing, or not there: no suite reads it.
+REAL_INPUTS = Path(__file__).resolve().parents[1] / "Resources"
 
 
 @pytest.fixture(scope="session")
@@ -85,6 +94,67 @@ def _no_sbi_logs():
         f"the suite created {logs}: something reached sbi's default TensorBoard writer")
 
 
+def check_inputs_are_a_copy(root: Path) -> None:
+    """Fail, by raising, unless ``root``, the inputs' folder this process reads, is the copy of ``tests/inputs`` the root
+    conftest.py made and named in ``PRISM_RESOURCES``; and the folder of the inputs a person keeps never is, whatever
+    names it."""
+    root, copy = Path(root).resolve(), os.environ.get("PRISM_RESOURCES")
+    if root == REAL_INPUTS.resolve() or copy is None or root != Path(copy).resolve():
+        raise AssertionError(f"the suites would read the inputs in {root}, and they read the copy of tests/inputs the "
+                             f"root conftest.py makes, and no other: something imported core.config before that file "
+                             f"named the copy, or named another folder after it")
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _inputs_are_a_copy():
+    """No test runs, and no guard below looks at the inputs, unless what this process reads is the copy made for it
+    (``check_inputs_are_a_copy``): a person's own models would otherwise decide what the tests find, and a test that
+    writes among the inputs would write among them."""
+    from core import config
+    check_inputs_are_a_copy(config.RESOURCES_ROOT)
+
+
+def seen_in(folder: Path) -> "dict[str, tuple | None] | None":
+    """What stands under ``folder``: each path, with a file's size and the time it was last written, and None for a folder;
+    None where there is no such folder. Told by the system's listing alone: no file is opened."""
+    from tests import _settings_folder
+    listed = _settings_folder.listing(folder)
+    if listed is None:
+        return None
+    seen = {}
+    for path in listed:
+        try:
+            held = os.stat(path, follow_symlinks=False)
+        except FileNotFoundError:                            # gone since it was listed
+            continue
+        seen[path] = None if stat.S_ISDIR(held.st_mode) else (held.st_size, held.st_mtime_ns)
+    return seen
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _real_inputs_left_alone():
+    """The inputs a person keeps, everything under the repository's ``Resources`` (``REAL_INPUTS``), stand at the end
+    of the session as they stood at its start: the same paths, each file of the same size and last written at the same
+    time. The suites read a copy of their own, so nothing of theirs should reach that folder by any way, a path made
+    from the repository's own place among them; what a person has there is theirs, and a file written over cannot be
+    brought back. The folder is only looked at (``seen_in``), no file of it opened, so that no run rests on what a
+    person keeps there; one that is not there is as good as any, and one that appears meanwhile fails the run. So does
+    a file saved there by hand while the run is going, a model or an experiment, and the message says so. Raised rather
+    than asserted, so the check survives a run with assertions switched off."""
+    folder = REAL_INPUTS
+    held = seen_in(folder)
+    yield
+    holds = seen_in(folder)
+    if holds != held:
+        was, now = held or {}, holds or {}
+        changed = [f"{path} (rewritten)" for path in was if path in now and now[path] != was[path]]
+        changed += sorted(set(now) ^ set(was))
+        if (holds is None) != (held is None):
+            changed.insert(0, f"the folder itself ({'gone' if holds is None else 'made'})")
+        raise AssertionError(f"the suite changed what the real inputs folder {folder} holds, or a file in it was saved by "
+                             f"hand while the run was going, so look at the paths before blaming the code: {changed[:5]}")
+
+
 def _changed(folder: Path, held: "list[str] | None", kept: "dict[str, bytes]") -> list[str]:
     """What ``folder`` holds now that differs from what it held at the start of the run, ``held`` being its listing
     then (tests/_settings_folder.listing) and ``kept`` its files' bytes then: the folder itself first when it was made
@@ -102,27 +172,22 @@ def _changed(folder: Path, held: "list[str] | None", kept: "dict[str, bytes]") -
 
 
 def check_inputs_kept(folder: Path, held: "list[str] | None", kept: "dict[str, bytes]") -> None:
-    """Fail, by raising, when ``folder``, the folder of the program's inputs a person edits by hand, does not hold what
-    it held at the start of the run: ``held`` is its listing then (tests/_settings_folder.listing) and ``kept`` its
-    files' bytes then. The message names the folder and the first five of what changed, as ``_changed`` orders them, a
-    file rewritten under its own name marked so. A file the person saved before the run, a plan or an experiment among
-    them, is in both and does no harm; one saved there by hand while the run was going fails the same way, and the
-    message says so. Raised rather than asserted, so the check survives a run with assertions switched off."""
+    """Fail, by raising, when ``folder``, the copy of the inputs every suite reads, does not hold what it held at the
+    start of the run: ``held`` is its listing then (tests/_settings_folder.listing) and ``kept`` its files' bytes then.
+    The message names the folder and the first five of what changed, as ``_changed`` orders them, a file rewritten under
+    its own name marked so. Raised rather than asserted, so the check survives a run with assertions switched off."""
     changed = _changed(folder, held, kept)
     if changed:
-        raise AssertionError(f"the suite changed what the real inputs folder {folder} holds, or a file in it was "
-                             f"saved by hand while the run was going, so look at the paths before blaming the code: "
-                             f"{changed[:5]}")
+        raise AssertionError(f"the suite changed what its copy of the inputs, {folder}, holds, which every later test "
+                             f"reads: a test writes in a folder of its own: {changed[:5]}")
 
 
 @pytest.fixture(scope="session", autouse=True)
 def _no_plans_written(tmp_path_factory):
     """For the session the window's folder of plans is one of the session's own, empty, so that a window built by any
-    test lists and writes there, and the plans a person saved, each in its model's folder, are never read; it is put
-    back at the end, and it must hold nothing then: a test that writes a plan binds a folder of its own with
-    ``monkeypatch``, which puts this one back as the test ends, and ``_streams_put_back`` fails a test that left
-    another bound. The plans a person saved are kept as they were, with every other input, by
-    ``_no_inputs_written``."""
+    test lists and writes there, and not in the models' own folders; it is put back at the end, and it must hold nothing
+    then: a test that writes a plan binds a folder of its own with ``monkeypatch``, which puts this one back as the test
+    ends, and ``_streams_put_back`` fails a test that left another bound."""
     from core.gui import plans
     real, plans.PLAN_FOLDER = plans.PLAN_FOLDER, tmp_path_factory.mktemp("plans")
     session = plans.PLAN_FOLDER
@@ -135,19 +200,16 @@ def _no_plans_written(tmp_path_factory):
 
 
 @pytest.fixture(scope="session", autouse=True)
-def _no_inputs_written():
-    """The program's inputs a person edits by hand, everything under the inputs' root, ``Resources``
-    (``config.RESOURCES_ROOT``, which holds the folder of every model's, ``Resources/Models``, alone), hold at the end
-    of the session exactly what they held at its start, every model's folder whole: the same paths, and each file the
-    same bytes. The root is watched whole, not the folder of every model's alone, so that a file written beside that
-    folder, into a folder of the earlier layout such as ``Resources/Bounds`` by a path made from the root, fails the run
-    as one written into a model's folder does. It sits beside _no_sbi_logs for the same reason: the suites leave the
-    repository as they found it. A file a test left there would be read by the next launch as one of the person's own --
-    a model left there is listed among the person's models, a plan among the model's plans -- and the bytes are
-    compared, as _settings_home compares the real settings file's, because a file written over leaves the listing as it
-    was and cannot be brought back. No suite writes there even for a while: a model is saved and deleted in a folder of
-    the test's own (``_no_model_saved_among_the_inputs``). A file saved there by hand while the run is going, a model,
-    an input file, a plan or an experiment, fails it. The listing is tests/_settings_folder.py's and the check is
+def _no_inputs_written(_inputs_are_a_copy):
+    """The inputs every suite reads, everything under the inputs' root (``config.RESOURCES_ROOT``, the copy made for
+    this run, which holds the folder of every model's, ``Models``, alone), hold at the end of the session exactly what
+    they held at its start, every model's folder whole: the same paths, and each file the same bytes. The root is
+    watched whole, not the folder of every model's alone, so that a file written beside that folder, into a folder of
+    the earlier layout such as ``Bounds`` by a path made from the root, fails the run as one written into a model's
+    folder does. The copy goes with the run, but a file a test left there would be read by every test after it -- a
+    model left there is listed among the models, a plan among the model's plans. The bytes are compared, because a file written over leaves the
+    listing as it was. No suite writes there even for a while: a model is saved and deleted in a folder of the test's
+    own (``_no_model_saved_among_the_inputs``). The listing is tests/_settings_folder.py's and the check is
     ``check_inputs_kept`` above, which names the paths that changed, never what a file holds."""
     from core import config
     from tests import _settings_folder
@@ -158,7 +220,8 @@ def _no_inputs_written():
     check_inputs_kept(folder, held, kept)
 
 
-#: Every model something asked to save or to delete among the real inputs, in order; nothing was written for any.
+#: Every model something asked to save or to delete among the inputs every suite reads, in order; nothing was written for
+#: any.
 SAVED_AMONG_THE_INPUTS: list = []
 
 
@@ -172,8 +235,9 @@ def refuses_the_inputs(does, folder_of, real: Path):
         folder = Path(folder_of(*args, **kwargs))
         if folder.resolve().is_relative_to(real):
             SAVED_AMONG_THE_INPUTS.append(str(folder))
-            raise AssertionError(f"a test asked to save, delete or import a model among the real inputs: {folder}. Bind "
-                                 f"config.MODELS_PATH to a folder of the test's own with monkeypatch first.")
+            raise AssertionError(f"a test asked to save, delete or import a model among the inputs every suite reads: "
+                                 f"{folder}. Bind config.MODELS_PATH to a folder of the test's own with monkeypatch "
+                                 f"first.")
         return does(*args, **kwargs)
 
     refuses.folder_of, refuses.real = folder_of, real
@@ -181,14 +245,15 @@ def refuses_the_inputs(does, folder_of, real: Path):
 
 
 @pytest.fixture(scope="session", autouse=True)
-def _no_model_saved_among_the_inputs():
-    """A model saved in ``Resources/Models`` and taken out again leaves the folder as it was, so the guard above sees
-    nothing; but a run killed between the two leaves it on the person's list, and a model of theirs of that name would be
-    written over and then deleted. So for the whole session the three ways into a model's folder, the store's
-    ``write_all``, through which every save goes, and its ``delete_user_model``, and ``model_import.import_folder``, refuse
-    one in the real folder of every model's: the path is kept in SAVED_AMONG_THE_INPUTS, nothing is touched, and an
-    AssertionError is raised. A test that saves, deletes or imports a model binds ``config.MODELS_PATH`` to a folder of its
-    own first. One asked for after the last test has looked fails the run here."""
+def _no_model_saved_among_the_inputs(_inputs_are_a_copy):
+    """A model saved in the copy's folder of every model's and taken out again leaves the folder as it was, so the
+    guard above sees nothing; but what a test does there every other could meet, and one that failed between the two
+    would leave it on every later list. So for the whole session the three ways into a model's folder, the store's
+    ``write_all``, through which every save goes, and its ``delete_user_model``, and ``model_import.import_folder``,
+    refuse one in the folder of every model's the suites read: the path is kept in SAVED_AMONG_THE_INPUTS, nothing is
+    touched, and an AssertionError is raised. A test that saves, deletes or imports a model binds
+    ``config.MODELS_PATH`` to a folder of its own first. One asked for after the last test has looked fails the run
+    here."""
     from core import config
     from core.Helpers import model_import, model_store
     real = Path(config.MODELS_PATH).resolve()
@@ -217,7 +282,7 @@ def _none_was_asked_for(who: str) -> None:
     """SAVED_AMONG_THE_INPUTS emptied; an AssertionError that says ``who`` asked, when it held any."""
     asked = list(SAVED_AMONG_THE_INPUTS)
     SAVED_AMONG_THE_INPUTS.clear()
-    assert not asked, f"{who} asked to save, delete or import a model among the real inputs: {asked}"
+    assert not asked, f"{who} asked to save, delete or import a model among the inputs every suite reads: {asked}"
 
 
 @pytest.fixture

@@ -35,7 +35,7 @@ from tests._fixtures import (all_asked, asked, build_part, build_set_fit_record,
 from tests._window_helpers import shown_off_screen
 
 HAIR = "HAIRBUNDLEGATINGSPRING3D"
-#: The owner's model's folder, among the real inputs: read and copied, never written.
+#: The hair bundle's folder, among the inputs every suite reads: read and copied, never written.
 REAL = config.model_folder(HAIR)
 
 

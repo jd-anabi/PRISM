@@ -16,6 +16,7 @@ import ast
 import importlib.util
 import re
 from datetime import datetime, timedelta
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -1966,35 +1967,34 @@ def test_a_plan_written_into_the_suites_own_folder_fails_the_session(request):
     assert "left.txt" in str(failed.value) and plans.PLAN_FOLDER == began, failed.value
 
 
-def test_a_plan_written_into_the_real_folder_fails_the_run(request, tmp_path, monkeypatch):
-    """The plans a person saves live among the program's inputs, each model's in the folder of plans of the model's own
-    folder, and no test may add a path there, take one away, write over one or make a folder where there is none: a
-    file left there would be read by the next launch as one of the person's own, and a plan written over cannot be
-    brought back. The session's guard over the inputs keeps the listing of every model's folder and its files' bytes as
-    the run begins and checks them as the run ends. Its own function is driven here as the test runner drives it, with
-    the program's inputs put in a folder of this test's own: a plan made where the model had no folder of plans fails
-    at the end of the run, a run that changes nothing passes, a subfolder beside the plan, and a plan rewritten under
-    its own name fails, named. ``check_inputs_kept`` of tests/conftest.py, which the guard calls, is then tried on
-    folders of this test's own: a folder that is not there and stays so passes, and so does one that holds a plan the
-    person saved before the run, unchanged; a file added beside it, a plan rewritten, a plan taken away, the folder
-    alone made where there was none, a file in it and the folder alone gone each fail the check. A failure names what
-    changed: a path, a plan rewritten marked so and ahead of the paths that came or went, or the folder itself, so that
-    a folder empty before or after is not read as nothing; and it says that a file saved by hand during the run fails
-    the same way. The guard stands for the whole session, by itself, and so does the binding of the window's folder of
-    plans to one of the session's own."""
+def test_a_plan_written_among_the_inputs_fails_the_run(request, tmp_path, monkeypatch):
+    """Plans live among the program's inputs, each model's in the folder of plans of the model's own folder, and no
+    test may add a path to the copy every suite reads, take one away, write over one or make a folder where there is
+    none: a file left there would be read by every later test. The session's guard over the inputs keeps the listing of
+    every model's folder and its files' bytes as the run begins and checks them as the run ends. Its own function is
+    driven here as the test runner drives it, with the program's inputs put in a folder of this test's own: a plan made
+    where the model had no folder of plans fails at the end of the run, a run that changes nothing passes, a subfolder
+    beside the plan, and a plan rewritten under its own name fails, named. ``check_inputs_kept`` of tests/conftest.py,
+    which the guard calls, is then tried on folders of this test's own: a folder that is not there and stays so passes,
+    and so does one that holds a plan saved before the run, unchanged; a file added beside it, a plan rewritten, a plan
+    taken away, the folder alone made where there was none, a file in it and the folder alone gone each fail the check.
+    A failure names what changed: a path, a plan rewritten marked so and ahead of the paths that came or went, or the
+    folder itself, so that a folder empty before or after is not read as nothing. The guard stands for the whole
+    session, by itself, and so does the binding of the window's folder of plans to one of the session's own."""
     from core import config
     from tests import _settings_folder
-    words = "the suite changed what the real inputs folder"
+    words = "the suite changed what its copy of the inputs"
     monkeypatch.setattr(config, "RESOURCES_ROOT", tmp_path / "inputs")
     monkeypatch.setattr(config, "MODELS_PATH", tmp_path / "inputs" / "Models")
     plans = config.plans_folder("NADROWSKI")
     plan = plans / "usual.txt"
     config.model_folder("NADROWSKI").mkdir(parents=True)
-    around_the_run = _guards(request)._no_inputs_written.__wrapped__     # the function the fixture was made from
+    # the function the fixture was made from, which asks for the check of the copy, made long since
+    around_the_run = partial(_guards(request)._no_inputs_written.__wrapped__, None)
     run = around_the_run()
     next(run)                                                            # as the run begins, no folder of plans
     plans.mkdir()
-    plan.write_text("the person's", encoding="utf-8")
+    plan.write_text("the usual", encoding="utf-8")
     with pytest.raises(AssertionError, match=words):
         next(run)                                                        # as it ends, a plan in a new folder
     (plans / "older").mkdir()
@@ -2014,7 +2014,7 @@ def test_a_plan_written_into_the_real_folder_fails_the_run(request, tmp_path, mo
     check(folder, _settings_folder.listing(folder), {})                  # not there, and still not there
     usual = folder / "nadrowski" / "plans" / "usual.txt"
     usual.parent.mkdir(parents=True)
-    usual.write_text("the person's", encoding="utf-8")                   # a plan the person saved before the run
+    usual.write_text("the usual", encoding="utf-8")                      # a plan saved before the run
     held, kept = _settings_folder.listing(folder), {str(usual): usual.read_bytes()}
     check(folder, held, kept)
     added = usual.parent / "new.txt"
@@ -2022,8 +2022,6 @@ def test_a_plan_written_into_the_real_folder_fails_the_run(request, tmp_path, mo
     with pytest.raises(AssertionError, match=words) as failed:
         check(folder, held, kept)
     assert repr(str(added)) in str(failed.value), f"the check did not name {added}: {failed.value}"
-    assert "saved by hand while the run was going" in str(failed.value), (
-        f"the check did not say a person can cause this too: {failed.value}")
     added.unlink()
     usual.write_text("a test's", encoding="utf-8")
     others = [usual.parent / f"{number}.txt" for number in range(6)]     # more than are named, sorted ahead of the plan
@@ -2061,23 +2059,22 @@ def test_a_plan_written_into_the_real_folder_fails_the_run(request, tmp_path, mo
         assert [ast.unparse(one) for one in guard.decorator_list] == ["pytest.fixture(scope='session', autouse=True)"]
 
 
-def test_a_file_written_into_the_real_inputs_fails_the_run(request, tmp_path, monkeypatch):
-    """The program's inputs a person edits by hand, everything under the inputs' root -- every model's folder, with its
-    bounds files, its cells, its units file and a model's own file, in the folder of every model's, and whatever stands
-    beside that folder -- hold at the run's end what they held as it began: the same paths, and each file the same
-    bytes. A file left there would be read by the next launch as one of the person's own, a model among the person's
-    models, and a file written over cannot be brought back. The session's guard keeps the root's listing and its files'
-    bytes as the run begins and checks them as it ends; its own function is driven here as the test runner drives it,
-    with the program's inputs put in a folder of this test's own. A run that changes nothing passes, and so does one
-    whose test model came and went; a file written beside the folder of every model's, where the earlier layout kept a
-    model's bounds files, fails it, and so does a file added in a model's folder of bounds files, in its folder of
-    cells, in its own folder and in the folder of every model's, a file rewritten under its own name, a file taken away
-    and the root made where there was none, and a run that changes two models' folders, which names both. A failure
-    names the root and the path, a file rewritten marked so, and says that a file saved by hand during the run fails
-    the same way; it never says what a file holds. The guard stands for the whole session, by itself."""
+def test_a_file_written_among_the_inputs_fails_the_run(request, tmp_path, monkeypatch):
+    """The inputs every suite reads, everything under the inputs' root -- every model's folder, with its bounds files,
+    its cells, its units file and a model's own file, in the folder of every model's, and whatever stands beside that
+    folder -- hold at the run's end what they held as it began: the same paths, and each file the same bytes. A file
+    left there would be read by every later test, a model among the models. The session's guard keeps the root's
+    listing and its files' bytes as the run begins and checks them as it ends; its own function is driven here as the
+    test runner drives it, with the program's inputs put in a folder of this test's own. A run that changes nothing
+    passes, and so does one whose test model came and went; a file written beside the folder of every model's, where
+    the earlier layout kept a model's bounds files, fails it, and so does a file added in a model's folder of bounds
+    files, in its folder of cells, in its own folder and in the folder of every model's, a file rewritten under its own
+    name, a file taken away and the root made where there was none, and a run that changes two models' folders, which
+    names both. A failure names the root and the path, a file rewritten marked so; it never says what a file holds. The
+    guard stands for the whole session, by itself."""
     import shutil
     from core import config
-    words = "the suite changed what the real inputs folder"
+    words = "the suite changed what its copy of the inputs"
     inputs = tmp_path / "inputs"
     models = inputs / "Models"
     monkeypatch.setattr(config, "RESOURCES_ROOT", inputs)
@@ -2087,13 +2084,14 @@ def test_a_file_written_into_the_real_inputs_fails_the_run(request, tmp_path, mo
                models)
     cell = config.cells_folder("NADROWSKI") / "own.txt"
 
-    def the_person_s() -> None:
+    def kept() -> None:
         for folder in folders:
             folder.mkdir(parents=True, exist_ok=True)
-        cell.write_text("the person's own words", encoding="utf-8")
+        cell.write_text("the model's own words", encoding="utf-8")
 
-    the_person_s()
-    around_the_run = _guards(request)._no_inputs_written.__wrapped__     # the function the fixture was made from
+    kept()
+    # the function the fixture was made from, which asks for the check of the copy, made long since
+    around_the_run = partial(_guards(request)._no_inputs_written.__wrapped__, None)
     run = around_the_run()
     next(run)                                                            # as the run begins
     config.bounds_folder("SBITEST").mkdir(parents=True)
@@ -2110,8 +2108,7 @@ def test_a_file_written_into_the_real_inputs_fails_the_run(request, tmp_path, mo
         with pytest.raises(AssertionError, match=words) as failed:
             next(run)
         said = str(failed.value)
-        assert "saved by hand while the run was going" in said, f"the check did not say a person can cause this: {said}"
-        assert "words" not in said.replace(words, ""), f"the check said what a file holds: {said}"
+        assert "words" not in said, f"the check said what a file holds: {said}"
         return said
 
     earlier = inputs / "Bounds" / "nadrowski" / "left.txt"              # where the earlier layout kept a bounds file
@@ -2121,25 +2118,25 @@ def test_a_file_written_into_the_real_inputs_fails_the_run(request, tmp_path, mo
         earlier.write_text("a test's words", encoding="utf-8")
 
     said = failure(written_where_the_earlier_layout_kept_it)
-    assert f"{words} {inputs} holds" in said and repr(str(earlier)) in said, said
+    assert f"{words}, {inputs}, holds" in said and repr(str(earlier)) in said, said
     shutil.rmtree(inputs / "Bounds")
     for folder in folders:
         added = folder / "left.txt"
         said = failure(lambda: added.write_text("a test's words", encoding="utf-8"))
-        assert f"{words} {inputs} holds" in said and repr(str(added)) in said, (folder, said)
+        assert f"{words}, {inputs}, holds" in said and repr(str(added)) in said, (folder, said)
         added.unlink()
     said = failure(lambda: cell.write_text("a test's words", encoding="utf-8"))
-    assert f"{words} {inputs} holds" in said and repr(f"{cell} (rewritten)") in said, said
+    assert f"{words}, {inputs}, holds" in said and repr(f"{cell} (rewritten)") in said, said
     said = failure(cell.unlink)
-    assert f"{words} {inputs} holds" in said and repr(str(cell)) in said, said
+    assert f"{words}, {inputs}, holds" in said and repr(str(cell)) in said, said
     shutil.rmtree(inputs)
     said = failure(inputs.mkdir)
-    assert f"{words} {inputs} holds" in said and "['the folder itself (made)']" in said, said
-    the_person_s()
+    assert f"{words}, {inputs}, holds" in said and "['the folder itself (made)']" in said, said
+    kept()
     both = (config.bounds_folder("NADROWSKI") / "one.txt", config.model_folder("SHM") / "two.txt")
     config.model_folder("SHM").mkdir()
     said = failure(lambda: [path.write_text("a test's words", encoding="utf-8") for path in both])
-    assert f"{words} {inputs} holds" in said and all(repr(str(path)) in said for path in both), (
+    assert f"{words}, {inputs}, holds" in said and all(repr(str(path)) in said for path in both), (
         f"the failure did not name both models' folders: {said}")
 
     tree = ast.parse((REPO / "tests" / "conftest.py").read_text(encoding="utf-8"))
@@ -2147,12 +2144,12 @@ def test_a_file_written_into_the_real_inputs_fails_the_run(request, tmp_path, mo
     assert [ast.unparse(one) for one in guard.decorator_list] == ["pytest.fixture(scope='session', autouse=True)"]
 
 
-def test_no_test_saves_or_deletes_a_model_among_the_real_inputs(request, tmp_path, monkeypatch):
-    """With no folder of models of a test's own bound, a save, a delete and an import of a model are refused before anything
-    is touched, though what they would leave behind is nothing: a killed run would leave the rest. The refusal is kept, so
-    that a test that swallowed it fails at its end, and the next one as it begins where a fixture of a module or of the
-    session did. The three ways stand guarded over the real folder; they are tried here over one of the test's own in its
-    place, so that a guard that broke would write nothing among the real inputs."""
+def test_no_test_saves_or_deletes_a_model_among_the_inputs(request, tmp_path, monkeypatch):
+    """With no folder of models of a test's own bound, a save, a delete and an import of a model are refused before
+    anything is touched, though what they would leave behind is nothing: every other test reads that folder. The
+    refusal is kept, so that a test that swallowed it fails at its end, and the next one as it begins where a fixture
+    of a module or of the session did. The three ways stand guarded over the folder the suites read; they are tried
+    here over one of the test's own in its place, so that a guard that broke would write nothing among those inputs."""
     from core import config
     from core.Helpers import model_import, model_store
     from tests._fixtures import erased
@@ -2171,7 +2168,7 @@ def test_no_test_saves_or_deletes_a_model_among_the_real_inputs(request, tmp_pat
     for does in (lambda: model_store.save_user_model(doc),
                  lambda: model_store.delete_user_model("UMTESTREAL", recycle=erased),
                  lambda: model_import.import_folder(found)):
-        with pytest.raises(AssertionError, match="among the real inputs"):
+        with pytest.raises(AssertionError, match="among the inputs every suite reads"):
             does()
         assert guards.SAVED_AMONG_THE_INPUTS == [str(folder)] and not stand_in.exists()
         around = guards._every_model_saved_in_a_folder_of_the_tests_own.__wrapped__
@@ -2190,7 +2187,7 @@ def test_a_model_asked_for_after_the_last_test_fails_the_run(request, monkeypatc
     """What a fixture of a module or of the session asks for as it is taken down, after the last test has looked, is told as
     the session ends."""
     guards = _guards(request)
-    session = guards._no_model_saved_among_the_inputs.__wrapped__()
+    session = guards._no_model_saved_among_the_inputs.__wrapped__(None)
     next(session)
     guards.SAVED_AMONG_THE_INPUTS.append("umtestlast")
     with pytest.raises(AssertionError, match="umtestlast"):
@@ -2206,8 +2203,8 @@ def test_the_test_model_is_taken_out_however_its_test_ends(tmp_path, monkeypatch
     loaded, takes out what it wrote before its failure goes on. An install that finds the test model's files there
     already, as a run killed partway leaves them, refuses before it writes anything, naming them, and leaves them as it
     found them, byte for byte. Tried with the program's inputs in a folder of this test's own and the record of models
-    that would not load on a stand-in, so that nothing of the real inputs and nothing of the process's own record is
-    touched."""
+    that would not load on a stand-in, so that nothing of the inputs every suite reads and nothing of the process's own
+    record is touched."""
     from core import config, registry
     from tests._fixtures import install_sbitest, sbitest_installed
     inputs = tmp_path / "inputs"
@@ -2289,14 +2286,14 @@ def test_the_test_model_takes_out_only_what_its_install_wrote(tmp_path, monkeypa
         assert stray.name in str(refused.value) and left() == held and registry.get("SBITEST") is None, refused.value
         stray.unlink()
 
-    run = _guards(request)._no_inputs_written.__wrapped__()          # the function the fixture was made from
+    run = _guards(request)._no_inputs_written.__wrapped__(None)      # the function the fixture was made from
     next(run)
     with sbitest_installed():
         for stray in strays:
             write(stray)
     assert left() == {stray.relative_to(inputs).as_posix(): b"a person's own" for stray in strays}
     assert registry.get("SBITEST") is None
-    with pytest.raises(AssertionError, match="the suite changed what the real inputs folder") as failed:
+    with pytest.raises(AssertionError, match="the suite changed what its copy of the inputs") as failed:
         next(run)
     assert "sbitest" in str(failed.value), failed.value
 

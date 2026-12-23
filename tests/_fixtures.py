@@ -454,8 +454,8 @@ def install_sbitest():
     a run killed partway leaves some, and a person may keep one -- refuses before it writes anything,
     naming what it found, so that it never writes over them nor takes them out with its own; an install
     that fails partway (its files written, the model not yet loaded) takes out what it wrote before its
-    failure goes on. Among the real inputs it writes nothing: tests/conftest.py's ``_no_model_saved_among_the_inputs``
-    refuses the save.
+    failure goes on. Among the inputs every suite reads it writes nothing: tests/conftest.py's
+    ``_no_model_saved_among_the_inputs`` refuses the save.
     """
     from core import config, registry
     from core.Helpers import model_store
@@ -1718,7 +1718,7 @@ _SMALL_PARAMS = {"SPRINGTEST": {}, "SPRINGTEST2": {"k": 1.0, "m": 1.0}}
 def small_typed_model(root, name: str = "SPRINGTEST") -> str:
     """The small test model ``name`` (one of ``SMALL_MODELS``) written under ``root`` as a model's folder is laid out,
     ``<root>/<name in lower case>/``: its model file, its units file, and its bounds and cell files, each
-    ``default.txt``; nothing is registered and nothing under Resources/ is touched. Returns the model's name."""
+    ``default.txt``; nothing is registered and nothing else is touched. Returns the model's name."""
     import json
     if name not in SMALL_MODELS:
         raise ValueError(f"No small test model is named {name!r}: {SMALL_MODELS}.")

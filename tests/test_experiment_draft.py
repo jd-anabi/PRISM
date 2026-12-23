@@ -36,7 +36,7 @@ from core.SBI import check_sets, design_draws, frame_steps, set_encoder, set_mod
 from tests._fixtures import build_set_fit_record, given_in, set_posterior_record, two_drives_model, typed_cfg
 
 HAIR = "HAIRBUNDLEGATINGSPRING3D"
-#: The owner's model's folder, among the real inputs: read and copied, never written.
+#: The hair bundle's folder, among the inputs every suite reads: read and copied, never written.
 REAL = config.model_folder(HAIR)
 
 

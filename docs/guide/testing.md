@@ -55,7 +55,9 @@ is who sets which, for a check.
   before anything builds it, or use `core.artifacts.use_store`. A pytest run clears
   `PRISM_ARTIFACTS` for its whole session (`_environment_settings_cleared`, beside
   [the session guards](#test-gates-and-markers)): the suites install a records root of their own,
-  and a test that needs the variable sets it itself.
+  and a test that needs the variable sets it itself. `PRISM_RESOURCES` it assigns, whatever the shell
+  exports: the suites read [a copy of their own inputs](#test-gates-and-markers), never the models you
+  keep.
 - `PRISM_VRAM_CEILING_GIB` is set by nothing here: export it yourself for a script or a run of the
   tool. A pytest run clears it for its whole session, whatever the shell exports, so the suites and the
   card tests among them run with no memory limit unless a test sets one. (The window's memory limit,
@@ -67,8 +69,16 @@ is who sets which, for a check.
 ## Test gates and markers
 
 The configuration is in three files: `pytest.ini` (the test folders and the markers), the root
-`conftest.py` (the environment defaults and the marker skips) and `tests/conftest.py` (the fixtures
-and the session guards).
+`conftest.py` (the environment defaults, the suites' inputs and the marker skips) and
+`tests/conftest.py` (the fixtures and the session guards).
+
+The suites' inputs are the hair bundle's eighteen files in `tests/inputs`: its model file, its units, three
+bounds files, four cells and nine experiments. For each run the root `conftest.py` copies them into a
+new folder for temporary files, names that folder in `PRISM_RESOURCES` before anything imports
+`core.config`, and removes it as the run ends. So a run finds the same model on every computer, with
+your own models in `Resources/`, with none, or with no such folder. The files are held to their bytes
+by their digests (`tests/test_suite_inputs.py`), and `.gitattributes` keeps git from changing their
+line ends.
 
 - **The fast gate** is `python -m pytest -m "not slow" -q`, run as one process, with a target of 16
   minutes. One process, because the session installs its temporary records root once: only a single
@@ -185,6 +195,10 @@ and the session guards).
   and units files, what it refuses, and that one that fails half way leaves every file as it was, and
   why a run could not use a bounds file; it also holds tests of the program's look, its icons, its start
   and the requests a run makes of Windows, its seven display-marked tests among them.
+  `tests/test_suite_inputs.py` (5 tests): the inputs the suites read: the copy made for the run and no
+  other folder, whatever the shell exports; the eighteen files, byte for byte; the guard that watches
+  the inputs you keep, which opens none of them; and no folder of models at all, which lists no model
+  and is made by the first import or the first save.
   `tests/test_input_files.py` (106 tests): the bounds, cell and units files as JSON: read back as their
   text is, a file typed wrongly refused with its place, a text bounds file with a comment that would
   hide a name refused, one whose limits hold a letter typed for a digit among them, a name in both
@@ -230,21 +244,21 @@ and the session guards).
   `tests/test_drives.py`: a drive at an entry point (`core.drives`) and the conversion of physical
   units into a cell's (`core.Helpers.units`); it writes no file, and registers the two models it
   simulates in memory and takes them out again.
-  `tests/test_typed_hair_bundle.py`: the shipped typed 3D hair-bundle model's file loads and
+  `tests/test_typed_hair_bundle.py`: the file of the typed 3D hair-bundle model loads and
   registers with every part it declares, its parameters named as its master box names them; it
   writes no file, registers the models of your own from their files as the window does, and takes
   out at its end those it registered.
   `tests/test_stepping.py`: the plain stepping of a typed model (`core.Models.stepping`, the fused
   simulator's reference), on the processor: in single precision its whole path is finite and moves,
   and one step is the path's first, bit for bit, on both steps, for the typed 3D model and the
-  printer's synthetic model; in double precision a path from each shipped cell of the typed 3D model
+  printer's synthetic model; in double precision a path from each cell of the typed 3D model
   is finite and moves; and the corrected step asked of a model whose noise names its own variable is
   refused. It writes no file, and registers the models of your own from their files and takes out at
   its end those it registered.
   `tests/test_experiments.py`: the experiment file (`core.experiments`): the strict reader and every
   problem it names by its place, the reader's rules across the file's parts and against its family,
-  the writer, which reads its own text back, the default experiment and the nine shipped
-  experiments, the four of two variables among them; the variables a stage records (every channel
+  the writer, which reads its own text back, the default experiment and the hair bundle's
+  nine, the four of two variables among them; the variables a stage records (every channel
   unless a subset is named, in the channels' order) and the subsets a family can draw, each holding
   every channel kept at 1; the bench experiment written from a table in canonical form, its conditions named for
   their tones, the training's channel, frame interval and family held, the same text reused and
@@ -290,7 +304,7 @@ and the session guards).
   card): the C printer's rules node by node, on the processor, and a library the binding cannot
   load raised as the binding's own error, with no card; and on the card the printed text
   compiled by NVRTC, against the plain stepping's arithmetic (`core.Models.stepping`), at random
-  points of each shipped typed model's box and of a synthetic model that uses every function and
+  points of the typed 3D model's box and of a synthetic model that uses every function and
   every power of the grammar, the scan of a model's PTX for double precision, a compile error's log, and each kind
   of argument reaching a kernel, from a thread that has run nothing on the card as from any other.
   `tests/test_fused_kernel.py` (37 tests, all on the card): the kernel's step against the plain
@@ -299,7 +313,7 @@ and the session guards).
   restored generator, a seed, a split batch and a row alone at its place), its memory budget, each
   drive kind against its exact form, an offset alone, the drive at the frames, the guard, a
   recording that blows up, the measurement noise's own stream and shape, the double-precision scan
-  of every shipped model's whole kernel and of each kernel as it is built, its refusal counting the
+  of the typed 3D model's whole kernel and of each kernel as it is built, its refusal counting the
   lines it found in words that fit the count, what the kernel would misread, and the mixed-clock
   entry, each recording of a launch of three strides by three lengths the one a launch of its own
   stride and length gives, and its guard.
@@ -311,7 +325,7 @@ and the session guards).
   shared normals, a temporary folder, `TEMP` with it, under a path with a space and an accent, the
   folders of ended processes, its memory budget with a packed drive counted, the guard and what it
   would misread, and Zig's failures, each a `CompileError`, a compile past its time stopped at once.
-  The three share `tests/_kernels.py`, beside `tests/_fixtures.py`: the shipped typed model
+  The three share `tests/_kernels.py`, beside `tests/_fixtures.py`: the typed 3D model
   registered from its file and taken out again (`shipped_models`), with the two small test models
   of `tests/_fixtures.py` written under a temporary folder and registered beside it
   (`kernel_models`), the synthetic model, the
@@ -671,7 +685,7 @@ and the session guards).
   of 64 rows of each draw; and an input use of an average of it and a second training, 64 rows of each
   draw read by each member.
   `tests/test_check_sets.py` (37 tests): the three sets a posterior is checked on (`core.SBI.check_sets`):
-  made from the hair bundle's experiments, they are the files shipped for it, recording for recording;
+  made from the hair bundle's experiments, they are the files kept beside it, recording for recording;
   made from any ranges, they lie inside them, the nearest where the ranges hold no such set; a file read
   in a set's place only when it holds that very set; a set equal to an earlier one checked once; a drive
   none of the three is driven on said; where
@@ -1007,9 +1021,8 @@ and the session guards).
   those they registered.
 - **Counting.** `python -m pytest --collect-only -q` counts the tests. Count them; never trust a
   number written down.
-- **One pytest process at a time.** Two would share the card and the test model the fixtures install
-  in the real `Resources/` ([Writing tests](#writing-tests)), and one's teardown would remove the
-  other's files.
+- **One pytest process at a time.** Two would share the card and its memory, and each would slow the
+  other.
 - **Never edit a source file while a suite runs.** Several tests read source with
   `inspect.getsource`, which reads the file as it is now with the line numbers the function was loaded
   with, so an edit mid-run produces a failure that is not real.
@@ -1049,16 +1062,22 @@ and the session guards).
   - `_no_plans_written`: the window's own folder of plans is a folder of the session's, empty at the
     end, so that no test lists or writes the plans a person saved in the models' folders (a test that
     writes a plan binds a folder of its own with `monkeypatch`);
-  - `_no_inputs_written`: the program's inputs a person edits by hand, everything under
-    `Resources/` (the inputs' root, `core.config.RESOURCES_ROOT`, which holds `Resources/Models`
-    alone), every model's folder whole, hold at the end of the session exactly what they held at its
-    start, the same paths with the same bytes, so that a model, an input file, a plan or an experiment
-    saved by hand while a suite runs fails it, and so does a file a test wrote beside `Resources/Models`, in a folder
-    of the earlier layout such as `Resources/Bounds`; a failure names the root and the paths that
-    changed, never what a file holds;
-  - `_no_model_saved_among_the_inputs`: a model saved or deleted in the real `Resources/Models` is refused
-    before anything is touched, though a test that took it out again would leave the folder as it was: a
-    run killed in between would not. A test that saves or deletes one binds `config.MODELS_PATH` to a
+  - `_inputs_are_a_copy`: every test fails before it starts unless the inputs this process reads
+    (`core.config.RESOURCES_ROOT`) are the copy made for the run; the repository's own `Resources/` never
+    passes;
+  - `_real_inputs_left_alone`: the inputs you keep, everything under `Resources/`, stand at the end of
+    the session as they stood at its start, told by the paths there, the files' sizes and the times they
+    were last written: no file of yours is opened. A model, an input file, a plan or an experiment saved
+    by hand while a suite runs fails it, and so does a `Resources/` that appears meanwhile; none at all is
+    fine. A failure names the paths that changed;
+  - `_no_inputs_written`: the copy the suites read, everything under its root, every model's folder
+    whole, holds at the end of the session exactly what it held at its start, the same paths with the
+    same bytes, so that a file a test wrote there, in a model's folder or beside `Models`, in a folder of
+    the earlier layout such as `Bounds`, fails it; a failure names the root and the paths that changed,
+    never what a file holds;
+  - `_no_model_saved_among_the_inputs`: a model saved, deleted or imported in that copy is refused
+    before anything is touched, though a test that took it out again would leave the folder as it was:
+    every other test reads it. A test that saves or deletes one binds `config.MODELS_PATH` to a
     folder of its own first ([Writing tests](#writing-tests)), and one that did not fails at its end
     (`_every_model_saved_in_a_folder_of_the_tests_own`), whatever caught the refusal;
   - `_no_sbi_logs`: `<repo>/sbi-logs` must not exist, checked at setup as well as teardown, so a
@@ -1207,8 +1226,9 @@ exit 1, the refusal naming the seed, and with none it is carried on, in another 
 kept pass to its last, its posterior written. A training stopped on purpose and resumed in one
 process is pinned by the set trainer's, the averaged training's and the narrowing round's card tests
 ([The representation's card tests](#the-representations-card-tests)). To run the drill by hand,
-with `PRISM_ARTIFACTS` naming a scratch store that holds the prior the training names:
-`python tests/_set_fit_drill.py --stop-after-pass 2 sets train <its flags>`, then
+with `PRISM_ARTIFACTS` naming a scratch store that holds the prior the training names and
+`PRISM_RESOURCES` naming `tests/inputs`, which the drill reads when nothing is named and the resume must
+be told: `python tests/_set_fit_drill.py --stop-after-pass 2 sets train <its flags>`, then
 `python -m core sets train <the same flags> --resume-fit <id>`, the id the kept training's, which
 `python -m core artifacts list fit` shows.
 
@@ -1614,7 +1634,7 @@ are in [The hybrid representation](architecture.md#the-hybrid-representation).
 ## What a green suite does not certify
 
 - **The GPU path.** With a card present, the gpu-marked tests run on it inside every fast gate. The
-  fused simulator's read the shipped models' own files, but at small sizes
+  fused simulator's read the hair bundle's own files, but at small sizes
   ([The kernel's card tests](#the-kernels-card-tests)). The hybrid representation's run the network
   on a tiny training of synthetic rows, and only the statistic sets at a real size, up to 1,024 recordings of 60,000
   frames, as many as the card's memory budget holds; the set simulation call's run six rows of
@@ -1678,11 +1698,11 @@ are in [The hybrid representation](architecture.md#the-hybrid-representation).
   `sbitest_installed` takes them out however its block ends, and
   an install that fails partway takes out what it wrote. An install registers every model
   file on disk (`core.registry.load_user_models`), and its teardown takes out the test model alone,
-  so the shipped model of one's own, the typed 3D hair-bundle model, stays registered for the rest
+  so the suites' own model, the typed 3D hair-bundle model, stays registered for the rest
   of the process, and every model list a later test builds lists it, its name of 24 characters.
   Every other suite that saves, imports or deletes a model does so in a folder of models of the test's
-  own too (`config.MODELS_PATH`, moved with `monkeypatch`), so a killed run leaves nothing under
-  `Resources/`; the session guard `_no_model_saved_among_the_inputs` refuses a save or a delete there. An
+  own too (`config.MODELS_PATH`, moved with `monkeypatch`): the inputs every suite reads are one copy,
+  and the session guard `_no_model_saved_among_the_inputs` refuses a save or a delete there. An
   install that finds any file in the test model's folder refuses before it writes anything, naming it.
 - **A widget that was never shown** reports a placeholder size from `width()`: 640×480 for one built
   without a parent, 100×30 for one built inside another. The suites run offscreen and show nothing,

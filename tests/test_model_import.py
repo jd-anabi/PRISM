@@ -2,9 +2,9 @@
 (core/artifacts/used.py), and a model's folder sent to the Recycle Bin (model_store.delete_user_model and
 core/gui/recycle_bin.py).
 
-Every folder a test picks, imports into or deletes is its own, under its temporary folder: the hair bundle's shipped
-folder is only copied from, the files PRISM ships in it and no other. Nothing here reaches the Recycle Bin: the session's
-guard stands in front of it.
+Every folder a test picks, imports into or deletes is its own, under its temporary folder: the hair bundle's folder,
+among the inputs every suite reads, is only copied from, its eighteen files and no other. Nothing here reaches the
+Recycle Bin: the session's guard stands in front of it.
 """
 import contextlib
 import hashlib
@@ -24,7 +24,7 @@ from core.refusals import Refusal
 from tests._fixtures import (TYPED_MODEL, _prior_artifact, build_set_fit_record, set_posterior_record, small_typed_model,
                              typed_cfg, write_earlier_records)
 
-#: The shipped hair bundle's folder: read, never written.
+#: The hair bundle's folder, among the inputs every suite reads: read, never written.
 _BUNDLE = config.model_folder(TYPED_MODEL)
 #: The files it ships with, by name: PRISM saves plans and experiments in that folder as it is used, a bench experiment at
 #: every inference on recordings, and none of those is a test's to count.

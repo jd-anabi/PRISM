@@ -1,0 +1,106 @@
+{
+  "schema_version": 1,
+  "model": "HAIRBUNDLEGATINGSPRING3D",
+  "about": "The typed 3D model's acceptance experiment: two spontaneous recordings and two driven at the entrained cell's tone.",
+  "frame_interval": 0.001,
+  "channels": [
+    {
+      "name": "x",
+      "expr": "x",
+      "scale": "x_scale",
+      "offset": 0.0,
+      "noise": 0.0
+    }
+  ],
+  "conditions": [
+    {
+      "name": "tone",
+      "components": [
+        {
+          "kind": "sin",
+          "entry_point": "F",
+          "amp": 2e-12,
+          "freq": 31.64,
+          "phase": 0.0,
+          "offset": 0.0
+        }
+      ]
+    }
+  ],
+  "recordings": [
+    {
+      "condition": null,
+      "length": 10.0
+    },
+    {
+      "condition": null,
+      "length": 10.0
+    },
+    {
+      "condition": "tone",
+      "length": 10.0
+    },
+    {
+      "condition": "tone",
+      "length": 10.0
+    }
+  ],
+  "family": {
+    "spontaneous": [
+      0,
+      8
+    ],
+    "conditions": [
+      0,
+      12
+    ],
+    "repeats": [
+      1,
+      6
+    ],
+    "components": [
+      1,
+      2
+    ],
+    "recordings": [
+      1,
+      32
+    ],
+    "kinds": {
+      "sin": 1.0
+    },
+    "entry_points": [
+      "F"
+    ],
+    "boxes": {
+      "sin": {
+        "amp": {
+          "lo": 1e-13,
+          "hi": 6e-12,
+          "scale": "log"
+        },
+        "freq": {
+          "lo": 2.26,
+          "hi": 226.0,
+          "scale": "log"
+        },
+        "phase": {
+          "lo": 0.0,
+          "hi": 6.283185307179586,
+          "scale": "linear"
+        },
+        "offset": {
+          "value": 0.0
+        }
+      }
+    },
+    "length": {
+      "lo": 1.0,
+      "hi": 60.0,
+      "scale": "log"
+    },
+    "keep": {
+      "x": 1.0
+    }
+  }
+}

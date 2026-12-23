@@ -1,0 +1,2 @@
+# The suites' inputs are held to their digests: git hands them out byte for byte, their line ends as they are.
+/tests/inputs/** -text

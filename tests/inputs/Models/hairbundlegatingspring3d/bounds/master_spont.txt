@@ -1,0 +1,15 @@
+# Non-dimensional Parameters
+k in (0.01, 5)
+n in (10, 300)
+beta in (0.5, 100)
+f_max in (0.05, 30)
+s in (0, 3)
+lam in (0.1, 50)
+temp in (0.05, 10)
+tau in (0.0001, 2)
+tau_c in (0.005, 5)
+delta_E in (0, 30)
+
+# Dimensional Parameters
+x_scale in (10, 100)
+t_scale in (1, 40)

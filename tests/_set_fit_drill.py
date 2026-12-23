@@ -11,7 +11,10 @@ id then carries it on in a new process.
 
     python tests/_set_fit_drill.py --stop-after-pass N <the arguments of python -m core>
 
-The store is the one the tool writes to (``PRISM_ARTIFACTS``). Its name does not start with ``test_``, so the suites
+The store is the one the tool writes to (``PRISM_ARTIFACTS``), and the inputs are the suites' own, ``tests/inputs``,
+read where they stand, unless ``PRISM_RESOURCES`` names a folder: never the models a person keeps unless they name
+them. The resume, which this script does not run, reads the same with ``PRISM_RESOURCES`` naming ``tests/inputs``. Its
+name does not start with ``test_``, so the suites
 never collect it; ``tests/test_set_fit_drill.py`` runs it.
 """
 import argparse
@@ -20,6 +23,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # the repository root, from this file's place
+os.environ.setdefault("PRISM_RESOURCES", str(Path(__file__).resolve().parent / "inputs"))     # read once, at an import
 import core.__main__  # noqa: E402,F401 -- the OpenMP setting and the Agg backend, before torch; runs nothing
 
 #: The exit code of a process the drill ended.

@@ -53,14 +53,14 @@ from core.Models.user_model import (ModelParseError,              # noqa: E402
                                     compile_channel, parse_user_model)
 from tests._fixtures import SMALL_MODELS, build_window, erased, qt_app, small_typed_model  # noqa: E402
 
-#: The typed hair-bundle model's file, among the real inputs: read, never written.
+#: The typed hair-bundle model's file, among the inputs every suite reads: read, never written.
 _TYPED_MODEL_FILE = config.model_file("HAIRBUNDLEGATINGSPRING3D")
 
 
 @pytest.fixture
 def own_models(tmp_path, monkeypatch):
     """The folder of every model's, one of the test's own that is not there yet, so that a model saved or deleted
-    never touches the real inputs; put back as the test ends."""
+    never touches the inputs every suite reads; put back as the test ends."""
     monkeypatch.setattr(config, "MODELS_PATH", tmp_path / "Models")
     return config.MODELS_PATH
 
@@ -2455,7 +2455,7 @@ def test_a_model_with_a_drive_is_still_refused_by_inference(tmp_path, monkeypatc
     which registering leaves on disk as it was; the same model saved now, as version 5 with its entry point; and a
     version-4 model that declares one. For each, user_model_has_forcing is True and is_sbi_user_model False; the same
     model without its drive is admitted. Every model's folder is a folder of this test's own, the file written by hand
-    among them, so that the real inputs are never touched."""
+    among them, so that the inputs every suite reads are never touched."""
     import json
     monkeypatch.setattr(config, "MODELS_PATH", tmp_path / "Models")
     names = ("UMTESTDRIVEN", "UMTESTRESAVED", "UMTESTENTRY", "UMTESTUNDRIVEN")
@@ -2517,7 +2517,7 @@ def test_model_store_rejects_unusable_values_and_names():
 def test_registry_load_collects_errors_without_raising(tmp_path, monkeypatch):
     """One valid + one corrupt file: the valid one registers, the corrupt one lands in load_errors --
     a bad file must never brick startup. Both are written into a folder of models of this test's own, the corrupt one
-    by hand, so that the real inputs are never touched."""
+    by hand, so that the inputs every suite reads are never touched."""
     monkeypatch.setattr(config, "MODELS_PATH", tmp_path / "Models")
     name = "UMTESTOK"
     corrupt = config.model_file("UMTESTBAD")

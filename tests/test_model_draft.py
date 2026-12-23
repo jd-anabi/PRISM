@@ -33,7 +33,7 @@ from core.refusals import FIELDS, Refusal
 from tests._fixtures import build_set_fit_record, small_typed_model
 
 HAIR = "HAIRBUNDLEGATINGSPRING3D"
-#: The owner's model's folder, among the real inputs: read and copied, never written.
+#: The hair bundle's folder, among the inputs every suite reads: read and copied, never written.
 REAL = config.model_folder(HAIR)
 
 

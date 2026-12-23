@@ -148,12 +148,29 @@ def test_env_records_versions_and_device():
 
 
 def test_config_root_does_not_depend_on_the_working_directory(monkeypatch, tmp_path):
+    """With nothing exported the two roots are the repository's own folders, wherever a process is started from: read in
+    one of its own, started elsewhere, since this one reads the suites' inputs. An exported root is read as it is."""
+    import os
+    import subprocess
+    import sys
     monkeypatch.chdir(tmp_path)
-    assert config.RESOURCES_ROOT.name == "Resources" and config.bounds_folder("HAIRBUNDLEGATINGSPRING3D").is_dir()
+    assert config.bounds_folder("HAIRBUNDLEGATINGSPRING3D").is_dir()
     monkeypatch.setenv("PRISM_ARTIFACTS", str(tmp_path / "A"))
     assert config.artifacts_root() == tmp_path / "A"
     monkeypatch.delenv("PRISM_ARTIFACTS")
-    assert config.artifacts_root() == config.RESOURCES_ROOT.parent / "Artifacts"
+    assert config.artifacts_root() == config.REPO_ROOT / "Artifacts"
+    probe = "from core import config; print(config.RESOURCES_ROOT, config.MODELS_PATH, config.artifacts_root(), sep='\\n')"
+    roots = {}
+    for named in ({}, {"PRISM_RESOURCES": str(tmp_path / "R")}):
+        env = {**{name: value for name, value in os.environ.items() if name != "PRISM_RESOURCES"},
+               "PYTHONPATH": str(config.REPO_ROOT), **named}
+        said = subprocess.run([sys.executable, "-c", probe], cwd=str(tmp_path), env=env, capture_output=True, text=True,
+                              timeout=120)
+        assert said.returncode == 0, said.stderr
+        roots[bool(named)] = [Path(line) for line in said.stdout.splitlines()]
+    kept = config.REPO_ROOT / "Resources"
+    assert roots[False] == [kept, kept / "Models", config.REPO_ROOT / "Artifacts"]
+    assert roots[True] == [tmp_path / "R", tmp_path / "R" / "Models", config.REPO_ROOT / "Artifacts"]
 
 
 #: A commit of the earlier layout of the inputs, in which each kind of input had a folder of its own: the bounds files,
