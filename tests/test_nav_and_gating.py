@@ -660,6 +660,7 @@ def test_every_field_key_has_a_window_control_and_the_fix_sentences_name_it():
         "confirm": "Set it in the 'Confirming' box in step 4, Checks.",
         "prior_draws": "Set it in the 'Draws from the prior' box in step 4, Checks.",
         "experiment": "Set it in the 'Experiment for training' box in step 1, Model and options.",
+        "experiment_name": "Choose another name in 'Name' in Your own models.",
         "sets": "Set it in the 'Statistic sets' box in step 1, Model and options.",
         "learned": "Set it in the 'Statistic sets' box in step 1, Model and options.",
         # a part by its name alone
@@ -701,10 +702,10 @@ def test_every_field_key_has_a_window_control_and_the_fix_sentences_name_it():
                                                 "rounds in step 6, Narrowing round.")
     # a model being typed has a name and units of its own, on the page it is typed on, and none of its refusals sends a
     # person to a step
-    assert [gui_fields.fix_sentence(key, here="models") for key in ("model", "units", "bounds")] == [
+    assert [gui_fields.fix_sentence(key, here="models") for key in ("model", "units", "bounds", "experiment_name")] == [
         "Set it in 'Name' on this page.", "Set it in 'Units' on this page.",
-        "Correct that file, or move it out of the model's folder."]
-    assert not [key for key in ("model", "units", "bounds", "cell", "experiment", "ranges", "equation", "init",
+        "Correct that file, or move it out of the model's folder.", "Set it in 'Name' on this page."]
+    assert not [key for key in ("model", "units", "bounds", "cell", "experiment", "experiment_name", "ranges", "equation", "init",
                                 "expression", "drive", "constant", "param_value", "param_min", "param_max", "scale")
                 if "step" in gui_fields.fix_sentence(key, here="models")]
 

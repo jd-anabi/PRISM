@@ -1852,20 +1852,25 @@ def build_set_fit_record(store, *, model: str = TYPED_MODEL, prior: str = "20261
                          stopped: "str | None" = "on_purpose", posterior_name: str = "",
                          averaging: "dict | None" = None, region: "dict | None" = None, note: str = "",
                          unresumable: "str | None" = None, saved_at: "str | None" = None, seed: int = 7,
-                         knobs: "dict | None" = None, parents: "dict | None" = None) -> str:
+                         knobs: "dict | None" = None, parents: "dict | None" = None, experiment=None) -> str:
     """A kept training on sets of recordings' record, its manifest alone, written through ``write_fit_manifest`` into a
     new folder of ``store``, as the set trainer keeps one after a pass: its identity names the set design, the
     generic set whole and the learned part, its settings (``seed`` and the built-in sizes, or ``knobs``), and the code
     and the libraries as this process loaded them, so that it can be resumed now unless ``unresumable`` says why not;
     its configuration names ``model`` and holds the sizes, the seed, the learned part and, for a training of an
     average, ``averaging`` (``averaging_block``); its parents name ``prior`` and ``parents`` more. ``region`` makes it a
-    narrowing round's. Returns the record's id."""
+    narrowing round's. ``experiment`` is the one it trains on, whose interval, channels and family its identity holds; the
+    interval alone for None. Returns the record's id."""
+    import json
+    from core import experiments
     from core.artifacts import write_fit_manifest
     from core.SBI import fit_state, set_fit_state, set_training
     sizes = {"wall_s": set_training.SetRecipe().wall_s, "pass_rows": set_training.PASS_ROWS,
              "validation_rows": set_training.VALIDATION_ROWS, "max_passes": set_training.MAX_PASSES,
              "batch_frames": 4096, "call_frames": 65536, **(knobs or {})}
-    identity = {"design": set_fit_state.DESIGN, "family": {"frame_interval": 0.001}, "sets": [["generic", 1, None]],
+    document = {"frame_interval": 0.001} if experiment is None else json.loads(experiments.experiment_text(experiment))
+    identity = {"design": set_fit_state.DESIGN, "family": {key: document[key] for key in (
+                    "frame_interval", "channels", "family") if key in document}, "sets": [["generic", 1, None]],
                 "settings": {"learned": True, "seed": seed, **sizes}, "code": set_fit_state.present_code(),
                 "libraries": fit_state.loaded_libraries()}
     body = _fit_body(passes=passes, stopped=stopped, posterior_name=posterior_name, unresumable=unresumable,

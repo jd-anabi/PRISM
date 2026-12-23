@@ -1,0 +1,653 @@
+"""An experiment as its form holds it (core/Helpers/experiment_draft.py): proposed, opened from its file, read, judged
+and saved, with no window.
+
+WHAT THESE LOCK DOWN
+    * The hair bundle's own experiments, of one variable and of two, typed in from nothing are the experiments of their
+      files, and each of the nine opened and read again is what its file holds.
+    * The ranges are proposed from the usual set, follow it while they are PRISM's own, and stay once typed. No length
+      is proposed under what a training can read, and no frequency that the frames cannot show; either typed is an error
+      under its own row, and so is a usual set the ranges leave out.
+    * The three sets shown are the training's own draws at a seed.
+    * Drives of two units are refused in one sentence by the form, by an import and by step 1.
+    * An experiment a training holds, one named for a set PRISM checks trainings on, and one of another kind of drive
+      stay as they are; the first two can be copied.
+    * A save writes one file, and never over one a person wrote or one that changed since it was opened.
+
+Each test saves in a folder of models and a store of records of its own; the real experiments are copied there, never
+written.
+"""
+import math
+import shutil
+from dataclasses import replace
+
+import pytest
+import torch
+
+from core import config, drives, experiments, registry
+from core.artifacts import ArtifactStore, default_store, use_store
+from core.artifacts import used as records
+from core.experiments import Box, Fixed, Recording
+from core.Helpers import experiment_draft, model_import
+from core.Helpers.experiment_draft import (copy_trouble, new_experiment, open_experiment, proposed_ranges, read_experiment_draft,
+                                           save_experiment_draft, sets_it_might_draw)
+from core.Helpers.model_draft import Draft, save_draft
+from core.refusals import FIELDS, Refusal
+from core.SBI import check_sets, design_draws, frame_steps, set_encoder, set_models
+from tests._fixtures import build_set_fit_record, set_posterior_record, typed_cfg
+
+HAIR = "HAIRBUNDLEGATINGSPRING3D"
+#: The owner's model's folder, among the real inputs: read and copied, never written.
+REAL = config.model_folder(HAIR)
+
+
+@pytest.fixture
+def models(tmp_path, monkeypatch):
+    """The folder of every model's, one of the test's own that holds a copy of the owner's model, registered, with a
+    store of records of its own; the models a test registers are taken out again as it ends."""
+    monkeypatch.setattr(config, "MODELS_PATH", tmp_path / "Models")
+    shutil.copytree(REAL, config.model_folder(HAIR))
+    before = set(registry.user_model_names())
+    registry.load_user_models()
+    with use_store(ArtifactStore(tmp_path / "Artifacts")):
+        yield config.MODELS_PATH
+    for name in set(registry.user_model_names()) - before:
+        registry.unregister(name)
+
+
+def _file(name, model=HAIR):
+    return config.experiments_folder(model) / f"{name}.json"
+
+
+def _held(name, model=HAIR):
+    return experiments.read_experiment(_file(name, model))
+
+
+def _said(reading, kind=None) -> str:
+    """What a reading's lines say, those of ``kind`` alone when it is given, one a line."""
+    return "\n".join(line.sentence for line in reading.lines if kind in (None, line.kind))
+
+
+def _errors(draft) -> list:
+    """The errors of ``draft``, each as (its part, its row, its sentence)."""
+    return [(line.part, line.row, line.sentence) for line in read_experiment_draft(draft).lines if line.kind == "err"]
+
+
+def _sound(draft):
+    """``draft`` read, held to have no error."""
+    reading = read_experiment_draft(draft)
+    assert not _said(reading, "err"), _said(reading, "err")
+    assert reading.experiment is not None
+    return reading
+
+
+def _drive(freq=31.64, amp=2e-12, entry="F", count=2, length=10.0) -> dict:
+    return {"name": "", "entry": entry, "freq": freq, "amp": amp, "count": count, "length": length}
+
+
+def _type(draft, **ranges) -> None:
+    """Type each of ``ranges`` in ``draft``, as the page notes it."""
+    for key, ends in ranges.items():
+        draft.ranges[key] = list(ends)
+        draft.typed.add(key)
+
+
+def _typed(name="typedone", model=HAIR, *, frequency=(2.26, 226.0)):
+    """The hair bundle's usual set typed in: two spontaneous recordings and two at its tone, of 10 s each."""
+    draft = new_experiment(model)
+    draft.name = name
+    draft.spontaneous = {"count": 2, "length": 10.0}
+    draft.drives = [_drive()]
+    if frequency:
+        _type(draft, freq=frequency)
+    return draft
+
+
+def _two_drives(second="N", name="TWODRIVES") -> str:
+    """A model of two variables, each with a drive of its own: F in newtons, and G in ``second``, or a length per time
+    on the scale of every model for None; registered, as the window registers one that was saved."""
+    entry = {"name": "G"} if second is None else {"name": "G", "unit": second, "scale": "g_scale"}
+    made = save_draft(Draft(name=name, variables=[
+        {"name": "x", "drift": "mu*x - x^3 + F", "D": "d0", "init": 0.1},
+        {"name": "y", "drift": "x - y + G", "D": "0", "init": 0.0}],
+        entry_points=[{"name": "F", "unit": "N", "scale": "f_scale"}, entry]))
+    registry.load_user_models()
+    return made
+
+
+def test_development_typed_in_equals_its_file(models):
+    """The hair bundle's experiment typed in from nothing, its range of frequencies the one number that is not PRISM's
+    proposal, is the experiment of its file but for its description; and so is the one of two variables, the second with
+    a noise and no scale."""
+    made = _sound(_typed("development-new")).experiment
+    assert made == replace(_held("development"), name="development-new", about="")
+    draft = _typed("development-two-new")
+    draft.variables.append({**experiment_draft.first_variable("p"), "scale": None, "noise": 0.05, "keep": 0.5})
+    made = _sound(draft).experiment
+    assert made == replace(_held("development-two"), name="development-two-new", about="")
+    assert save_experiment_draft(draft) == "development-two-new" and _held("development-two-new") == made
+
+
+def test_each_of_the_owners_experiments_opens_as_its_file_holds_it(models):
+    """Every experiment of the hair bundle, opened and read with nothing typed, holds what its file holds, says that a
+    save writes nothing, and writes nothing."""
+    before = {path.name: path.read_bytes() for path in config.experiments_folder(HAIR).iterdir() if path.is_file()}
+    assert len(before) == 9
+    for name in experiment_draft.experiments_of(HAIR):
+        draft = open_experiment(HAIR, name)
+        assert not draft.not_held, (name, draft.not_held)
+        reading = _sound(draft)
+        assert reading.experiment == _held(name), name
+        assert not experiment_draft.has_changed(draft)
+        if not reading.stays:
+            assert "a save writes no file" in _said(reading), name
+        assert save_experiment_draft(draft) == name
+    assert before == {path.name: path.read_bytes() for path in config.experiments_folder(HAIR).iterdir()
+                      if path.is_file()}
+
+
+def test_the_ranges_proposed_from_the_usual_set(models):
+    """Two spontaneous recordings and two at 31.64 Hz and 2 pN, of 10 s, give the hair bundle's own ranges and a tenth
+    to ten times the frequency. With no drive in the usual set there is no range of a drive, and everything drawn is
+    spontaneous. A usual set of more than the proposal holds raises it."""
+    draft = _typed(frequency=None)
+    proposed = proposed_ranges(draft)
+    assert {key: tuple(proposed[key]) for key in ("spontaneous", "conditions", "repeats", "recordings", "length", "freq",
+                                                  "amp")} == {
+        "spontaneous": (0, 8), "conditions": (0, 12), "repeats": (1, 6), "recordings": (1, 32), "length": (1.0, 10.0),
+        "freq": (3.164, 316.4), "amp": (1e-13, 6e-12)}
+    assert proposed["components"] == (1, 2) and proposed["phase"] == (0.0, 2 * math.pi)
+    assert proposed["offset"] == (0.0, 0.0) and proposed["entries"] == ("F",)
+    assert _sound(draft).filled.ranges == {key: list(ends) for key, ends in proposed.items()}
+    quiet = new_experiment(HAIR)
+    quiet.name = "quiet"
+    assert set(proposed_ranges(quiet)) == {"spontaneous", "recordings", "length"}
+    family = _sound(quiet).experiment.family
+    assert family.conditions == (0, 0) and not family.kinds and not family.entry_points and not family.boxes
+    assert all(one.condition is None for drawn in sets_it_might_draw(_sound(quiet).experiment, 3) for one in
+               drawn.recordings)
+    quiet.spontaneous["count"] = 40
+    assert proposed_ranges(quiet)["recordings"] == (1, 40) and proposed_ranges(quiet)["spontaneous"] == (0, 40)
+    _sound(quiet)
+    draft.drives = [_drive(freq=10.0 * (at + 1), count=1 if at else 9, length=20.0) for at in range(14)]
+    proposed = proposed_ranges(draft)
+    assert proposed["conditions"] == (0, 14) and proposed["repeats"] == (1, 9) and proposed["recordings"] == (1, 32)
+    assert proposed["length"] == (2.0, 20.0) and proposed["freq"] == (1.0, 495.0)
+    _sound(draft)
+    draft.spontaneous["length"] = 0.6                                # each recording of the usual set is held
+    assert proposed_ranges(draft)["length"] == (0.6, 20.0)
+    _sound(draft)
+
+
+def test_a_range_typed_stays_and_one_proposed_follows(models):
+    """Every range is PRISM's until a person types one of its ends: it follows the usual set, and the one typed does
+    not. An experiment that was saved with PRISM's ranges is opened with them still PRISM's, and with a person's still
+    theirs. A reading changes nothing of the draft it is handed."""
+    draft = _typed(frequency=None)
+    _type(draft, length=(2.0, 40.0))
+    draft.drives[0].update(freq=100.0, amp=4e-12)
+    draft.spontaneous["length"] = 30.0
+    held = _sound(draft).filled.ranges
+    assert held["length"] == [2.0, 40.0] and held["freq"] == [10.0, 495.0] and held["amp"] == [2e-13, 1.2e-11]
+    assert "freq" not in draft.ranges and draft.typed == {"length"}
+    save_experiment_draft(draft)
+    again = open_experiment(HAIR, "typedone")
+    assert again.typed == {"length"}
+    again.drives[0]["freq"] = 20.0
+    held = _sound(again).filled.ranges
+    assert held["freq"] == [2.0, 200.0] and held["length"] == [2.0, 40.0]
+    # the last drive gone, everything is spontaneous; and with a drive again a range typed is there again
+    _type(again, amp=(1e-13, 9e-12))
+    drive = again.drives.pop()
+    assert _sound(again).experiment.family.conditions == (0, 0)
+    again.drives.append(drive)
+    assert _sound(again).filled.ranges["amp"] == [1e-13, 9e-12]
+
+
+def test_lengths_and_frequencies_a_training_can_read(models):
+    """At 10 ms a frame the shortest recording proposed is the 5.13 s a training reads, and no frequency proposed is one
+    those frames cannot show, 50 Hz or more. Typed, either is an error under its own row, in the usual set and in the
+    ranges, with what to type."""
+    assert experiment_draft.SHORTEST_FRAMES == set_encoder.FEWEST_LEARNED_FRAMES
+    draft = _typed(frequency=None)
+    draft.interval = 0.01
+    proposed = proposed_ranges(draft)
+    assert proposed["length"] == (5.13, 10.0)
+    assert proposed["freq"][0] == 3.164 and 31.64 < proposed["freq"][1] < 50.0
+    experiment = _sound(draft).experiment
+    assert design_draws.length_grid(experiment.family.length, 0.01)[0] == 513
+    _type(draft, length=(5.12, 10.0), freq=(3.0, 50.0))
+    draft.drives[0].update(freq=49.0)
+    assert [(part, row) for part, row, _said in _errors(draft)] == [("length", None), ("freq", None)]
+    assert "5.13 s" in _errors(draft)[0][2] and "under 50 Hz" in _errors(draft)[1][2]
+    draft.typed.clear()
+    draft.drives[0].update(freq=60.0, length=5.0)
+    found = _errors(draft)
+    assert {("freq", 0), ("length", 0)} <= {(part, row) for part, row, _said in found}
+    assert "under 50 Hz" in _said_of(found, "freq", 0) and "5.13 s" in _said_of(found, "length", 0)
+
+
+def _said_of(found, part, row) -> str:
+    return next(said for one, at, said in found if (one, at) == (part, row))
+
+
+def test_frames_that_are_no_short_decimal(models):
+    """At 2,400 frames a second, typed as 0.416667 ms, a recording typed as 10 s is the whole number of frames nearest
+    it, and the ranges hold it though 10 was typed there too: the file reads, and a recordings table at the interval
+    typed again records at the experiment's own."""
+    draft = _typed()
+    draft.interval = 0.416667 / 1000
+    _type(draft, length=(1, 10))
+    made = _sound(draft).experiment
+    assert {round(one.length / made.frame_interval) for one in made.recordings} == {24000}
+    assert made.recordings[0].length == pytest.approx(10.0, abs=1e-4) and made.family.length.hi == made.recordings[0].length
+    save_experiment_draft(draft)
+    assert _held("typedone") == made
+    assert experiments.same_interval(1 / 2400, made.frame_interval)
+    assert check_sets.made("bench", made).recordings == made.recordings
+    assert not experiment_draft.has_changed(open_experiment(HAIR, "typedone"))
+
+
+def test_a_usual_set_the_ranges_leave_out_is_said_under_the_range(models):
+    """Each range that leaves something of the usual set out is an error of its own row, naming what lies outside; a
+    range that goes down, one with an end blank and one no training could draw are too. While the ranges themselves can
+    be drawn from, the sets beside them are shown."""
+    draft = _typed()
+    _type(draft, spontaneous=(3, 8), conditions=(2, 12), repeats=(3, 6), recordings=(1, 3), length=(1, 9), freq=(40, 200),
+          amp=(3e-12, 6e-12), phase=(1.0, 2.0), offset=(1e-13, 2e-13), entries=())
+    left_out = ["spontaneous", "conditions", "repeats", "recordings", "length", "freq", "amp", "entries", "phase", "offset"]
+    assert [part for part, _row, _said in _errors(draft)] == left_out
+    assert not read_experiment_draft(draft).drawn                                    # nothing is drawn from no drive
+    _type(draft, entries=("F",))
+    found = _errors(draft)
+    left_out.remove("entries")
+    assert [(part, row) for part, row, _said in found] == [(part, None) for part in left_out]
+    assert "2 spontaneous recordings" in found[0][2] and "31.64 Hz" in _said_of(found, "freq", None)
+    assert "10 s" in _said_of(found, "length", None) and "4 recordings" in _said_of(found, "recordings", None)
+    _type(draft, recordings=(1, 32))
+    reading = read_experiment_draft(draft)
+    assert reading.experiment is None and len(reading.drawn) == 3 and [name for name, _set in reading.checked] == list(check_sets.NAMES)
+    for ends, part in (((5, 2), "spontaneous"), ((None, 8), "spontaneous"), ((0, 0), "recordings"), ((0, 3), "repeats"),
+                       ((9.0, 2.0), "length"), ((0.0, 90.0), "freq"), ((1, 100_000), "recordings")):
+        wrong = _typed()
+        _type(wrong, **{part: ends})
+        assert (part, None) in [(one, row) for one, row, _said in _errors(wrong)], (part, ends)
+        assert not read_experiment_draft(wrong).drawn
+
+
+def test_a_usual_set_half_typed_is_said_in_its_own_row(models):
+    """What is blank or cannot be is an error of the row it stands in, and never a crash: a count, a length, a drive
+    just added, a variable of no name, of one name twice, of what the model has not, and one shown in nothing yet."""
+    draft = _typed()
+    draft.spontaneous = {"count": None, "length": 10.0}
+    draft.drives.append(_drive(freq=None, amp=None))
+    draft.drives.append(_drive(freq=-1.0, amp=0.0, count=0, length=None))
+    draft.interval = None
+    found = _errors(draft)
+    assert [(part, row) for part, row, _said in found] == [
+        ("interval", None), ("count", "spontaneous"), ("freq", 1), ("amp", 1), ("freq", 2), ("amp", 2), ("count", 2),
+        ("length", 2)]
+    draft = _typed()
+    draft.spontaneous, draft.drives = {"count": 0, "length": None}, []
+    assert [(part, row) for part, row, _said in _errors(draft)] == [("usual", None)]
+    draft = _typed()
+    draft.variables = [experiment_draft.first_variable("x"), {**experiment_draft.first_variable("x"), "expr": "q"},
+                       {**experiment_draft.first_variable("p"), "scale": "", "noise": -1.0, "keep": 1.5},
+                       {**experiment_draft.first_variable(""), "expr": ""}]
+    found = _errors(draft)
+    assert [(part, row) for part, row, _said in found] == [
+        ("variable", 1), ("expr", 1), ("scale", 2), ("noise", 2), ("variable", 3), ("expr", 3), ("keep", 2)]
+    assert "q" in _said_of(found, "expr", 1) and HAIR in _said_of(found, "expr", 1)
+    draft = _typed()
+    draft.variables[0]["keep"] = 0.5
+    assert [(part, row) for part, row, _said in _errors(draft)] == [("keep", 0)]
+    draft.variables = []
+    assert [(part, row) for part, row, _said in _errors(draft)] == [("variables", None)]
+    for line in read_experiment_draft(draft).lines:
+        assert line.field in (None, *FIELDS)
+
+
+def test_the_sets_drawn_are_the_trainings_own(models):
+    """The three sets shown are the first three designs the training's own code draws from the ranges at the seed: the
+    same recordings of the same lengths under the same drives, of the same variables. Another seed draws others."""
+    experiment = _held("development-two")
+    grid = design_draws.length_grid(experiment.family.length, experiment.frame_interval)
+    for seed in (0, 5):
+        designs = design_draws.draw_designs(experiment.family, 3, torch.Generator().manual_seed(seed), grid)
+        shown = sets_it_might_draw(experiment, seed)
+        assert len(shown) == 3
+        for row, one in enumerate(shown):
+            slots = [slot for slot in range(designs.present.shape[1]) if bool(designs.present[row, slot])]
+            assert [round(held.length / 0.001) for held in one.recordings] == designs.frames[row, slots].tolist()
+            by_name = {condition.name: condition.components for condition in one.conditions}
+            for held, slot in zip(one.recordings, slots):
+                theirs = designs.components(row, slot)
+                mine = by_name[held.condition] if held.condition else ()
+                assert [(part.kind, part.entry_point, part.settings) for part in mine] == [
+                    (part.kind, part.entry, part.settings) for part in theirs]
+            assert [channel.name for channel in one.channels] == [
+                name for name, kept in zip(designs.variables, designs.kept[row].tolist()) if kept]
+    assert sets_it_might_draw(experiment, 0) != sets_it_might_draw(experiment, 5)
+    draft = open_experiment(HAIR, "development-two")
+    draft.seed = 5
+    assert read_experiment_draft(draft).drawn == sets_it_might_draw(experiment, 5)
+
+
+def test_a_set_in_words(models):
+    """Each set in the words a person would use: how many spontaneous recordings, what drives the others, how long they
+    are, and what is recorded where a set may leave a variable out; and the three sets a training is checked on."""
+    tone = experiments.Condition("tone", (experiments.ComponentSpec("sin", "F", {
+        "amp": 8.13e-13, "freq": 41.2, "phase": 0.0, "offset": 0.0}),))
+    two = experiments.Condition("two", (*tone.components, experiments.ComponentSpec("sin", "F", {
+        "amp": 1e-12, "freq": 118.4, "phase": 0.0, "offset": 0.0})))
+    own = _held("development")
+
+    def words(conditions, *recordings, experiment=own):
+        made = replace(experiment, conditions=conditions, recordings=tuple(Recording(*one) for one in recordings))
+        return experiment_draft.drawn_words(made, "N", variables=len(experiment.channels))
+
+    assert words((tone,), (None, 4.0), (None, 4.0), ("tone", 5.0)) == (
+        "2 spontaneous, then 1 at 41 Hz, 8.1e-13 N. 4.3 s each on average.")
+    assert words((two,), ("two", 1.7)) == "1 driven at 41 and 118 Hz together. 1.7 s."
+    assert words((), (None, 2.0), (None, 2.0)) == "2 spontaneous. 2 s each."
+    assert words((tone, two), (None, 2.0), ("tone", 3.0), ("two", 4.0), ("two", 3.0)) == (
+        "1 spontaneous, then 2 drives of 1 to 2 recordings each, 4 in all. 3 s each on average.")
+    both = _held("development-two")
+    assert words((), (None, 2.0), experiment=both) == "1 spontaneous. 2 s. Records x and p."
+    alone = replace(both, channels=both.channels[:1])
+    assert experiment_draft.drawn_words(replace(alone, conditions=(), recordings=(Recording(None, 2.0),)), "N",
+                                        variables=2) == "1 spontaneous. 2 s. Records x alone."
+    checked = [experiment_draft.checked_words(name, check_sets.made(name, own)) for name in check_sets.NAMES]
+    assert checked == [("Two spontaneous", "2 of 10 s"), ("Your usual set", "2 spontaneous, 2 at 31.64 Hz"),
+                       ("The largest set", "32 recordings, 12 drives")]
+    quiet = _sound(replace(new_experiment(HAIR), name="quiet")).experiment
+    checked = [experiment_draft.checked_words(name, check_sets.made(name, quiet)) for name in check_sets.NAMES]
+    assert checked == [("Two spontaneous", "2 of 10 s"), ("Your usual set", "2 of 10 s"), ("The largest set", "8 of 10 s")]
+
+
+def test_drives_of_two_units_are_refused_and_named(models):
+    """Every drive's amplitude is drawn from one range, so drives of two units cannot stand in one experiment: the
+    sentence names each with its unit, and stands with the drive that is the other's. Two drives of one unit, however it
+    is written, can; one drive of the two alone can too."""
+    for second, said in (("pN", "pN"), (None, "m/s")):
+        model = _two_drives(second, f"MIXED{said[0].upper()}")
+        compiled = registry.get(model).compiled
+        sentence = drives.one_unit(compiled, ("F", "G"))
+        assert "F in N" in sentence and f"G in {said}" in sentence
+        draft = _typed(model=model, frequency=None)
+        assert not drives.one_unit(compiled, ("F", "F")) and _sound(draft)
+        draft.drives.append(_drive(entry="G", amp=1e-3))
+        assert _errors(draft) == [("entry", 1, sentence)]
+        draft.drives.pop()
+        _type(draft, entries=("F", "G"))
+        assert _errors(draft) == [("entries", None, sentence)]
+    model = _two_drives("newton")
+    draft = _typed(model=model, frequency=None)
+    draft.drives.append(_drive(entry="G", freq=5.0))
+    made = _sound(draft).experiment
+    assert made.family.entry_points == ("F", "G") and [one.name for one in made.conditions] == ["tone", "tone_2"]
+    assert not drives.one_unit(registry.get(model).compiled, ("F", "G"))
+    draft.drives[1]["entry"] = ""
+    assert [(part, row) for part, row, _said in _errors(draft)] == [("entry", 1)]
+
+
+def test_the_three_names_are_refused(models):
+    """PRISM keeps the names of the three sets it checks a training on: none is a name an experiment typed here can
+    have, in capitals or not. Nor is a name that is no file's, one with a space, or one that is taken."""
+    for name in (*check_sets.NAMES, "Bench", " largest "):
+        (part, row, said), = _errors(_typed(name))
+        assert (part, row) == ("name", None) and name.strip() in said and "checks" in said, name
+    for name in ("", "  ", "a b", "../x", "x/y", "CON", "nul.old", "-x", "x.", "y" * 200, "Development"):
+        assert [(part, row) for part, row, _said in _errors(_typed(name))] == [("name", None)], name
+    for draft, field in ((_typed("bench"), "experiment_name"), (_typed(""), "experiment_name")):
+        with pytest.raises(Refusal) as refused:
+            save_experiment_draft(draft)
+        assert refused.value.field == field
+
+
+def test_an_experiment_named_for_a_check_set_is_saved_as_a_copy_alone(models):
+    """The owner's ``bench`` opens and stays as it is, saying why; under another name what it holds is an experiment
+    like any other."""
+    draft = open_experiment(HAIR, "bench")
+    reading = read_experiment_draft(draft)
+    assert "bench" in reading.stays and reading.can_copy
+    before = _file("bench").read_bytes()
+    draft.spontaneous["count"] = 3
+    with pytest.raises(Refusal):
+        save_experiment_draft(draft)
+    assert not copy_trouble(draft, "mine")
+    for name, why in (("bench", "checks"), ("Bench", "checks"), ("development", "already"), ("a b", "space"), ("", "no name")):
+        assert why in copy_trouble(draft, name), name
+    draft.name = "mine"
+    assert not _sound(draft).stays
+    assert save_experiment_draft(draft) == "mine"
+    assert _file("bench").read_bytes() == before
+    assert sum(one.condition is None for one in _held("mine").recordings) == 3
+
+
+def _trained(**over) -> str:
+    """A posterior trained for the hair bundle's ``development`` in the test's own store; its id."""
+    return set_posterior_record(default_store(), typed_cfg(), prior="20261201T000000", name="first_try", **over).id
+
+
+def test_used_reads_the_experiments_text(models):
+    """An experiment is used while a posterior holds the same one: renamed on disk it is still used, and edited it is
+    not, under either name; nor is another model's. A kept training, which holds the ranges it trains over and no more,
+    uses an experiment of those ranges. A used one stays as it is, naming the training, and a copy of it is a person's
+    own."""
+    own = _held("development")
+    assert records.records_of_experiment(HAIR, own) == []
+    ref = _trained()
+    found = records.records_of_experiment(HAIR, own)
+    assert [(use.kind, use.id, use.label) for use in found] == [("posterior", ref, "first_try")]
+    assert records.records_of_experiment("OTHER", own) == []
+    _file("development").rename(_file("renamed"))
+    draft = open_experiment(HAIR, "renamed")
+    reading = read_experiment_draft(draft)
+    assert "first_try" in reading.stays and reading.can_copy
+    assert not [line for line in reading.lines if line.kind == "err" or line.of_save]
+    draft.spontaneous["count"] = 3
+    before = _file("renamed").read_bytes()
+    with pytest.raises(Refusal, match="first_try"):
+        save_experiment_draft(draft)
+    assert _file("renamed").read_bytes() == before
+    draft.name = "copied"
+    assert not _sound(draft).stays and "renamed stays as it is" in _said(_sound(draft), "ok")
+    assert save_experiment_draft(draft) == "copied"
+    assert not open_experiment(HAIR, "copied").used
+    edited = replace(own, channels=(replace(own.channels[0], noise=0.5),))
+    _file("renamed").write_text(experiments.experiment_text(edited), encoding="utf-8")
+    assert not open_experiment(HAIR, "renamed").used
+    fit = build_set_fit_record(default_store(), posterior_name="night run", experiment=edited)
+    assert [(use.kind, use.id) for use in open_experiment(HAIR, "renamed").used] == [("fit", fit)]
+    # a training that ended while the page was open is found by the save itself
+    late = open_experiment(HAIR, "copied")
+    late.drives[0]["count"] = 4
+    build_set_fit_record(default_store(), posterior_name="late", experiment=_held("copied"))
+    with pytest.raises(Refusal, match="late"):
+        save_experiment_draft(late)
+
+
+def test_an_experiment_of_steps_opens_closed(models):
+    """The page types sine drives alone: an experiment that holds another kind opens as it was saved and stays so,
+    saying which kind, whether its usual set or its ranges hold it, and its sets are shown all the same. So does one
+    that holds anything else the page has no field for."""
+    own = _held("development")
+    step = experiments.ComponentSpec("step", "F", {"amp": 2e-12, "onset": 0.5})
+    boxes = {"sin": own.family.boxes["sin"], "step": {"amp": Box(1e-13, 6e-12, "log"), "onset": Box(0.1, 0.9, "linear")}}
+    drawn = replace(own.family, kinds={"sin": 1.0, "step": 1.0}, boxes=boxes)
+    of_steps = replace(own, name="steps", family=drawn, conditions=(experiments.Condition("push", (step,)),),
+                       recordings=(Recording(None, 10.0), Recording("push", 10.0)))
+    both = replace(own.conditions[0], components=(*own.conditions[0].components, replace(
+        own.conditions[0].components[0], settings={**own.conditions[0].components[0].settings, "freq": 5.0})))
+    cases = {
+        "steps": (of_steps, "steps"), "ranges": (replace(own, family=drawn), "steps"),
+        "lengths": (replace(own, recordings=(Recording(None, 5.0), *own.recordings[1:])), "lengths"),
+        "together": (replace(own, conditions=(both,)), "at once"),
+        "shifted": (replace(own, channels=(replace(own.channels[0], offset=3.0),)), "shifted"),
+        "evenly": (replace(own, family=replace(own.family, length=Box(1.0, 10.0, "linear"))), "evenly"),
+    }
+    for name, (experiment, word) in cases.items():
+        text = experiments.experiment_text(replace(experiment, name=name))
+        _file(name).write_text(text, encoding="utf-8")
+        draft = open_experiment(HAIR, name)
+        reading = read_experiment_draft(draft)
+        assert word in reading.stays and not reading.can_copy, (name, reading.stays)
+        assert reading.experiment == replace(experiment, name=name) and len(reading.drawn) == 3
+        assert not experiment_draft.has_changed(draft)
+        for typed in (name, "other"):
+            with pytest.raises(Refusal):
+                save_experiment_draft(replace(draft, name=typed, spontaneous={"count": 5, "length": 10.0}))
+        assert _file(name).read_text(encoding="utf-8") == text and not _file("other").exists()
+
+
+def test_mixed_units_are_refused_by_the_form_an_import_and_step_1(models, tmp_path):
+    """One experiment that drives F in newtons and G in metres per second, met in three places, is refused in one
+    sentence: under its row in the form, as an import leaves its file out, and under the experiment in step 1. An
+    experiment that drives one of the two alone is refused nowhere."""
+    from core.gui.panels.inference.config_tab import ConfigPanel
+    from tests._fixtures import build_part
+    model = _two_drives(None)
+    save_experiment_draft(_typed("alone", model, frequency=None))
+    alone = open_experiment(model, "alone")
+    alone.drives.append(_drive(entry="G", amp=1e-3))
+    alone.drives[0]["amp"] = 1e-3
+    (_part, _row, sentence), = _errors(alone)
+    held = _held("alone", model)
+    mixed = replace(held, name="mixed", family=replace(held.family, entry_points=("F", "G")))
+    _file("mixed", model).write_text(experiments.experiment_text(mixed), encoding="utf-8")
+    assert _errors(open_experiment(model, "mixed")) == [("entries", None, sentence)]
+
+    panel = build_part(ConfigPanel, screen=None)
+    panel.model_combo.setCurrentText(model)
+    panel.experiment_choice.setCurrentIndex(panel.experiment_choice.findData("mixed"))
+    assert sentence in panel.problems()["experiment"][0]
+    panel.experiment_choice.setCurrentIndex(panel.experiment_choice.findData("alone"))
+    assert "experiment" not in panel.problems()
+
+    away = tmp_path / "away"
+    shutil.copytree(config.model_folder(model), away)
+    registry.unregister(model)
+    shutil.rmtree(config.model_folder(model))
+    found = model_import.read_folder(away)
+    assert dict(found.left_out) == {"experiments/mixed.json": sentence}
+
+
+def test_what_asks_for_attention(models):
+    """What a person should know and nothing stops: that a variable has no measurement noise, that one frame is much of
+    the model's own time, and that the model is too slow to settle at such short frames, each in the words the other
+    pages have; and what the ranges mean. An experiment with none of these faults says none of them."""
+    draft = _typed(frequency=None)
+    assert "noise" in _said(_sound(draft), "warn") and "x" in _said(_sound(draft), "warn")
+    draft.variables[0]["noise"] = 0.7
+    assert not _said(_sound(draft), "warn")
+    assert "reads any set inside these ranges, and no other" in _said(_sound(draft), "info")
+    assert "Your usual set lies inside the ranges." in _said(_sound(draft), "ok")
+    draft.interval = 0.005                                            # the hair bundle's longest time scale is 40 ms
+    assert frame_steps.coarse_step(0.005, 0.04) in _said(_sound(draft), "warn")
+    draft.interval, draft.drives, draft.spontaneous["length"] = 1e-6, [], 0.01
+    slow = frame_steps.too_slow(0.04, 1e-6)
+    assert slow and slow in _said(_sound(draft), "warn")
+
+
+def test_what_a_save_writes(models):
+    """A new experiment is one file; an opened one is written again when something changed; under another name it is a
+    copy and the first stays; and what was typed as it stood is no change."""
+    draft = _typed("mine")
+    draft.about = "Two of my cells."
+    assert "experiments/mine.json" in _said(_sound(draft), "ok")
+    assert save_experiment_draft(draft) == "mine" and _held("mine").about == "Two of my cells."
+    draft = open_experiment(HAIR, "mine")
+    assert draft.about == "Two of my cells." and not experiment_draft.has_changed(draft)
+    draft.drives.append(_drive(freq=None, amp=None))                  # a row just added is nothing typed
+    assert not experiment_draft.has_changed(draft)
+    draft.drives.pop()
+    draft.drives[0]["count"] = 3
+    assert experiment_draft.has_changed(draft)
+    assert save_experiment_draft(draft) == "mine" and len(_held("mine").recordings) == 5
+    draft = open_experiment(HAIR, "mine")
+    draft.name = "MINE"                                               # one file on Windows, so one experiment
+    draft.drives[0]["count"] = 2
+    assert save_experiment_draft(draft) == "mine" and len(_held("mine").recordings) == 4
+    draft.name = "other"
+    assert "mine stays as it is" in _said(_sound(draft), "ok")
+    save_experiment_draft(draft)
+    assert experiment_draft.experiments_of(HAIR).count("mine") == 1 and _file("other").is_file()
+
+
+def test_a_file_a_person_wrote_or_changed_is_not_written_over(models):
+    """An experiment's file is PRISM's own when it is byte for byte what PRISM writes of it, with either line end; any
+    other is left as it is, and a save under its name says so. So is one that changed since it was opened. Neither stops
+    a save under another name."""
+    text = experiments.experiment_text(_held("development"))
+    _file("ends").write_bytes(text.replace("\n", "\r\n").encode("utf-8"))
+    draft = open_experiment(HAIR, "ends")
+    draft.drives[0]["count"] = 3
+    assert save_experiment_draft(draft) == "ends" and len(_held("ends").recordings) == 5
+    _file("theirs").write_text(text.replace("  ", " "), encoding="utf-8")
+    draft = open_experiment(HAIR, "theirs")
+    _sound(draft)                                                     # nothing typed, so nothing to write
+    draft.drives[0]["count"] = 3
+    before = _file("theirs").read_bytes()
+    (part, row, said), = _errors(draft)
+    assert (part, row) == ("name", None) and "theirs.json" in said
+    with pytest.raises(Refusal):
+        save_experiment_draft(draft)
+    assert _file("theirs").read_bytes() == before
+    draft.name = "theirs-2"
+    assert save_experiment_draft(draft) == "theirs-2" and _file("theirs").read_bytes() == before
+    draft = open_experiment(HAIR, "ends")
+    draft.drives[0]["count"] = 2
+    _file("ends").write_text(text, encoding="utf-8")
+    with pytest.raises(Refusal, match="has changed since"):
+        save_experiment_draft(draft)
+    _file("ends").unlink()
+    with pytest.raises(Refusal, match="is gone"):
+        save_experiment_draft(draft)
+    assert not _file("ends").exists()
+
+
+def test_what_cannot_be_opened_is_refused(models):
+    """An experiment that does not read is refused in its reader's words, and one that is not there as such."""
+    _file("broken").write_text("{", encoding="utf-8")
+    for name in ("broken", "nowhere"):
+        with pytest.raises(Refusal) as refused:
+            open_experiment(HAIR, name)
+        assert refused.value.field == "experiment"
+
+
+def test_the_typed_models_and_why_one_cannot_be_trained(models):
+    """Every typed model is named, with why no training can be set up for one: it has no experiment, or none of those it
+    has can be used, the first one's fault said. One that can be trained has nothing said of it, and is one of the
+    models a training is offered for; the others are not."""
+    model = _two_drives("N", "OTHERONE")
+    assert dict(set_models.typed_models()) == {HAIR: "", model: ""}
+    folder = config.experiments_folder(model)
+    held = experiments.experiment_text(_held("default", model))
+    _file("default", model).write_text("{", encoding="utf-8")
+    why = dict(set_models.typed_models())[model]
+    assert "default" in why and set_models.trainable_models() == (HAIR,)
+    _file("second", model).write_text(held, encoding="utf-8")
+    assert dict(set_models.typed_models())[model] == "" and set_models.trainable_models() == (HAIR, model)
+    _file("second", model).write_text(held.replace('"expr": "x"', '"expr": "q"'), encoding="utf-8")
+    assert dict(set_models.typed_models())[model]
+    shutil.rmtree(folder)
+    assert dict(set_models.typed_models())[model] == set_models.NO_EXPERIMENT.format(model)
+    assert set_models.trainable_models() == (HAIR,)
+
+
+def test_a_new_experiment_is_of_the_models_first_variable(models):
+    """A new experiment records the model's first variable on its length scale, twice for 10 s, undriven, at PRISM's own
+    frame interval; it has no name, and once named it can be saved and trained for."""
+    draft = new_experiment(HAIR)
+    assert [(one["name"], one["expr"], one["scale"], one["keep"]) for one in draft.variables] == [("x", "x", "x_scale", 1.0)]
+    assert draft.spontaneous == {"count": 2, "length": 10.0} and not draft.drives and draft.interval == 0.001
+    assert [(part, row) for part, row, _said in _errors(draft)] == [("name", None)]
+    assert not experiment_draft.has_changed(draft)
+    assert draft.of.drives == {"F": "N"} and draft.of.scales["x_scale"] == "nm" and "T" not in draft.of.scales
+    draft.name = "first"
+    save_experiment_draft(draft)
+    assert not set_models.cannot_use(_held("first"), HAIR, registry.get(HAIR).compiled)
+    assert isinstance(_held("first").family.length, Box)
+    draft = open_experiment(HAIR, "first")
+    draft.spontaneous["length"] = 0.513
+    assert _sound(draft).experiment.family.length == Fixed(0.513)

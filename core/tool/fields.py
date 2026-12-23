@@ -14,8 +14,8 @@ imports this module in a fresh interpreter and asserts that torch is absent afte
 ``None`` marks a key no option string answers: the units (the tool declares none), ``artifact``, which the
 ``artifacts`` subcommand names POSITIONALLY
 (``artifacts show <kind> <ref>``) -- there is no flag to print, and the refusal's own sentence already
-quotes the ref -- the parts of a model being typed and the name its ranges are saved under, which live on a
-window-only screen, and
+quotes the ref -- the parts of a model being typed, the name its ranges are saved under and the name an experiment is,
+which live on window-only screens, and
 ``plan``, a run plan: the tool reads no plan, so it is never a refusal of the tool's.
 ``experiment``, the experiment file, is ``sets train``'s and ``sets infer``'s ``--experiment``, which
 names one of the model's experiments; ``design``, the experiment whose recordings a set posterior is
@@ -60,6 +60,8 @@ FLAG: dict[str, str | None] = {
     "param_value": None, "param_min": None, "param_max": None, "init": None,
     "ranges": None,
     "equation": None, "expression": None, "drive": None, "constant": None, "scale": None,
+    # the page an experiment is typed on: window-only too
+    "experiment_name": None,
     # --seed: the sets family's
     "seed": "--seed",
     # inputs

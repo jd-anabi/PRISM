@@ -5,8 +5,13 @@ one non-dimensional parameter): its prior is screened on its own kernel, over a 
 parameter under its own name (``core.SBI.set_prior.build_set_prior``), and the window's Prior step builds and loads such
 a model's prior so.
 
-THE MODELS (``trainable_models``). Each typed model that holds at least one experiment file at the top of its folder of
-experiments (``core.config.experiments_folder``). Nothing but the registry and that folder's listing is read.
+THE MODELS (``typed_models``). Every typed model, with why none can be trained for one: it has no experiment at the top of
+its folder of experiments (``core.config.experiments_folder``), or none it has can be used, one that does not read, or
+one the model cannot be used with (``cannot_use``). ``trainable_models`` are the others. The registry and those files are
+read, a model's until one can be used.
+
+AN EXPERIMENT THE MODEL CANNOT BE USED WITH (``cannot_use``) records or drives what the model has not, or drives it in
+several units. The window's first step, an import and the page an experiment is typed on ask it here, in one set of words.
 
 Its head imports the standard library alone: ``core.config`` and ``core.registry``, the two modules it reads, import
 torch, so they are imported inside the functions as they are called, and importing this module loads no torch. Nothing
@@ -15,6 +20,11 @@ remembered selections list the models without them; ``core.SBI.set_records`` tak
 the set path.
 """
 from __future__ import annotations
+
+#: Why a model that has no experiment cannot be trained.
+NO_EXPERIMENT = "{} has no experiment yet, and a training needs one."
+#: Why one cannot be of whose experiments none can be used: how many it has, and the first with its fault.
+NONE_USABLE = "No experiment of {} can be used. {}: {}"
 
 
 def is_typed(model) -> bool:
@@ -31,19 +41,83 @@ def is_typed(model) -> bool:
 
 
 def trainable_models() -> tuple[str, ...]:
-    """The models a set training trains, in the registry's order: each typed model (``is_typed``) that holds at least
-    one experiment file at the top of its folder of experiments (``config.experiments_folder``). Reads the registry and
-    the folders' listings, nothing else."""
-    from core import config, registry
-    found = []
-    for name in registry.user_model_names():
-        if not is_typed(name):
-            continue
-        folder = config.experiments_folder(name)
-        try:
-            held = folder.is_dir() and any(path.is_file() and path.suffix == ".json" for path in folder.iterdir())
-        except OSError:                      # a folder that cannot be listed holds no experiment to train for
-            held = False
-        if held:
-            found.append(name)
-    return tuple(found)
+    """The models a set training trains, in the registry's order: each typed model (``typed_models``) that has an experiment
+    that can be used."""
+    return tuple(name for name, why in typed_models() if not why)
+
+
+def typed_models() -> tuple[tuple[str, str], ...]:
+    """Every typed model (``is_typed``), in the registry's order, as (its name, why no training can be set up for it), ""
+    for one that has an experiment that can be used."""
+    from core import registry
+    return tuple((name, _why_not(name)) for name in registry.user_model_names() if is_typed(name))
+
+
+def _why_not(name: str) -> str:
+    """Why no training can be set up for the typed model ``name``: "" at the first of its experiments that can be used."""
+    from core import config
+    folder = config.experiments_folder(name)
+    try:
+        files = sorted(path for path in folder.iterdir() if path.is_file() and path.suffix == ".json")
+    except OSError:                          # a folder that cannot be listed holds no experiment to train for
+        files = []
+    first = ""
+    for path in files:
+        why = experiment_trouble(name, path)
+        if not why:
+            return ""
+        first = first or NONE_USABLE.format(name, path.stem, why)
+    return first or NO_EXPERIMENT.format(name)
+
+
+def experiment_trouble(model: str, path) -> str:
+    """Why the experiment file ``path`` of the registered ``model`` cannot be trained for: what its reader refuses, or what
+    the model has not; "" when it can be."""
+    from core import experiments, registry
+    from core.refusals import Refusal
+    try:
+        return cannot_use(experiments.read_experiment(path), model, registry.get(model).compiled)
+    except Refusal as refused:
+        return refused.message
+
+
+def cannot_use(experiment, name: str, compiled) -> str:
+    """Why ``experiment``, one of the model ``name``, cannot be used with it: it records or drives what the model has not,
+    or drives it in several units; "" when it can."""
+    from core import drives
+    for channel in experiment.channels:
+        why = cannot_record(channel.expr, name, compiled)
+        if why:
+            return why
+    driven = [component.entry_point for condition in experiment.conditions for component in condition.components]
+    unknown = [drive for drive in dict.fromkeys((*driven, *experiment.family.entry_points))
+               if drive not in compiled.entry_names]
+    if not unknown:
+        drawn = experiment.family.entry_points if experiment.family.conditions[1] else ()
+        return drives.one_unit(compiled, (*driven, *drawn))
+    return f"It drives {_listed(unknown)}, and {name} has " + (
+        f"the drives {_listed(compiled.entry_names)} alone." if len(compiled.entry_names) > 1 else
+        f"one drive, {compiled.entry_names[0]}." if compiled.entry_names else "no drives.")
+
+
+def cannot_record(what: str, name: str, compiled) -> str:
+    """Why nothing of the model ``name`` can be recorded as ``what``, an expression: the names in it that are no quantity a
+    recording is made of, or that it does not read, the model's own reader having refused it in the words of its file; ""
+    when it can be."""
+    from core.Models.user_model import RESERVED_NAMES, ModelParseError, compile_channel, identifiers
+    try:
+        compile_channel(compiled, "recorded", what)
+        return ""
+    except ModelParseError:
+        has = {*compiled.var_names, *compiled.param_names, *compiled.intermediate_names, *RESERVED_NAMES}
+    missing = _listed(dict.fromkeys(one for one in identifiers(what) if one not in has))
+    if not missing:
+        return f"It records {what.strip() or 'nothing'}, which cannot be read."
+    return (f"It records {missing}, which {name} does not have." if missing == what.strip() else
+            f"It records {what.strip()}, and {name} has no {missing}.")
+
+
+def _listed(words) -> str:
+    """``words`` as a sentence lists them: "a", "a and b", "a, b and c"."""
+    *first, last = [str(word) for word in words] or [""]
+    return f"{', '.join(first)} and {last}" if first else last

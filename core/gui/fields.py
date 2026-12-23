@@ -123,6 +123,8 @@ CONTROL: dict[str, tuple[str | tuple[str, ...], str] | str | None] = {
     # the experiment a posterior is trained for, and what each recording is read by: the statistic sets and the learned
     # part, chosen in one row
     "experiment": ("model", "Experiment for training"),
+    # the name of an experiment typed in Your own models
+    "experiment_name": f"Choose another name in 'Name' {_in('models')}.",
     "sets": ("model", "Statistic sets"),
     "learned": ("model", "Statistic sets"),
     # the random seed of a training's run; a check's run draws its own, which its record names
@@ -188,6 +190,7 @@ ON_A_PART = {("note", "records"): f"Edit it in the Note box {_in('records')}.",
              # read is corrected in the folder, whichever step the table names for choosing one
              ("model", "models"): "Set it in 'Name' on this page.",
              ("units", "models"): "Set it in 'Units' on this page.",
+             ("experiment_name", "models"): "Set it in 'Name' on this page.",
              **{(kind, "models"): "Correct that file, or move it out of the model's folder."
                 for kind in ("bounds", "cell", "experiment")}}
 #: What a step says of a refusal of its own run under a setting the table names on another step's form: one its page

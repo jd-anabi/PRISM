@@ -141,6 +141,19 @@ def given_in(entry) -> str:
     return _drive_unit(entry)
 
 
+def one_unit(model, entry_points, words: str = "This experiment") -> str:
+    """That drives on ``entry_points``, by their names, of the compiled ``model`` are given in several units, each named
+    with its own, and what to do; "" when they share one, however it is written. ``words`` names what drives them, as
+    the sentence opens with it. A training draws the amplitude of every drive from one range (``Family.boxes`` holds one
+    for each kind of drive and none for each entry point), so one number of it would be two amplitudes."""
+    given = {entry.name: _drive_unit(entry) for entry in model.entry_points if entry.name in set(entry_points)}
+    if all(units.same_unit(one, other) for one, other in zip(given.values(), list(given.values())[1:])):
+        return ""
+    named = [f"{name} in {unit}" for name, unit in given.items()]
+    return (f"{words} drives {', '.join(named[:-1])} and {named[-1]}. A training draws the amplitude of every drive from one "
+            f"range, so its drives must share one unit: keep those of one unit alone.")
+
+
 def scale_source(entry: EntryPoint, rescale_idx: dict) -> str:
     """Where ``entry``'s scale comes from on a box whose dimensional columns are ``rescale_idx`` (name -> column, the
     box's own index, a temperature and all): "named", the box's column of the scale's name; failing that "derived",

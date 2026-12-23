@@ -34,6 +34,7 @@ from pathlib import Path
 from core import config, experiments, plans
 from core.Helpers import file_manager, input_files, model_store
 from core.refusals import Refusal
+from core.SBI import set_models
 
 #: The kinds of file a model's folder holds beside its model file and its units file, in the order they are counted, with
 #: the words for one of each.
@@ -92,7 +93,7 @@ def read_folder(folder) -> ModelFolder:
             experiment = experiments.read_experiment(path, model=name)
         except experiments.ExperimentRefusal:
             return _no_experiment(path, name)
-        return experiment_trouble(experiment, name, compiled)
+        return set_models.cannot_use(experiment, name, compiled)
 
     judged: dict[str, Callable] = {
         "bounds": lambda path: model_store.bounds_trouble(doc, path, units),
@@ -296,36 +297,6 @@ def _no_experiment(path: Path, name: str) -> str:
     if isinstance(model, str) and model.strip() and model.upper() != name.upper():
         return f"It is an experiment of {model.upper()}, not of {name}."
     return "It does not read as an experiment: something in it is missing, misspelt or not allowed."
-
-
-def experiment_trouble(experiment, name: str, compiled) -> str:
-    """Why ``experiment``, one of the model ``name``, records or drives what the model has not; "" when it does not."""
-    from core.Models.user_model import ModelParseError, compile_channel
-    for channel in experiment.channels:
-        try:
-            compile_channel(compiled, channel.name, channel.expr)
-        except ModelParseError:
-            return _cannot_record(channel.expr, name, compiled)
-    driven = [component.entry_point for condition in experiment.conditions for component in condition.components]
-    unknown = [drive for drive in dict.fromkeys((*driven, *experiment.family.entry_points))
-               if drive not in compiled.entry_names]
-    if not unknown:
-        return ""
-    return f"It drives {listed(unknown)}, and {name} has " + (
-        f"the drives {listed(compiled.entry_names)} alone." if len(compiled.entry_names) > 1 else
-        f"one drive, {compiled.entry_names[0]}." if compiled.entry_names else "no drives.")
-
-
-def _cannot_record(what: str, name: str, compiled) -> str:
-    """Why nothing of the model ``name`` can be recorded as ``what``, an expression its reader refused: the names in it that
-    are no quantity a recording is made of, or that it does not read. The reader's own words are those of the file."""
-    from core.Models.user_model import RESERVED_NAMES, identifiers
-    has = {*compiled.var_names, *compiled.param_names, *compiled.intermediate_names, *RESERVED_NAMES}
-    missing = listed(dict.fromkeys(one for one in identifiers(what) if one not in has))
-    if not missing:
-        return f"It records {what.strip() or 'nothing'}, which cannot be read."
-    return (f"It records {missing}, which {name} does not have." if missing == what.strip() else
-            f"It records {what.strip()}, and {name} has no {missing}.")
 
 
 # ── what stands in a model's folder ──────────────────────────────────────────────────────────────────────────────────

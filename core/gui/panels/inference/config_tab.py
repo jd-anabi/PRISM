@@ -136,6 +136,8 @@ ROUGH_NOW_TEXT = "The experiment is now '{}'. Look at what this page offers, the
 FAMILY_TEXT = "Its family: {}."
 NO_EXPERIMENT_TEXT = "This model's folder of experiments holds no experiment file at its top."
 EXPERIMENT_TROUBLE_TEXT = "The experiment {} cannot be read: {}"
+#: The same of one that reads, and records or drives what the model has not, or drives it in several units.
+EXPERIMENT_UNFIT_TEXT = "The experiment {} cannot be used. {}"
 #: The statistic sets: each part's tick and the words beside it, the list of the generic numbers' groups, and the line
 #: under the row, which says the default: for an experiment of one variable, and for one of several.
 GENERIC_WORDS = "The generic numbers"
@@ -815,18 +817,20 @@ class ConfigPanel(StepPage):
 
     # ── the experiments ──
     def _read_experiments(self, model) -> None:
-        """The experiments at the top of the model's folder of experiments, each read whole, listed again: the one shown
-        stands while it is listed, else ``development``, else the first. The line of its family and the statistic sets
-        follow."""
+        """The experiments at the top of the model's folder of experiments, each read whole and held to the model, listed
+        again: the one shown stands while it is listed, else ``development``, else the first. The line of its family and
+        the statistic sets follow."""
         names = experiment_names(config.experiments_folder(model)) if model else ()
-        read = {}
+        compiled, read = getattr(registry.get(model), "compiled", None) if names else None, {}
         for name in names:
             try:
-                read[name] = (experiments.read_experiment(config.experiments_folder(model) / f"{name}.json"), "")
+                held = experiments.read_experiment(config.experiments_folder(model) / f"{name}.json")
+                why = set_models.cannot_use(held, model, compiled) if compiled is not None else ""
+                read[name] = (None, EXPERIMENT_UNFIT_TEXT.format(name, why)) if why else (held, "")
             except Refusal as refused:
-                read[name] = (None, refused.message)
+                read[name] = (None, EXPERIMENT_TROUBLE_TEXT.format(name, refused.message))
             except Exception as error:               # noqa: BLE001 -- a file that cannot be read is said, not raised
-                read[name] = (None, f"{type(error).__name__}: {error}")
+                read[name] = (None, EXPERIMENT_TROUBLE_TEXT.format(name, f"{type(error).__name__}: {error}"))
         self._experiments = read
         choice, shown = self.experiment_choice, self._experiment_shown()
         listed = tuple(choice.itemData(at) for at in range(choice.count()))
@@ -850,8 +854,7 @@ class ConfigPanel(StepPage):
         name = self._experiment_shown()
         if name is None:
             return NO_EXPERIMENT_TEXT
-        read, trouble = self._experiments.get(name, (None, ""))
-        return EXPERIMENT_TROUBLE_TEXT.format(name, trouble) if read is None else ""
+        return self._experiments.get(name, (None, EXPERIMENT_TROUBLE_TEXT.format(name, "")))[1]
 
     def _say_the_family(self) -> None:
         """The line under the experiment: the family it draws from, and the variables it records by their names in its

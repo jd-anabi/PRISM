@@ -47,7 +47,7 @@ from core.Helpers import file_manager, input_files, model_import, model_store, u
 from core.Helpers.model_import import counted, listed
 from core.Models import user_model
 from core.Models.user_model import ModelParseError
-from core.SBI import frame_steps
+from core.SBI import frame_steps, set_models
 from core.refusals import Refusal
 
 log = logging.getLogger(__name__)
@@ -187,7 +187,7 @@ def _opened(name: str, doc: dict, digest: str, ranges: str | None) -> Draft:
         ranges = next((stem for stem in stems if stem.lower() == "default"), stems[0] if stems else "default")
     elif ranges not in stems:
         raise Refusal(f"{doc['name']} has no bounds file named {ranges!r}.", field="ranges")
-    limits, scales, drives, trouble = _file_of_ranges(name, ranges) if ranges in stems else (None, None, {}, "")
+    limits, scales, drives, trouble = file_of_ranges(name, ranges) if ranges in stems else (None, None, {}, "")
     words = file_manager.parse_units_file(config.units_file(name)) if config.units_file(name).is_file() else ()
     itself = tuple(entry["scale"] for entry in doc.get("entry_points", ())
                    if "derived" in entry and entry["scale"] in (scales if scales is not None else doc["rescale"]))
@@ -312,7 +312,7 @@ def _digest_of_ranges(name: str, ranges: str) -> str:
         return ""
 
 
-def _file_of_ranges(name: str, ranges: str) -> tuple:
+def file_of_ranges(name: str, ranges: str) -> tuple:
     """The limits the bounds file ``ranges`` of the model ``name`` gives: those of its parameters and of its scales, each
     name with two, None and None for one whose limits do not read; its drives' two; and why it does not read, when it
     does not, with None for the first two."""
@@ -961,7 +961,7 @@ def _judge_scales(draft: Draft, units: dict, *, ranges_alone: bool) -> list[Line
     return lines
 
 
-def _in_seconds(value: float, unit: str) -> float:
+def in_seconds(value: float, unit: str) -> float:
     return float(config.unit_registry().Quantity(float(value), unit).to("s").magnitude)
 
 
@@ -1281,7 +1281,7 @@ def _too_slow(draft: Draft, units: dict, interval: float) -> str:
     hi = draft.scales["t_scale"]["hi"] if "t_scale" in units else None
     if not _finite(hi) or hi <= 0 or not _is_a(units["t_scale"], "s"):
         return ""
-    return frame_steps.too_slow(_in_seconds(hi, units["t_scale"]), interval)
+    return frame_steps.too_slow(in_seconds(hi, units["t_scale"]), interval)
 
 
 def _judge_trial(draft: Draft, compiled, doc: dict, units: dict, interval: float) -> list[Line]:
@@ -1300,7 +1300,7 @@ def _judge_trial(draft: Draft, compiled, doc: dict, units: dict, interval: float
                              dtype=torch.float64)
         normals = torch.randn((TRIAL_STEPS, 1, len(compiled.var_names)), dtype=torch.float64,
                               generator=torch.Generator().manual_seed(TRIAL_SEED))
-        step = interval / _in_seconds(draft.scales["t_scale"]["hi"], units["t_scale"])
+        step = interval / in_seconds(draft.scales["t_scale"]["hi"], units["t_scale"])
         path = stepping.integrate(compiled, starts, torch.tensor(values, dtype=torch.float64), TRIAL_STEPS, step,
                                   normals=normals, corrected=False)[0]
     except Exception as error:                                  # noqa: BLE001 -- any numeric failure is the model's
@@ -1437,7 +1437,7 @@ def _files_that_no_longer_fit(draft: Draft, name: str, texts: dict, compiled, in
                 lines.append(Line("warn", f"The bounds file {Path(file).stem} no longer fits. {why} {_STAYS}"))
     rewritten = _own_default(draft)
     for what, path, experiment in _experiments_of(name):
-        why = _why(lambda: model_import.experiment_trouble(experiment, name, compiled))
+        why = _why(lambda: set_models.cannot_use(experiment, name, compiled))
         if why and path != rewritten:
             lines.append(Line("warn", f"The {what} {path.stem} no longer fits. {why} {_STAYS}"))
     return lines
@@ -1452,7 +1452,7 @@ def _why(judge) -> str:
     return in_page_words(said)
 
 
-def _experiment_files(folder: Path) -> list[Path]:
+def experiment_files(folder: Path) -> list[Path]:
     """The experiments at the top of ``folder``, by name."""
     return sorted(path for path in folder.glob("*.json") if path.is_file()) if folder.is_dir() else []
 
@@ -1462,7 +1462,7 @@ def _experiments_of(name: str) -> list[tuple[str, Path, experiments.Experiment]]
     found = []
     for what, place in (("experiment", config.experiments_folder(name)),
                         ("bench experiment", config.bench_experiments_folder(name))):
-        for path in _experiment_files(place):
+        for path in experiment_files(place):
             try:
                 found.append((what, path, experiments.read_experiment(path, model=name)))
             except Refusal:                                     # nor did it before anything was typed here
@@ -1540,12 +1540,12 @@ def _scales_otherwise(draft: Draft, texts: dict) -> dict[str, tuple[str, str]]:
     unit the files' numbers of it are in and the one they would be read in now. Both are told in the units of the files:
     what another unit under the model's name changes is ``_units_changed``'s."""
     words = _units_were(draft)
-    before, now = _units_of_scales(draft.opened.doc, words), _units_of_scales(texts, words)
+    before, now = units_of_scales(draft.opened.doc, words), units_of_scales(texts, words)
     return {name: (before[name], unit) for name, unit in now.items()
             if name in before and not (_may_be_a_unit(unit) and model_store.one_unit(before[name], unit))}
 
 
-def _units_of_scales(texts: dict, words: tuple) -> dict[str, str]:
+def units_of_scales(texts: dict, words: tuple) -> dict[str, str]:
     """The unit each scale of the model of ``texts`` is in, in a model of the units ``words``, a scale that is worked out
     among them."""
     declared = {entry["scale"]: entry["unit"] for entry in texts.get("entry_points", ()) if "scale" in entry}
@@ -1565,7 +1565,7 @@ def _files_in_the_units(draft: Draft) -> list[str]:
     the model's folder: every other bounds file and cell, each experiment with a noise or an offset, and each plan that
     names units, which a run by it would read the bounds file in."""
     name, folder = draft.original, config.model_folder(draft.original)
-    scales = _units_of_scales(draft.opened.doc, _units_were(draft))
+    scales = units_of_scales(draft.opened.doc, _units_were(draft))
     return [*model_store.other_files(name, draft.ranges),
             *(path.relative_to(folder).as_posix() for _what, path, experiment in _experiments_of(name)
               if _measured_in_units(experiment, scales)),
@@ -1592,7 +1592,7 @@ def _in_other_units(draft: Draft, texts: dict, experiment) -> str:
     for name, (before, now) in _given_otherwise(draft, texts).items():
         if name in _driven_by(experiment):
             return f"It gives {name}'s amplitude in {before}, and {name} is now given in {now}."
-    were, are = _units_of_scales(draft.opened.doc, _units_were(draft)), _units_of_scales(texts, _words(draft))
+    were, are = units_of_scales(draft.opened.doc, _units_were(draft)), units_of_scales(texts, _words(draft))
     for which, what, scale in _measured_in_units(experiment, were):
         if scale in are and not model_store.one_unit(were[scale], are[scale]):
             return f"It gives the {which} of {what} in {were[scale]}, and {scale} is now in {are[scale]}."
@@ -1623,7 +1623,7 @@ def _experiments(draft: Draft, name: str, texts: dict, compiled) -> tuple[list, 
     place, first, writes, lines, stands = config.experiments_folder(name), compiled.var_names[0], {}, [], False
     if draft.original:
         own = _own_default(draft)
-        for path in _experiment_files(config.experiments_folder(draft.original)):
+        for path in experiment_files(config.experiments_folder(draft.original)):
             if path == own:
                 if not _same_model(draft) or first != draft.opened.doc["variables"][0]["name"]:
                     writes[place / path.name] = _default_text(name, first)
@@ -1633,7 +1633,7 @@ def _experiments(draft: Draft, name: str, texts: dict, compiled) -> tuple[list, 
             else:
                 try:
                     held = experiments.read_experiment(path, model=draft.original)
-                    why = (_why(lambda: model_import.experiment_trouble(held, name, compiled))
+                    why = (_why(lambda: set_models.cannot_use(held, name, compiled))
                            or _in_other_units(draft, texts, held))
                 except Refusal:
                     why = "It does not read as an experiment."
@@ -1711,7 +1711,7 @@ def _cell_beside_ranges(draft: Draft, texts: dict, compiled, given, cell: Path) 
     if missing:
         return f"It gives no value for {listed(missing)}, which these ranges give."
     other = _scales_otherwise(draft, texts)
-    known = _units_of_scales(draft.opened.doc, _units_were(draft))
+    known = units_of_scales(draft.opened.doc, _units_were(draft))
     for one in given:
         if one in other:
             return f"It gives {one} in {other[one][0]}, and {one} is now in {other[one][1]}."
@@ -1743,7 +1743,7 @@ def _what_is_written(draft: Draft, name: str, paths: list[Path], cell: Path | No
     bounds, cells = ([file for file in others if file.startswith(kind)] for kind in ("bounds/", "cells/"))
     stay = [counted(len(files), what) for what, files in (
         ("other bounds file", bounds), ("other cell", cells), ("plan", _plans_of(draft.original)),
-        ("bench experiment", _experiment_files(config.bench_experiments_folder(draft.original)))) if files]
+        ("bench experiment", experiment_files(config.bench_experiments_folder(draft.original)))) if files]
     takes = f" It takes the cell {cell.stem} as it is." if cell else ""
     return Line("ok", f"A save makes {name}, a copy of {draft.original}, and writes {said}.{takes} {draft.original} stays as "
                       f"it is" + (f", and keeps {listed(stay)} to itself." if stay else "."))

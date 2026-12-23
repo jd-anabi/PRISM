@@ -43,8 +43,8 @@ BASE_KEYS = (
     "equation", "expression", "drive", "constant", "scale",
     # a run plan: the file to correct
     "plan",
-    # an experiment file: the file to correct
-    "experiment",
+    # an experiment file: the file to correct; and the name of one typed in the window
+    "experiment", "experiment_name",
 )
 # The keys of training, inferring on and checking sets of recordings, each named by a flag of the command line's sets
 # family: the set trainer's knobs, the count of trainings an average is trained from and the finished training of one
@@ -110,7 +110,7 @@ def test_the_registry_holds_exactly_the_initial_keys_with_neutral_descriptions()
     reader and refuses an unknown key with a KeyError: a message can only be built for a field a
     front end can map."""
     assert set(FIELDS) == set(BASE_KEYS) | set(SETS_KEYS) | set(IDENTIFIABILITY_KEYS)
-    assert len(FIELDS) == len(BASE_KEYS) + len(SETS_KEYS) + len(IDENTIFIABILITY_KEYS) == 68, \
+    assert len(FIELDS) == len(BASE_KEYS) + len(SETS_KEYS) + len(IDENTIFIABILITY_KEYS) == 69, \
         "a key is listed twice above"
     control_words = re.compile(r"\b(tab|box|flag|button|click|tick|dialog)\b")
     for key, f in FIELDS.items():
@@ -136,6 +136,7 @@ def test_the_registry_holds_exactly_the_initial_keys_with_neutral_descriptions()
     assert FIELDS["plan"] == Field("plan", "the plan", None)
     # an experiment file's problems, and what the model cannot take of it: the thing to correct is the file
     assert FIELDS["experiment"] == Field("experiment", "the experiment file", None)
+    assert FIELDS["experiment_name"] == Field("experiment_name", "the experiment's name", None)
     with pytest.raises(KeyError):
         describe("seed_number")
     with pytest.raises(FrozenInstanceError):
@@ -1170,7 +1171,7 @@ def test_every_field_key_has_a_flag_and_every_key_literal_under_core_is_register
         "seed": "--seed", "bounds": "--bounds", "cell": "--cell", "units": None, "model": "--model",
         "device": "--device", "prior": "--prior", "posterior": "--posterior", "drive_phase": None, "rows": "--rows",
         "plan": None,
-        "experiment": "--experiment", "pass_rows": "--pass-rows", "validation_rows": "--validation-rows",
+        "experiment": "--experiment", "experiment_name": None, "pass_rows": "--pass-rows", "validation_rows": "--validation-rows",
         "batch_frames": "--batch-frames", "call_frames": "--call-frames", "max_passes": "--max-passes",
         "wall_s": "--budget-minutes", "sets": "--set", "learned": "--no-learned", "recording": "--recording",
         "recording_condition": "--recording", "recordings": "--recording", "recording_length": "--recording",

@@ -376,7 +376,7 @@ def test_every_registered_key_is_allowed_or_refused_for_a_stated_reason():
         "it is a consent": 2, "it is a pick, not a setting": 18, "it is the folder the plan stands in": 1,
         "it is measured on the card for each training on sets of recordings": 2,
         "it is a size of the pass rule's checks, which decide a design only at their full sizes": 2,
-        "it is not a setting of the inference steps": 12,
+        "it is not a setting of the inference steps": 13,
         "it is a setting of the local map that no step of the window holds": 2,
         "it is chosen anew for each identifiability report and map": 2}
     assert reasons["it is a setting of the local map that no step of the window holds"] == {"replicates", "route"}
@@ -801,10 +801,11 @@ def test_nothing_outside_the_window_reads_a_plan():
     """STANDING. Filling the forms is the only thing a plan does, so no stage and no command reads one. The reader and
     the folder are the window's: under the engine only their own two files name them, the import of a model's folder,
     which reads each plan in it to leave out one that would not open, and the draft of a model the builder's page holds,
-    which counts the plans a copy leaves with the original and reads none. Those two are the window's too, and nothing
-    else under the engine imports either, so that no stage and no command comes to a plan through them."""
+    which counts the plans a copy leaves with the original and reads none. Those two are the window's too, as is the
+    draft of an experiment, which takes its lines and its words from them, and nothing else under the engine imports any
+    of the three, so that no stage and no command comes to a plan through them."""
     core = REPO / "core"
-    windows_own = (core / "Helpers" / "model_import.py", core / "Helpers" / "model_draft.py")
+    windows_own = tuple(core / "Helpers" / f"{name}.py" for name in ("model_import", "model_draft", "experiment_draft"))
     files = [path for path in core.rglob("*.py") if path.relative_to(core).parts[0] != "gui"
              and path not in (core / "plans.py", core / "config.py", *windows_own)]
     assert len(files) >= 20 and all(path.is_file() for path in windows_own)

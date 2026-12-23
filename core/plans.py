@@ -117,7 +117,9 @@ _REASONS: dict[str, tuple[str, ...]] = {
         "plan", "artifact",
         # the model builder
         "param_value", "param_min", "param_max", "init", "ranges",
-        "equation", "expression", "drive", "constant", "scale"),
+        "equation", "expression", "drive", "constant", "scale",
+        # the page an experiment is typed on
+        "experiment_name"),
     "it is a setting of the local map that no step of the window holds": ("replicates", "route"),
     "it is chosen anew for each identifiability report and map": ("prior_draws", "threshold"),
 }

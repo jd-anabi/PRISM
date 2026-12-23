@@ -217,6 +217,10 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
     a round narrows around runs. The page a model is typed on enters it beside those, with the rows of its tables and the
     module that reads and saves what is typed, core/Helpers/model_draft.py: they ask core.drives in what unit a run reads
     a drive (``given_in``), to say it and to keep an experiment's amplitudes in it, and hand it no drive to simulate. The
+    list of the models a training trains, core/SBI/set_models.py, asks it whether an experiment drives a model in one
+    unit (``one_unit``) and simulates nothing either: whatever lists the models enters it there too, step 1, the Prior
+    and the Training step, the steps' own page and what is remembered among them, as do an import of a model's folder
+    and the draft of an experiment, core/Helpers/experiment_draft.py. The
     rest of the window reaches it through those. A module taken from a package names
     that
     module alone, so the tool's other modules, which
@@ -242,14 +246,20 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
     entered = {name: modules for name, modules in entered.items() if modules}
     assert entered == {
         "core/gui/check_scratch.py": ["core.tool.sets"],
-        "core/gui/panels/inference/config_tab.py": ["core.SBI.local_map"],
-        "core/gui/panels/inference/prior_tab.py": ["core.SBI.set_prior", "core.SBI.set_records"],
+        "core/gui/panels/inference/config_tab.py": ["core.SBI.local_map", "core.SBI.set_models"],
+        "core/gui/panels/inference/prior_tab.py": ["core.SBI.set_models", "core.SBI.set_prior",
+                                                   "core.SBI.set_records"],
+        "core/gui/panels/inference/step_page.py": ["core.SBI.set_models"],
         "core/gui/plans.py": ["core.SBI.set_training"],
-        "core/gui/screens/model_builder_screen.py": ["core.Helpers.model_draft", "core.drives"],
+        "core/gui/remembered.py": ["core.SBI.set_models"],
+        "core/gui/screens/model_builder_screen.py": ["core.Helpers.model_draft", "core.Helpers.model_import",
+                                                     "core.drives"],
         "core/gui/screens/model_rows.py": ["core.Helpers.model_draft"],
+        "core/gui/screens/models_screen.py": ["core.Helpers.model_import"],
         "core/gui/panels/inference/infer_tab.py": ["core.SBI.set_inference", "core.SBI.set_pass_rule",
                                                    "core.SBI.set_predictive"],
-        "core/gui/panels/inference/posterior_tab.py": ["core.SBI.set_average", "core.SBI.set_records"],
+        "core/gui/panels/inference/posterior_tab.py": ["core.SBI.set_average", "core.SBI.set_models",
+                                                       "core.SBI.set_records"],
         "core/gui/panels/inference/resume.py": ["core.SBI.set_average", "core.SBI.set_inference",
                                                 "core.SBI.set_records"],
         "core/gui/panels/inference/tsnpe_tab.py": ["core.SBI.set_inference", "core.SBI.set_rounds"],
@@ -260,9 +270,10 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
     reach_the_drives = [name for name in reach_the_drives if not name.startswith("core/gui/")]
     reach_the_path = sorted(name for name, modules in imported.items() if "core.SBI.recordings" in modules)
     reach_the_keys = sorted(name for name, modules in imported.items() if "core.SBI.training_rows" in modules)
-    want = ["core/Helpers/model_draft.py", "core/SBI/design_draws.py", "core/SBI/local_map.py", "core/SBI/recordings.py", "core/SBI/set_average.py",
+    want = ["core/Helpers/experiment_draft.py", "core/Helpers/model_draft.py", "core/Helpers/model_import.py",
+            "core/SBI/design_draws.py", "core/SBI/local_map.py", "core/SBI/recordings.py", "core/SBI/set_average.py",
             "core/SBI/set_calibration.py", "core/SBI/set_checks.py", "core/SBI/set_inference.py",
-            "core/SBI/set_pass_rule.py", "core/SBI/set_predictive.py", "core/SBI/set_prior.py",
+            "core/SBI/set_models.py", "core/SBI/set_pass_rule.py", "core/SBI/set_predictive.py", "core/SBI/set_prior.py",
             "core/SBI/set_records.py", "core/SBI/set_report.py",
             "core/SBI/set_rounds.py",
             "core/SBI/set_simulation.py", "core/SBI/set_training.py", "core/SBI/training_rows.py",

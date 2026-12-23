@@ -110,6 +110,8 @@ FIELDS: dict[str, Field] = {f.key: f for f in (
     # an experiment file (core/experiments.py): the thing to correct is the file, for its own problems and for a
     # condition or a channel the model cannot take
     Field("experiment", "the experiment file", None),
+    # the name an experiment typed in the window is saved under (core/Helpers/experiment_draft.py)
+    Field("experiment_name", "the experiment's name", None),
     # the random seed of a seeded calibration, of the command line's smoke run, of a training on sets of recordings and
     # of a calibration of a set posterior at a design
     Field("seed", "the random seed", "none: one is drawn and recorded"),
