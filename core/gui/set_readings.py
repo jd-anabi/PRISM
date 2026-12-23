@@ -53,6 +53,8 @@ NOT_CHECKED = "Not checked"
 #: The same of one it has read, but at no recordings a design of it holds now; and where the records do not tell which.
 READ_ELSEWHERE = "Read at other recordings"
 READ_UNKNOWN = "Read at recordings not known"
+#: The same of one it has read, whose own experiment cannot be read, so that its designs' recordings are not known.
+EXPERIMENT_UNREAD = "Its experiment could not be read"
 PASSED_AT = "Passed at {} of {} designs"
 #: What follows it for a posterior no bar on its narrowing was measured for; and for one of the parameters the bar was
 #: measured on, but on other recordings.
@@ -63,7 +65,7 @@ FAILED_AT_ITS_ROUND = "Failed at its round's design"
 VARIANT = "pass rule"
 #: How a record names what a posterior with no measured bar on its narrowing is held to, as the pass rule writes it.
 LEARNED_RULE = "learned"
-#: The file of a set posterior's folder that keeps the experiment it was trained for: ``set_records.EXPERIMENT_FILE``,
+#: The file of a training's folder that keeps the experiment it was trained for: ``set_records.EXPERIMENT_FILE``,
 #: written here because that module loads torch; ``tests/test_applied_and_pending.py`` holds the two equal.
 EXPERIMENT_FILE = "experiment.json"
 
@@ -113,14 +115,18 @@ def sets_of(experiment) -> tuple:
     return tuple(found)
 
 
-def saved_sets(folder) -> tuple:
-    """``sets_of`` a saved posterior, by its record's ``folder``, which keeps the whole experiment it was trained for;
-    none where that cannot be read."""
+def saved_sets(manifest, folders) -> "tuple | None":
+    """``sets_of`` the saved posterior of the record ``manifest``, from the whole experiment it was trained for, which
+    its folder keeps, or, for an average, whose folder holds its record alone, that of the first training it averages;
+    ``folders`` are the folders of the saved posteriors, by their ids. None where that experiment cannot be read."""
     from core import experiments
+    folder = folders.get((manifest.parents or {}).get("member_1") if _members(manifest) else manifest.id)
+    if folder is None:
+        return None
     try:
         return sets_of(experiments.read_experiment(Path(folder) / EXPERIMENT_FILE))
     except Refusal:
-        return ()
+        return None
 
 
 def files_of(folder) -> dict:
@@ -228,9 +234,11 @@ class DesignReading:
 @dataclass(frozen=True)
 class PassRuleReading:
     """What the pass rule has said of a posterior, design by design (``designs``): ``passed`` the deciding designs it
-    passed, ``of`` the deciding designs it was read at."""
+    passed, ``of`` the deciding designs it was read at; ``experiment_read``, whether the experiment it was trained for
+    could be read, without which no reading can be compared with a design."""
     designs: tuple
     narrowed: bool = False
+    experiment_read: bool = True
 
     @property
     def passed(self) -> int:
@@ -250,10 +258,12 @@ class PassRuleReading:
     def words(self) -> str:
         """The saved view's column: "Passed at 3 of 3 designs", and that no bar on its narrowing was measured, or none
         on its recordings, where none was; "Not checked", or that it was read only at recordings its designs do not hold
-        now; or for a narrowed posterior whether it passed at its round's design."""
+        now, or that its own experiment could not be read; or for a narrowed posterior whether it passed at its round's
+        design."""
         if self.of == 0:
             read = [one.elsewhere[1] for one in self.designs if one.elsewhere is not None]
-            return NOT_CHECKED if not read else READ_ELSEWHERE if any(read) else READ_UNKNOWN
+            return (NOT_CHECKED if not read else EXPERIMENT_UNREAD if not self.experiment_read
+                    else READ_ELSEWHERE if any(read) else READ_UNKNOWN)
         if self.narrowed:
             return PASSED_AT_ITS_ROUND if self.passed else FAILED_AT_ITS_ROUND
         said = PASSED_AT.format(self.passed, len([one for one in self.designs if one.deciding]))
@@ -316,11 +326,13 @@ def _entries(manifest) -> list:
 def pass_rule_of(manifests, posterior_id: str, *, narrowed: bool = False, sets=(), files=None) -> PassRuleReading:
     """What the pass rule has said of the posterior ``posterior_id``, read from ``manifests`` (the store's diagnostic
     records): for each design, the newest record read at the checks' full sizes that holds a verdict of the recordings
-    the design holds now (``sets``, the posterior's by their designs' names: ``sets_of``), under whatever name, True
+    the design holds now (``sets``, the posterior's by their designs' names: ``sets_of``; None where the experiment it
+    was trained for could not be read, so that nothing read counts), under whatever name, True
     passed and False failed. A design no such record holds is not run yet: ``unread`` when one holds it with a verdict
     of any other kind, or none, which does not count; ``elsewhere`` when one holds its name at other recordings, or at
     recordings neither its text nor the model's ``files`` (``files_of``) tell. For a ``narrowed`` posterior the three
     designs do not apply and its round's design alone decides. Reads nothing."""
+    experiment_read, sets = sets is not None, sets or ()
     records, now = _rule_records(manifests, posterior_id), dict(sets)
     rows = []
     for design in DESIGNS + (ROUND,) if narrowed else DESIGNS:
@@ -342,4 +354,4 @@ def pass_rule_of(manifests, posterior_id: str, *, narrowed: bool = False, sets=(
         rows.append(DesignReading(design, PASSED if entry["passes"] else FAILED, manifest.id, least, floor,
                                   _whole(entry.get("flagged")), _whole(entry.get("predictive_read")),
                                   read_as=entry.get("name") or design))
-    return PassRuleReading(tuple(rows), narrowed=narrowed)
+    return PassRuleReading(tuple(rows), narrowed=narrowed, experiment_read=experiment_read)

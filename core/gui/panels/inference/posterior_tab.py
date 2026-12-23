@@ -121,9 +121,12 @@ RULE_ELSEWHERE_TEXT = ("The pass rule was read of it at other recordings than it
                        "as passed.")
 RULE_UNKNOWN_TEXT = ("The pass rule was read of it at recordings its records do not tell, so none of its designs "
                      "counts as passed.")
+#: The same of a posterior whose own experiment, which says what its designs hold, cannot be read.
+RULE_NO_EXPERIMENT_TEXT = ("The experiment it was trained for could not be read, so what the pass rule read of it "
+                           "cannot be compared with its designs, and none of them counts as passed.")
 #: The sentence of a posterior read at no design, by the words of its row in the list.
 RULE_NOWHERE = {set_readings.NOT_CHECKED: RULE_NONE_TEXT, set_readings.READ_ELSEWHERE: RULE_ELSEWHERE_TEXT,
-                set_readings.READ_UNKNOWN: RULE_UNKNOWN_TEXT}
+                set_readings.READ_UNKNOWN: RULE_UNKNOWN_TEXT, set_readings.EXPERIMENT_UNREAD: RULE_NO_EXPERIMENT_TEXT}
 SAVED_LINE = "Made {}: {}, for the experiment {}."
 #: The same of a record whose moment cannot be read.
 SAVED_LINE_UNDATED = "{}, for the experiment {}."
@@ -600,12 +603,12 @@ class PosteriorPanel(StepPage):
                                                and (row.parents or {}).get("posterior") in ids], RULE_UNREAD_TEXT)
         self._saved_ids = frozenset(m.id for m in self._saved)
         checked = {(m.parents or {}).get("posterior") for m in self._rules}
-        folders = {row.id: row.path for row in own if row.id in checked} if checked else {}
+        folders = {row.id: row.path for row in own} if checked else {}
         files = set_readings.files_of(config.experiments_folder(model)) if checked else {}
         self._readings = {}
         for m in self._saved:
             narrowed = set_readings.is_narrowed(m)
-            sets = set_readings.saved_sets(folders[m.id]) if m.id in folders and not narrowed else ()
+            sets = set_readings.saved_sets(m, folders) if m.id in checked and not narrowed else ()
             self._readings[m.id] = set_readings.pass_rule_of(self._rules, m.id, narrowed=narrowed, sets=sets,
                                                              files=files)
         self._list_read = True

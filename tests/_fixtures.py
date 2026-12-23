@@ -374,16 +374,17 @@ def _last_before_sets_conditioning(mode: str) -> dict:
 
 
 def _posterior_artifact(store, cfg, *, name="post", amortized=True, region=None, V=None, prior=None, over=None,
-                        parents=None, texts=None):
+                        parents=None, texts=None, payload=True):
     """A posterior artifact of the design before sets of recordings, with a _FakeDP payload, laid out as its training
     wrote one, its conditioning the literal form of its kind of observation; ``parents`` adds to, or replaces, the
     parents it names. ``region`` is a narrowing round's region, a dict as ``region_dict`` writes it; ``texts`` are more
-    files of the record's folder, each its text by its name."""
+    files of the record's folder, each its text by its name; without ``payload``, the folder holds no payload."""
     keys = list(cfg.params_dict) + list(cfg.rescale_params)
     with store.create("posterior", cfg, name=name) as w:
         dp = _FakeDP()
         dp.prior = prior
-        torch.save(dp, str(w.payload("posterior.pt")))
+        if payload:
+            torch.save(dp, str(w.payload("posterior.pt")))
         for file, text in (texts or {}).items():
             w.payload(file).write_text(text, encoding="utf-8", newline="\n")
         w.parents = {"prior": "20260910T100000", **(parents or {})}
@@ -1759,7 +1760,7 @@ def small_models_registered(root, names=SMALL_MODELS):
 
 def set_posterior_record(store, cfg, *, prior: str, experiment: str = USUAL_EXPERIMENT, name: str = "post",
                          prior_model: "str | None" = None, over: "dict | None" = None, parents: "dict | None" = None,
-                         **shape):
+                         payload: bool = True, **shape):
     """A posterior record of a training on sets of recordings in ``store``, of ``cfg``'s model, trained from the prior
     ``prior`` (its id) for the experiment ``experiment``: its body's mode ``sets`` and its conditioning's prior and
     experiment as the set path writes them, the prior's model ``prior_model`` (``cfg``'s when None); a stand-in payload,
@@ -1767,12 +1768,13 @@ def set_posterior_record(store, cfg, *, prior: str, experiment: str = USUAL_EXPE
     and ``region`` for a narrowed one), with the experiment's own text beside it as the set path writes it: the typed
     model's file of that name, or ``USUAL_EXPERIMENT``'s for a name no file has. ``over`` sets more of its record by
     path, as ``_posterior_artifact`` takes it (``("config", "averaging")`` for a training's place in an average);
-    ``parents`` adds to the parents it names."""
+    ``parents`` adds to the parents it names. Without ``payload`` its folder holds the manifest alone, neither the
+    networks nor the experiment, as an average's does (``averaged_record``)."""
     from core import config, experiments
     file = config.experiments_folder(TYPED_MODEL) / f"{experiment}.json"
     trained = experiments.experiment_text(experiment_trained_for(experiment if file.is_file() else USUAL_EXPERIMENT))
     return _posterior_artifact(store, cfg, name=name, parents={"prior": prior, **(parents or {})}, **shape,
-                               texts={"experiment.json": trained}, over={
+                               texts={"experiment.json": trained} if payload else None, payload=payload, over={
         ("mode",): "sets",
         ("conditioning",): {"prior": {"id": prior, "model": prior_model or cfg.model},
                             "experiment": {"name": experiment}, "sets": [{"name": "generic"}], "learned": True},
@@ -1834,9 +1836,13 @@ def averaging_block(member: int, trainings: int, average: str = "tier1_avg", *, 
 def averaged_record(store, cfg, *, prior: str, members, experiment: str = USUAL_EXPERIMENT, name: str = "avg",
                     region=None):
     """An average's posterior record in ``store``, as the set path writes one: its members the posteriors ``members``
-    (ids), named among its parents and in its training block; narrowed with ``region``."""
+    (ids), records of ``store`` themselves, named among its parents and in its training block; narrowed with
+    ``region``. Its folder holds its manifest and no other file: its networks and its experiment stand with its
+    members."""
+    for ref in members:
+        store.get("posterior", ref)
     return set_posterior_record(
-        store, cfg, prior=prior, experiment=experiment, name=name,
+        store, cfg, prior=prior, experiment=experiment, name=name, payload=False,
         parents={f"member_{at}": ref for at, ref in enumerate(members, start=1)},
         **({} if region is None else {"amortized": False, "region": region}),
         over={("training",): {"averaged": {"members": [{"id": ref} for ref in members]}}})

@@ -599,11 +599,11 @@ def test_the_card_test_runs_in_a_scratch_store_and_leaves_nothing(tmp_path, monk
 
 # ── the Checks step's page on the new design ──
 @contextlib.contextmanager
-def _checks_of_a_set_posterior(tmp_path, monkeypatch, *, narrowed=False, members=(), experiment="development"):
+def _checks_of_a_set_posterior(tmp_path, monkeypatch, *, narrowed=False, members=0, experiment="development"):
     """The Checks step of the inference screen on its own store, the typed model's draft and configuration held, a
     prior made for it and a set posterior trained from it for the experiment ``experiment`` held as a load holds one
-    (narrowed in a round with ``narrowed``; an average of ``members`` when they are named), then read: (screen, page,
-    cfg, prior, posterior)."""
+    (narrowed in a round with ``narrowed``; the average of ``members`` trainings when it says so), then read: (screen,
+    page, cfg, prior, posterior)."""
     from core.artifacts import default_store
     from tests._fixtures import (averaged_record, experiment_trained_for, set_posterior_record,
                                  training_of_the_typed_model)
@@ -615,7 +615,9 @@ def _checks_of_a_set_posterior(tmp_path, monkeypatch, *, narrowed=False, members
         else:
             shape = {}
         if members:
-            ident = averaged_record(store, cfg, prior=prior.id, members=members, experiment=experiment,
+            trainings = [set_posterior_record(store, cfg, prior=prior.id, name=f"dev_avg_{at}",
+                                              experiment=experiment).id for at in range(1, members + 1)]
+            ident = averaged_record(store, cfg, prior=prior.id, members=trainings, experiment=experiment,
                                     name="dev_avg").id
         else:
             ident = set_posterior_record(store, cfg, prior=prior.id, name="dev_long", experiment=experiment, **shape).id
@@ -987,6 +989,51 @@ def test_a_pass_counts_only_at_the_recordings_a_design_holds_now(tmp_path, monke
             assert "32 recordings of 60 s" in block.about.plain_text()
             assert not block.decided and block.button.text() == "Run at this design"
             assert said["said"][0].startswith("Information. It passed the pass rule at 2 of 3 designs"), said["said"]
+
+
+def _averaged_by_the_engine(store, cfg, prior):
+    """An average of three trainings, each and the average written by the set path's own code: its trainings and it."""
+    from core.SBI import set_average
+    from tests._fixtures import one_variable_set_posterior
+    trainings = [one_variable_set_posterior(store, cfg, prior, name=f"avg_{seed}", seed=seed) for seed in (1, 2, 3)]
+    return trainings, set_average.average_sets(cfg, [one.id for one in trainings], name="avg", store=store)
+
+
+def test_a_saved_average_counts_the_designs_it_passed_as_the_checks_step_does(tmp_path, monkeypatch):
+    """An average of trainings keeps no experiment of its own beside its record: that stands with the trainings it
+    averages. Its verdicts are counted all the same, in the saved posteriors' column and in the sentence of the one
+    selected, as on the Checks step: here an average the set path itself made, passed at all three designs. One whose
+    first training is gone says that the experiment it was trained for could not be read, and so does a training whose
+    own file of it cannot be read; neither blames the record of the check."""
+    import shutil
+    from core.artifacts import default_store
+    from tests._fixtures import averaged_record, build_pass_rule_record, training_of_the_typed_model
+    unread = ("Its experiment could not be read",
+              ["Information. The experiment it was trained for could not be read, so what the pass rule read of it "
+               "cannot be compared with its designs, and none of them counts as passed."])
+    with training_of_the_typed_model(tmp_path, monkeypatch) as (screen, _training, cfg, prior):
+        store, page = default_store(), screen.validate_panel
+        trainings, average = _averaged_by_the_engine(store, cfg, prior)
+        stand_in = averaged_record(store, cfg, prior=prior.id, members=[one.id for one in trainings], name="stand_in")
+        held = [{file.name for file in store.path("posterior", one.id).iterdir()} - {"log.txt"}
+                for one in (average, stand_in)]
+        assert held == [{"manifest.json"}] * 2, held
+        for posterior in (average, trainings[1]):
+            build_pass_rule_record(store, cfg, posterior=posterior.id, prior=prior.id,
+                                   designs=dict.fromkeys(check_catalogue.DESIGNS, True), created=_at(8, 12, 0))
+            screen.session.posterior = posterior
+            screen.refresh_gates()
+            said = _read_everywhere(screen, page, posterior)
+            assert said["headline"] == "The pass rule: passed at 3 of 3 designs", posterior.name
+            assert said["column"] == "Passed at 3 of 3 designs", posterior.name
+            assert said["said"] == [f"Information. It passed the pass rule at all 3 designs, read last on {_DAY}."]
+        (store.path("posterior", trainings[1].id) / "experiment.json").write_text("{ torn", encoding="utf-8")
+        said = _read_everywhere(screen, page, trainings[1])
+        assert (said["column"], said["said"]) == unread
+        assert _read_everywhere(screen, page, average)["column"] == "Passed at 3 of 3 designs", "the first is whole"
+        shutil.rmtree(store.path("posterior", trainings[0].id))
+        said = _read_everywhere(screen, page, average)
+        assert (said["column"], said["said"]) == unread
 
 
 def test_two_equal_designs_follow_the_newest_reading_of_their_recordings(tmp_path, monkeypatch):
@@ -1428,9 +1475,7 @@ def test_the_page_says_the_headline_the_blocks_and_the_informing_rows(tmp_path, 
     the answer."""
     from core.artifacts import default_store
     from tests._fixtures import build_pass_rule_record
-    with _checks_of_a_set_posterior(tmp_path, monkeypatch, members=("20261208T070000", "20261208T070001",
-                                                                    "20261208T070002")) as (
-            screen, page, cfg, prior, posterior):
+    with _checks_of_a_set_posterior(tmp_path, monkeypatch, members=3) as (screen, page, cfg, prior, posterior):
         build_pass_rule_record(default_store(), cfg, posterior=posterior.id, prior=prior.id,
                                designs={"spontaneous-pair": True, "bench": True})
         page.read_facts()
