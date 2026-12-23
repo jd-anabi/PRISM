@@ -1002,10 +1002,9 @@ largest set, and its check, long.
 **How long a recording may be.** A training reads recordings of 513 frames or more and simulates ones of
 8,388,608 frames at the most: at 1 ms a frame, 0.513 s to about 2 h 20 min. A length is taken to the
 nearest whole frame. A long recording also rules out the shortest time scales of the model's ranges,
-which would take too many steps. **A training whose longest recording rules out any of its time scales
-does not run yet**: it stops with an error that speaks of two devices. Raise the lower limit of the
-model's time scale, or shorten the recordings, so that none is ruled out. A drive's frequency must lie
-under half the frame rate, since frames show none above it.
+which would take too many steps: those are drawn again, and the checks say how many
+([The pass rule](science.md#the-pass-rule)). A drive's frequency must lie under half the frame rate,
+since frames show none above it.
 
 **Before you save** lists what stops the save, what is worth knowing, and the file a save would write.
 What stops it also stands under its own row. Worth knowing, though it stops nothing: that no noise was

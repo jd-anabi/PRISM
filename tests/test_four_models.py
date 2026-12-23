@@ -16,9 +16,13 @@ Parameter inference in turn, each started by its page's own button, at the small
       from names it; no page says an error, and nothing is asked or refused on the way.
 A training of three passes knows nothing: whether a check passes is not looked at.
 
+And a range of time scales so wide that a long recording rules some of them out: a training on it, and the truths a check
+draws, draw those time scales again on the card, until none is past what the simulator takes.
+
 The models, their records and their recordings are written to a folder of each test's own.
 """
 import math
+from dataclasses import replace
 from types import SimpleNamespace
 
 import numpy as np
@@ -27,11 +31,11 @@ import torch
 
 pytest.importorskip("PySide6")
 
-from core import config, experiments, registry
+from core import cli, config, experiments, registry
 from core.artifacts import Accept, ArtifactStore, use_store
 from core.gui import check_readings
 from core.gui.check_catalogue import DESIGN_KEY
-from core.SBI import check_sets, set_inference, set_pass_rule, set_records
+from core.SBI import check_sets, set_calibration, set_inference, set_pass_rule, set_prior, set_records, set_training
 from core.tool.sets import SMOKE_CALIBRATION, SMOKE_INPUT_USE, SMOKE_ROUND, SMOKE_TRAINING, _simulated_recordings
 from tests import _four_models as four
 from tests._dialogs import all_asked
@@ -247,3 +251,35 @@ def test_a_model_of_ones_own_goes_through_every_step(typed, folder, small_rule):
     assert "bench_1" in _labels(page)
     assert torch.isfinite(set_records.load_set_posterior(
         store, session.cfg, narrowed.id, accept=Accept(truncated=True)).theta_std).all()
+
+
+# ── a time scale drawn again ─────────────────────────────────────────────────────────────────────────────────────────
+@pytest.mark.gpu
+def test_a_time_scale_a_long_recording_rules_out_is_drawn_again_on_the_card(folder):
+    """The model with no drive on a range of time scales from 1 ms to 10 s, filmed for a minute: at the shortest of them a
+    recording would take more steps than the simulator does. A training's first rows, its validation rows and the truths a
+    check draws each hold some, which are drawn again, and counted; every truth the check keeps can be simulated."""
+    wide = replace(four.SLOW, name="WIDEDRIFT", alone=(2, 60.0),
+                   scales={**four.SLOW.scales, "t_scale": (300.0, 1.0, 10000.0)})
+    four.save_model(wide)
+    registry.load_user_models()
+    four.save_experiment(wide)
+    experiment = experiments.read_experiment(config.experiments_folder(wide.name) / f"{wide.experiment}.json")
+    cfg = cli.make_sim_config(wide.name, list(registry.get(wide.name).labels), registry.state_dep_drift(wide.name),
+                              str(config.bounds_folder(wide.name) / "default.json"),
+                              frame_interval=experiment.frame_interval)
+    built = set_prior.build_set_prior(cfg, seed=1, global_batch_size=2048, num_iterations=2, n_max=4000,
+                                      store=folder.store)
+    prior = set_records.load_training_prior(folder.store, cfg, built.id)
+    trained = set_training.train_sets(cfg, prior, experiment, seed=2, store=folder.store,
+                                      **{**SMOKE_TRAINING, "max_passes": 1})
+    again = trained.manifest.body["training"]["time_scales_redrawn"]
+    assert again["training"][0] > 0 and again["validation"] > 0, again
+
+    designs = set_calibration.design_of(cfg, trained, check_sets.made("bench", experiment))
+    drawn = set_calibration.drawn_observations(cfg, trained, prior, designs, count=256, name="again", seed=3,
+                                               device="cuda")
+    assert drawn.redrawn > 0
+    draws = set_calibration.row_draws(cfg, trained, prior)
+    longest = drawn.rows.designs.frames.max(dim=1).values
+    assert not draws.past_the_guard(drawn.rows.rescale[:, draws.t_column], longest).any()

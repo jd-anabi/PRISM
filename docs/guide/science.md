@@ -2104,12 +2104,8 @@ A set posterior is judged by one rule (`core.SBI.set_pass_rule.pass_rule_sets`; 
   At the other designs the reading is reported and not judged, with the design it is judged at. A
   narrowed posterior's narrowing is read against its region's spread, not the prior's, so its floor is
   reported and judged nowhere.
-- **A time scale that long recordings cut.** A time scale too short for a long recording is to be drawn
-  again, in a training and in the checks alike
-  ([Calibration at a design, and the floor](#calibration-at-a-design-and-the-floor)). **That does not run
-  yet on the card**: a training whose longest recording rules out any time scale of the box stops with an
-  error that speaks of two devices, and a narrower range of the time scale, or shorter recordings, avoids
-  it. Where time scales are drawn again, the truths lie
+- **A time scale that long recordings cut.** A time scale too short for a long recording is drawn again
+  ([Calibration at a design, and the floor](#calibration-at-a-design-and-the-floor)), so the truths lie
   on a part of its range alone, and answers spread over that part are narrower than the range with
   nothing learned. Where the second bar is judged, the time scale's narrowing is therefore divided by
   the share of the draws that were kept, and the page says both numbers. Every other parameter's

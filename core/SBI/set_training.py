@@ -488,7 +488,7 @@ class RowDraws:
             count = int(past.sum())
             drawn = self.latent.distributions[1].sample((count,))[:, self.t_column]
             latent = latent.clone()
-            latent[past.to(latent.device), len(self.names) + self.t_column] = drawn.to(latent.dtype)
+            latent[past.to(latent.device), len(self.names) + self.t_column] = drawn.to(latent)
             self.redrawn += count
             nd, rescale = to_typed(self.T(latent), self.names, self.model_names)
             past = self.past_the_guard(rescale[:, self.t_column], longest)

@@ -134,8 +134,8 @@ line ends.
     `tests/test_set_pass_rule.py`, 5 in `tests/test_set_rounds.py`, 3 in `tests/test_set_average.py`,
     1 in `tests/test_set_card.py`, 1 in `tests/test_set_fit_drill.py`, 2 in
     `tests/test_set_prior.py`, 2 in `tests/test_local_map.py`, 1 in `tests/test_set_report.py`, 1 in
-    `tests/test_any_model.py` and 4 in `tests/test_four_models.py`
-    ([The representation's card tests](#the-representations-card-tests)); 183 in all, in
+    `tests/test_any_model.py` and 5 in `tests/test_four_models.py`
+    ([The representation's card tests](#the-representations-card-tests)); 184 in all, in
     twenty-five suites ([The card tests in the fast gate](#the-card-tests-in-the-fast-gate));
   - `display`: needs a real screen, and is skipped offscreen. In PowerShell,
     `$env:QT_QPA_PLATFORM = "windows"; python -m pytest -m display; Remove-Item Env:QT_QPA_PLATFORM`
@@ -236,9 +236,10 @@ line ends.
   about, the interval that follows the posterior in use, a recording outside the lengths the training
   read, what steps 1 to 4 say of the model, a timing made before its experiment changed, and step 6's
   directions.
-  `tests/test_four_models.py` (4 tests, all on the card): four small models taken through the window's
-  own steps, 1 to 6 ([The representation's card tests](#the-representations-card-tests)); the models are
-  in `tests/_four_models.py`. The list of your own models, its import and its delete are in
+  `tests/test_four_models.py` (5 tests, all on the card): four small models taken through the window's
+  own steps, 1 to 6 ([The representation's card tests](#the-representations-card-tests)), and a time
+  scale drawn again; the models are in `tests/_four_models.py`. The list of your own models, its
+  import and its delete are in
   `tests/test_shell.py`. `tests/test_registry.py`: the registry holds the models of your own alone,
   none until they are loaded from their files. `tests/test_model_store.py`: the names a model may be
   saved under, a name of a model an earlier PRISM shipped among them.
@@ -1304,7 +1305,7 @@ and the command line's card test of them, [sets smoke](command-line.md#sets-smok
 calibration does; the trained identifiability report, `core/SBI/set_report.py`, reads a set
 posterior through the calibration; and the command line's `identifiability` family
 (`core/tool/identifiability.py`) runs the trained report, the local map and the rough report. Their
-card tests are the 125 gpu-marked tests of their twenty-one suites, the card test's own, the drill's,
+card tests are the 126 gpu-marked tests of their twenty-one suites, the card test's own, the drill's,
 the local map's, the trained report's and those of models that are not the hair bundle among them,
 which run inside every fast gate when a card is present. After touching one of the twenty-two, or
 `core/tool/sets.py`, `core/tool/identifiability.py`, `core/Solvers/nvrtc.py`,
@@ -1507,14 +1508,17 @@ quick check of the change rather than a gate, from the repository root:
   stage framed and finished; each `[prism]` line a record the store holds, and no other record but
   the prior; the files each inference read giving its observation's digest; the narrowed posterior's
   inference recording its consent; and the whole under 15 minutes.
-- `tests/test_four_models.py`, 4: four small models that are not the hair bundle, each typed, saved,
+- `tests/test_four_models.py`, 5: four small models that are not the hair bundle, each typed, saved,
   given an experiment and taken through the window's own six steps on the card, by the window's own
   presses, at small sizes: one with no drive, filmed every 10 ms, whose three sets to check on are one
   and the same; one of two variables, both recorded; one pushed by a force; and one pushed by two,
   filmed at 2,400 frames a second. Each trains, is checked at its own three sets, infers recordings
   simulated at its usual set and read from files, and narrows around them, or is told that a posterior
   of several variables is not narrowed; every record is read back and every page is read. Nothing is
-  asked of what they learned: a training of three passes knows nothing. About 1 min 45 s in all.
+  asked of what they learned: a training of three passes knows nothing. About 1 min 45 s in all. And
+  the one with no drive on a wider range of time scales, filmed for a minute: a training's rows, its
+  validation's and a check's truths that a long recording rules out are drawn again on the card, and
+  counted.
 - `tests/test_any_model.py`, 1: the times a prior's screen steps along, made on the card without the
   configuration's whole grid and held to it bit for bit, for the hair bundle's boxes, at a frame interval
   that is no short decimal and for a slow model.
