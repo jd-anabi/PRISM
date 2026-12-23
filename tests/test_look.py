@@ -5043,7 +5043,8 @@ BOOK_FACE_MODULES = ("core/gui/widgets/message_row.py", "core/gui/widgets/page.p
                      "core/gui/widgets/in_use.py",
                      "core/gui/panels/inference/validate_tab.py", "core/gui/panels/inference/check_page.py",
                      "core/gui/panels/inference/report_page.py", "core/gui/panels/inference/rough_page.py",
-                     "core/gui/widgets/identifiability_view.py")
+                     "core/gui/widgets/identifiability_view.py",
+                     "core/gui/widgets/ways_in.py")     # the sentences beside Home's choices, which step 1 shows too
 SENTENCE_LINES = {16: 22}      # a sentence's pixel size and its line height, in a book face or, with none, the lettering's
 
 

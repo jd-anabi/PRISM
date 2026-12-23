@@ -17,7 +17,6 @@ from PySide6.QtWidgets import (QAbstractItemView, QAbstractScrollArea, QApplicat
 
 from core import registry
 from core.artifacts import KIND_DIRS, StoreError, default_store
-from core.SBI import set_models
 
 from . import (chain, continuing, design, keys, one_instance, outdated, record_words, remembered, settings, style,
                this_computer)
@@ -29,6 +28,7 @@ from .run.controller import controller
 from .screens.artifact_screen import ArtifactScreen
 from .screens.help_screen import HelpScreen
 from .screens.home_screen import LAST_RUNS, HomeFacts, HomeScreen, RecordRow, RunRow
+from .panels.inference.config_tab import needs_an_experiment
 from .panels.inference.resume import read_offers
 from .screens.inference_screen import InferenceScreen
 from .screens.models_screen import PAGES as MODEL_PAGES, ModelsScreen
@@ -120,13 +120,6 @@ def _unread_folders() -> tuple:
     """The folders that stand among the models and in which PRISM cannot read one, by their names."""
     return tuple(dict.fromkeys(path.parent.name for path, _why in (*registry.load_errors,
                                                                    *registry.folders_without_a_model())))
-
-
-def _needs_an_experiment() -> str:
-    """The first model a training could be made of, where none of them has an experiment that can be used; "" where one
-    has, and with no such model."""
-    typed = set_models.typed_models()
-    return typed[0][0] if typed and all(why for _name, why in typed) else ""
 
 
 def _is_a_button(widget: QWidget) -> bool:
@@ -525,7 +518,7 @@ class MainWindow(QMainWindow):
             if models.import_a_model():
                 self.go_to("models", "list")
         elif action == "type_an_experiment":
-            if models.open_experiment(_needs_an_experiment(), ""):
+            if models.open_experiment(needs_an_experiment(), ""):
                 self.go_to("models", "experiment")
 
     def _look_for_models(self) -> None:
@@ -636,7 +629,7 @@ class MainWindow(QMainWindow):
         if outdated.no_model():
             return replace(facts, no_model=True, unread=_unread_folders())
         if chain.first_time(has_records=bool(records), has_runs=facts.has_runs, session=session):
-            return replace(facts, needs_an_experiment=_needs_an_experiment())
+            return replace(facts, needs_an_experiment=needs_an_experiment())
         return facts
 
     def _home_pressed(self) -> None:

@@ -607,10 +607,10 @@ class InferenceScreen(QWidget):
             self._said_on_the_round(ident, str(getattr(error, "message", None) or error))
             return False
         session = self.session
-        # A record its Resume loads gone is said alone, in the words its row says before any press: nothing held in
-        # steps 1 and 2 would let it be resumed.
+        # A record its Resume loads gone, or its model changed, is said alone, in the words its row says before any
+        # press: nothing held in steps 1 and 2 would let it be resumed.
         problems = ((continuing.as_sentence(kept.why_not),) if not kept.can_resume
-                    else resuming.records_gone(kept, store.get) or resuming.set_round_problems(
+                    else resuming.cannot_be_resumed(kept, store.get) or resuming.set_round_problems(
                         kept, draft=getattr(session, "draft", None), prior=getattr(session, "inf_prior", None),
                         store=store))
         if problems:

@@ -268,6 +268,13 @@ PROBLEMS_SHOWN = 8
 PROBLEM_MOST = 300
 
 
+def needs_an_experiment() -> str:
+    """The first model a training could be made of, where none of them has an experiment that can be used, for Home to
+    say; "" where one has, and with no such model."""
+    typed = set_models.typed_models()
+    return typed[0][0] if typed and all(why for _name, why in typed) else ""
+
+
 class _ModelChoice(Choice):
     """The list of models: each shown by its name on screen, spoken of by its engine name. ``addItems``,
     ``currentText`` and ``setCurrentText`` take and give engine names, as every list of models in the window does."""

@@ -66,8 +66,8 @@ def read_offers(store, folder) -> tuple:
     the store lists no kept training of that design), the kept narrowing rounds among them, the averages begun and not
     finished, the run history in ``folder``, each kept training's prior as a sentence names it, and a kept narrowing
     round's observation and parent posterior the same way, each record read once; a kept training whose records its
-    Resume loads are no longer in Records (``records_gone``, from those same readings), or whose model has changed since
-    or is gone (``model_changed``), offers no Resume and says why, and so does an average begun and not finished.
+    Resume loads are no longer in Records, from those same readings, or whose model has changed since or is gone
+    (``cannot_be_resumed``), offers no Resume and says why, and so does an average begun and not finished.
     The one reading of these; its caller never asks while a run is live. What cannot be read offers nothing, and
     nothing raises."""
     from types import SimpleNamespace
@@ -118,7 +118,7 @@ def read_offers(store, folder) -> tuple:
 
     return continuing.offers(runs, records_root=str(store.root),
                              prior_label=lambda ident: label("prior", ident), label=label,
-                             gone=lambda row: records_gone(row, present), set_rows=set_rows, averages=averages,
+                             gone=lambda row: cannot_be_resumed(row, present), set_rows=set_rows, averages=averages,
                              otherwise=lambda manifest: average_model_changed(store, manifest))
 
 
@@ -250,15 +250,21 @@ def average_model_changed(store, manifest) -> tuple[str, ...]:
 
 
 def records_gone(kept, present) -> tuple[str, ...]:
-    """What stops the Resume of ``kept`` whatever steps 1 and 2 hold, each a sentence. First what of the records it loads
-    is no longer in Records, as ``present`` (``store.get``, or a reading of it) finds them: its prior; for a kept narrowing
-    round, then the posterior it narrows and its observation, and that the posterior is of several variables, when it is
-    there and is (``of_several_variables``). Then what became of its model (``model_changed``). The one rule its press
-    refuses by and the reading of what is offered says before any press; no device is asked."""
+    """What of the records the Resume of ``kept`` loads is no longer in Records, each a sentence, as ``present``
+    (``store.get``, or a reading of it) finds them: its prior; for a kept narrowing round, then the posterior it narrows
+    and its observation, and that the posterior is of several variables, when it is there and is
+    (``of_several_variables``). No file is read and no device is asked."""
     found = prior_gone(kept, present)
     if getattr(kept, "region", None) is not None:
         found += round_records_gone(kept, present) + of_several_variables(getattr(kept, "parents", None), present)
-    return found + model_changed(kept)
+    return found
+
+
+def cannot_be_resumed(kept, present) -> tuple[str, ...]:
+    """What stops the Resume of ``kept`` whatever steps 1 and 2 hold, each a sentence: what of the records it loads is no
+    longer in Records (``records_gone``), then what became of its model (``model_changed``). The one rule its press
+    refuses by and the reading of what is offered says before any press; no device is asked."""
+    return records_gone(kept, present) + model_changed(kept)
 
 
 # ── a training on sets of recordings ──
