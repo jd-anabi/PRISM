@@ -358,6 +358,24 @@ def test_each_refusal_stands_under_its_own_row_and_before_the_save(page):
         assert not _said(page, "err") and not row.line.says() and field.property("state") != "error", field.accessibleName()
 
 
+def test_a_count_typed_far_too_large_stops_the_save_and_nothing_else(page):
+    """On the experiment every new model is given, whose ranges of the counts are typed ones: a count of a thousand million
+    is an error under its row, shown and refused as fast as any other, and nothing is written."""
+    _file("wide").write_text(experiments.experiment_text(replace(
+        _held("development"), family=replace(_held("development").family, spontaneous=(0, 9), recordings=(1, 33),
+                                             repeats=(1, 7)))), encoding="utf-8")
+    page.load(HAIR, "wide")
+    before = _file("wide").read_bytes()
+    for row, field in ((page.spontaneous, page.spontaneous.count), (page.drives[0], page.drives[0].count)):
+        was = field.text()
+        _type(field, 10 ** 9)
+        page.save_button.click()
+        assert "1,000 recordings at the most" in row.line.words and not page._reading.drawn, field.accessibleName()
+        _type(field, was)
+    page.read_now()
+    assert not _said(page, "err") and _file("wide").read_bytes() == before and page.told == []
+
+
 def test_an_error_of_what_is_rarely_changed_opens_it(page):
     """The fold opens on a row in error, and cannot be shut while it stands."""
     _usual(page)

@@ -820,9 +820,11 @@ def read_experiment_draft(draft: ExperimentDraft) -> Reading:
 
 def _to_show(draft: ExperimentDraft, reading: Reading) -> Experiment | None:
     """The experiment ``draft`` makes though something of it is wrong, for its sets to be shown: None unless its ranges
-    themselves, its interval and what it records are sound."""
+    themselves, its interval and what it records are sound, and for a usual set of more recordings than a set may have,
+    each of which would be made here."""
     filled = reading.filled
     if (_judge_what_is_recorded(draft) or _judge_keep(draft) or not _above(draft.interval)
+            or any(_count(one["count"]) > MOST for one in (filled.spontaneous, *filled.drives))
             or any(_judge_range(filled, key) for key in filled.ranges if key != "entries")
             or not filled.ranges.get("entries", True)):
         return None

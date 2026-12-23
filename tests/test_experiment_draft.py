@@ -293,6 +293,49 @@ def test_a_usual_set_half_typed_is_said_in_its_own_row(models):
         assert line.field in (None, *FIELDS)
 
 
+def test_a_count_over_the_most_is_refused_and_never_built(models, monkeypatch):
+    """A count past what a set may have is an error of its own row wherever it is typed, and no recording of such a set is
+    ever made, neither to show the sets beside the ranges nor by a save, whichever ranges a person typed: among them the
+    ones that would keep PRISM's own proposals from stopping it. At the most itself the sets are shown."""
+    made = []
+
+    def counted_recording(*args):
+        made.append(1)
+        assert len(made) <= 3 * experiment_draft.MOST, "a recording is made for each of a count that is refused"
+        return Recording(*args)
+
+    monkeypatch.setattr(experiment_draft, "Recording", counted_recording)
+    most, huge = experiment_draft.MOST, 10 ** 9
+    every = {"spontaneous": (0, most), "conditions": (0, 12), "repeats": (1, most), "recordings": (1, most)}
+    for typed in ((), ("spontaneous", "recordings"), ("repeats", "recordings"), tuple(every)):
+        def begun(**usual):
+            draft = _typed()
+            _type(draft, **{key: every[key] for key in typed})
+            draft.spontaneous["count"] = usual.get("alone", 2)
+            draft.drives[0]["count"] = usual.get("driven", 2)
+            return draft
+        cases = [(begun(alone=huge), ("count", "spontaneous")), (begun(driven=huge), ("count", 0)),
+                 (begun(alone=huge, driven=huge), ("count", "spontaneous"))]
+        for key in every:
+            for ends in ((0, huge), (huge, huge), (huge, 1)):
+                ranged = begun()
+                _type(ranged, **{key: ends})
+                cases.append((ranged, (key, None)))
+        for draft, where in cases:
+            made.clear()
+            reading = read_experiment_draft(draft)
+            assert where in [(line.part, line.row) for line in reading.lines if line.kind == "err"], (typed, where)
+            assert reading.experiment is None and not reading.drawn and not reading.checked, (typed, where)
+            with pytest.raises(Refusal):
+                save_experiment_draft(draft)
+            assert not made, (typed, where)
+        assert not _file("typedone").exists()
+    draft = _typed()
+    _type(draft, **every)
+    draft.spontaneous["count"], draft.drives[0]["count"] = most - 2, 2
+    assert len(_sound(draft).drawn) == 3
+
+
 def test_the_sets_drawn_are_the_trainings_own(models):
     """The three sets shown are the first three designs the training's own code draws from the ranges at the seed: the
     same recordings of the same lengths under the same drives, of the same variables. Another seed draws others."""
