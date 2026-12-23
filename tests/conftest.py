@@ -281,13 +281,20 @@ def _every_model_saved_in_a_folder_of_the_tests_own():
 
 
 @pytest.fixture(autouse=True)
-def _models_not_read_yet():
-    """A test begins as a process that has read no folder of models yet. With no model registered, a window looks again at
-    every move for what a person put there since the last reading (``registry.load_what_came``): an earlier test's reading,
-    of a folder of its own most often, would have it read the models of the suites' inputs in, and leave them registered
-    for the tests after. A test that wants a window to look reads the folder first, as PRISM does as it starts."""
+def _models_read_by_no_test_before():
+    """A test begins as a process that has read no folder of models yet, and the models it registered go as it ends. With
+    no model registered, a window looks again at every move for what a person put there since the last reading
+    (``registry.load_what_came``): an earlier test's reading, of a folder of its own most often, would have it read the
+    models of the suites' inputs in. And a test that starts the whole program, or the command line, registers them: left
+    there, a later suite whose pages need a model would pass after it and fail alone. A test that wants a window to look
+    reads the folder first, as PRISM does as it starts."""
     from core import registry
     registry._read_last = None
+    registry.load_errors.clear()
+    found, unregister = set(registry.user_model_names()), registry.unregister
+    yield
+    for name in set(registry.user_model_names()) - found:
+        unregister(name)
 
 
 def _none_was_asked_for(who: str) -> None:

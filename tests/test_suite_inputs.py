@@ -277,6 +277,30 @@ def test_the_real_folder_is_watched_and_never_read(request, tmp_path, monkeypatc
     assert [ast.unparse(one) for one in guard.decorator_list] == ["pytest.fixture(scope='session', autouse=True)"]
 
 
+def test_what_a_test_registers_goes_as_it_ends(request):
+    """A test that starts the whole program, or the command line, registers every model of the folder. They go as the test
+    ends, whether it passed or not, and only they do: a suite whose pages need a model would pass after such a test, and
+    fail alone. What an earlier reading could not read, and that the folder was read, go before a test begins."""
+    around_a_test = _guards(request)._models_read_by_no_test_before.__wrapped__
+    kept, brought = "UMTESTKEPT", "UMTESTBROUGHT"
+    registry.register(registry.ModelSpec(kept, ["a"], is_user_model=True, n_vars=1))
+    found = registry.user_model_names()
+    try:
+        registry.load_errors.append((Path("torn"), "why"))
+        a_test = around_a_test()
+        next(a_test)
+        assert registry._read_last is None and registry.load_errors == []
+        registry.register(registry.ModelSpec(brought, ["a"], is_user_model=True, n_vars=1))
+        registry.load_user_models()
+        assert {brought, TYPED_MODEL} <= set(registry.user_model_names())
+        with pytest.raises(StopIteration):
+            next(a_test)
+        assert registry.user_model_names() == found and kept in found
+    finally:
+        for name in (kept, brought):
+            registry.unregister(name)
+
+
 def test_a_missing_models_folder_lists_no_model(tmp_path, monkeypatch):
     """On a computer PRISM was just brought to there is no folder of models, nor one of inputs around it: nothing is
     listed, nothing fails and nothing is made by looking. The first model brought in makes the folder, and so does the

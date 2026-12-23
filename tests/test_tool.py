@@ -90,13 +90,13 @@ def tool_env(_session_default_store, tmp_path_factory):
 
     Depends on ``_session_default_store`` (even though it does not use the value) so the capture above
     is guaranteed to happen first even if pytest's scope/autouse ordering were ever in doubt."""
-    from tests._fixtures import inputs_of_your_own, sbitest_installed
+    from tests._fixtures import inputs_of_your_own, models_of_your_own, sbitest_installed
     root = tmp_path_factory.mktemp("tool_artifacts")
-    # The test model is taken out however the module ends, and an install that fails halfway takes out what it wrote
-    # itself; the variable set after it is put back by the context it is set in.
+    # The test model is taken out however the module ends, with the models its install read in beside it, and an install
+    # that fails halfway takes out what it wrote itself; the variable set after it is put back by the context it is set in.
     with pytest.MonkeyPatch.context() as mp:
         inputs_of_your_own(mp, tmp_path_factory.mktemp("tool_inputs"))
-        with sbitest_installed() as (bounds, cell):
+        with models_of_your_own(), sbitest_installed() as (bounds, cell):
             mp.setenv("PRISM_ARTIFACTS", str(root))
             folder = config.experiments_folder("SBITEST")
             folder.mkdir(exist_ok=True)

@@ -196,10 +196,10 @@ line ends.
   and units files, what it refuses, and that one that fails half way leaves every file as it was, and
   why a run could not use a bounds file; it also holds tests of the program's look, its icons, its start
   and the requests a run makes of Windows, its seven display-marked tests among them.
-  `tests/test_suite_inputs.py` (8 tests): the inputs the suites read: the copy made for the run and no
+  `tests/test_suite_inputs.py` (9 tests): the inputs the suites read: the copy made for the run and no
   other folder, whatever the shell exports; the eighteen files, byte for byte; the guard that watches
-  the inputs you keep, which opens none of them; and no folder of models at all, which lists no model
-  and is made by the first import or the first save.
+  the inputs you keep, which opens none of them; the models a test registers, gone as it ends; and no
+  folder of models at all, which lists no model and is made by the first import or the first save.
   `tests/test_input_files.py` (106 tests): the bounds, cell and units files as JSON: read back as their
   text is, a file typed wrongly refused with its place, a text bounds file with a comment that would
   hide a name refused, one whose limits hold a letter typed for a digit among them, a name in both
@@ -1109,8 +1109,9 @@ line ends.
 - **The per-test fixtures**, autouse for every test. Five set a test up or put something back:
   - `_isolated_settings`: a fresh settings file for each test, then the session's again;
   - `_clear_shown`: the record of dialogs holds this test's alone;
-  - `_models_not_read_yet`: a test begins as a process that has read no folder of models yet, so that a
-    window with no model registered does not read in, at its next move, the models of the suites' inputs;
+  - `_models_read_by_no_test_before`: a test begins as a process that has read no folder of models yet,
+    so that a window with no model registered does not read in, at its next move, the models of the
+    suites' inputs; and the models it registered go as it ends, so that no later suite passes on them;
   - `_layout_room_put_back`: the room the screen offers the window, which the look's two layout
     thresholds are held to, is put back to none after each test;
   - `_memory_limit_put_back`: the memory limit the window assigns on `core.config`, the one setting it
