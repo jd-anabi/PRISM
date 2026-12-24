@@ -1210,10 +1210,6 @@ ROUND_SOURCE_WORDS = {"simulated": ", a simulated cell, {} s", "experimental": "
 #: What follows them for an observation of an experiment of several variables: those its recordings record.
 ROUND_VARIABLE_TEXT = ", of the variable {}"
 ROUND_VARIABLES_TEXT = ", of the variables {}"
-#: What a round says of a posterior of several variables, by its label and their names, and the words beside the button.
-ROUND_SEVERAL_TEXT = ("Posterior {} was trained on the variables {}. A narrowing round works for a posterior of one "
-                      "variable only.")
-ROUND_SEVERAL_BLOCKS = "the posterior in use has several variables"
 NEEDS_AN_OBSERVATION = "Needs an observation: run an inference in step 5, or choose a saved one."
 NEEDS_AN_OBSERVATION_BLOCKS = "needs an observation"
 OWN_PRIOR_TEXT = "This posterior was trained with the prior in use, {}."
@@ -1264,25 +1260,22 @@ def narrows_around(posterior, digest) -> bool:
     return narrowed is None or digest == narrowed
 
 
-def round_facts(*, several: str = "", needs: Sequence[str] = (), uses: str = "", prior_own=None, total: str = "",
-                tight: bool = False, result: bool = True, memory: str = "", others_pending: Sequence[str] = (),
+def round_facts(*, needs: Sequence[str] = (), uses: str = "", prior_own=None, total: str = "", tight: bool = False,
+                result: bool = True, memory: str = "", others_pending: Sequence[str] = (),
                 name_facts: Sequence[Fact] = (), field_facts: Sequence[Fact] = (),
                 plan_lines: Sequence[Fact] = ()) -> tuple[Fact, ...]:
-    """The facts of the sixth step, in the order of its table, those that block first. ``several``: what is said of a
-    posterior in use of several variables, which no round narrows, "" for any other; it blocks until another posterior
-    is in use, so it stands before all else. ``needs``: what is missing of "posterior", "prior" and "observation", each
-    blocking until a load or a run brings it. ``uses``: what the round uses. ``prior_own``: the prior in use by its
-    label when it is the posterior's own, ``(the prior it was trained with, the prior in use)`` by their labels when it
-    is not, which blocks, the first "" for a prior no longer in Records, which a sentence of its own says; None when
-    nothing can be said. ``total``: how long the round's trainings may take on the card. ``tight``: the region's level
-    is under ``REGION_WARN_BELOW``, a warning that never blocks. ``result``: that the posterior made replaces the one
-    in use. Then the memory limit, the other steps' changes not applied, the names', the fields' and the plan's facts.
-    Reads nothing."""
+    """The facts of the sixth step, in the order of its table, those that block first. ``needs``: what is missing of
+    "posterior", "prior" and "observation", each blocking until a load or a run brings it. ``uses``: what the round
+    uses. ``prior_own``: the prior in use by its label when it is the posterior's own, ``(the prior it was trained with,
+    the prior in use)`` by their labels when it is not, which blocks, the first "" for a prior no longer in Records,
+    which a sentence of its own says; None when nothing can be said. ``total``: how long the round's trainings may take
+    on the card. ``tight``: the region's level is under ``REGION_WARN_BELOW``, a warning that never blocks. ``result``:
+    that the posterior made replaces the one in use. Then the memory limit, the other steps' changes not applied, the
+    names', the fields' and the plan's facts. Reads nothing."""
     blocks = {"posterior": (NEEDS_A_POSTERIOR, NEEDS_A_POSTERIOR_BLOCKS),
               "prior": (NEEDS_A_PRIOR, NEEDS_A_PRIOR_BLOCKS),
               "observation": (NEEDS_AN_OBSERVATION, NEEDS_AN_OBSERVATION_BLOCKS)}
-    facts = [Fact("lock", several, ROUND_SEVERAL_BLOCKS)] if several else []
-    facts += [Fact("lock", *blocks[need]) for need in needs if need in blocks]
+    facts = [Fact("lock", *blocks[need]) for need in needs if need in blocks]
     if uses:
         facts.append(Fact("info", uses))
     if isinstance(prior_own, str) and prior_own:

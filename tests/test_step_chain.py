@@ -591,8 +591,7 @@ _RULE_TABLE = {
         "Step 6, Narrowing round. To come: needs an observation"),
     "step 6, a posterior of several variables": (
         _SEVERAL, {"observation_on_offer": True}, "narrowing",
-        ("later", "To come", "Needs a posterior of one variable", "Needs a posterior of one variable", False, False),
-        "Step 6, Narrowing round. To come: needs a posterior of one variable"),
+        ("later", "To come", "", "To come", True, False), "Step 6, Narrowing round. To come"),
     "step 6, open and never in hand": (
         _OBSERVED, {"observation_on_offer": True}, "narrowing",
         ("later", "To come", "", "To come", True, False), "Step 6, Narrowing round. To come"),
@@ -857,8 +856,8 @@ def test_home_picks_its_one_next_step_in_order():
           "Open Narrowing round", "inference", "narrowing", None)),
         (_SEVERAL, {"observation_on_offer": True}, None,
          ("Next: nothing is waiting",
-          "A narrowing round is optional, and works for a posterior of one variable only; the one in use has several.",
-          "Open Records", "records", None, None)),
+          "A narrowing round is optional: it trains a second posterior that is valid only near one observation.",
+          "Open Narrowing round", "inference", "narrowing", None)),
         (_ROUND, {"observation_on_offer": True}, None,
          ("Next: nothing is waiting", "A narrowing round was made: the posterior in use is the narrowed one.",
           "Open Records", "records", None, None)),

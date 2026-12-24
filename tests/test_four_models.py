@@ -10,8 +10,8 @@ Parameter inference in turn, each started by its page's own button, at the small
       once; and the use of each part of the input, the drive a part of it for a model that is driven;
     * recordings simulated at the usual set are written as files, step 5's table is filled from that set and given them, and
       the inference on them is run;
-    * step 6 runs a narrowing round of two passes around that observation for a model of one variable recorded, and offers
-      none for two;
+    * step 6 runs a narrowing round of two passes around that observation, whatever the model records, its region naming
+      the variables the observation records where there are two;
     * each record a run wrote reads back from the store, for this model and at this experiment, and the page it was started
       from names it; no page says an error, and nothing is asked or refused on the way.
 A training of three passes knows nothing: whether a check passes is not looked at.
@@ -231,15 +231,9 @@ def test_a_model_of_ones_own_goes_through_every_step(typed, folder, small_rule):
     shown = [row[0].split(" ")[0] for row in page.result.table_words().rows]
     assert "bench_1" in _labels(page) and sorted(shown) == sorted(names), shown
 
-    # step 6: a narrowing round around them, for one variable recorded
+    # step 6: a narrowing round around them
     page = screen.tsnpe_panel
     page.read_facts()
-    if several:
-        page._names.name.setText("narrowed_1")
-        page.read_facts()
-        assert not page.foot.main_button.isEnabled() and "the posterior in use has several variables" in page.foot.reason.text()
-        assert len(_kept(store, "posterior")) == 1
-        return
     assert page.obs_picker.key() == observed.id
     assert page.form.rows["n_directions"].value() <= len(names)
     page._names.name.setText("narrowed_1")
@@ -248,6 +242,8 @@ def test_a_model_of_ones_own_goes_through_every_step(typed, folder, small_rule):
     _trained, narrowed = _kept(store, "posterior")
     assert session.posterior.id == narrowed.id and _kept(store, "fit") == []
     assert narrowed.parents["parent_posterior"] == trained.id
+    assert narrowed.body["truncation"].get("variables") == (
+        [name for name, _keep in typed.recorded] if several else None)
     assert "bench_1" in _labels(page)
     assert torch.isfinite(set_records.load_set_posterior(
         store, session.cfg, narrowed.id, accept=Accept(truncated=True)).theta_std).all()

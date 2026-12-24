@@ -184,7 +184,7 @@ def step_states(session, *, live: str | None = None, stopping: bool = False, pen
     # what the steps after can go on from
     prior_held = None if "prior" in outdated else prior
     posterior_held = None if "training" in outdated else posterior
-    narrowed, several = _narrowed(posterior_held), len(variables_of(posterior_held)) > 1
+    narrowed = _narrowed(posterior_held)
     counted = checks is not None
 
     def named(record) -> str:
@@ -210,9 +210,8 @@ def step_states(session, *, live: str | None = None, stopping: bool = False, pen
                    else (None if getattr(checks, "can_check", False) is True else "Needs a prior") if counted
                    else "Needs a prior" if prior is None else "Needs a posterior" if posterior is None else None),
         "infer": None if posterior_held is not None else "Needs a posterior",
-        "narrowing": ("Needs a posterior" if posterior_held is None else "Needs a posterior of one variable" if several
-                      else "Needs a prior" if prior_held is None else None if observation_on_offer
-                      else "Needs an observation"),
+        "narrowing": ("Needs a posterior" if posterior_held is None else "Needs a prior" if prior_held is None
+                      else None if observation_on_offer else "Needs an observation"),
     }
     first = getattr(outdated.get("model"), "needs", "") or ("Needs a model" if draft is None and no_model else "")
     if first:                                # nothing after step 1 can start before it is applied again
@@ -356,7 +355,7 @@ def next_step(session, states, *, run=None, picks=None, offers=(), checks=None) 
     step in hand among ``states``, which reads the steps in their order (no model, no prior, no posterior, a deciding
     check that applies still open, no observation), with why where the step holds what can no longer be gone on from;
     otherwise nothing is waiting, and the narrowing round is offered, or Records once the posterior in use is a narrowed
-    one, or one of several variables, which no round narrows."""
+    one."""
     place = getattr(run, "place", None)
     if place is not None:
         part, page = place
@@ -396,9 +395,6 @@ def next_step(session, states, *, run=None, picks=None, offers=(), checks=None) 
     if _narrowed(getattr(session, "posterior", None)):
         return Next("Next: nothing is waiting", "A narrowing round was made: the posterior in use is the narrowed "
                     "one.", "Open Records", "records", None)
-    if len(variables_of(getattr(session, "posterior", None))) > 1:
-        return Next("Next: nothing is waiting", "A narrowing round is optional, and works for a posterior of one "
-                    "variable only; the one in use has several.", "Open Records", "records", None)
     return Next("Next: nothing is waiting", "A narrowing round is optional: it trains a second posterior that is "
                 "valid only near one observation.", "Open Narrowing round", "inference", "narrowing")
 

@@ -12,7 +12,8 @@ folder of bench experiments, when the inference starts.
 
 With a posterior of several variables in use, "Variables recorded" asks which of them the recordings record, in both
 modes: a tick box each, in the experiment's order, all ticked until one is taken off, and a file then holds a column
-for each ticked. The engine's own rule refuses, under the row, a set of them the training never drew. The choice belongs
+for each ticked. The engine's own rule refuses, under the row, a set of them the training never drew, and, for a
+narrowed posterior, any but those its round's recordings record, which are its usual ones there. The choice belongs
 to the variables it was made among, so it outlives a look at another posterior; the ticks are read at the press, and
 the run is handed them. With a posterior of one variable the row stands off the page and the run is handed none. The
 bench experiment holds every variable of the posterior's experiment whichever are ticked: the observation's record says
@@ -408,13 +409,14 @@ class InferPanel(StepPage):
     # ── the variables the recordings record ──
     def _show_the_variables(self) -> None:
         """The row of the variables recorded as the posterior in use stands: its experiment's variables, when it was
-        trained on several; off the page with any other, or none, what was ticked kept for when they are offered
-        again."""
-        names = variables_of(self._set_posterior())
+        trained on several, every one usual, or a narrowed posterior's round's; off the page with any other, or none,
+        what was ticked kept for when they are offered again."""
+        posterior = self._set_posterior()
+        names = variables_of(posterior)
         row = self.form.rows["variables"]
         row.set_shown(len(names) > 1)
         if row.is_shown():
-            row.set_usual(names)
+            row.set_usual(tuple(getattr(getattr(posterior, "region", None), "variables", None) or names))
             if self.variables.offer(names):
                 self._a_stop_joined()
 
@@ -456,15 +458,18 @@ class InferPanel(StepPage):
     def _recorded(self, posterior) -> "tuple | None":
         """The variables the recordings record, as the row stands ticked now, for the posterior in use, ``posterior``;
         None for one of a single variable, whose row is off the page and whose run is handed none. Refused, under the
-        row, with none ticked, and by the engine's own rule and in its words (``set_inference.refuse_subset``) for a set
-        of them an inference would refuse, one its training never drew. Reads nothing."""
+        row, with none ticked, and by the engine's own rules and in their words for a set of them an inference would
+        refuse: one its training never drew (``set_inference.refuse_subset``), and, for a narrowed posterior, any but
+        its round's (``set_inference.refuse_other_variables``). Reads nothing."""
         ticked = self._ticked()
         if posterior is None or ticked is None:
             return None
         if not ticked:
             raise Refusal(NO_VARIABLE_TEXT, field="variables")
         from core.SBI import set_inference
-        return set_inference.refuse_subset(posterior, posterior.experiment, ticked)
+        recorded = set_inference.refuse_subset(posterior, posterior.experiment, ticked)
+        set_inference.refuse_other_variables(posterior, recorded, field="variables")
+        return recorded
 
     def _variables_refused(self) -> str:
         """Why the variables ticked cannot be used with the posterior in use, "" when they can or when the row is off
@@ -1106,9 +1111,8 @@ class InferPanel(StepPage):
     def _say_the_result(self, inference, *, asked: str) -> None:
         """The result of the run that has ended, read from its records: each parameter's range, each recording against
         what the training saw, what was saved and, for an experiment of several variables, which of them the observation
-        records, the predictive check of the observation beneath, and the next steps:
-        "Narrow around this observation" where the round can be run around it, which is never with a posterior of
-        several variables, and "Run another inference"."""
+        records, the predictive check of the observation beneath, and the next steps: "Narrow around this observation"
+        where the round can be run around it, and "Run another inference"."""
         results = getattr(inference, "results", None)
         results = results if isinstance(results, dict) else {}
         observation = getattr(getattr(self._screen, "session", None), "observation", None)
@@ -1132,8 +1136,7 @@ class InferPanel(StepPage):
         self._result_of = (posterior, observation) if observation is not None else None
         self.check_button.setVisible(self._result_of is not None)
         narrowed = self._narrowed_digest(posterior)
-        narrow = (observation is not None and len(variables_of(posterior)) < 2
-                  and (narrowed is None or getattr(observation, "digest", None) == narrowed))
+        narrow = observation is not None and (narrowed is None or getattr(observation, "digest", None) == narrowed)
         region.set_next_steps(((NextStep(NARROW_WORDS, "narrowing", {"observation": observation.id}),)
                                if narrow else ()) + (NextStep(ANOTHER_WORDS, self.step),))
 
