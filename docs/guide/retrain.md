@@ -327,10 +327,16 @@ listed and continued on the Narrowing round step alone. A Resume takes the setti
 the seed among them, whatever the boxes hold, and makes its next pass at once; the messages say "The
 kept training … resumes after pass …". A Continue trains the trainings left, with the seeds and names a
 run that never stopped would have used, then averages them. Either needs step 1 to hold the training's
-model, an experiment and the units it was begun with, and step 2 its own prior in use: Home's
-**Continue with these** puts them back, but for a units file chosen there, and otherwise the row says
-what is missing. A kept training with no name asks "Name this training" first, since a posterior needs
-one.
+model, an experiment and the units it was begun with, and step 2 its own prior in use. After a reopening:
+
+1. apply step 1, whose boxes open on what was used last, but for a units file chosen there, which is chosen
+   again;
+2. load the training's own prior in step 2, **Load this prior**: the page opens on the saved prior used
+   last, and "Use a saved prior instead…" leads to the list of them from its other view;
+3. press **Resume** or **Continue**, on step 3 or on Home, whose next step it is.
+
+Pressed before that, the row says what is missing. A kept training with no name asks "Name this training"
+first, since a posterior needs one.
 
 **What stops a Resume.** A kept training resumes only while what it was trained with is unchanged. Its
 row says what has changed, in place of **Resume**, and **Delete** removes it, asking "Delete this kept
@@ -343,7 +349,8 @@ training?" with the passes it loses. It is held to:
   put the copy in its place in the model's folder, and start PRISM again. The Resume is then back;
 - **the units file it was begun with.** Where step 1 holds another, choose that one there: under "Rarely
   changed", "Units", **Choose a units file…**, then apply the step. Where the file is gone, or was saved
-  again since, choose the copy in the training's record there in its place;
+  again since, choose the copy in the training's record there in its place, whether it was the model's own
+  units file or one chosen from elsewhere. The row names the copy;
 - **its prior, its experiment's family, its statistic sets and its settings**;
 - **the code that trains the network** (what `core.SBI.set_fit_state.SET_FIT_CODE` names), an edit of a
   comment included, the libraries, the card's kernel sources and NVRTC's version. Another display driver
@@ -367,9 +374,9 @@ On step 4, Checks, with the average in use.
    decides; a set that fails stops the run for the owner. A rule stopped partway keeps the checks it
    finished and decides nothing: run it again.
 2. **The bar that is held.** The row "Floor" of each set says where it is judged. For the hair bundle on
-   the tier-1 box: "narrowing", "at most 0.69", at "Two spontaneous recordings", and "judged at two
-   recordings" at the others. For another model: the narrowing of the parameter that narrowed most, "at
-   most 0.9", at "Your usual set"; under the headline stands "No bar on its narrowing was measured for
+   the tier-1 box: "narrowing", "at most 0.69", at "Two spontaneous recordings"; at the others "judged at two
+   recordings" before they run, then "narrowing, reported: judged at two recordings". For another model: the
+   narrowing of the parameter that narrowed most, "at most 0.9", at "Your usual set"; under the headline stands "No bar on its narrowing was measured for
    this model, so it was held to having learned something." That is a low bar on purpose, and a pass at
    it says less ([The pass rule](science.md#the-pass-rule)).
 3. **The checks that inform**, under "Informs, and a tool", each with **Run**: the "Step check" (do

@@ -45,8 +45,12 @@ keyboard between the rail and the page, and Escape, in a question, is the safe a
 model…**, a line for what stands among your models that PRISM cannot read, with **See why**, the way "From
 here to a first result", and the latest records, since Records can be read without a model. Step 1 offers
 the same two buttons, and says "Needs a model: type one, or import one."; each step after it says "Needs a
-model: PRISM holds none yet. Type or import one in step 1, Model and options." A folder put among your
-models by hand is seen, while PRISM holds no model, the next time a part or a step is opened.
+model: PRISM holds none. Type or import one in step 1, Model and options." Where a model is applied and was
+the last one, Home and every step say that it is gone, and that importing it again brings back what is in use.
+
+**A model put among yours by hand** is seen the next time a part or a step is opened. A model PRISM holds stays as PRISM read it until PRISM is started again,
+whatever becomes of its file meanwhile; its row under Your own models says when that file can be read no
+longer, with why, and no training is begun while the file is another one than PRISM read.
 
 Home's first opening with a model and nothing made yet asks "What do you want to do?" and offers **Begin
 parameter inference** and **Read what each part is for**, with **Type an experiment** above them for a
@@ -89,14 +93,15 @@ start" before any press, and no run starts with it:
 
 | the rail says | what happened | what lifts it |
 |---|---|---|
-| "not in PRISM", on step 1 | the model applied is no longer there | import it again, or apply another |
+| "not in PRISM", on step 1 | the model applied is no longer there | import it again, under Your own models, and what is in use is gone on from; or apply another |
 | "units changed", on step 1 | the model's units file says other units than when step 1 was applied | apply step 1 again; what was made in the other units is let go of |
-| "Model changed", on step 2 or 3 | the prior or the posterior in use was made with other equations of that model | make or load another, or give the model back what it said |
+| "Model changed", on step 2 or 3 | the prior or the posterior in use was made with other equations of that model | make or load another, or change the model back to what it was |
 | "In other units", on step 2 or 3 | it was made in other units than those in use | make or load another, or apply step 1 with the units it was made in |
 
 The steps after it say what they wait for ("Needs step 1 applied again", "Needs a prior"). What counts as
-a change, and how a model is given back what it said, is in [What a record
-keeps](getting-started.md#what-a-record-keeps).
+a change, and how a model is changed back, is in [What a record
+keeps](getting-started.md#what-a-record-keeps). Step 1 moves to another model by itself while the one it
+showed is gone, and back once it is there again, unless something was applied or chosen on it meanwhile.
 
 **A picker does not load.** Choosing a saved prior, a saved posterior or an observation in a list
 changes nothing until its step's main button is pressed ("Load this prior", "Load this posterior");
@@ -219,7 +224,7 @@ the value. **Default** is the value a box opens at and a flag falls back to.
 | step | field | flag | argument | default | what it really changes |
 |---|---|---|---|---|---|
 | 1 | Model | `--model` | the configuration's model | the first model a training on sets of recordings trains, or the model applied last while it is still listed; none while PRISM holds no model | Which model's equations are simulated and inferred. Each press of **Apply model and options** starts a new session, even with the same model; when the session holds work it asks first ([the dialogs](#the-dialogs)). |
-| 1 | Experiment for training | `sets train --experiment` | `train_sets(experiment)` | development, or the first of the list for a model without one | The experiment, at the top of the model's folder of experiments, whose family of recordings the posterior is trained on; the line under the list says that family in one sentence, then names the variables the experiment records. **Open** opens it on the page it is typed on, and **New…** (**New experiment** for a model that has none) begins another there ([Typing an experiment](recordings.md#typing-an-experiment)). A bench experiment, in the folder `bench/` inside it, is not listed. The experiment is required: a model with none that can be used cannot be applied. |
+| 1 | Experiment for training | `sets train --experiment` | `train_sets(experiment)` | development, or the first of the list for a model without one | The experiment, at the top of the model's folder of experiments, whose family of recordings the posterior is trained on; the line under the list says that family in one sentence, then names the variables the experiment records, and says of the first one, which PRISM writes a model that has none, that its recordings are spontaneous alone, where the model has a drive. **Open** opens it on the page it is typed on, and **New…** (**New experiment** for a model that has none) begins another there ([Typing an experiment](recordings.md#typing-an-experiment)). A bench experiment, in the folder `bench/` inside it, is not listed. The experiment is required: a model with none that can be used cannot be applied. |
 | 1 | Statistic sets, the learned part (under "Rarely changed") | `sets train --set`, `--no-learned` | `train_sets(sets=, learned=)` | the generic numbers whole and the learned part; for an experiment of several variables, the numbers between variables too | What each recording is read by: the generic numbers, whole or some of their groups; the numbers between variables, read off each pair of them, which only an experiment of several variables can tick; the learned part, which reads each recording's trace and spectrogram; the hand-made features. "A choice with nothing to read" is refused. It opens at its default at every launch. The default follows the experiment, and so does the row until a hand or a plan chooses otherwise; that choice stays when another experiment is chosen, but an experiment of one variable leaves the numbers between variables out of it, and a sentence under the row says so until an experiment of several brings them back or the row is edited. |
 | 1 | Units (under "Rarely changed") | none: the tool reads the model's units file | the configuration's units | the model's units file | Declares what the numbers in the bounds and cell files mean, from the model's units file, typed here, or from a units file chosen with **Choose a units file…**. It never converts them, so a change reinterprets the files rather than rescaling them, and a prior or a posterior made in other units is refused. A training kept partway is resumed only in the units file it was begun with, or the copy its record keeps ([below](#kept-trainings-and-kept-rounds)). |
 | 1 | Plan | none: the tool reads no plan | none | "No plan" at every launch | Fills the forms of every step from a run plan, when **Fill the forms from this plan** is pressed ([Run plans](recordings.md#run-plans)). |

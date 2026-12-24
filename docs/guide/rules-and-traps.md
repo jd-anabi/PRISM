@@ -443,8 +443,10 @@ What the window remembers, and why, is in
   of recordings resumes only while its prior, its experiment's family, its statistic sets, the
   model's file and the units file step 1 holds, each byte for byte, its settings, the code that trains
   the network, the libraries, the card's kernel sources and NVRTC's version are what it was trained with.
-  So any save of its model stops it, a label's among them, until the file is put back: its record holds a
-  copy of both ([After a reopening](getting-started.md#a-first-run-in-the-window)). A **Continue** begins
+  So any save of its model stops it, a label's among them. Its record holds a copy of both files: the
+  model's lifts it once it stands in the model's folder and PRISM is started again, the units file's once it
+  is chosen in step 1, whether the units file it was begun with was the model's own or not
+  ([After a reopening](getting-started.md#a-first-run-in-the-window)). A **Continue** begins
   its trainings anew, and is held to what the files say alone. A kept training an earlier
   PRISM made is listed on no step, since the window no longer trains its design: Records lists it and
   deletes it. Guard:
@@ -545,12 +547,18 @@ The rules themselves are in
   bytes (`core.Helpers.model_store.differs`): the equations, the noises, the starts, the named expressions,
   the constants, the drives, the scales and the units, and no label, usual value or range. Two equations
   are the same when they are the same sum of the same terms, in any order and spacing; one worked over by
-  hand is another. A record that keeps no copy is told by its model's name alone. An observation is not
+  hand is another. A record that keeps no copy is told by its model's name alone; one whose copy of the model
+  could not be written, by the digest of the file it was made from. An observation is not
   compared: it holds recordings, and the posterior it is read with is. Pinned by
   `tests/test_input_copies.py::test_a_model_with_another_equation_is_refused_by_name`,
   `::test_each_record_a_stage_is_handed_is_held_to_the_model`, `::test_each_part_a_simulation_reads_is_told`,
   `::test_a_label_a_usual_value_or_the_format_changes_nothing` and
   `::test_a_record_without_copies_loads_as_it_did`.
+- **No training is begun on a file PRISM did not read.** A model PRISM holds stays as it was read while its
+  file may be edited, and a record copies the file as it stands: a training begun then would keep a copy of
+  equations it was not trained on. Guard: `core.SBI.set_models.refuse_a_file_changed`, which an averaged
+  training and a narrowing round call before anything is spent. Pinned by
+  `tests/test_input_copies.py::test_no_training_is_begun_while_the_models_file_is_not_the_one_prism_read`.
 - **A copy that cannot be written loses no run.** Copies are written as a record is committed, at the end
   of what may have been days; a full disk or a file held open there must not cost the result. Guard:
   `core.artifacts.copies.keep` says what it could not copy and goes on. Pinned by

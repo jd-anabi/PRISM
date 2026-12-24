@@ -612,7 +612,9 @@ sentence says what to do instead.
   alone, under a new name of their own, and its save writes that one bounds file: no cell, and nothing
   else changes.
 - **A model file, or the bounds file of the ranges shown, that changed on disk or went since the page
-  opened it** is not saved over: open the model again. One that another program holds is told as that.
+  opened it** is not saved over: open the model again. One that another program holds is told as that. Where
+  the model's file is gone, and its folder with it, what is typed is saved under another name, as a new
+  model: its experiments, cells and plans do not come with it, and the page says so.
 - **A model file that holds something the page has no field for** opens closed, with neither button,
   since a save would drop it. It is only shown: change it in the file, or leave the model as it is.
 
@@ -655,8 +657,7 @@ from as it was. An older model file comes in as it is written.
 - **A folder kept from before is imported the same way**: the copy of a model you made
   ([Keeping a copy of your models](getting-started.md#keeping-a-copy-of-your-models)), or the model's
   folder of an earlier PRISM. A folder put among PRISM's models by hand is read as PRISM starts; put there
-  while PRISM is open, it is listed after the next save, import or deletion, or at the next start, and at
-  once where PRISM held no model.
+  while PRISM is open, it is listed the next time a part or a step is opened.
 - An import that fails part-way leaves nothing behind. It is refused while a run is live.
 
 ### The model's folder, and deleting a model
@@ -1031,7 +1032,8 @@ typed, so that the training's recordings are cleaner than yours; that an amplitu
 was typed under a drive given in one unit and is read under one given in another, or a noise under a
 variable shown in one unit that is shown in another now, the number standing as you typed it; and that
 one frame is a large part of the model's longest time scale, so that what is
-simulated may differ from the model. **Save experiment**
+simulated may differ from the model. Where the model has been deleted meanwhile, nothing can be saved until it
+is imported again, which the list says; what is typed stays. **Save experiment**
 writes one file, `experiments/<name>.json` in the model's folder, and is refused while a run is live.
 
 **When an experiment stays as it is.** Some open closed, with the reason at the top. **Save a

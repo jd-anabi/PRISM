@@ -176,8 +176,9 @@ stand the two ways to one and the way from there:
    ([Defining a model of your own](recordings.md#defining-a-model-of-your-own)).
 2. **An experiment**: what you record of a cell, how it is driven, and how far your recordings may
    differ ([Typing an experiment](recordings.md#typing-an-experiment)). An imported model brings its own;
-   a typed one has a first, `default`, whose noise is none until you type your instrument's. For a model
-   with none that can be used, Home's button reads **Type an experiment**.
+   a typed one has a first, `default`, of spontaneous recordings alone, whose noise is none until you type
+   your instrument's. For a model with none that can be used, while nothing has been made yet, Home offers
+   **Type an experiment**.
 3. **The six steps** of Parameter inference, below: a model and its experiment applied, a prior built,
    a posterior trained, checked, and run on your recordings or on a simulated cell. For a first look
    set "Trainings to average" to 1 and "Time for each training" to a few minutes: that shows the way
@@ -343,11 +344,12 @@ steps hold it, or a prior or a posterior made with it. The step that holds what 
 Attention, and says why under "Before you start" before any press; the steps after it say what they wait
 for ("Needs step 1 applied again"); and no run starts. What lifts it depends on what changed:
 
-- **the model is gone** ("not in PRISM"): import it again, or apply another in step 1;
+- **the model is gone** ("not in PRISM"): import it again, under Your own models, to go on from what is in
+  use, or apply another in step 1;
 - **the units its file gives changed** since step 1 was applied ("units changed"): apply step 1 again,
   which takes them as they are now, and lets go of what was made in the others;
 - **the prior or the posterior in use was made with other equations** ("Model changed"), or in other
-  units: make or load another, or give the model back what it said ([What a record
+  units: make or load another, or change the model back to what it was ([What a record
   keeps](#what-a-record-keeps)).
 
 **Closing PRISM.** With nothing running and nothing half typed, the window closes. While a run is live it
@@ -361,8 +363,8 @@ are answered.
 failed or cut off (PRISM or the computer closed during it) is listed on the Training step, by which
 training of how many it is ("Training 2 of 3 of 'tier1_avg', stopped after pass 41"), with **Resume**
 and **Delete**, and Home offers it with **Resume**. **Resume** asks for what it needs held first (its
-model, its experiment and the units file it was begun with in step 1, its prior in step 2; the row says
-what is missing, before any press), then makes the next pass at once with the settings the training was
+model, its experiment and the units file it was begun with in step 1, its prior in step 2; press it too
+early and the row says what is missing), then makes the next pass at once with the settings the training was
 started with, and the trainings after it follow. It goes on only with the very files the training was
 begun with: any save of the model since, a label or a usual value among the changes, stops it. So finish
 or delete a kept training before you save its model again. Where a file was saved again all the same, the
@@ -370,8 +372,8 @@ copy in the training's own record, in its folder under `Artifacts/fits/`, brings
 
 - **the model's file**: keep the changed one aside, put the copy in its place in the model's folder, and
   start PRISM again;
-- **the units file**, gone or saved again: choose the copy in step 1, under "Rarely changed", with
-  **Choose a units file…**, and apply the step.
+- **the units file**, gone or saved again, the model's own or one chosen from elsewhere: choose the copy in
+  step 1, under "Rarely changed", with **Choose a units file…**, and apply the step.
 
 An average whose first trainings finished and whose next had not begun is
 listed too ("Training 1 of 3 of 'tier1_avg' finished; 2 to come"), with **Continue**, which trains
@@ -498,18 +500,20 @@ An equation worked over by hand counts as another, `k*x + k*y` for `k*(x + y)` s
 proves the two equal. The refusal says what differs, and where the record's own copy lies ("Prior
 'first_prior' was made with the model X as it was then, and that model is another one now: …"). Then:
 
-- **to use the result again**, give the model back what it said: its file and its units as the record's
+- **to use the result again**, change the model back to what it was: its file and its units as the record's
   copies have them. The result loads as before, whatever was done in between;
 - **to go on with the changed model**, make a prior and a training for it. The old results stay in
-  Records, can be read there, and no longer keep the model's page closed;
+  Records, can be read there, and no longer stop the model being changed on its page;
 - **to have both**, import the record's copy as a model of another name: write the new name in the file and
-  in the file's own name, and put it in a folder with the record's units file and a folder `bounds` that
-  holds its bounds file, as the refusal says. That makes a separate model, for what is made with
+  in the file's own name, and put it in a folder with the record's units file, a folder `bounds` that holds
+  its bounds file, and a folder `experiments` that holds its experiment with the new name written in it too,
+  as the refusal says. That makes a separate model, for what is made with
   it from then on: it does not bring the old result back, which is held to its own model's name.
 
 A record made before PRISM kept these copies has none, and is read by its model's name alone: nothing
-tells whether the model has changed since. A training kept partway asks more: the very files it was begun
-with, byte for byte, so that even a label saved anew stops its **Resume** until the record's copy is put
+tells whether the model has changed since. One whose copy of the model's file could not be written is read
+while that file is the very one it was made with, and refused once it is another. A training kept partway
+asks more: the very files it was begun with, byte for byte, so that even a label saved anew stops its **Resume** until the record's copy is put
 back ([After a reopening](#a-first-run-in-the-window)).
 
 A record is written when its run completes. A run that fails or is stopped leaves no record, with

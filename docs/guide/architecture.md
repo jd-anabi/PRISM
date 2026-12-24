@@ -80,7 +80,9 @@ when it holds nothing but a docstring.
 - `logging_root.py`: the one root-logger handler both front ends install, so a library's record is
   shown once and a `core` record is never shown twice.
 - `registry.py`: the model registry: the models of your own loaded from the inputs root (each model
-  file read in the version-5 form and compiled), and nothing else; `config.VALID_MODELS` and
+  file read in the version-5 form and compiled), and nothing else; what was put there or taken away since,
+  read as the window moves (`load_what_came`), a model already registered staying as it was read, with a line
+  of `load_errors` where its file can be read no longer; `config.VALID_MODELS` and
   `config.VALID_LABELS` list the models it holds and their labels, empty until it loads them.
 - `forcing.py`: the tone builder (`build_nondim_force_tensor`, a sine or a triangle wave), the
   kinds an older model file's per-variable forcing may name and their settings (`FORCE_KINDS`,
@@ -245,7 +247,8 @@ when it holds nothing but a docstring.
   be set up for it (`typed_models`), and those one can (`trainable_models`): a typed model with an
   experiment at the top of its folder that can be used. Whether one can be is asked of the model
   itself (`cannot_use`): the variables it records, the scale each is shown in, which the model must
-  hold or one of its bounds files range, and the drives, all in one unit. It reads the registry, the
+  hold or one of its bounds files range, and the drives, all in one unit; and the refusal of a training
+  whose model's file is not the one PRISM read (`refuse_a_file_changed`). It reads the registry, the
   experiments and the bounds files, and its head imports the standard library alone (the registry and
   the configuration, which import torch, are imported as it is called), so the window's step 1, its
   Prior step and its remembered selections list the models without the set trainer, its records or the
@@ -628,14 +631,14 @@ when it holds nothing but a docstring.
   prior on its own kernel (`set_prior.build_set_prior`) and reads the prior in use, built or saved, by
   `set_records.load_training_prior`, a saved one an earlier PRISM made said so and not loaded
   (`core.artifacts.earlier`), importing the set path only as such a build or load runs. For a model
-  step 1 holds that is not among the models listed, it says so and builds and loads nothing.
+  step 1 holds that is no longer in PRISM, it says so and builds and loads nothing.
 - `panels/inference/posterior_tab.py`: step 3, Training, in two views (a training; a saved
   posterior): the form of an averaged training on sets of recordings, which dispatches
   `set_average.train_averaged_sets`, the list of kept trainings and of averages to continue, the
   table of the model's set posteriors with what the pass rule said of each, the load of one by
   `set_records.load_set_posterior`, and the average of saved trainings (`set_average.average_sets`),
-  importing the set path only as such a run starts. For a model step 1 holds that is not among the
-  models listed, it says so and trains and loads nothing.
+  importing the set path only as such a run starts. For a model step 1 holds that is no longer in PRISM, it
+  says so and trains and loads nothing.
 - `panels/inference/validate_tab.py`: step 4, Checks (`ValidatePanel`), the checks of a posterior
   trained on sets of recordings: the pass rule's headline over a block for each of its three sets
   (side by side while the width holds them, one above another when it does not; a narrowed
@@ -713,7 +716,7 @@ when it holds nothing but a docstring.
   and Home's next step, with the sentence that names what was in use last time.
 - `outdated.py`: what a step holds that can no longer be gone on from, because its model is gone, has
   other units, or has other equations than a prior or a posterior in use was made with (`read`), with the
-  words the rail, Home and "Before you start" say it in. It compares as the refusals of
+  words the rail, Home and "Before you start" say it in, the same on all six steps. It compares as the refusals of
   `core/artifacts/copies.py` do, before a press rather than at one.
 - `keys.py`: the window's places and keys as tables, with no widget: the parts in the rail's order,
   the six steps, and the keys that open each.
@@ -1076,7 +1079,8 @@ is how the store is built, in `core/artifacts/`.
     the record keeps a copy of its model's file, what the two files say is compared, never their bytes
     (`core.artifacts.copies.refuse_another_model`, over `core.Helpers.model_store.differs`). A model that
     says something else to a simulation is refused under the record; the same model in other units is
-    refused under `units`. A record with no copy is held to the name alone.
+    refused under `units`. A record with no copy is held to the name alone; one whose copy could not be
+    written, to the digest of the file it was made from.
   - `load_prior`: the model, the ND parameter set and its order, the ND box and the log-box mask; then
     the payload's mixture must be the one the manifest fingerprinted.
   - `set_records.load_set_posterior`, a set posterior's: under the posterior, before any file but the
