@@ -223,23 +223,24 @@ line ends.
   proposed from the usual set, following it until one is typed; what a training cannot read refused
   under its own row; the sets shown beside the ranges the training's own draws; which experiments stay
   as they are; and a save writing one file, never one a person wrote.
-  `tests/test_experiment_page.py` (60 tests): that page itself, and the ways to it from the list of your
+  `tests/test_experiment_page.py` (61 tests): that page itself, and the ways to it from the list of your
   own models and from step 1: every part of an experiment through its control, a number half typed left
   as it stands and gone with its experiment, one typed in a unit that has changed since said (an
   amplitude, an end of a range, a noise), a save refused, an experiment a training was made for opening
   closed and its copy open, and nothing cut at the window's least size.
-  `tests/test_input_copies.py` (56 tests): the copy a record keeps of each file it was made from, as it
+  `tests/test_input_copies.py` (64 tests): the copy a record keeps of each file it was made from, as it
   was read, whatever became of the file since; a copy that cannot be written, or was changed, said and
   never a run lost for it; and a prior or a posterior refused, as it is loaded and as a run is handed
   it, once its model's equations have changed or other units are in use, with what differs, how to have
   the model again, and the same said on the row of a kept training before its Resume, which is held to the
   units step 1 holds as the trainer holds it.
-  `tests/test_empty_start.py` (29 tests): PRISM with no model: Home's two ways to one and the way from there
+  `tests/test_empty_start.py` (40 tests): PRISM with no model: Home's two ways to one and the way from there
   to a first result, a folder it cannot read a model in said, the first model in and the last one out, what
   every step, Records and Help say, the way from nothing to the start of a training by keys, and nothing cut
   at both sizes; a model deleted or changed, or its units alone, while a prior or a posterior made with it
-  is in use, said on every step before a press; and what was typed and not saved asked about as PRISM
-  closes.
+  is in use, said on every step before a press; limits typed for one model not standing for another; a
+  model's file another program holds read once it is let go; and what was typed and not saved asked about
+  as PRISM closes.
   `tests/test_any_model.py` (45 tests, 1 of them on the card): any typed model at the frames its own
   experiment records: the frame interval reaching the configuration, the prior's screen and every
   record, a prior screened at another interval said so, a temperature under whatever name the model
@@ -581,7 +582,7 @@ line ends.
   posterior a tiny training wrote read back there and drawn from for two recordings, every sample
   inside the box; a cell simulated at a design and read as files are; and a cell simulated at a
   design for a posterior of two variables, recorded and read for the position alone and for both.
-  `tests/test_set_calibration.py` (46 tests, 2 of them on the card): the calibration of a set
+  `tests/test_set_calibration.py` (47 tests, 2 of them on the card): the calibration of a set
   posterior at a design, which the command line's [sets sbc](command-line.md#sets-sbc) runs
   ([Calibration at a design, and the floor](science.md#calibration-at-a-design-and-the-floor)), for
   a set posterior of the typed 3D model's development family cut to recordings of 1 to 2 s, its
