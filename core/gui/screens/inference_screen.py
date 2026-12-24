@@ -842,7 +842,7 @@ class InferenceScreen(QWidget):
                                          label=record_words.label_of, retrying=status.state == "retrying",
                                          kept=continuing.for_the_steps(self._offers),
                                          kept_round=continuing.for_the_round(self._offers),
-                                         no_model=outdated.no_model(), outdated=self.outdated())
+                                         no_model=outdated.none_to_infer(), outdated=self.outdated())
         self.states_changed.emit(self._states)
 
     def step_states(self) -> tuple:

@@ -690,6 +690,7 @@ class InferPanel(StepPage):
         if model is None:
             self._opening = opening_model()
             self._show_the_drives()
+            self._show_the_mode()
         else:
             folder = config.cells_folder(model)
             if folder != self.cell_picker.base_path or not self._cell_looked:

@@ -48,6 +48,7 @@ from core.SBI import frame_steps, set_models
 
 from ... import plans, record_words, settings, style, texts
 from ...chain import model_label
+from ...outdated import no_model
 from ...reported import reported
 from ...remembered import SETS_BOUNDS_KEY, SETS_MODEL_KEY, SETS_PRIOR_KEY
 from ...run import history
@@ -56,7 +57,7 @@ from ...run.model import RunSpec
 from ...step_facts import (BOUNDS_BLOCKS, EXPERIMENT_UNREAD_BLOCKS, EXPERIMENT_UNREAD_TEXT, LOAD_WORDS,
                            NO_BOUNDS_BLOCKS, NO_BOUNDS_TEXT, NO_PRIOR_BLOCKS, NO_PRIOR_TEXT, SLOW_BLOCKS,
                            NONE_SAVED_BLOCKS, NONE_SAVED_TEXT, PRIOR_BLOCKS,
-                           NOT_HELD, NOTHING_HELD_TEXT, TYPED_BY_HAND, Fact, SelectionRow, bounds_words, build_words,
+                           NOT_HELD, NOTHING_HELD_TEXT, NOTHING_HELD_YET_TEXT, TYPED_BY_HAND, Fact, SelectionRow, bounds_words, build_words,
                            held_value, prior_facts, prior_in_use, saved_prior_words)
 from ...widgets.artifact_picker import ArtifactPicker, StorePicker
 from ...widgets.ask import ask
@@ -396,6 +397,7 @@ class PriorPanel(StepPage):
         self._kept_pick = None                   # the same, as the settings file gave it, until a model is applied
         self._grid_from = None                   # the bounds file the limits typed by hand were loaded from
         self._grid_trouble = ""                  # why the file selected gave the limits typed by hand none
+        self._grid_model = None                  # the model whose limits those are
         self._lists_wait = False                 # the reading after the typing stops reads neither list
         self._pending = None                     # a plan's bounds file, waiting for step 1 to apply a model
         self._pending_model = None               # the model on step 1's form that file was filled for
@@ -593,7 +595,7 @@ class PriorPanel(StepPage):
     def in_use_words(self) -> tuple:
         cfg, prior = self._held()
         if prior is None:
-            return "", NOTHING_HELD_TEXT
+            return "", NOTHING_HELD_YET_TEXT if self._draft() is None else NOTHING_HELD_TEXT
         manifest = getattr(prior, "manifest", None)
         inputs, made_for = getattr(manifest, "inputs", None), getattr(manifest, "config", None)
         built_on = recorded_file(inputs.get("bounds") if isinstance(inputs, dict) else None)
@@ -697,8 +699,8 @@ class PriorPanel(StepPage):
         while the saved view shows what is in use with nothing to apply, whatever the list of bounds files shows: after
         a Resume of limits typed by hand or of a file of another folder it selects no file, and no load is to be
         made."""
-        if self._draft() is None or self._standing is not None or self.nothing_to_apply():
-            return "", ""
+        if self._draft() is None or self._standing is not None or self.nothing_to_apply() or self._model_gone():
+            return "", ""                        # with its model gone, the step says that alone
         if not self._typed() and not self.bounds_picker.key():
             return NO_BOUNDS_TEXT, NO_BOUNDS_BLOCKS
         if self._candidate_error:
@@ -827,7 +829,7 @@ class PriorPanel(StepPage):
         its path and the moment it was written, the experiment's file among them; its trouble in a sentence when it
         cannot be built, with the words beside the button."""
         draft = self._draft()
-        if draft is None:
+        if draft is None or self._model_gone():
             self._candidate, self._candidate_key, self._candidate_error = None, None, ""
             return
         if self._typed():
@@ -986,7 +988,7 @@ class PriorPanel(StepPage):
         if parts is None or not parts[0]:
             self._grid_trouble, self._grid_from, parts = trouble, None, ({}, {}, {})
         else:
-            self._grid_from = path
+            self._grid_from, self._grid_model = path, getattr(self._draft(), "model", None)
         if parts[0] or self.bounds_grid.is_loaded():     # empty already, they are left alone: a load asks for a reading
             self.bounds_grid.load(*parts)
             self._a_stop_joined()
@@ -997,7 +999,8 @@ class PriorPanel(StepPage):
         is said when it has gone; a plan's bounds file that waits, which waits only for the model it was filled for, is
         selected
         by its name in that folder before either, and said in the plan's words when it is not there; for another model
-        it is let go, unsaid; the limits typed by hand follow."""
+        it is let go, unsaid; the limits typed by hand follow, and those of another model go, though no file of this one
+        takes their place."""
         model = getattr(draft, "model", None)
         folder = bounds_folder_of(model if model else opening_model())
         pending = self._pending if self._pending_model == model else None
@@ -1020,6 +1023,10 @@ class PriorPanel(StepPage):
         if self._kept_pick is not None and self._kept_pick[0] == model:
             self._kept_pick = None               # given back to its model: kept from last time until touched
         self._grid_from = None
+        if self.bounds_grid.is_loaded() and self._grid_model != model:
+            self.bounds_grid.load({}, {}, {})
+            self._grid_model = None
+            self._a_stop_joined()
         if self.typed_tick.isChecked():
             self._load_the_grid()
         self._edited()
@@ -1234,6 +1241,7 @@ class PriorPanel(StepPage):
     def refresh_local_gates(self) -> None:
         """What the step holds and what follows from it, and the way on to Training once a prior is in use."""
         super().refresh_local_gates()
+        self.switch_button.setVisible(not no_model())    # with no model there is no prior to load or to build
         held = self._held()[1] is not None
         self.set_next(GO_TO_TRAINING if held else "", "training" if held else None)
 

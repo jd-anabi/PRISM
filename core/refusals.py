@@ -35,14 +35,17 @@ class Refusal(ValueError):
     """Something asked for that the program will not do.
 
     ``field`` names the setting at fault by a key every front end can map to its own control or flag
-    (``FIELDS``); None for a refusal no single control answers. A ValueError, so the callers that
-    still catch one keep working while the tree is converted; ``str(exc)`` is the message.
+    (``FIELDS``); None for a refusal no single control answers. ``says_what_to_do`` marks one whose
+    message says itself how to go on, where the setting named is not what is to be changed: a front
+    end adds no place to it. A ValueError, so the callers that still catch one keep working while the
+    tree is converted; ``str(exc)`` is the message.
     """
 
-    def __init__(self, message: str, *, field: str | None = None):
+    def __init__(self, message: str, *, field: str | None = None, says_what_to_do: bool = False):
         super().__init__(message)
         self.message = message
         self.field = field
+        self.says_what_to_do = says_what_to_do
 
 
 # The refusal's counterpart: what is judged rather than refused. It lives HERE, beside Refusal, so that a

@@ -933,6 +933,7 @@ def test_no_training_is_begun_while_the_models_file_is_not_the_one_prism_read(ow
     each refused under the model before anything is read or written, saying to start PRISM again, since a training kept then
     would name one file and simulate the other. An inference, which keeps nothing to resume, goes on. With the file as PRISM
     read it, each goes on."""
+    from core.gui import fields
     held = _loaded(own, tmp_path)
     kept = _kept_as_stopped(own, held.cfg, held.prior, _experiment())
     stages = held.stages(held.one)
@@ -946,6 +947,7 @@ def test_no_training_is_begun_while_the_models_file_is_not_the_one_prism_read(ow
         for stage, start in begins.items():
             with pytest.raises(Refusal) as refused:
                 start()
+            assert fields.fix_of(refused.value, here="training") == ""      # it says itself how to go on
             assert (refused.value.field, str(refused.value)) == ("model", (
                 f"The file of the model {TYPED_MODEL}, {file}, was changed or taken away since PRISM read it, and a training "
                 f"begun now could not be resumed. Start PRISM again, so that it reads the file as it is now.")), stage

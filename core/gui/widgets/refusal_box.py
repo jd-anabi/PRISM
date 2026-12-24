@@ -34,7 +34,7 @@ def show_refusal(parent, exc, here: "str | None" = None) -> None:
     box.setIcon(QMessageBox.Warning)                  # user input, not a crash
     box.setWindowTitle("Check your inputs")
     box.setText(exc.message)
-    fix = gui_fields.fix_sentence(exc.field, here=here)
+    fix = gui_fields.fix_of(exc, here=here)
     if fix:
         box.setInformativeText(fix)
     box.setStandardButtons(QMessageBox.Ok)

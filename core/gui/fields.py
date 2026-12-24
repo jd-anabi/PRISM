@@ -250,3 +250,9 @@ def fix_sentence(key: str | None, here: str | None = None) -> str:
     if here is not None and key in ON_THIS_PAGE and here in ASKED_ON.get(key, (here,)):
         return ON_THIS_PAGE[key]
     return entry or ""
+
+
+def fix_of(refused, here: str | None = None) -> str:
+    """Where to fix what ``refused``, a ``Refusal``, names, as ``fix_sentence`` says it; "" for one whose message says
+    itself how to go on."""
+    return "" if getattr(refused, "says_what_to_do", False) else fix_sentence(refused.field, here=here)

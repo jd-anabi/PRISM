@@ -5022,7 +5022,7 @@ def test_the_help_key_opens_help(monkeypatch):
         window.hide()
 
 
-def test_escape_in_the_rail_gives_the_keyboard_back_to_the_page_and_elsewhere_moves_nothing(monkeypatch):
+def test_escape_in_the_rail_gives_the_keyboard_back_to_the_page_and_elsewhere_moves_nothing(typed_listed, monkeypatch):
     """Escape in the rail, on the row of the place in sight or on another row the arrows reached, gives the page in
     sight its first setting, as a shortcut gives it; on a page whose every setting another page's run has locked, the
     page's first control that is not a button, never the rail again, and from the run's foot the same; over the run's

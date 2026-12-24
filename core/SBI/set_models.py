@@ -161,7 +161,7 @@ def refuse_a_file_changed(model: str) -> None:
     if not same:
         raise Refusal(f"The file of the model {model}, {path}, was changed or taken away since PRISM read it, and a training "
                       f"begun now could not be resumed. Start PRISM again, so that it reads the file as it is now.",
-                      field="model")
+                      field="model", says_what_to_do=True)
 
 
 def _driven_by(experiment) -> tuple:

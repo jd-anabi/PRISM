@@ -489,6 +489,16 @@ def test_the_round_hands_its_observation_by_its_id_to_be_read_in_its_run(monkeyp
     assert not isinstance(fault.value, Refusal) and str(fault.value) == "observation.pt is not a tensor"
 
 
+def test_a_refusal_that_says_what_to_do_has_no_place_named_beneath_it():
+    """A refusal whose message says itself how to go on names a setting that is not what is to be changed: nothing stands
+    beneath it. Any other is told where its setting is."""
+    from core.gui import fields as gui_fields
+    from core.refusals import Refusal
+    said = Refusal("Start PRISM again.", field="model", says_what_to_do=True)
+    assert gui_fields.fix_of(said) == "" == gui_fields.fix_of(said, here="training")
+    assert gui_fields.fix_of(Refusal("No such model.", field="model")) == gui_fields.fix_sentence("model") != ""
+
+
 def test_every_field_key_has_a_window_control_and_the_fix_sentences_name_it():
     """The window's half of the refusal contract. A Refusal names its field by a key and never a box,
     tab, button or flag; the yellow "Check your inputs" box gets its "how to fix here" line from ONE

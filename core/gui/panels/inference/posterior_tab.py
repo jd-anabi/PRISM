@@ -703,10 +703,14 @@ class PosteriorPanel(StepPage):
         return [ident for ident, box in self.average_boxes if box.isChecked()]
 
     def _average_ticked(self, *_args) -> None:
+        """How many trainings are ticked, and whether they can be averaged now: as many as an average takes, with no run
+        live, and with a model and a prior in use that can still be gone on from."""
         count = len(self.ticked())
+        otherwise = getattr(self._screen, "outdated", dict)()
         self.average_ticked.setText(AVERAGE_TICKED.format(count))
         self.average_button.setEnabled(set_readings.FEWEST_AVERAGED <= count <= set_readings.MOST_TRAININGS
-                                       and not controller().is_live() and self._held()[0] is not None)
+                                       and not controller().is_live() and self._held()[0] is not None
+                                       and "model" not in otherwise and "prior" not in otherwise)
 
     def _select_in_table(self, ident: str) -> None:
         at = next((index for index, m in enumerate(self._saved) if m.id == ident), None)

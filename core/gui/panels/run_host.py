@@ -233,7 +233,7 @@ class RunHost:
         box and is deliberately not a run host. What stays here is the page's own line, because only
         a page has those -- Records records the sentence on its own status line instead.
         """
-        fix = gui_fields.fix_sentence(exc.field)
+        fix = gui_fields.fix_of(exc)
         self.own_line(f"{exc.message} {fix}".rstrip(), "warning")
         show_refusal(self, exc)
 

@@ -598,6 +598,32 @@ _RULE_TABLE = {
 }
 
 
+def test_what_the_steps_after_hold_is_not_done_while_step_1_is_to_be_made_good():
+    """With its model gone, or its units changed, a step that holds a prior or a posterior does not read "Done": it says
+    what it holds and what it needs, and cannot start; the first step alone is in hand. With the model as it was, both are
+    done again."""
+    from core.gui import outdated
+    from tests._fixtures import sets_draft
+    held = _session(draft=sets_draft(), inf_prior=SimpleNamespace(name="p"), posterior=SimpleNamespace(name="q"))
+    for needs, words in ((outdated.NEEDS_A_MODEL, "needs a model"),
+                         (outdated.NEEDS_THE_STEP, "needs step 1 applied again")):
+        states = chain.step_states(held, outdated={"model": outdated.Outdated("Not in PRISM", "", "", needs)})
+        for state, name in ((states[1], "p"), (states[2], "q")):
+            assert (state.marker, state.detail, state.rail_words, state.can_start, state.done) == (
+                "warn", f"{name}: {words}", f"Attention: {words}", False, False), state
+        assert chain.step_in_hand(states) == "model"
+    assert [state.word for state in chain.step_states(held)[1:3]] == ["Done", "Done"]
+
+
+def test_with_no_model_to_infer_from_home_asks_for_one_with_a_parameter():
+    """Models are there and none has a parameter to infer: step 1 lists none, so Home's next step is not to choose one but
+    to give PRISM one that has, and its button opens Your own models."""
+    held = _session()
+    step = chain.next_step(held, chain.step_states(held, no_model=True))
+    assert (step.heading, step.part) == ("Next: type or import a model with a parameter to infer", "models")
+    assert chain.next_step(held, chain.step_states(held)).heading == "Next: choose a model"
+
+
 def test_the_name_of_a_model_that_can_no_longer_be_gone_on_from_is_spoken_as_it_is_written():
     """The rail speaks a step whose model is gone, or whose units changed, by the model's own name, no letter of it changed;
     and the step after it by its words."""

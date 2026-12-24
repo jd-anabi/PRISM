@@ -357,6 +357,95 @@ def test_limits_typed_by_hand_stay_as_their_model_comes_back(empty, monkeypatch,
     stands("the model back")
 
 
+def test_limits_typed_for_one_model_do_not_stand_for_another(empty):
+    """Step 2's limits typed by hand for one model, and step 1 applied with another whose folder holds no bounds file: the
+    first one's limits go, so that no build reads them, and the page says that there are none. A model with a file of its
+    own brings that file's."""
+    import dataclasses
+    typed_models._experiment(typed_models._saved("OTHERCELL"))
+    bare = typed_models._saved("BARECELL")
+    typed_models._experiment(bare)
+    for file in config.bounds_folder(bare).glob("*"):
+        file.unlink()
+    model = typed_models._saved("MYCELL")
+    used = typed_models._in_use(model, typed_models._experiment(model), posterior=False)
+    prior, session = used.screen.prior_panel, used.screen.session
+    prior.on_draft_set(session.draft)
+    prior.show_view("build")
+    prior.bounds_picker.restore_key("default.json")
+    prior.typed_tick.setChecked(True)
+    prior.bounds_grid._rows[("PARAM", "k")].lo.setText("0.625")
+    session.draft = dataclasses.replace(session.draft, model=bare)
+    prior.on_draft_set(session.draft)
+    prior.read_facts()
+    assert not prior.bounds_grid.is_loaded() and prior.typed_tick.isChecked() and prior._candidate is None
+    assert not prior.foot.main_button.isEnabled()
+    session.draft = dataclasses.replace(session.draft, model="OTHERCELL")
+    prior.on_draft_set(session.draft)
+    prior.bounds_picker.restore_key("default.json")
+    prior._load_the_grid()
+    assert prior.bounds_grid._rows[("PARAM", "k")].lo.value_or_none() != 0.625
+
+
+def test_with_its_model_gone_a_step_says_that_once(empty, monkeypatch, tmp_path):
+    """A model with a prior in use on typed limits, deleted beside another: step 2 says that it is gone and nothing more
+    of its limits, or of how step 1's form, which shows the other model now, differs from the usual."""
+    app = qt_app()
+    typed_models._experiment(typed_models._saved("ANOTHER"))
+    model = typed_models._saved("MYCELL")
+    typed_models._experiment(model, name="aside")
+    used = typed_models._in_use(model, typed_models._experiment(model), posterior=False)
+    window, screen, prior = used.window, used.screen, used.screen.prior_panel
+    prior.on_draft_set(screen.session.draft)
+    prior.show_view("build")
+    prior.bounds_picker.restore_key("default.json")
+    prior.typed_tick.setChecked(True)
+    _shown(app, window)
+    _delete(window, monkeypatch, model, tmp_path / "bin")
+    prior.read_facts()
+    said = _facts(prior)
+    assert sum("MYCELL" in sentence for _kind, sentence in said) == 1, said
+    assert not any("No plan" in sentence for _kind, sentence in said), said
+    assert not prior.form.rows["bounds_typed"].in_error(), said
+
+
+def test_a_model_file_another_program_holds_is_read_once_it_is_let_go(empty, monkeypatch):
+    """A model's file that cannot be opened as PRISM reads the folder is said to be unread; let go again, with nothing in
+    the folder changed, it is read as the window next comes to the front."""
+    typed_models._saved("BESIDE")
+    folder = typed_models._saved("HELDCELL")
+    file = config.model_folder(folder) / "HELDCELL.json"
+    held, real = [file], Path.read_bytes
+
+    def reads(self):
+        if self in held:
+            raise PermissionError(13, "Permission denied")
+        return real(self)
+
+    monkeypatch.setattr(Path, "read_bytes", reads)
+    registry.unregister("HELDCELL")
+    registry.load_user_models()
+    assert "HELDCELL" not in registry.user_model_names() and [path for path, _why in registry.load_errors] == [file]
+    assert not registry.load_what_came()                    # held still: nothing changed
+    held.clear()
+    assert registry.load_what_came() and "HELDCELL" in registry.user_model_names() and not registry.load_errors
+
+
+def test_a_model_with_no_parameter_alone_is_said_to_leave_nothing_to_infer(empty, monkeypatch):
+    """The one model PRISM holds has no parameter: step 1 cannot list it, and neither the rail nor Home, past its first
+    opening, asks to choose a model; Home asks for one with a parameter to infer."""
+    from core.gui import chain
+    from core.SBI import set_models
+    monkeypatch.setattr(chain, "first_time", lambda **_held: False)
+    typed_models._saved("NOTHINGTOINFER")
+    monkeypatch.setattr(set_models, "is_typed", lambda _model: False)
+    window = build_window()
+    window.go_to("inference", "model")
+    window.go_to("home")
+    assert "Next: type or import a model with a parameter to infer" in _words(_home(window)), _words(_home(window))
+    assert window.part("inference").step_states()[0].rail_words == "Now: type or import one"
+
+
 def test_what_a_person_changed_since_a_model_went_stays_as_its_model_comes_back(empty, monkeypatch, tmp_path):
     """The model in use is deleted, step 1's form moves to another, and there a person chooses another experiment: that is a
     change, said as one, and stands when the model comes back. So does the form of another model applied in its place."""
@@ -897,6 +986,22 @@ def test_changed_units_are_said_until_step_1_is_applied_again(empty, monkeypatch
     forget_asked()
     assert screen.outdated() == {} and screen.session.posterior is None
     assert not any("have changed" in sentence for _kind, sentence in _facts(step1))
+
+
+def test_trainings_are_not_averaged_with_a_model_that_is_another_one_now(empty, monkeypatch):
+    """Two trainings ticked to average: the press is offered while the model in use is the one step 1 applied, and not once
+    its units have changed, when the average could only be refused."""
+    model = typed_models._saved("AVERAGED")
+    screen = typed_models._in_use(model, typed_models._experiment(model)).screen
+    page = screen.posterior_panel
+    monkeypatch.setattr(page, "ticked", lambda: ["one", "other"])
+    page.refresh_local_gates()
+    assert page.average_button.isEnabled()
+    units = config.units_file(model)
+    units.write_text(units.read_text(encoding="utf-8").replace("nm", "um"), encoding="utf-8")
+    screen.read_the_model()
+    page.refresh_local_gates()
+    assert "model" in screen.outdated() and not page.average_button.isEnabled()
 
 
 # ── what a plan leaves out ──

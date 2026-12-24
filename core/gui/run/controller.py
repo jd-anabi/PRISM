@@ -1116,7 +1116,7 @@ class RunController(QObject):
         page of the look says it as it says one made at its own button: where to fix it is said from the step it stands
         on."""
         from .. import fields as gui_fields
-        return f"{exc.message} {gui_fields.fix_sentence(exc.field, here=getattr(run.host, 'step', None))}".rstrip()
+        return f"{exc.message} {gui_fields.fix_of(exc, here=getattr(run.host, 'step', None))}".rstrip()
 
     def _failure_page(self, run: _Run, last: RunStatus, failure) -> tuple:
         """What a run that failed says of its failure: its sentence, as its status says it to the foot and Home; and

@@ -604,7 +604,7 @@ class MainWindow(QMainWindow):
             return inference.step_states()
         offered = getattr(self, "_offers", ())
         return chain.step_states(SbiSession(), label=record_words.label_of, kept=continuing.for_the_steps(offered),
-                                 kept_round=continuing.for_the_round(offered), no_model=outdated.no_model())
+                                 kept_round=continuing.for_the_round(offered), no_model=outdated.none_to_infer())
 
     def _home_facts(self) -> HomeFacts:
         """What Home states, read now: Parameter inference's session and its six steps as last worked out (before

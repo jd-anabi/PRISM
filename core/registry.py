@@ -41,6 +41,8 @@ load_errors: list = []
 
 # What stood among the models as they were read last (``_standing``); None before the first reading (``load_what_came``).
 _read_last: "tuple | None" = None
+# Whether that reading met a model file it could not open, one another program held.
+_held_by_another = False
 
 
 def get(name: str) -> "ModelSpec | None":
@@ -156,10 +158,11 @@ def load_what_came() -> bool:
     """The models' folder read again where what stands in it is not what stood there at the last reading: a model, or a
     folder PRISM cannot read one in, put there by hand while PRISM is open, changed or taken away. A model whose name none
     registered has is registered. One registered stays as it was read, whatever became of its file since, for what is in
-    use was made with it: that its file can be read no longer is a line of ``load_errors``, beside the model. Whether that
+    use was made with it: that its file can be read no longer is a line of ``load_errors``, beside the model. A file that
+    could not be opened, one another program held, is tried again though nothing in the folder moved. Whether that
     changed what this module holds, a model or a line of ``load_errors``. A process that has not read the folder yet reads
     nothing here."""
-    if _read_last is None or _standing() == _read_last:
+    if _read_last is None or (_standing() == _read_last and not _held_by_another):
         return False
     names, said = user_model_names(), list(load_errors)
     _read_the_models(frozenset(names))
@@ -175,11 +178,11 @@ def load_user_models() -> None:
 def _read_the_models(stay: frozenset = frozenset()) -> None:
     """The one reading of the models' folder, those named in ``stay`` left as they are registered: a file of theirs is read
     for what is wrong with it alone, and not at all while it holds what they were registered from."""
-    global _read_last
+    global _read_last, _held_by_another
     from core.Helpers import model_store
 
     load_errors.clear()
-    _read_last = _standing()
+    _read_last, _held_by_another = _standing(), False
     for path in model_store.list_user_models():
         held = get(Path(path).stem) if Path(path).stem.upper() in stay else None
         try:
@@ -204,4 +207,5 @@ def _read_the_models(stay: frozenset = frozenset()) -> None:
             ))
         except Exception as e:                                  # noqa: BLE001 -- one bad file must not
             load_errors.append((Path(path), str(e)))            # brick startup
+            _held_by_another = _held_by_another or isinstance(e, OSError)
     load_errors.extend(_read_last[1])

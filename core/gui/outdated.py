@@ -66,6 +66,13 @@ def no_model() -> bool:
     return not registry.user_model_names()
 
 
+def none_to_infer() -> bool:
+    """Whether no model PRISM holds can be used by a step: it holds none, or none has a parameter to infer."""
+    from core import registry
+    from core.SBI import set_models
+    return not any(set_models.is_typed(name) for name in registry.user_model_names())
+
+
 def gone_here(session) -> str:
     """That the model ``session`` holds is no longer in PRISM, as a page says it on which the ways to give PRISM a model
     stand; "" for one that is, and with none applied."""

@@ -364,6 +364,8 @@ READS_TEXT = "With the kind of observation applied in step 1, a posterior traine
 SAVED_PRIOR_TEXT = "Made {}, for {}: {} parameters, built on {}."
 PRIOR_IN_USE_TEXT = "Built on {}, {} parameters. Saved as a record."
 NOTHING_HELD_TEXT = "Choose a bounds file, then load a saved prior or build a new one."
+#: The same with no model applied, whose folder holds the bounds files.
+NOTHING_HELD_YET_TEXT = "Apply a model in step 1, then load a saved prior or build a new one."
 
 
 def length_words(seconds: float) -> str:

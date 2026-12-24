@@ -47,12 +47,15 @@ here to a first result", and the latest records, since Records can be read witho
 the same two buttons, and says "Needs a model: type one, or import one."; each step after it says "Needs a
 model: PRISM holds none. Type or import one in step 1, Model and options." Where a model is applied and was
 the last one, Home and every step say that it is gone, and that importing it again brings back what is in use.
+In the rail, a step that holds something reads "Attention", not "Done", while its model is gone or step 1 is to
+be applied again.
 
 **A model put among yours by hand** is seen the next time a part or a step is opened. A model PRISM holds
 stays as PRISM read it, whatever becomes of its file, until PRISM is started again or any model is saved or
 imported, which reads every model's file again. One whose file is gone or can be read no longer stays as it
 was read even then, until the next start; its row under Your own models says when its file can be read no
-longer, with why. No run that trains starts while the file is another one than PRISM read. An average already
+longer, with why. A file that another program held as PRISM read the folder is tried again the next time a part
+or a step is opened. No run that trains starts while the file is another one than PRISM read. An average already
 going does not look again before its next training: leave the model's file alone while it runs.
 
 Home's first opening with a model and nothing made yet asks "What do you want to do?" and offers **Begin

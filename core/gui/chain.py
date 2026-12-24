@@ -167,13 +167,14 @@ def step_states(session, *, live: str | None = None, stopping: bool = False, pen
     kept training to resume, by its place in an average and the pass it holds, or an average begun and not finished,
     by the trainings it finished; anything offered to step 6 changes nothing of step 3. ``kept_round`` is what they
     offer step 6, the same way: a kept narrowing round to resume, or a narrowing round's average to continue.
-    ``no_model`` says that PRISM holds no model, so that with none applied step 1 has one typed or imported, and every step
-    after it needs one. ``outdated`` is what the session holds that can no longer be gone on from, by the step that holds
+    ``no_model`` says that PRISM holds no model a step could use, none at all or none with a parameter to infer, so that
+    with none applied step 1 has one typed or imported, and every step after it needs one. ``outdated`` is what the session holds that can no longer be gone on from, by the step that holds
     it (``core.gui.outdated.read``): that step reads "Attention" with why, and is in hand again, and the steps after it
-    need what it is to hold in its place.
+    need what it is to hold in its place; one of them that holds something while the model is not what it was reads
+    "Attention" too, with what it needs beside what it holds.
 
-    For each step the first rule that holds decides: a live run, what can no longer be gone on from, a change not
-    applied, what the step holds, for steps 3 and 6 what is offered to them, which needs nothing first since a kept
+    For each step the first rule that holds decides: a live run, what can no longer be gone on from, what the step holds
+    with step 1 to be made good first, a change not applied, what the step holds, for steps 3 and 6 what is offered to them, which needs nothing first since a kept
     training names its own records and a continuation loads them, what the step needs first, and last "Now" for the step
     in hand or "To come" for any other."""
     draft = getattr(session, "draft", None)
@@ -228,6 +229,9 @@ def step_states(session, *, live: str | None = None, stopping: bool = False, pen
             why = outdated[key]
             words = f"{why.words[:1].lower()}{why.words[1:]}"
             states.append(_state(key, "warn", f"{holds[key]}: {words}", f"Attention: {words}", can_start, outdated=why))
+        elif first and needs[key] is not None and holds[key] is not None:
+            words = f"{first[:1].lower()}{first[1:]}"
+            states.append(_state(key, "warn", f"{holds[key]}: {words}", f"Attention: {words}", False))
         elif key in pending:
             states.append(_state(key, "warn", "Changed, not applied", "Changed, not applied", can_start,
                                  holds[key] is not None, may))
@@ -337,6 +341,13 @@ _NEXT = {
 }
 
 
+#: Home's next step where PRISM holds models and none has a parameter to infer, so that step 1 lists none: with no model at
+#: all Home shows the ways to one in its place.
+_NONE_TO_INFER = Next("Next: type or import a model with a parameter to infer",
+                      "No model PRISM holds has a parameter, so there is nothing to infer yet.", "Open Your own models",
+                      "models", None)
+
+
 def next_step(session, states, *, run=None, picks=None, offers=(), checks=None) -> Next:
     """The one next step Home offers. ``run`` is the run's status (read by its attributes: its state, word and name,
     place, the reason it needs someone and how it ended, in words), None for none; ``picks`` what was in use last time
@@ -387,6 +398,8 @@ def next_step(session, states, *, run=None, picks=None, offers=(), checks=None) 
     if in_hand == "checks":
         headline = getattr(checks, "headline", "")
         return replace(_NEXT["checks"], sentence=headline if isinstance(headline, str) else "")
+    if in_hand == "model" and any(state.key == "model" and state.detail == _NONE_TO_CHOOSE for state in states):
+        return _NONE_TO_INFER
     if in_hand is not None:
         why = next((getattr(state, "outdated", None) for state in states if state.key == in_hand), None)
         if why is None:

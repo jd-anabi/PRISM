@@ -32,6 +32,7 @@ from datetime import datetime
 from PySide6.QtCore import QEvent, QSize, Qt, QTimer
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QPushButton, QStackedWidget, QVBoxLayout, QWidget
 
+from core import registry
 from core.refusals import Refusal
 
 from ... import design, fields, keys, plans, record_words, style
@@ -434,7 +435,14 @@ class StepPage(RunHost, QWidget):
         screen = self._screen
         if plans.HEADING_OF.get(self.step) is None or not hasattr(screen, "plan_source"):
             return ()
+        if self.step != "model" and self._model_gone():
+            return ()                            # step 1 shows another model's settings now
         return plans.plan_facts(screen, plans.headings_to(self.step))
+
+    def _model_gone(self) -> bool:
+        """Whether the model step 1 applied is no longer in PRISM."""
+        model = getattr(getattr(self.session, "draft", None), "model", None)
+        return isinstance(model, str) and bool(model) and registry.get(model) is None
 
     def _others_pending(self) -> list:
         """The steps before this one whose page shows changes they have not applied, each with what this step's run uses
@@ -716,7 +724,7 @@ class StepPage(RunHost, QWidget):
         the facts. A refusal of a name is told in the window's words for a name taken, unless ``as_said``: one that
         refuses the name for another reason than the store's. ``fix`` is where to fix it when the sentence says it all
         itself, or None for the window's own table of controls."""
-        fix = fields.fix_sentence(exc.field, here=self.step) if fix is None else fix
+        fix = fields.fix_of(exc, here=self.step) if fix is None else fix
         said = exc.message
         names = self.names
         # the store's sentence names an "artifact", or "a observation", and asks for a rename the window cannot make

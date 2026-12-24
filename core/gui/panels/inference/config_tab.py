@@ -1404,7 +1404,7 @@ class ConfigPanel(StepPage):
     def _marked_elsewhere(self, exc) -> bool:
         """A refusal of the rough report's run stands under its page's own row, the page opened again when it was left;
         one of a row of the form shows the form again, in whose place the page stands."""
-        if self._rough_asked and exc.field in self.rough_page.form.rows:
+        if self._rough_asked and self._listed() and exc.field in self.rough_page.form.rows:
             if not self.rough_open:
                 self.show_rough(True)
             target = self.rough_page.mark(exc.field, exc.message)
