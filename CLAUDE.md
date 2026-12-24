@@ -152,18 +152,21 @@ tests the fast gate runs, every session guard and per-test check in `tests/conft
   every launch, and only the name of the plan last used with each model, and when, is kept, for the
   picker's hint. Nor are the report page's confirming posteriors, which open on "None", nor the rough
   report's bounds file, which opens on the one step 2 remembers and moves nothing there.
-- `Resources/Models/<model>/` holds one model's inputs: its model file (a model of one's own),
-  `units.txt`, and the folders `bounds/`, `cells/`, `plans/` and `experiments/`. The bounds file
+- `Resources/Models/<model>/` holds one model's inputs: its model file, its units file
+  (`units.json` or `units.txt`), and the folders `bounds/`, `cells/`, `plans/` and `experiments/`. PRISM
+  ships no model: each is typed or imported in the window, and is the owner's own. A bounds, cell or units
+  file is read as JSON or as text, by its ending (`core/Helpers/input_files.py`); a name that stands in
+  both is refused, naming both. The bounds file
   declares WHICH parameters are inferred and over what box; a typed model reads its parameters by
   name, whatever the file's order, and its prior is screened on its own kernel; a prior an earlier
   PRISM made is refused; a cell's model comes from the folder above its `cells/`; a run
   plan is `Models/<model>/plans/<name>.txt`, read by `core/plans.py`, an experiment
-  `Models/<model>/experiments/<name>.json`, and a bench experiment, which the Inference step writes
+  `Models/<model>/experiments/<name>.json`, typed on its page of the window or by hand, and a bench
+  experiment, which the Inference step writes
   from its table of recordings as each inference on recordings starts,
   `Models/<model>/experiments/bench/<observation>.json`; like the bounds and cell files they are
-  tracked in git and committed before a long run, so that the run's records are not stamped as made
-  from a changed tree (no plan is shipped; the first is saved from the window; the Training and
-  Narrowing round steps say, marked Attention, each file under the model's folder not committed).
+  ignored by git, and a record does not need them kept: each holds a copy of the files it was made from
+  (no plan is shipped; the first is saved from the window).
   Everything generated lives
   under `Artifacts/<kind>/<name>__<id>/` with a `manifest.json` and a `log.txt` of that run's records
   — every `core` record and Python warning since the outermost public entry began, stamped
