@@ -3542,7 +3542,7 @@ def test_a_row_of_your_own_models_says_what_the_model_holds_and_what_used_it(tmp
     with _own_models(tmp_path / "bare", monkeypatch):
         bare = build_window().part("models")
         said, = bare._model_rows
-        assert said.plain_text() == "No model yet. Type one, or import a model's folder."
+        assert said.plain_text() == "No model here. Type one, or import a model's folder."
 
 
 def test_an_import_from_the_page_says_what_came_in_and_what_did_not(tmp_path, monkeypatch):

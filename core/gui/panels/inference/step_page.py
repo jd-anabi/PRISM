@@ -36,11 +36,13 @@ from core.refusals import Refusal
 
 from ... import design, fields, keys, plans, record_words, style
 from ...chain import model_label
+from ...outdated import GONE_BLOCKS
 from ...reported import reported
 from ...run.controller import controller
 from ...run.retry import NOTED_TEXT
 from ...run.view import RunView
-from ...step_facts import Fact, ordered, pending_words, reading_words, reason_beside, refused_facts
+from ...step_facts import (UNLISTED_MODEL_BLOCKS, Fact, ordered, pending_words, reading_words, reason_beside,
+                           refused_facts)
 from ...widgets.ask import ask
 from ...widgets.facts import Foot
 from ...widgets.figure_stack import FigureStack
@@ -376,6 +378,8 @@ class StepPage(RunHost, QWidget):
         refused = tuple(fact for sentence, why in self.form.refusals() for fact in refused_facts((sentence,), why))
         first, alone = self._held_off()
         own = tuple(self.facts_from_form())              # asked for in any case: it draws the rows' own lines too
+        if any(fact.blocks == GONE_BLOCKS for fact in first):     # which says more than that the model is not listed
+            own = tuple(fact for fact in own if fact.blocks != UNLISTED_MODEL_BLOCKS)
         facts = first if alone else ordered(((self._head_fact,) if self._head_fact is not None else ()) + refused + first
                                             + own)
         self._say_changed()
@@ -401,14 +405,15 @@ class StepPage(RunHost, QWidget):
         """Under each selection row that shows something other than what the step holds, "Changed, not applied" and what
         is in use, unless the page says something of its own there that stops the start, or a refusal with words of its
         own stands there until the row is edited (the row is still counted as changed); the line goes when the choice is
-        put back or applied. How many there are stands in "In use", and the fold counts those it holds."""
+        put back or applied. How many there are stands in "In use", and the fold counts those it holds. Nothing is said of a
+        row nobody changed (``moved_by_itself``)."""
         changed = []
         for selection in self.selection_rows():
             row = self.form.rows.get(selection.key)
             if row is None:
                 continue
             said = self._said_changed.pop(selection.key, None)
-            if selection.changed():
+            if selection.changed() and not self.moved_by_itself(selection):
                 changed.append(row)
                 if not row.in_error() and not row.holds_its_own_refusal():
                     self._said_changed[selection.key] = selection.line()
@@ -417,6 +422,11 @@ class StepPage(RunHost, QWidget):
                 row.set_line("", "")
         self.in_use.set_pending(len(changed))
         self.form.fold.set_changed(changed)
+
+    def moved_by_itself(self, _selection) -> bool:
+        """Whether a selection row that shows something other than what the step holds was changed by no person, its page
+        having let go of what is no longer there: never, but on a page that says so."""
+        return False
 
     def plan_lines(self) -> tuple:
         """What "Before you start" says of the plan in use for this step's run: the plan, or no plan, and every
@@ -468,7 +478,8 @@ class StepPage(RunHost, QWidget):
         does, and only then: what the rail last heard is read off the screen."""
         screen = self._screen
         told = self.step in getattr(screen, "pending_shown", ())
-        if screen is not None and told != any(selection.changed() for selection in self.selection_rows()):
+        if screen is not None and told != any(selection.changed() and not self.moved_by_itself(selection)
+                                              for selection in self.selection_rows()):
             screen.recompute_states()
 
     def refresh_local_gates(self) -> None:

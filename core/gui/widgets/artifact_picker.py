@@ -54,6 +54,7 @@ class ArtifactPicker(QWidget):
         self.base_path = Path(base_path)
         self._keep = keep
         self.keeps_selection = keeps_selection
+        self._went = ""                         # the file selected as it went from the folder: selected again as it comes back
         if keeps_selection:
             self.combo = _held_list(self, hint)
             self.refresh()
@@ -75,7 +76,9 @@ class ArtifactPicker(QWidget):
 
     def refresh(self):
         if self.keeps_selection:
-            _relisted(self.combo, self._fill, self.key(), self.selected_path, self.selected_path())
+            wanted = self.key() or self._went
+            _relisted(self.combo, self._fill, wanted, self.selected_path, self.selected_path())
+            self._went = "" if self.key() else wanted
             return
         self.combo.clear()
         self._fill()
@@ -117,6 +120,7 @@ class ArtifactPicker(QWidget):
         selection alone rather than blanking the combo with setCurrentIndex(-1). A list that keeps its
         selection selects nothing then: it never shows a file that was not chosen."""
         if self.keeps_selection:
+            self._went = ""
             self.combo.setCurrentIndex(self.combo.findData(key) if key else -1)
             return
         if not key:
@@ -136,7 +140,7 @@ class ArtifactPicker(QWidget):
         """
         if self.keeps_selection:
             wanted, before = self.key() if restore_key is None else restore_key, self.selected_path()
-            self.base_path = Path(base_path)
+            self.base_path, self._went = Path(base_path), ""
             _relisted(self.combo, self._fill, wanted, self.selected_path, before)
             return
         self.base_path = Path(base_path)

@@ -299,10 +299,10 @@ class InferenceScreen(QWidget):
                                                                     goes_on=self.goes_on_from("checks"))
 
     def pending(self) -> frozenset[str]:
-        """The steps whose page shows a choice other than what the step holds: each page that has rows that pick what
-        its step holds is asked."""
-        return frozenset(panel.step for panel in self.panels()
-                         if any(row.changed() for row in getattr(panel, "selection_rows", tuple)()))
+        """The steps whose page shows a choice other than what the step holds, which a person made: each page that has rows
+        that pick what its step holds is asked, and a row that moved by itself (``StepPage.moved_by_itself``) is none."""
+        return frozenset(panel.step for panel in self.panels() if any(
+            row.changed() and not panel.moved_by_itself(row) for row in getattr(panel, "selection_rows", tuple)()))
 
     def show_step(self, name: str) -> None:
         """Show the step whose key is ``name``, whether or not it can start; KeyError, naming it, for a key that

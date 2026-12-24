@@ -519,18 +519,23 @@ class MainWindow(QMainWindow):
             if models.import_a_model():
                 self.go_to("models", "list")
         elif action == "type_an_experiment":
-            if models.open_experiment(needs_an_experiment(), ""):
+            model = needs_an_experiment()
+            if not model:                                    # one came by hand since Home was read, which reads again
+                self._store_changed()
+            elif models.open_experiment(model, ""):
                 self.go_to("models", "experiment")
 
     def _look_for_models(self) -> None:
-        """With no model, what stands among the models is read again where it changed since it was last read, a person
-        having put a folder there by hand, or taken one away; and where that changed the models or what PRISM could not
-        read, the list of Your own models is made again and every part hears of it. Nothing while a run is live."""
+        """What stands among the models is read again where it changed since it was last read, a person having put a folder
+        there by hand, or taken one away; and where that changed the models or what PRISM could not read, the list of Your
+        own models is made again and every part hears of it, Home of what was in use last time too, whose model may be one
+        that came back. Nothing while a run is live."""
         if controller().is_live() or not registry.load_what_came():
             return
         models = self._built.get("models")
-        if models is not None:
-            models.refresh_models()
+        if isinstance(models, ModelsScreen):
+            models.models_came()
+        self._stored = None
         self._on_user_models_changed()
 
     def _experiment_saved(self, model: str, name: str, from_step: bool) -> None:
@@ -629,7 +634,7 @@ class MainWindow(QMainWindow):
         facts = HomeFacts(session, self._step_states(), status, records, has_runs=bool(runs) or status.live,
                           runs=runs, picks=picks, offers=offers, notice=notice, checks=checks)
         if outdated.no_model():
-            return replace(facts, no_model=True, unread=_unread_folders())
+            return replace(facts, no_model=True, unread=_unread_folders(), gone=outdated.gone_here(session))
         if chain.first_time(has_records=bool(records), has_runs=facts.has_runs, session=session):
             return replace(facts, needs_an_experiment=needs_an_experiment())
         return facts

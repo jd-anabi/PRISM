@@ -153,31 +153,43 @@ def _standing() -> tuple:
 
 
 def load_what_came() -> bool:
-    """With no model registered, the models' folder read again where what stands in it is not what stood there at the last
-    reading: a model, or a folder PRISM cannot read one in, put there by hand while PRISM is open, changed or taken away.
-    Whether that changed what this module holds, a model or a line of ``load_errors``. With a model registered nothing is
-    looked at, so that what came meanwhile is still new once that model is deleted; and a process that has not read the
-    folder yet reads nothing here."""
-    if _read_last is None or user_model_names() or _standing() == _read_last:
+    """The models' folder read again where what stands in it is not what stood there at the last reading: a model, or a
+    folder PRISM cannot read one in, put there by hand while PRISM is open, changed or taken away. A model whose name none
+    registered has is registered. One registered stays as it was read, whatever became of its file since, for what is in
+    use was made with it: that its file can be read no longer is a line of ``load_errors``, beside the model. Whether that
+    changed what this module holds, a model or a line of ``load_errors``. A process that has not read the folder yet reads
+    nothing here."""
+    if _read_last is None or _standing() == _read_last:
         return False
-    said = list(load_errors)
-    load_user_models()
-    return bool(user_model_names()) or load_errors != said
+    names, said = user_model_names(), list(load_errors)
+    _read_the_models(frozenset(names))
+    return user_model_names() != names or load_errors != said
 
 
 def load_user_models() -> None:
     """Scan config.MODELS_PATH (at CALL time -- tests monkeypatch the path) and register every valid
     saved model; collect what could not be read into ``load_errors``. Idempotent; never raises."""
+    _read_the_models()
+
+
+def _read_the_models(stay: frozenset = frozenset()) -> None:
+    """The one reading of the models' folder, those named in ``stay`` left as they are registered: a file of theirs is read
+    for what is wrong with it alone, and not at all while it holds what they were registered from."""
     global _read_last
     from core.Helpers import model_store
 
     load_errors.clear()
     _read_last = _standing()
     for path in model_store.list_user_models():
+        held = get(Path(path).stem) if Path(path).stem.upper() in stay else None
         try:
             source = Path(path).read_bytes()
+            if held is not None and source == held.source:
+                continue
             doc = model_store.load_user_model(path, data=source)    # the current form, whatever the file's
             compiled = model_store.compile_model(doc)
+            if held is not None:
+                continue
             register(ModelSpec(
                 name=doc["name"],
                 labels=list(compiled.param_names),

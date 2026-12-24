@@ -216,18 +216,24 @@ def test_a_folder_prism_cannot_read_a_model_in_is_said_and_led_to(empty):
     assert "Failed to load TORN.json" in said and "a model's file has the name of its folder" in said
 
 
-def test_a_model_put_there_beside_another_is_found_once_that_one_is_deleted(empty, monkeypatch, tmp_path):
-    """A second model's folder copied in by hand while one is registered, the window brought to the front, and the first one
-    then deleted: PRISM holds the second, at once, on its list and on Home."""
+def test_a_model_put_there_beside_another_is_found(empty, monkeypatch, tmp_path):
+    """A second model's folder copied in by hand while one is registered: PRISM holds both as the window comes to the front,
+    on the list, already made, and in step 1's. The first one then deleted, it holds the second, on its list and on Home."""
     app = qt_app()
     window = build_window()
+    window.go_to("inference", "model")
     _shown(app, window)
     _model("BSECOND")
     _model("AFIRST")
     kept = _delete(window, monkeypatch, "BSECOND", tmp_path / "bin")
+    assert registry.user_model_names() == ["AFIRST"]
+    held = registry.get("AFIRST")
     shutil.copytree(kept, empty / "bsecond")
     with in_front(window):
         app.processEvents()
+    assert sorted(registry.user_model_names()) == ["AFIRST", "BSECOND"] and registry.get("AFIRST") is held
+    assert "BSECOND" in _words(window.part("models"))
+    assert window.part("inference").config_panel.model_combo.findText("BSECOND") >= 0
     window.go_to("models", "list")
     _delete(window, monkeypatch, "AFIRST", tmp_path / "bin")
     assert registry.user_model_names() == ["BSECOND"]
@@ -255,6 +261,156 @@ def test_the_last_model_put_back_after_its_delete_is_found(empty, monkeypatch, t
         assert not _home(window).is_empty()
 
 
+def test_a_model_in_use_deleted_beside_another_and_put_back_is_gone_on_from(empty, monkeypatch, tmp_path):
+    """Of two models the one in use, with its prior and its posterior, is deleted. Every step says that it is no longer in
+    PRISM and names both ways on, step 1 as a warning, since another can be applied there; no step says that anything was
+    changed, though step 1's form shows the other model now. Its folder put back, as from the Recycle Bin, and the window
+    brought to the front: the form shows it again with the experiment it had, step 2 its bounds file, nothing waits to be
+    applied, and what is in use can be gone on from. An import of the same folder is refused only while it stands there."""
+    app = qt_app()
+    typed_models._experiment(typed_models._saved("ANOTHER"))
+    model = typed_models._saved("MYCELL")
+    typed_models._experiment(model, name="aside")                       # which the list opens on
+    used = typed_models._in_use(model, typed_models._experiment(model))
+    window, screen = used.window, used.screen
+    form, prior = screen.config_panel, screen.prior_panel
+    form.model_combo.setCurrentText(model)
+    form.choose_experiment(model, "bench-set")
+    form.read_facts()
+    prior.on_draft_set(screen.session.draft)
+    prior.bounds_picker.restore_key("default.json")
+    prior.read_facts()
+    _shown(app, window)
+    screen.recompute_states()
+    assert screen.pending() == frozenset() and form.experiment_choice.currentData() == "bench-set"
+    kept = _delete(window, monkeypatch, model, tmp_path / "bin")
+    gone = ("The model MYCELL is no longer in PRISM. Import it again, under Your own models, to go on from what is in use, "
+            "or apply another in step 1, Model and options.")
+    for step in STEPS:
+        page = _steps(screen)[step]
+        said = _facts(page)
+        assert [kind for kind, sentence in said if sentence == gone] == ["warn" if step == "model" else "lock"], (step, said)
+        assert not any("not among the models" in sentence for _kind, sentence in said), (step, said)
+        assert "Changed, not applied" not in _words(page) and "not applied" not in " ".join(s for _k, s in said), step
+        assert page.foot.main_button.isEnabled() == (step == "model"), step
+        assert not page.in_use.pending.isVisibleTo(page), step
+    assert form.model_combo.currentText() == "ANOTHER" and "In use: MYCELL" in _words(form)
+    assert gone in _words(_home(window)), _words(_home(window))
+    shutil.move(str(kept), str(empty / "mycell"))
+    with in_front(window):
+        app.processEvents()
+    assert sorted(registry.user_model_names()) == ["ANOTHER", "MYCELL"] and screen.outdated() == {}
+    assert (form.model_combo.currentText(), form.experiment_choice.currentData()) == (model, "bench-set")
+    assert prior.bounds_picker.key() == "default.json" and screen.pending() == frozenset()
+    for step in STEPS:
+        page = _steps(screen)[step]
+        said = " ".join(sentence for _kind, sentence in _facts(page))
+        assert "no longer in PRISM" not in said and "not applied" not in said, (step, said)
+        assert "Changed, not applied" not in _words(page), step
+    assert not prior.next_button.isHidden() and "no longer in PRISM" not in _words(_home(window))
+
+
+def test_what_a_person_changed_since_a_model_went_stays_as_its_model_comes_back(empty, monkeypatch, tmp_path):
+    """The model in use is deleted, step 1's form moves to another, and there a person chooses another experiment: that is a
+    change, said as one, and stands when the model comes back. So does the form of another model applied in its place."""
+    app = qt_app()
+    typed_models._experiment(typed_models._saved("ANOTHER"))
+    typed_models._experiment("ANOTHER", name="aside")
+    model = typed_models._saved("MYCELL")
+    used = typed_models._in_use(model, typed_models._experiment(model))
+    window, screen, form = used.window, used.screen, used.screen.config_panel
+    _shown(app, window)
+    for applied in (False, True):
+        form.model_combo.setCurrentText(model)
+        form.choose_experiment(model, "bench-set")
+        form.read_facts()
+        kept = _delete(window, monkeypatch, model, tmp_path / "bin")
+        assert form.model_combo.currentText() == "ANOTHER" and "Changed, not applied" not in _words(form)
+        if applied:
+            choose(monkeypatch, other=True)
+            form.foot.main_button.click()
+            forget_asked()
+            assert screen.session.draft.model == "ANOTHER"
+        else:
+            other = next(at for at in range(form.experiment_choice.count()) if at != form.experiment_choice.currentIndex())
+            form.experiment_choice.setCurrentIndex(other)
+            chosen = form.experiment_choice.currentData()
+            assert "Changed, not applied" in _words(form)
+        shutil.move(str(kept), str(empty / "mycell"))
+        with in_front(window):
+            app.processEvents()
+        assert registry.get(model) is not None and form.model_combo.currentText() == "ANOTHER", applied
+        assert applied or form.experiment_choice.currentData() == chosen
+
+
+def test_a_models_file_broken_by_hand_is_said_in_its_own_row(empty, monkeypatch, tmp_path):
+    """The file of a model PRISM holds is broken by hand while PRISM is open: the list holds the model once, saying why its
+    file cannot be read and that the model goes as PRISM is started again; the model stays as it was read, for what is in
+    use was made with it. Mended, the row says it no longer; and a delete leaves no row behind. The keyboard stays on the
+    button of the row it was on as the list is made again, and goes to the first stop where that row is gone."""
+    app = qt_app()
+    window = build_window()
+    _model("BSECOND")
+    _model()
+    window.go_to("models", "list")
+    models = window.part("models")
+    _shown(app, window)
+    held, file = registry.get("FIRSTCELL"), config.model_folder("FIRSTCELL") / "FIRSTCELL.json"
+    was = file.read_bytes()
+
+    def back() -> str:
+        with in_front(window):
+            app.processEvents()
+        return _words(models)
+
+    def on_the_row(name: str) -> "QAbstractButton":
+        return next(button for row in models._model_rows for button in row.findChildren(QAbstractButton)
+                    if button.accessibleName() == f"Open the folder of {name}")
+
+    back()
+    on_the_row("FIRSTCELL").setFocus()
+    file.write_text("{", encoding="utf-8")
+    said = back()
+    assert len(models._model_rows) == 2 and "Failed to load" not in said, said
+    assert "Its file cannot be read as it stands now, and the model will be gone when PRISM is started again:" in said, said
+    assert registry.get("FIRSTCELL") is held and window.focusWidget() is on_the_row("FIRSTCELL")
+    file.write_bytes(was)
+    assert "cannot be read" not in back() and registry.get("FIRSTCELL") is held
+    file.unlink()
+    assert "Its file cannot be read as it stands now" in back() and len(models._model_rows) == 2
+    _delete(window, monkeypatch, "FIRSTCELL", tmp_path / "bin")
+    app.processEvents()
+    assert len(models._model_rows) == 1 and "FIRSTCELL" not in _words(models), _words(models)
+    (empty / "torn").mkdir()
+    (empty / "torn" / "TORN.json").write_text("{", encoding="utf-8")
+    assert "Failed to load TORN.json" in back(), "a folder that came by hand beside a model is told late"
+    on_the_row("TORN").setFocus()
+    shutil.rmtree(empty / "torn")
+    back()
+    assert window.focusWidget() is models.first_focus()
+
+
+def test_home_offers_what_was_in_use_last_time_as_its_model_comes_back(empty, monkeypatch, tmp_path):
+    """The model of what was in use last time comes back by hand with Home in sight: Home offers to go on with it, as when it
+    is opened again."""
+    from core.gui import remembered
+    app = qt_app()
+    model = typed_models._saved("ONLYONE")
+    used = typed_models._in_use(model, typed_models._experiment(model))
+    remembered.put_many([(remembered.SETS_MODEL_KEY, model), (remembered.EXPERIMENT_KEY, "bench-set"),
+                         (remembered.SETS_BOUNDS_KEY, "default.json"), (remembered.SETS_PRIOR_KEY, used.prior)])
+    window = build_window()
+    assert "last time" in _words(_home(window)), _words(window.part("home"))
+    _shown(app, window)
+    kept = _delete(window, monkeypatch, model, tmp_path / "bin")
+    home = _home(window)
+    assert home.is_empty()
+    shutil.move(str(kept), str(empty / "onlyone"))
+    with in_front(window):
+        app.processEvents()
+    assert not home.is_empty() and "last time" in _words(home), _words(home)
+
+
 def test_home_and_the_list_say_the_same_of_a_folder_that_comes_changes_and_goes(empty):
     """With no model, a folder PRISM cannot read a model in is copied in by hand, changed there, and taken away, the window
     brought to the front after each: Home and the list of Your own models, built before any of it, say the same of it, each
@@ -272,7 +428,7 @@ def test_home_and_the_list_say_the_same_of_a_folder_that_comes_changes_and_goes(
         assert window.current_place()[0] == "home"
         return home.unread.sentence.plain_text().replace("\u200b", "") if home.unread.isVisibleTo(home) else "", _words(models)
 
-    assert back()[0] == "" and "No model yet." in back()[1]
+    assert back()[0] == "" and "No model here." in back()[1]
     torn, other = empty / "torn", empty / "mymodel copy"
     torn.mkdir(parents=True)
     (torn / "TORN.json").write_text("{", encoding="utf-8")
@@ -292,7 +448,7 @@ def test_home_and_the_list_say_the_same_of_a_folder_that_comes_changes_and_goes(
     assert "The folder mymodel copy stands" in said and "TORN" not in listed, (said, listed)
     shutil.rmtree(other)
     said, listed = back()
-    assert said == "" and "No model yet." in listed, (said, listed)
+    assert said == "" and "No model here." in listed, (said, listed)
 
 
 def _refuses(monkeypatch, folder, error) -> list:
@@ -370,15 +526,18 @@ def test_the_last_model_deleted_brings_the_empty_home(empty, monkeypatch):
     home = _home(window)
     said = _words(home)
     assert home.is_empty() and "No records yet." not in said and home.records_table.isVisibleTo(home)
+    here = "The model ONLYONE is no longer in PRISM. Import it again to go on from what is in use."
+    assert here in said and "yet" not in home._head.sentence.text(), said
     window.go_to("inference", "model")
     step1 = used.screen.config_panel
-    step1.read_facts()
+    assert _facts(step1) == [("lock", "Needs a model: type one, or import one."), ("warn", here)]
     assert step1.none_block.isVisibleTo(step1) and not step1.form.isVisibleTo(step1)
     assert not step1.in_use.pending.isVisibleTo(step1), "choices below are counted, and none is below"
     for step in STEPS[1:]:
         page = _steps(used.screen)[step]
         facts = _facts(page)
-        assert len(facts) == 1 and facts[0][0] == "lock" and "ONLYONE is no longer in PRISM" in facts[0][1], (step, facts)
+        assert facts == [("lock", "The model ONLYONE is no longer in PRISM, which holds no other. Import it again to go on "
+                                  "from what is in use, or type one, in step 1, Model and options.")], (step, facts)
         assert not page.foot.main_button.isEnabled(), step
         assert page.next_button.isHidden(), step
     window.go_to("records")
@@ -409,6 +568,21 @@ def test_home_offers_an_experiment_to_a_model_that_has_none(empty):
     assert home.choices[0].property("cls") == "primary"
 
 
+def test_home_does_not_ask_for_an_experiment_that_came_by_hand(empty):
+    """Home offers to type an experiment, one comes by hand before it is pressed, and the press opens no page for a model
+    that needs none: Home is read again, and offers it no longer."""
+    model = _model(experiments=False)
+    window = build_window()
+    _shown(qt_app(), window)
+    home = _home(window)
+    assert home.experiment_button.isVisibleTo(home)
+    typed_models._experiment(model)
+    forget_asked()
+    home.experiment_button.click()
+    assert window.current_place()[0] == "home" and all_asked() == [], all_asked()
+    assert not home.experiment_button.isVisibleTo(home) and home.first_focus() is home.choices[0]
+
+
 # ── the steps ──
 def test_step_1_offers_both_ways_and_the_steps_after_say_they_need_a_model(empty):
     """With no model the first step holds the two ways in the place of its form and cannot be applied; each step after it
@@ -423,7 +597,7 @@ def test_step_1_offers_both_ways_and_the_steps_after_say_they_need_a_model(empty
     assert page.first_focus() is page.ways_in.buttons[0]
     for step in STEPS[1:]:
         after = _steps(screen)[step]
-        assert _facts(after) == [("lock", "Needs a model: PRISM holds none yet. Type or import one in step 1, Model and "
+        assert _facts(after) == [("lock", "Needs a model: PRISM holds none. Type or import one in step 1, Model and "
                                           "options.")], step
         assert not after.foot.main_button.isEnabled(), step
     assert [(state.key, state.detail) for state in screen._states][1:] == [(step, "Needs a model") for step in STEPS[1:]]

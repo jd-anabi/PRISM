@@ -20,12 +20,16 @@ from .step_facts import Fact
 NEEDS_A_MODEL, NEEDS_THE_STEP = "Needs a model", "Needs step 1 applied again"
 NEEDS_A_PRIOR, NEEDS_A_POSTERIOR = "Needs a prior", "Needs a posterior"
 GONE_WORDS, GONE_BLOCKS = "Not in PRISM", "its model is no longer in PRISM"
-GONE_TEXT = "The model {} is no longer in PRISM: import it again, or apply another in step 1, Model and options."
-#: The same where PRISM holds no other model.
-LAST_GONE_TEXT = ("The model {} is no longer in PRISM, which holds no other: import it again, or type one, in step 1, Model "
-                  "and options.")
+#: What every step says of it, what is in use standing meanwhile and gone on from once it is there again.
+GONE_TEXT = ("The model {} is no longer in PRISM. Import it again, under Your own models, to go on from what is in use, or "
+             "apply another in step 1, Model and options.")
+#: The same where PRISM holds no other model: of the steps after the first, and where the two ways to give it one stand on
+#: the page itself, which are the first step and Home.
+LAST_GONE_TEXT = ("The model {} is no longer in PRISM, which holds no other. Import it again to go on from what is in use, or "
+                  "type one, in step 1, Model and options.")
+GONE_HERE_TEXT = "The model {} is no longer in PRISM. Import it again to go on from what is in use."
 #: Every step after the first while PRISM holds no model at all.
-NO_MODEL_TEXT = "Needs a model: PRISM holds none yet. Type or import one in step 1, Model and options."
+NO_MODEL_TEXT = "Needs a model: PRISM holds none. Type or import one in step 1, Model and options."
 NO_MODEL_BLOCKS = "needs a model"
 UNITS_WORDS, UNITS_BLOCKS = "Units changed", "the units of its model have changed"
 UNITS_TEXT = ("The units of the model {} have changed since step 1 was applied: {}. What is in use was made in the units as "
@@ -46,18 +50,28 @@ OTHER_UNITS_TEXT = ("The {} in use, {}, was made in other units than those in us
 class Outdated:
     """Why what a step holds can no longer be gone on from: in the few ``words`` of the rail, in the ``sentence`` of "Before
     you start" and of Home, and in what ``blocks`` a start, beside the main button; what the steps after it ``needs`` in its
-    place; and the ``heading`` of Home's next step where the step's own does not say it."""
+    place; the ``heading`` of Home's next step where the step's own does not say it; and what the step itself says ``here``
+    where that is not the sentence."""
     words: str
     sentence: str
     blocks: str
     needs: str
     heading: str = ""
+    here: str = ""
 
 
 def no_model() -> bool:
     """Whether PRISM holds no model at all."""
     from core import registry
     return not registry.user_model_names()
+
+
+def gone_here(session) -> str:
+    """That the model ``session`` holds is no longer in PRISM, as a page says it on which the ways to give PRISM a model
+    stand; "" for one that is, and with none applied."""
+    from core import registry
+    model = getattr(getattr(session, "draft", None), "model", None)
+    return GONE_HERE_TEXT.format(model) if isinstance(model, str) and model and registry.get(model) is None else ""
 
 
 def units_now(model: str) -> tuple:
@@ -79,7 +93,7 @@ def read(session) -> dict:
         return {}
     if registry.get(model) is None:
         return {"model": Outdated(GONE_WORDS, (LAST_GONE_TEXT if no_model() else GONE_TEXT).format(model), GONE_BLOCKS,
-                                  NEEDS_A_MODEL)}
+                                  NEEDS_A_MODEL, here=gone_here(session) if no_model() else "")}
     found, cfg = {}, getattr(session, "cfg", None)
     units = _other_units(session.draft, cfg, model)
     if units:
@@ -95,17 +109,16 @@ def read(session) -> dict:
 def facts_for(step: str, told: dict, *, applied: bool, none_held: bool) -> tuple:
     """What ``told``, as ``read`` gives it, and PRISM's holding no model (``none_held``) say in "Before you start" of the step
     ``step``, with whether they are all it says there. A step after the one that holds what can no longer be gone on from
-    cannot start; that one says why and can, since what it makes or loads takes its place. With no model to go on with,
-    nothing else of the step is worth saying: none is ``applied``, or the one applied is gone and PRISM holds no other.
-    The first step says of itself that its units have changed; of a model gone, its list of models speaks."""
+    cannot start; that one says why and can, since what it makes or loads takes its place: so does the first step of a
+    model gone or of its units, another being applied there, or the same again. With no model to go on with,
+    nothing else of a step after it is worth saying: none is ``applied``, or the one applied is gone and PRISM holds no
+    other."""
     first = told.get("model")
     if step == "model":
-        return (Fact("warn", first.sentence),) if first is not None and first.words == UNITS_WORDS else (), False
+        return () if first is None else (Fact("warn", first.here or first.sentence),), False
     if none_held and (first is not None or not applied):
         return (Fact("lock", NO_MODEL_TEXT, NO_MODEL_BLOCKS) if first is None else
                 Fact("lock", first.sentence, first.blocks),), True
-    if first is not None and first.words == GONE_WORDS and step in ("prior", "training"):
-        return (), False                     # these two say it of any model that is not listed
     if first is not None:
         return (Fact("lock", first.sentence, first.blocks),), False
     said = []

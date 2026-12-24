@@ -13,6 +13,7 @@ the list in every launch and shows the page last shown after that; the page is n
 """
 import logging
 from collections import Counter
+from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QApplication, QPushButton, QStackedWidget, QVBoxLayout, QWidget
@@ -51,7 +52,9 @@ LEAVE_AND_TYPE, LEAVE_AND_OPEN = "Leave it and type a new one", "Leave it and op
 LEAVE_FOR_EXPERIMENTS = "Leave it and open those of {}"
 CANNOT_OPEN_TITLE, CANNOT_READ_MODEL = "Cannot open the experiment", "The files of the model {} cannot be read."
 BACK_TO_LIST, BACK_TO_STEP = "Back to your models", "Back to the model and options"
-NONE_TEXT = "No model yet. Type one, or import a model's folder."
+NONE_TEXT = "No model here. Type one, or import a model's folder."
+#: In the row of a model whose file is not what it was registered from any more, and does not load: why.
+FILE_UNREAD = "Its file cannot be read as it stands now, and the model will be gone when PRISM is started again: {}"
 CHOOSER_TITLE = "Import a model's folder"
 BUSY_TEXT = "Wait for the running task to finish before {} a model."
 
@@ -74,6 +77,11 @@ def uses_sentences(uses) -> list[str]:
             words = used_words(others)
             said.append(f"{words[0].upper()}{words[1:]} {'was' if len(others) == 1 else 'were'} made {how}.")
     return said
+
+
+def _model_of(path) -> str:
+    """The name of the model whose file ``path`` is, or would be."""
+    return Path(path).stem.upper()
 
 
 class ModelRow(Ruled):
@@ -109,7 +117,7 @@ class ModelRow(Ruled):
 
     def say(self, uses) -> None:
         """Say what the model holds, as it is registered, and what used it: ``uses``, its records, None when they could
-        not be read, of which nothing is said (``uses_sentences``)."""
+        not be read, of which nothing is said (``uses_sentences``); and that its file can be read no longer, with why."""
         spec, said = registry.get(self.name.text()), []
         if spec is not None and spec.compiled is not None:
             said.append(", ".join(model_import.counted(len(held), words) for held, words in (
@@ -117,6 +125,8 @@ class ModelRow(Ruled):
                 (spec.compiled.entry_points, "drive"))) + ".")
         if uses:
             said += uses_sentences(uses)
+        said += [_may_wrap(FILE_UNREAD.format(why)) for path, why in registry.load_errors
+                 if _model_of(path) == self.name.text()]
         self.line.setText(" ".join(said))
         self.line.setVisible(bool(said))
 
@@ -378,6 +388,24 @@ class ModelsScreen(QWidget):
         self._on_saved(found.name)
         return True
 
+    def models_came(self) -> None:
+        """PRISM read the models again by itself: the list is made again, and what stands typed on a page of this part is
+        read again, since its model may have come back or gone. The keyboard, where it was on a button of a row, stays on that
+        button of that row, and goes to the list's first stop where there is none any more."""
+        held = self.window().focusWidget()
+        on_a_row = held is not None and any(row.isAncestorOf(held) for row in self._model_rows)
+        named = held.accessibleName() if on_a_row else ""
+        self.refresh_models()
+        if on_a_row:
+            for row in self._model_rows:
+                row.show()                           # now, not on the next turn: a button out of sight takes no keyboard
+            same = next((button for row in self._model_rows for button in row.findChildren(QPushButton)
+                         if button.accessibleName() == named), None)
+            (same or self.first_focus()).setFocus(Qt.OtherFocusReason)
+        for page in self._typed_pages().values():
+            if page.unsaved():
+                page.read_now()
+
     def _delete_user_model(self, name: str):
         """"Delete": asked first, in words that say what goes, where to, and what stays; then the whole folder is moved
         to the Recycle Bin. While any of it still stands the model stays on the list, and the page says what became of
@@ -396,7 +424,7 @@ class ModelsScreen(QWidget):
             self._tell("Delete failed", str(e), "warn")
             return
         registry.unregister(name)
-        registry.load_what_came()                    # with none left, one put there by hand meanwhile
+        registry.load_what_came()                    # what was put there by hand meanwhile, and what is wrong no longer
         self.refresh_models()
         # The row whose Delete was pressed is gone with the keyboard it held: the list's first stop takes it, as
         # after a move of this part, rather than whatever the toolkit finds next.
@@ -463,9 +491,9 @@ class ModelsScreen(QWidget):
 
     def refresh_models(self) -> None:
         """Rebuild the user-model list: one row per registered model, then one for each file that did not load and each
-        folder that holds no model's file, as they were read last, which is what Home says of them. The rows it held are
-        taken away by name, never through the layout's items: the wrapper of an item stays registered after its layout has
-        let the item go."""
+        folder that holds no model's file, as they were read last, which is what Home says of them; what is wrong with the
+        file of a registered model stands in that model's row. The rows it held are taken away by name, never through the
+        layout's items: the wrapper of an item stays registered after its layout has let the item go."""
         for w in self._model_rows:
             self._models_list.removeWidget(w)
             w.setParent(None)
@@ -473,7 +501,8 @@ class ModelsScreen(QWidget):
         names = registry.user_model_names()
         self._model_rows = [ModelRow(name, opens=self._edit_user_model, opens_experiments=self._open_experiments,
                                      opens_folder=self._open_folder, deletes=self._delete_user_model) for name in names]
-        self._model_rows += [_FailedRow(path, msg, opens_folder=plans.open_folder) for path, msg in registry.load_errors]
+        self._model_rows += [_FailedRow(path, msg, opens_folder=plans.open_folder) for path, msg in registry.load_errors
+                             if _model_of(path) not in names]
         if not self._model_rows:
             self._model_rows = [Sentence(NONE_TEXT)]
         for row in self._model_rows:

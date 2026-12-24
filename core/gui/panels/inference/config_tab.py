@@ -42,7 +42,7 @@ recordings of the experiment shown would tell of each parameter, before any trai
 shown, applied or not, so it opens only once the form's rules hold, and changes nothing that is applied. Opening it
 reads files and records alone; its button starts its run, as a check's.
 """
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 
@@ -126,7 +126,7 @@ ONLY_MODEL_TEXT = "The only model listed."
 #: give PRISM one stand in the form's place, under the heading.
 NO_MODEL_TEXT = "Needs a model: type one, or import one."
 NONE_TO_TRAIN_TEXT = "Needs a model with a parameter to infer: type one, or import one."
-NO_MODEL_YET = "PRISM holds no model yet."
+NO_MODEL_YET = "PRISM holds no model."
 NONE_TO_TRAIN_YET = "No model here has a parameter to infer, which a training needs."
 NO_MODEL_HEADING = "Start with a model"
 #: Said, and beside the main button, while the model shown is not among the models listed.
@@ -607,6 +607,18 @@ class _SetsField:
         return sets_words(read, False) if read else NO_SETS_WORDS
 
 
+@dataclass(frozen=True)
+class _Moved:
+    """The form as it stood when it left a model that went from the list, by itself: that ``model`` and the ``experiment``
+    shown of it, the ``draft`` held, the rows that differed from it already (``changed``), and what each row ``shows``
+    since, by its key."""
+    model: str
+    experiment: "str | None"
+    draft: object
+    changed: frozenset
+    shows: dict = field(default_factory=dict)
+
+
 class ConfigPanel(StepPage):
     """Step 1: a model and its options, held as a draft once applied. ``model_combo`` lists the models;
     ``experiment_choice`` the model's experiments; ``sets_choice`` what each recording is read by; ``units_choice`` and
@@ -631,6 +643,7 @@ class ConfigPanel(StepPage):
         self._hint = ""                      # the plan last used with the model shown, beside the list
         self._gone = None                    # the plan the list showed until its file went, "No plan" shown since
         self._unlisted = False               # the list was set back to "No plan" by a change of model, not by a choice
+        self._moved = None                   # the form as it left a model that is gone (``_Moved``), until it is back
         self._trainable, self._untrained = self._models_now()
         self._experiments: dict = {}         # the experiments of the model shown, by name: (the experiment, or None,
                                              # and why it cannot be read)
@@ -877,7 +890,8 @@ class ConfigPanel(StepPage):
     # ── the models ──
     def list_models(self) -> None:
         """The typed models, read again: the selection stands while it is listed, and else the first is chosen and heard as
-        a change of model. A model shown that has an experiment now, or has none any more, has its rows told so."""
+        a change of model, until the one let go of is listed again (``_relist``). A model shown that has an experiment now,
+        or has none any more, has its rows told so."""
         was, model = self._shown_trainable(), self.model_combo.currentText()
         self._trainable, self._untrained = self._models_now()
         self.form.rows["model"].set_usual(next(iter(self._listed()), None))
@@ -886,24 +900,50 @@ class ConfigPanel(StepPage):
             self._on_model_changed(model)
 
     def _relist(self) -> None:
-        """The list of models as the models read last make it, changed only when it differs; reads nothing."""
+        """The list of models as the models read last make it, changed only when it differs; reads no more than a change of
+        model does. The model shown gone from it, the form moves to another by itself; and once that model is listed again,
+        with nothing applied and nothing chosen meanwhile, back to it and the experiment it showed."""
         names = self._listed()
         combo = self.model_combo
         listed = tuple(combo.itemData(at) for at in range(combo.count()))
         if listed == names:
             return
-        current = combo.currentText()
+        current, moved = combo.currentText(), self._moved if self._stands_as_it_moved() else None
+        stood = moved or _Moved(current, self._experiment_shown(), self._draft(),
+                                frozenset(row.key for row in self.selection_rows() if row.changed()))
+        wanted = moved.model if moved is not None and moved.model in names else current
         combo.blockSignals(True)
         try:
             combo.clear()
             combo.addItems(names)
-            if current in names:
-                combo.setCurrentText(current)
+            if wanted in names:
+                combo.setCurrentText(wanted)
         finally:
             combo.blockSignals(False)
         self._say_the_models()
-        if combo.currentText() != current:
-            self._on_model_changed(combo.currentText())
+        if combo.currentText() == current:
+            return
+        self._moved = None
+        self._on_model_changed(combo.currentText())
+        if combo.currentText() == stood.model:
+            at = self.experiment_choice.findData(stood.experiment)
+            if at >= 0:
+                self.experiment_choice.setCurrentIndex(at)
+        elif stood.model:
+            self._moved = replace(stood, shows={row.key: row.chosen() for row in self.selection_rows()})
+        self.redraw()
+
+    def _stands_as_it_moved(self) -> bool:
+        """Whether the form moved to another model by itself and nothing was applied, or chosen on it, since."""
+        return (self._moved is not None and self._moved.draft is self._draft()
+                and all(row.chosen() == self._moved.shows.get(row.key) for row in self.selection_rows()))
+
+    def moved_by_itself(self, selection) -> bool:
+        """A row that differs from what the step holds because the form left a model that is gone, and stands as that left
+        it."""
+        moved = self._moved
+        return (moved is not None and moved.draft is self._draft() and selection.key not in moved.changed
+                and selection.key in moved.shows and selection.chosen() == moved.shows[selection.key])
 
     def _say_the_models(self) -> None:
         """The line under the list of models: that it is the only one, when the list holds one alone; and with none in the

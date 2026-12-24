@@ -36,7 +36,7 @@ from types import SimpleNamespace
 
 from PySide6.QtWidgets import QCheckBox, QPushButton, QWidget
 
-from core import config
+from core import config, registry
 from core.artifacts import default_store
 from core.artifacts.earlier import is_earlier, refused_as_earlier
 from core.artifacts.provenance import file_ref
@@ -797,6 +797,15 @@ class PriorPanel(StepPage):
         last, of = history.duration(folder, "Prior build"), history.model_of_last(folder, "Prior build")
         mine = history.duration(folder, "Prior build", model=model) if model else None
         self._took, self._took_of = (last, of) if mine is None else (mine, None if of == model else model)
+
+    def list_models(self) -> None:
+        """The models were read again: so are the bounds files of the one applied, whose folder may have come back."""
+        self.bounds_picker.refresh()
+
+    def moved_by_itself(self, selection) -> bool:
+        """The bounds file, while the model applied is gone and its folder of them with it."""
+        model = getattr(self._draft(), "model", None)
+        return selection.key == "bounds" and not self.bounds_picker.key() and registry.get(model) is None
 
     def _read_the_lists(self) -> None:
         """The bounds files of the model's folder and the saved priors, listed again: a file or a record written by

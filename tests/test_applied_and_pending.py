@@ -1917,17 +1917,17 @@ def test_step_two_offers_the_typed_models_own_bounds_files():
     assert Path(page.bounds_picker.base_path) == config.bounds_folder("HOPF")
 
 
-#: What the Prior and Training steps say first of a draft of a model not listed, as a test holds one.
-UNLISTED_SAID = ("lock", "Blocked. NADROWSKI is not among the models listed: apply a model listed in step 1, Model and "
-                         "options.")
+#: What the Prior and Training steps say first of a draft of a model that is gone, as a test holds one.
+GONE_SAID = ("lock", "Blocked. The model NADROWSKI is no longer in PRISM. Import it again, under Your own models, to go on from "
+                     "what is in use, or apply another in step 1, Model and options.")
 
 
 
 @pytest.mark.parametrize("step", ["prior", "training"])
 def test_a_model_not_listed_builds_loads_and_trains_nothing_and_says_so(step, tmp_path, monkeypatch):
     """A draft of a model that is not among the models listed (one deleted since it was applied), as a test holds one:
-    the Prior step in either view, and the Training step in either view, say so first, their button greyed with those words, and a
-    press starts nothing: the prior's build on a kernel, the load of a saved prior or posterior and the training are
+    the Prior step in either view, and the Training step in either view, say first that it is gone, and once, as every other
+    step does, their button greyed with those words, and a press starts nothing: the prior's build on a kernel, the load of a saved prior or posterior and the training are
     never called, and nothing comes to be held."""
     from core import cli, config
     from core.artifacts import ArtifactStore, use_store
@@ -1948,10 +1948,11 @@ def test_a_model_not_listed_builds_loads_and_trains_nothing_and_says_so(step, tm
         for view in (("build", "saved") if step == "prior" else ("training", "load")):
             page.show_view(view)
             page.read_facts()
-            assert _facts(page)[0] == UNLISTED_SAID, (view, _facts(page))
+            assert _facts(page)[0] == GONE_SAID, (view, _facts(page))
+            assert not any("not among the models listed" in words for _kind, words in _facts(page)), (view, _facts(page))
             assert not page.foot.main_button.isEnabled(), view
             assert page.foot.reason.text().startswith(
-                "Cannot start yet: this model is not listed"), (view, page.foot.reason.text())
+                "Cannot start yet: its model is no longer in PRISM"), (view, page.foot.reason.text())
             page.main_pressed()
             assert not controller().is_live() and stand_in.calls == [], view
         assert screen.session is session and session.inf_prior is None and session.posterior is None

@@ -34,8 +34,8 @@ _FIRST_HEAD = ("What do you want to do?",
 
 # While PRISM holds no model: the head over the two ways to give it one (``WaysIn``), and what stands under them.
 _EMPTY_HEAD = ("Start with a model",
-               "PRISM infers a cell's parameters from recordings of it. It holds no model yet, so the first thing to do is "
-               "give it one.")
+               "PRISM infers a cell's parameters from recordings of it. It holds no model, so the first thing to do is give "
+               "it one.")
 #: The way from no model to a first result: what comes, what it is, and what it waits for.
 _THE_WAY_TITLE = "From here to a first result"
 _THE_WAY = (
@@ -100,8 +100,9 @@ class HomeFacts:
     was in use last time (None for nothing read); the sentence a press left on Home ("" for none): where its chain of
     loads stopped, or why it could not start one; the checks' summary Parameter inference last worked out (None
     before it is built, and before it has read the checks); whether PRISM holds no model, the folders among the models
-    that it cannot read one in, by their names, and the model that has no experiment a training can be made for, where no
-    model has one ("" otherwise)."""
+    that it cannot read one in, by their names, the model that has no experiment a training can be made for, where no
+    model has one ("" otherwise), and, while PRISM holds none, that the model applied is ``gone``, as a sentence ("" for
+    none applied)."""
     session: object
     states: tuple
     run: object
@@ -115,6 +116,7 @@ class HomeFacts:
     no_model: bool = False
     unread: tuple[str, ...] = ()
     needs_an_experiment: str = ""
+    gone: str = ""
 
 
 def _capital(words: str) -> str:
@@ -314,9 +316,10 @@ class HomeScreen(QWidget):
         for button in self.choices:
             button.clicked.connect(self._choice_pressed)
 
-        # with no model: the two ways to give PRISM one, what stands among the models that it cannot read, and the way to a
-        # first result
+        # with no model: that the one applied is gone, the two ways to give PRISM one, what stands among the models that it
+        # cannot read, and the way to a first result
         self._empty_block = QWidget()
+        self.gone = MessageRow("warn", "")
         ways = WaysIn()
         ways.asked.connect(self._asks)
         self.ways_in = ways.buttons
@@ -335,6 +338,7 @@ class HomeScreen(QWidget):
         lines = QVBoxLayout(self._empty_block)
         lines.setContentsMargins(0, 0, 0, 0)
         lines.setSpacing(design.scaled(design.GAP["head_to_body"]))
+        lines.addWidget(self.gone)
         lines.addWidget(ways)
         lines.addWidget(self._unread_block)
         lines.addWidget(_TheWay())
@@ -433,6 +437,8 @@ class HomeScreen(QWidget):
         self._head.title.setText(title)
         self._head.set_sentence(sentence)
         self._empty_block.setVisible(self._empty)
+        self.gone.set_sentence(facts.gone)
+        self.gone.setVisible(bool(facts.gone))
         self._unread_block.setVisible(bool(facts.unread))
         self.unread.set_sentence(_unread_words(facts.unread))
         needs = facts.needs_an_experiment if self._first else ""
