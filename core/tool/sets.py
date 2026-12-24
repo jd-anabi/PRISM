@@ -94,17 +94,16 @@ trained for the experiment (``check_sets.read``); the use of each part of the in
 set, written as the files ``sets infer`` reads and inferred from as ``sets infer`` infers, the observation that
 inference writes read back and its digest held to the recordings written; a predictive check of that observation; a
 narrowing round of two passes around it; and an inference from the narrowed posterior on the same files, the posterior
-read with the consent to read a narrowed one. A round narrows a posterior of one variable alone, so for an experiment of
-several the card test leaves out the last two, and says so. Each stage is framed on the console (its banner, then its
-seconds, or the stage it failed in), and each record it writes is reported. The stages' seeds are the seed given and
-those after it, one a stage, so that no stage draws what another drew. It writes to a fresh temporary store unless
-``--store-root`` names one, and the recordings it simulates are written in a folder of their own inside that store. It
-shows that the route runs on the card, not that anything is calibrated: at these sizes no check has power.
+read with the consent to read a narrowed one. For an experiment of several variables the recordings simulated record
+every one of them, and so does every recording the round trains on. Each stage is framed on the console (its banner,
+then its seconds, or the stage it failed in), and each record it writes is reported. The stages' seeds are the seed
+given and those after it, one a stage, so that no stage draws what another drew. It writes to a fresh temporary store
+unless ``--store-root`` names one, and the recordings it simulates are written in a folder of their own inside that
+store. It shows that the route runs on the card, not that anything is calibrated: at these sizes no check has power.
 
 Torch-free at import, like every parser module: the stage modules are imported inside the handlers, so ``--help``
 costs no torch import.
 """
-import logging
 import math
 import random
 import tempfile
@@ -114,8 +113,6 @@ from types import SimpleNamespace
 
 from . import config_args, help_defaults
 from .config_args import UsageError, add_config_flags, add_name_flags, knobs, report
-
-log = logging.getLogger(__name__)
 
 #: What Ctrl-C leaves behind in a training: the posterior is written only when the training ends, and the training
 #: is kept, after its last saved pass, when a [fit] line says so.
@@ -193,9 +190,8 @@ SMOKE_NEEDS = ("model", "bounds", "experiment")
 #: The two sets made from its experiment that it reads: the one it calibrates at, and the usual set, which its step check,
 #: its inferences, its predictive check and its round are at.
 SMOKE_DESIGNS = SMOKE_PAIR, SMOKE_BENCH = "spontaneous-pair", "bench"
-#: Its stages, in their order, those of the narrowing round, which takes one variable, and its small sizes.
+#: Its stages, in their order, and its small sizes.
 SMOKE_STAGES = ("prior", "train", "sbc", "step", "input-use", "infer", "ppc", "round", "infer narrowed")
-SMOKE_ROUND_STAGES = ("round", "infer narrowed")
 SMOKE_TRAINING = {"pass_rows": 256, "validation_rows": 128, "max_passes": 3}
 SMOKE_CALIBRATION = {"observations": 8, "n_samples": 50}
 SMOKE_STEP = {"observations": 8}
@@ -598,14 +594,12 @@ def _smoke(args, store) -> int:
     model, box, name = args.model, args.bounds, experiment_name(args.experiment)
     cfg = config_of(SimpleNamespace(model=model, bounds=box, device=args.device))
     experiment = experiment_of(cfg, name)
-    stages, made = smoke_stages(experiment), "(build the model's own on its kernel)"
-    print(f"[smoke] stages={','.join(stages)} seed={args.seed} prior={args.prior or made} store={store.root}",
+    made = "(build the model's own on its kernel)"
+    print(f"[smoke] stages={','.join(SMOKE_STAGES)} seed={args.seed} prior={args.prior or made} store={store.root}",
           flush=True)
-    narrowed = (f", a predictive check and a round of {SMOKE_ROUND['max_passes']} passes" if "round" in stages
-                else " and a predictive check")
     print(f"[smoke] a training of {SMOKE_TRAINING['max_passes']} passes of {SMOKE_TRAINING['pass_rows']} rows on the "
-          f"'{experiment.name}' family; checks at '{SMOKE_PAIR}' and '{SMOKE_BENCH}'; inferences{narrowed} at "
-          f"'{SMOKE_BENCH}'.", flush=True)
+          f"'{experiment.name}' family; checks at '{SMOKE_PAIR}' and '{SMOKE_BENCH}'; inferences, a predictive check "
+          f"and a round of {SMOKE_ROUND['max_passes']} passes at '{SMOKE_BENCH}'.", flush=True)
     began = time.time()
     given = {} if args.prior is None else {"prior": args.prior}
     done = smoke_sets(cfg, experiment, seed=args.seed, device=str(cfg.hw.device), store=store, **given)
@@ -621,19 +615,12 @@ def _reported(made):
     return made
 
 
-def smoke_stages(experiment) -> tuple:
-    """The stages the card test runs for ``experiment``, in their order: for several variables, all but the narrowing
-    round, which narrows a posterior of one variable alone, and the inference from it."""
-    return SMOKE_STAGES if len(experiment.channels) == 1 else tuple(
-        stage for stage in SMOKE_STAGES if stage not in SMOKE_ROUND_STAGES)
-
-
 def smoke_sets(cfg, experiment, *, prior: "str | None" = None, seed: int = 0, device: str = "cuda", store):
     """The card test of sets of recordings (the module's account) on ``cfg``, a typed model over its box, for
     ``experiment``, one of the model's, writing to ``store``: the prior ``prior`` names loaded, or one built for the model
-    on its own kernel over the same box, at the seed ``seed``; then each stage (``smoke_stages``) on the card ``device`` at
-    ``seed`` and the seeds after it, one for each of ``SMOKE_STAGES``, each framed on the console. Its round narrows as
-    many directions as a round does by default, or as the box has parameters when that is fewer. Returns each stage's wall
+    on its own kernel over the same box, at the seed ``seed``; then each stage on the card ``device`` at ``seed`` and
+    the seeds after it, one for each of ``SMOKE_STAGES``, each framed on the console. Its round narrows as many
+    directions as a round does by default, or as the box has parameters when that is fewer. Returns each stage's wall
     seconds (``seconds``), the records written and the recordings' digest.
 
     Refused before anything is spent: a device that is not a card, or no card, under the device; a seed out of range,
@@ -716,19 +703,14 @@ def smoke_sets(cfg, experiment, *, prior: "str | None" = None, seed: int = 0, de
     recordings, written, observation = run("infer", lambda: simulated_and_inferred(posterior, loaded_prior))
     run("ppc", lambda: kept(set_predictive.predictive_check_sets(
         cfg, posterior, observation=observation, seed=seeds["ppc"], device=device, store=store)))
-    if "round" in smoke_stages(experiment):
-        directions = truncate.usual_directions(len(cfg.params_dict) + len(cfg.rescale_params))
-        rounded = run("round", lambda: kept(set_rounds.round_sets(
-            cfg, posterior, loaded_prior, observation, n_directions=directions, seed=seeds["round"], device=device,
-            store=store, **SMOKE_ROUND)))
-        # The narrowed posterior is read with the consent to read one, which its inference then records.
-        run("infer narrowed", lambda: inferred(
-            set_records.load_set_posterior(store, cfg, rounded.id, accept=Accept(truncated=True)), recordings, written,
-            "infer narrowed"))
-    else:
-        log.info(f"[smoke] the experiment '{experiment.name}' records several variables "
-                 f"({', '.join(channel.name for channel in experiment.channels)}), and a narrowing round narrows a "
-                 f"posterior of one variable alone: the card test leaves out the round and the inference from it.")
+    directions = truncate.usual_directions(len(cfg.params_dict) + len(cfg.rescale_params))
+    rounded = run("round", lambda: kept(set_rounds.round_sets(
+        cfg, posterior, loaded_prior, observation, n_directions=directions, seed=seeds["round"], device=device,
+        store=store, **SMOKE_ROUND)))
+    # The narrowed posterior is read with the consent to read one, which its inference then records.
+    run("infer narrowed", lambda: inferred(
+        set_records.load_set_posterior(store, cfg, rounded.id, accept=Accept(truncated=True)), recordings, written,
+        "infer narrowed"))
     return SimpleNamespace(seconds=seconds, records=records, digest=observation.digest, recordings=recordings)
 
 
@@ -854,8 +836,7 @@ def _register_timing(modes) -> None:
 
 def _register_smoke(modes) -> None:
     text = ("run sets of recordings end to end at small sizes on the card: a training on the model's own prior, its "
-            "checks, an inference of recordings written as files and, for recordings of one variable, a narrowing round "
-            "and an inference from it")
+            "checks, an inference of recordings written as files, a narrowing round and an inference from it")
     smoke = modes.add_parser("smoke", help=text, description=text, allow_abbrev=False)
     value_flag(smoke, _SMOKE, "--model", default=None, metavar="NAME",
                 help="the model of your own to run on; needed, with --bounds and --experiment")

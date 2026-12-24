@@ -19,7 +19,7 @@ WHAT THESE LOCK DOWN.
       where the experiment draws no such drive; how long a prior takes to build is said from a build of the same model;
     * step 6 opens at no more directions than the model has parameters;
     * the card test runs on the model, its ranges and the experiment in use, at the pair and the usual set made from that
-      experiment; for one of several variables it leaves out its narrowing round, and says so.
+      experiment, its narrowing round among its stages whatever the experiment records.
 
 The models are typed here, small, and saved in a folder of each test's own with a store of its own.
 """
@@ -1447,57 +1447,32 @@ def test_the_card_test_runs_every_stage_for_a_model_of_one_variable(models, stag
         5, 6, 7, 8, 9, 11, 12]
 
 
-def test_the_card_test_leaves_out_its_round_for_several_variables_and_says_so(models, stages, tmp_path, caplog):
-    """A narrowing round narrows a posterior of one variable alone, so the card test of an experiment of several runs every
-    other stage, each from the seed it has among them all, and says what it leaves out."""
-    import logging
+def test_the_card_test_runs_its_round_for_several_variables_too(models, stages, tmp_path):
+    """The card test of an experiment of several variables runs every stage one of a single variable's does, its narrowing
+    round and the inference from it among them, each from the seed it has among them all."""
     model = two_drives_model()
-    with caplog.at_level(logging.INFO, logger="core"):
-        done = _tested(model, _two_variables(model), tmp_path, seed=5)
-    assert list(done.seconds) == ["prior", "train", "sbc", "step", "input-use", "infer", "ppc"]
-    assert "round" not in [name for name, _given, _more in stages]
-    assert [more["seed"] for name, _given, more in stages if name == "ppc"] == [11]
-    said, = (record.getMessage() for record in caplog.records if "leaves out" in record.getMessage())
-    assert "'bench-set' records several variables (x, y)" in said and "narrowing round" in said, said
+    done = _tested(model, _two_variables(model), tmp_path, seed=5)
+    assert list(done.seconds) == ["prior", "train", "sbc", "step", "input-use", "infer", "ppc", "round", "infer narrowed"]
+    more = {name: kwargs for name, _given, kwargs in stages}
+    assert (more["ppc"]["seed"], more["round"]["seed"]) == (11, 12)
+    assert [name for name, _given, _more in stages][-2:] == ["round", "infer"]
 
 
 def test_the_card_test_of_the_window_is_of_the_experiment_step_1_holds(models, monkeypatch):
-    """A press hands the card test the configuration in use and the experiment step 1 holds; its row says that it leaves out
-    the narrowing round for an experiment of several variables, and only for one."""
+    """A press hands the card test the configuration in use and the experiment step 1 holds; its row says the same of an
+    experiment of several variables as of one."""
     from core.gui import check_readings, check_scratch
-    left_out = check_readings.CARD_SEVERAL_TEXT
-    assert "narrowing round" in left_out
     seen = recording_dispatch(monkeypatch)
     quiet, both = _saved("QUIET"), two_drives_model()
-    for model, experiment, said in ((quiet, _experiment(quiet), check_readings.CARD_TOOL_TEXT),
-                                    (both, _two_variables(both), f"{check_readings.CARD_TOOL_TEXT} {left_out}")):
+    for model, experiment in ((quiet, _experiment(quiet)), (both, _two_variables(both))):
         used = _in_use(model, experiment, posterior=False)
         page = used.screen.validate_panel
         page.read_facts()
         line = page.informing["card_test"]
-        assert line.reading.plain_text() == said, model
+        assert line.reading.plain_text() == check_readings.CARD_TOOL_TEXT, model
         line.button.click()
         stage, given, _more = seen.pop()
         assert stage is check_scratch.set_card_check and given == (used.cfg, experiment), model
-
-
-def test_the_card_tests_row_follows_the_experiment_applied_while_another_step_is_shown(models):
-    """Another experiment applied in step 1 is the one the row speaks of once the Checks step is shown again."""
-    from core.gui import check_readings
-    both = two_drives_model()
-    _experiment(both, name="alone")
-    several = _two_variables(both)
-    window = build_window()
-    screen = window.part("inference")
-    page = screen.validate_panel
-    window.show()
-    for name, left_out in (("alone", False), (several.name, True), ("alone", False)):
-        window.go_to("inference", "model")
-        install_draft(screen, sets_draft(both, name))
-        window.go_to("inference", "checks")
-        said = page.informing["card_test"].reading.plain_text()
-        assert (check_readings.CARD_SEVERAL_TEXT in said) is left_out, (name, said)
-    window.hide()
 
 
 def test_the_command_line_refuses_drives_of_two_units_before_anything_is_spent(models, stages, tmp_path, monkeypatch, capsys):

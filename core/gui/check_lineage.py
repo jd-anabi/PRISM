@@ -243,10 +243,10 @@ class SetHeld:
     of the set posterior in use (None for none); whether the posterior was narrowed in a round; how many trainings it
     averages (0 for one training); the experiment the Training step names, the one a timing is made for ("" for any);
     whether the largest set of the experiment the posterior was trained for holds a drive; the recordings each design of
-    the rule holds for it now (``sets``, as ``set_readings.sets_of`` gives them; none for a narrowed one); whether the
-    experiment the Training step names records several variables; the drives the posterior was trained on that none of
-    those sets holds (none for a narrowed one, which reads recordings of its round's design alone); and the ``digest`` a
-    record would name the Training step's experiment by, as it is now ("" where its file was not read)."""
+    the rule holds for it now (``sets``, as ``set_readings.sets_of`` gives them; none for a narrowed one); the drives
+    the posterior was trained on that none of those sets holds (none for a narrowed one, which reads recordings of its
+    round's design alone); and the ``digest`` a record would name the Training step's experiment by, as it is now (""
+    where its file was not read)."""
     prior: str | None
     posterior: str | None
     narrowed: bool = False
@@ -254,7 +254,6 @@ class SetHeld:
     experiment: str = ""
     driven: bool = True
     sets: tuple = ()
-    several: bool = False
     never_driven: tuple = ()
     digest: str = ""
 
@@ -408,10 +407,9 @@ def _timing_row(one, held: SetHeld, records) -> CheckRow:
     return _decided_set(one, own, before=" ".join((*then, check_readings.TIMING_RUNS_TEXT)))
 
 
-def _tool_row(one, held: SetHeld, histories: Sequence[Mapping]) -> CheckRow:
-    """The card test, a tool: it says what it does, what it leaves out for the experiment ``held``, and when its newest run
-    in the history finished."""
-    then = check_readings.CARD_TOOL_TEXT + (f" {check_readings.CARD_SEVERAL_TEXT}" if held.several else "")
+def _tool_row(one, histories: Sequence[Mapping]) -> CheckRow:
+    """The card test, a tool: it says what it does, and when its newest run in the history finished."""
+    then = check_readings.CARD_TOOL_TEXT
     for record in reversed(tuple(histories)):
         check = record.get("check") if isinstance(record, Mapping) else None
         if isinstance(check, Mapping) and check.get("key") == one.key and record.get("outcome") == "finished":
@@ -648,7 +646,7 @@ def set_rows(held: SetHeld, records: Sequence[RecordRead], histories: Sequence[M
         found.append(_row(key, "Waiting for a prior", reason=NEEDS_PRIOR_TEXT) if waits
                      else _informing_of_posterior(one, held, records, before=before))
     found.append(_timing_row(set_entry("timing"), held, records))
-    found.append(_tool_row(set_entry("card_test"), held, histories))
+    found.append(_tool_row(set_entry("card_test"), histories))
     return tuple(found)
 
 

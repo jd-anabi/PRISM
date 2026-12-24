@@ -1,13 +1,15 @@
 """The card test of the sets-of-recordings design end to end (``python -m core sets smoke``, core/tool/sets.py).
 
 WHAT THIS LOCKS DOWN.
-On the card, the typed 3D model over its own tier-1 box, its own tiny prior (a two-component mixture laid out as the
+On the card, the typed 3D model over its own tier-1 box, for its development experiment of the position alone and for the
+one of the position and the open probability, its own tiny prior (a two-component mixture laid out as the
 prior stage lays one out, marked as screened on the model's own kernel) installed in the test's own store and named by
 --prior:
     * every stage the card test frames completes, framed on the console as today's smoke frames its stages: the prior
       loaded, a training of three passes, a calibration at a design, a step check, the use of each part of the input,
       an inference of recordings simulated at a design and written as the files an inference reads, a predictive check
-      of that observation, a narrowing round of two passes around it, and an inference from the narrowed posterior;
+      of that observation, a narrowing round of two passes around it, and an inference from the narrowed posterior, the
+      round of two variables on recordings of both;
     * the recordings each inference wrote lie inside the card test's store, and read back give the digest its
       observation records;
     * the store holds one record of each kind for each [prism] line the card test printed, and nothing else: no kept
@@ -57,16 +59,19 @@ def _own_prior(root: Path) -> str:
 
 
 @pytest.mark.gpu
-def test_the_new_designs_card_test_runs_end_to_end(models, tmp_path, capsys):
+@pytest.mark.parametrize("trained_for, variables", [("development", ["x"]), ("development-two", ["x", "p"])],
+                         ids=["one variable", "two variables"])
+def test_the_new_designs_card_test_runs_end_to_end(models, tmp_path, capsys, trained_for, variables):
     """``sets smoke`` on the card, the model's own tiny prior named by --prior, in a store of the test's own: every stage
     framed and finished, the whole route said to have completed; each [prism] line names a record the store holds,
     and the store holds no record no line names but the prior installed; the recordings each inference read lie inside
-    that store and give its observation's digest; the narrowed posterior's inference records its consent."""
+    that store and give its observation's digest; the narrowed posterior's inference records its consent. For two
+    variables each file holds both and the round's region names both; for one it names none."""
     root = tmp_path / "store"
     prior = _own_prior(root)
     capsys.readouterr()
     assert main(["sets", "smoke", "--model", _MODEL, "--bounds", str(config.bounds_folder(_MODEL) / "master_tier1.txt"),
-                 "--experiment", "development", "--store-root", str(root), "--prior", prior, "--seed", "3"]) == 0
+                 "--experiment", trained_for, "--store-root", str(root), "--prior", prior, "--seed", "3"]) == 0
     out = capsys.readouterr().out
     for stage in _STAGES:
         assert f"\n=== {stage} ===\n" in out and f"\n[ok] {stage} in " in out, (stage, out[-4000:])
@@ -97,6 +102,9 @@ def test_the_new_designs_card_test_runs_end_to_end(models, tmp_path, capsys):
         traces = [torch.from_numpy(np.load(one["path"])) for one in body["source"]["recordings"]]
         assert [one["condition"] is None for one in body["source"]["recordings"]] == [True, True, False, False]
         assert set_inference.recordings_digest(traces) == body["x_obs_digest"], observation
+        assert [one["variables"] for one in body["source"]["recordings"]] == [variables] * len(traces), observation
+    regions = [store.get("posterior", ref).body.get("truncation") for ref in named["posterior"]]
+    assert [region.get("variables") for region in regions if region] == [variables if len(variables) > 1 else None]
     inferences = [store.load_inference(ref) for ref in named["inference"]]
     accepted = sorted(str(inference.manifest.body["results"].get("accepted")) for inference in inferences)
     assert accepted == ["None", "['truncated']"], accepted

@@ -79,7 +79,7 @@ def card_test_seconds(seconds) -> dict:
 def set_card_check(cfg, experiment, *, seed: int, store_factory=scratch_store) -> CardCheck:
     """The card test of sets of recordings on ``cfg``, a configuration of a typed model of one's own over its own box, for
     ``experiment``, one of the model's, in a scratch store: the command line's run of it, a prior built on the model's own
-    kernel, a training, its checks, its inferences and, for recordings of one variable, a narrowing round at small sizes,
+    kernel, a training, its checks, its inferences and a narrowing round at small sizes,
     from the seed ``seed`` and the seeds after it, on the configuration's card. Nothing it makes outlives the run. Its
     result: each stage's seconds and the stages that ran. The set path is imported here, as the run starts, never as the
     window opens."""

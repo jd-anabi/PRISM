@@ -197,8 +197,6 @@ TIMING_TEXT = "One pass {:,} s; the training would run about {}."
 TIMING_RUNS_TEXT = "Times one pass for the experiment the Training step names, with its settings."
 #: What the card test's row says.
 CARD_TOOL_TEXT = "Trains, checks and infers at a small size on the graphics card."
-#: And of an experiment of several variables, which a narrowing round does not take.
-CARD_SEVERAL_TEXT = "The experiment records several variables, so it leaves out the narrowing round."
 
 
 def _signed(value: float, spec: str) -> str:

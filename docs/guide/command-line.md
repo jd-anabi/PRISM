@@ -565,7 +565,7 @@ which stands only for a posterior of several variables, is `--variables`.
 - `--experiment NAME` — with `--recording`: the experiment the recordings were made under, by its name; it must record the channels, in their order, and the frame interval the posterior was trained on.
 - `--recording PATH=CONDITION[@S]` — with `--experiment`, once a recording: its file (a column a variable recorded, in the experiment's order, each in its channel's own unit: for one variable a `.npy` of one dimension or a `.csv` whose last column is read, for several a `.npy` of frames by variables or a `.csv` whose last columns are read), then `=` and the experiment's condition it was made under (`spontaneous` for none, so an experiment holding a condition of that name is refused: rename it in the experiment's file), then `@` and the seconds between its frames. The condition is read after the last `=`, and the frame interval after the `@` that follows it, so a file's name may hold either.
 - `--frame-interval S` — the seconds between the frames of every recording that gives none after `@`, handed to the inference as its own and checked as a recording's is, its refusal ending `(--frame-interval)` (default none: each recording gives its own after @).
-- `--variables NAME[,NAME...]` — the variables each recording records, comma-separated, in any order (a file holds them in the experiment's order), among those the posterior was trained on and a subset its training drew; with `--cell`, the variables its recordings keep (default every variable the experiment records).
+- `--variables NAME[,NAME...]` — the variables each recording records, comma-separated, in any order (a file holds them in the experiment's order), among those the posterior was trained on and a subset its training drew; with `--cell`, the variables its recordings keep (default every variable the experiment records; with --cell, a narrowed posterior's round's alone).
 - `--cell PATH` — with `--design`: the cell file whose values are simulated; every parameter of the bounds file must be among them, inside its box, and a value the bounds file does not declare is warned about and left out.
 - `--design NAME` — with `--cell`: the experiment whose recordings the cell is simulated at, by its name, as `sets sbc` reads one.
 - `--seed N` — with `--cell`: the seed the cell's simulation draws its keys and its starts from; without it the stage draws one and records it, so the run is not reproduced from its command line alone (default none: one is drawn and recorded).
@@ -669,7 +669,7 @@ runs on the card alone.
 - `--note TEXT` — see [Naming flags](#naming-flags).
 - `--posterior REF` — required: the set posterior to calibrate, by name or id, one `sets train` wrote over this bounds file.
 - `--design NAME` — required: the experiment whose recordings are the design, by its name; `spontaneous-pair`, `bench` and `largest` are the sets [sets pass-rule](#sets-pass-rule) checks at, made from the posterior's experiment, and a file of one of those names is read only when it holds that very set. It must record the channels, in their order, and the frame interval the posterior was trained on, and each of its recordings must be one the posterior's family could draw.
-- `--variables NAME[,NAME...]` — the variables each recording at the design keeps, comma-separated, in any order, among those the posterior was trained on and a subset its training drew; the others are hidden, simulated and then put to 0 as a training hides a variable its design does not keep, so the check reads the posterior as an inference given recordings of those variables alone would (default every variable the posterior was trained on).
+- `--variables NAME[,NAME...]` — the variables each recording at the design keeps, comma-separated, in any order, among those the posterior was trained on and a subset its training drew; the others are hidden, simulated and then put to 0 as a training hides a variable its design does not keep, so the check reads the posterior as an inference given recordings of those variables alone would (default every variable the posterior was trained on, a narrowed one's round's alone).
 - `--observations N` — the observations simulated at the design (default 1000).
 - `--n-samples N` — the samples drawn from the posterior for each observation (default 1000); at some smaller counts, 50 or 100 among them, a calibrated posterior's own coverage lies under some levels (47/51 at 0.95 for 50), and each line there is taken under that expected coverage instead of the level.
 - `--seed N` — the seed the truths, their simulation and the draws are drawn from; without it the calibration draws one and records it, so the run is not reproduced from its command line alone (default none: one is drawn and recorded).
@@ -717,7 +717,7 @@ of another count of channels, recording a channel, in its order, or its frame in
 the posterior's training did, a condition the posterior's family could not draw, more or fewer recordings of a kind
 than the family draws in a set, or a recording of fewer frames than the posterior reads or longer or
 shorter than the family's recordings, each end widened by 1 %, and, for a narrowed posterior, a
-design other than its round's `(--design)`; a variable the posterior was not trained on, named, one named twice, and none, and variables that leave out one the family keeps in every design, naming it, a subset the training never drew `(--variables)`; a prior the posterior was
+design other than its round's, or variables named other than its round's, naming both `(--design)`; a variable the posterior was not trained on, named, one named twice, and none, and variables that leave out one the family keeps in every design, naming it, a subset the training never drew `(--variables)`; a prior the posterior was
 trained from that cannot be read `(--posterior)`; and no card available to the process `(--device)`.
 As its truths are drawn, before anything is simulated, a narrowed posterior's region that keeps none
 of the prior, or so
@@ -755,7 +755,7 @@ design. It runs on the card alone.
 - `--posterior REF` — required: the set posterior to check, by name or id, one `sets train` wrote over this bounds file.
 - `--design NAME` — the experiment whose recordings are the design, by its name, as `sets sbc` reads one; this or `--observation`, one of the two.
 - `--observation REF` — one observation `sets infer` wrote, by name or id (`artifacts list observation` shows them, their mode `sets`); its recordings must be ones the posterior could read, recorded on the channel and at the frame interval it was trained on; this or `--design`, one of the two.
-- `--variables NAME[,NAME...]` — with `--design` only: the variables each recording at the design keeps, comma-separated, in any order, among those the posterior was trained on and a subset its training drew, the others hidden as `sets sbc` hides them; an observation's variables are its own, those it records (default every variable the posterior was trained on).
+- `--variables NAME[,NAME...]` — with `--design` only: the variables each recording at the design keeps, comma-separated, in any order, among those the posterior was trained on and a subset its training drew, the others hidden as `sets sbc` hides them; an observation's variables are its own, those it records (default every variable the posterior was trained on, a narrowed one's round's alone).
 - `--observations N` — with `--design` only: the observations simulated at the design (default 100).
 - `--no-references` — with `--design` only: judge no reference.
 - `--draws N` — the posterior's draws given each observation, each simulated at its design; at least a hundred a test, so that a corrected p-value under 0.01 can be reached: 600 for two recordings of one variable, 1,200 for four, or for two recordings of two variables (default a hundred times the tests, three a recording and variable read).
@@ -839,7 +839,7 @@ other of those names is passed over, and a `[sets]` line says why. A design whos
 of an earlier one is not checked again: it passes or fails with it, and a line says so. A narrowed
 posterior's design is its round's alone, read from its region. A posterior of several variables is
 checked at each design with each subset of them its training drew, the whole set first, a calibration
-and a predictive check each.
+and a predictive check each; a narrowed one with its round's variables alone.
 
 A design passes when its calibration's coverage holds, its predictive check passes and, where the
 floor is judged, it holds, with every subset. The floor is one of two bars. A posterior of the hair
@@ -953,7 +953,7 @@ judged. It runs on the card alone.
 - `--note TEXT` — see [Naming flags](#naming-flags).
 - `--posterior REF` — required: the set posterior to check, by name or id, one `sets train` wrote over this bounds file.
 - `--design NAME` — required: the experiment whose recordings are the design, by its name, as `sets sbc` reads one.
-- `--variables NAME[,NAME...]` — the variables each recording at the design keeps, comma-separated, in any order, among those the posterior was trained on and a subset its training drew; the others are hidden, simulated and then put to 0 as a training hides a variable its design does not keep, so the check reads the posterior as an inference given recordings of those variables alone would (default every variable the posterior was trained on).
+- `--variables NAME[,NAME...]` — the variables each recording at the design keeps, comma-separated, in any order, among those the posterior was trained on and a subset its training drew; the others are hidden, simulated and then put to 0 as a training hides a variable its design does not keep, so the check reads the posterior as an inference given recordings of those variables alone would (default every variable the posterior was trained on, a narrowed one's round's alone).
 - `--observations N` — the observations simulated at the design, at both steps; at least 4, two for each half the classifier is trained on (default 2000).
 - `--seed N` — the seed the observations, their simulation and the classifier are drawn from; without it the check draws one and records it, so the run is not reproduced from its command line alone (default none: one is drawn and recorded).
 - `--accept-truncated` — see [Acceptance flags](#acceptance-flags).
@@ -1035,7 +1035,8 @@ id, its loss as read and its parts' rises, the rows read those the first member'
 member's loss is in its own z-scored coordinates, so two members' losses differ by that change of
 coordinates as well as by fit; the rises, each within one member, do not.
 Each part's rise is logged as a `[sets]` line. With a narrowed posterior, the rows are drawn inside its region at its round's design, and
-`results.accepted` lists `truncated`.
+`results.accepted` lists `truncated`; the parts of a variable its round's observation did not record
+are left out, since every row hides them.
 
 **Refuses**, before anything is simulated: a posterior that is not there, is not a set posterior or
 does not match `--bounds` `(--posterior)`; a narrowed posterior without `--accept-truncated`
@@ -1053,8 +1054,10 @@ Narrows a set posterior at one observation `sets infer` wrote (`core.SBI.set_rou
 region is drawn from the parent's draws given the observation, along the parent's own principal axes,
 and a new posterior is trained, as `sets train` trains one, on rows drawn from the parent's prior
 restricted to that region, every row at the observation's own design
-([Narrowing a set posterior](science.md#narrowing-a-set-posterior)). The result is valid only near
-that observation. It runs on the card alone. The window's Narrowing round step runs it with the
+([Narrowing a set posterior](science.md#narrowing-a-set-posterior)). For a parent of several variables
+every row also keeps exactly the variables the observation records, all of them or, say, `x` alone,
+and the narrowed posterior reads recordings of those variables and no others. The result is valid only
+near that observation. It runs on the card alone. The window's Narrowing round step runs it with the
 posterior in use as `--posterior`, its prior as `--prior`, and as many trainings as that posterior
 averages.
 
@@ -1139,35 +1142,33 @@ without `--accept-truncated` `(--accept-truncated)`; a prior that is not there o
 `--bounds` `(--prior)`; an observation that is not there, is not one of sets, is of another model, or
 whose file of recordings was changed since it was written `(--observation)`; a `--level` not strictly
 between 0 and 1 `(--level)`; a `--directions` below 1 or above the box's parameters `(--directions)`;
-a device that is not the card `(--device)`; a parent of another model, and a parent trained on
-several variables, which a round does not narrow in this version `(--posterior)`, and a parent
+a device that is not the card `(--device)`; a parent of another model `(--posterior)`, and a parent
 trained from another prior than `--prior` `(--prior)`; a narrowed parent drawn around another
-observation, or an observation of another design than its round's `(--observation)`; a `--seed` out
-of range `(--seed)`; a taken name; and a kept round that is not there or holds no region that can be
-read `(--resume-fit)`, or that was drawn from a parent of another z-scoring `(--posterior)`, at
-another level `(--level)`, along another count of directions `(--directions)` or around another
-observation `(--observation)`, or a training finished before it narrowed around another record of
-the observation than `--observation`, even one of the same recordings `(--observation)`. Ending
-`(--continue-after)`: a `--continue-after` beside
-`--resume-fit`; one given with a parent of one training, whose round is one training; a posterior
-that is not there, that is a training of its own or of an average that is no round's (continued with
-[sets train](#sets-train)), whose record holds no region that can be read, or a training finished
-before which was narrowed in another region; and the refusals of `sets train`'s `--continue-after`
-(its average written, the training to continue after or an earlier one gone or unreadable, a later
-one finished, the next one kept, and settings other than those it was trained with), a `--seed` other
-than the next training's `(--seed)` and a `--name` other than the round's `(--name)`. And a finished
+observation, or an observation of another design than its round's or of other variables
+`(--observation)`; a `--seed` out of range `(--seed)`; a taken name; and a kept round that is not
+there or holds no region that can be read `(--resume-fit)`, or that was drawn from a parent of another
+z-scoring `(--posterior)`, at another level `(--level)`, along another count of directions
+`(--directions)` or around another observation `(--observation)`, or a training finished before it
+narrowed around another record of the observation than `--observation`, even one of the same
+recordings `(--observation)`. Ending `(--continue-after)`: a `--continue-after` beside `--resume-fit`;
+one given with a parent of one training, whose round is one training; a posterior that is not there,
+that is a training of its own or of an average that is no round's (continued with [sets
+train](#sets-train)), whose record holds no region that can be read, or a training finished before
+which was narrowed in another region; and the refusals of `sets train`'s `--continue-after` (its
+average written, the training to continue after or an earlier one gone or unreadable, a later one
+finished, the next one kept, and settings other than those it was trained with), a `--seed` other than
+the next training's `(--seed)` and a `--name` other than the round's `(--name)`. And a finished
 training whose region was drawn from a parent of another z-scoring `(--posterior)`, at another level
 `(--level)`, along another count of directions `(--directions)` or around another observation, or
-which was narrowed around another record of the observation than `--observation`, even one of the
-same recordings, since the round's average names one `(--observation)`. Each of these before
-anything is trained. As the region
-is drawn: an observation the parent cannot read, as `sets ppc` refuses one, and one at which fewer
-than two of the parent's draws are finite `(--observation)`. Then, before any row is drawn to train on, the refusals of
-[sets train](#sets-train), each under its flag, and a region that keeps none of the prior, that
-keeps so little of it that the most rounds of the most draws its rejection makes are expected to hold
-fewer than the 65,536 rows it draws first to z-score its coordinates, or inside which so few draws
-let the design's longest recording run inside the simulator's fine-step guard that a pass's rows
-might not be drawn `(--level)`.
+which was narrowed around another record of the observation than `--observation`, even one of the same
+recordings, since the round's average names one `(--observation)`. Each of these before anything is
+trained. As the region is drawn: an observation the parent cannot read, as `sets ppc` refuses one, and
+one at which fewer than two of the parent's draws are finite `(--observation)`. Then, before any row
+is drawn to train on, the refusals of [sets train](#sets-train), each under its flag, and a region
+that keeps none of the prior, that keeps so little of it that the most rounds of the most draws its
+rejection makes are expected to hold fewer than the 65,536 rows it draws first to z-score its
+coordinates, or inside which so few draws let the design's longest recording run inside the
+simulator's fine-step guard that a pass's rows might not be drawn `(--level)`.
 
 **Exit codes** as in [Exit codes](#exit-codes).
 
@@ -1246,8 +1247,8 @@ stages, each a public stage of its own, run in this order:
 9. `infer narrowed` — an inference from the narrowed posterior on the same files, the posterior read
    with the consent to read a narrowed one, which that inference records.
 
-A narrowing round narrows a posterior of one variable, so for an experiment that records several the
-last two stages are left out, and a line says so.
+For an experiment that records several variables the observation holds every one of them, and so does
+every recording the round trains on.
 
 - `--model NAME` — the model of your own to run on; needed, with `--bounds` and `--experiment`.
 - `--bounds PATH` — the model's bounds file, which its prior is built over; needed, with `--model` and `--experiment`.
@@ -1263,8 +1264,7 @@ It takes no naming flag, since it names nothing it writes, and its sizes are its
 `--store-root` names, and a failed run removes the temporary folder it made only when nothing was
 written into it. In it: the prior, unless `--prior` named one; two set posteriors, the trained one
 and the narrowed one; two calibrations, the calibration and the predictive check; two diagnostics,
-the step check and the use of the input; and two observations and two inferences. For an experiment of
-several variables, one posterior, one observation and one inference. Each record is
+the step check and the use of the input; and two observations and two inferences. Each record is
 reported on its `[prism]` line. No kept training is left, since both trainings finish.
 
 **What to watch.** The `[smoke]` line first names the stages, the seed, the prior and the store,
@@ -1330,7 +1330,7 @@ the Checks step's page of the identifiability report runs `report` and `map`, an
 rough report runs `rough`, with no prior, so that its draws are of the box. The window offers no
 number of observations or of samples, no seed, no number of replicates and no route, which stay at the
 defaults below, and no `--variables` for the map, which then reads every variable the posterior was
-trained on.
+trained on, or a narrowed posterior's round's.
 
 The points are the cells of the model's folder named with `--cell`, each once, or without it every
 cell there that holds every parameter of the box (one that cannot be read is left out and warned of),
@@ -1453,7 +1453,7 @@ Fisher matrices, else by the posterior's own.
 - `--note TEXT` — see [Naming flags](#naming-flags).
 - `--posterior REF` — required: the set posterior to map, by name or id, one `sets train` or `sets average` wrote over this bounds file.
 - `--design NAME` — required: the experiment whose recordings are the design, by its name, read as [sets sbc](#sets-sbc) reads its design.
-- `--variables NAME[,NAME...]` — the variables each recording at the design keeps, comma-separated, in any order, among those the posterior was trained on and a subset its training drew; the others are hidden, as a training hides a variable its design does not keep (default every variable the posterior was trained on).
+- `--variables NAME[,NAME...]` — the variables each recording at the design keeps, comma-separated, in any order, among those the posterior was trained on and a subset its training drew; the others are hidden, as a training hides a variable its design does not keep (default every variable the posterior was trained on, a narrowed one's round's alone).
 - `--cell NAME` — a cell to read at, by its name, its file in the model's `cells/` folder without its ending, `NAME.json` or `NAME.txt`; give it once a cell (default every cell of the model's folder that holds every parameter of the box).
 - `--prior-draws N` — the points drawn from the posterior's prior beside the cells (default 8).
 - `--seed N` — the seed the prior's draws, the replicates' common random numbers and a cloud's offsets are drawn from; without it the stage draws one and records it (default none: one is drawn and recorded).

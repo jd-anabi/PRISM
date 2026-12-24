@@ -1471,7 +1471,7 @@ def test_every_sets_smoke_flag_reaches_the_card_test(tool_env, monkeypatch, caps
     --seed the seed, 0 when not given; --device the device; and --store-root the root of the store it is handed, a fresh
     temporary one when not given. --model, --bounds and --experiment name what it runs on, at the pair and the bench set
     of the experiment's own files. It takes no name and no note. For an experiment of several variables its first lines
-    leave the narrowing round out of the stages."""
+    name the same stages, the narrowing round among them."""
     import shutil
 
     from core import experiments
@@ -1516,7 +1516,8 @@ def test_every_sets_smoke_flag_reaches_the_card_test(tool_env, monkeypatch, caps
     out = capsys.readouterr().out
     (cfg, experiment), _kw = smoked.calls[0]
     assert (cfg.model, Path(cfg.sources["bounds"]).name, experiment.name) == (hair, "master.txt", both)
-    assert "stages=prior,train,sbc,step,input-use,infer,ppc " in out and f"'{both}' family" in out, out
+    assert "stages=prior,train,sbc,step,input-use,infer,ppc,round,infer narrowed " in out, out
+    assert f"'{both}' family" in out, out
     for bad in ([*on, "--name", "s"], [*on, "--stor", "x"]):
         smoked.calls.clear()
         assert main(["sets", "smoke", "--device", "cpu", *bad]) == 2, bad

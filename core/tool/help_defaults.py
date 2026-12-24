@@ -72,14 +72,15 @@ _PER_LEAF = {
     # an inference from recordings, or from a cell simulated at a design, whose seed is drawn and recorded when not given
     "sets infer": {**_CONFIG, **_NAMES, **_none("--posterior", "--experiment", "--recording"),
                    "--frame-interval": (BEHAVIOUR, "none: each recording gives its own after @"),
-                   "--variables": (BEHAVIOUR, "every variable the experiment records"),
+                   "--variables": (BEHAVIOUR, "every variable the experiment records; with --cell, a narrowed "
+                                              "posterior's round's alone"),
                    **_none("--cell", "--design"), "--seed": (VALUE, None),
                    **_value("--n-samples"), **_none("--observation-name")},
     "sets sbc": {**_CONFIG, **_NAMES, **_none("--posterior", "--design"),
-                 "--variables": (BEHAVIOUR, "every variable the posterior was trained on"),
+                 "--variables": (BEHAVIOUR, "every variable the posterior was trained on, a narrowed one's round's alone"),
                  **_value("--observations", "--n-samples"), "--seed": (VALUE, None)},
     "sets ppc": {**_CONFIG, **_NAMES, **_none("--posterior", "--design", "--observation"),
-                 "--variables": (BEHAVIOUR, "every variable the posterior was trained on"),
+                 "--variables": (BEHAVIOUR, "every variable the posterior was trained on, a narrowed one's round's alone"),
                  "--observations": (VALUE, "100"),
                  "--draws": (BEHAVIOUR, "a hundred times the tests, three a recording and variable read"),
                  "--seed": (VALUE, None)},
@@ -88,7 +89,7 @@ _PER_LEAF = {
                        "--design": (BEHAVIOUR, "every design of the posterior, a narrowed one's round's alone"),
                        **_value("--observations", "--n-samples", "--predictive-observations"), "--seed": (VALUE, None)},
     "sets step": {**_CONFIG, **_NAMES, **_none("--posterior", "--design"),
-                  "--variables": (BEHAVIOUR, "every variable the posterior was trained on"),
+                  "--variables": (BEHAVIOUR, "every variable the posterior was trained on, a narrowed one's round's alone"),
                   "--observations": (VALUE, "2000"), "--seed": (VALUE, None)},
     "sets input-use": {**_CONFIG, **_NAMES, **_none("--posterior"),
                        "--rows": (VALUE, "8192"), "--seed": (VALUE, None)},
@@ -125,7 +126,7 @@ _PER_LEAF = {
     # posterior's own and the rough report's the box drawn uniformly unless a prior is named; the seed is drawn and
     # recorded when not given
     "identifiability map": {**_CONFIG, **_NAMES, **_none("--posterior", "--design"),
-                            "--variables": (BEHAVIOUR, "every variable the posterior was trained on"),
+                            "--variables": (BEHAVIOUR, "every variable the posterior was trained on, a narrowed one's round's alone"),
                             "--cell": (BEHAVIOUR, _CELLS), **_value("--prior-draws", "--replicates", "--route"),
                             "--seed": (VALUE, None)},
     "identifiability rough": {**_CONFIG, **_NAMES, **_none("--experiment"),
