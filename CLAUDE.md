@@ -101,7 +101,8 @@ tests the fast gate runs, every session guard and per-test check in `tests/conft
   window's steps run on the card for four small typed models alone, at the smallest sizes their forms
   take (`tests/test_four_models.py`). The fast gate is the one gate. After a change to the fused
   simulator's modules or to the set path, run their card tests alone as a quick check, not a gate
-  (`docs/guide/testing.md` gives each one command line, `sets smoke` among the set path's).
+  (`docs/guide/testing.md` gives each one command line, `sets smoke` among the set path's, which
+  needs `--model`, `--bounds` and `--experiment`).
 - A foreground `python` check that imports torch and touches the prior or checkpoint machinery
   can hang the tool call for good. Write such checks to a script and run them with a timeout.
 - Do not pipe large Python or Markdown through a bash heredoc (`cat <<EOF`); it dies on
