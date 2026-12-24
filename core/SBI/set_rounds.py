@@ -24,11 +24,11 @@ THE ROUND (``round_sets``). The rows are drawn from the prior the parent was tra
 nothing reweighted, every row at the observation's design, and trained on as a set training trains
 (``set_training.trained_posterior``, which says how a round's rows are drawn and checked). Before anything is drawn or
 trained, a round refuses: a level outside (0, 1), under the level; a count of directions that is not a whole number
-from 1 to the box's parameters, under the directions; a device that is not a card, under the device; a model's file
-that is not the one that was read, under the model (``set_models.refuse_a_file_changed``); a parent or an observation
-of another model, each under its own key; a prior that is not the one the parent was trained from, under
-the prior; and a narrowed parent drawn around another observation, or at another design, under the observation, which
-no consent reads. A level below ``WARN_BELOW`` is warned about. A round resumed from its kept training resumes in the
+from 1 to the box's parameters, under the directions; a device that is none, under the device; a model's file that is
+not the one that was read, under the model (``set_models.refuse_a_file_changed``); a device that is not a card, under
+the device; a parent or an observation of another model, each under its own key; a prior that is not the one the
+parent was trained from, under the prior; and a narrowed parent drawn around another observation, or at another
+design, under the observation, which no consent reads. A level below ``WARN_BELOW`` is warned about. A round resumed from its kept training resumes in the
 region its rows were drawn in, read from its kept record, and is refused a parent of another basis, under the
 posterior, another level or count of directions, each under its own key, or another observation, under the
 observation. The round's training is then the set trainer's, a seed out of its range, a taken name and the rest of its
@@ -359,10 +359,11 @@ def round_sets(cfg, parent, prior, observation, *, hpd_level: float = truncate.D
         log.warning(f"[sets] a region at the level {level:g}, below {WARN_BELOW:g}, leaves out more of the posterior's "
                     f"mass along each direction narrowed than the {truncate.DEFAULT_HPD:g} a round is drawn at by "
                     f"default: a truth may fall outside it more often.")
-    if named_device(device).type != "cuda":
+    named = named_device(device)
+    set_models.refuse_a_file_changed(cfg.model)
+    if named.type != "cuda":
         raise Refusal(f"A narrowing round simulates its rows and trains on the card alone; got the device {device!r}.",
                       field="device")
-    set_models.refuse_a_file_changed(cfg.model)
     cfg = cfg.at_frame_interval(parent.experiment.frame_interval)
     parent_label = parent.name or parent.id
     trainings = len(tuple(getattr(parent, "members", None) or ()))
