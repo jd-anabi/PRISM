@@ -9,7 +9,7 @@ from sklearn.preprocessing import StandardScaler
 from tqdm import tqdm
 from abc import ABC, abstractmethod
 from torch.distributions import TransformedDistribution
-from core import config
+from core import config, helper_processes
 from core.SBI.reparam import build_box_bijection, clamp_to_box
 
 log = logging.getLogger(__name__)
@@ -117,7 +117,8 @@ class Prior(ABC):
                               else max(2, int(min_cluster_size))),
             min_samples=(config.PRIOR_CLUSTER_MIN_SAMPLES if min_samples is None
                          else max(1, int(min_samples))))
-        labels = clusterer.fit_predict(latent_scaled)
+        with helper_processes.with_streams():      # it shares a large set of points out among four
+            labels = clusterer.fit_predict(latent_scaled)
         n_clusters = len(set(labels)) - (1 if -1 in labels else 0)
         if n_clusters < 1:
             log.warning('No clusters found. Defaulting to 1 cluster')

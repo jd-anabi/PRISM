@@ -287,6 +287,14 @@ How `core/gui/` runs a stage off the GUI thread is in [The window](architecture.
   files. Guard: `ArtifactPicker.repoint`, called whenever a picker's model changes; records are
   listed by the store, not by folder.
 
+- **A library's helper processes have no streams when PRISM has no console.** joblib's helpers turn a crash reporter
+  on as they start, which needs an error stream: started from `pythonw`, as the launchers start the window, each ended
+  at once, and a prior of the usual size failed at its clusters with "A worker process managed by the executor was
+  unexpectedly terminated", while every start from a console, the suites' among them, was fine. Its variable
+  `PYTHONFAULTHANDLER` is no remedy: the helpers end sooner. Guard: a library that shares work out by joblib is called
+  inside `core.helper_processes.with_streams()`
+  (`tests/test_helper_processes.py::test_work_shared_out_from_a_program_with_no_console_comes_back`).
+
 ### Progress and stopping
 
 The design is in [The window](architecture.md#the-window); these are the rules it depends on.

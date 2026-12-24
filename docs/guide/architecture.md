@@ -79,6 +79,9 @@ when it holds nothing but a docstring.
 - `rng.py`: the one seeding context (`seeded`) and the seed rule (`require_seed`).
 - `logging_root.py`: the one root-logger handler both front ends install, so a library's record is
   shown once and a `core` record is never shown twice.
+- `helper_processes.py`: the context a library's shared-out work is called in (`with_streams`), which gives each
+  of joblib's helper processes the standard streams a PRISM started with no console has not; it imports only the
+  standard library until then, since a helper imports it as it starts.
 - `registry.py`: the model registry: the models of your own loaded from the inputs root (each model
   file read in the version-5 form and compiled), and nothing else; what was put there or taken away since,
   read as the window moves (`load_what_came`), a model already registered staying as it was read, with a line

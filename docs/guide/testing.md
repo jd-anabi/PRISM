@@ -869,6 +869,10 @@ line ends.
   no fine step and one past the kernel's fine-step
   guard under its length, each before anything is screened; and the module of the prior of a model of
   one's own naming no simulator. On the card, a tiny prior built there read back by the loader.
+  `tests/test_helper_processes.py` (3 tests): the helper processes a library starts to share out its
+  work (`core/helper_processes.py`): from a real start with no console, as the window's, the work
+  failing outside the context and coming back inside it; a stream a helper has left as it is, one it
+  has not writing to nowhere; and a prior's clusters found inside that context.
   `tests/test_identifiability.py` (25 tests): the identifiability report's arithmetic
   (`core.SBI.identifiability`), in double precision with no simulation: the typed 3D model's tier-1
   box read in the log of each parameter whose low end is above 0 and as it is for `s` and
