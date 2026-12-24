@@ -1992,12 +1992,12 @@ def _leg_round_sets(case, monkeypatch, tmp_path):
         _leak(c)
         if case == "boom":
             _raise_injected()
-        return SimpleNamespace(drawn=1, left_out=0)
+        return SimpleNamespace(drawn=1, left_out=0, variables=())
 
     monkeypatch.setattr(set_rounds, "region_of", _region)
     monkeypatch.setattr(set_rounds, "designs_at", lambda *a, **k: None)
     monkeypatch.setattr(set_training, "trained_posterior", lambda *a, **k: SimpleNamespace(name="", id="posterior"))
-    # its experiment of one channel, which a round reads its variables from and hands on to the stand-ins alone
+    # its experiment of one channel, which a round hands on to the stand-ins alone
     parent = SimpleNamespace(id="parent", name="", region=None, accepted=[], sets=(),
                              experiment=SimpleNamespace(channels=(SimpleNamespace(name="x"),), frame_interval=0.001),
                              encoder=SimpleNamespace(learned=False),

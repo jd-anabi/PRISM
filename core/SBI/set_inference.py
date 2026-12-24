@@ -1033,9 +1033,10 @@ def variables_asked(posterior, variables) -> "Sequence[str] | None":
     """The variables a check simulated for the set posterior ``posterior`` keeps, given those named, ``variables``: as
     named; and with none named (None), its round's for a narrowed posterior of several variables, since its rows held no
     others, else None, every variable's."""
-    if variables is not None or len(posterior.experiment.channels) == 1:
+    if variables is not None:
         return variables
-    return round_variables(posterior)
+    held = round_variables(posterior)
+    return None if held is None or len(posterior.experiment.channels) == 1 else held
 
 
 def variables_said(names: Sequence[str]) -> str:
