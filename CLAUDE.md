@@ -75,10 +75,10 @@ tests the fast gate runs, every session guard and per-test check in `tests/conft
   whatever the shell exports; a test that needs one sets it with `monkeypatch`.
 - Three of the session guards in `tests/conftest.py` bite from outside a test: the
   real settings folder must hold at teardown exactly what it held, so a PRISM opened while a suite
-  runs fails the run with its `PRISM.lock`; everything under `Resources/` must hold the same files
-  with the same bytes, every model's folder whole, so a model, an input file, a plan or an experiment
-  saved by hand while a suite runs fails it, and a test model a killed run left there makes the next
-  install of it refuse; and `<repo>/sbi-logs` must not exist, checked at setup too, so a leftover tree
+  runs fails the run with its `PRISM.lock`; everything under `Resources/` must stand as it
+  stood, told by its paths, the files' sizes and the times they were last written (no file there is
+  opened; no folder at all is fine, one that appears is not), so a model, an input file, a plan or an
+  experiment saved by hand while a suite runs fails it; and `<repo>/sbi-logs` must not exist, checked at setup too, so a leftover tree
   makes every pytest run error before the first test.
 - A green suite does not certify the GPU path at real size. The gpu-marked tests run on the card
   inside every fast gate when CUDA is present (15 in `tests/test_kernel_printer.py`, 37 in
