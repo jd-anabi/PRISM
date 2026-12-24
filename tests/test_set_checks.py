@@ -341,7 +341,7 @@ def test_the_step_check_takes_the_designs_subset(cfg, two, monkeypatch):
     assert refused.value.field == "variables_drawn", (refused.value.field, str(refused.value))
     with pytest.raises(Refusal) as refused:
         set_checks.step_check_sets(cfg, alone, design, observations=4, seed=5, store=two.store, variables=("x", "p"))
-    assert refused.value.field == "design" and "records x alone" in str(refused.value), str(refused.value)
+    assert refused.value.field == "variables" and "records x alone" in str(refused.value), str(refused.value)
     assert asked == [] and len(two.store.list("diagnostic")) == before
 
 

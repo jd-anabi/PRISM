@@ -219,8 +219,9 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
     a drive (``given_in``), to say it and to keep an experiment's amplitudes in it, and hand it no drive to simulate. The
     list of the models a training trains, core/SBI/set_models.py, asks it whether an experiment drives a model in one
     unit (``one_unit``) and in what unit each drive is given, for the Inference step's table (``given_in``), and simulates
-    nothing either: whatever lists the models enters it there too, step 1, the Prior
-    and the Training step, the steps' own page and what is remembered among them, as do an import of a model's folder
+    nothing either: whatever lists the models, or asks whether one of them has a parameter to infer, enters it there
+    too, step 1, the Prior and the Training step, the steps' own page, what is remembered and what the rail and Home
+    read of the models PRISM holds among them, as do an import of a model's folder
     and the draft of an experiment, core/Helpers/experiment_draft.py, through which the page an experiment is typed on
     enters it; what that page and the model's share enters it through core/Helpers/model_draft.py. The
     rest of the window reaches it through those. A module taken from a package names
@@ -248,6 +249,7 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
     entered = {name: modules for name, modules in entered.items() if modules}
     assert entered == {
         "core/gui/check_scratch.py": ["core.tool.sets"],
+        "core/gui/outdated.py": ["core.SBI.set_models"],
         "core/gui/panels/inference/config_tab.py": ["core.Helpers.experiment_draft", "core.SBI.local_map",
                                                     "core.SBI.set_models"],
         "core/gui/panels/inference/prior_tab.py": ["core.SBI.set_models", "core.SBI.set_prior",
