@@ -813,55 +813,173 @@ def _kept_as_stopped(own, cfg, prior, experiment):
     return kept
 
 
+def _differs_to_the_trainer(own, kept, prior, *, units=None) -> list:
+    """The parts of its identity a resume of ``kept`` would be refused by, with what steps 1 and 2 hold: ``units`` the units
+    file step 1 names, None for the model's own."""
+    experiment = _experiment()
+    held = own.cfg(units_override=units).keeping(experiment)
+    now = json.loads(json.dumps(set_training.fit_identity(held, prior, experiment, seed=1)))
+    return [part for part in _HELD_PARTS if now[part] != kept.identity[part]]
+
+
 def test_a_kept_trainings_row_says_that_its_model_has_changed_before_the_press(own, tmp_path):
-    """A kept training trains on with the very model file and the very units file it began with. Once either says something
-    else, its row says so before any press, in the words a record made with another model is refused in, and offers no
-    Resume; so it does once a file was saved again though it means the same, which the copy its record keeps tells, and
-    once the model is gone. The press says the same. Given back as they were, it is resumed."""
+    """A kept training trains on with the very model file it began with. Once that says something else, its row says so before
+    any press, in the words a record made with another model is refused in, and offers no Resume; so it does once the file
+    was saved again though it means the same, by a person's hand while PRISM is open too, before PRISM reads it; and once
+    the model is gone. The row names the copy its record keeps, which put in the place of the model's file lifts it, and
+    says that PRISM is to be started again, before and after it was put there. The press says the same, and none is offered
+    where the trainer would refuse it. A record that keeps no such copy says that it cannot be resumed."""
     from core.gui.panels.inference import resume
     cfg = own.cfg()
     prior = own.store.load_prior(cfg, _prior_artifact(own.store, cfg, name="p").id)
     kept = _kept_as_stopped(own, cfg, prior, _experiment())
-    model, units = own.folder / MODEL_FILE, own.folder / "units.txt"
-    was = model.read_bytes(), units.read_bytes()
+    model, copy = own.folder / MODEL_FILE, Path(kept.path) / MODEL_FILE
+    was = model.read_bytes()
+    once = f"It can be resumed once the model's file is the copy its record keeps, {copy}, and PRISM is started again."
+    again = ("The file of its model {} since it was kept, and a training is resumed only with the very file it began "
+             "with. ")
 
     def row() -> str:
         offer, = resume.read_offers(own.store, tmp_path / "no history")
         pressed = resume.set_resume_problems(kept, draft=sets_draft(), prior=prior, store=own.store)
         assert " ".join(pressed) == offer.why_not, pressed
         assert (offer.button == "") == bool(offer.why_not)
+        if registry.get(TYPED_MODEL) is not None and model.exists():
+            assert bool(offer.why_not) or _differs_to_the_trainer(own, kept, prior) == []
         return offer.why_not
 
     def given_back():
-        model.write_bytes(was[0])
-        units.write_bytes(was[1])
+        """The copy put in the place of the model's file, as the row says."""
+        model.write_bytes(copy.read_bytes())
+        assert row() == ("The file of its model is the one it was trained with again: start PRISM again, and it can be "
+                         "resumed.")
         registry.load_user_models()
-        assert row() == ""
+        assert row() == "" and _differs_to_the_trainer(own, kept, prior) == []
 
     assert row() == ""
     _changed(own, lambda doc: doc["variables"][0].update(drift="-(x_gs + 2*k*x) + F"))
     assert row() == (f"Its model {TYPED_MODEL} has changed: its equation for x is not the one this training was made with. "
-                     f"It can be resumed once the model's file is the one its record keeps.")
-    given_back()
-    _changed(own, lambda doc: None, units="um ms pN kHz")
-    assert "has changed: lengths are in um now and were in nm." in row()
+                     f"{once}")
     given_back()
     _changed(own, lambda doc: doc["params"]["k"].update(value=1.0))
-    assert row() == ("The file of its model was saved again since it was kept. A training is resumed only with the very files "
-                     "it began with, so this one cannot be resumed.")
+    assert row() == again.format("was saved again") + once
     given_back()
-    units.write_text(units.read_text(encoding="utf-8") + "# a note\n", encoding="utf-8")
-    assert row().startswith("The units file of its model was saved again since it was kept.")
-    given_back()
+    model.write_bytes(was + b"\n")                              # by hand, and not read by PRISM yet
+    assert row() == again.format("was saved again") + once
+    model.unlink()
+    assert row() == again.format("was taken away") + once
+    model.write_bytes(was)
+    assert row() == ""
     registry.unregister(TYPED_MODEL)
-    assert f"Its model {TYPED_MODEL} is no longer in PRISM." in row()
+    gone = f"Its model {TYPED_MODEL} is no longer in PRISM: import it again, under Your own models."
+    assert row() == f"{gone} The files it was trained with are kept in its record's folder, {kept.path}."
+    registry.load_user_models()
+    _changed(own, lambda doc: doc["variables"][0].update(drift="-(x_gs + 2*k*x) + F"))
+    data = copy.read_bytes()
+    copy.unlink()
+    assert row() == (f"The file of its model {TYPED_MODEL} is not the one it was trained with, and its record's copy of that "
+                     f"one is gone. This one cannot be resumed.")
+    copy.write_bytes(data)
+    model.write_bytes(was)
     registry.load_user_models()
     _without_copies(own.store, "fit", kept.id)
     from core.SBI import set_fit_state
     kept = set_fit_state.kept_set_fit(own.store, kept.id)
     assert row() == ""
     _changed(own, lambda doc: doc["variables"][0].update(drift="-(x_gs + 2*k*x) + F"))
-    assert row().startswith("The file of its model was saved again since it was kept.")
+    assert row() == again.format("was saved again") + ("Its record keeps no copy of that file. This one cannot be resumed.")
+    registry.unregister(TYPED_MODEL)
+    assert row() == gone
+
+
+def test_a_training_begun_after_a_change_prism_had_not_read_says_that_it_cannot_be_resumed(own, tmp_path):
+    """A training begun by an earlier PRISM while the model's file was not the one PRISM had read keeps the one as its copy
+    and names the other: no copy gives that one back, and none is promised to."""
+    from core.gui.panels.inference import resume
+    cfg = own.cfg()
+    prior = own.store.load_prior(cfg, _prior_artifact(own.store, cfg, name="p").id)
+    model = own.folder / MODEL_FILE
+    model.write_bytes(model.read_bytes() + b"\n")
+    kept = _kept_as_stopped(own, cfg, prior, _experiment())
+    model.write_bytes((Path(kept.path) / MODEL_FILE).read_bytes())
+    registry.load_user_models()
+    offer, = resume.read_offers(own.store, tmp_path / "no history")
+    assert offer.why_not.endswith("Its record keeps no copy of that file. This one cannot be resumed."), offer.why_not
+
+
+@pytest.mark.parametrize("edit", ["a note", "other units", "gone", "its other format"])
+def test_a_training_begun_with_the_models_own_units_goes_on_with_the_copy_its_record_keeps(own, tmp_path, edit):
+    """A kept training begun with the model's own units file, that file saved again since, whatever it says now, or gone: its
+    row offers Resume, since step 1 can hold the copy its record keeps; the press, with the model's own held, sends to that
+    copy by its path; and with it chosen in step 1 nothing holds the press back, and the identity the trainer works out is
+    the one the training began with. So it is for a round's, and for an average's Continue, which is held to what the
+    units say."""
+    from core.gui.panels.inference import resume
+    from tests._fixtures import averaging_block, set_posterior_record
+    cfg = own.cfg()
+    prior = own.store.load_prior(cfg, _prior_artifact(own.store, cfg, name="p").id)
+    kept = _kept_as_stopped(own, cfg, prior, _experiment())
+    first = own.store.get("posterior", set_posterior_record(
+        own.store, cfg, prior=prior.id, name="avg_1", over={("config", "averaging"): averaging_block(1, 2, "avg")}).id)
+    units = own.folder / "units.txt"
+    if edit in ("gone", "its other format"):
+        units.unlink()
+    if edit == "its other format":
+        (own.folder / "units.json").write_text(json.dumps({"units": ["nm", "ms", "pN", "kHz"]}), encoding="utf-8")
+    if edit in ("a note", "other units"):
+        units.write_text(_OTHER_WORDS if edit == "other units" else units.read_text(encoding="utf-8") + "# a note\n",
+                         encoding="utf-8")
+    registry.load_user_models()
+    offers = {offer.kind: offer for offer in resume.read_offers(own.store, tmp_path / "no history")}
+    assert [(offers[kind].button, offers[kind].why_not) for kind in ("resume", "average")] == [
+        ("Resume", ""), ("Continue", "")]
+    copy = Path(kept.path) / "units.txt"
+    how = "is no longer there" if edit in ("gone", "its other format") else "was saved again since"
+
+    def pressed(chosen) -> tuple:
+        draft = sets_draft(units_override=chosen)
+        rounds = resume.set_round_problems(kept, draft=draft, prior=prior, store=own.store)
+        return (resume.set_resume_problems(kept, draft=draft, prior=prior, store=own.store),
+                tuple(one for one in rounds if "units file" in one),
+                resume.continue_problems(first, draft=draft, prior=prior, store=own.store))
+
+    said = f"The units file it was begun with, units.txt, {how}. Choose the copy its record keeps, {copy}, in step 1 first."
+    resumed, rounds, continued = pressed(None)
+    assert resumed == rounds == (said,)
+    theirs = own.store.path("posterior", first.id) / "units.txt"
+    assert continued == ((said.replace(str(copy), str(theirs)),) if edit in ("other units", "gone") else ())
+    assert pressed(str(copy)) == ((), (), ()) and _differs_to_the_trainer(own, kept, prior, units=str(copy)) == []
+    assert pressed(str(theirs))[2] == ()
+
+
+def test_an_experiment_gone_is_said_with_the_copy_the_record_keeps(own, tmp_path):
+    """Step 1 holds the experiment a kept training was trained for, and its file is gone from the model's folder: the press
+    says so and names the copy the record keeps, which put there lifts it. Of another experiment, which no record keeps, it
+    says to put it back or to apply another."""
+    from core.gui.panels.inference import resume
+    from tests._fixtures import averaging_block, set_posterior_record
+    cfg = own.cfg()
+    prior = own.store.load_prior(cfg, _prior_artifact(own.store, cfg, name="p").id)
+    kept = _kept_as_stopped(own, cfg, prior, _experiment())
+    first = own.store.get("posterior", set_posterior_record(
+        own.store, cfg.keeping(_experiment()), prior=prior.id, name="avg_1",
+        over={("config", "averaging"): averaging_block(1, 2, "avg")}).id)
+    file = own.folder / "experiments" / "development.json"
+    file.unlink()
+
+    def pressed(draft) -> tuple:
+        return (resume.set_resume_problems(kept, draft=draft, prior=prior, store=own.store),
+                resume.continue_problems(first, draft=draft, prior=prior, store=own.store))
+
+    gone = "The experiment file {} is no longer in the model's folder of experiments: "
+    copies_ = [Path(kept.path) / "development.json", own.store.path("posterior", first.id) / "development.json"]
+    assert pressed(sets_draft()) == tuple(
+        (gone.format("development.json") + f"put the copy its record keeps, {copy}, there under that name first.",)
+        for copy in copies_)
+    file.write_bytes(copies_[0].read_bytes())
+    assert pressed(sets_draft()) == ((), ())
+    assert pressed(sets_draft(experiment="another"))[0] == (
+        gone.format("another.json") + "put it back there, or apply another in step 1 first.",)
 
 
 def test_an_average_to_continue_says_that_its_model_has_changed(own, tmp_path, monkeypatch):
@@ -886,8 +1004,23 @@ def test_an_average_to_continue_says_that_its_model_has_changed(own, tmp_path, m
     _changed(own, lambda doc: doc["params"]["k"].update(value=1.0))
     assert row() == ""
     _changed(own, lambda doc: doc["variables"][0].update(drift="-(x_gs + 2*k*x) + F"))
+    copy = own.store.path("posterior", first.id) / MODEL_FILE
     assert row() == (f"Its model {TYPED_MODEL} has changed: its equation for x is not the one this training was made with. "
-                     f"It can be continued once the model says what its record's copy says.")
+                     f"It can be continued once the model's file is the copy its record keeps, {copy}, and PRISM is started "
+                     f"again.")
+    data = copy.read_bytes()
+    copy.unlink()
+    assert row() == (f"The file of its model {TYPED_MODEL} is not the one it was trained with, and its record's copy of that "
+                     f"one is gone. It can be continued once the model's file is the one it was trained with.")
+    copy.write_bytes(data)
+    (own.folder / MODEL_FILE).write_bytes(data)
+    assert row() == ("The file of its model is the one it was trained with again: start PRISM again, and it can be "
+                     "continued.")
+    registry.load_user_models()
+    assert row() == ""
+    registry.unregister(TYPED_MODEL)
+    assert row() == (f"Its model {TYPED_MODEL} is no longer in PRISM: import it again, under Your own models. The files it was "
+                     f"trained with are kept in its record's folder, {copy.parent}.")
 
 
 #: The words of a units file chosen in step 1: the model's own words, and others.
@@ -993,31 +1126,37 @@ def test_the_resume_of_a_training_begun_with_a_units_file_chosen_in_step_1_is_pr
 def test_a_units_file_chosen_in_step_1_and_saved_again_since_sends_to_the_copy_the_record_keeps(own, tmp_path):
     """The file a training was begun with says something else now, though step 1 holds a file of that name: the sentence does
     not send the person to the file already chosen, but to the copy the record keeps, which lets it be resumed. What step 2
-    made while the file said what it did is still what the training was begun with, and holds nothing back. Two files of one
-    name are told by their whole paths."""
+    made while the file said what it did is still what the training was begun with, and holds nothing back. So it is whatever
+    step 1 holds, and once that file is gone. Two files of one name are told by their whole paths."""
     from core.gui.panels.inference import resume
     mine, experiment = tmp_path / "my_units.txt", _experiment()
     mine.write_text(_SAME_WORDS, encoding="utf-8")
     cfg = own.cfg(units_override=str(mine))
     prior = own.store.load_prior(cfg, _prior_artifact(own.store, cfg, name="p").id)
     kept = _kept_as_stopped(own, cfg, prior, experiment)
-    mine.write_text(_OTHER_WORDS, encoding="utf-8")
 
     def pressed(chosen, **told) -> str:
-        return " ".join(resume.set_resume_problems(kept, draft=sets_draft(units_override=str(chosen)), prior=prior,
-                                                   store=own.store, **told))
+        return " ".join(resume.set_resume_problems(kept, draft=sets_draft(units_override=None if chosen is None else
+                                                                          str(chosen)), prior=prior, store=own.store, **told))
 
-    copy = Path(kept.path) / kept.inputs["units"]["copy"]
-    assert pressed(mine) == (f"The units file it was begun with, my_units.txt, was saved again since. Choose the copy its "
-                             f"record keeps, {copy}, in step 1 first.")
-    assert pressed(copy) == "" and pressed(mine, cfg=cfg) == ""
     namesake = tmp_path / "elsewhere" / "my_units.txt"
     namesake.parent.mkdir()
     namesake.write_text(_OTHER_WORDS, encoding="utf-8")
     assert str(mine) in pressed(namesake) and str(namesake) in pressed(namesake)
+    copy = Path(kept.path) / kept.inputs["units"]["copy"]
+    to_the_copy = f"Choose the copy its record keeps, {copy}, in step 1 first."
+    mine.write_text(_OTHER_WORDS, encoding="utf-8")
+    for chosen in (mine, namesake, None):
+        assert pressed(chosen) == f"The units file it was begun with, my_units.txt, was saved again since. {to_the_copy}"
+    assert pressed(copy) == "" and pressed(mine, cfg=cfg) == ""
+    mine.unlink()
+    for chosen in (mine, namesake, None):
+        assert pressed(chosen) == f"The units file it was begun with, my_units.txt, is no longer there. {to_the_copy}"
+    assert pressed(copy) == ""
+    mine.write_text(_OTHER_WORDS, encoding="utf-8")
     copy.unlink()
     assert pressed(mine) == ("The units file it was begun with, my_units.txt, was saved again since, and its record keeps no "
-                             "copy of it: give the file back what it said first.")
+                             "copy of it: put it back as it was first.")
     since = own.cfg(units_override=str(mine))                   # step 1 applied while the file said something else
     mine.write_text(_SAME_WORDS, encoding="utf-8")
     assert pressed(mine, cfg=since).endswith("says again what it did: apply step 1 again first.") and pressed(mine) == ""
@@ -1054,29 +1193,6 @@ def test_an_average_begun_with_a_units_file_chosen_in_step_1_is_continued_with_i
             assert bool(pressed) == refused and len(pressed) <= 1, (which, told, pressed)
             if refused:
                 assert pressed[0].startswith("It was begun with the units file my_units.txt; step 1 holds "), pressed
-
-
-def test_what_gives_the_units_back_names_the_units_file(own, tmp_path):
-    """Where the units of the model's own file are what changed, the row sends the person to that file, not to the model's:
-    a kept training's, and an average's."""
-    from core.gui.panels.inference import resume
-    from tests._fixtures import averaging_block, set_posterior_record
-    cfg = own.cfg()
-    prior = own.store.load_prior(cfg, _prior_artifact(own.store, cfg, name="p").id)
-    _kept_as_stopped(own, cfg, prior, _experiment())
-    set_posterior_record(own.store, cfg, prior=prior.id, name="avg_1",
-                         over={("config", "averaging"): averaging_block(1, 2, "avg")})
-    (own.folder / "units.txt").write_text(_OTHER_WORDS, encoding="utf-8")
-    said = {offer.kind: offer.why_not for offer in resume.read_offers(own.store, tmp_path / "no history")}
-    changed = f"Its model {TYPED_MODEL} has changed: lengths are in um now and were in nm. "
-    assert said == {
-        "resume": changed + "It can be resumed once the model's units file is the one its record keeps.",
-        "average": changed + "It can be continued once the model's units file says what its record's copy says."}
-    (own.folder / "units.txt").unlink()
-    (own.folder / "units.json").write_text(json.dumps({"units": ["nm", "ms", "pN", "kHz"]}),
-                                           encoding="utf-8")
-    said = {offer.kind: offer.why_not for offer in resume.read_offers(own.store, tmp_path / "no history")}
-    assert said["average"] == "" and said["resume"].startswith("The units file of its model was saved again since"), said
 
 
 def test_a_resume_is_refused_by_the_trainings_own_identity_once_its_model_changed(own):

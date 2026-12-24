@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import os
 import warnings
 from pathlib import Path, PurePath
 
@@ -130,6 +131,18 @@ def changed(folder, m) -> dict:
         if name and _digest_in(folder, name) != m.payloads.get(name):
             told[name] = "changed since" if (Path(folder) / name).exists() else "gone since"
     return told
+
+
+def models_own_units(entry, model) -> bool:
+    """Whether the units file a record names, ``entry`` among its inputs, is the own one of the model ``model``, in either
+    format it may stand in, and not another a run was given; False for units given as words, which no file holds."""
+    from core import config
+    path = entry.get("path") if isinstance(entry, dict) else None
+    if not isinstance(path, str) or not path:
+        return False
+    whole = Path(config.RESOURCES_ROOT) / path                  # a path outside the inputs is whole as it stands
+    return (whole.name.lower() in ("units.json", "units.txt")
+            and os.path.normcase(whole.parent.resolve()) == os.path.normcase(config.model_folder(model).resolve()))
 
 
 def _beside_it(m, told: dict) -> str:
