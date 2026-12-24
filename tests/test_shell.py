@@ -128,10 +128,10 @@ def _drawn_lines(monkeypatch, table):
     return drawn
 
 
-def _summary(kind, ident, name, created, parents=None):
+def _summary(kind, ident, name, created, parents=None, fit_for=None):
     """One record as the store's listing gives it, with what the window reads of it."""
     return SimpleNamespace(kind=kind, id=ident, name=name, created=created, reason=None, parents=parents or {},
-                           study=None)
+                           study=None, fit_for=fit_for)
 
 
 def _stand_in_store(listed):
@@ -511,15 +511,16 @@ def test_homes_records_name_an_unnamed_record_in_local_time_and_leave_out_what_c
     """The window lists for Home what it can read of the store in use, and nothing it cannot read keeps the window
     from opening: an unnamed record is labelled with the moment it was made in local time, as the Made column
     writes it, whatever zone its manifest was written in; a moment that cannot be read leaves the date out; a kind
-    whose folder cannot be listed is left out. Home lists a record whose moment is not known last, with no date."""
+    whose folder cannot be listed is left out. Home lists a record whose moment is not known last, with no date. A kept
+    training goes by the name of the posterior it is to make."""
     from core.artifacts import StoreError
     from core.gui import main_window
     dated = _summary("calibration", "c1", "", "2026-10-03T14:02:00+05:45")
     made = datetime.fromisoformat(dated.created).astimezone()
     named = ("c1", f"Unnamed calibration, {design.date_text(made)}", made)
-    kept = replace(dated, kind="fit", fit_for="retrain_1")
-    named, unnamed = main_window._home_records(_stand_in_store({"fit": [kept, replace(kept, fit_for=None)]}))
-    assert named.label == "retrain_1" and unnamed.label.startswith("Unnamed unfinished training")
+    kept = [_summary("fit", ident, "", dated.created, fit_for=its) for ident, its in (("f1", "retrain_1"), ("f2", None))]
+    labels = [row.label for row in main_window._home_records(_stand_in_store({"fit": kept}))]
+    assert labels[0] == "retrain_1" and labels[1].startswith("Unnamed unfinished training")
     rows = main_window._home_records(_stand_in_store({"calibration": [dated]}))
     assert [(row.id, row.label, row.made) for row in rows] == [named], "an unnamed record dated in another zone"
 
